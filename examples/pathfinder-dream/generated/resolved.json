@@ -1,0 +1,33 @@
+{
+  "format": "pathfinder.resolved-graph/0-dream",
+  "generated_from": "//:plant.star%DEMO_PLANT",
+  "signals": {
+    "T-101": {
+      "type": "temperature.celsius",
+      "direction": "input",
+      "channel": "A3.inputs[0]",
+      "register": { "bus": "ethercat-coe", "index": "0x6000", "subindex": "0x11" },
+      "encoding": { "storage": "i16", "scale": 0.1 },
+      "path": [
+        "T-101.rtd",
+        "X1.pins[0..1]",
+        "W101.end_a[0..1]",
+        "W101.end_b[0..1]",
+        "A3.inputs[0]"
+      ]
+    },
+    "BAT-1.enable": {
+      "type": "bool",
+      "direction": "output",
+      "channel": "A4.outputs[3]",
+      "register": { "bus": "ethercat-pdo", "bit": 3 },
+      "semantic_path": [
+        "A4.outputs[3]",
+        "K1.coil",
+        "K1.contact",
+        "W201",
+        "BAT-1.switching"
+      ]
+    }
+  }
+}
