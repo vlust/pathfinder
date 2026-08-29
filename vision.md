@@ -87,3 +87,10 @@ To be clear about what does and doesn't get cheaper: software exploded partly be
 - Test sequences
 - Maintanence tasks with sequnces and intervals
 - simulations - models for components and connections
+
+# workflows/features/use cases/thoughts...
+
+- adding a beckhoff card into the chain doesnt break existing mappings to signals - would have to give the card a name/object and bind to that then define the chain as a list of cards. Issue is how to name that card... Since the only thing i really care about is the position of that card, so there is no sensible name i can think of except for the pos in the chain, but that is the thing that changes, maybe im missing something though.
+- creating a new module from a diode, beckhoff card do and relay combination, so a clear net connection can be made from the beckhoff channel to the actual valve/whatever is actuated - signals can be traced through components, by creating higher order modules
+- a component can have a defined simulation for the p&id env and electrical env using something like spice. Pathfinder then traces the connections and full simulations can be done by just defining models for components.
+- 

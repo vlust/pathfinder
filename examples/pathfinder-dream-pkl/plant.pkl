@@ -1,0 +1,69 @@
+/// The complete physical definition of the demo plant.
+///
+/// Components live in a Mapping keyed by id rather than in local bindings,
+/// because only declared properties can be reached by `amends`. See
+/// `plant-serial004.pkl` for why that matters.
+module demo.plant
+
+import "catalog.pkl"
+import "patterns.pkl"
+
+name: String = "DemoPlant"
+
+/// The battery, bound locally *and* published below.
+///
+/// It cannot be read back out of `components` here: `components` already
+/// depends on `batterySwitch`, and Pkl rejects the cycle. So a component
+/// consumed by a pattern has to exist as a local binding first.
+local battery = new catalog.Battery { tag = "BAT-1" }
+
+/// The battery switching line, built once and spliced in below.
+local batterySwitch = patterns.batterySwitchingCircuit(
+  name = "BAT-1 switching",
+  battery = battery,
+  driver = catalog.ref("A4", "outputs[3]"),
+  gauge = 0.75
+)
+
+components: Mapping<String, catalog.Component> = new {
+  ["P-100"] = new catalog.ProcessPipe { tag = "P-100"; medium = "water" }
+  ["T-101"] = new catalog.Pt100Probe { tag = "T-101" }
+
+  ["X1"] = new catalog.TerminalStrip { id = "X1"; count = 2 }
+  ["W101"] = new catalog.Cable { id = "W101"; conductors = 2; gauge = 0.5; length = 12.0 }
+  ["A3"] = new catalog.BeckhoffEL3202 { id = "A3"; address = "EK1100/3" }
+
+  ["A4"] = new catalog.BeckhoffEL2008 { id = "A4"; address = "EK1100/4" }
+  ["BAT-1"] = battery
+
+  for (c in batterySwitch.components) {
+    [c.id] = c
+  }
+}
+
+/// Only local connections are authored. Pathfinder derives tag-to-channel paths.
+nets: Listing<catalog.Net> = new {
+  // T-101 process attachment: the probe sits 2.4 m along P-100.
+  new {
+    name = "T-101@P-100"
+    endpoints {
+      catalog.ref("T-101", "process")
+      catalog.ref("P-100", "sensor_port")
+    }
+  }
+
+  // The only facts connecting T-101 to the I/O module.
+  new { endpoints { catalog.ref("T-101", "rtd"); catalog.ref("X1", "pins[0..1]") } }
+  new { endpoints { catalog.ref("X1", "pins[0..1]"); catalog.ref("W101", "end_a[0..1]") } }
+  new { endpoints { catalog.ref("W101", "end_b[0..1]"); catalog.ref("A3", "inputs[0]") } }
+
+  for (n in batterySwitch.nets) {
+    n
+  }
+}
+
+exports: Listing<String> = new { "hal" }
+
+output {
+  renderer = new JsonRenderer {}
+}

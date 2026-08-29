@@ -1,0 +1,268 @@
+/// Reusable component definitions in Pkl-shaped exploratory syntax.
+///
+/// Same catalog as `../pathfinder-dream/catalog.star`, expressed the way Pkl
+/// actually wants to be written: types first, values second, no statements.
+module pathfinder.catalog
+
+/// ---------------------------------------------------------------- units ---
+///
+/// Pkl ships units for Duration and DataSize only, so physical quantities are
+/// constrained aliases. The constraint is checked at evaluation time.
+typealias Volts = Float
+typealias Mm2 = Float(this > 0.0)
+typealias Amps = Float(this > 0.0)
+typealias Meters = Float(this >= 0.0)
+
+/// ---------------------------------------------------------------- ports ---
+
+abstract class Port
+
+class Conductor extends Port {
+  reference: Volts?
+  maxCurrent: Amps?
+}
+
+class SwitchedPower extends Port {
+  voltage: Volts
+  maxCurrent: Amps?
+}
+
+class DryContact extends Port {
+  poles: Int(this >= 1) = 1
+}
+
+class ProcessPort extends Port {
+  medium: "fluid"|"gas"
+  quantity: "temperature"|"pressure"|"flow"
+}
+
+/// ----------------------------------------------------------- interfaces ---
+
+class Interface {
+  name: String
+  ports: Mapping<String, Port>
+}
+
+const wire: Interface = new {
+  name = "Wire"
+  ports { ["c"] = new Conductor {} }
+}
+
+const rtd2Wire: Interface = new {
+  name = "Rtd2Wire"
+  ports {
+    ["positive"] = new Conductor {}
+    ["negative"] = new Conductor {}
+  }
+}
+
+const digitalOutput24V: Interface = new {
+  name = "DigitalOutput24V"
+  ports {
+    ["output"] = new SwitchedPower { voltage = 24.0 }
+    ["return"] = new Conductor { reference = 0.0 }
+  }
+}
+
+const temperatureMeasurement: Interface = new {
+  name = "TemperatureMeasurement"
+  ports { ["probe"] = new ProcessPort { medium = "fluid"; quantity = "temperature" } }
+}
+
+const dryContactPair: Interface = new {
+  name = "DryContact"
+  ports { ["a"] = new Conductor {}; ["b"] = new Conductor {} }
+}
+
+/// An interface slot is a single interface or an indexed bank of them,
+/// addressed as `inputs[0]`, `inputs[1]`, ...
+class InterfaceSlot {
+  type: Interface
+  count: Int(this >= 1) = 1
+}
+
+/// ------------------------------------------------------------ endpoints ---
+///
+/// Pkl has no object identity: a value cannot be pointed at, only copied.
+/// So a connection endpoint is a *path string* that the compiler resolves,
+/// not a reference to the port itself. This is the central concession.
+class PortRef {
+  /// Key of the component in `design.components`.
+  component: String
+  /// `"rtd"`, `"inputs[0]"`, `"pins[0..1]"`, `"end_a[1]"`, ...
+  port: String
+}
+
+function ref(component: String, port: String): PortRef = new {
+  component = component
+  port = port
+}
+
+class Net {
+  name: String?
+  endpoints: Listing<PortRef>(length >= 2)
+}
+
+/// ------------------------------------------------------------- software ---
+
+abstract class Register
+
+class Coe extends Register {
+  index: Int(isBetween(0x1000, 0xffff))
+  subindex: Int(isBetween(0, 0xff))
+}
+
+class PdoBit extends Register {
+  bit: Int(isBetween(0, 63))
+}
+
+class Encoding {
+  storage: "i16"|"u16"|"i32"|"bit"
+  scale: Float = 1.0
+}
+
+class Channel {
+  /// Which interface slot of this module the channel is wired to.
+  interface: String
+  direction: "input"|"output"
+  valueType: "celsius"|"bool"
+  register: Register
+  encoding: Encoding?
+}
+
+class SoftwareEndpoint {
+  name: String?
+  kind: "measurement"|"command"
+  valueType: "celsius"|"bool"
+  /// Which of the component's own interfaces carries the quantity.
+  interface: String
+}
+
+/// ----------------------------------------------------------- components ---
+
+open class Component {
+  /// Identity inside the design, and the left half of every PortRef.
+  id: String
+  kind: String
+  /// P&ID tag, when the plant ontology names this component.
+  tag: String?
+  ports: Mapping<String, Port> = new {}
+  interfaces: Mapping<String, InterfaceSlot> = new {}
+  properties: Mapping<String, Any> = new {}
+  internalNets: Listing<Net> = new {}
+  endpoint: SoftwareEndpoint?
+}
+
+open class Module extends Component {
+  address: String
+  channels: Listing<Channel>
+}
+
+class Pt100Probe extends Component {
+  kind = "Pt100Probe"
+  /// Late binding: `tag` is supplied by the amender, `id` follows it.
+  id = tag!!
+  interfaces {
+    ["process"] = new { type = temperatureMeasurement }
+    ["rtd"] = new { type = rtd2Wire }
+  }
+  endpoint = new {
+    kind = "measurement"
+    valueType = "celsius"
+    interface = "rtd"
+  }
+}
+
+class ProcessPipe extends Component {
+  kind = "ProcessPipe"
+  id = tag!!
+  medium: String
+  properties { ["medium"] = medium }
+}
+
+class TerminalStrip extends Component {
+  kind = "TerminalStrip"
+  count: Int(this >= 2)
+  ports {
+    for (i in 0..(count - 1)) {
+      ["pins[\(i)]"] = new Conductor {}
+    }
+  }
+}
+
+class Cable extends Component {
+  kind = "Cable"
+  conductors: Int(this >= 1)
+  gauge: Mm2
+  length: Meters?
+  properties { ["gauge"] = gauge }
+  ports {
+    for (i in 0..(conductors - 1)) {
+      ["end_a[\(i)]"] = new Conductor {}
+      ["end_b[\(i)]"] = new Conductor {}
+    }
+  }
+  internalNets {
+    for (i in 0..(conductors - 1)) {
+      new {
+        name = "\(id).core\(i)"
+        endpoints {
+          new { component = id; port = "end_a[\(i)]" }
+          new { component = id; port = "end_b[\(i)]" }
+        }
+      }
+    }
+  }
+}
+
+class BeckhoffEL3202 extends Module {
+  kind = "BeckhoffEL3202"
+  interfaces { ["inputs"] = new { type = rtd2Wire; count = 2 } }
+  channels {
+    for (i in 0..1) {
+      new {
+        interface = "inputs[\(i)]"
+        direction = "input"
+        valueType = "celsius"
+        register = new Coe { index = 0x6000 + i * 0x10; subindex = 0x11 }
+        encoding = new { storage = "i16"; scale = 0.1 }
+      }
+    }
+  }
+}
+
+class BeckhoffEL2008 extends Module {
+  kind = "BeckhoffEL2008"
+  interfaces { ["outputs"] = new { type = digitalOutput24V; count = 8 } }
+  channels {
+    for (i in 0..7) {
+      new {
+        interface = "outputs[\(i)]"
+        direction = "output"
+        valueType = "bool"
+        register = new PdoBit { bit = i }
+      }
+    }
+  }
+}
+
+class Relay24V extends Component {
+  kind = "Relay24V"
+  interfaces {
+    ["coil"] = new { type = digitalOutput24V }
+    ["contact"] = new { type = dryContactPair }
+  }
+  properties { ["behavior"] = "contact.closed follows coil.energized" }
+}
+
+class Battery extends Component {
+  kind = "Battery"
+  id = tag!!
+  interfaces { ["switching"] = new { type = dryContactPair } }
+  endpoint = new {
+    name = "enable"
+    kind = "command"
+    valueType = "bool"
+    interface = "switching"
+  }
+}

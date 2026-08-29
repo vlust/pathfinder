@@ -1,0 +1,62 @@
+/// Reusable functions which create physical topology.
+///
+/// In Starlark a pattern *calls* `connect()` and the graph absorbs the edges.
+/// Pkl has no side effects, so a pattern can only *return* a value. It hands
+/// back a fragment, and the caller is responsible for splicing it in.
+module pathfinder.patterns
+
+import "catalog.pkl"
+
+class Fragment {
+  name: String
+  components: Listing<catalog.Component>
+  nets: Listing<catalog.Net>
+}
+
+/// Relay-driven battery switching line.
+///
+/// Note what is *not* here: `route.allocate_refdes("K")`. A pure evaluator has
+/// no counter to allocate from, so designators are derived from the inputs.
+/// The result is deterministic and diffable, but no longer looks like a
+/// classic K1/K2/K3 numbering scheme unless a later pass renumbers.
+function batterySwitchingCircuit(
+  name: String,
+  battery: catalog.Battery,
+  driver: catalog.PortRef,
+  gauge: catalog.Mm2
+): Fragment = new {
+  name = name
+
+  local relay: catalog.Relay24V = new { id = "K-\(battery.id)" }
+  local fieldCable: catalog.Cable = new {
+    id = "W-\(battery.id)-SW"
+    conductors = 2
+    gauge = gauge
+  }
+
+  components {
+    relay
+    fieldCable
+  }
+
+  nets {
+    new {
+      endpoints {
+        driver
+        catalog.ref(relay.id, "coil")
+      }
+    }
+    new {
+      endpoints {
+        catalog.ref(relay.id, "contact")
+        catalog.ref(fieldCable.id, "end_a[0..1]")
+      }
+    }
+    new {
+      endpoints {
+        catalog.ref(fieldCable.id, "end_b[0..1]")
+        catalog.ref(battery.id, "switching")
+      }
+    }
+  }
+}
