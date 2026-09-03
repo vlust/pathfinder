@@ -7,6 +7,9 @@ Pathfinder project compiles *to*, and which questions are still open.
 Starting point: Diode's Zener language.
 <https://github.com/diodeinc/pcb/blob/main/docs/pages/spec.mdx>
 
+The showcase project in `examples/pathfinder-showcase/` exercises everything
+below on one small plant; read the two together.
+
 ## 0. What we take from Zener, and what we add
 
 Zener already gets a lot right, and the parts worth keeping are exactly the
@@ -44,14 +47,16 @@ Everything else here is a consequence of those six.
 |---|---|
 | **Domain** | A physical medium in which connections mean something: `electrical`, `fluidic`, ... Nets never cross domains. |
 | **Component** | A leaf instance with ports. Participates in one or more domains. |
+| **Port** | A named connection point on a component, in one domain. `inst.port` evaluates to the net at that port (§4), so a port can be passed wherever a net can. |
 | **Interface** | A named bundle of nets/ports with a type. `Rtd2Wire`, `DN25`, `Can`. |
-| **Net** | An equivalence class of ports within one domain. Electrically: same node. Fluidically: same connected volume. |
-| **Segment** | A *physical realisation* of connectivity: a wire, a hose, a pipe run. Has attributes and identity. Belongs to exactly one net. |
+| **Net** | The *authored* connection, Zener semantics unchanged: a value created with `Net()` and passed to ports. Zero-length; every port given the same net is directly joined. A net lives in one domain. |
+| **Node** | The *derived* equivalence class: nets joined transitively through segments and declared continuity. Electrically: one electrical node. Fluidically: one connected volume. Nodes are what the continuous "die pad to sensor" export is made of. |
+| **Segment** | A *physical realisation* of connectivity: a wire core, a hose, a pipe run. A component (or part of one) whose declared, unconditional continuity joins the nets at its two ends into one node. Has attributes and identity. |
 | **Module** | A parameterised subgraph. A `.star` file. May be pure topology, or may declare channels. |
 | **Device** | A module that declares channels and therefore has an address on a bus and firmware behind it. |
-| **Channel** | An addressable read/write endpoint of a device, bound to a port or interface of that device. |
+| **Channel** | An addressable read/write endpoint of a device, bound to a port or interface of that device. Under the software-domain view (§2) it is simply the device's port in that domain. |
 | **Tag** | The process identity of a component: `TT-101`, `PV-204`. Stable, location independent. |
-| **Signal** | A named, typed value in the observability layer, produced by a channel that resolves to a tagged component. |
+| **Signal** | A named, typed value in the observability layer, produced by a channel that resolves to a tagged component. Under the software-domain view it is the software domain's net. |
 
 `Register` from the earlier drafts is gone as a separate noun - it is just the
 transport-level encoding of a channel, and lives inside the channel's binding.
@@ -60,9 +65,9 @@ transport-level encoding of a channel, and lives inside the channel's binding.
 
 A domain is a namespace for nets plus a set of attribute schemas.
 
-- **electrical** - nets are nodes. Attributes on segments: gauge, length,
+- **electrical** - nodes are electrical nodes. Attributes on segments: gauge, length,
   colour, insulation, shield, bundle, current rating.
-- **fluidic** - nets are connected volumes at (approximately) common pressure.
+- **fluidic** - nodes are connected volumes at (approximately) common pressure.
   Attributes on segments: DN/schedule, medium, design pressure, material,
   insulation, slope.
 
@@ -74,13 +79,41 @@ valve has a `coil: Power` in the electrical domain and `a, b: Process` in the
 fluidic domain, and internally a declared behaviour relating them.
 
 **Internal continuity is domain- and component-specific.** A wire connects its
-two ends unconditionally, so its ends are one net. A valve does *not* connect
-its process ports (that is the point of a valve), so its ports are separate
-nets even when open. Continuity is a property the component declares, not
-something the engine assumes.
+two ends unconditionally, so the nets at its ends are one node. A valve does
+*not* connect its process ports (that is the point of a valve), so its ports
+are separate nodes even when open. Continuity is a property the component
+declares, not something the engine assumes.
 
 This is why the fluidic export is genuinely a separate netlist rather than a
 subgraph of one big graph: there is no edge between them to cut.
+
+A domain also owns its **validity rules**, not only its attribute schemas.
+Electrical: a net has any number of ports. Fluidic: ports on one node must
+agree on medium and pressure class. Software (below): a net has exactly one
+producer.
+
+**Software is a domain (proposal).** Everything in §5-§8 gets simpler if the
+software seam is not a special mechanism but a third domain with the same two
+rules:
+
+- a **channel** is a device's port in the software domain;
+- a **signal** is a net in the software domain;
+- a **device** is a component that participates in the electrical *and* the
+  software domain, exactly as a solenoid valve participates in the electrical
+  and the fluidic one;
+- `bound_to` is the device's declared cross-domain behaviour (channel `ch0` is
+  about whatever is reached from `inputs[0]`), the same kind of fact as
+  `coil energised ⇒ valve open`;
+- a control module is a component in the software domain only; `consumes` is
+  just a signal net passed to one of its input ports;
+- the telemetry mapping is the trace through the electrical domain, across a
+  device, into the software domain.
+
+Nothing in the authoring surface has to change for this; `io("pv",
+Signal(pressure))` is already an ordinary `io()` whose net type happens to be
+in the software domain. What it buys is one rule instead of three, and it
+tells us where simulation attaches later: a software-domain component's model
+is its program.
 
 ## 3. Everything is a component; nothing is a document
 
@@ -99,8 +132,8 @@ distinct kind of object in Pathfinder.
   whose nets are process lines. Engineers abuse KiCad for this too, and they
   are not wrong to: symbols on a sheet joined by lines is exactly a netlist.
 
-The consequence is that the electrical export is *one* netlist that runs
-continuously from a die pad on a PCB, through a board connector, a harness, a
+The consequence is that the electrical export is *one* node-level netlist that
+runs continuously from a die pad on a PCB, through a board connector, a harness, a
 cabinet terminal block, an I/O card terminal, and out to a sensor. The
 disciplinary boundaries are module boundaries and nothing more. They are
 where you cut for *drawings*, not where you cut for *truth*.
@@ -109,7 +142,7 @@ where you cut for *drawings*, not where you cut for *truth*.
 
 This is the sharpest constraint on the design, and it is worth stating
 plainly. A netlist collapses topology. If `TT-101.rtd_p`, `X1.3`, `W101.4`,
-`A3.i0_p` are one net, the netlist says only that - a set of ports. But every
+`A3.i0_p` are one node, the netlist says only that - a set of ports. But every
 interesting Pathfinder feature needs the *ordered path*:
 
 - "highlight every connector and pin between this signal and this sensor"
@@ -117,9 +150,11 @@ interesting Pathfinder feature needs the *ordered path*:
 - "generate a continuity test for harness W101 in isolation"
 - "compute voltage drop over this run"
 
-So the graph Pathfinder keeps is: **ports, connected by segments, grouped into
-nets.** The net is a derived view. The segment graph is the source of truth.
-Export a netlist when a downstream tool wants one; never work from it.
+So the graph Pathfinder keeps is: **ports joined by authored nets, nets joined
+by segments, grouped into nodes.** The node is a derived view. The
+port/net/segment graph is the source of truth. Export a netlist (per node, or
+per authored net when a schematic tool wants module-local nets) when a
+downstream tool asks for one; never work from it.
 
 ## 4. Cables are interfaces (with a caveat that matters)
 
@@ -164,7 +199,24 @@ would be nothing left to trace.
 
 Connector faces get the same treatment: a connector is a component, and a
 mating pair is a connection between two faces whose interfaces must be
-compatible (and whose genders must be opposite).
+compatible (and whose genders must be opposite). In Zener terms the face is
+an interface (a bundle of contact nets) that the parent passes to *both*
+connector components; the mating check is then "exactly one male and one
+female connector on this bundle."
+
+### Port handles are nets
+
+The `A = probe.rtd` above is not Zener: a Zener component only *takes* nets
+and exposes nothing. The reconciliation is one rule, and it is what makes
+harness authoring tolerable:
+
+> A port that is not given a net at instantiation gets a fresh one, and
+> `inst.port` (or `inst.interface`) evaluates to that net (or bundle).
+
+So `probe.rtd` *is* an `Rtd2Wire` bundle, and passing it to the cable's `A`
+is ordinary net-passing. Both styles coexist: `Tube(a = gn2.out, b = hv.a)`
+for the P&ID engineer who thinks in equipment, `Net()` first for the PCB
+engineer who thinks in nets. The graph is identical either way.
 
 ## 5. Modules, devices, channels
 
@@ -237,6 +289,7 @@ device(
     kind      = "BangBangValve",
     runtime   = host("plc-1"),        # where the software actually executes
     transport = xtce(),
+    subject   = valve,                # what the unbound channels are *about*
     channels  = [
         channel("setpoint", direction = "in",  unit = celsius, persist = True),
         channel("hysteresis", direction = "in", unit = kelvin, persist = True),
@@ -256,6 +309,13 @@ Notes on why this shape:
   higher ones. The mapping is therefore a *tree*, not a flat table: the
   telemetry export records both `A4.ch3` (raw digital output) and
   `PV-204.cmd`, with the second declared as the owner of the first.
+- `subject = valve` closes a hole in the naming rule of §8. `cmd` resolves to
+  a tag by tracing `do`; `setpoint`, `hysteresis`, `enable` and `state` are
+  bound to no port and would otherwise fall back to
+  `plc-1:bb-204.setpoint`, untagged. `subject` says which tagged component
+  those channels are about. If omitted, the default is the unique tagged
+  component reached by the device's bound channels, and an error if that is
+  not unique.
 - `runtime = host("plc-1")` gives the composite an address in the same device
   space as physical devices. Without it "device id" is meaningless for
   software-only modules, and the observability layer cannot address them
@@ -384,6 +444,15 @@ typed facts and validators.
    closed` and `coil energised ⇒ valve open` are needed for path tracing
    through a relay or a solenoid. A string is not enough. A small declarative
    form? A truth table? A simulation model that path tracing interrogates?
+   *Proposal (used in the showcase):* a component lists `behaviours`, each a
+   conditional continuity between two of its own ports:
+   `continuity(contact.a, contact.b, when = energised(coil))` for the relay,
+   `passage(a, b, when = energised(coil))` for the valve. A segment is the
+   unconditional special case with attributes attached. Path tracing carries
+   an assumed state and steps through a conditional edge only when the
+   predicate holds under it; the trace output shows the edge as `⇒`. Anything
+   that is not a continuity (a signal conditioner, a DC/DC) is a domain
+   boundary for tracing, which is also the answer to question 4.
 4. **How far does a path trace go through a component?** Through a wire,
    obviously. Through a terminal block, yes. Through a relay contact, only
    via a declared behaviour. Through a signal conditioner? Through a DC/DC?
@@ -400,6 +469,13 @@ typed facts and validators.
 8. **Serial numbers, calibration, as-built.** The mapping above is a *type*
    level artifact. Per-unit data (calibration coefficients, as-built cable
    lengths) has to attach somewhere without forking the design.
+   *Proposal (from the Pkl comparison in `examples/pathfinder-dream-pkl/`):*
+   an **overlay by instance path**. An as-built file names the base design
+   and a map from instance paths (`CAB-1/A_RTD`, `W-FIELD-1/W2`) to attribute
+   deltas and per-unit facts; everything not named is inherited. The diff of
+   that file is the work order. Open inside the proposal: derived values
+   freeze where they were derived, so either patterns re-evaluate under the
+   overlay or overlays are restricted to leaf attributes.
 
 ## Comparison notes
 

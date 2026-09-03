@@ -1,0 +1,22 @@
+# Workspace manifest, in the spirit of Zener's pcb.toml.
+
+[workspace]
+name       = "stand-1"
+pathfinder = "0.0-dream"
+
+[design]
+root = "plant.star"          # the module that is the plant
+
+[dependencies]
+# `@pf` is the standard library: quantities, transports, generics
+# (Cable, Wire, Connector, Terminals, NetTie, Boundary), behaviours.
+pf = { registry = "pathfinder-std", version = "0.0-dream" }
+
+[exports]
+# Each consumer compiles the one graph into its own representation.
+telemetry  = "generated/telemetry.md"
+devices    = "generated/devices.json"
+firmware   = "generated/vdb/hal.rs"
+tests      = "generated/tests/"
+lines      = "generated/lines.md"
+netlist    = { electrical = "generated/electrical.net", fluidic = "generated/fluidic.net" }
