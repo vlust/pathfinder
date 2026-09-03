@@ -1,14 +1,422 @@
-# Features
+# Pathfinder
 
-Zener diode as a starting point. https://github.com/diodeinc/pcb/blob/main/docs/pages/spec.mdx 
+Design notes for the connectivity engine. This is the structuring pass that
+precedes the example project: what the nouns are, how they relate, what a
+Pathfinder project compiles *to*, and which questions are still open.
 
-- components can be defined for both electric and fluidic systems. There is no difference between them, and any component can have fluidic and electric connections
-- connections can be made by defining nets explicitly and connecting it to the available connections of a component, or by passing another component connection directly into the connection parameter of another component, making the net generation explicit.
-- Interfaces like in diodes pcb might also be very useful
-- Components can have connections with a software channel defined. for example a temerature sensor component has a fluidic interface, where it can be attatched to a sensor position in a p&id, an electric interface consisting of a positive and negative rtd pin, and those are linked to a software signal. In my control software I can import the temeratre signal object, which gets compiled to the actual channel the sensor is attatched through the wiring harness (eg a beckhoff card and input). If the harness doesnt resolve to a real software channel there is an error. A 2 pin sensor interface has to trace to a 2 pin io module. maybe the type of interface could also be defined eg 2 wire rtd or something, not sure if thats helpful. The signal acts as an hal in the control software.
-- Abstraction
-  - modules can be abstracted similar to diodes pcb. For example there is a switching circuit i need for every battery i have in my system. The battery interface consists of an umbilical supply, dry contacts called switching lines, a CAN interface and power outputs. The switching lines are always controlled by a relay actuated by a beckhoff digital out. That way for every battery the switching line circuit can be created programatically with switching_line_circuit(battery) or something similar. I hope i can convey what im trying to achieve with that
-- Rust as the evaluating language as its also a language with a wide reach making it possible to write control software on the edge and visualization libraries/user interfaces in the web. Also why I want starlark as a starting point.
-- Compareison to HALs and also HDLs needd. I am dreaming of a system that can be both and more in a more native environment somehow
+Starting point: Diode's Zener language.
+<https://github.com/diodeinc/pcb/blob/main/docs/pages/spec.mdx>
 
-I think its clear im not sure how this is supposed to look like so im looking for some explorative examples to give this some structure and form some opinions on what I like and dont like. The point is not to get to something usable quick the examples can and should be from a dream world where anything is possible in some sense. I am trying to formulate a vision I have and not build a prduct yet. 
+## 0. What we take from Zener, and what we add
+
+Zener already gets a lot right, and the parts worth keeping are exactly the
+parts that generalise beyond PCBs:
+
+- **A file is a module.** Its `io(...)` declarations are its interface, its
+  `config(...)` declarations are its parameters. Instantiating a module is
+  calling it. This is the whole abstraction mechanism, and it is enough.
+- **Interfaces are bundles of nets** (and of other interfaces), so `Rtd2Wire`,
+  `Power`, `Can`, `EtherCat` are ordinary values, not a special language
+  feature.
+- **Components are leaves**, with pins and attached properties.
+- **Nets are explicit values**, created and passed, not implied by geometry.
+- **Starlark**: hermetic, no I/O, deterministic, trivially embeddable. The
+  design evaluates to data.
+
+What ETEE adds on top, in rough order of how load-bearing they are:
+
+1. **Domains.** A net belongs to one physical domain - electrical, fluidic,
+   later mechanical/thermal. One component participates in several.
+2. **Topology preservation.** A netlist is not enough (§3). Pathfinder must
+   keep the *path*, not just the equivalence class.
+3. **Channels.** A module may declare software-addressable channels, which
+   makes it a *device*. This is the software seam.
+4. **Composition across the seam.** A module can contain hardware *and*
+   software and re-export channels (§6).
+5. **Tags.** Plant identity for a component, from the process side.
+6. **The telemetry mapping** as a first-class export artifact (§8).
+
+Everything else here is a consequence of those six.
+
+## 1. The nouns
+
+| Noun | Definition |
+|---|---|
+| **Domain** | A physical medium in which connections mean something: `electrical`, `fluidic`, ... Nets never cross domains. |
+| **Component** | A leaf instance with ports. Participates in one or more domains. |
+| **Interface** | A named bundle of nets/ports with a type. `Rtd2Wire`, `DN25`, `Can`. |
+| **Net** | An equivalence class of ports within one domain. Electrically: same node. Fluidically: same connected volume. |
+| **Segment** | A *physical realisation* of connectivity: a wire, a hose, a pipe run. Has attributes and identity. Belongs to exactly one net. |
+| **Module** | A parameterised subgraph. A `.star` file. May be pure topology, or may declare channels. |
+| **Device** | A module that declares channels and therefore has an address on a bus and firmware behind it. |
+| **Channel** | An addressable read/write endpoint of a device, bound to a port or interface of that device. |
+| **Tag** | The process identity of a component: `TT-101`, `PV-204`. Stable, location independent. |
+| **Signal** | A named, typed value in the observability layer, produced by a channel that resolves to a tagged component. |
+
+`Register` from the earlier drafts is gone as a separate noun - it is just the
+transport-level encoding of a channel, and lives inside the channel's binding.
+
+## 2. Domains
+
+A domain is a namespace for nets plus a set of attribute schemas.
+
+- **electrical** - nets are nodes. Attributes on segments: gauge, length,
+  colour, insulation, shield, bundle, current rating.
+- **fluidic** - nets are connected volumes at (approximately) common pressure.
+  Attributes on segments: DN/schedule, medium, design pressure, material,
+  insulation, slope.
+
+Two rules make this work:
+
+**Nets never cross domains.** There is no connection between an electrical net
+and a fluid net. The *only* thing that spans domains is a component: a solenoid
+valve has a `coil: Power` in the electrical domain and `a, b: Process` in the
+fluidic domain, and internally a declared behaviour relating them.
+
+**Internal continuity is domain- and component-specific.** A wire connects its
+two ends unconditionally, so its ends are one net. A valve does *not* connect
+its process ports (that is the point of a valve), so its ports are separate
+nets even when open. Continuity is a property the component declares, not
+something the engine assumes.
+
+This is why the fluidic export is genuinely a separate netlist rather than a
+subgraph of one big graph: there is no edge between them to cut.
+
+## 3. Everything is a component; nothing is a document
+
+A PCB schematic, an electrical cabinet drawing, a wiring harness, and a P&ID
+are four rendering conventions over the same construct. None of them is a
+distinct kind of object in Pathfinder.
+
+- A **PCB** is a module whose leaves are parts with footprints.
+- A **cabinet** is a module whose leaves are DIN-rail devices, terminal blocks,
+  fuses, and internal wiring. Exactly a schematic - engineers already draw
+  these in E-CAD, and the reason KiCad gets abused for it is that it is the
+  right data model with the wrong library.
+- A **harness** is a module whose leaves are connectors, cables, splices and
+  backshells, and whose `io` is the set of connector faces it presents.
+- A **P&ID** is a module in the fluidic domain whose leaves are equipment and
+  whose nets are process lines. Engineers abuse KiCad for this too, and they
+  are not wrong to: symbols on a sheet joined by lines is exactly a netlist.
+
+The consequence is that the electrical export is *one* netlist that runs
+continuously from a die pad on a PCB, through a board connector, a harness, a
+cabinet terminal block, an I/O card terminal, and out to a sensor. The
+disciplinary boundaries are module boundaries and nothing more. They are
+where you cut for *drawings*, not where you cut for *truth*.
+
+### Why a netlist alone is not enough
+
+This is the sharpest constraint on the design, and it is worth stating
+plainly. A netlist collapses topology. If `TT-101.rtd_p`, `X1.3`, `W101.4`,
+`A3.i0_p` are one net, the netlist says only that - a set of ports. But every
+interesting Pathfinder feature needs the *ordered path*:
+
+- "highlight every connector and pin between this signal and this sensor"
+- "which cable do I unplug to isolate this branch"
+- "generate a continuity test for harness W101 in isolation"
+- "compute voltage drop over this run"
+
+So the graph Pathfinder keeps is: **ports, connected by segments, grouped into
+nets.** The net is a derived view. The segment graph is the source of truth.
+Export a netlist when a downstream tool wants one; never work from it.
+
+## 4. Cables are interfaces (with a caveat that matters)
+
+The intuition is right: at the authoring site a cable should be used the way
+an interface is used, and it should carry `gauge`, `length`, `shield`,
+`jacket`, `bundle` as attributes.
+
+```python
+Rtd2Wire = interface(p = Net, n = Net)
+
+probe = Pt100Probe(name = "TT-101", tag = "TT-101")
+jb    = JunctionBox(name = "JB-02")
+
+# A cable is a *generic module* over the interface it carries.
+Cable(
+    name    = "W101",
+    ITF     = Rtd2Wire,
+    A       = probe.rtd,
+    B       = jb.X1_rtd,
+    gauge   = awg(20),
+    length  = mm(2400),
+    shield  = "braid",
+    jacket  = "PUR",
+)
+```
+
+Used like an interface. But it must *evaluate* to a component with two faces
+and per-conductor segments between them, because:
+
+- attributes are per-segment, not per-net (a run through a terminal block is
+  one net and three different wires, with three different lengths);
+- splices, shields, and drain wires are real objects with real failure modes;
+- a harness must be manufacturable and testable *in isolation*, i.e. as a
+  thing with its own boundary and its own connector faces;
+- and, per §3, the path has to survive.
+
+So: **an interface describes what a cable carries; the cable itself is a
+component.** The two are not in tension - the ergonomics are the interface's,
+the identity is the component's. If a cable were only a net bundle, then the
+probe pin and the I/O card terminal would be literally the same net and there
+would be nothing left to trace.
+
+Connector faces get the same treatment: a connector is a component, and a
+mating pair is a connection between two faces whose interfaces must be
+compatible (and whose genders must be opposite).
+
+## 5. Modules, devices, channels
+
+A module becomes a **device** when it declares channels:
+
+```python
+# BeckhoffEL3202.star  - 2-channel RTD input terminal
+inputs = io("inputs", array(Rtd2Wire, 2))
+ec     = io("ec", EtherCatBus)
+
+device(
+    kind      = "EL3202",
+    transport = ethercat(),
+    channels  = [
+        channel(
+            name      = "ch%d" % i,
+            bound_to  = inputs[i],
+            direction = "in",
+            quantity  = temperature,
+            unit      = celsius,
+            encoding  = fixed_point(storage = "i16", scale = 0.1),
+            binding   = coe(index = 0x6000 + 0x10 * i, subindex = 0x11),
+            rate      = hz(100),
+        )
+        for i in range(2)
+    ],
+)
+```
+
+Three claims follow, and they are the core of the whole idea:
+
+**(a) The module definition is the firmware's HAL.** The same declaration that
+tells Pathfinder "channel `ch0` is bound to interface `inputs[0]`" tells the
+firmware "you must expose `ch0` at CoE `0x6000:11` as an i16 scaled by 0.1."
+For a Beckhoff card the firmware is a vendor's and the declaration is a
+transcription of a datasheet. For a device you build yourself, the
+declaration is *generated into* the firmware: channel table, encode/decode,
+transport plumbing. Same file, two directions.
+
+**(b) The channel binding is what makes tracing possible.** `bound_to` is the
+hinge. Without it a channel is just a number on a bus; with it the channel has
+a location in the physical graph, and the path from that location to a tagged
+component is a graph query.
+
+**(c) Devices are not special components.** A device sits in a cabinet module
+like any other component, is wired like any other component, and appears in
+the BOM like any other component. "Device" is a capability, not a category.
+
+## 6. Composite modules: hardware plus software, one boundary
+
+The important generalisation: a module's channels do not have to be
+implemented by firmware on one physical part. A module can wrap components,
+harnessing, *and* a piece of software, and re-export a channel set that is
+about the process rather than about the hardware.
+
+```python
+# BangBangValve.star
+process_a = io("a", Process)
+process_b = io("b", Process)
+do        = io("do", DigitalOut24V)   # consumed from an output card
+pv        = io("pv", Signal(temperature))  # a resolved signal, not a wire
+
+tag = config("tag", str)
+
+valve = SolenoidValve(name = "V", tag = tag, a = process_a, b = process_b)
+Cable(name = "W", ITF = DigitalOut24V, A = do, B = valve.coil,
+      gauge = awg(18), length = mm(1500))
+
+device(
+    kind      = "BangBangValve",
+    runtime   = host("plc-1"),        # where the software actually executes
+    transport = xtce(),
+    channels  = [
+        channel("setpoint", direction = "in",  unit = celsius, persist = True),
+        channel("hysteresis", direction = "in", unit = kelvin, persist = True),
+        channel("enable",   direction = "in",  quantity = boolean),
+        channel("state",    direction = "out", quantity = enum(["off","on","fault"])),
+        channel("cmd",      direction = "out", quantity = boolean,
+                implements = do),      # what it drives, for traceability
+    ],
+    consumes  = [pv],
+    behaviour = "//sw/bangbang.rs",
+)
+```
+
+Notes on why this shape:
+
+- The composite module **consumes** a lower channel (`do`) and **produces**
+  higher ones. The mapping is therefore a *tree*, not a flat table: the
+  telemetry export records both `A4.ch3` (raw digital output) and
+  `PV-204.cmd`, with the second declared as the owner of the first.
+- `runtime = host("plc-1")` gives the composite an address in the same device
+  space as physical devices. Without it "device id" is meaningless for
+  software-only modules, and the observability layer cannot address them
+  uniformly.
+- `consumes = [pv]` is a *signal* input, not a wire. This is the point where
+  the graph and the software layer genuinely meet: the controller is wired to
+  its actuator and *signal-bound* to its measurement, and both bindings are
+  checked at evaluation time.
+- The wrapped raw channel stays visible. Hiding it would break exactly the
+  debugging story that motivates the whole thing. It gets marked as owned, so
+  that a UI can fold it away and a supervisor can refuse manual writes to it.
+
+This is the answer to "how do I abstract a control loop as a component."
+It is the same abstraction mechanism as a PCB subcircuit; the only new thing
+is that one of the leaves is a program.
+
+## 7. The device contract
+
+For the telemetry mapping to mean anything, every device must present the same
+shape, regardless of vendor or transport. That shape is:
+
+```
+device_id           stable identity in the plant address space
+kind, revision      what it is
+transport           ethercat | canopen | xtce-over-udp | ...
+channels[]          name, direction, quantity, unit, encoding,
+                    transport binding, rate, access
+```
+
+Transports differ; the abstract shape does not. A Beckhoff terminal reaches it
+via CoE/PDO description, a CAN device via a DBC-equivalent, a device you write
+firmware for via a generated table. **XTCE is the export format for this
+contract**, not the contract itself - the telemetry dictionary, parameter
+types, and containers are generated from the device declarations.
+
+The practical demand this puts on hardware selection: a part is only a
+first-class ETEE device if its channel set can be described this way. Anything
+else (a 4-20 mA transmitter, a thermocouple) is not a device at all - it is a
+plain component, and its software presence comes from the card that reads it.
+That asymmetry is correct and should not be papered over.
+
+## 8. The telemetry mapping
+
+The central export. It is a table, and its rows are produced by a graph query,
+not authored:
+
+| signal | tag | quantity | dir | device_id | channel | encoding | path |
+|---|---|---|---|---|---|---|---|
+| `TT-101.temperature` | `TT-101` | temperature/°C | in | `ec:3` | `ch0` | i16×0.1 | `TT-101.rtd → W101 → JB-02.X1 → W204 → CAB-1.X7 → A3.inputs[0]` |
+| `PV-204.cmd` | `PV-204` | boolean | out | `ec:4` | `ch3` | pdo bit 3 | `A4.outputs[3] → W301 → K12.coil ⇒ K12.contact → W302 → PV-204.coil` |
+| `PV-204.setpoint` | `PV-204` | temperature/°C | in | `plc-1:bb-204` | `setpoint` | f32 | (software) |
+
+Read in the two directions it is used:
+
+- **Forward (design → software):** signal name from tag. Control code imports
+  `PV-204.setpoint`; it never mentions `ec:4/ch3`.
+- **Reverse (wire → meaning):** `(device_id, channel) → signal`. This is what
+  the observability layer needs. A frame arrives on the bus; the mapping says
+  which signal it is, what it means physically, and which sensor produced it,
+  through which cables and pins.
+
+Signal naming rule (proposal): `<tag>.<role>`, where `role` is the channel
+name of the *owning* module, and the tag is the tagged component the channel
+resolves to. Where a channel resolves to no tagged component, the signal falls
+back to `<device_id>.<channel>` and is marked untagged rather than dropped -
+cabinet supply monitoring is real and should not be invisible.
+
+**This resolves the "insert a Beckhoff card" problem.** Adding a terminal to
+the chain shifts every downstream device's address. Nothing breaks, because no
+software artifact names an address: the telemetry mapping is regenerated, its
+`device_id` column changes, its `signal` column does not. The card itself is
+named by instance (`A4`) rather than by chain position; its address is
+*allocated* by chain order at evaluation. The diff on a card insertion is
+confined to the mapping table and the bus configuration.
+
+## 9. Exports
+
+A Pathfinder project evaluates to one graph and emits, per consumer:
+
+| Export | Domain | Consumer |
+|---|---|---|
+| electrical netlist + segment graph | electrical | E-CAD, PCB layout, harness drawings, cabinet drawings |
+| fluidic netlist + line schedule | fluidic | P&ID sheets, line list, isometrics |
+| BOM (per module, per assembly) | all | purchasing, kitting |
+| wire list / cut list / label list | electrical | harness manufacture |
+| device contracts | software | firmware generation, bus configuration |
+| telemetry mapping | software | observability, HMI, control HAL |
+| XTCE / bus config | software | ground segment, PLC, test benches |
+| test programs | all | harness testers, cabinet testers, HIL |
+
+Note there is no "the export". Each discipline compiles the shared graph into
+its own representation, which is the vision document's central claim made
+concrete.
+
+## 10. What evaluation should reject
+
+- an `Rtd2Wire` connected to a `DigitalOut24V`;
+- a two-conductor interface with one conductor unresolved;
+- two tags resolving to one exclusive input channel;
+- a channel declared `in` used as a command;
+- a channel whose `bound_to` port reaches no tagged component *and* no
+  explicit `untagged = True`;
+- a composite module consuming a signal that does not exist or has the wrong
+  quantity;
+- mating two connector faces of the same gender or incompatible interface;
+- a segment whose gauge is below what its net's declared current requires;
+- a fluid net whose components disagree on medium or pressure class;
+- two devices allocated the same address.
+
+Most of these are library-level rules, not kernel rules. The kernel needs
+identity, ports, segments, nets, interfaces, channels, and a way to attach
+typed facts and validators.
+
+## 11. Open questions
+
+1. **Device identity vs. address.** Resolved for the netlist, still open in
+   general: instances are named (`A4`), addresses are allocated. But what
+   names the instance in a chain of eight identical terminals? Position is
+   the only distinguishing property and is exactly what changes. Options:
+   name by function (`A_RTD_TANK`), name by the first signal it carries, or
+   accept positional names and accept the churn.
+2. **Are interfaces nominal or structural?** `Rtd2Wire` vs. "two compatible
+   conductors". Nominal catches more errors; structural composes better.
+   Zener is nominal; I lean nominal with explicit adapters.
+3. **How are cross-domain behaviours declared?** `coil energised ⇒ contact
+   closed` and `coil energised ⇒ valve open` are needed for path tracing
+   through a relay or a solenoid. A string is not enough. A small declarative
+   form? A truth table? A simulation model that path tracing interrogates?
+4. **How far does a path trace go through a component?** Through a wire,
+   obviously. Through a terminal block, yes. Through a relay contact, only
+   via a declared behaviour. Through a signal conditioner? Through a DC/DC?
+   There is a boundary and I have not found where it is.
+5. **Placement of composite-module software.** `runtime = host("plc-1")` is a
+   sketch. Real systems have a scheduler, a cycle time, and ordering
+   constraints between control blocks. How much of that belongs here?
+6. **Where does simulation attach?** A SPICE model per electrical component
+   and a hydraulic model per fluid component, with Pathfinder providing the
+   topology, is the obvious shape. Whether models are components' properties
+   or a parallel library is open.
+7. **Signal naming collisions.** Two channels on one tag with the same role.
+   Deterministic disambiguation, or an authoring error?
+8. **Serial numbers, calibration, as-built.** The mapping above is a *type*
+   level artifact. Per-unit data (calibration coefficients, as-built cable
+   lengths) has to attach somewhere without forking the design.
+
+## Comparison notes
+
+- **Versus an HDL:** Pathfinder is structural, like an HDL's netlist layer, but
+  there is no behavioural layer - behaviour lives in firmware and in
+  simulation models. What an HDL does not have is domains, tags, and a
+  software address space.
+- **Versus a HAL:** a HAL is what Pathfinder *emits*, not what it is. The
+  usual HAL is written by hand against a board that exists; here it is derived
+  from the design that produced the board.
+- **Versus Zener:** Zener is Pathfinder restricted to one domain, with no
+  channels and no tags. Everything above is meant to be a superset that a
+  Zener project would still be valid in.
+
+## Language choice
+
+Starlark for authoring: hermetic, deterministic, familiar, and an existing
+Rust implementation. Rust for evaluation, because the same graph needs to be
+consumed by edge control software and by web visualisation, and one
+implementation should serve both.
