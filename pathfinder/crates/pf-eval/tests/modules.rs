@@ -1,0 +1,601 @@
+use pf_eval::{evaluate, evaluate_source, evaluate_with_options, EvalError, EvaluateOptions};
+use pf_graph::{AssemblyKind, Binding, Design, Domain, Gender};
+use serde_json::json;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+struct Project(PathBuf);
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "pf-modules-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let project = Self(root);
+        for (path, source) in files {
+            project.write(path, source);
+        }
+        project
+    }
+    fn write(&self, path: &str, source: &str) {
+        let path = self.0.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    }
+    fn build(&self) -> Result<Design, EvalError> {
+        evaluate(&self.0.join("plant.star"))
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn plant_connects_probe_to_card_through_fourteen_ports() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/modules/plant.star");
+    let graph = evaluate(&path).unwrap();
+    assert_eq!(
+        (
+            graph.instances.len(),
+            graph.ports.len(),
+            graph.segments.len()
+        ),
+        (19, 28, 12)
+    );
+    assert_eq!(graph.faces.len(), 2);
+    for face in &graph.faces {
+        assert_eq!(face.connectors.len(), 2);
+        assert_eq!(
+            face.connectors
+                .iter()
+                .filter(|c| c.gender == Gender::Male)
+                .count(),
+            1
+        );
+        assert_eq!(
+            face.connectors
+                .iter()
+                .filter(|c| c.gender == Gender::Female)
+                .count(),
+            1
+        );
+        for connector in &face.connectors {
+            assert!(
+                !graph
+                    .instances
+                    .iter()
+                    .find(|i| i.path == connector.instance)
+                    .unwrap()
+                    .edge
+            );
+        }
+    }
+    for pin in ["1", "2"] {
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| n.ports.contains(&format!("plant/TT-101/TT:{pin}")))
+            .unwrap();
+        assert_eq!(node.domain, Domain::Electrical);
+        assert_eq!(node.ports.len(), 14);
+        assert!(node.ports.contains(&format!("plant/CAB-1/A_RTD:{pin}")));
+        assert_eq!(
+            graph
+                .segments
+                .iter()
+                .filter(|s| node.nets.contains(&s.a))
+                .count(),
+            6
+        );
+    }
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .filter(|i| i.assembly.is_some())
+            .count(),
+        4
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant")
+            .unwrap()
+            .assembly
+            .as_ref()
+            .unwrap()
+            .kind,
+        AssemblyKind::Skid
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/W-FIELD-1/W1")
+            .unwrap()
+            .config["length"],
+        json!({"value": 18000, "unit": "mm"})
+    );
+    assert!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/W101/W")
+            .unwrap()
+            .edge
+    );
+    assert!(graph.bundles.iter().any(|b| b.interface == "Rtd2Wire"));
+    assert!(graph
+        .nets
+        .iter()
+        .all(|n| !n.owner.ends_with("/X") && !n.owner.ends_with("/W")));
+    let json = serde_json::to_string(&graph).unwrap();
+    assert!(!json.contains(env!("CARGO_MANIFEST_DIR")));
+    assert_eq!(serde_json::from_str::<Design>(&json).unwrap(), graph);
+    assert_eq!(evaluate(&path).unwrap(), graph);
+}
+
+#[test]
+fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
+    let project = Project::new(&[
+        ("plant.star", "Leaf = Module('leaf.star')\nitems = [1]\nLeaf(name='A', count=1, items=items)\nLeaf(name='B', count=2, items=items)\nComponent('Check', properties={'items': items})"),
+        ("leaf.star", "count = config('count', int, default=1)\nitems = config('items', list, default=[])\nitems.append(count)\nx = io('x', array(Net, count), optional=True)\nComponent('C', pins={str(i): x[i] for i in range(count)}, properties={'items': items})"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(graph.ports.len(), 3);
+    assert_eq!(
+        graph.nets.iter().filter(|n| n.owner == "plant/A").count(),
+        1
+    );
+    assert_eq!(
+        graph.nets.iter().filter(|n| n.owner == "plant/B").count(),
+        2
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/A/C")
+            .unwrap()
+            .properties["items"],
+        json!([1, 1])
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/B/C")
+            .unwrap()
+            .properties["items"],
+        json!([1, 2])
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/Check")
+            .unwrap()
+            .properties["items"],
+        json!([1])
+    );
+}
+
+#[test]
+fn loaded_config_defaults_are_copied_into_each_instance() {
+    let project = Project::new(&[
+        ("plant.star", "Leaf=Module('leaf.star')\nLeaf(name='A')\nLeaf(name='B')"),
+        ("defaults.star", "DEFAULT=[1]"),
+        ("leaf.star", "load('defaults.star', 'DEFAULT')\nitems=config('items', list, default=DEFAULT)\nitems.append(2)\nComponent('C', properties={'items':items})"),
+    ]);
+    let graph = project.build().unwrap();
+    for path in ["plant/A/C", "plant/B/C"] {
+        assert_eq!(
+            graph
+                .instances
+                .iter()
+                .find(|i| i.path == path)
+                .unwrap()
+                .properties["items"],
+            json!([1, 2])
+        );
+    }
+}
+
+#[test]
+fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
+    let project = Project::new(&[
+        ("plant.star", "load('lib/factory.star', 'make', 'RATING')\nmake('A')\nComponent('C', properties={'rating': RATING})"),
+        ("lib/factory.star", "Leaf = Module('leaf.star')\nRATING = 42\ndef make(name):\n    return Leaf(name=name)"),
+        ("lib/leaf.star", "Component('C', pins=['p'])"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/A")
+            .unwrap()
+            .module,
+        "lib/leaf.star"
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/C")
+            .unwrap()
+            .properties["rating"],
+        42
+    );
+    project.write(
+        "lib/factory.star",
+        "RATING = 43\ndef make(name):\n    return Component(name, pins=['p'])",
+    );
+    let changed = project.build().unwrap();
+    assert_eq!(
+        changed
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/C")
+            .unwrap()
+            .properties["rating"],
+        43
+    );
+    assert!(changed.ports.iter().any(|p| p.id == "plant/A:p"));
+}
+
+#[test]
+fn module_constructed_inside_loaded_helper_uses_the_helper_directory() {
+    let project = Project::new(&[
+        ("plant.star", "load('lib/factory.star', 'make')\nmake('A')"),
+        (
+            "lib/factory.star",
+            "def make(name):\n    return Module('leaf.star')(name=name)",
+        ),
+        ("lib/leaf.star", "Component('C', pins=['p'])"),
+    ]);
+    assert!(project
+        .build()
+        .unwrap()
+        .ports
+        .iter()
+        .any(|p| p.id == "plant/A/C:p"));
+}
+
+#[test]
+fn interface_keyword_views_arrays_and_slices_keep_original_nets() {
+    let project = Project::new(&[
+        ("plant.star", "load('types.star', 'Pair', 'Bus')\nLeaf = Module('leaf.star')\na = Net('a')\nb = Net('b')\nview = Pair(p=a, n=b)\nbus = Bus('bus', pair=view, channels=[a,b])\nLeaf(name='L', signal=bus, spare=[a,b][1:])\nComponent('C', properties={'fields': Pair.fields})"),
+        ("types.star", "Pair = interface(p=Net, n=Net)\nBus = interface(pair=Pair, channels=array(Net, 2))"),
+        ("leaf.star", "load('types.star', 'Bus')\nsignal = io('signal', Bus)\nspare = io('spare', array(Net, 1))\nComponent('C', pins={'p': signal.pair.p, 'n': signal['channels'][1], 'spare': spare[0]})"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(graph.nets.len(), 2);
+    assert_eq!(
+        graph.ports.iter().find(|p| p.name == "p").unwrap().net,
+        "plant/net:a"
+    );
+    assert_eq!(
+        graph.ports.iter().find(|p| p.name == "spare").unwrap().net,
+        "plant/net:b"
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/C")
+            .unwrap()
+            .properties["fields"],
+        json!(["p", "n"])
+    );
+    let leaf = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/L")
+        .unwrap();
+    assert_eq!(
+        leaf.io["spare"],
+        Binding::Array(vec![Binding::Ref("plant/net:b".into())])
+    );
+}
+
+#[test]
+fn interfaces_are_nominal_and_mismatch_is_reported_at_the_call() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "load('types.star', 'Other')\nLeaf = Module('leaf.star')\nLeaf(name='L', x=Other('x'))",
+        ),
+        (
+            "types.star",
+            "Pair = interface(p=Net, n=Net)\nOther = interface(p=Net, n=Net)",
+        ),
+        ("leaf.star", "load('types.star', 'Pair')\nx = io('x', Pair)"),
+    ]);
+    let error = project.build().unwrap_err();
+    assert!(error.diagnostic.at.contains("plant.star:3:"), "{error}");
+    assert!(error.diagnostic.message.contains("interface mismatch"));
+    assert!(error.diagnostic.message.contains("Pair"));
+}
+
+#[test]
+fn required_io_can_be_connected_after_instantiation() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "Leaf = Module('leaf.star')\na = Leaf(name='A')\nb = Leaf(name='B', x=a.x)",
+        ),
+        (
+            "leaf.star",
+            "x = io('x', Net)\nComponent('C', pins={'p': x})",
+        ),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(graph.nets.len(), 1);
+    assert_eq!(graph.nodes[0].ports.len(), 2);
+    project.write("plant.star", "Module('leaf.star')(name='A')");
+    let error = project.build().unwrap_err();
+    assert!(error.to_string().contains("dangling required io"));
+    assert!(error.diagnostic.at.contains("leaf.star:1:"));
+}
+
+#[test]
+fn each_required_interface_field_must_be_connected() {
+    let project = Project::new(&[
+        ("plant.star", "leaf = Module('leaf.star')(name='L')\nComponent('C', pins={'p': leaf.x.p})"),
+        ("leaf.star", "Pair = interface(p=Net, n=Net)\nx = io('x', Pair)\nComponent('C', pins={'p': x.p, 'n': x.n})"),
+    ]);
+    assert!(project
+        .build()
+        .unwrap_err()
+        .to_string()
+        .contains("dangling required io"));
+}
+
+#[test]
+fn standalone_segments_stay_in_their_declaring_module() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "a=Net()\nb=Net()\ns=segment(a,b)\nModule('leaf.star')(name='L')",
+        ),
+        ("leaf.star", "a=Net()\nb=Net()\nsegment(a,b)"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(
+        graph
+            .segments
+            .iter()
+            .map(|s| s.owner.as_str())
+            .collect::<Vec<_>>(),
+        ["plant/L", "plant"]
+    );
+    assert_eq!(graph.nodes.len(), 2);
+}
+
+#[test]
+fn assemblies_and_standard_quantity_exports_evaluate() {
+    let project = Project::new(&[
+        ("plant.star", "load('@pf/assembly.star', 'Skid')\nload('@pf/quantities.star', 'mm')\nModule('board.star')(name='B', size=mm(12))\nSkid(frame=Part(mpn='frame'))"),
+        ("board.star", "load('@pf/assembly.star', 'Board')\nload('@pf/quantities.star', 'mm')\nsize = config('size', mm)\nBoard(size=size)"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(
+        graph.instances[0].assembly.as_ref().unwrap().kind,
+        AssemblyKind::Skid
+    );
+    assert_eq!(
+        graph.instances[1].assembly.as_ref().unwrap().kind,
+        AssemblyKind::Board
+    );
+    assert_eq!(
+        graph.instances[1].config["size"],
+        json!({"value":12,"unit":"mm"})
+    );
+}
+
+#[test]
+fn type_config_and_interface_metadata_survive_repeated_loads() {
+    let project = Project::new(&[
+        ("plant.star", "load('types.star', 'Pair')\nModule('leaf.star')(name='L', ITF=Pair)"),
+        ("types.star", "Pair = interface(p=Net, n=Net, cable={'gauge': mm2(0.5)})"),
+        ("leaf.star", "ITF = config('ITF', Interface)\ngauge = config('gauge', mm2, default=ITF.cable.gauge)\nx = io('x', ITF, optional=True)"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(graph.instances[1].config["ITF"], json!({"type":"Pair"}));
+    assert_eq!(
+        graph.instances[1].config["gauge"],
+        json!({"value":0.5,"unit":"mm2"})
+    );
+    assert_eq!(graph.bundles[0].interface, "Pair");
+}
+
+#[test]
+fn invalid_config_and_io_declarations_produce_source_errors() {
+    for (leaf, args, expected) in [
+        (
+            "n = config('n', int, default=1)",
+            ", typo=2",
+            "unknown io/config argument",
+        ),
+        ("n = config('n', int)", "", "missing required config"),
+        ("n = config('n', int)", ", n=True", "expects int"),
+        ("n = config('n', list)", ", n=(1,2)", "expects list"),
+        ("n = config('n', int, default='bad')", "", "expects int"),
+        (
+            "n = config('n', str, allowed=['a','b'])",
+            ", n='c'",
+            "allowed values",
+        ),
+        ("n = config('n', mm)", ", n=bar(2)", "expects mm"),
+        (
+            "x = io('x', array(Net,2))",
+            ", x=[Net()]",
+            "interface mismatch",
+        ),
+        ("x = io('x', Net)", ", x=Line()", "interface mismatch"),
+        ("x = io('x', str)", "", "io requires"),
+        (
+            "x = io('x', Net, optional=True)\ny = config('x', int, default=0)",
+            "",
+            "duplicate io/config",
+        ),
+        (
+            "xs = [io('x'+str(i), Net, optional=True) for i in range(2)]",
+            "",
+            "direct top-level assignment",
+        ),
+        (
+            "def make():\n    return io('x', Net, optional=True)\nx = make()",
+            "",
+            "direct top-level assignment",
+        ),
+        ("array(Net,-1)", "", "nonnegative"),
+        ("Board()\nCabinet()", "", "already declares an assembly"),
+    ] {
+        let project = Project::new(&[("leaf.star", leaf)]);
+        project.write(
+            "plant.star",
+            &format!("Module('leaf.star')(name='L'{args})"),
+        );
+        let error = project.build().expect_err(leaf);
+        assert!(
+            error.to_string().contains(expected),
+            "{leaf}: expected {expected}, got {error}"
+        );
+        assert!(error.diagnostic.at.contains(".star:"), "{error}");
+    }
+}
+
+#[test]
+fn invalid_bundle_fields_and_module_exports_are_rejected() {
+    for source in [
+        "T=interface(p=Net)\nT(q=Net())",
+        "T=interface(p=Net)\nT(p=Line())",
+        "T=interface(p=Net)\nT()['q']",
+        "T=interface(p=Net)\nT().q",
+        "T=interface(p=Net)\nT()[1]",
+        "interface(fields=Net)",
+        "interface(p=str)",
+    ] {
+        assert!(evaluate_source("plant.star", source).is_err(), "{source}");
+    }
+    let project = Project::new(&[
+        ("plant.star", "Module('leaf.star')(name='L').missing"),
+        ("leaf.star", "pass"),
+    ]);
+    assert!(project.build().unwrap_err().to_string().contains("missing"));
+}
+
+#[test]
+fn libraries_cannot_instantiate_hardware_at_load_time() {
+    for source in [
+        "x=Net()",
+        "x=Component('X')",
+        "x=io('x',Net)",
+        "Board()",
+        "T=interface(p=Net)\nx=T()",
+    ] {
+        let project = Project::new(&[
+            ("plant.star", "load('lib.star', 'x')"),
+            ("lib.star", source),
+        ]);
+        assert!(
+            project
+                .build()
+                .unwrap_err()
+                .to_string()
+                .contains("load() time"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn dependency_cycles_report_errors_without_recursing_forever() {
+    let project = Project::new(&[
+        ("plant.star", "load('a.star', 'x')"),
+        ("a.star", "load('b.star', 'x')"),
+        ("b.star", "load('a.star', 'x')"),
+    ]);
+    assert!(project
+        .build()
+        .unwrap_err()
+        .to_string()
+        .contains("cyclic module dependency"));
+    project.write("plant.star", "Module('a.star')(name='A')");
+    project.write("a.star", "Module('a.star')(name='A')");
+    assert!(project
+        .build()
+        .unwrap_err()
+        .to_string()
+        .contains("cyclic module dependency"));
+}
+
+#[test]
+fn missing_load_symbols_and_paths_are_source_errors() {
+    let project = Project::new(&[
+        ("plant.star", "load('lib.star', 'missing')"),
+        ("lib.star", "value=1"),
+    ]);
+    assert!(project.build().unwrap_err().to_string().contains("missing"));
+    project.write("plant.star", "Module('missing.star')(name='L')");
+    assert!(project
+        .build()
+        .unwrap_err()
+        .to_string()
+        .contains("cannot resolve"));
+}
+
+#[test]
+fn custom_standard_library_root_is_supported() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "load('@pf/value.star', 'VALUE')\nComponent('C', properties={'value':VALUE})",
+        ),
+        ("custom/value.star", "VALUE=7"),
+    ]);
+    let options = EvaluateOptions {
+        std_root: Some(project.0.join("custom")),
+        ..Default::default()
+    };
+    let graph = evaluate_with_options(&project.0.join("plant.star"), &options).unwrap();
+    assert_eq!(graph.instances[1].properties["value"], 7);
+}
+
+#[test]
+fn connector_faces_require_one_male_and_one_female() {
+    let project = Project::new(&[]);
+    let header = "T=interface(p=Net)\nface=T('face')\nC=Module('@pf/generics/Connector.star')\n";
+    for genders in [
+        vec!["male"],
+        vec!["male", "male"],
+        vec!["female", "female"],
+        vec!["male", "female", "male"],
+    ] {
+        let mut source = header.to_owned();
+        for (i, gender) in genders.iter().enumerate() {
+            source.push_str(&format!(
+                "C(name='X{i}', ITF=T, face=face, back=T(), gender='{gender}')\n"
+            ));
+        }
+        project.write("plant.star", &source);
+        assert!(project
+            .build()
+            .unwrap_err()
+            .to_string()
+            .contains("exactly one male and one female"));
+    }
+    project.write("plant.star", &format!("{header}C(name='M',ITF=T,face=face,back=T(),gender='male')\nC(name='F',ITF=T,face=face,back=T(),gender='female')"));
+    assert_eq!(project.build().unwrap().faces.len(), 1);
+}

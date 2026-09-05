@@ -253,6 +253,10 @@ impl Design {
                 .collect();
             instance.edge = instance.kind == InstanceKind::Component
                 && instance.declarations.is_empty()
+                && !self
+                    .faces
+                    .iter()
+                    .any(|face| face.connectors.iter().any(|c| c.instance == instance.path))
                 && !ends.is_empty()
                 && !ports.is_empty()
                 && ports.iter().all(|p| ends.contains(&p.net));

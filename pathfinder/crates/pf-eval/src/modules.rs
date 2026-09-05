@@ -1,0 +1,408 @@
+use crate::{
+    absolute, globals,
+    interfaces::{
+        Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
+    },
+    values::ComponentValue,
+    EvalError, FaceEntry, RequiredIo, Store,
+};
+use allocative::Allocative;
+use anyhow::{anyhow, bail, ensure};
+use pf_graph::{Assembly, AssemblyKind, Attributes, Connector, Gender, InstanceKind};
+use starlark::{
+    environment::GlobalsBuilder,
+    eval::{Arguments, Evaluator},
+    starlark_module, starlark_simple_value,
+    values::{
+        dict::DictRef, list::ListRef, none::NoneType, starlark_value, Heap, NoSerialize,
+        ProvidesStaticType, StarlarkPagablePanic, StarlarkValue, Value, ValueLike,
+    },
+};
+use std::{
+    collections::BTreeMap,
+    fmt, fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct ModuleValue {
+    pub path: String,
+    #[allocative(skip)]
+    pub io: BTreeMap<String, IoValue>,
+}
+starlark_simple_value!(ModuleValue);
+impl fmt::Display for ModuleValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "module({})", self.path)
+    }
+}
+#[starlark_value(type = "module_instance")]
+impl<'v> StarlarkValue<'v> for ModuleValue {
+    fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        self.io.get(name).map(|v| v.alloc(heap))
+    }
+    fn dir_attr(&self) -> Vec<String> {
+        self.io.keys().cloned().collect()
+    }
+    fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        let name = index
+            .unpack_str()
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("io name must be a string")))?;
+        self.get_attr(name, heap).ok_or_else(|| {
+            starlark::Error::new_other(anyhow!("unknown io {name} on {}", self.path))
+        })
+    }
+}
+
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct ModuleCallable {
+    pub path: PathBuf,
+}
+starlark_simple_value!(ModuleCallable);
+impl fmt::Display for ModuleCallable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Module({})", self.path.display())
+    }
+}
+#[starlark_value(type = "module")]
+impl<'v> StarlarkValue<'v> for ModuleCallable {
+    fn invoke(
+        &self,
+        _me: Value<'v>,
+        args: &Arguments<'v, '_>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        args.no_positional_args(eval.heap())?;
+        let result = (|| -> anyhow::Result<_> {
+            let store = globals::store(eval)?;
+            store.require_instance()?;
+            let mut params = BTreeMap::new();
+            let mut name = None;
+            for (key, value) in args.names_map().map_err(|e| e.into_anyhow())? {
+                if key.as_str() == "name" {
+                    name = Some(
+                        value
+                            .unpack_str()
+                            .ok_or_else(|| anyhow!("module name must be a string"))?
+                            .to_owned(),
+                    );
+                } else {
+                    params.insert(
+                        key.as_str().to_owned(),
+                        Argument::capture(value, &store.globals, 0)?,
+                    );
+                }
+            }
+            let name = name.ok_or_else(|| anyhow!("Module call requires name="))?;
+            let at = location(eval);
+            let source = fs::read_to_string(&self.path)
+                .map_err(|e| anyhow!("cannot read {}: {e}", self.path.display()))?;
+            store.state.borrow_mut().builder.begin_instance(
+                &name,
+                &store.label(&self.path),
+                InstanceKind::Module,
+            )?;
+            let result = store.evaluate_instance(
+                &self.path,
+                &self.path.to_string_lossy(),
+                &source,
+                params,
+                &at,
+            );
+            let close = store.state.borrow_mut().builder.end_instance();
+            let value = result?;
+            close?;
+            Ok(value)
+        })();
+        result
+            .map(|v| eval.heap().alloc(v))
+            .map_err(starlark::Error::new_other)
+    }
+}
+
+fn location(eval: &Evaluator) -> String {
+    eval.call_stack_top_location()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "<native>".into())
+}
+
+fn declare(store: &Store, name: &str, at: &str) -> anyhow::Result<Option<Argument>> {
+    store.require_instance()?;
+    ensure!(
+        name != "name",
+        "name is reserved for the module instance name"
+    );
+    let mut contexts = store.contexts.borrow_mut();
+    let context = contexts.last_mut().unwrap();
+    ensure!(context.declaration_sites.contains(at), "io/config must be declared by a direct top-level assignment; declarations in functions or comprehensions are not supported");
+    ensure!(
+        context.declared.insert(name.into()),
+        "duplicate io/config declaration {name}"
+    );
+    Ok(context.args.get(name).cloned())
+}
+
+fn config_matches(ty: &TypeSpec, value: Value) -> bool {
+    match ty {
+        TypeSpec::Scalar(name) if name == "str" => value.unpack_str().is_some(),
+        TypeSpec::Scalar(name) if name == "Interface" => {
+            value.downcast_ref::<InterfaceValue>().is_some()
+        }
+        TypeSpec::Scalar(name) if name == "Part" => {
+            value.downcast_ref::<crate::values::PartValue>().is_some()
+        }
+        TypeSpec::Scalar(name) if matches!(name.as_str(), "mm" | "mm2" | "bar" | "DN") => {
+            let Ok(json) = globals::metadata(value, 0) else {
+                return false;
+            };
+            json.get("unit").and_then(|v| v.as_str()) == Some(name.as_str())
+                && json.get("value").is_some_and(|v| v.is_number())
+        }
+        TypeSpec::Scalar(name) => value.get_type() == name,
+        _ => IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)),
+    }
+}
+
+fn assembly(kind: AssemblyKind, kwargs: Value, eval: &Evaluator) -> anyhow::Result<NoneType> {
+    let store = globals::store(eval)?;
+    store.require_instance()?;
+    let attrs = Argument::capture(kwargs, &store.globals, 0)?.json(store);
+    let attrs: Attributes = serde_json::from_value(attrs)?;
+    let mut state = store.state.borrow_mut();
+    let instance = state.builder.current_instance_mut();
+    ensure!(
+        instance.assembly.is_none(),
+        "{} already declares an assembly",
+        instance.path
+    );
+    instance.assembly = Some(Assembly { kind, attrs });
+    Ok(NoneType)
+}
+
+#[starlark_module]
+pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
+    fn Module(path: &str, eval: &mut Evaluator) -> anyhow::Result<ModuleCallable> {
+        let store = globals::store(eval)?;
+        let origin = eval
+            .call_stack_top_location()
+            .map(|span| absolute(Path::new(span.filename())))
+            .unwrap_or_else(|| store.contexts.borrow().last().unwrap().path.clone());
+        Ok(ModuleCallable {
+            path: store.resolve(path, &origin)?,
+        })
+    }
+
+    fn Interface() -> anyhow::Result<NoneType> {
+        bail!("Interface is a config type; use interface(...) to define one")
+    }
+
+    fn interface(
+        #[starlark(kwargs)] kwargs: Value,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<InterfaceValue> {
+        let store = globals::store(eval)?;
+        let mut fields = BTreeMap::new();
+        let mut field_order = Vec::new();
+        let mut attrs = Attributes::new();
+        for (key, value) in DictRef::from_value(kwargs).unwrap().iter() {
+            let name = key.unpack_str().unwrap();
+            ensure!(
+                name != "fields",
+                "fields is reserved for the interface field list"
+            );
+            if let Ok(ty) = TypeSpec::from_value(value, &store.globals) {
+                ensure!(
+                    ty.is_io(),
+                    "interface field {name} must be Net, Line, interface, or array"
+                );
+                fields.insert(name.into(), ty);
+                field_order.push(name.into());
+            } else {
+                attrs.insert(name.into(), globals::metadata(value, 0)?);
+            }
+        }
+        let span = eval
+            .call_stack_top_location()
+            .ok_or_else(|| anyhow!("interface requires a source location"))?;
+        let label = store.label(&absolute(Path::new(span.filename())));
+        let key = format!(
+            "{label}{}",
+            span.to_string()
+                .strip_prefix(span.filename())
+                .unwrap_or_default()
+        );
+        Ok(InterfaceValue {
+            spec: InterfaceSpec {
+                key,
+                fields,
+                field_order,
+                attrs,
+            },
+        })
+    }
+
+    fn array(r#type: Value, n: i32, eval: &mut Evaluator) -> anyhow::Result<ArrayType> {
+        ensure!(n >= 0, "array length must be nonnegative");
+        let element = TypeSpec::from_value(r#type, &globals::store(eval)?.globals)?;
+        ensure!(
+            element.is_io(),
+            "array elements must be Net, Line, interface, or array"
+        );
+        Ok(ArrayType {
+            element,
+            len: n as usize,
+        })
+    }
+
+    fn io<'v>(
+        name: &str,
+        r#type: Value<'v>,
+        #[starlark(require = named, default = false)] optional: bool,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let store = globals::store(eval)?;
+        let at = location(eval);
+        let supplied = declare(store, name, &at)?;
+        let ty = TypeSpec::from_value(r#type, &store.globals)?;
+        ensure!(ty.is_io(), "io requires Net, Line, interface, or array");
+        let value = if let Some(value) = &supplied {
+            let value = IoValue::from_value(value.alloc(eval.heap(), &store.globals))?;
+            if !ty.matches_io(&value) {
+                return Err(EvalError::new(
+                    &store.contexts.borrow().last().unwrap().called_at,
+                    format!(
+                        "interface mismatch for io {name:?}: expected {} (declared at {at})",
+                        ty.label(store)
+                    ),
+                )
+                .into());
+            }
+            value
+        } else {
+            store.fresh_io(&ty, &format!("io.{}", globals::implicit_name(name)))?
+        };
+        {
+            let mut state = store.state.borrow_mut();
+            let owner = state.builder.current_instance().path.clone();
+            state
+                .builder
+                .current_instance_mut()
+                .io
+                .insert(name.into(), value.binding());
+            if supplied.is_none() && !optional {
+                state.required.push(RequiredIo {
+                    owner,
+                    name: name.into(),
+                    nets: value.nets(),
+                    at,
+                });
+            }
+        }
+        store
+            .contexts
+            .borrow_mut()
+            .last_mut()
+            .unwrap()
+            .exports
+            .insert(name.into(), value.clone());
+        Ok(value.alloc(eval.heap()))
+    }
+
+    fn config<'v>(
+        name: &str,
+        r#type: Value<'v>,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+        #[starlark(require = named)] allowed: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let store = globals::store(eval)?;
+        let at = location(eval);
+        let supplied = declare(store, name, &at)?;
+        let ty = TypeSpec::from_value(r#type, &store.globals)?;
+        let value = match supplied {
+            Some(value) => value.alloc(eval.heap(), &store.globals),
+            None => default.ok_or_else(|| anyhow!("missing required config {name:?}"))?,
+        };
+        let allowed = allowed
+            .map(|v| ListRef::from_value(v).ok_or_else(|| anyhow!("allowed must be a list")))
+            .transpose()?;
+        if let Some(allowed) = allowed {
+            let mut matched = false;
+            for choice in allowed.iter() {
+                matched |= value.equals(choice).map_err(|e| e.into_anyhow())?;
+            }
+            ensure!(matched, "config {name:?} is not one of its allowed values");
+        }
+        let nullable = value.is_none()
+            && (default.is_some_and(|v| v.is_none())
+                || allowed.is_some_and(|values| values.iter().any(|v| v.is_none())));
+        ensure!(
+            nullable || config_matches(&ty, value),
+            "config {name:?} expects {}",
+            ty.label(store)
+        );
+        let owned = Argument::capture(value, &store.globals, 0)?;
+        store
+            .state
+            .borrow_mut()
+            .builder
+            .current_instance_mut()
+            .config
+            .insert(name.into(), owned.json(store));
+        Ok(owned.alloc(eval.heap(), &store.globals))
+    }
+
+    fn Board(#[starlark(kwargs)] kwargs: Value, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
+        assembly(AssemblyKind::Board, kwargs, eval)
+    }
+    fn Cabinet(
+        #[starlark(kwargs)] kwargs: Value,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<NoneType> {
+        assembly(AssemblyKind::Cabinet, kwargs, eval)
+    }
+    fn Harness(
+        #[starlark(kwargs)] kwargs: Value,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<NoneType> {
+        assembly(AssemblyKind::Harness, kwargs, eval)
+    }
+    fn Skid(#[starlark(kwargs)] kwargs: Value, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
+        assembly(AssemblyKind::Skid, kwargs, eval)
+    }
+
+    fn _connector_face(
+        face: Value,
+        gender: &str,
+        component: Value,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        let face = face
+            .downcast_ref::<BundleValue>()
+            .ok_or_else(|| anyhow!("connector face must be an interface bundle"))?;
+        let component = component
+            .downcast_ref::<ComponentValue>()
+            .ok_or_else(|| anyhow!("connector must refer to a component"))?;
+        let gender = match gender {
+            "male" => Gender::Male,
+            "female" => Gender::Female,
+            _ => bail!("connector gender must be male or female"),
+        };
+        store
+            .state
+            .borrow_mut()
+            .faces
+            .entry(face.id.clone())
+            .or_default()
+            .push(FaceEntry {
+                connector: Connector {
+                    instance: component.path.clone(),
+                    gender,
+                },
+                at: location(eval),
+            });
+        Ok(NoneType)
+    }
+}

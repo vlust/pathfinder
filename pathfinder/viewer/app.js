@@ -26,6 +26,10 @@ for (const instance of design.instances) {
   const title = document.createElement("h2");
   title.textContent = instance.path.split("/").at(-1);
   header.appendChild(title);
+  const path = document.createElement("p");
+  path.className = "instance-path";
+  path.textContent = instance.path;
+  header.appendChild(path);
   const description = [instance.part?.manufacturer, instance.part?.mpn].filter(Boolean).join(" · ");
   if (description) {
     const part = document.createElement("p");

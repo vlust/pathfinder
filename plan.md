@@ -13,18 +13,29 @@ cable, its terminals and its card channel appear, highlighted as new.
 
 ## Implementation status
 
-Phases 0–2 are implemented in `pathfinder/`: the workspace, graph model,
-builder, node derivation, JSON round-trip, record diff, and single-file
-Starlark evaluator. `pf build <file.star>` supports nets, components, port
-handles, parts, segments, and quantities. The static HTML shows component
-boxes with ports colored by domain. `pf build --demo` still supports the
-hand-written IR fixture.
+Phases 0–3 are implemented in `pathfinder/`: the workspace, graph model,
+builder, node derivation, JSON round-trip, record diff, and Starlark evaluator.
+`pf build <file.star>` supports nets, components, port handles, parts,
+segments, quantities, loads, per-instance module evaluation, typed io/config,
+interfaces/arrays, assemblies, and connector-face pairing. The static HTML
+shows component boxes with ports colored by domain and full instance paths.
+`pf build --demo` still supports the hand-written IR fixture.
 
 The reduced `tests/fixtures/parts/SolenoidValve.star` builds with four separate
 ports in two domains; `Wire.star` demonstrates two cable cores between
-connectors. Phase 3 (module loading, io/config, interfaces, assemblies) is
-next. The showcase does not evaluate yet. See `pathfinder/README.md` for
+connectors. `tests/fixtures/modules/plant.star` builds a cabinet, harness,
+junction box, and probe with fourteen ports and six segments per RTD conductor
+from the probe to the card. The `std/` directory contains the reduced generic
+cable and connector modules. Phase 4 (the stand-1 example and CLI exports/watch)
+is next. The showcase does not evaluate yet. See `pathfinder/README.md` for
 commands and the exact implemented language subset.
+
+Phase 3 semantic clarification: omitted required IO creates fresh nets so
+the parent can connect an exported handle after instantiation. Its dangling
+check runs after the full graph is built, on every leaf net of that IO.
+Supplied IO types and unknown io/config argument names are checked during
+instantiation. `load()` libraries provide definitions and values; hardware
+is instantiated through `Module(...)`, in a fresh environment each time.
 
 Review clarifications applied before phase 1:
 

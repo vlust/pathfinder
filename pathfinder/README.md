@@ -1,13 +1,14 @@
 # Pathfinder
 
-Implementation of [the v0 plan](../plan.md). Phases 0–2 are implemented:
+Implementation of [the v0 plan](../plan.md). Phases 0–3 are implemented:
 the Rust workspace, graph IR, builder, node derivation, JSON serialization,
-record diff, single-file Starlark evaluator, and a static viewer with component
-boxes and ports colored by domain.
+record diff, Starlark modules, typed interfaces and configuration, assemblies,
+connector-face checks, and a static viewer with component boxes and ports
+colored by domain.
 
-Module loading, `io`, `config`, interfaces, and assemblies start in phase 3.
-`check`, `netlist`, `bom`, `watch`, and the interactive assembly viewer are
-still planned. The dream examples in `../examples/` remain design documents.
+The `stand-1` example, `check`, `netlist`, `bom`, and `watch` start in phase 4.
+Interactive assembly navigation, tracing, and visual diff are planned for
+phase 5. The dream examples in `../examples/` remain design documents.
 
 ## Run
 
@@ -19,6 +20,7 @@ cargo run -p pf-cli -- build --help
 cargo run -p pf-cli -- build --demo -o ../out
 cargo run -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/valve
 cargo run -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
+cargo run -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules
 ```
 
 If Rust is installed but Cargo is not on your PATH, first run
@@ -33,6 +35,12 @@ ports. All four remain separate nodes: a normally closed valve does not
 declare unconditional continuity. The wire fixture demonstrates two cable
 cores between connectors, using component port handles.
 
+The multi-file plant builds a cabinet, harness, junction box, and probe. Each
+of its two RTD conductors connects the probe to the card through fourteen
+ports and six physical segments. It has 19 instances, 28 ports, 12 segments,
+two mated connector faces, and four assemblies. Four unused optional shield
+nets remain isolated, so the IR contains six nodes in total.
+
 ## Implemented Starlark subset
 
 The evaluator uses [starlark-rust](https://docs.rs/starlark/0.14.2/starlark/)
@@ -42,10 +50,16 @@ with the standard dialect and these additional globals:
 |---|---|
 | `Net(name=None)` | Create an electrical net |
 | `Line(name=None)` | Create a fluidic net |
-| `Component(name, *, pins=None, part=None, segments=None, properties=None, tag=None)` | Declare a leaf component and return its port handles |
+| `Component(name, *, pins=None, part=None, segments=None, properties=None, tag=None, prefix=None)` | Declare a leaf component and return its port handles; an optional prefix is recorded in properties |
 | `Part(**fields)` | Capture arbitrary JSON part metadata |
 | `segment(a, b, *, kind="wire", **attrs)` | Declare unconditional continuity between two nets in the same domain |
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
+| `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
+| `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
+| `config(name, type, *, default=..., allowed=...)` | Resolve and validate a module parameter |
+| `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
+| `array(type, n)` | Define a fixed-length array of connections |
+| `Board(**attrs)`, `Cabinet(**attrs)`, `Harness(**attrs)`, `Skid(**attrs)` | Declare the current module's assembly |
 
 `pins` accepts either a dictionary of net handles or a list of electrical pin
 names. A dictionary entry with `None` also declares an unbound electrical pin.
@@ -68,7 +82,7 @@ Component(
 `component.pin` and `component["pin"]` return the same net. Indexing supports
 numeric-looking or dotted pin names; unknown pins are errors. Nets cannot be
 forged by passing strings. A segment in `Component(..., segments=[...])`
-belongs to that component; a standalone segment belongs to the root module.
+belongs to that component; a standalone segment belongs to its declaring module.
 Each segment declaration may be attached to only one component, once.
 
 Quantities serialize as `{"value": 2500, "unit": "mm"}`. They support equality
@@ -78,16 +92,97 @@ including nested quantities. Metadata dictionary keys must be strings and
 numbers must be finite. Cycles or nesting beyond 64 levels are rejected.
 
 Functions, comprehensions, lists, dictionaries, and standard Starlark builtins
-work within one file. `load()` explicitly reports that phase 3 is pending;
-`Module`, `io`, `config`, `interface`, assembly declarations, behaviours, and
-fittings are not registered yet. Evaluation errors include their source
-file and span. A failed evaluation leaves previous build artifacts intact.
+work in source files and loaded helpers. Behaviours, fittings, dimensional
+units, channels, and overlays remain outside the implemented language.
+Evaluation errors include their source file and span. A failed evaluation
+leaves previous build artifacts intact.
 
 `pf_eval::evaluate(path)` reads a file; `evaluate_source(filename, source)`
-supports in-memory callers. Both create a fresh evaluator and return a
-canonical `Design` or an `EvalError` carrying a graph `Diagnostic`. The root
-instance name comes from the file stem. The IR records the source basename
-so absolute and relative invocations of a single file produce the same graph.
+supports in-memory callers with dependencies resolved relative to that filename.
+Both return a canonical `Design` or an `EvalError` carrying a graph `Diagnostic`.
+The root instance name comes from the file stem. Source module paths in the IR
+are relative to the project root, or start with `@pf/` for standard modules.
+
+## Modules, interfaces, and assemblies
+
+Each `Module(path)` call evaluates in a fresh Starlark environment. Values
+passed as config and config defaults are copied into the new environment;
+mutable lists and dictionaries are not shared between instances. Connections
+keep their net/bundle IDs across those environments. The returned module
+handle exposes its declared IO as `instance.x` or `instance["x"]`.
+
+For example, `endpoint.star` can contain:
+
+```python
+n = config("n", int, default=2)
+x = io("x", array(Net, n))
+Component("X", pins={str(i): x[i] for i in range(n)})
+Board()
+```
+
+Its parent can instantiate and connect two copies:
+
+```python
+Endpoint = Module("endpoint.star")
+a = Endpoint(name="A", n=2)
+Endpoint(name="B", n=2, x=a.x)
+Skid()
+```
+
+An omitted IO gets fresh owner-local nets, including omitted optional IO.
+Required IO may be wired after instantiation: after the complete graph is
+built, each leaf net of omitted required IO must share a node with a port
+outside its declaring module. Otherwise evaluation reports dangling required
+IO at the declaration. Supplied IO is checked against its declared type at
+the module call. Unknown argument names and duplicate declarations are errors.
+`name` is reserved for the instance name.
+
+`io` and `config` must appear as direct top-level assignments. Declaring them
+inside functions, loops, or comprehensions is not supported. Config accepts
+`str`, `int`, `float`, `bool`, `list`, `dict`, the quantity helper types,
+`Part`, and `Interface` for a generic interface parameter. `allowed` is an
+optional list; `None` is accepted when the default or allowed list permits it.
+
+`load()` imports functions, types, and values. Loaded files may define a
+`Module(...)` factory, but cannot instantiate hardware at load time. Helpers
+called from hardware files record their components under the calling instance.
+Relative `Module(...)` paths resolve at the factory's source location.
+
+Paths resolve as follows:
+
+| Syntax | Base directory |
+|---|---|
+| `parts/Probe.star` | Directory of the file declaring the load or factory |
+| `//lib/interfaces.star` | Root input file's directory |
+| `@pf/generics/Cable.star` | This checkout's `std/` directory |
+
+Dependency cycles and paths escaping the project/standard roots are rejected.
+There is no module evaluation cache. Embedders can override both roots using
+`evaluate_with_options(path, &EvaluateOptions { ... })`.
+
+An interface is a nominal type: two separate definitions with the same fields
+are distinct types. A shared type should live in a loaded library:
+
+```python
+Rtd2Wire = interface(p=Net, n=Net)
+Mixed = interface(rtd=Rtd2Wire, channels=array(Net, 2), process=Line)
+```
+
+`Rtd2Wire("RTD")` creates a named bundle of fresh nets.
+`Rtd2Wire(p=some_net, n=other_net)` creates a view over existing nets.
+Omitted fields receive fresh nets. Field access works as `bundle.p` or
+`bundle["p"]`; array values use normal list indexing and slicing. `ITF.fields`
+preserves field declaration order. Non-type fields are interface metadata,
+available through attributes such as `ITF.cable.gauge`.
+
+The standard directory includes quantity and assembly exports, a deterministic
+colour palette, and generic `Cable.star` and `Connector.star` modules. The cable
+keeps the showcase's core/optional-shield declarations with ordinary config
+defaults replacing `CableSpec` and geometry; segregation rules are omitted.
+The connector records one segment per contact and registers its face. Each
+face bundle must be used by exactly one male and one female connector.
+Registered connectors remain boxes in the graph's rendering hints even though
+their contacts declare continuity.
 
 ## Graph API
 
@@ -145,8 +240,9 @@ named nets and named child instances where variable-driven additions need
 stable identity. Nodes include isolated nets, and continuity never follows
 from a component's mere possession of multiple ports.
 
-Connector faces are represented and their references checked. Gender pairing,
-required io, and interface typing belong to the evaluator in phase 3.
+The evaluator checks connector gender pairing, omitted required IO, and
+interface typing. The graph crate independently checks record references,
+ownership, and domains.
 
 ## Checks
 
@@ -163,3 +259,5 @@ exercise generated artifacts, HTML escaping, argument parsing, source errors,
 and preservation of previous output after evaluation fails. Evaluator tests
 cover the valve and cable fixtures, quantities, metadata, port handles,
 stable implicit net IDs, and invalid declarations with source locations.
+Module tests cover fresh instance/config state, load resolution, shared types,
+arrays, assemblies, connector pairing, and the fourteen-port acceptance fixture.

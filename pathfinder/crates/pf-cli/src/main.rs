@@ -18,7 +18,7 @@ struct Cli {
 enum Command {
     /// Write design.json and a self-contained index.html
     Build {
-        /// Root .star file (single-file component evaluation)
+        /// Root .star file; modules resolve relative to their declaring file
         #[arg(required_unless_present = "demo", conflicts_with = "demo")]
         root: Option<PathBuf>,
         /// Build the built-in hand-written IR fixture to try the scaffold

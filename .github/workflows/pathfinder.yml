@@ -28,3 +28,5 @@ jobs:
         run: |
           cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/valve
           cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
+      - name: Build multi-file plant
+        run: cargo +stable run --locked -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules

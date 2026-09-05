@@ -147,6 +147,45 @@ fn starlark_build_writes_the_evaluated_graph_and_viewer() {
 }
 
 #[test]
+fn multi_file_plant_build_includes_assemblies_and_mated_faces() {
+    let out = Output::new();
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/modules/plant.star");
+    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("build")
+        .arg(source)
+        .arg("-o")
+        .arg(&out.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let graph: Design =
+        serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
+    assert_eq!(graph.faces.len(), 2);
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .filter(|i| i.assembly.is_some())
+            .count(),
+        4
+    );
+    let node = graph
+        .nodes
+        .iter()
+        .find(|n| n.ports.contains(&"plant/TT-101/TT:1".into()))
+        .unwrap();
+    assert_eq!(node.ports.len(), 14);
+    assert!(node.ports.contains(&"plant/CAB-1/A_RTD:1".into()));
+    let html = fs::read_to_string(out.0.join("index.html")).unwrap();
+    assert!(html.contains("plant/CAB-1/A_RTD"));
+}
+
+#[test]
 fn failed_evaluation_preserves_existing_build_artifacts() {
     let out = Output::new();
     fs::create_dir_all(&out.0).unwrap();

@@ -1,27 +1,38 @@
-//! Single-file Starlark evaluation into Pathfinder's graph IR.
+//! Starlark modules and graph evaluation. Each hardware instantiation has a
+//! fresh heap; owned arguments and IO handles cross instance boundaries.
 
 mod globals;
+mod interfaces;
+mod modules;
 mod values;
 
-use std::{cell::RefCell, fs, path::Path};
-
-use pf_graph::{Attributes, Builder, Design, Diagnostic, Level};
+use anyhow::{anyhow, ensure};
+use interfaces::{Argument, BundleValue, InterfaceSpec, IoValue, TypeSpec};
+use modules::ModuleValue;
+use pf_graph::{Attributes, Builder, Connector, Design, Diagnostic, Face, Gender, Level};
 use starlark::{
     any::ProvidesStaticType,
-    environment::{GlobalsBuilder, Module},
-    eval::Evaluator,
-    syntax::{AstModule, Dialect},
+    environment::{FrozenModule, Globals, GlobalsBuilder, Module},
+    eval::{Evaluator, FileLoader},
+    syntax::{
+        ast::{AstStmt, Expr, Stmt},
+        AstModule, Dialect,
+    },
+};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Component, Path, PathBuf},
 };
 use thiserror::Error;
-
 use values::NetValue;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 #[error("{}: {}", diagnostic.at, diagnostic.message)]
 pub struct EvalError {
     pub diagnostic: Diagnostic,
 }
-
 impl EvalError {
     fn new(at: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
@@ -32,88 +43,520 @@ impl EvalError {
             },
         }
     }
-
     fn starlark(error: starlark::Error, filename: &str) -> Self {
-        let at = error
-            .span()
-            .map(ToString::to_string)
-            .unwrap_or_else(|| filename.into());
-        Self::new(at, error.without_diagnostic().to_string())
+        if let starlark::ErrorKind::Other(inner) | starlark::ErrorKind::Native(inner) = error.kind()
+        {
+            if let Some(error) = inner.downcast_ref::<EvalError>() {
+                return error.clone();
+            }
+        }
+        Self::new(
+            error
+                .span()
+                .map(ToString::to_string)
+                .unwrap_or_else(|| filename.into()),
+            error.without_diagnostic().to_string(),
+        )
     }
 }
 
+/// Resolver roots may be supplied by applications embedding the evaluator.
+#[derive(Debug, Clone, Default)]
+pub struct EvaluateOptions {
+    pub project_root: Option<PathBuf>,
+    pub std_root: Option<PathBuf>,
+}
 struct PendingSegment {
     a: NetValue,
     b: NetValue,
     kind: String,
     attrs: Attributes,
     at: String,
+    author: String,
     owner: Option<String>,
 }
-
+struct RequiredIo {
+    owner: String,
+    name: String,
+    nets: Vec<String>,
+    at: String,
+}
+struct FaceEntry {
+    connector: Connector,
+    at: String,
+}
 struct State {
     builder: Builder,
     segments: Vec<PendingSegment>,
-    filename: String,
+    required: Vec<RequiredIo>,
+    faces: BTreeMap<String, Vec<FaceEntry>>,
+    bundle_ordinals: BTreeMap<String, usize>,
 }
-
+struct Context {
+    path: PathBuf,
+    label: String,
+    library: bool,
+    args: BTreeMap<String, Argument>,
+    declared: BTreeSet<String>,
+    exports: BTreeMap<String, IoValue>,
+    declaration_sites: BTreeSet<String>,
+    called_at: String,
+}
 #[derive(ProvidesStaticType)]
-struct Store(RefCell<State>);
-
-pub fn evaluate(path: &Path) -> Result<Design, EvalError> {
-    let filename = path.to_string_lossy();
-    let source = fs::read_to_string(path).map_err(|error| {
-        EvalError::new(filename.as_ref(), format!("cannot read source: {error}"))
-    })?;
-    evaluate_source(&filename, &source)
+struct Store {
+    state: RefCell<State>,
+    contexts: RefCell<Vec<Context>>,
+    interface_names: RefCell<BTreeMap<String, String>>,
+    globals: Globals,
+    project_root: PathBuf,
+    std_root: PathBuf,
 }
 
-/// Evaluate a fresh source file. No module cache or graph state survives a call.
+fn absolute(path: &Path) -> PathBuf {
+    let path = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir()
+            .expect("working directory")
+            .join(path)
+    };
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                result.pop();
+            }
+            other => result.push(other.as_os_str()),
+        }
+    }
+    result
+}
+pub fn evaluate(path: &Path) -> Result<Design, EvalError> {
+    evaluate_with_options(path, &EvaluateOptions::default())
+}
+pub fn evaluate_with_options(path: &Path, options: &EvaluateOptions) -> Result<Design, EvalError> {
+    let source = fs::read_to_string(path).map_err(|e| {
+        EvalError::new(
+            path.display().to_string(),
+            format!("cannot read source: {e}"),
+        )
+    })?;
+    run(&path.to_string_lossy(), &source, options)
+}
 pub fn evaluate_source(filename: &str, source: &str) -> Result<Design, EvalError> {
-    let root = Path::new(filename)
+    run(filename, source, &EvaluateOptions::default())
+}
+
+fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design, EvalError> {
+    let path = absolute(Path::new(filename));
+    let root = path
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| EvalError::new(filename, "source needs a valid file name"))?;
-    // Store a relative source name in the IR so invocation from another working
-    // directory does not change an otherwise identical design.
-    let module_name = Path::new(filename).file_name().unwrap().to_string_lossy();
-    let builder = Builder::new(root, &module_name)
-        .map_err(|error| EvalError::new(filename, error.to_string()))?;
-    let ast = AstModule::parse(filename, source.into(), &Dialect::Standard)
-        .map_err(|error| EvalError::starlark(error, filename))?;
-    if let Some(load) = ast.loads().first() {
-        return Err(EvalError::new(
-            load.span.to_string(),
-            "load() is not implemented yet; module loading is planned for phase 3",
-        ));
-    }
+    let project_root = absolute(
+        options
+            .project_root
+            .as_deref()
+            .unwrap_or_else(|| path.parent().unwrap()),
+    );
+    let std_root = absolute(
+        &options
+            .std_root
+            .clone()
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std")),
+    );
+    let label = path
+        .strip_prefix(&project_root)
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .into_owned();
+    let builder =
+        Builder::new(root, &label).map_err(|e| EvalError::new(filename, e.to_string()))?;
     let globals = GlobalsBuilder::standard()
         .with(globals::definitions)
+        .with(modules::definitions)
         .build();
-    let store = Store(RefCell::new(State {
-        builder,
-        segments: vec![],
-        filename: module_name.into_owned(),
-    }));
-    Module::with_temp_heap(|module| {
-        let mut eval = Evaluator::new(&module);
-        eval.extra = Some(&store);
-        eval.eval_module(ast, &globals).map(|_| ())
-    })
-    .map_err(|error| EvalError::starlark(error, filename))?;
-    let State {
-        mut builder,
-        segments,
-        ..
-    } = store.0.into_inner();
-    // A segment attached to a Component belongs to that component. Standalone
-    // declarations belong to the current (root, in phase 2) module.
-    for segment in segments.into_iter().filter(|s| s.owner.is_none()) {
-        builder
-            .segment(&segment.a.id, &segment.b.id, &segment.kind, segment.attrs)
-            .map_err(|error| EvalError::new(segment.at, error.to_string()))?;
+    let store = Store {
+        state: RefCell::new(State {
+            builder,
+            segments: vec![],
+            required: vec![],
+            faces: BTreeMap::new(),
+            bundle_ordinals: BTreeMap::new(),
+        }),
+        contexts: RefCell::new(vec![]),
+        interface_names: RefCell::new(BTreeMap::new()),
+        globals,
+        project_root,
+        std_root,
+    };
+    store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
+    store.finish(filename)
+}
+
+fn declaration_sites(ast: &AstModule) -> BTreeSet<String> {
+    fn visit(stmt: &AstStmt, ast: &AstModule, out: &mut BTreeSet<String>) {
+        match &stmt.node {
+            Stmt::Statements(stmts) => {
+                for stmt in stmts {
+                    visit(stmt, ast, out);
+                }
+            }
+            Stmt::Assign(assign) => {
+                if let Expr::Call(callee, _) = &assign.rhs.node {
+                    if let Expr::Identifier(id) = &callee.node {
+                        if matches!(id.ident.as_str(), "io" | "config") {
+                            out.insert(ast.file_span(assign.rhs.span).to_string());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
-    builder
-        .finish()
-        .map_err(|error| EvalError::new(filename, error.to_string()))
+    let mut result = BTreeSet::new();
+    visit(ast.statement(), ast, &mut result);
+    result
+}
+struct Loader {
+    modules: BTreeMap<String, FrozenModule>,
+}
+impl FileLoader for Loader {
+    fn load(&self, path: &str) -> starlark::Result<FrozenModule> {
+        self.modules
+            .get(path)
+            .cloned()
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("unknown load {path}")))
+    }
+}
+
+impl Store {
+    fn require_instance(&self) -> anyhow::Result<()> {
+        ensure!(!self.contexts.borrow().last().expect("active evaluation").library, "hardware declarations are not allowed at load() time; use Module(path) to instantiate hardware");
+        Ok(())
+    }
+    fn label(&self, path: &Path) -> String {
+        if let Ok(relative) = path.strip_prefix(&self.std_root) {
+            format!("@pf/{}", relative.display())
+        } else {
+            path.strip_prefix(&self.project_root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+    fn resolve(&self, requested: &str, origin: &Path) -> anyhow::Result<PathBuf> {
+        let candidate = if let Some(relative) = requested.strip_prefix("@pf/") {
+            self.std_root.join(relative)
+        } else if let Some(relative) = requested.strip_prefix("//") {
+            self.project_root.join(relative)
+        } else {
+            ensure!(
+                !Path::new(requested).is_absolute(),
+                "use // for project-root paths"
+            );
+            origin.parent().unwrap().join(requested)
+        };
+        let resolved = candidate
+            .canonicalize()
+            .map_err(|e| anyhow!("cannot resolve {requested}: {e}"))?;
+        let project = self
+            .project_root
+            .canonicalize()
+            .unwrap_or_else(|_| self.project_root.clone());
+        let std = self
+            .std_root
+            .canonicalize()
+            .unwrap_or_else(|_| self.std_root.clone());
+        ensure!(
+            resolved.starts_with(project) || resolved.starts_with(std),
+            "module path escapes project and @pf roots: {requested}"
+        );
+        Ok(resolved)
+    }
+    fn push_context(&self, context: Context) -> Result<(), EvalError> {
+        let mut contexts = self.contexts.borrow_mut();
+        if contexts.iter().any(|c| c.path == context.path) {
+            return Err(EvalError::new(
+                context.called_at,
+                format!("cyclic module dependency: {}", context.path.display()),
+            ));
+        }
+        if contexts.len() >= 128 {
+            return Err(EvalError::new(
+                context.called_at,
+                "module nesting exceeds 128 levels",
+            ));
+        }
+        contexts.push(context);
+        Ok(())
+    }
+    fn loader(&self, ast: &AstModule, path: &Path) -> Result<Loader, EvalError> {
+        let mut modules = BTreeMap::new();
+        for load in ast.loads() {
+            let module = if load.module_id == "@pf/_builtins" {
+                Module::with_temp_heap(|module| {
+                    module.frozen_heap().add_reference(self.globals.heap());
+                    for (name, value) in self.globals.iter() {
+                        module.set(name, value.to_value());
+                    }
+                    module
+                        .freeze()
+                        .map_err(|e| EvalError::new(load.span.to_string(), format!("{e:?}")))
+                })?
+            } else {
+                let resolved = self
+                    .resolve(load.module_id, path)
+                    .map_err(|e| EvalError::new(load.span.to_string(), e.to_string()))?;
+                self.load_library(&resolved, &load.span.to_string())?
+            };
+            modules.insert(load.module_id.into(), module);
+        }
+        Ok(Loader { modules })
+    }
+    fn load_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
+        let filename = path.to_string_lossy();
+        let source = fs::read_to_string(path).map_err(|e| {
+            EvalError::new(called_at, format!("cannot read {}: {e}", path.display()))
+        })?;
+        let ast = AstModule::parse(&filename, source, &Dialect::Standard)
+            .map_err(|e| EvalError::starlark(e, &filename))?;
+        self.push_context(Context {
+            path: path.into(),
+            label: self.label(path),
+            library: true,
+            args: BTreeMap::new(),
+            declared: BTreeSet::new(),
+            exports: BTreeMap::new(),
+            declaration_sites: BTreeSet::new(),
+            called_at: called_at.into(),
+        })?;
+        let result = (|| {
+            let loader = self.loader(&ast, path)?;
+            Module::with_temp_heap(|module| {
+                {
+                    let mut eval = Evaluator::new(&module);
+                    eval.extra = Some(self);
+                    eval.set_loader(&loader);
+                    eval.eval_module(ast, &self.globals)
+                        .map_err(|e| EvalError::starlark(e, &filename))?;
+                }
+                module
+                    .freeze()
+                    .map_err(|e| EvalError::new(filename.as_ref(), format!("{e:?}")))
+            })
+        })();
+        self.contexts.borrow_mut().pop();
+        result
+    }
+    fn evaluate_instance(
+        &self,
+        path: &Path,
+        filename: &str,
+        source: &str,
+        args: BTreeMap<String, Argument>,
+        called_at: &str,
+    ) -> Result<ModuleValue, EvalError> {
+        let ast = AstModule::parse(filename, source.into(), &Dialect::Standard)
+            .map_err(|e| EvalError::starlark(e, filename))?;
+        let sites = declaration_sites(&ast);
+        self.push_context(Context {
+            path: path.into(),
+            label: self.label(path),
+            library: false,
+            args,
+            declared: BTreeSet::new(),
+            exports: BTreeMap::new(),
+            declaration_sites: sites,
+            called_at: called_at.into(),
+        })?;
+        let result = (|| {
+            let loader = self.loader(&ast, path)?;
+            Module::with_temp_heap(|module| {
+                let mut eval = Evaluator::new(&module);
+                eval.extra = Some(self);
+                eval.set_loader(&loader);
+                eval.eval_module(ast, &self.globals)
+                    .map(|_| ())
+                    .map_err(|e| EvalError::starlark(e, filename))
+            })?;
+            let contexts = self.contexts.borrow();
+            let context = contexts.last().unwrap();
+            if let Some(name) = context
+                .args
+                .keys()
+                .find(|name| !context.declared.contains(*name))
+            {
+                return Err(EvalError::new(
+                    called_at,
+                    format!("unknown io/config argument {name:?} for {}", context.label),
+                ));
+            }
+            self.flush_segments()?;
+            Ok(ModuleValue {
+                path: self.state.borrow().builder.current_instance().path.clone(),
+                io: context.exports.clone(),
+            })
+        })();
+        self.contexts.borrow_mut().pop();
+        result
+    }
+    fn flush_segments(&self) -> Result<(), EvalError> {
+        let mut state = self.state.borrow_mut();
+        let owner = state.builder.current_instance().path.clone();
+        for index in 0..state.segments.len() {
+            let segment = &state.segments[index];
+            if segment.author != owner || segment.owner.is_some() {
+                continue;
+            }
+            let (a, b, kind, attrs, at) = (
+                segment.a.id.clone(),
+                segment.b.id.clone(),
+                segment.kind.clone(),
+                segment.attrs.clone(),
+                segment.at.clone(),
+            );
+            state
+                .builder
+                .segment(&a, &b, &kind, attrs)
+                .map_err(|e| EvalError::new(at, e.to_string()))?;
+            state.segments[index].owner = Some(owner.clone());
+        }
+        Ok(())
+    }
+    fn next_bundle_name(&self) -> String {
+        let mut state = self.state.borrow_mut();
+        let owner = state.builder.current_instance().path.clone();
+        let ordinal = state.bundle_ordinals.entry(owner).or_default();
+        let name = format!("bundle_{ordinal}");
+        *ordinal += 1;
+        name
+    }
+    fn fresh_io(&self, ty: &TypeSpec, name: &str) -> anyhow::Result<IoValue> {
+        match ty {
+            TypeSpec::Net(domain) => {
+                let id = self.state.borrow_mut().builder.net(*domain, Some(name))?;
+                Ok(IoValue::Net(NetValue {
+                    id,
+                    domain: *domain,
+                }))
+            }
+            TypeSpec::Interface(spec) => self
+                .construct_bundle(spec, name, BTreeMap::new())
+                .map(IoValue::Bundle),
+            TypeSpec::Array(element, len) => (0..*len)
+                .map(|i| self.fresh_io(element, &format!("{name}[{i}]")))
+                .collect::<anyhow::Result<Vec<_>>>()
+                .map(IoValue::Array),
+            TypeSpec::Scalar(_) => Err(anyhow!("io requires Net, Line, interface, or array")),
+        }
+    }
+    fn construct_bundle(
+        &self,
+        spec: &InterfaceSpec,
+        name: &str,
+        mut fields: BTreeMap<String, IoValue>,
+    ) -> anyhow::Result<BundleValue> {
+        for field in fields.keys() {
+            ensure!(
+                spec.fields.contains_key(field),
+                "unknown interface field {field}"
+            );
+        }
+        for (field, ty) in &spec.fields {
+            if let Some(value) = fields.get(field) {
+                ensure!(
+                    ty.matches_io(value),
+                    "interface field {field} expects {}",
+                    ty.label(self)
+                );
+            } else {
+                fields.insert(
+                    field.clone(),
+                    self.fresh_io(
+                        ty,
+                        &format!(
+                            "{}.{}",
+                            globals::implicit_name(name),
+                            globals::implicit_name(field)
+                        ),
+                    )?,
+                );
+            }
+        }
+        let bindings = fields
+            .iter()
+            .map(|(k, v)| (k.clone(), v.binding()))
+            .collect();
+        let id = self
+            .state
+            .borrow_mut()
+            .builder
+            .bundle(name, &spec.key, bindings)?;
+        Ok(BundleValue {
+            id,
+            spec: spec.clone(),
+            fields,
+        })
+    }
+    fn finish(self, filename: &str) -> Result<Design, EvalError> {
+        let State {
+            mut builder,
+            required,
+            faces,
+            ..
+        } = self.state.into_inner();
+        for (bundle, entries) in faces {
+            if entries.len() != 2
+                || entries
+                    .iter()
+                    .filter(|e| e.connector.gender == Gender::Male)
+                    .count()
+                    != 1
+                || entries
+                    .iter()
+                    .filter(|e| e.connector.gender == Gender::Female)
+                    .count()
+                    != 1
+            {
+                return Err(EvalError::new(&entries[0].at, format!("connector face {bundle} requires exactly one male and one female; found {}", entries.len())));
+            }
+            builder
+                .face(Face {
+                    bundle,
+                    connectors: entries.into_iter().map(|e| e.connector).collect(),
+                })
+                .map_err(|e| EvalError::new(filename, e.to_string()))?;
+        }
+        let mut design = builder
+            .finish()
+            .map_err(|e| EvalError::new(filename, e.to_string()))?;
+        let names = self.interface_names.into_inner();
+        for bundle in &mut design.bundles {
+            if let Some(name) = names.get(&bundle.interface) {
+                bundle.interface = name.clone();
+            }
+        }
+        let nodes: BTreeMap<_, _> = design
+            .nodes
+            .iter()
+            .flat_map(|n| n.nets.iter().map(move |id| (id.as_str(), n)))
+            .collect();
+        let ports: BTreeMap<_, _> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
+        for io in required {
+            for net in &io.nets {
+                let node = nodes[net.as_str()];
+                let prefix = format!("{}/", io.owner);
+                let external = node
+                    .ports
+                    .iter()
+                    .any(|p| !ports[p.as_str()].instance.starts_with(&prefix));
+                if !external {
+                    return Err(EvalError::new(&io.at, format!("dangling required io {:?} on {}: {net} has no connection outside the module; supply it at the call or connect the exported handle", io.name, io.owner)));
+                }
+            }
+        }
+        Ok(design)
+    }
 }

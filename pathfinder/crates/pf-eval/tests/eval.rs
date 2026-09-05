@@ -290,8 +290,8 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
             "items = []\nitems.append(items)\nPart(spec=items)",
             "must be JSON data",
         ),
-        ("load('other.star', 'part')", "load() is not implemented"),
-        ("Module('other.star')", "Module"),
+        ("load('other.star', 'part')", "cannot resolve"),
+        ("Module('other.star')", "cannot resolve"),
     ] {
         let error = evaluate_source("invalid.star", source).expect_err(source);
         assert!(

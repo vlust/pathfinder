@@ -1,3 +1,6 @@
+// starlark_module emits wrappers for the public Component keyword signature.
+#![allow(clippy::too_many_arguments)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Context};
@@ -20,14 +23,16 @@ use crate::{
     PendingSegment, Store,
 };
 
-fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a Store> {
+pub(crate) fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a Store> {
     eval.extra
         .and_then(|extra| extra.downcast_ref::<Store>())
         .ok_or_else(|| anyhow!("Pathfinder evaluator context is missing"))
 }
 
 fn net(domain: Domain, name: Option<&str>, eval: &Evaluator) -> anyhow::Result<NetValue> {
-    let id = store(eval)?.0.borrow_mut().builder.net(domain, name)?;
+    let store = store(eval)?;
+    store.require_instance()?;
+    let id = store.state.borrow_mut().builder.net(domain, name)?;
     Ok(NetValue { id, domain })
 }
 
@@ -54,7 +59,7 @@ fn optional_string(value: Option<Value>, label: &str) -> anyhow::Result<Option<S
 
 /// Bound recursion so cyclic or excessively nested metadata produces a source
 /// error. Check numbers and dict keys before JSON can coerce them to null/string.
-fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json::Value> {
+pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json::Value> {
     ensure!(
         depth < 64,
         "metadata is cyclic or exceeds 64 nesting levels"
@@ -130,7 +135,7 @@ fn quantity<'v>(value: Value<'v>, unit: &str, heap: Heap<'v>) -> anyhow::Result<
 
 /// Dots separate the component and pin in implicit net names; escape authored
 /// dots and percent signs so `a.b:c` and `a:b.c` cannot produce the same net ID.
-fn implicit_name(value: &str) -> String {
+pub(crate) fn implicit_name(value: &str) -> String {
     value.replace('%', "%25").replace('.', "%2E")
 }
 
@@ -192,14 +197,18 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .call_stack_top_location()
             .map(|span| span.to_string())
             .unwrap_or_default();
-        let mut state = store(eval)?.0.borrow_mut();
+        let store = store(eval)?;
+        store.require_instance()?;
+        let mut state = store.state.borrow_mut();
         let token = state.segments.len();
+        let author = state.builder.current_instance().path.clone();
         state.segments.push(PendingSegment {
             a,
             b,
             kind: kind.into(),
             attrs,
             at,
+            author,
             owner: None,
         });
         Ok(SegmentValue { token })
@@ -212,9 +221,13 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] segments: Option<Value>,
         #[starlark(require = named)] properties: Option<Value>,
         #[starlark(require = named)] tag: Option<Value>,
+        #[starlark(require = named)] prefix: Option<&str>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
-        let properties = attributes(properties, "properties")?;
+        let mut properties = attributes(properties, "properties")?;
+        if let Some(prefix) = prefix {
+            properties.insert("prefix".into(), prefix.into());
+        }
         let tag = optional_string(tag, "tag")?;
         let part = part
             .filter(|v| !v.is_none())
@@ -271,14 +284,16 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 tokens.push(token);
             }
         }
-        let mut state = store(eval)?.0.borrow_mut();
+        let store = store(eval)?;
+        store.require_instance()?;
+        let filename = store.contexts.borrow().last().unwrap().label.clone();
+        let mut state = store.state.borrow_mut();
         for &token in &tokens {
             ensure!(
                 state.segments[token].owner.is_none(),
                 "a segment cannot be attached to more than one component"
             );
         }
-        let filename = state.filename.clone();
         let path = state
             .builder
             .begin_instance(name, &filename, InstanceKind::Component)?;
