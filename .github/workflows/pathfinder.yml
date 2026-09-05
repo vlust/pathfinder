@@ -24,3 +24,7 @@ jobs:
         run: cargo +stable test --locked --workspace
       - name: Build demo
         run: cargo +stable run --locked -p pf-cli -- build --demo -o ../out
+      - name: Build Starlark leaf fixtures
+        run: |
+          cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/valve
+          cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire

@@ -13,11 +13,18 @@ cable, its terminals and its card channel appear, highlighted as new.
 
 ## Implementation status
 
-Work started with phases 0–1 in `pathfinder/`. The workspace, graph model,
-builder, node derivation, JSON round-trip, and record diff are implemented.
-`pf build --demo` produces JSON and a self-contained HTML instance summary
-from a hand-written fixture. Starlark evaluation is the next milestone;
-the showcase does not evaluate yet. See `pathfinder/README.md` for commands.
+Phases 0–2 are implemented in `pathfinder/`: the workspace, graph model,
+builder, node derivation, JSON round-trip, record diff, and single-file
+Starlark evaluator. `pf build <file.star>` supports nets, components, port
+handles, parts, segments, and quantities. The static HTML shows component
+boxes with ports colored by domain. `pf build --demo` still supports the
+hand-written IR fixture.
+
+The reduced `tests/fixtures/parts/SolenoidValve.star` builds with four separate
+ports in two domains; `Wire.star` demonstrates two cable cores between
+connectors. Phase 3 (module loading, io/config, interfaces, assemblies) is
+next. The showcase does not evaluate yet. See `pathfinder/README.md` for
+commands and the exact implemented language subset.
 
 Review clarifications applied before phase 1:
 

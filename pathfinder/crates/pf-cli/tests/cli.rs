@@ -101,7 +101,7 @@ fn help_and_argument_validation_are_available() {
 }
 
 #[test]
-fn starlark_build_fails_explicitly_without_writing_artifacts() {
+fn missing_source_fails_without_writing_artifacts() {
     let out = Output::new();
     let result = Command::new(env!("CARGO_BIN_EXE_pf"))
         .args(["build", "plant.star", "-o"])
@@ -109,7 +109,68 @@ fn starlark_build_fails_explicitly_without_writing_artifacts() {
         .output()
         .unwrap();
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr)
-        .contains("Starlark evaluation is not implemented yet"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("cannot read source"));
     assert!(!out.0.exists());
+}
+
+#[test]
+fn starlark_build_writes_the_evaluated_graph_and_viewer() {
+    let out = Output::new();
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/parts/SolenoidValve.star");
+    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("build")
+        .arg(source)
+        .arg("-o")
+        .arg(&out.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let graph: Design =
+        serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
+    assert_eq!(graph.ports.len(), 4);
+    assert_eq!(graph.nodes.len(), 4);
+    let html = fs::read_to_string(out.0.join("index.html")).unwrap();
+    let data = html
+        .split("id=\"design\">")
+        .nth(1)
+        .unwrap()
+        .split("</script>")
+        .next()
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Design>(data).unwrap(), graph);
+    assert!(html.contains("id=\"components\""));
+}
+
+#[test]
+fn failed_evaluation_preserves_existing_build_artifacts() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    fs::write(out.0.join("design.json"), "previous graph").unwrap();
+    fs::write(out.0.join("index.html"), "previous viewer").unwrap();
+    let source = out.0.join("broken.star");
+    fs::write(&source, "a = Net()\nb = Line()\nsegment(a, b)\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("build")
+        .arg(source)
+        .arg("-o")
+        .arg(&out.0)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("broken.star:3:"), "{stderr}");
+    assert!(stderr.contains("different domains"));
+    assert_eq!(
+        fs::read_to_string(out.0.join("design.json")).unwrap(),
+        "previous graph"
+    );
+    assert_eq!(
+        fs::read_to_string(out.0.join("index.html")).unwrap(),
+        "previous viewer"
+    );
 }

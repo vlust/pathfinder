@@ -1,0 +1,320 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{anyhow, bail, ensure, Context};
+use pf_graph::{Attributes, Domain, InstanceKind, Part};
+use starlark::{
+    environment::GlobalsBuilder,
+    eval::Evaluator,
+    starlark_module,
+    values::{
+        dict::DictRef,
+        list::ListRef,
+        structs::{AllocStruct, StructRef},
+        tuple::TupleRef,
+        Heap, Value, ValueLike,
+    },
+};
+
+use crate::{
+    values::{ComponentValue, NetValue, PartValue, SegmentValue},
+    PendingSegment, Store,
+};
+
+fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a Store> {
+    eval.extra
+        .and_then(|extra| extra.downcast_ref::<Store>())
+        .ok_or_else(|| anyhow!("Pathfinder evaluator context is missing"))
+}
+
+fn net(domain: Domain, name: Option<&str>, eval: &Evaluator) -> anyhow::Result<NetValue> {
+    let id = store(eval)?.0.borrow_mut().builder.net(domain, name)?;
+    Ok(NetValue { id, domain })
+}
+
+fn net_value(value: Value) -> anyhow::Result<NetValue> {
+    value.downcast_ref::<NetValue>().cloned().ok_or_else(|| {
+        anyhow!(
+            "expected a Net, Line, or component port handle; got {}",
+            value.get_type()
+        )
+    })
+}
+
+fn optional_string(value: Option<Value>, label: &str) -> anyhow::Result<Option<String>> {
+    value
+        .filter(|v| !v.is_none())
+        .map(|value| {
+            value
+                .unpack_str()
+                .map(str::to_owned)
+                .ok_or_else(|| anyhow!("{label} must be a string or None"))
+        })
+        .transpose()
+}
+
+/// Bound recursion so cyclic or excessively nested metadata produces a source
+/// error. Check numbers and dict keys before JSON can coerce them to null/string.
+fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json::Value> {
+    ensure!(
+        depth < 64,
+        "metadata is cyclic or exceeds 64 nesting levels"
+    );
+    if matches!(value.get_type(), "int" | "float") {
+        let number = value.to_json_value()?;
+        ensure!(number.is_number(), "metadata numbers must be finite");
+        return Ok(number);
+    }
+    if value.is_none() || value.unpack_bool().is_some() || value.unpack_str().is_some() {
+        return value.to_json_value();
+    }
+    if let Some(list) = ListRef::from_value(value) {
+        return list
+            .iter()
+            .map(|v| metadata(v, depth + 1))
+            .collect::<anyhow::Result<Vec<_>>>()
+            .map(serde_json::Value::Array);
+    }
+    if let Some(tuple) = TupleRef::from_value(value) {
+        return tuple
+            .iter()
+            .map(|v| metadata(v, depth + 1))
+            .collect::<anyhow::Result<Vec<_>>>()
+            .map(serde_json::Value::Array);
+    }
+    let mut result = serde_json::Map::new();
+    if let Some(dict) = DictRef::from_value(value) {
+        for (key, value) in dict.iter() {
+            let key = key
+                .unpack_str()
+                .ok_or_else(|| anyhow!("metadata dictionary keys must be strings"))?;
+            result.insert(key.into(), metadata(value, depth + 1)?);
+        }
+    } else if let Some(fields) = StructRef::from_value(value) {
+        for (key, value) in fields.iter() {
+            result.insert(key.as_str().into(), metadata(value, depth + 1)?);
+        }
+    } else {
+        bail!("{} is not JSON data or a quantity", value.get_type());
+    }
+    Ok(serde_json::Value::Object(result))
+}
+
+fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<Attributes> {
+    let Some(value) = value.filter(|v| !v.is_none()) else {
+        return Ok(Attributes::new());
+    };
+    let dict = DictRef::from_value(value).ok_or_else(|| anyhow!("{label} must be a dictionary"))?;
+    dict.iter()
+        .map(|(key, value)| {
+            let key = key
+                .unpack_str()
+                .ok_or_else(|| anyhow!("{label} keys must be strings"))?;
+            let value = metadata(value, 0)
+                .with_context(|| format!("{label}.{key} must be JSON data or a quantity"))?;
+            Ok((key.into(), value))
+        })
+        .collect()
+}
+
+fn quantity<'v>(value: Value<'v>, unit: &str, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+    ensure!(
+        matches!(value.get_type(), "int" | "float"),
+        "{unit} expects a finite number"
+    );
+    ensure!(
+        value.to_json_value()?.is_number(),
+        "{unit} expects a finite number"
+    );
+    Ok(heap.alloc(AllocStruct([("value", value), ("unit", heap.alloc(unit))])))
+}
+
+/// Dots separate the component and pin in implicit net names; escape authored
+/// dots and percent signs so `a.b:c` and `a:b.c` cannot produce the same net ID.
+fn implicit_name(value: &str) -> String {
+    value.replace('%', "%25").replace('.', "%2E")
+}
+
+#[starlark_module]
+pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
+    fn Net(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
+        net(
+            Domain::Electrical,
+            optional_string(name, "net name")?.as_deref(),
+            eval,
+        )
+    }
+
+    fn Line(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
+        net(
+            Domain::Fluidic,
+            optional_string(name, "line name")?.as_deref(),
+            eval,
+        )
+    }
+
+    fn Part(#[starlark(kwargs)] kwargs: Value) -> anyhow::Result<PartValue> {
+        Ok(PartValue {
+            attrs: attributes(Some(kwargs), "Part")?,
+        })
+    }
+
+    fn mm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "mm", heap)
+    }
+    fn mm2<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "mm2", heap)
+    }
+    fn bar<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "bar", heap)
+    }
+    fn DN<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "DN", heap)
+    }
+
+    fn segment(
+        a: Value,
+        b: Value,
+        #[starlark(require = named, default = "wire")] kind: &str,
+        #[starlark(kwargs)] kwargs: Value,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<SegmentValue> {
+        let a = net_value(a)?;
+        let b = net_value(b)?;
+        ensure!(
+            a.domain == b.domain,
+            "cannot connect nets from different domains ({}, {})",
+            a.id,
+            b.id
+        );
+        ensure!(!kind.is_empty(), "segment kind must not be empty");
+        let attrs = attributes(Some(kwargs), "segment")?;
+        let at = eval
+            .call_stack_top_location()
+            .map(|span| span.to_string())
+            .unwrap_or_default();
+        let mut state = store(eval)?.0.borrow_mut();
+        let token = state.segments.len();
+        state.segments.push(PendingSegment {
+            a,
+            b,
+            kind: kind.into(),
+            attrs,
+            at,
+            owner: None,
+        });
+        Ok(SegmentValue { token })
+    }
+
+    fn Component(
+        name: &str,
+        #[starlark(require = named)] pins: Option<Value>,
+        #[starlark(require = named)] part: Option<Value>,
+        #[starlark(require = named)] segments: Option<Value>,
+        #[starlark(require = named)] properties: Option<Value>,
+        #[starlark(require = named)] tag: Option<Value>,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<ComponentValue> {
+        let properties = attributes(properties, "properties")?;
+        let tag = optional_string(tag, "tag")?;
+        let part = part
+            .filter(|v| !v.is_none())
+            .map(|v| {
+                v.downcast_ref::<PartValue>()
+                    .map(|p| Part {
+                        attrs: p.attrs.clone(),
+                    })
+                    .ok_or_else(|| anyhow!("part must be a Part or None"))
+            })
+            .transpose()?;
+        let mut pin_nets = BTreeMap::new();
+        if let Some(pins) = pins.filter(|v| !v.is_none()) {
+            if let Some(dict) = DictRef::from_value(pins) {
+                for (key, value) in dict.iter() {
+                    let key = key
+                        .unpack_str()
+                        .ok_or_else(|| anyhow!("pin names must be strings"))?;
+                    pin_nets.insert(
+                        key.to_owned(),
+                        if value.is_none() {
+                            None
+                        } else {
+                            Some(net_value(value)?)
+                        },
+                    );
+                }
+            } else if let Some(list) = ListRef::from_value(pins) {
+                for value in list.iter() {
+                    let key = value
+                        .unpack_str()
+                        .ok_or_else(|| anyhow!("pin names must be strings"))?;
+                    ensure!(!pin_nets.contains_key(key), "duplicate pin: {key}");
+                    pin_nets.insert(key.to_owned(), None);
+                }
+            } else {
+                bail!("pins must be a dictionary of nets or a list of pin names");
+            }
+        }
+        let mut tokens = vec![];
+        if let Some(segments) = segments.filter(|v| !v.is_none()) {
+            let list = ListRef::from_value(segments)
+                .ok_or_else(|| anyhow!("segments must be a list of segment declarations"))?;
+            let mut seen = BTreeSet::new();
+            for value in list.iter() {
+                let token = value
+                    .downcast_ref::<SegmentValue>()
+                    .ok_or_else(|| anyhow!("segments must contain segment declarations"))?
+                    .token;
+                ensure!(
+                    seen.insert(token),
+                    "a segment cannot be attached more than once"
+                );
+                tokens.push(token);
+            }
+        }
+        let mut state = store(eval)?.0.borrow_mut();
+        for &token in &tokens {
+            ensure!(
+                state.segments[token].owner.is_none(),
+                "a segment cannot be attached to more than one component"
+            );
+        }
+        let filename = state.filename.clone();
+        let path = state
+            .builder
+            .begin_instance(name, &filename, InstanceKind::Component)?;
+        {
+            let instance = state.builder.current_instance_mut();
+            instance.part = part;
+            instance.properties = properties;
+            instance.tag = tag;
+        }
+        let mut pins = BTreeMap::new();
+        for (pin, supplied) in pin_nets {
+            let net = match supplied {
+                Some(net) => net,
+                None => NetValue {
+                    id: state.builder.net(
+                        Domain::Electrical,
+                        Some(&format!("{}.{}", implicit_name(name), implicit_name(&pin))),
+                    )?,
+                    domain: Domain::Electrical,
+                },
+            };
+            state.builder.port(&pin, &net.id)?;
+            pins.insert(pin, net);
+        }
+        for token in tokens {
+            let segment = &state.segments[token];
+            let (a, b, kind, attrs) = (
+                segment.a.id.clone(),
+                segment.b.id.clone(),
+                segment.kind.clone(),
+                segment.attrs.clone(),
+            );
+            state.builder.segment(&a, &b, &kind, attrs)?;
+            state.segments[token].owner = Some(path.clone());
+        }
+        state.builder.end_instance()?;
+        Ok(ComponentValue { path, pins })
+    }
+}

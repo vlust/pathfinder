@@ -9,13 +9,33 @@
     body { max-width: 64rem; margin: 4rem auto; padding: 0 1.5rem; }
     h1 { margin-bottom: .5rem; }
     #summary { font-size: 1.25rem; }
-    li { padding: .35rem 0; font-family: ui-monospace, monospace; }
+    #components { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.25rem; margin: 2rem 0; }
+    .component { border: 1px solid #888; border-radius: .6rem; overflow: hidden; }
+    .component header { padding: 1rem; border-bottom: 1px solid #888; }
+    .component h2 { margin: 0; font-size: 1.2rem; }
+    .component p { margin: .5rem 0 0; overflow-wrap: anywhere; }
+    .ports { list-style: none; padding: .5rem 1rem; }
+    .port { display: flex; align-items: center; gap: .65rem; padding: .5rem 0; }
+    .port::before { content: ''; width: .65rem; height: .65rem; border: 2px solid currentColor; border-radius: 50%; flex-shrink: 0; }
+    .electrical { color: #1769aa; }
+    .fluidic { color: #a34c00; }
+    .port-name { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    .domain { margin-left: auto; font-size: .8rem; }
+    #instances li { padding: .35rem 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    @media (prefers-color-scheme: dark) {
+      .electrical { color: #83c4ff; }
+      .fluidic { color: #ffb86a; }
+    }
   </style>
 </head>
 <body>
   <h1>Pathfinder</h1>
   <p id="summary" role="status">Loading design…</p>
-  <ul id="instances"></ul>
+  <section id="components" aria-label="Components and ports"></section>
+  <details>
+    <summary>Instance paths</summary>
+    <ul id="instances"></ul>
+  </details>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script>__PF_APP_JS__</script>
 </body>
