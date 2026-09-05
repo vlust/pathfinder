@@ -1,0 +1,26 @@
+name: Pathfinder
+
+on:
+  push:
+    paths: ["pathfinder/**", ".github/workflows/pathfinder.yml"]
+  pull_request:
+    paths: ["pathfinder/**", ".github/workflows/pathfinder.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pathfinder
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust checks
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+      - name: Lint
+        run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo +stable test --locked --workspace
+      - name: Build demo
+        run: cargo +stable run --locked -p pf-cli -- build --demo -o ../out

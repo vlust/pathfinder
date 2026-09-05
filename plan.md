@@ -11,6 +11,32 @@ The demo this is built for: open `plant.star`, change `n_probes = 1` to
 `n_probes = 2`, run `pf build`, reload the page, and the second probe, its
 cable, its terminals and its card channel appear, highlighted as new.
 
+## Implementation status
+
+Work started with phases 0–1 in `pathfinder/`. The workspace, graph model,
+builder, node derivation, JSON round-trip, and record diff are implemented.
+`pf build --demo` produces JSON and a self-contained HTML instance summary
+from a hand-written fixture. Starlark evaluation is the next milestone;
+the showcase does not evaluate yet. See `pathfinder/README.md` for commands.
+
+Review clarifications applied before phase 1:
+
+- Node IDs use `node:<smallest member net ID>`, replacing global `N#ordinal`
+  numbering so unrelated additions do not renumber existing nodes.
+- Named nets use `owner/net:name`. Anonymous net and segment ordinals remain
+  owner-local and can shift on insertion; stable variable-driven expansions
+  should use named nets and child instances.
+- Bundle IDs use `bundle:instance:name` to avoid ambiguity with dots in names.
+- Reserved instance `declarations` and derived `edge` fields are present from
+  the first IR version. Nested interface bindings can hold references,
+  arrays, and field maps.
+- The phase 2 valve fixture must not unconditionally join its fluid ports:
+  the showcase defines a normally closed valve. Any reduced continuity demo
+  must use a physical wire or tube, or explicitly be a different component.
+
+The illustrative JSON and demo counts below remain design sketches; the
+implemented ID rules and current capabilities are documented in the README.
+
 ## 1. Scope
 
 ### In

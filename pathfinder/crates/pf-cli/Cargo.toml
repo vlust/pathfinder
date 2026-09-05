@@ -1,0 +1,14 @@
+[package]
+name = "pf-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "pf"
+path = "src/main.rs"
+
+[dependencies]
+pf-graph.workspace = true
+pf-eval.workspace = true
+serde_json.workspace = true
+clap.workspace = true

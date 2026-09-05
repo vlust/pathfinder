@@ -1,0 +1,15 @@
+[workspace]
+members = ["crates/pf-graph", "crates/pf-eval", "crates/pf-cli"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+pf-graph = { path = "crates/pf-graph" }
+pf-eval = { path = "crates/pf-eval" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }

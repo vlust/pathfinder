@@ -1,0 +1,27 @@
+{
+  "version": 0,
+  "root": "plant",
+  "instances": [
+    {
+      "path": "plant",
+      "parent": null,
+      "module": "demo.json",
+      "kind": "module",
+      "assembly": { "kind": "Skid", "attrs": {} },
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    }
+  ],
+  "ports": [],
+  "nets": [],
+  "bundles": [],
+  "segments": [],
+  "nodes": [],
+  "faces": [],
+  "diagnostics": []
+}
