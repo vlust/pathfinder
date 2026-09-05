@@ -9,6 +9,7 @@ load("//lib/interfaces.star", "Mains230", "Han12", "Supply24V", "Rtd2Wire", "Loo
 load("//lib/wiring.star", "wire", "relay_output")
 load("@pf/quantities.star", "mm2", "A")
 load("@pf/ethercat.star", "chain")
+load("@pf/assembly.star", "Cabinet")
 
 Psu       = Module("@pf/parts/beckhoff/PS1022.star")
 Ek1100    = Module("@pf/parts/beckhoff/EK1100.star")
@@ -72,3 +73,15 @@ wire(vdb.outputs[0], do1, gauge = mm2(0.75))
 
 for i in range(12):
     wire(x1.b[i], X10.back["c%d" % (i + 1)], gauge = mm2(0.75))
+
+# -------------------------------------------------------------- assembly --
+#
+# Rail assignment and order are geometry (pathfinder.md §9): declared here
+# as the design's intent, owned by the panel layout. The EtherCAT chain
+# order is *not* geometry - it is bus topology - and is already fixed above.
+Cabinet(
+    name      = "CAB-1",
+    enclosure = Part(mpn = "AE 1380.500", manufacturer = "Rittal"),   # 600x760x350
+    rails     = {"R1": [g1, f1, plc], "R2": [ec, vdb], "R3": [k1, x1]},
+    layout    = "./panel/",
+)

@@ -16,10 +16,11 @@ load("@pf/quantities.star", "mm", "mm2", "bar")
 Pt100Probe = Module("//parts/Pt100Probe.star")
 Cable      = Module("//lib/Cable.star")
 
-base = Design("//plant.star")
+base = Design("//plant.star")   # with geometry/STAND-1.star already applied (pathfinder.toml)
 
 amend(base, {
-    # Routed the long way round the frame; shop swapped the loop cable for stock.
+    # Routed the long way round the frame (the geometry overlay said 18 400);
+    # shop swapped the loop cable for stock.
     "W-FIELD-1":        {"length": mm(21500)},
     "W-FIELD-1/W2":     {"gauge": mm2(0.75)},
     "PB-201/W":         {"length": mm(2800)},
@@ -41,11 +42,11 @@ amend(base, {
 # and the regenerated W-FIELD-1 test expects contacts 9-10 closed.
 add(base, "TT-102",        Pt100Probe(tag = "TT-102", well = base["TK-100"].N2))
 add(base, "W105",          Cable(ITF = Rtd2Wire, A = base["TT-102"].rtd, B = base["JB-1"].spare[0],
-                                 gauge = mm2(0.5), length = mm(2200), shield = "braid"))
+                                 length = mm(2200)))                # as-built length, so not an estimate
 add(base, "W-FIELD-1/W5",  Cable(ITF = Rtd2Wire,
                                  A = Rtd2Wire(p = base["W-FIELD-1/X1"].back.c9, n = base["W-FIELD-1/X1"].back.c10),
                                  B = Rtd2Wire(p = base["W-FIELD-1/X2"].back.c9, n = base["W-FIELD-1/X2"].back.c10),
-                                 gauge = mm2(0.5), length = mm(21500), shield = "braid"))
+                                 length = mm(21500)))
 add(base, "CAB-1/W_SPARE", wire(base["CAB-1/A_RTD"].inputs[1], Rtd2Wire(p = base["CAB-1/X1"].a[8], n = base["CAB-1/X1"].a[9])))
 
 # Caveat, stated where it bites: values *derived* from what was amended

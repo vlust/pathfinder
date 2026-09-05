@@ -7,7 +7,8 @@ writes a fixture.
 
 **Fixture:** Han-Modular 12 female at port A (mates W-FIELD-1.X1), Han-Modular
 12 male at port B (mates W-FIELD-1.X2), 4-wire ohmmeter, 500 V insulation
-tester. Cable length as designed: 18 000 mm (as-built unit 002: 21 500 mm).
+tester. Cable length: 18 000 mm design estimate, 18 400 mm from the routing
+overlay, 21 500 mm as built on unit 002 (`--unit STAND-1-002`).
 
 ## 1. Continuity (expected closed)
 

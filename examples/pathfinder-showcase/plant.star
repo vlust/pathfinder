@@ -22,7 +22,8 @@ what runs on it.
 """
 
 load("//lib/interfaces.star", "Mains230", "Han12", "Rtd2Wire", "Loop420", "DigitalOut24V")
-load("@pf/quantities.star", "bar", "l", "DN", "mm", "mm2")
+load("@pf/quantities.star", "bar", "l", "DN", "mm")
+load("@pf/assembly.star", "Skid")
 
 # ----------------------------------------------------------------- P&ID --
 #
@@ -65,9 +66,11 @@ jb  = JunctionBox(name = "JB-1")
 FieldHarness(name = "W-FIELD-1", cab = cab.x10, jb = jb.x1, length = mm(18000))
 
 # Short field cables, used like interfaces, evaluated as components.
-Cable(name = "W101", ITF = Rtd2Wire,      A = tt101.rtd,  B = jb.rtd,   gauge = mm2(0.5),  length = mm(2500), shield = "braid")
-Cable(name = "W102", ITF = Loop420,       A = pt101.loop, B = jb.loop,  gauge = mm2(0.5),  length = mm(2000), shield = "braid")
-Cable(name = "W104", ITF = DigitalOut24V, A = vv202.coil, B = jb.do[1], gauge = mm2(0.75), length = mm(3000))
+# Gauge and shield follow from the interface; lengths are estimates until
+# geometry/STAND-1.star overlays the routed ones.
+Cable(name = "W101", ITF = Rtd2Wire,      A = tt101.rtd,  B = jb.rtd,   length = mm(2500))
+Cable(name = "W102", ITF = Loop420,       A = pt101.loop, B = jb.loop,  length = mm(2000))
+Cable(name = "W104", ITF = DigitalOut24V, A = vv202.coil, B = jb.do[1], length = mm(3000))
 # W103 (jb.do[0] -> FV-201.coil) is inside PB-201.
 
 # ------------------------------------------------------------ software --
@@ -93,3 +96,11 @@ Tube(name = "L-003", a = pr100.outlet,  b = pb201.a,     dn = DN(6),  pn = bar(4
 Tube(name = "L-004", a = pb201.b,       b = tk100.N1,    dn = DN(6),  pn = bar(40),  length = mm(800))
 Tube(name = "L-005", a = tk100.N4,      b = vv202.a,     dn = DN(6),  pn = bar(40),  length = mm(500))
 Tube(name = "L-006", a = vv202.b,       b = vent.port,   dn = DN(10), pn = bar(40),  length = mm(3000))
+
+# ------------------------------------------------------------ assembly --
+#
+# The stand is built as one unit, so it is a fluidic assembly the way the
+# VDB is an electrical one. CAB-1, JB-1 and W-FIELD-1 declare their own;
+# in the system view they are boxes joined at mated faces, and this file is
+# the sheet above them (pathfinder.md §3, "Assemblies and views").
+Skid(name = "STAND-1", frame = Part(mpn = "custom-frame-1200x800", manufacturer = "ETEE"), layout = "./cad/STAND-1.step")

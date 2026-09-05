@@ -12,6 +12,12 @@ root = "plant.star"          # the module that is the plant
 # (Cable, Wire, Connector, Terminals, NetTie, Boundary), behaviours.
 pf = { registry = "pathfinder-std", version = "0.0-dream" }
 
+[overlays]
+# Applied in order on top of the root design. Geometry is written by CAD
+# (never by hand); as-built files are chosen per unit at export time.
+geometry = "geometry/STAND-1.star"
+asbuilt  = { "STAND-1-002" = "asbuilt/STAND-1-002.star" }
+
 [exports]
 # Each consumer compiles the one graph into its own representation.
 telemetry  = "generated/telemetry.md"

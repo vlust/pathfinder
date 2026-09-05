@@ -11,7 +11,7 @@ refuse manual writes to it while the loop is enabled.
 """
 
 load("//lib/interfaces.star", "DigitalOut24V")
-load("@pf/quantities.star", "pressure", "bar", "boolean", "enum", "mm", "mm2", "hz")
+load("@pf/quantities.star", "pressure", "bar", "boolean", "enum", "mm", "hz")
 load("@pf/transport.star", "xtce", "host")
 
 SolenoidValve = Module("//parts/SolenoidValve.star")
@@ -26,7 +26,7 @@ runtime = config("runtime", Host, default = host("plc-1"))
 cable_length = config("cable_length", mm, default = mm(2000))
 
 valve = SolenoidValve(name = "FV", tag = tag, a = a, b = b)
-Cable(name = "W", ITF = DigitalOut24V, A = do, B = valve.coil, gauge = mm2(0.75), length = cable_length)
+Cable(name = "W", ITF = DigitalOut24V, A = do, B = valve.coil, length = cable_length)   # gauge from the interface
 
 device(
     kind      = "PressureBangBang",

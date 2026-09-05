@@ -39,16 +39,17 @@ software    PB-201 PressureBangBang on plc-1: consumes PT-101.pressure, owns FV-
 |---|---|
 | `pathfinder.toml` | workspace, dependencies, export map |
 | `plant.star` | P&ID + field wiring + control, one module, no discipline folders |
-| `lib/interfaces.star` | interfaces are values; domain follows from net type (`Net`, `Line`, `Signal`) |
-| `lib/Cable.star` | a cable is a *generic module over an interface* that evaluates to a component with segments |
+| `lib/interfaces.star` | interfaces are values; domain follows from net type (`Net`, `Line`, `Signal`); each carries the cable spec its signal class implies |
+| `lib/Cable.star` | a cable is a *generic module over an interface* that evaluates to a component with segments; gauge and shield default from the interface, length is `geometry(...)` |
 | `lib/wiring.star` | `wire()` and the `relay_output()` pattern (DO card + relay + wiring, from the vision doc) |
 | `parts/*.star` | leaf components; each spans the domains it physically spans and declares its cross-domain behaviour |
 | `devices/EL3202.star`, `EL3052.star`, `EL2008.star` | vendor devices: `device()` blocks transcribed from datasheets |
 | `devices/Ipc.star` | the runtime host; software-only modules get their address from it |
 | `devices/ValveDriverBoard/` | our own device: schematic, `Board()`, `device()` and the handwritten half of its firmware |
-| `cabinet/CAB-1.star` | the cabinet drawing as a module: PSU, EtherCAT chain, relays, terminals, bulkhead |
-| `harness/W-FIELD-1.star` | a harness with its own boundary: two faces, four cables, a splice, a loom |
-| `field/JB-1.star` | junction box; its io is on both sides of the box |
+| `cabinet/CAB-1.star` | the cabinet drawing as a module: PSU, EtherCAT chain, relays, terminals, bulkhead; declares `Cabinet()` |
+| `harness/W-FIELD-1.star` | a harness with its own boundary: two faces, four cables, a splice; declares `Harness()` |
+| `field/JB-1.star` | junction box; its io is on both sides of the box; a small `Cabinet()` |
+| `geometry/STAND-1.star` | the routing overlay CAD wrote back: lengths, branch points, clamps. The line between Pathfinder and CAD, as a file |
 | `control/PressureBangBang.star`, `bangbang.rs` | composite module and its control law, written against generated channels |
 | `control/sequence.rs` | handwritten application code; names only signals |
 | `asbuilt/STAND-1-002.star` | overlay by instance path: as-built lengths, serials, calibration, a field-added probe |
@@ -128,6 +129,26 @@ with all four things reality had to do to make it exist. The diff of that
 file is the work order. The derived-value freezing caveat is stated in the
 file where it bites.
 
+**12. Assemblies are declared, and they are the unit of view.** `Board()` in
+`ValveDriverBoard.star`, `Cabinet()` in `CAB-1.star` and `JB-1.star`,
+`Harness()` in `W-FIELD-1.star`, `Skid()` in `plant.star`. Domain cannot
+tell a PCB from a cabinet from a harness (all electrical); the assembly
+declaration does. It is a hard boundary in the viewer (a box with its faces
+from outside, a different drawing convention inside), the BOM roll-up
+level, the test unit, and the thing that has a layout file. Modules without
+one, like `PressureBangBang`, are sheets: soft boundaries in whatever
+convention encloses them. Membership follows the instantiation tree, which
+is why PB-201 consumes the cabinet's DO pair instead of owning the relay.
+
+**13. Geometry comes back as an overlay.** `geometry/STAND-1.star` is what
+CAD wrote after routing: lengths, branch points, clamp positions, keyed by
+instance path, applied before any as-built file. Everything that is a
+function of the signal (gauge, shield, twisting, segregation) is a default
+on the interface and never leaves Pathfinder; everything that is a function
+of position is `geometry(...)` and never becomes truth in Pathfinder. The
+harness manufacturing documents have one source. When a solver replaces the
+routing step it writes the same file.
+
 ## Queries the graph answers
 
 Everything below is a graph query over the evaluated design; none of it is
@@ -181,8 +202,12 @@ $ pf export xtce //plant.star            # from generated/devices.json, not from
 `xtce`, `pdo`, `coe`, `od`, encodings, `host`, `runtime`, `vendor`,
 `generated`), `behaviour` (`continuity`, `passage`, `energised`, `manual`),
 `ethercat.chain` (address allocation, backplane wiring), `fluidic.Boundary`,
-and generics `Wire`, `Connector`, `Terminals`, `Fuse`, `NetTie`, `Splice`.
-None of these is interesting; all of them are ordinary modules.
+`assembly` (`Board`, `Cabinet`, `Harness`, `Skid`), `harness` (`CableSpec`,
+`segregate`), and generics `Wire`, `Connector`, `Terminals`, `Fuse`,
+`NetTie`, `Splice`. None of these is interesting; all of them are ordinary
+modules. The one new declaration form is `geometry(name, unit)`: a `config`
+whose authored value is an estimate and whose truth is expected from an
+overlay.
 
 ## What this example deliberately does not settle
 
@@ -192,6 +217,12 @@ None of these is interesting; all of them are ordinary modules.
   (`CAB-1/W_SPARE`) or only its io. The file does it; it may be wrong.
 - Whether patterns like `relay_output` are library work or plant work (see
   the Pkl comparison in `../pathfinder-dream-pkl/README.md`).
+- Whether an interface field that is not a net (`cable = CableSpec(...)`) is
+  the right place for signal-class defaults, or whether that wants a
+  separate `signal_class` value the interface references.
+- How `Cabinet(rails = ...)` should split: the assignment of devices to rails
+  is arguably intent (Pathfinder), their order and position on the rail is
+  geometry (overlay). The file puts both in the declaration.
 - Naming of terminals in a chain (`A_RTD`, `A_AI`, `A_DO`): the example
   names by function and accepts that a second RTD card needs a better name.
 - How much of the runtime (cycle, ordering) belongs in `device(runtime = ...)`.

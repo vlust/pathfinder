@@ -7,6 +7,7 @@ terminal-side interfaces the short sensor and valve cables land on.
 load("//lib/interfaces.star", "Han12", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("//lib/wiring.star", "wire")
 load("@pf/quantities.star", "mm2")
+load("@pf/assembly.star", "Cabinet")
 
 Terminals = Module("@pf/generics/Terminals.star")
 Connector = Module("@pf/generics/Connector.star")
@@ -32,3 +33,6 @@ wire(x2.b[4:6], do[0])
 wire(x2.b[6:8], do[1])
 wire(x2.b[8:10], spare[0])
 wire(x2.b[10:12], spare[1])
+
+# A junction box is a small cabinet: same assembly kind, same drawing convention.
+Cabinet(name = "JB-1", enclosure = Part(mpn = "KL 1520.510", manufacturer = "Rittal"), rails = {"R1": [x2]})

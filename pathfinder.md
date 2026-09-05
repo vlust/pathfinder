@@ -38,8 +38,11 @@ What ETEE adds on top, in rough order of how load-bearing they are:
    software and re-export channels (§6).
 5. **Tags.** Plant identity for a component, from the process side.
 6. **The telemetry mapping** as a first-class export artifact (§8).
+7. **Assemblies.** Zener's `Board()` generalised: a module may declare the
+   physical unit it is built as, which is what separates a PCB from a
+   cabinet from a harness inside one electrical domain (§3).
 
-Everything else here is a consequence of those six.
+Everything else here is a consequence of those seven.
 
 ## 1. The nouns
 
@@ -53,6 +56,7 @@ Everything else here is a consequence of those six.
 | **Node** | The *derived* equivalence class: nets joined transitively through segments and declared continuity. Electrically: one electrical node. Fluidically: one connected volume. Nodes are what the continuous "die pad to sensor" export is made of. |
 | **Segment** | A *physical realisation* of connectivity: a wire core, a hose, a pipe run. A component (or part of one) whose declared, unconditional continuity joins the nets at its two ends into one node. Has attributes and identity. |
 | **Module** | A parameterised subgraph. A `.star` file. May be pure topology, or may declare channels. |
+| **Assembly** | A declaration on a module that it is built as one physical unit by one process: `Board()`, `Cabinet()`, `Harness()`, `Skid()`. Decides the drawing convention, the layout file, the BOM roll-up and the test unit. A module without one is a sheet. |
 | **Device** | A module that declares channels and therefore has an address on a bus and firmware behind it. |
 | **Channel** | An addressable read/write endpoint of a device, bound to a port or interface of that device. Under the software-domain view (§2) it is simply the device's port in that domain. |
 | **Tag** | The process identity of a component: `TT-101`, `PV-204`. Stable, location independent. |
@@ -121,22 +125,74 @@ A PCB schematic, an electrical cabinet drawing, a wiring harness, and a P&ID
 are four rendering conventions over the same construct. None of them is a
 distinct kind of object in Pathfinder.
 
-- A **PCB** is a module whose leaves are parts with footprints.
+- A **PCB** is a module whose leaves are parts with footprints and which
+  declares `Board()`.
 - A **cabinet** is a module whose leaves are DIN-rail devices, terminal blocks,
-  fuses, and internal wiring. Exactly a schematic - engineers already draw
-  these in E-CAD, and the reason KiCad gets abused for it is that it is the
-  right data model with the wrong library.
+  fuses, and internal wiring, and which declares `Cabinet()`. Exactly a
+  schematic - engineers already draw these in E-CAD, and the reason KiCad
+  gets abused for it is that it is the right data model with the wrong
+  library.
 - A **harness** is a module whose leaves are connectors, cables, splices and
-  backshells, and whose `io` is the set of connector faces it presents.
+  backshells, whose `io` is the set of connector faces it presents, and which
+  declares `Harness()`.
 - A **P&ID** is a module in the fluidic domain whose leaves are equipment and
   whose nets are process lines. Engineers abuse KiCad for this too, and they
   are not wrong to: symbols on a sheet joined by lines is exactly a netlist.
+  A P&ID that is built as one unit declares `Skid()`; it is the fluidic
+  domain's PCB.
+
+Note what does *not* distinguish them. The domain cannot: PCB, cabinet and
+harness are all electrical and share one netlist. The leaves cannot either:
+a cabinet contains a PCB with footprints, and a harness's connectors have
+footprints on a board. What distinguishes them is a third axis, declared,
+not inferred. **Domain** comes from the net type and decides which netlist.
+**Module** is the scope and the `io` boundary. **Assembly** is declared on a
+module and decides drawing convention, layout file, BOM roll-up and test
+unit. Zener already has this for one case: `Board()`. Devices are orthogonal
+to all three - the valve driver board in the showcase is an assembly and a
+device, the Beckhoff terminal is a device and a bought leaf.
 
 The consequence is that the electrical export is *one* node-level netlist that
 runs continuously from a die pad on a PCB, through a board connector, a harness, a
 cabinet terminal block, an I/O card terminal, and out to a sensor. The
-disciplinary boundaries are module boundaries and nothing more. They are
-where you cut for *drawings*, not where you cut for *truth*.
+assembly boundaries are module boundaries with a declaration on them. They
+are where you cut for *drawings*, not where you cut for *truth*.
+
+### Assemblies and views
+
+Hierarchy has two kinds of boundary, and only one of them changes what the
+viewer shows.
+
+- **A module with an assembly is a hard boundary.** From outside it is a box
+  with its `io`; for a harness or a cabinet that is its connector faces.
+  Stepping inside changes the convention: a PCB schematic, a panel wiring
+  diagram, a formboard, a P&ID sheet.
+- **A module without an assembly is a sheet.** A soft boundary in the
+  convention of the enclosing assembly. Whether a viewer draws it inline or
+  as a sub-block is a rendering choice, not a data property. A harness
+  viewer flattens by default, a PCB viewer shows sheets, same data.
+- **What is on screen at once** is everything inside the nearest enclosing
+  assembly, with child assemblies collapsed to their faces.
+- **The system view** is any module above the assemblies. Its boxes are
+  assemblies and its edges are mated faces, not nets. Two harnesses plugged
+  together are two boxes joined at a face pair.
+- **A component that is nothing but segments renders as an edge.** A cable, a
+  tube, a wire. Everything else renders as a box. This is why the P&ID shows
+  lines between equipment and the harness drawing shows cables between
+  connectors from the same graph, with no special edge type.
+
+**Assembly membership follows the instantiation tree.** A relay mounted in the
+cabinet is instantiated in the cabinet module; a composite module that needs
+its contact gets it through `io` (§6). The alternative, a `placed_in`
+attribute on parts instantiated elsewhere, would let one module scatter
+hardware across assemblies and turn every BOM and drawing into a query over
+placement instead of a walk of the tree. Refused.
+
+Each assembly has a layout view as well as a schematic view, and the layout
+is not Pathfinder's: a PCB layout, a panel layout, a formboard, an
+isometric. Pathfinder references it by instance path, the way `Board()`
+points at a layout directory, and what comes back from it is described in
+§9.
 
 ### Why a netlist alone is not enough
 
@@ -327,6 +383,10 @@ Notes on why this shape:
 - The wrapped raw channel stays visible. Hiding it would break exactly the
   debugging story that motivates the whole thing. It gets marked as owned, so
   that a UI can fold it away and a supervisor can refuse manual writes to it.
+- The composite owns the valve and its cable, and *consumes* the DO pair. It
+  does not own the relay or the card, because those are mounted in the
+  cabinet and assembly membership follows the instantiation tree (§3). A
+  composite crosses assemblies through `io`, never by placing parts in them.
 
 This is the answer to "how do I abstract a control loop as a component."
 It is the same abstraction mechanism as a PCB subcircuit; the only new thing
@@ -397,7 +457,9 @@ A Pathfinder project evaluates to one graph and emits, per consumer:
 
 | Export | Domain | Consumer |
 |---|---|---|
-| electrical netlist + segment graph | electrical | E-CAD, PCB layout, harness drawings, cabinet drawings |
+| electrical netlist + segment graph, per PCB assembly | electrical | schematic, PCB layout (Zener's export) |
+| electrical netlist + segment graph, per cabinet assembly | electrical | panel wiring diagram, panel layout, terminal plan |
+| electrical netlist + segment graph, per harness assembly | electrical | harness drawing, formboard |
 | fluidic netlist + line schedule | fluidic | P&ID sheets, line list, isometrics |
 | BOM (per module, per assembly) | all | purchasing, kitting |
 | wire list / cut list / label list | electrical | harness manufacture |
@@ -409,6 +471,53 @@ A Pathfinder project evaluates to one graph and emits, per consumer:
 Note there is no "the export". Each discipline compiles the shared graph into
 its own representation, which is the vision document's central claim made
 concrete.
+
+### Where Pathfinder stops and CAD starts
+
+The line is not drawn per assembly kind and not by how hard the kind is. It
+is drawn by what an attribute is a function of. **Pathfinder owns everything
+that is a function of connectivity and the signals carried. CAD owns
+everything that is a function of position.** That is the line Zener drew for
+PCBs - parts, nets, footprints and constraints in the language, placement
+and routing in KiCad - and it is the same line for a harness, a cabinet and
+a skid. Applied to a harness:
+
+| attribute | function of | owner |
+|---|---|---|
+| contact assignment, connector choice, gender | signals, contact count, environment | Pathfinder |
+| shielding, twisting, segregation | the signal class on the interface | Pathfinder, derived by default |
+| gauge | current, mechanical minimum, length | Pathfinder, with length as an input |
+| which cores form a cable | endpoint pair and signal class | Pathfinder |
+| loom tree, which cables share a trunk | endpoint positions | authored in Pathfinder, lengths from CAD |
+| lengths, branch positions, clamps, bend radii, sleeving per run | routing | CAD |
+| labels, cut list, test program | all of the above | generated |
+
+Three rules follow.
+
+1. **Geometry comes back as an overlay.** Pathfinder emits connectivity,
+   specification and constraints (segregate analogue from switched power,
+   minimum bend radius for this cable spec). CAD, or later an optimiser,
+   returns positions and lengths as an overlay by instance path
+   (`W-FIELD-1/W1.length`), the same mechanism as as-built data (§11, 8).
+   Pathfinder generates the manufacturing documents from the union. This is
+   how the line can move over time without the language noticing: when a
+   solver replaces the human in CAD it produces the same overlay.
+2. **Function-derived attributes are defaults, not documents.** The interface
+   value already knows its signal class, so `Loop420` carries a cable spec
+   and `Cable(ITF = Loop420)` takes it unless overridden. "Explicit now,
+   derived later" then costs nothing: defaults get smarter, call sites get
+   shorter, nothing is redesigned. The harness manufacturing document has no
+   source other than Pathfinder, and no separate harness tool has to
+   rediscover the signal classes to choose shielding.
+3. **Geometry is never authored in Pathfinder as truth.** A length in a
+   design file is an estimate with a default, marked as such. If Pathfinder
+   and CAD both owned length, the drift the vision document exists to remove
+   would be rebuilt on the first day.
+
+The reason this is easy for a plant harness and less so for a vehicle
+harness is only that the second row of geometry is bigger there: routing
+decides branch points and EMC segregation is spatial. The overlay covers
+both; the ratio of authored to derived is what differs, not the mechanism.
 
 ## 10. What evaluation should reject
 

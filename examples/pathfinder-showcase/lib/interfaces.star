@@ -10,16 +10,26 @@ field lives in follows from its net type:
 Nothing here is a special language feature. `Rtd2Wire` is a value.
 """
 
-load("@pf/quantities.star", "V")
+load("@pf/quantities.star", "V", "mm2")
+load("@pf/harness.star", "CableSpec")
 
 # ------------------------------------------------------------- electrical --
+#
+# A field of an interface that is not a net type is an attribute of the
+# interface, not a port. `cable` is the cable spec the signal class implies
+# (pathfinder.md §9, "Where Pathfinder stops and CAD starts"): Cable.star
+# takes it as its default, so a call site names only what deviates.
 
-Rtd2Wire      = interface(p = Net, n = Net)
-Loop420       = interface(p = Net, n = Net)          # 4-20 mA, two-wire, loop powered
-DigitalOut24V = interface(out = Net, ret = Net)      # switched 24 V and its return
+Rtd2Wire      = interface(p = Net, n = Net,
+                          cable = CableSpec(gauge = mm2(0.5), shield = "braid", twisted = True, class_ = "analogue"))
+Loop420       = interface(p = Net, n = Net,          # 4-20 mA, two-wire, loop powered
+                          cable = CableSpec(gauge = mm2(0.5), shield = "braid", twisted = True, class_ = "analogue"))
+DigitalOut24V = interface(out = Net, ret = Net,      # switched 24 V and its return
+                          cable = CableSpec(gauge = mm2(0.75), shield = None, twisted = False, class_ = "switched"))
 Supply24V     = interface(p = Power(voltage = V(24)), n = Ground)
 DryContact    = interface(a = Net, b = Net)
-Can           = interface(h = Net, l = Net, shd = Net)
+Can           = interface(h = Net, l = Net, shd = Net,
+                          cable = CableSpec(gauge = mm2(0.34), shield = "braid", twisted = True, class_ = "bus", impedance = 120))
 EBus          = interface(tx_p = Net, tx_n = Net, rx_p = Net, rx_n = Net)   # EtherCAT terminal backplane
 Mains230      = interface(l = Net, n = Net, pe = Net)
 
