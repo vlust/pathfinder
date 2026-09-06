@@ -10,7 +10,7 @@
       color-scheme:light;
       --paper:#fffdf3; --surface:#f4f1e7; --ink:#252622; --muted:#68685e;
       --line:#cac7bb; --control-line:#8a897d; --hover:#eae7dc; --selection:#e1dfd2;
-      --electrical:#087d83; --fluidic:#a85a18;
+      --electrical:#087d83; --fluidic:#a85a18; --highlight:#7b34c0;
       --added:#317344; --removed:#b13c49; --changed:#8a6815;
       --mono:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,"Cascadia Code","Liberation Mono",monospace;
       color:var(--ink); background:var(--paper);
@@ -19,7 +19,7 @@
       color-scheme:dark;
       --paper:#262725; --surface:#2e302d; --ink:#eeeee5; --muted:#b1b3a8;
       --line:#50534c; --control-line:#83877a; --hover:#393c35; --selection:#45493f;
-      --electrical:#76c9c7; --fluidic:#e6ac72;
+      --electrical:#76c9c7; --fluidic:#e6ac72; --highlight:#cfa4ff;
       --added:#9dca90; --removed:#ef9298; --changed:#dec477;
     }
     * { box-sizing:border-box; }
@@ -112,13 +112,19 @@
     .edge.bundle { stroke-width:3; }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
     .edge-label { fill:var(--ink); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    /* A followed potential changes colour rather than weight, so it reads at a
+       glance. During a comparison the change colours win, and the highlight
+       falls back to extra weight so neither meaning is lost. */
+    .box.highlight,.socket.highlight,.edge.highlight { stroke:var(--highlight); }
+    .edge.selected { stroke:var(--highlight); stroke-width:4.5; stroke-dasharray:none; }
+    .badge.highlight { fill:var(--highlight); }
     .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
     .box.added,.socket.added,.edge.added { stroke:var(--added); }
     .box.removed,.socket.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
     .box.changed,.socket.changed,.edge.changed { stroke:var(--changed); }
-    .box.highlight,.socket.highlight { stroke-width:3.5; }
-    .edge.highlight { stroke-width:4.5; }
-    .edge.selected { stroke-width:4.5; stroke-dasharray:none; }
+    .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
+    .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
+    .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
     .badge { fill:var(--ink); font-size:10px; font-weight:700; pointer-events:none; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }

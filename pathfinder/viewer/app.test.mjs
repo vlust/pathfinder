@@ -244,6 +244,15 @@ test('drawings show individual conductors and a connection reports what it carri
   // Following a connection follows its whole potential, and Escape clears it.
   await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('16 highlighted ports'));
   assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/);
+  const strokes=await page.evaluate(()=>{
+    const all=[...document.querySelectorAll('#canvas path.edge')], read=el=>{
+      const style=getComputedStyle(el); return {stroke:style.stroke,width:style.strokeWidth};
+    };
+    return {followed:read(all.find(e=>e.classList.contains('highlight')&&!e.classList.contains('selected'))),
+      plain:read(all.find(e=>!e.classList.contains('highlight')))};
+  });
+  assert.notEqual(strokes.followed.stroke,strokes.plain.stroke,'a followed potential changes colour');
+  assert.equal(strokes.followed.width,strokes.plain.width,'and not weight');
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.getElementById('highlight-status').hidden);
   await ready(page);

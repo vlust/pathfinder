@@ -90,7 +90,9 @@ Implemented in `pathfinder/viewer/index.html` and `pathfinder/viewer/app.js`:
   square drawing boxes and count badges; small control corners; no dotted
   gradient or highlight glow.
 - Teal electrical and amber fluidic connections. Neutral selected-box fill and
-  thicker highlighted connections retain domain/comparison colors. Drawing
+  thicker highlighted connections retain domain/comparison colors. (Superseded
+  in 5a: a followed potential now takes its own colour, and only a comparison
+  falls back to weight.) Drawing
   strokes remain visible when zooming out. Change legend is comparison-only.
 - Theme-aware focus outlines and form controls. Panels fit the available desktop
   height and retain the existing stacked layout on narrow screens.
@@ -486,6 +488,11 @@ way.
   inspector reports "16 ports across 9 objects" and Escape clears it. The
   route finder moved into a collapsed **Route between two ports** disclosure
   that opens itself when **Use as start** or **Use as end** feeds it.
+- A followed potential is drawn in its own colour rather than as thicker lines,
+  because weight alone was easy to miss. Wires, contacts, box outlines, and the
+  descendant-port badges all take it. Comparison colours keep priority, so a
+  highlighted added or removed record stays green or red and gains weight
+  instead; nothing loses its meaning.
 - The probe layout pass runs without edge labels: free port placement with
   junction-sized nodes made the layouter throw, which blanked the canvas. A
   failed probe pass now falls back instead of losing the drawing.

@@ -497,7 +497,7 @@
             svg("text",{x:12,y:42,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),
             svg("title",{},`${path}\n${subtitle}${box.identity.purpose?"\n"+box.identity.purpose:""}`));
           if (!box.boundary && box.identity.purpose) group.appendChild(svg("text",{x:12,y:61,class:"node-subtitle"},short(box.identity.purpose,37)));
-          if(count) group.appendChild(svg("text",{x:12,y:placed.height-12,class:"badge"},`${count} highlighted ${count===1?"port":"ports"}`));
+          if(count) group.appendChild(svg("text",{x:12,y:placed.height-12,class:"badge highlight"},`${count} highlighted ${count===1?"port":"ports"}`));
         }
         for(const [i,p] of (placed.ports || []).entries()) {
           const socket=sockets.get(p.id), active=socket.nets.some(n=>highlightNets.has(n));
