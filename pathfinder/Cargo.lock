@@ -1064,6 +1064,7 @@ dependencies = [
  "clap",
  "pf-eval",
  "pf-graph",
+ "serde",
  "serde_json",
 ]
 

@@ -23,10 +23,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Test viewer polling
-        run: node --test viewer/app.test.mjs
       - name: Test
         run: cargo +stable test --locked --workspace
+      - name: Install browser test dependencies
+        run: |
+          npm ci --ignore-scripts --prefix viewer
+          cd viewer
+          npx playwright install --with-deps chromium
+      - name: Test viewer and offline demo in Chromium
+        run: node --test viewer/model.test.mjs viewer/app.test.mjs
       - name: Build demo
         run: cargo +stable run --locked -p pf-cli -- build --demo -o ../out
       - name: Build Starlark leaf fixtures
@@ -38,4 +43,4 @@ jobs:
       - name: Build stand-1
         run: |
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
-          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 -o ../out/stand-1-two
+          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/stand-1/design.json -o ../out/stand-1-two

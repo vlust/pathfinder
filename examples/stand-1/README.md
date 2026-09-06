@@ -5,10 +5,14 @@ language implemented in `pathfinder/`. Build from the repository root:
 
 ```sh
 cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star -o out/stand-1
-cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star --config n_probes=2 -o out/stand-1-two
+cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star --config n_probes=2 --against out/stand-1/design.json -o out/stand-1-two
 ```
 
-Open `out/stand-1/index.html`. The default has one Pt100 probe and four short
+Open `out/stand-1/index.html`. Enter CAB-1 and click the card's `ch1.p`
+port, then return to the plant to see node badges across the assemblies.
+Trace `plant/TT-101/TT:1` to `plant/CAB-1/A_RTD:ch1.p` for the 18-port,
+8-segment route. Open `out/stand-1-two/index.html` and select **Hide unchanged**
+to see the additional hardware. The default has one Pt100 probe and four short
 field cables: W101 (temperature), W102 (pressure), W103 (fill valve), and W104
 (vent valve). Increasing `n_probes` adds TT-102, W105, two terminals in each
 cabinet, another tank well, and RTD card pins `ch2.p` and `ch2.n`. Values from
@@ -31,3 +35,7 @@ nets, which appear as isolated nodes in exports.
 
 See [the Pathfinder README](../../pathfinder/README.md) for `check`, `netlist`,
 `bom`, `watch`, configuration syntax, and the implemented language subset.
+
+The cabinet also exposes `n_terminals`: `--config n_probes=2 --config
+CAB-1.n_terminals=8` reports the shortage at the cabinet source location.
+`CAB-1.n_terminals=12` supplies the ten allocated and two spare terminals.

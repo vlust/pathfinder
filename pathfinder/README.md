@@ -1,15 +1,13 @@
 # Pathfinder
 
-Implementation of [the v0 plan](../plan.md). Phases 0–4 are implemented:
-the Rust workspace, graph IR, builder, node derivation, JSON serialization,
-record diff, Starlark modules, typed interfaces and configuration, assemblies,
-connector-face checks, and a static viewer with component boxes and ports
-colored by domain.
+Implementation of [the v0 plan](../plan.md). Phases 0–6 are complete:
+the Rust evaluator and graph IR, CLI reports and watch, the executable
+`stand-1` example, and a self-contained interactive viewer with assembly
+navigation, connection tracing, search, and visual comparison.
 
-The reduced `stand-1` example, `check`, `netlist`, `bom`, root configuration
-overrides, and `watch` are implemented. Interactive assembly navigation,
-tracing, and visual diff are planned for phase 5. The dream examples in
-`../examples/` remain design documents.
+The dream showcase in `../examples/pathfinder-showcase/` remains a design
+document. Software channels, behaviour simulation, CAD, overlays, dimensional
+units, and authoring in the viewer are outside v0.
 
 ## Run
 
@@ -23,7 +21,7 @@ cargo run -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/v
 cargo run -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
 cargo run -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules
 cargo run -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
-cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 -o ../out/stand-1-two
+cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/stand-1/design.json -o ../out/stand-1-two
 cargo run -p pf-cli -- check ../examples/stand-1/plant.star
 cargo run -p pf-cli -- netlist ../out/stand-1/design.json --domain electrical
 cargo run -p pf-cli -- bom ../out/stand-1/design.json
@@ -33,7 +31,8 @@ If Rust is installed but Cargo is not on your PATH, first run
 `. "$HOME/.cargo/env"`. The demo loads `tests/fixtures/demo.json`, validates and
 derives its graph, and writes `../out/design.json` and `../out/index.html`.
 Open the generated HTML directly in a browser. It contains both its data and
-JavaScript and needs no server, network access, or viewer build step.
+JavaScript, the vendored layout engine, and its license text. It needs no
+server, network access, or viewer build step.
 `viewer/index.html` is an embedding template, not the generated page.
 
 The valve fixture shows one component with two electrical pins and two fluid
@@ -69,12 +68,17 @@ Part metadata groups together. Quantities count instances, not cable or tube
 length; lengths remain in graph properties. Assembly attributes are metadata,
 so purchased frames and enclosures in the example are explicit Components.
 
-`--config NAME=JSON` overrides only root config declarations and may be
-repeated for different names. Values must be JSON, e.g. `n_probes=2`,
+`--config NAME=JSON` overrides root config declarations. Use
+`--config INSTANCE/PATH.NAME=JSON` for a root-relative nested instance, for
+example `--config CAB-1.n_terminals=12`. Repeat for different names. Values must be JSON, e.g. `n_probes=2`,
 `enabled=true`, or `'jacket="PUR"'`. Unknown names, duplicate overrides, and
 type or allowed-value mismatches fail. Config overrides require Starlark
-input; nested instance overrides and `--against` are not implemented yet.
-Embedders pass the same JSON values through `EvaluateOptions.config`.
+input. Config overrides take precedence over module call arguments and
+are checked by the original declaration. Instance names with dots remain
+literal; use slashes between nested instance names.
+Embedders pass the same JSON keys and values through `EvaluateOptions.config`.
+For example, `--config n_probes=2 --config CAB-1.n_terminals=8` reports a
+source-located allocation error because two probes need ten terminals.
 
 ```sh
 cargo run -p pf-cli -- watch ../examples/stand-1/plant.star -o ../out/stand-1
@@ -93,6 +97,54 @@ replace the displayed graph when it changes. Failed fetches retry and retain
 the previous view. Files opened directly from disk do not poll or fetch.
 Artifact replacement uses a temporary file and rename to avoid partial JSON
 reads. Watch does not start an HTTP server.
+
+## Browse, trace, and compare
+
+The left pane contains the instance tree and search by instance path, tag,
+part number, or net name. Assemblies are bold. Click a module in the tree
+or double-click its diagram box to enter it; use the breadcrumb to go up.
+Click any box for IO, config, ports, Part, tag, properties, and record data.
+Ports and referenced nets are links to their own details and derived nodes.
+
+The centre shows the current module's children using vendored ELK layered
+layout. Child modules and assemblies expose IO sockets. Cables, tubes, wires,
+and other components marked `edge` become labelled edges; bundles are thick
+edges labelled with their interface. Electrical and fluidic connections have
+different colours. Scroll to pan, use +/− to zoom, and Fit to see the whole
+sheet. Large sheets can be wide; layout is automatic and is not persisted.
+
+Click a port or edge to highlight its derived node. Collapsed boxes show the
+number of highlighted descendant ports. In the detail pane, choose **Use as
+start** and **Use as end**, or enter full port IDs in the Trace inputs. Trace
+finds a shortest route over nets and unconditional physical segments. It
+lists route ports, nets, and segments in order and retains the highlight when
+you navigate to another assembly. Branch ports outside the selected route
+are not included; net details list full node membership. Components do not
+implicitly join ports, so tracing across a closed valve reports no connection.
+The stand's `plant/TT-101/TT:1` → `plant/CAB-1/A_RTD:ch1.p` route has 18 ports
+and 8 segments.
+
+`pf build ... --against previous.json` embeds the validated previous graph
+alongside the new one. Added records are green, removed records red/dashed,
+and changed records amber; the labels and record details also identify the
+state. **Hide unchanged** keeps changed records and their necessary ancestor
+or endpoint context. The previous values of changed records are available in
+details. Removed instances and ports remain navigable; choose **Previous
+build** in the trace snapshot selector to follow their original wiring. Trace
+never joins connectivity from different snapshots. New builds must have the
+same root instance as the comparison baseline.
+
+The baseline is read before either output artifact is replaced, so this works:
+
+```sh
+cargo run -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/demo
+cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/demo/design.json -o ../out/demo
+```
+
+`watch --against` keeps the baseline fixed for the watch session, including
+when it points at the output file. HTTP polling preserves the open module,
+search, and comparison filter, and recomputes an active trace after changes.
+A plain node highlight clears on live rebuild to avoid showing stale wiring.
 
 ## Implemented Starlark subset
 
@@ -303,7 +355,11 @@ ownership, and domains.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-node --test viewer/app.test.mjs # Node.js 22 in CI
+node --test viewer/model.test.mjs # no npm dependencies required
+npm ci --ignore-scripts --prefix viewer
+(cd viewer && npx playwright install chromium)
+cargo build --locked -p pf-cli
+node --test viewer/app.test.mjs # headless Chromium, Node.js 22 in CI
 ```
 
 The graph integration tests build a cable between two connectors, assert the
@@ -319,6 +375,22 @@ arrays, assemblies, connector pairing, and the fourteen-port acceptance fixture.
 Phase 4 tests cover root config typing and isolation, the one-to-two probe
 expansion with preserved existing nodes, BOM counts and assembly ownership,
 domain-filtered netlists, validation of saved JSON, and watch recovery after
-missing, invalid, and deleted dependencies. Viewer tests exercise polling,
-unchanged data, text-only rendering, fetch failures, and file previews using
-a small DOM stub; they do not test browser layout.
+missing, invalid, and deleted dependencies. Viewer tests now run in headless Chromium against generated artifacts,
+covering offline rendering, navigation, node badges, route tracing, search,
+added/removed records, changes-only navigation, HTTP recovery and refresh,
+and authored HTML remaining inert text. `PF_BIN` and `PF_BROWSER` can select
+an existing CLI binary and Chromium executable for the browser tests.
+
+The canonical default graph is checked against `tests/fixtures/stand-1.json`.
+If an intentional graph change breaks the golden test, build to a temporary
+output, review the graph delta, and then replace the golden JSON explicitly.
+CI never regenerates it. Rejection fixtures under `tests/fixtures/reject/`
+cover incompatible interfaces, unresolved conductors, cross-domain segments,
+connector gender/interface failures, unknown arguments, and missing config;
+the other evaluator tests cover the remaining v0 declaration and resolver
+errors. Software/channel, current/gauge, fluid pressure/medium, and device
+address rules from the dream document remain outside this implementation.
+
+See [third-party notices](viewer/THIRD_PARTY.md) for the pinned layout library,
+source archive, checksum, and license. Browser test dependencies are locked
+and are not runtime or build dependencies of the generated viewer.

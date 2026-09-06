@@ -13,28 +13,27 @@ cable, its terminals and its card channel appear, highlighted as new.
 
 ## Implementation status
 
-Phases 0–4 are implemented in `pathfinder/`: the workspace, graph model,
-builder, node derivation, JSON round-trip, record diff, and Starlark evaluator.
-`pf build <file.star>` supports nets, components, port handles, parts,
-segments, quantities, loads, per-instance module evaluation, typed io/config,
-interfaces/arrays, assemblies, and connector-face pairing. The static HTML
-shows component boxes with ports colored by domain and full instance paths.
-`pf build --demo` still supports the hand-written IR fixture.
+Phases 0–6 are implemented in `pathfinder/`. The evaluator builds the v0
+subset into a canonical JSON graph; the CLI supports build, check, netlist,
+BOM, watch, scoped config overrides, and comparison against a previous graph.
+The self-contained viewer includes an instance tree, record details, ELK
+assembly layout, collapsed module IO, labelled cable/tube edges, node badges,
+physical tracing, search, and added/removed/changed records with a changes-only
+filter. Removed hardware remains inspectable and traceable in its own snapshot.
 
-The reduced `tests/fixtures/parts/SolenoidValve.star` builds with four separate
-ports in two domains; `Wire.star` demonstrates two cable cores between
-connectors. `tests/fixtures/modules/plant.star` builds a cabinet, harness,
-junction box, and probe with fourteen ports and six segments per RTD conductor
-from the probe to the card. The `std/` directory contains the reduced generic
-cable and connector modules. `examples/stand-1/plant.star` now evaluates the
-reduced P&ID, cabinet, harness, junction box, and four field cables. Root
-`--config n_probes=2` adds the second probe, cable, terminals, and physical
-card pins without changing the first probe's connectivity. `check`, JSON
-`netlist` and per-assembly `bom`, and source polling with `watch` are implemented;
-HTTP-served viewers refresh from `design.json`. Both probe counts build in CI.
-Phase 5 (interactive assembly navigation, tracing, and visual diff) is next.
-The dream showcase remains a design document. See `pathfinder/README.md` for
-commands and the exact implemented language subset.
+`examples/stand-1/plant.star` builds the reduced P&ID, cabinet, harness,
+junction box, and four field cables. The default is 60 instances, 172 ports,
+96 nets, 70 segments, and 26 nodes. `--config n_probes=2` produces 68 instances,
+210 ports, 117 nets, 86 segments, and 31 nodes, preserving the original probe's
+connectivity. Its RTD trace includes 18 ports and 8 segments, including the
+added cabinet and junction-box terminals. The earlier phase-3 fixture still
+checks the fourteen-port, six-segment connection without those terminals.
+
+CI runs Rust checks, the reviewed `stand-1` golden graph, v0 rejection
+fixtures, JavaScript graph tests, and Chromium acceptance tests covering file
+previews, navigation, tracing, diff, and live HTTP refresh. The dream showcase
+remains a design document. See `pathfinder/README.md` for runnable commands,
+the implemented language subset, and remaining v1 exclusions.
 
 Phase 3 semantic clarification: omitted required IO creates fresh nets so
 the parent can connect an exported handle after instantiation. Its dangling
@@ -58,8 +57,8 @@ Review clarifications applied before phase 1:
   the showcase defines a normally closed valve. Any reduced continuity demo
   must use a physical wire or tube, or explicitly be a different component.
 
-The illustrative JSON and demo counts below remain design sketches; the
-implemented ID rules and current capabilities are documented in the README.
+The illustrative JSON below remains a design sketch; the implemented ID
+rules are documented in the README. The demo script uses the current example.
 
 ## 1. Scope
 
@@ -293,19 +292,30 @@ code.
 
 ## 6. Demo script
 
+Install the local CLI with `cargo install --path pathfinder/crates/pf-cli --locked`,
+or replace `pf` below with `cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli --`.
+Run from the repository root:
+
+```sh
+pf build examples/stand-1/plant.star -o out/
+# 60 instances, 172 ports, 96 nets, 70 segments, 26 nodes, 0 errors
+# Open out/index.html. Enter CAB-1 and click A_RTD:ch1.p.
+# Return to plant: TT-101 and the collapsed assemblies show highlighted ports.
+# Trace plant/TT-101/TT:1 -> plant/CAB-1/A_RTD:ch1.p: 18 ports, 8 segments.
+
+pf build examples/stand-1/plant.star --config n_probes=2 -o out/ --against out/design.json
+# 68 instances, 210 ports, 117 nets, 86 segments, 31 nodes, 0 errors
+# Reload: TT-102, W105, their terminals and ch2 ports are new. Toggle Hide unchanged.
+
+pf check examples/stand-1/plant.star --config n_probes=2 --config CAB-1.n_terminals=8
+# Source error in cabinet.star: X1 has 8 terminals, allocation needs 10 (n_probes = 2)
 ```
-$ pf build examples/stand-1/plant.star -o out/
-   evaluated 41 instances, 212 ports, 96 nets, 58 segments, 31 nodes, 0 errors
-$ xdg-open out/index.html
-   # browse: STAND-1 > CAB-1 > A_RTD; click A_RTD:1; TT-101:1 lights up on the far side
-   # trace TT-101:1 to A_RTD:1: 14 ports, 6 segments
-$ sed -i 's/default = 1, allowed/default = 2, allowed/' examples/stand-1/plant.star
-$ pf build examples/stand-1/plant.star -o out/ --against out/design.json
-   +1 instance TT-102, +1 W105, +2 ports on JB-1.X2, +1 segment CAB-1/W_SPARE, +1 node
-$ # reload: new things are green, diff toggle on
-$ pf build examples/stand-1/plant.star --config CAB-1.x1.n=8
-   error cabinet/CAB-1.star:52: X1 has 8 terminals, allocation needs 10 (n_probes = 2)
-```
+
+Instead of an override, edit the `n_probes` config default from 1 to 2 for the
+same result. `--against` reads the previous graph before publishing either
+artifact, so using the output JSON itself as the baseline is supported.
+Root-relative nested overrides use `INSTANCE/PATH.config`; only declared
+config keys can be overridden. `watch --against` freezes its baseline at startup.
 
 ## 7. Risks
 

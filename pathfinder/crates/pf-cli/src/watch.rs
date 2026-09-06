@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{build, Build};
+use crate::{baseline, build_against, Build};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> std::io::Result<()> {
@@ -61,8 +61,10 @@ pub fn watch(args: &Build) -> Result<(), Box<dyn Error>> {
         }
         Ok(files)
     };
+    // Keep the comparison fixed even when --against points at output/design.json.
+    let comparison = baseline(args)?;
     let mut previous = scan()?;
-    if let Err(error) = build(args) {
+    if let Err(error) = build_against(args, comparison.as_ref()) {
         eprintln!("error: {error}");
     }
     eprintln!(
@@ -75,7 +77,7 @@ pub fn watch(args: &Build) -> Result<(), Box<dyn Error>> {
         match scan() {
             Ok(current) if current != previous => {
                 previous = current;
-                if let Err(error) = build(args) {
+                if let Err(error) = build_against(args, comparison.as_ref()) {
                     eprintln!("error: {error}");
                 }
             }

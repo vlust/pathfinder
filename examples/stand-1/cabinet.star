@@ -1,12 +1,16 @@
 load("//lib/interfaces.star", "terminal")
 ITF = config("ITF", Interface)
 n_probes = config("n_probes", int)
+n_terminals = config("n_terminals", int, default = len(ITF.fields))
+_allocation = None if n_terminals >= len(ITF.fields) else fail("X1 has %d terminals, allocation needs %d (n_probes = %d)" % (n_terminals, len(ITF.fields), n_probes))
 x10 = io("x10", ITF)
 Connector = Module("@pf/generics/Connector.star")
 back = ITF("back")
 card = ITF("card")
 Connector(name = "X10", ITF = ITF, face = x10, back = back, gender = "female")
 terminals = [terminal("X1-" + f, back[f], card[f]) for f in ITF.fields]
+spares = [Component("X1-spare%d" % (i + 1), pins = ["a", "b"],
+    part = Part(kind = "spare-terminal")) for i in range(n_terminals - len(ITF.fields))]
 Component("A_RTD", pins = {"ch%d.%s" % (i + 1, pole): card["rtd%d_%s" % (i + 1, pole)]
     for i in range(n_probes) for pole in ["p", "n"]},
     part = Part(kind = "rtd-input-card", channels = n_probes))

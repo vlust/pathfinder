@@ -638,3 +638,53 @@ fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
         .message
         .contains("unknown root config"));
 }
+
+#[test]
+fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reject");
+    for (file, message, site) in [
+        (
+            "interface-mismatch.star",
+            "interface mismatch",
+            "interface-mismatch.star:3:",
+        ),
+        (
+            "unresolved-conductor.star",
+            "dangling required io",
+            "rtd.star:2:",
+        ),
+        (
+            "cross-domain.star",
+            "different domains",
+            "cross-domain.star:3:",
+        ),
+        (
+            "connector-gender.star",
+            "exactly one male and one female",
+            "Connector.star:",
+        ),
+        (
+            "connector-interface.star",
+            "interface mismatch",
+            "connector-interface.star:3:",
+        ),
+        (
+            "unknown-argument.star",
+            "unknown io/config argument",
+            "unknown-argument.star:3:",
+        ),
+        (
+            "missing-config.star",
+            "missing required config",
+            "missing-config.star:1:",
+        ),
+    ] {
+        let error = evaluate(&root.join(file)).unwrap_err();
+        assert!(
+            error.diagnostic.message.contains(message),
+            "{file}: {error}"
+        );
+        assert!(error.diagnostic.at.contains(site), "{file}: {error}");
+        assert_eq!(error.diagnostic.level, pf_graph::Level::Error);
+    }
+}

@@ -1,0 +1,201 @@
+/* Graph operations shared by the offline viewer and its tests. */
+const PF = (() => {
+  const kinds = ["instances", "ports", "nets", "bundles", "segments", "nodes", "faces"];
+  const key = (kind, record) => kind === "instances" ? record.path : kind === "faces" ? record.bundle : record.id;
+  const within = (path, parent) => path === parent || path.startsWith(parent + "/");
+  const stable = value => JSON.stringify(value, function (_, item) {
+    return item && !Array.isArray(item) && typeof item === "object"
+      ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item;
+  });
+  function index(design) {
+    const result = {design};
+    for (const kind of kinds) result[kind] = new Map(design[kind].map(record => [key(kind, record), record]));
+    result.netNode = new Map();
+    result.instancePorts = new Map();
+    for (const node of design.nodes) for (const net of node.nets) result.netNode.set(net, node);
+    for (const port of design.ports) {
+      if (!result.instancePorts.has(port.instance)) result.instancePorts.set(port.instance, []);
+      result.instancePorts.get(port.instance).push(port);
+    }
+    return result;
+  }
+  function compare(before, after) {
+    const changes = {};
+    for (const kind of kinds) {
+      const old = new Map((before?.[kind] || []).map(r => [key(kind, r), r]));
+      const now = new Map(after[kind].map(r => [key(kind, r), r]));
+      changes[kind] = new Map();
+      if (!before) continue;
+      for (const [id, record] of now) {
+        if (!old.has(id)) changes[kind].set(id, "added");
+        else if (stable(record) !== stable(old.get(id))) changes[kind].set(id, "changed");
+      }
+      for (const id of old.keys()) if (!now.has(id)) changes[kind].set(id, "removed");
+    }
+    return changes;
+  }
+  function union(before, after) {
+    const result = {...after};
+    for (const kind of kinds) {
+      const records = new Map((before?.[kind] || []).map(r => [key(kind, r), r]));
+      for (const r of after[kind]) records.set(key(kind, r), r);
+      result[kind] = [...records.values()].sort((a, b) => key(kind, a).localeCompare(key(kind, b)));
+    }
+    return result;
+  }
+  function bindingNets(idx, binding, seen = new Set()) {
+    if (typeof binding === "string") {
+      if (idx.nets.has(binding)) return [binding];
+      if (seen.has(binding)) return [];
+      seen.add(binding);
+      return bindingNets(idx, idx.bundles.get(binding)?.fields || {}, seen);
+    }
+    return [...new Set(Object.values(binding || {}).flatMap(value => bindingNets(idx, value, seen)))];
+  }
+  function search(idx, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return [
+      ...idx.design.instances.filter(i => [i.path, i.tag, i.part?.mpn].some(v => String(v || "").toLowerCase().includes(q)))
+        .map(i => ({kind: "instances", id: i.path})),
+      ...idx.design.nets.filter(n => [n.id, n.name].some(v => String(v || "").toLowerCase().includes(q)))
+        .map(n => ({kind: "nets", id: n.id})),
+    ];
+  }
+  // BFS traverses nets and physical segments only. A component's collection of
+  // ports never implies continuity. Current and previous snapshots stay separate.
+  function trace(idx, from, to) {
+    const a = idx.ports.get(from), b = idx.ports.get(to);
+    if (!a || !b) return {error: "Both ports must exist in the selected snapshot."};
+    if (a.domain !== b.domain) return {error: "Ports are in different domains."};
+    const adjacency = new Map();
+    for (const segment of idx.design.segments) {
+      for (const [source, target] of [[segment.a, segment.b], [segment.b, segment.a]]) {
+        if (!adjacency.has(source)) adjacency.set(source, []);
+        adjacency.get(source).push({net: target, segment: segment.id});
+      }
+    }
+    const visited = new Map([[a.net, null]]), queue = [a.net];
+    for (let i = 0; i < queue.length && !visited.has(b.net); i++) {
+      for (const edge of adjacency.get(queue[i]) || []) {
+        if (!visited.has(edge.net)) {
+          visited.set(edge.net, {net: queue[i], segment: edge.segment});
+          queue.push(edge.net);
+        }
+      }
+    }
+    if (!visited.has(b.net)) return {error: "No unconditional connection between these ports."};
+    const nets = [b.net], segments = [];
+    let at = b.net;
+    while (visited.get(at)) {
+      const step = visited.get(at);
+      segments.push(step.segment); nets.push(step.net); at = step.net;
+    }
+    nets.reverse(); segments.reverse();
+    const steps = [{kind: "ports", id: from}];
+    const ports = new Set([from, to]);
+    for (let i = 0; i < nets.length; i++) {
+      steps.push({kind: "nets", id: nets[i]});
+      // List branch ports as node members in detail, but only segment-owner ports
+      // and endpoints belong to the selected route.
+      for (const id of [segments[i - 1], segments[i]].filter(Boolean)) {
+        const owner = idx.segments.get(id).owner;
+        for (const port of idx.instancePorts.get(owner) || []) {
+          if (port.net === nets[i]) { ports.add(port.id); steps.push({kind: "ports", id: port.id}); }
+        }
+      }
+      if (segments[i]) steps.push({kind: "segments", id: segments[i]});
+    }
+    steps.push({kind: "ports", id: to});
+    return {nets, segments, ports: [...ports], steps};
+  }
+  // Project one module onto immediate children. Modules consisting entirely of
+  // edge components are folded into labelled edges, while assemblies stay boxes.
+  function project(idx, scope) {
+    const children = idx.design.instances.filter(i => i.parent === scope);
+    const folded = new Set();
+    for (const child of children) {
+      const descendants = idx.design.instances.filter(i => within(i.path, child.path));
+      const leaves = descendants.filter(i => i.kind === "component");
+      if (!descendants.some(i => i.assembly) && leaves.length && leaves.every(i => i.edge)) folded.add(child.path);
+    }
+    const boxes = children.filter(i => !folded.has(i.path)).map(instance => ({id: instance.path, instance, sockets: []}));
+    const scopeInstance = idx.instances.get(scope);
+    if (Object.keys(scopeInstance?.io || {}).length) boxes.unshift({id: "@boundary", instance: scopeInstance, boundary: true, sockets: []});
+    const sockets = new Map(), endpoints = new Map();
+    function socket(box, name, nets, ports, bundle) {
+      const id = `socket:${box.id}:${name}`;
+      const item = {id, box: box.id, name, nets, ports, bundle,
+        domain: idx.nets.get(nets[0])?.domain || "electrical"};
+      box.sockets.push(item); sockets.set(id, item);
+      for (const net of nets) {
+        if (!endpoints.has(net)) endpoints.set(net, []);
+        endpoints.get(net).push(id);
+      }
+    }
+    for (const box of boxes) {
+      if (box.instance.kind === "component" && !box.boundary) {
+        for (const p of idx.instancePorts.get(box.id) || []) socket(box, p.name, [p.net], [p.id]);
+      } else {
+        for (const [name, binding] of Object.entries(box.instance.io || {})) {
+          const nets = bindingNets(idx, binding);
+          const bundle = idx.bundles.get(binding)?.interface || (nets.length > 1 ? name : null);
+          socket(box, name, nets, [], bundle);
+        }
+      }
+    }
+    // A retained module may have lost IO fields in a comparison. Preserve those
+    // old boundary contacts using actual cross-boundary net memberships.
+    for (const box of boxes.filter(b => !b.boundary && b.instance?.kind === "module")) {
+      const exposed = new Set(box.sockets.flatMap(s => s.nets));
+      for (const port of idx.design.ports.filter(p => within(p.instance, box.id))) {
+        if (exposed.has(port.net)) continue;
+        const external = idx.design.ports.some(p => p.net === port.net && !within(p.instance, box.id));
+        if (external) {
+          socket(box, port.instance.slice(box.id.length + 1) + ":" + port.name, [port.net], [], null);
+          exposed.add(port.net);
+        }
+      }
+    }
+    const visibleSegments = idx.design.segments.filter(segment => {
+      if (!within(segment.owner, scope)) return false;
+      return !boxes.some(box => !box.boundary && within(segment.owner, box.id));
+    });
+    // Keep invisible segment endpoints as junctions rather than inventing a
+    // connection to another port on the same component.
+    for (const segment of visibleSegments) for (const net of [segment.a, segment.b]) {
+      if (!endpoints.has(net)) {
+        const box = {id: `junction:${net}`, junction: true, sockets: []};
+        boxes.push(box); socket(box, idx.nets.get(net)?.name || "net", [net], []);
+      }
+    }
+    const edges = new Map();
+    function edge(a, b, netIds, segment, label, domain) {
+      if (a === b && !segment) return;
+      const pair = [a, b].sort();
+      const group = JSON.stringify([pair, segment?.owner || "net", domain]);
+      if (!edges.has(group)) edges.set(group, {id: `edge:${edges.size}`, a, b, nets: [], segments: [], label, domain});
+      const result = edges.get(group);
+      result.nets.push(...netIds);
+      if (segment) result.segments.push(segment.id);
+    }
+    for (const [net, points] of endpoints) for (const other of points.slice(1)) {
+      const label = sockets.get(points[0]).bundle || sockets.get(other).bundle || idx.nets.get(net)?.name || net;
+      edge(points[0], other, [net], null, label, idx.nets.get(net)?.domain);
+    }
+    for (const segment of visibleSegments) {
+      const owner = idx.instances.get(segment.owner);
+      let label = segment.owner.slice(scope.length + 1);
+      if (owner?.parent && folded.has(owner.parent)) label = owner.parent.slice(scope.length + 1);
+      edge(endpoints.get(segment.a)[0], endpoints.get(segment.b)[0], [segment.a, segment.b], segment, label, idx.nets.get(segment.a)?.domain);
+    }
+    for (const item of edges.values()) {
+      item.nets = [...new Set(item.nets)];
+      item.bundle = sockets.get(item.a).bundle || sockets.get(item.b).bundle;
+      if (item.bundle && item.segments.length) item.label += ` · ${item.bundle}`;
+    }
+    return {boxes, sockets, edges: [...edges.values()]};
+  }
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project};
+})();
+if (typeof module !== "undefined") module.exports = PF;

@@ -1,0 +1,4925 @@
+{
+  "version": 0,
+  "root": "plant",
+  "instances": [
+    {
+      "path": "plant",
+      "parent": null,
+      "module": "plant.star",
+      "kind": "module",
+      "assembly": {
+        "kind": "Skid",
+        "attrs": {
+          "name": "STAND-1"
+        }
+      },
+      "io": {},
+      "config": {
+        "n_probes": 1
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1",
+      "parent": "plant",
+      "module": "cabinet.star",
+      "kind": "module",
+      "assembly": {
+        "kind": "Cabinet",
+        "attrs": {
+          "name": "CAB-1"
+        }
+      },
+      "io": {
+        "x10": "bundle:plant/CAB-1:io.x10"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "n_probes": 1,
+        "n_terminals": 8
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1/A_AI",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "current-input-card"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1/A_DO",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "digital-output-card"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1/A_RTD",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "channels": 1,
+        "kind": "rtd-input-card"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1/ENCLOSURE",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "cabinet-enclosure"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1/X1-fill_out",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-fill_ret",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-loop_n",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-loop_p",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-rtd1_n",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-rtd1_p",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-vent_out",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X1-vent_ret",
+      "parent": "plant/CAB-1",
+      "module": "cabinet.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/CAB-1/X10",
+      "parent": "plant/CAB-1",
+      "module": "@pf/generics/Connector.star",
+      "kind": "module",
+      "io": {
+        "back": "bundle:plant/CAB-1:back",
+        "face": "bundle:plant/CAB-1:io.x10"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "gender": "female"
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/CAB-1/X10/X",
+      "parent": "plant/CAB-1/X10",
+      "module": "@pf/generics/Connector.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gender": "female",
+        "kind": "connector"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/FRAME",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "stand-frame"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/FV-201",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": "FV-201",
+      "part": {
+        "kind": "solenoid-valve"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/GN2-SUPPLY",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": null,
+      "properties": {
+        "pressure": {
+          "unit": "bar",
+          "value": 200
+        }
+      },
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/HV-001",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "hand-valve"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/JB-1",
+      "parent": "plant",
+      "module": "junction.star",
+      "kind": "module",
+      "assembly": {
+        "kind": "Cabinet",
+        "attrs": {
+          "name": "JB-1"
+        }
+      },
+      "io": {
+        "do": [
+          "bundle:plant/JB-1:io.do[0]",
+          "bundle:plant/JB-1:io.do[1]"
+        ],
+        "loop": "bundle:plant/JB-1:io.loop",
+        "rtd": [
+          "bundle:plant/JB-1:io.rtd[0]"
+        ],
+        "x1": "bundle:plant/JB-1:io.x1"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "n_probes": 1
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/JB-1/ENCLOSURE",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "junction-box"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/JB-1/X1",
+      "parent": "plant/JB-1",
+      "module": "@pf/generics/Connector.star",
+      "kind": "module",
+      "io": {
+        "back": "bundle:plant/JB-1:back",
+        "face": "bundle:plant/JB-1:io.x1"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "gender": "female"
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/JB-1/X1/X",
+      "parent": "plant/JB-1/X1",
+      "module": "@pf/generics/Connector.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gender": "female",
+        "kind": "connector"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/JB-1/X2-fill_out",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-fill_ret",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-loop_n",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-loop_p",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-rtd1_n",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-rtd1_p",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-vent_out",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/JB-1/X2-vent_ret",
+      "parent": "plant/JB-1",
+      "module": "junction.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "kind": "spring-terminal"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/L-001",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "kind": "tube",
+        "pn": {
+          "unit": "bar",
+          "value": 250
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 1500
+        }
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/L-002",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "kind": "tube",
+        "pn": {
+          "unit": "bar",
+          "value": 250
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 400
+        }
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/L-003",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "kind": "tube",
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 600
+        }
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/L-004",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "kind": "tube",
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 800
+        }
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/L-005",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "kind": "tube",
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 500
+        }
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/L-006",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "dn": {
+          "unit": "DN",
+          "value": 10
+        },
+        "kind": "tube",
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        }
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/PR-100",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "regulator"
+      },
+      "properties": {
+        "outlet_pressure": {
+          "unit": "bar",
+          "value": 30
+        }
+      },
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/PT-101",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": "PT-101",
+      "part": {
+        "kind": "pressure-transmitter"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/TK-100",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "tank",
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        },
+        "volume_l": 50
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/TT-101",
+      "parent": "plant",
+      "module": "probe.star",
+      "kind": "module",
+      "io": {
+        "rtd": "bundle:plant/TT-101:io.rtd",
+        "well": "plant/net:tank_well1"
+      },
+      "config": {
+        "tag": "TT-101"
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/TT-101/TT",
+      "parent": "plant/TT-101",
+      "module": "probe.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": "TT-101",
+      "part": {
+        "kind": "Pt100-probe"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/VENT",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/VV-202",
+      "parent": "plant",
+      "module": "plant.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": "VV-202",
+      "part": {
+        "kind": "solenoid-valve"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W-FIELD-1",
+      "parent": "plant",
+      "module": "harness.star",
+      "kind": "module",
+      "assembly": {
+        "kind": "Harness",
+        "attrs": {
+          "name": "W-FIELD-1"
+        }
+      },
+      "io": {
+        "cab": "bundle:plant/CAB-1:io.x10",
+        "jb": "bundle:plant/JB-1:io.x1"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W-FIELD-1/W1",
+      "parent": "plant/W-FIELD-1",
+      "module": "@pf/generics/Cable.star",
+      "kind": "module",
+      "io": {
+        "A": "bundle:plant/W-FIELD-1:A",
+        "B": "bundle:plant/W-FIELD-1:B",
+        "shd": "bundle:plant/W-FIELD-1/W1:io.shd"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "colours": [
+          "WH",
+          "BN",
+          "GN",
+          "YE",
+          "GY",
+          "PK",
+          "BU",
+          "RD"
+        ],
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "jacket": "PUR",
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        },
+        "shield": null,
+        "twisted": true
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W-FIELD-1/W1/W",
+      "parent": "plant/W-FIELD-1/W1",
+      "module": "@pf/generics/Cable.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "cable",
+        "spec": {
+          "cores": 8,
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "jacket": "PUR",
+          "shield": null,
+          "twisted": true
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        },
+        "prefix": "W"
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/W-FIELD-1/X1",
+      "parent": "plant/W-FIELD-1",
+      "module": "@pf/generics/Connector.star",
+      "kind": "module",
+      "io": {
+        "back": "bundle:plant/W-FIELD-1:A",
+        "face": "bundle:plant/CAB-1:io.x10"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "gender": "male"
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W-FIELD-1/X1/X",
+      "parent": "plant/W-FIELD-1/X1",
+      "module": "@pf/generics/Connector.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gender": "male",
+        "kind": "connector"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W-FIELD-1/X2",
+      "parent": "plant/W-FIELD-1",
+      "module": "@pf/generics/Connector.star",
+      "kind": "module",
+      "io": {
+        "back": "bundle:plant/W-FIELD-1:B",
+        "face": "bundle:plant/JB-1:io.x1"
+      },
+      "config": {
+        "ITF": {
+          "type": "Field"
+        },
+        "gender": "male"
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W-FIELD-1/X2/X",
+      "parent": "plant/W-FIELD-1/X2",
+      "module": "@pf/generics/Connector.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "gender": "male",
+        "kind": "connector"
+      },
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W101",
+      "parent": "plant",
+      "module": "@pf/generics/Cable.star",
+      "kind": "module",
+      "io": {
+        "A": "bundle:plant/TT-101:io.rtd",
+        "B": "bundle:plant/JB-1:io.rtd[0]",
+        "shd": "bundle:plant/W101:io.shd"
+      },
+      "config": {
+        "ITF": {
+          "type": "Rtd2Wire"
+        },
+        "colours": [
+          "WH",
+          "BN"
+        ],
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "jacket": "PUR",
+        "length": {
+          "unit": "mm",
+          "value": 2500
+        },
+        "shield": null,
+        "twisted": true
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W101/W",
+      "parent": "plant/W101",
+      "module": "@pf/generics/Cable.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "cable",
+        "spec": {
+          "cores": 2,
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "jacket": "PUR",
+          "shield": null,
+          "twisted": true
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 2500
+        },
+        "prefix": "W"
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/W102",
+      "parent": "plant",
+      "module": "@pf/generics/Cable.star",
+      "kind": "module",
+      "io": {
+        "A": "bundle:plant:pressure",
+        "B": "bundle:plant/JB-1:io.loop",
+        "shd": "bundle:plant/W102:io.shd"
+      },
+      "config": {
+        "ITF": {
+          "type": "Loop420"
+        },
+        "colours": [
+          "WH",
+          "BN"
+        ],
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "jacket": "PUR",
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        },
+        "shield": null,
+        "twisted": true
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W102/W",
+      "parent": "plant/W102",
+      "module": "@pf/generics/Cable.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "cable",
+        "spec": {
+          "cores": 2,
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "jacket": "PUR",
+          "shield": null,
+          "twisted": true
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        },
+        "prefix": "W"
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/W103",
+      "parent": "plant",
+      "module": "@pf/generics/Cable.star",
+      "kind": "module",
+      "io": {
+        "A": "bundle:plant:fill",
+        "B": "bundle:plant/JB-1:io.do[0]",
+        "shd": "bundle:plant/W103:io.shd"
+      },
+      "config": {
+        "ITF": {
+          "type": "DigitalOut24V"
+        },
+        "colours": [
+          "WH",
+          "BN"
+        ],
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "jacket": "PUR",
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        },
+        "shield": null,
+        "twisted": true
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W103/W",
+      "parent": "plant/W103",
+      "module": "@pf/generics/Cable.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "cable",
+        "spec": {
+          "cores": 2,
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "jacket": "PUR",
+          "shield": null,
+          "twisted": true
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        },
+        "prefix": "W"
+      },
+      "declarations": {},
+      "edge": true
+    },
+    {
+      "path": "plant/W104",
+      "parent": "plant",
+      "module": "@pf/generics/Cable.star",
+      "kind": "module",
+      "io": {
+        "A": "bundle:plant:vent_coil",
+        "B": "bundle:plant/JB-1:io.do[1]",
+        "shd": "bundle:plant/W104:io.shd"
+      },
+      "config": {
+        "ITF": {
+          "type": "DigitalOut24V"
+        },
+        "colours": [
+          "WH",
+          "BN"
+        ],
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "jacket": "PUR",
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        },
+        "shield": null,
+        "twisted": true
+      },
+      "tag": null,
+      "part": null,
+      "properties": {},
+      "declarations": {},
+      "edge": false
+    },
+    {
+      "path": "plant/W104/W",
+      "parent": "plant/W104",
+      "module": "@pf/generics/Cable.star",
+      "kind": "component",
+      "io": {},
+      "config": {},
+      "tag": null,
+      "part": {
+        "kind": "cable",
+        "spec": {
+          "cores": 2,
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "jacket": "PUR",
+          "shield": null,
+          "twisted": true
+        }
+      },
+      "properties": {
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        },
+        "prefix": "W"
+      },
+      "declarations": {},
+      "edge": true
+    }
+  ],
+  "ports": [
+    {
+      "id": "plant/CAB-1/A_AI:ch1.n",
+      "instance": "plant/CAB-1/A_AI",
+      "name": "ch1.n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.loop_n"
+    },
+    {
+      "id": "plant/CAB-1/A_AI:ch1.p",
+      "instance": "plant/CAB-1/A_AI",
+      "name": "ch1.p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.loop_p"
+    },
+    {
+      "id": "plant/CAB-1/A_DO:ch1.out",
+      "instance": "plant/CAB-1/A_DO",
+      "name": "ch1.out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.fill_out"
+    },
+    {
+      "id": "plant/CAB-1/A_DO:ch1.ret",
+      "instance": "plant/CAB-1/A_DO",
+      "name": "ch1.ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.fill_ret"
+    },
+    {
+      "id": "plant/CAB-1/A_DO:ch2.out",
+      "instance": "plant/CAB-1/A_DO",
+      "name": "ch2.out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.vent_out"
+    },
+    {
+      "id": "plant/CAB-1/A_DO:ch2.ret",
+      "instance": "plant/CAB-1/A_DO",
+      "name": "ch2.ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.vent_ret"
+    },
+    {
+      "id": "plant/CAB-1/A_RTD:ch1.n",
+      "instance": "plant/CAB-1/A_RTD",
+      "name": "ch1.n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.rtd1_n"
+    },
+    {
+      "id": "plant/CAB-1/A_RTD:ch1.p",
+      "instance": "plant/CAB-1/A_RTD",
+      "name": "ch1.p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.rtd1_p"
+    },
+    {
+      "id": "plant/CAB-1/X1-fill_out:a",
+      "instance": "plant/CAB-1/X1-fill_out",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.fill_out"
+    },
+    {
+      "id": "plant/CAB-1/X1-fill_out:b",
+      "instance": "plant/CAB-1/X1-fill_out",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.fill_out"
+    },
+    {
+      "id": "plant/CAB-1/X1-fill_ret:a",
+      "instance": "plant/CAB-1/X1-fill_ret",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.fill_ret"
+    },
+    {
+      "id": "plant/CAB-1/X1-fill_ret:b",
+      "instance": "plant/CAB-1/X1-fill_ret",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.fill_ret"
+    },
+    {
+      "id": "plant/CAB-1/X1-loop_n:a",
+      "instance": "plant/CAB-1/X1-loop_n",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.loop_n"
+    },
+    {
+      "id": "plant/CAB-1/X1-loop_n:b",
+      "instance": "plant/CAB-1/X1-loop_n",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.loop_n"
+    },
+    {
+      "id": "plant/CAB-1/X1-loop_p:a",
+      "instance": "plant/CAB-1/X1-loop_p",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.loop_p"
+    },
+    {
+      "id": "plant/CAB-1/X1-loop_p:b",
+      "instance": "plant/CAB-1/X1-loop_p",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.loop_p"
+    },
+    {
+      "id": "plant/CAB-1/X1-rtd1_n:a",
+      "instance": "plant/CAB-1/X1-rtd1_n",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.rtd1_n"
+    },
+    {
+      "id": "plant/CAB-1/X1-rtd1_n:b",
+      "instance": "plant/CAB-1/X1-rtd1_n",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.rtd1_n"
+    },
+    {
+      "id": "plant/CAB-1/X1-rtd1_p:a",
+      "instance": "plant/CAB-1/X1-rtd1_p",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.rtd1_p"
+    },
+    {
+      "id": "plant/CAB-1/X1-rtd1_p:b",
+      "instance": "plant/CAB-1/X1-rtd1_p",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.rtd1_p"
+    },
+    {
+      "id": "plant/CAB-1/X1-vent_out:a",
+      "instance": "plant/CAB-1/X1-vent_out",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.vent_out"
+    },
+    {
+      "id": "plant/CAB-1/X1-vent_out:b",
+      "instance": "plant/CAB-1/X1-vent_out",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.vent_out"
+    },
+    {
+      "id": "plant/CAB-1/X1-vent_ret:a",
+      "instance": "plant/CAB-1/X1-vent_ret",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.vent_ret"
+    },
+    {
+      "id": "plant/CAB-1/X1-vent_ret:b",
+      "instance": "plant/CAB-1/X1-vent_ret",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:card.vent_ret"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.fill_out",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.fill_out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.fill_out"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.fill_ret",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.fill_ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.fill_ret"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.loop_n",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.loop_n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.loop_n"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.loop_p",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.loop_p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.loop_p"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.rtd1_n",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.rtd1_n"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.rtd1_p",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.rtd1_p"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.vent_out",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.vent_out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.vent_out"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:back.vent_ret",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "back.vent_ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:back.vent_ret"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.fill_out",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.fill_out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.fill_out"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.fill_ret",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.fill_ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.fill_ret"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.loop_n",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.loop_n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.loop_n"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.loop_p",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.loop_p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.loop_p"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.rtd1_n",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.rtd1_n"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.rtd1_p",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.rtd1_p"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.vent_out",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.vent_out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.vent_out"
+    },
+    {
+      "id": "plant/CAB-1/X10/X:face.vent_ret",
+      "instance": "plant/CAB-1/X10/X",
+      "name": "face.vent_ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.vent_ret"
+    },
+    {
+      "id": "plant/FV-201:A1",
+      "instance": "plant/FV-201",
+      "name": "A1",
+      "domain": "electrical",
+      "net": "plant/net:fill.out"
+    },
+    {
+      "id": "plant/FV-201:A2",
+      "instance": "plant/FV-201",
+      "name": "A2",
+      "domain": "electrical",
+      "net": "plant/net:fill.ret"
+    },
+    {
+      "id": "plant/FV-201:a",
+      "instance": "plant/FV-201",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:fill_a"
+    },
+    {
+      "id": "plant/FV-201:b",
+      "instance": "plant/FV-201",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:fill_b"
+    },
+    {
+      "id": "plant/GN2-SUPPLY:port",
+      "instance": "plant/GN2-SUPPLY",
+      "name": "port",
+      "domain": "fluidic",
+      "net": "plant/net:supply"
+    },
+    {
+      "id": "plant/HV-001:a",
+      "instance": "plant/HV-001",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:hv_a"
+    },
+    {
+      "id": "plant/HV-001:b",
+      "instance": "plant/HV-001",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:hv_b"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.fill_out",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.fill_out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.fill_out"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.fill_ret",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.fill_ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.fill_ret"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.loop_n",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.loop_n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.loop_n"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.loop_p",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.loop_p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.loop_p"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.rtd1_n",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.rtd1_n"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.rtd1_p",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.rtd1_p"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.vent_out",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.vent_out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.vent_out"
+    },
+    {
+      "id": "plant/JB-1/X1/X:back.vent_ret",
+      "instance": "plant/JB-1/X1/X",
+      "name": "back.vent_ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.vent_ret"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.fill_out",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.fill_out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.fill_out"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.fill_ret",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.fill_ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.fill_ret"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.loop_n",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.loop_n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.loop_n"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.loop_p",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.loop_p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.loop_p"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.rtd1_n",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.rtd1_n"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.rtd1_p",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.rtd1_p"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.vent_out",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.vent_out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.vent_out"
+    },
+    {
+      "id": "plant/JB-1/X1/X:face.vent_ret",
+      "instance": "plant/JB-1/X1/X",
+      "name": "face.vent_ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.vent_ret"
+    },
+    {
+      "id": "plant/JB-1/X2-fill_out:a",
+      "instance": "plant/JB-1/X2-fill_out",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.fill_out"
+    },
+    {
+      "id": "plant/JB-1/X2-fill_out:b",
+      "instance": "plant/JB-1/X2-fill_out",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[0].out"
+    },
+    {
+      "id": "plant/JB-1/X2-fill_ret:a",
+      "instance": "plant/JB-1/X2-fill_ret",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.fill_ret"
+    },
+    {
+      "id": "plant/JB-1/X2-fill_ret:b",
+      "instance": "plant/JB-1/X2-fill_ret",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[0].ret"
+    },
+    {
+      "id": "plant/JB-1/X2-loop_n:a",
+      "instance": "plant/JB-1/X2-loop_n",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.loop_n"
+    },
+    {
+      "id": "plant/JB-1/X2-loop_n:b",
+      "instance": "plant/JB-1/X2-loop_n",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Eloop.n"
+    },
+    {
+      "id": "plant/JB-1/X2-loop_p:a",
+      "instance": "plant/JB-1/X2-loop_p",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.loop_p"
+    },
+    {
+      "id": "plant/JB-1/X2-loop_p:b",
+      "instance": "plant/JB-1/X2-loop_p",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Eloop.p"
+    },
+    {
+      "id": "plant/JB-1/X2-rtd1_n:a",
+      "instance": "plant/JB-1/X2-rtd1_n",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.rtd1_n"
+    },
+    {
+      "id": "plant/JB-1/X2-rtd1_n:b",
+      "instance": "plant/JB-1/X2-rtd1_n",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ertd[0].n"
+    },
+    {
+      "id": "plant/JB-1/X2-rtd1_p:a",
+      "instance": "plant/JB-1/X2-rtd1_p",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.rtd1_p"
+    },
+    {
+      "id": "plant/JB-1/X2-rtd1_p:b",
+      "instance": "plant/JB-1/X2-rtd1_p",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ertd[0].p"
+    },
+    {
+      "id": "plant/JB-1/X2-vent_out:a",
+      "instance": "plant/JB-1/X2-vent_out",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.vent_out"
+    },
+    {
+      "id": "plant/JB-1/X2-vent_out:b",
+      "instance": "plant/JB-1/X2-vent_out",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[1].out"
+    },
+    {
+      "id": "plant/JB-1/X2-vent_ret:a",
+      "instance": "plant/JB-1/X2-vent_ret",
+      "name": "a",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:back.vent_ret"
+    },
+    {
+      "id": "plant/JB-1/X2-vent_ret:b",
+      "instance": "plant/JB-1/X2-vent_ret",
+      "name": "b",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[1].ret"
+    },
+    {
+      "id": "plant/L-001:a",
+      "instance": "plant/L-001",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:supply"
+    },
+    {
+      "id": "plant/L-001:b",
+      "instance": "plant/L-001",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:hv_a"
+    },
+    {
+      "id": "plant/L-002:a",
+      "instance": "plant/L-002",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:hv_b"
+    },
+    {
+      "id": "plant/L-002:b",
+      "instance": "plant/L-002",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:reg_in"
+    },
+    {
+      "id": "plant/L-003:a",
+      "instance": "plant/L-003",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:reg_out"
+    },
+    {
+      "id": "plant/L-003:b",
+      "instance": "plant/L-003",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:fill_a"
+    },
+    {
+      "id": "plant/L-004:a",
+      "instance": "plant/L-004",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:fill_b"
+    },
+    {
+      "id": "plant/L-004:b",
+      "instance": "plant/L-004",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:tank_in"
+    },
+    {
+      "id": "plant/L-005:a",
+      "instance": "plant/L-005",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:tank_out"
+    },
+    {
+      "id": "plant/L-005:b",
+      "instance": "plant/L-005",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:vent_a"
+    },
+    {
+      "id": "plant/L-006:a",
+      "instance": "plant/L-006",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:vent_b"
+    },
+    {
+      "id": "plant/L-006:b",
+      "instance": "plant/L-006",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:vent_boundary"
+    },
+    {
+      "id": "plant/PR-100:inlet",
+      "instance": "plant/PR-100",
+      "name": "inlet",
+      "domain": "fluidic",
+      "net": "plant/net:reg_in"
+    },
+    {
+      "id": "plant/PR-100:outlet",
+      "instance": "plant/PR-100",
+      "name": "outlet",
+      "domain": "fluidic",
+      "net": "plant/net:reg_out"
+    },
+    {
+      "id": "plant/PT-101:1",
+      "instance": "plant/PT-101",
+      "name": "1",
+      "domain": "electrical",
+      "net": "plant/net:pressure.p"
+    },
+    {
+      "id": "plant/PT-101:2",
+      "instance": "plant/PT-101",
+      "name": "2",
+      "domain": "electrical",
+      "net": "plant/net:pressure.n"
+    },
+    {
+      "id": "plant/PT-101:process",
+      "instance": "plant/PT-101",
+      "name": "process",
+      "domain": "fluidic",
+      "net": "plant/net:tank_pressure"
+    },
+    {
+      "id": "plant/TK-100:N1",
+      "instance": "plant/TK-100",
+      "name": "N1",
+      "domain": "fluidic",
+      "net": "plant/net:tank_in"
+    },
+    {
+      "id": "plant/TK-100:N2",
+      "instance": "plant/TK-100",
+      "name": "N2",
+      "domain": "fluidic",
+      "net": "plant/net:tank_pressure"
+    },
+    {
+      "id": "plant/TK-100:N4",
+      "instance": "plant/TK-100",
+      "name": "N4",
+      "domain": "fluidic",
+      "net": "plant/net:tank_out"
+    },
+    {
+      "id": "plant/TK-100:well1",
+      "instance": "plant/TK-100",
+      "name": "well1",
+      "domain": "fluidic",
+      "net": "plant/net:tank_well1"
+    },
+    {
+      "id": "plant/TT-101/TT:1",
+      "instance": "plant/TT-101/TT",
+      "name": "1",
+      "domain": "electrical",
+      "net": "plant/TT-101/net:io%2Ertd.p"
+    },
+    {
+      "id": "plant/TT-101/TT:2",
+      "instance": "plant/TT-101/TT",
+      "name": "2",
+      "domain": "electrical",
+      "net": "plant/TT-101/net:io%2Ertd.n"
+    },
+    {
+      "id": "plant/TT-101/TT:well",
+      "instance": "plant/TT-101/TT",
+      "name": "well",
+      "domain": "fluidic",
+      "net": "plant/net:tank_well1"
+    },
+    {
+      "id": "plant/VENT:port",
+      "instance": "plant/VENT",
+      "name": "port",
+      "domain": "fluidic",
+      "net": "plant/net:vent_boundary"
+    },
+    {
+      "id": "plant/VV-202:A1",
+      "instance": "plant/VV-202",
+      "name": "A1",
+      "domain": "electrical",
+      "net": "plant/net:vent_coil.out"
+    },
+    {
+      "id": "plant/VV-202:A2",
+      "instance": "plant/VV-202",
+      "name": "A2",
+      "domain": "electrical",
+      "net": "plant/net:vent_coil.ret"
+    },
+    {
+      "id": "plant/VV-202:a",
+      "instance": "plant/VV-202",
+      "name": "a",
+      "domain": "fluidic",
+      "net": "plant/net:vent_a"
+    },
+    {
+      "id": "plant/VV-202:b",
+      "instance": "plant/VV-202",
+      "name": "b",
+      "domain": "fluidic",
+      "net": "plant/net:vent_b"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.fill_out",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.fill_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.fill_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.fill_ret",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.fill_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.fill_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.loop_n",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.loop_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.loop_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.loop_p",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.loop_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.loop_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.rtd1_n",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.rtd1_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.rtd1_p",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.rtd1_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.vent_out",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.vent_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.vent_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:A.vent_ret",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "A.vent_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.vent_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.fill_out",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.fill_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.fill_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.fill_ret",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.fill_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.fill_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.loop_n",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.loop_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.loop_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.loop_p",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.loop_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.loop_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.rtd1_n",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.rtd1_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.rtd1_p",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.rtd1_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.vent_out",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.vent_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.vent_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W:B.vent_ret",
+      "instance": "plant/W-FIELD-1/W1/W",
+      "name": "B.vent_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.vent_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.fill_out",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.fill_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.fill_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.fill_ret",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.fill_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.fill_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.loop_n",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.loop_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.loop_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.loop_p",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.loop_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.loop_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.rtd1_n",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.rtd1_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.rtd1_p",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.rtd1_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.vent_out",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.vent_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.vent_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:back.vent_ret",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "back.vent_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:A.vent_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.fill_out",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.fill_out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.fill_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.fill_ret",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.fill_ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.fill_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.loop_n",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.loop_n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.loop_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.loop_p",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.loop_p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.loop_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.rtd1_n",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.rtd1_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.rtd1_p",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.rtd1_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.vent_out",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.vent_out",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.vent_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X:face.vent_ret",
+      "instance": "plant/W-FIELD-1/X1/X",
+      "name": "face.vent_ret",
+      "domain": "electrical",
+      "net": "plant/CAB-1/net:io%2Ex10.vent_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.fill_out",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.fill_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.fill_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.fill_ret",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.fill_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.fill_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.loop_n",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.loop_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.loop_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.loop_p",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.loop_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.loop_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.rtd1_n",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.rtd1_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.rtd1_p",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.rtd1_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.vent_out",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.vent_out",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.vent_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:back.vent_ret",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "back.vent_ret",
+      "domain": "electrical",
+      "net": "plant/W-FIELD-1/net:B.vent_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.fill_out",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.fill_out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.fill_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.fill_ret",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.fill_ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.fill_ret"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.loop_n",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.loop_n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.loop_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.loop_p",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.loop_p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.loop_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.rtd1_n",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.rtd1_n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.rtd1_n"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.rtd1_p",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.rtd1_p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.rtd1_p"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.vent_out",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.vent_out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.vent_out"
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X:face.vent_ret",
+      "instance": "plant/W-FIELD-1/X2/X",
+      "name": "face.vent_ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ex1.vent_ret"
+    },
+    {
+      "id": "plant/W101/W:A.n",
+      "instance": "plant/W101/W",
+      "name": "A.n",
+      "domain": "electrical",
+      "net": "plant/TT-101/net:io%2Ertd.n"
+    },
+    {
+      "id": "plant/W101/W:A.p",
+      "instance": "plant/W101/W",
+      "name": "A.p",
+      "domain": "electrical",
+      "net": "plant/TT-101/net:io%2Ertd.p"
+    },
+    {
+      "id": "plant/W101/W:B.n",
+      "instance": "plant/W101/W",
+      "name": "B.n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ertd[0].n"
+    },
+    {
+      "id": "plant/W101/W:B.p",
+      "instance": "plant/W101/W",
+      "name": "B.p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Ertd[0].p"
+    },
+    {
+      "id": "plant/W102/W:A.n",
+      "instance": "plant/W102/W",
+      "name": "A.n",
+      "domain": "electrical",
+      "net": "plant/net:pressure.n"
+    },
+    {
+      "id": "plant/W102/W:A.p",
+      "instance": "plant/W102/W",
+      "name": "A.p",
+      "domain": "electrical",
+      "net": "plant/net:pressure.p"
+    },
+    {
+      "id": "plant/W102/W:B.n",
+      "instance": "plant/W102/W",
+      "name": "B.n",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Eloop.n"
+    },
+    {
+      "id": "plant/W102/W:B.p",
+      "instance": "plant/W102/W",
+      "name": "B.p",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Eloop.p"
+    },
+    {
+      "id": "plant/W103/W:A.out",
+      "instance": "plant/W103/W",
+      "name": "A.out",
+      "domain": "electrical",
+      "net": "plant/net:fill.out"
+    },
+    {
+      "id": "plant/W103/W:A.ret",
+      "instance": "plant/W103/W",
+      "name": "A.ret",
+      "domain": "electrical",
+      "net": "plant/net:fill.ret"
+    },
+    {
+      "id": "plant/W103/W:B.out",
+      "instance": "plant/W103/W",
+      "name": "B.out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[0].out"
+    },
+    {
+      "id": "plant/W103/W:B.ret",
+      "instance": "plant/W103/W",
+      "name": "B.ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[0].ret"
+    },
+    {
+      "id": "plant/W104/W:A.out",
+      "instance": "plant/W104/W",
+      "name": "A.out",
+      "domain": "electrical",
+      "net": "plant/net:vent_coil.out"
+    },
+    {
+      "id": "plant/W104/W:A.ret",
+      "instance": "plant/W104/W",
+      "name": "A.ret",
+      "domain": "electrical",
+      "net": "plant/net:vent_coil.ret"
+    },
+    {
+      "id": "plant/W104/W:B.out",
+      "instance": "plant/W104/W",
+      "name": "B.out",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[1].out"
+    },
+    {
+      "id": "plant/W104/W:B.ret",
+      "instance": "plant/W104/W",
+      "name": "B.ret",
+      "domain": "electrical",
+      "net": "plant/JB-1/net:io%2Edo[1].ret"
+    }
+  ],
+  "nets": [
+    {
+      "id": "plant/CAB-1/net:back.fill_out",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.fill_out",
+      "ports": [
+        "plant/CAB-1/X1-fill_out:a",
+        "plant/CAB-1/X10/X:back.fill_out"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.fill_ret",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.fill_ret",
+      "ports": [
+        "plant/CAB-1/X1-fill_ret:a",
+        "plant/CAB-1/X10/X:back.fill_ret"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.loop_n",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.loop_n",
+      "ports": [
+        "plant/CAB-1/X1-loop_n:a",
+        "plant/CAB-1/X10/X:back.loop_n"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.loop_p",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.loop_p",
+      "ports": [
+        "plant/CAB-1/X1-loop_p:a",
+        "plant/CAB-1/X10/X:back.loop_p"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.rtd1_n",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.rtd1_n",
+      "ports": [
+        "plant/CAB-1/X1-rtd1_n:a",
+        "plant/CAB-1/X10/X:back.rtd1_n"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.rtd1_p",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.rtd1_p",
+      "ports": [
+        "plant/CAB-1/X1-rtd1_p:a",
+        "plant/CAB-1/X10/X:back.rtd1_p"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.vent_out",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.vent_out",
+      "ports": [
+        "plant/CAB-1/X1-vent_out:a",
+        "plant/CAB-1/X10/X:back.vent_out"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:back.vent_ret",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "back.vent_ret",
+      "ports": [
+        "plant/CAB-1/X1-vent_ret:a",
+        "plant/CAB-1/X10/X:back.vent_ret"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.fill_out",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.fill_out",
+      "ports": [
+        "plant/CAB-1/A_DO:ch1.out",
+        "plant/CAB-1/X1-fill_out:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.fill_ret",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.fill_ret",
+      "ports": [
+        "plant/CAB-1/A_DO:ch1.ret",
+        "plant/CAB-1/X1-fill_ret:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.loop_n",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.loop_n",
+      "ports": [
+        "plant/CAB-1/A_AI:ch1.n",
+        "plant/CAB-1/X1-loop_n:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.loop_p",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.loop_p",
+      "ports": [
+        "plant/CAB-1/A_AI:ch1.p",
+        "plant/CAB-1/X1-loop_p:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.rtd1_n",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.rtd1_n",
+      "ports": [
+        "plant/CAB-1/A_RTD:ch1.n",
+        "plant/CAB-1/X1-rtd1_n:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.rtd1_p",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.rtd1_p",
+      "ports": [
+        "plant/CAB-1/A_RTD:ch1.p",
+        "plant/CAB-1/X1-rtd1_p:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.vent_out",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.vent_out",
+      "ports": [
+        "plant/CAB-1/A_DO:ch2.out",
+        "plant/CAB-1/X1-vent_out:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:card.vent_ret",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "card.vent_ret",
+      "ports": [
+        "plant/CAB-1/A_DO:ch2.ret",
+        "plant/CAB-1/X1-vent_ret:b"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.fill_out",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.fill_out",
+      "ports": [
+        "plant/CAB-1/X10/X:face.fill_out",
+        "plant/W-FIELD-1/X1/X:face.fill_out"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.fill_ret",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.fill_ret",
+      "ports": [
+        "plant/CAB-1/X10/X:face.fill_ret",
+        "plant/W-FIELD-1/X1/X:face.fill_ret"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.loop_n",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.loop_n",
+      "ports": [
+        "plant/CAB-1/X10/X:face.loop_n",
+        "plant/W-FIELD-1/X1/X:face.loop_n"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.loop_p",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.loop_p",
+      "ports": [
+        "plant/CAB-1/X10/X:face.loop_p",
+        "plant/W-FIELD-1/X1/X:face.loop_p"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.rtd1_n",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.rtd1_n",
+      "ports": [
+        "plant/CAB-1/X10/X:face.rtd1_n",
+        "plant/W-FIELD-1/X1/X:face.rtd1_n"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.rtd1_p",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.rtd1_p",
+      "ports": [
+        "plant/CAB-1/X10/X:face.rtd1_p",
+        "plant/W-FIELD-1/X1/X:face.rtd1_p"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.vent_out",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.vent_out",
+      "ports": [
+        "plant/CAB-1/X10/X:face.vent_out",
+        "plant/W-FIELD-1/X1/X:face.vent_out"
+      ]
+    },
+    {
+      "id": "plant/CAB-1/net:io%2Ex10.vent_ret",
+      "owner": "plant/CAB-1",
+      "domain": "electrical",
+      "name": "io%2Ex10.vent_ret",
+      "ports": [
+        "plant/CAB-1/X10/X:face.vent_ret",
+        "plant/W-FIELD-1/X1/X:face.vent_ret"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.fill_out",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.fill_out",
+      "ports": [
+        "plant/JB-1/X1/X:back.fill_out",
+        "plant/JB-1/X2-fill_out:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.fill_ret",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.fill_ret",
+      "ports": [
+        "plant/JB-1/X1/X:back.fill_ret",
+        "plant/JB-1/X2-fill_ret:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.loop_n",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.loop_n",
+      "ports": [
+        "plant/JB-1/X1/X:back.loop_n",
+        "plant/JB-1/X2-loop_n:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.loop_p",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.loop_p",
+      "ports": [
+        "plant/JB-1/X1/X:back.loop_p",
+        "plant/JB-1/X2-loop_p:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.rtd1_n",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.rtd1_n",
+      "ports": [
+        "plant/JB-1/X1/X:back.rtd1_n",
+        "plant/JB-1/X2-rtd1_n:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.rtd1_p",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.rtd1_p",
+      "ports": [
+        "plant/JB-1/X1/X:back.rtd1_p",
+        "plant/JB-1/X2-rtd1_p:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.vent_out",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.vent_out",
+      "ports": [
+        "plant/JB-1/X1/X:back.vent_out",
+        "plant/JB-1/X2-vent_out:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:back.vent_ret",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "back.vent_ret",
+      "ports": [
+        "plant/JB-1/X1/X:back.vent_ret",
+        "plant/JB-1/X2-vent_ret:a"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Edo[0].out",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Edo[0].out",
+      "ports": [
+        "plant/JB-1/X2-fill_out:b",
+        "plant/W103/W:B.out"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Edo[0].ret",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Edo[0].ret",
+      "ports": [
+        "plant/JB-1/X2-fill_ret:b",
+        "plant/W103/W:B.ret"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Edo[1].out",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Edo[1].out",
+      "ports": [
+        "plant/JB-1/X2-vent_out:b",
+        "plant/W104/W:B.out"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Edo[1].ret",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Edo[1].ret",
+      "ports": [
+        "plant/JB-1/X2-vent_ret:b",
+        "plant/W104/W:B.ret"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Eloop.n",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Eloop.n",
+      "ports": [
+        "plant/JB-1/X2-loop_n:b",
+        "plant/W102/W:B.n"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Eloop.p",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Eloop.p",
+      "ports": [
+        "plant/JB-1/X2-loop_p:b",
+        "plant/W102/W:B.p"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ertd[0].n",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ertd[0].n",
+      "ports": [
+        "plant/JB-1/X2-rtd1_n:b",
+        "plant/W101/W:B.n"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ertd[0].p",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ertd[0].p",
+      "ports": [
+        "plant/JB-1/X2-rtd1_p:b",
+        "plant/W101/W:B.p"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.fill_out",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.fill_out",
+      "ports": [
+        "plant/JB-1/X1/X:face.fill_out",
+        "plant/W-FIELD-1/X2/X:face.fill_out"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.fill_ret",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.fill_ret",
+      "ports": [
+        "plant/JB-1/X1/X:face.fill_ret",
+        "plant/W-FIELD-1/X2/X:face.fill_ret"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.loop_n",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.loop_n",
+      "ports": [
+        "plant/JB-1/X1/X:face.loop_n",
+        "plant/W-FIELD-1/X2/X:face.loop_n"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.loop_p",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.loop_p",
+      "ports": [
+        "plant/JB-1/X1/X:face.loop_p",
+        "plant/W-FIELD-1/X2/X:face.loop_p"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.rtd1_n",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.rtd1_n",
+      "ports": [
+        "plant/JB-1/X1/X:face.rtd1_n",
+        "plant/W-FIELD-1/X2/X:face.rtd1_n"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.rtd1_p",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.rtd1_p",
+      "ports": [
+        "plant/JB-1/X1/X:face.rtd1_p",
+        "plant/W-FIELD-1/X2/X:face.rtd1_p"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.vent_out",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.vent_out",
+      "ports": [
+        "plant/JB-1/X1/X:face.vent_out",
+        "plant/W-FIELD-1/X2/X:face.vent_out"
+      ]
+    },
+    {
+      "id": "plant/JB-1/net:io%2Ex1.vent_ret",
+      "owner": "plant/JB-1",
+      "domain": "electrical",
+      "name": "io%2Ex1.vent_ret",
+      "ports": [
+        "plant/JB-1/X1/X:face.vent_ret",
+        "plant/W-FIELD-1/X2/X:face.vent_ret"
+      ]
+    },
+    {
+      "id": "plant/TT-101/net:io%2Ertd.n",
+      "owner": "plant/TT-101",
+      "domain": "electrical",
+      "name": "io%2Ertd.n",
+      "ports": [
+        "plant/TT-101/TT:2",
+        "plant/W101/W:A.n"
+      ]
+    },
+    {
+      "id": "plant/TT-101/net:io%2Ertd.p",
+      "owner": "plant/TT-101",
+      "domain": "electrical",
+      "name": "io%2Ertd.p",
+      "ports": [
+        "plant/TT-101/TT:1",
+        "plant/W101/W:A.p"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/net:io%2Eshd.a",
+      "owner": "plant/W-FIELD-1/W1",
+      "domain": "electrical",
+      "name": "io%2Eshd.a",
+      "ports": []
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/net:io%2Eshd.b",
+      "owner": "plant/W-FIELD-1/W1",
+      "domain": "electrical",
+      "name": "io%2Eshd.b",
+      "ports": []
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.fill_out",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.fill_out",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.fill_out",
+        "plant/W-FIELD-1/X1/X:back.fill_out"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.fill_ret",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.fill_ret",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.fill_ret",
+        "plant/W-FIELD-1/X1/X:back.fill_ret"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.loop_n",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.loop_n",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.loop_n",
+        "plant/W-FIELD-1/X1/X:back.loop_n"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.loop_p",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.loop_p",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.loop_p",
+        "plant/W-FIELD-1/X1/X:back.loop_p"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.rtd1_n",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.rtd1_n",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.rtd1_n",
+        "plant/W-FIELD-1/X1/X:back.rtd1_n"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.rtd1_p",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.rtd1_p",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.rtd1_p",
+        "plant/W-FIELD-1/X1/X:back.rtd1_p"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.vent_out",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.vent_out",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.vent_out",
+        "plant/W-FIELD-1/X1/X:back.vent_out"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:A.vent_ret",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "A.vent_ret",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:A.vent_ret",
+        "plant/W-FIELD-1/X1/X:back.vent_ret"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.fill_out",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.fill_out",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.fill_out",
+        "plant/W-FIELD-1/X2/X:back.fill_out"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.fill_ret",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.fill_ret",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.fill_ret",
+        "plant/W-FIELD-1/X2/X:back.fill_ret"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.loop_n",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.loop_n",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.loop_n",
+        "plant/W-FIELD-1/X2/X:back.loop_n"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.loop_p",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.loop_p",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.loop_p",
+        "plant/W-FIELD-1/X2/X:back.loop_p"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.rtd1_n",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.rtd1_n",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.rtd1_n",
+        "plant/W-FIELD-1/X2/X:back.rtd1_n"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.rtd1_p",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.rtd1_p",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.rtd1_p",
+        "plant/W-FIELD-1/X2/X:back.rtd1_p"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.vent_out",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.vent_out",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.vent_out",
+        "plant/W-FIELD-1/X2/X:back.vent_out"
+      ]
+    },
+    {
+      "id": "plant/W-FIELD-1/net:B.vent_ret",
+      "owner": "plant/W-FIELD-1",
+      "domain": "electrical",
+      "name": "B.vent_ret",
+      "ports": [
+        "plant/W-FIELD-1/W1/W:B.vent_ret",
+        "plant/W-FIELD-1/X2/X:back.vent_ret"
+      ]
+    },
+    {
+      "id": "plant/W101/net:io%2Eshd.a",
+      "owner": "plant/W101",
+      "domain": "electrical",
+      "name": "io%2Eshd.a",
+      "ports": []
+    },
+    {
+      "id": "plant/W101/net:io%2Eshd.b",
+      "owner": "plant/W101",
+      "domain": "electrical",
+      "name": "io%2Eshd.b",
+      "ports": []
+    },
+    {
+      "id": "plant/W102/net:io%2Eshd.a",
+      "owner": "plant/W102",
+      "domain": "electrical",
+      "name": "io%2Eshd.a",
+      "ports": []
+    },
+    {
+      "id": "plant/W102/net:io%2Eshd.b",
+      "owner": "plant/W102",
+      "domain": "electrical",
+      "name": "io%2Eshd.b",
+      "ports": []
+    },
+    {
+      "id": "plant/W103/net:io%2Eshd.a",
+      "owner": "plant/W103",
+      "domain": "electrical",
+      "name": "io%2Eshd.a",
+      "ports": []
+    },
+    {
+      "id": "plant/W103/net:io%2Eshd.b",
+      "owner": "plant/W103",
+      "domain": "electrical",
+      "name": "io%2Eshd.b",
+      "ports": []
+    },
+    {
+      "id": "plant/W104/net:io%2Eshd.a",
+      "owner": "plant/W104",
+      "domain": "electrical",
+      "name": "io%2Eshd.a",
+      "ports": []
+    },
+    {
+      "id": "plant/W104/net:io%2Eshd.b",
+      "owner": "plant/W104",
+      "domain": "electrical",
+      "name": "io%2Eshd.b",
+      "ports": []
+    },
+    {
+      "id": "plant/net:fill.out",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "fill.out",
+      "ports": [
+        "plant/FV-201:A1",
+        "plant/W103/W:A.out"
+      ]
+    },
+    {
+      "id": "plant/net:fill.ret",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "fill.ret",
+      "ports": [
+        "plant/FV-201:A2",
+        "plant/W103/W:A.ret"
+      ]
+    },
+    {
+      "id": "plant/net:fill_a",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "fill_a",
+      "ports": [
+        "plant/FV-201:a",
+        "plant/L-003:b"
+      ]
+    },
+    {
+      "id": "plant/net:fill_b",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "fill_b",
+      "ports": [
+        "plant/FV-201:b",
+        "plant/L-004:a"
+      ]
+    },
+    {
+      "id": "plant/net:hv_a",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "hv_a",
+      "ports": [
+        "plant/HV-001:a",
+        "plant/L-001:b"
+      ]
+    },
+    {
+      "id": "plant/net:hv_b",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "hv_b",
+      "ports": [
+        "plant/HV-001:b",
+        "plant/L-002:a"
+      ]
+    },
+    {
+      "id": "plant/net:pressure.n",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "pressure.n",
+      "ports": [
+        "plant/PT-101:2",
+        "plant/W102/W:A.n"
+      ]
+    },
+    {
+      "id": "plant/net:pressure.p",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "pressure.p",
+      "ports": [
+        "plant/PT-101:1",
+        "plant/W102/W:A.p"
+      ]
+    },
+    {
+      "id": "plant/net:reg_in",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "reg_in",
+      "ports": [
+        "plant/L-002:b",
+        "plant/PR-100:inlet"
+      ]
+    },
+    {
+      "id": "plant/net:reg_out",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "reg_out",
+      "ports": [
+        "plant/L-003:a",
+        "plant/PR-100:outlet"
+      ]
+    },
+    {
+      "id": "plant/net:supply",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "supply",
+      "ports": [
+        "plant/GN2-SUPPLY:port",
+        "plant/L-001:a"
+      ]
+    },
+    {
+      "id": "plant/net:tank_in",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "tank_in",
+      "ports": [
+        "plant/L-004:b",
+        "plant/TK-100:N1"
+      ]
+    },
+    {
+      "id": "plant/net:tank_out",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "tank_out",
+      "ports": [
+        "plant/L-005:a",
+        "plant/TK-100:N4"
+      ]
+    },
+    {
+      "id": "plant/net:tank_pressure",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "tank_pressure",
+      "ports": [
+        "plant/PT-101:process",
+        "plant/TK-100:N2"
+      ]
+    },
+    {
+      "id": "plant/net:tank_well1",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "tank_well1",
+      "ports": [
+        "plant/TK-100:well1",
+        "plant/TT-101/TT:well"
+      ]
+    },
+    {
+      "id": "plant/net:vent_a",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "vent_a",
+      "ports": [
+        "plant/L-005:b",
+        "plant/VV-202:a"
+      ]
+    },
+    {
+      "id": "plant/net:vent_b",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "vent_b",
+      "ports": [
+        "plant/L-006:a",
+        "plant/VV-202:b"
+      ]
+    },
+    {
+      "id": "plant/net:vent_boundary",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "vent_boundary",
+      "ports": [
+        "plant/L-006:b",
+        "plant/VENT:port"
+      ]
+    },
+    {
+      "id": "plant/net:vent_coil.out",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "vent_coil.out",
+      "ports": [
+        "plant/VV-202:A1",
+        "plant/W104/W:A.out"
+      ]
+    },
+    {
+      "id": "plant/net:vent_coil.ret",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "vent_coil.ret",
+      "ports": [
+        "plant/VV-202:A2",
+        "plant/W104/W:A.ret"
+      ]
+    }
+  ],
+  "bundles": [
+    {
+      "id": "bundle:plant/CAB-1:back",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/CAB-1/net:back.fill_out",
+        "fill_ret": "plant/CAB-1/net:back.fill_ret",
+        "loop_n": "plant/CAB-1/net:back.loop_n",
+        "loop_p": "plant/CAB-1/net:back.loop_p",
+        "rtd1_n": "plant/CAB-1/net:back.rtd1_n",
+        "rtd1_p": "plant/CAB-1/net:back.rtd1_p",
+        "vent_out": "plant/CAB-1/net:back.vent_out",
+        "vent_ret": "plant/CAB-1/net:back.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/CAB-1:card",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/CAB-1/net:card.fill_out",
+        "fill_ret": "plant/CAB-1/net:card.fill_ret",
+        "loop_n": "plant/CAB-1/net:card.loop_n",
+        "loop_p": "plant/CAB-1/net:card.loop_p",
+        "rtd1_n": "plant/CAB-1/net:card.rtd1_n",
+        "rtd1_p": "plant/CAB-1/net:card.rtd1_p",
+        "vent_out": "plant/CAB-1/net:card.vent_out",
+        "vent_ret": "plant/CAB-1/net:card.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/CAB-1:io.x10",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/CAB-1/net:io%2Ex10.fill_out",
+        "fill_ret": "plant/CAB-1/net:io%2Ex10.fill_ret",
+        "loop_n": "plant/CAB-1/net:io%2Ex10.loop_n",
+        "loop_p": "plant/CAB-1/net:io%2Ex10.loop_p",
+        "rtd1_n": "plant/CAB-1/net:io%2Ex10.rtd1_n",
+        "rtd1_p": "plant/CAB-1/net:io%2Ex10.rtd1_p",
+        "vent_out": "plant/CAB-1/net:io%2Ex10.vent_out",
+        "vent_ret": "plant/CAB-1/net:io%2Ex10.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/JB-1:back",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/JB-1/net:back.fill_out",
+        "fill_ret": "plant/JB-1/net:back.fill_ret",
+        "loop_n": "plant/JB-1/net:back.loop_n",
+        "loop_p": "plant/JB-1/net:back.loop_p",
+        "rtd1_n": "plant/JB-1/net:back.rtd1_n",
+        "rtd1_p": "plant/JB-1/net:back.rtd1_p",
+        "vent_out": "plant/JB-1/net:back.vent_out",
+        "vent_ret": "plant/JB-1/net:back.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/JB-1:io.do[0]",
+      "interface": "DigitalOut24V",
+      "fields": {
+        "out": "plant/JB-1/net:io%2Edo[0].out",
+        "ret": "plant/JB-1/net:io%2Edo[0].ret"
+      }
+    },
+    {
+      "id": "bundle:plant/JB-1:io.do[1]",
+      "interface": "DigitalOut24V",
+      "fields": {
+        "out": "plant/JB-1/net:io%2Edo[1].out",
+        "ret": "plant/JB-1/net:io%2Edo[1].ret"
+      }
+    },
+    {
+      "id": "bundle:plant/JB-1:io.loop",
+      "interface": "Loop420",
+      "fields": {
+        "n": "plant/JB-1/net:io%2Eloop.n",
+        "p": "plant/JB-1/net:io%2Eloop.p"
+      }
+    },
+    {
+      "id": "bundle:plant/JB-1:io.rtd[0]",
+      "interface": "Rtd2Wire",
+      "fields": {
+        "n": "plant/JB-1/net:io%2Ertd[0].n",
+        "p": "plant/JB-1/net:io%2Ertd[0].p"
+      }
+    },
+    {
+      "id": "bundle:plant/JB-1:io.x1",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/JB-1/net:io%2Ex1.fill_out",
+        "fill_ret": "plant/JB-1/net:io%2Ex1.fill_ret",
+        "loop_n": "plant/JB-1/net:io%2Ex1.loop_n",
+        "loop_p": "plant/JB-1/net:io%2Ex1.loop_p",
+        "rtd1_n": "plant/JB-1/net:io%2Ex1.rtd1_n",
+        "rtd1_p": "plant/JB-1/net:io%2Ex1.rtd1_p",
+        "vent_out": "plant/JB-1/net:io%2Ex1.vent_out",
+        "vent_ret": "plant/JB-1/net:io%2Ex1.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/TT-101:io.rtd",
+      "interface": "Rtd2Wire",
+      "fields": {
+        "n": "plant/TT-101/net:io%2Ertd.n",
+        "p": "plant/TT-101/net:io%2Ertd.p"
+      }
+    },
+    {
+      "id": "bundle:plant/W-FIELD-1/W1:io.shd",
+      "interface": "@pf/generics/Cable.star:23:17-44",
+      "fields": {
+        "a": "plant/W-FIELD-1/W1/net:io%2Eshd.a",
+        "b": "plant/W-FIELD-1/W1/net:io%2Eshd.b"
+      }
+    },
+    {
+      "id": "bundle:plant/W-FIELD-1:A",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/W-FIELD-1/net:A.fill_out",
+        "fill_ret": "plant/W-FIELD-1/net:A.fill_ret",
+        "loop_n": "plant/W-FIELD-1/net:A.loop_n",
+        "loop_p": "plant/W-FIELD-1/net:A.loop_p",
+        "rtd1_n": "plant/W-FIELD-1/net:A.rtd1_n",
+        "rtd1_p": "plant/W-FIELD-1/net:A.rtd1_p",
+        "vent_out": "plant/W-FIELD-1/net:A.vent_out",
+        "vent_ret": "plant/W-FIELD-1/net:A.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/W-FIELD-1:B",
+      "interface": "Field",
+      "fields": {
+        "fill_out": "plant/W-FIELD-1/net:B.fill_out",
+        "fill_ret": "plant/W-FIELD-1/net:B.fill_ret",
+        "loop_n": "plant/W-FIELD-1/net:B.loop_n",
+        "loop_p": "plant/W-FIELD-1/net:B.loop_p",
+        "rtd1_n": "plant/W-FIELD-1/net:B.rtd1_n",
+        "rtd1_p": "plant/W-FIELD-1/net:B.rtd1_p",
+        "vent_out": "plant/W-FIELD-1/net:B.vent_out",
+        "vent_ret": "plant/W-FIELD-1/net:B.vent_ret"
+      }
+    },
+    {
+      "id": "bundle:plant/W101:io.shd",
+      "interface": "@pf/generics/Cable.star:23:17-44",
+      "fields": {
+        "a": "plant/W101/net:io%2Eshd.a",
+        "b": "plant/W101/net:io%2Eshd.b"
+      }
+    },
+    {
+      "id": "bundle:plant/W102:io.shd",
+      "interface": "@pf/generics/Cable.star:23:17-44",
+      "fields": {
+        "a": "plant/W102/net:io%2Eshd.a",
+        "b": "plant/W102/net:io%2Eshd.b"
+      }
+    },
+    {
+      "id": "bundle:plant/W103:io.shd",
+      "interface": "@pf/generics/Cable.star:23:17-44",
+      "fields": {
+        "a": "plant/W103/net:io%2Eshd.a",
+        "b": "plant/W103/net:io%2Eshd.b"
+      }
+    },
+    {
+      "id": "bundle:plant/W104:io.shd",
+      "interface": "@pf/generics/Cable.star:23:17-44",
+      "fields": {
+        "a": "plant/W104/net:io%2Eshd.a",
+        "b": "plant/W104/net:io%2Eshd.b"
+      }
+    },
+    {
+      "id": "bundle:plant:fill",
+      "interface": "DigitalOut24V",
+      "fields": {
+        "out": "plant/net:fill.out",
+        "ret": "plant/net:fill.ret"
+      }
+    },
+    {
+      "id": "bundle:plant:pressure",
+      "interface": "Loop420",
+      "fields": {
+        "n": "plant/net:pressure.n",
+        "p": "plant/net:pressure.p"
+      }
+    },
+    {
+      "id": "bundle:plant:vent_coil",
+      "interface": "DigitalOut24V",
+      "fields": {
+        "out": "plant/net:vent_coil.out",
+        "ret": "plant/net:vent_coil.ret"
+      }
+    }
+  ],
+  "segments": [
+    {
+      "id": "plant/CAB-1/X1-fill_out/seg#0",
+      "owner": "plant/CAB-1/X1-fill_out",
+      "a": "plant/CAB-1/net:back.fill_out",
+      "b": "plant/CAB-1/net:card.fill_out",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-fill_ret/seg#0",
+      "owner": "plant/CAB-1/X1-fill_ret",
+      "a": "plant/CAB-1/net:back.fill_ret",
+      "b": "plant/CAB-1/net:card.fill_ret",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-loop_n/seg#0",
+      "owner": "plant/CAB-1/X1-loop_n",
+      "a": "plant/CAB-1/net:back.loop_n",
+      "b": "plant/CAB-1/net:card.loop_n",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-loop_p/seg#0",
+      "owner": "plant/CAB-1/X1-loop_p",
+      "a": "plant/CAB-1/net:back.loop_p",
+      "b": "plant/CAB-1/net:card.loop_p",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-rtd1_n/seg#0",
+      "owner": "plant/CAB-1/X1-rtd1_n",
+      "a": "plant/CAB-1/net:back.rtd1_n",
+      "b": "plant/CAB-1/net:card.rtd1_n",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-rtd1_p/seg#0",
+      "owner": "plant/CAB-1/X1-rtd1_p",
+      "a": "plant/CAB-1/net:back.rtd1_p",
+      "b": "plant/CAB-1/net:card.rtd1_p",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-vent_out/seg#0",
+      "owner": "plant/CAB-1/X1-vent_out",
+      "a": "plant/CAB-1/net:back.vent_out",
+      "b": "plant/CAB-1/net:card.vent_out",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X1-vent_ret/seg#0",
+      "owner": "plant/CAB-1/X1-vent_ret",
+      "a": "plant/CAB-1/net:back.vent_ret",
+      "b": "plant/CAB-1/net:card.vent_ret",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#0",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.loop_p",
+      "b": "plant/CAB-1/net:back.loop_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#1",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.loop_n",
+      "b": "plant/CAB-1/net:back.loop_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#2",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.fill_out",
+      "b": "plant/CAB-1/net:back.fill_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#3",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.fill_ret",
+      "b": "plant/CAB-1/net:back.fill_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#4",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.vent_out",
+      "b": "plant/CAB-1/net:back.vent_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#5",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.vent_ret",
+      "b": "plant/CAB-1/net:back.vent_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#6",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.rtd1_p",
+      "b": "plant/CAB-1/net:back.rtd1_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/CAB-1/X10/X/seg#7",
+      "owner": "plant/CAB-1/X10/X",
+      "a": "plant/CAB-1/net:io%2Ex10.rtd1_n",
+      "b": "plant/CAB-1/net:back.rtd1_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#0",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.loop_p",
+      "b": "plant/JB-1/net:back.loop_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#1",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.loop_n",
+      "b": "plant/JB-1/net:back.loop_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#2",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.fill_out",
+      "b": "plant/JB-1/net:back.fill_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#3",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.fill_ret",
+      "b": "plant/JB-1/net:back.fill_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#4",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.vent_out",
+      "b": "plant/JB-1/net:back.vent_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#5",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.vent_ret",
+      "b": "plant/JB-1/net:back.vent_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#6",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.rtd1_p",
+      "b": "plant/JB-1/net:back.rtd1_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X1/X/seg#7",
+      "owner": "plant/JB-1/X1/X",
+      "a": "plant/JB-1/net:io%2Ex1.rtd1_n",
+      "b": "plant/JB-1/net:back.rtd1_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-fill_out/seg#0",
+      "owner": "plant/JB-1/X2-fill_out",
+      "a": "plant/JB-1/net:back.fill_out",
+      "b": "plant/JB-1/net:io%2Edo[0].out",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-fill_ret/seg#0",
+      "owner": "plant/JB-1/X2-fill_ret",
+      "a": "plant/JB-1/net:back.fill_ret",
+      "b": "plant/JB-1/net:io%2Edo[0].ret",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-loop_n/seg#0",
+      "owner": "plant/JB-1/X2-loop_n",
+      "a": "plant/JB-1/net:back.loop_n",
+      "b": "plant/JB-1/net:io%2Eloop.n",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-loop_p/seg#0",
+      "owner": "plant/JB-1/X2-loop_p",
+      "a": "plant/JB-1/net:back.loop_p",
+      "b": "plant/JB-1/net:io%2Eloop.p",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-rtd1_n/seg#0",
+      "owner": "plant/JB-1/X2-rtd1_n",
+      "a": "plant/JB-1/net:back.rtd1_n",
+      "b": "plant/JB-1/net:io%2Ertd[0].n",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-rtd1_p/seg#0",
+      "owner": "plant/JB-1/X2-rtd1_p",
+      "a": "plant/JB-1/net:back.rtd1_p",
+      "b": "plant/JB-1/net:io%2Ertd[0].p",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-vent_out/seg#0",
+      "owner": "plant/JB-1/X2-vent_out",
+      "a": "plant/JB-1/net:back.vent_out",
+      "b": "plant/JB-1/net:io%2Edo[1].out",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/JB-1/X2-vent_ret/seg#0",
+      "owner": "plant/JB-1/X2-vent_ret",
+      "a": "plant/JB-1/net:back.vent_ret",
+      "b": "plant/JB-1/net:io%2Edo[1].ret",
+      "kind": "terminal",
+      "attrs": {}
+    },
+    {
+      "id": "plant/L-001/seg#0",
+      "owner": "plant/L-001",
+      "a": "plant/net:supply",
+      "b": "plant/net:hv_a",
+      "kind": "tube",
+      "attrs": {
+        "length": {
+          "unit": "mm",
+          "value": 1500
+        }
+      }
+    },
+    {
+      "id": "plant/L-002/seg#0",
+      "owner": "plant/L-002",
+      "a": "plant/net:hv_b",
+      "b": "plant/net:reg_in",
+      "kind": "tube",
+      "attrs": {
+        "length": {
+          "unit": "mm",
+          "value": 400
+        }
+      }
+    },
+    {
+      "id": "plant/L-003/seg#0",
+      "owner": "plant/L-003",
+      "a": "plant/net:reg_out",
+      "b": "plant/net:fill_a",
+      "kind": "tube",
+      "attrs": {
+        "length": {
+          "unit": "mm",
+          "value": 600
+        }
+      }
+    },
+    {
+      "id": "plant/L-004/seg#0",
+      "owner": "plant/L-004",
+      "a": "plant/net:fill_b",
+      "b": "plant/net:tank_in",
+      "kind": "tube",
+      "attrs": {
+        "length": {
+          "unit": "mm",
+          "value": 800
+        }
+      }
+    },
+    {
+      "id": "plant/L-005/seg#0",
+      "owner": "plant/L-005",
+      "a": "plant/net:tank_out",
+      "b": "plant/net:vent_a",
+      "kind": "tube",
+      "attrs": {
+        "length": {
+          "unit": "mm",
+          "value": 500
+        }
+      }
+    },
+    {
+      "id": "plant/L-006/seg#0",
+      "owner": "plant/L-006",
+      "a": "plant/net:vent_b",
+      "b": "plant/net:vent_boundary",
+      "kind": "tube",
+      "attrs": {
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#0",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.loop_p",
+      "b": "plant/W-FIELD-1/net:B.loop_p",
+      "kind": "core",
+      "attrs": {
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#1",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.loop_n",
+      "b": "plant/W-FIELD-1/net:B.loop_n",
+      "kind": "core",
+      "attrs": {
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#2",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.fill_out",
+      "b": "plant/W-FIELD-1/net:B.fill_out",
+      "kind": "core",
+      "attrs": {
+        "colour": "GN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#3",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.fill_ret",
+      "b": "plant/W-FIELD-1/net:B.fill_ret",
+      "kind": "core",
+      "attrs": {
+        "colour": "YE",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#4",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.vent_out",
+      "b": "plant/W-FIELD-1/net:B.vent_out",
+      "kind": "core",
+      "attrs": {
+        "colour": "GY",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#5",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.vent_ret",
+      "b": "plant/W-FIELD-1/net:B.vent_ret",
+      "kind": "core",
+      "attrs": {
+        "colour": "PK",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#6",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.rtd1_p",
+      "b": "plant/W-FIELD-1/net:B.rtd1_p",
+      "kind": "core",
+      "attrs": {
+        "colour": "BU",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/W1/W/seg#7",
+      "owner": "plant/W-FIELD-1/W1/W",
+      "a": "plant/W-FIELD-1/net:A.rtd1_n",
+      "b": "plant/W-FIELD-1/net:B.rtd1_n",
+      "kind": "core",
+      "attrs": {
+        "colour": "RD",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#0",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.loop_p",
+      "b": "plant/W-FIELD-1/net:A.loop_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#1",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.loop_n",
+      "b": "plant/W-FIELD-1/net:A.loop_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#2",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.fill_out",
+      "b": "plant/W-FIELD-1/net:A.fill_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#3",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.fill_ret",
+      "b": "plant/W-FIELD-1/net:A.fill_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#4",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.vent_out",
+      "b": "plant/W-FIELD-1/net:A.vent_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#5",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.vent_ret",
+      "b": "plant/W-FIELD-1/net:A.vent_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#6",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.rtd1_p",
+      "b": "plant/W-FIELD-1/net:A.rtd1_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X1/X/seg#7",
+      "owner": "plant/W-FIELD-1/X1/X",
+      "a": "plant/CAB-1/net:io%2Ex10.rtd1_n",
+      "b": "plant/W-FIELD-1/net:A.rtd1_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#0",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.loop_p",
+      "b": "plant/W-FIELD-1/net:B.loop_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#1",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.loop_n",
+      "b": "plant/W-FIELD-1/net:B.loop_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#2",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.fill_out",
+      "b": "plant/W-FIELD-1/net:B.fill_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#3",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.fill_ret",
+      "b": "plant/W-FIELD-1/net:B.fill_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#4",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.vent_out",
+      "b": "plant/W-FIELD-1/net:B.vent_out",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#5",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.vent_ret",
+      "b": "plant/W-FIELD-1/net:B.vent_ret",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#6",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.rtd1_p",
+      "b": "plant/W-FIELD-1/net:B.rtd1_p",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W-FIELD-1/X2/X/seg#7",
+      "owner": "plant/W-FIELD-1/X2/X",
+      "a": "plant/JB-1/net:io%2Ex1.rtd1_n",
+      "b": "plant/W-FIELD-1/net:B.rtd1_n",
+      "kind": "contact",
+      "attrs": {}
+    },
+    {
+      "id": "plant/W101/W/seg#0",
+      "owner": "plant/W101/W",
+      "a": "plant/TT-101/net:io%2Ertd.p",
+      "b": "plant/JB-1/net:io%2Ertd[0].p",
+      "kind": "core",
+      "attrs": {
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2500
+        }
+      }
+    },
+    {
+      "id": "plant/W101/W/seg#1",
+      "owner": "plant/W101/W",
+      "a": "plant/TT-101/net:io%2Ertd.n",
+      "b": "plant/JB-1/net:io%2Ertd[0].n",
+      "kind": "core",
+      "attrs": {
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2500
+        }
+      }
+    },
+    {
+      "id": "plant/W102/W/seg#0",
+      "owner": "plant/W102/W",
+      "a": "plant/net:pressure.p",
+      "b": "plant/JB-1/net:io%2Eloop.p",
+      "kind": "core",
+      "attrs": {
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/W102/W/seg#1",
+      "owner": "plant/W102/W",
+      "a": "plant/net:pressure.n",
+      "b": "plant/JB-1/net:io%2Eloop.n",
+      "kind": "core",
+      "attrs": {
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/W103/W/seg#0",
+      "owner": "plant/W103/W",
+      "a": "plant/net:fill.out",
+      "b": "plant/JB-1/net:io%2Edo[0].out",
+      "kind": "core",
+      "attrs": {
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/W103/W/seg#1",
+      "owner": "plant/W103/W",
+      "a": "plant/net:fill.ret",
+      "b": "plant/JB-1/net:io%2Edo[0].ret",
+      "kind": "core",
+      "attrs": {
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/W104/W/seg#0",
+      "owner": "plant/W104/W",
+      "a": "plant/net:vent_coil.out",
+      "b": "plant/JB-1/net:io%2Edo[1].out",
+      "kind": "core",
+      "attrs": {
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        }
+      }
+    },
+    {
+      "id": "plant/W104/W/seg#1",
+      "owner": "plant/W104/W",
+      "a": "plant/net:vent_coil.ret",
+      "b": "plant/JB-1/net:io%2Edo[1].ret",
+      "kind": "core",
+      "attrs": {
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        }
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node:plant/CAB-1/net:back.fill_out",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.fill_out",
+        "plant/CAB-1/net:card.fill_out",
+        "plant/CAB-1/net:io%2Ex10.fill_out",
+        "plant/JB-1/net:back.fill_out",
+        "plant/JB-1/net:io%2Edo[0].out",
+        "plant/JB-1/net:io%2Ex1.fill_out",
+        "plant/W-FIELD-1/net:A.fill_out",
+        "plant/W-FIELD-1/net:B.fill_out",
+        "plant/net:fill.out"
+      ],
+      "ports": [
+        "plant/CAB-1/A_DO:ch1.out",
+        "plant/CAB-1/X1-fill_out:a",
+        "plant/CAB-1/X1-fill_out:b",
+        "plant/CAB-1/X10/X:back.fill_out",
+        "plant/CAB-1/X10/X:face.fill_out",
+        "plant/FV-201:A1",
+        "plant/JB-1/X1/X:back.fill_out",
+        "plant/JB-1/X1/X:face.fill_out",
+        "plant/JB-1/X2-fill_out:a",
+        "plant/JB-1/X2-fill_out:b",
+        "plant/W-FIELD-1/W1/W:A.fill_out",
+        "plant/W-FIELD-1/W1/W:B.fill_out",
+        "plant/W-FIELD-1/X1/X:back.fill_out",
+        "plant/W-FIELD-1/X1/X:face.fill_out",
+        "plant/W-FIELD-1/X2/X:back.fill_out",
+        "plant/W-FIELD-1/X2/X:face.fill_out",
+        "plant/W103/W:A.out",
+        "plant/W103/W:B.out"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.fill_ret",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.fill_ret",
+        "plant/CAB-1/net:card.fill_ret",
+        "plant/CAB-1/net:io%2Ex10.fill_ret",
+        "plant/JB-1/net:back.fill_ret",
+        "plant/JB-1/net:io%2Edo[0].ret",
+        "plant/JB-1/net:io%2Ex1.fill_ret",
+        "plant/W-FIELD-1/net:A.fill_ret",
+        "plant/W-FIELD-1/net:B.fill_ret",
+        "plant/net:fill.ret"
+      ],
+      "ports": [
+        "plant/CAB-1/A_DO:ch1.ret",
+        "plant/CAB-1/X1-fill_ret:a",
+        "plant/CAB-1/X1-fill_ret:b",
+        "plant/CAB-1/X10/X:back.fill_ret",
+        "plant/CAB-1/X10/X:face.fill_ret",
+        "plant/FV-201:A2",
+        "plant/JB-1/X1/X:back.fill_ret",
+        "plant/JB-1/X1/X:face.fill_ret",
+        "plant/JB-1/X2-fill_ret:a",
+        "plant/JB-1/X2-fill_ret:b",
+        "plant/W-FIELD-1/W1/W:A.fill_ret",
+        "plant/W-FIELD-1/W1/W:B.fill_ret",
+        "plant/W-FIELD-1/X1/X:back.fill_ret",
+        "plant/W-FIELD-1/X1/X:face.fill_ret",
+        "plant/W-FIELD-1/X2/X:back.fill_ret",
+        "plant/W-FIELD-1/X2/X:face.fill_ret",
+        "plant/W103/W:A.ret",
+        "plant/W103/W:B.ret"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.loop_n",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.loop_n",
+        "plant/CAB-1/net:card.loop_n",
+        "plant/CAB-1/net:io%2Ex10.loop_n",
+        "plant/JB-1/net:back.loop_n",
+        "plant/JB-1/net:io%2Eloop.n",
+        "plant/JB-1/net:io%2Ex1.loop_n",
+        "plant/W-FIELD-1/net:A.loop_n",
+        "plant/W-FIELD-1/net:B.loop_n",
+        "plant/net:pressure.n"
+      ],
+      "ports": [
+        "plant/CAB-1/A_AI:ch1.n",
+        "plant/CAB-1/X1-loop_n:a",
+        "plant/CAB-1/X1-loop_n:b",
+        "plant/CAB-1/X10/X:back.loop_n",
+        "plant/CAB-1/X10/X:face.loop_n",
+        "plant/JB-1/X1/X:back.loop_n",
+        "plant/JB-1/X1/X:face.loop_n",
+        "plant/JB-1/X2-loop_n:a",
+        "plant/JB-1/X2-loop_n:b",
+        "plant/PT-101:2",
+        "plant/W-FIELD-1/W1/W:A.loop_n",
+        "plant/W-FIELD-1/W1/W:B.loop_n",
+        "plant/W-FIELD-1/X1/X:back.loop_n",
+        "plant/W-FIELD-1/X1/X:face.loop_n",
+        "plant/W-FIELD-1/X2/X:back.loop_n",
+        "plant/W-FIELD-1/X2/X:face.loop_n",
+        "plant/W102/W:A.n",
+        "plant/W102/W:B.n"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.loop_p",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.loop_p",
+        "plant/CAB-1/net:card.loop_p",
+        "plant/CAB-1/net:io%2Ex10.loop_p",
+        "plant/JB-1/net:back.loop_p",
+        "plant/JB-1/net:io%2Eloop.p",
+        "plant/JB-1/net:io%2Ex1.loop_p",
+        "plant/W-FIELD-1/net:A.loop_p",
+        "plant/W-FIELD-1/net:B.loop_p",
+        "plant/net:pressure.p"
+      ],
+      "ports": [
+        "plant/CAB-1/A_AI:ch1.p",
+        "plant/CAB-1/X1-loop_p:a",
+        "plant/CAB-1/X1-loop_p:b",
+        "plant/CAB-1/X10/X:back.loop_p",
+        "plant/CAB-1/X10/X:face.loop_p",
+        "plant/JB-1/X1/X:back.loop_p",
+        "plant/JB-1/X1/X:face.loop_p",
+        "plant/JB-1/X2-loop_p:a",
+        "plant/JB-1/X2-loop_p:b",
+        "plant/PT-101:1",
+        "plant/W-FIELD-1/W1/W:A.loop_p",
+        "plant/W-FIELD-1/W1/W:B.loop_p",
+        "plant/W-FIELD-1/X1/X:back.loop_p",
+        "plant/W-FIELD-1/X1/X:face.loop_p",
+        "plant/W-FIELD-1/X2/X:back.loop_p",
+        "plant/W-FIELD-1/X2/X:face.loop_p",
+        "plant/W102/W:A.p",
+        "plant/W102/W:B.p"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.rtd1_n",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.rtd1_n",
+        "plant/CAB-1/net:card.rtd1_n",
+        "plant/CAB-1/net:io%2Ex10.rtd1_n",
+        "plant/JB-1/net:back.rtd1_n",
+        "plant/JB-1/net:io%2Ertd[0].n",
+        "plant/JB-1/net:io%2Ex1.rtd1_n",
+        "plant/TT-101/net:io%2Ertd.n",
+        "plant/W-FIELD-1/net:A.rtd1_n",
+        "plant/W-FIELD-1/net:B.rtd1_n"
+      ],
+      "ports": [
+        "plant/CAB-1/A_RTD:ch1.n",
+        "plant/CAB-1/X1-rtd1_n:a",
+        "plant/CAB-1/X1-rtd1_n:b",
+        "plant/CAB-1/X10/X:back.rtd1_n",
+        "plant/CAB-1/X10/X:face.rtd1_n",
+        "plant/JB-1/X1/X:back.rtd1_n",
+        "plant/JB-1/X1/X:face.rtd1_n",
+        "plant/JB-1/X2-rtd1_n:a",
+        "plant/JB-1/X2-rtd1_n:b",
+        "plant/TT-101/TT:2",
+        "plant/W-FIELD-1/W1/W:A.rtd1_n",
+        "plant/W-FIELD-1/W1/W:B.rtd1_n",
+        "plant/W-FIELD-1/X1/X:back.rtd1_n",
+        "plant/W-FIELD-1/X1/X:face.rtd1_n",
+        "plant/W-FIELD-1/X2/X:back.rtd1_n",
+        "plant/W-FIELD-1/X2/X:face.rtd1_n",
+        "plant/W101/W:A.n",
+        "plant/W101/W:B.n"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.rtd1_p",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.rtd1_p",
+        "plant/CAB-1/net:card.rtd1_p",
+        "plant/CAB-1/net:io%2Ex10.rtd1_p",
+        "plant/JB-1/net:back.rtd1_p",
+        "plant/JB-1/net:io%2Ertd[0].p",
+        "plant/JB-1/net:io%2Ex1.rtd1_p",
+        "plant/TT-101/net:io%2Ertd.p",
+        "plant/W-FIELD-1/net:A.rtd1_p",
+        "plant/W-FIELD-1/net:B.rtd1_p"
+      ],
+      "ports": [
+        "plant/CAB-1/A_RTD:ch1.p",
+        "plant/CAB-1/X1-rtd1_p:a",
+        "plant/CAB-1/X1-rtd1_p:b",
+        "plant/CAB-1/X10/X:back.rtd1_p",
+        "plant/CAB-1/X10/X:face.rtd1_p",
+        "plant/JB-1/X1/X:back.rtd1_p",
+        "plant/JB-1/X1/X:face.rtd1_p",
+        "plant/JB-1/X2-rtd1_p:a",
+        "plant/JB-1/X2-rtd1_p:b",
+        "plant/TT-101/TT:1",
+        "plant/W-FIELD-1/W1/W:A.rtd1_p",
+        "plant/W-FIELD-1/W1/W:B.rtd1_p",
+        "plant/W-FIELD-1/X1/X:back.rtd1_p",
+        "plant/W-FIELD-1/X1/X:face.rtd1_p",
+        "plant/W-FIELD-1/X2/X:back.rtd1_p",
+        "plant/W-FIELD-1/X2/X:face.rtd1_p",
+        "plant/W101/W:A.p",
+        "plant/W101/W:B.p"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.vent_out",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.vent_out",
+        "plant/CAB-1/net:card.vent_out",
+        "plant/CAB-1/net:io%2Ex10.vent_out",
+        "plant/JB-1/net:back.vent_out",
+        "plant/JB-1/net:io%2Edo[1].out",
+        "plant/JB-1/net:io%2Ex1.vent_out",
+        "plant/W-FIELD-1/net:A.vent_out",
+        "plant/W-FIELD-1/net:B.vent_out",
+        "plant/net:vent_coil.out"
+      ],
+      "ports": [
+        "plant/CAB-1/A_DO:ch2.out",
+        "plant/CAB-1/X1-vent_out:a",
+        "plant/CAB-1/X1-vent_out:b",
+        "plant/CAB-1/X10/X:back.vent_out",
+        "plant/CAB-1/X10/X:face.vent_out",
+        "plant/JB-1/X1/X:back.vent_out",
+        "plant/JB-1/X1/X:face.vent_out",
+        "plant/JB-1/X2-vent_out:a",
+        "plant/JB-1/X2-vent_out:b",
+        "plant/VV-202:A1",
+        "plant/W-FIELD-1/W1/W:A.vent_out",
+        "plant/W-FIELD-1/W1/W:B.vent_out",
+        "plant/W-FIELD-1/X1/X:back.vent_out",
+        "plant/W-FIELD-1/X1/X:face.vent_out",
+        "plant/W-FIELD-1/X2/X:back.vent_out",
+        "plant/W-FIELD-1/X2/X:face.vent_out",
+        "plant/W104/W:A.out",
+        "plant/W104/W:B.out"
+      ]
+    },
+    {
+      "id": "node:plant/CAB-1/net:back.vent_ret",
+      "domain": "electrical",
+      "nets": [
+        "plant/CAB-1/net:back.vent_ret",
+        "plant/CAB-1/net:card.vent_ret",
+        "plant/CAB-1/net:io%2Ex10.vent_ret",
+        "plant/JB-1/net:back.vent_ret",
+        "plant/JB-1/net:io%2Edo[1].ret",
+        "plant/JB-1/net:io%2Ex1.vent_ret",
+        "plant/W-FIELD-1/net:A.vent_ret",
+        "plant/W-FIELD-1/net:B.vent_ret",
+        "plant/net:vent_coil.ret"
+      ],
+      "ports": [
+        "plant/CAB-1/A_DO:ch2.ret",
+        "plant/CAB-1/X1-vent_ret:a",
+        "plant/CAB-1/X1-vent_ret:b",
+        "plant/CAB-1/X10/X:back.vent_ret",
+        "plant/CAB-1/X10/X:face.vent_ret",
+        "plant/JB-1/X1/X:back.vent_ret",
+        "plant/JB-1/X1/X:face.vent_ret",
+        "plant/JB-1/X2-vent_ret:a",
+        "plant/JB-1/X2-vent_ret:b",
+        "plant/VV-202:A2",
+        "plant/W-FIELD-1/W1/W:A.vent_ret",
+        "plant/W-FIELD-1/W1/W:B.vent_ret",
+        "plant/W-FIELD-1/X1/X:back.vent_ret",
+        "plant/W-FIELD-1/X1/X:face.vent_ret",
+        "plant/W-FIELD-1/X2/X:back.vent_ret",
+        "plant/W-FIELD-1/X2/X:face.vent_ret",
+        "plant/W104/W:A.ret",
+        "plant/W104/W:B.ret"
+      ]
+    },
+    {
+      "id": "node:plant/W-FIELD-1/W1/net:io%2Eshd.a",
+      "domain": "electrical",
+      "nets": [
+        "plant/W-FIELD-1/W1/net:io%2Eshd.a"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W-FIELD-1/W1/net:io%2Eshd.b",
+      "domain": "electrical",
+      "nets": [
+        "plant/W-FIELD-1/W1/net:io%2Eshd.b"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W101/net:io%2Eshd.a",
+      "domain": "electrical",
+      "nets": [
+        "plant/W101/net:io%2Eshd.a"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W101/net:io%2Eshd.b",
+      "domain": "electrical",
+      "nets": [
+        "plant/W101/net:io%2Eshd.b"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W102/net:io%2Eshd.a",
+      "domain": "electrical",
+      "nets": [
+        "plant/W102/net:io%2Eshd.a"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W102/net:io%2Eshd.b",
+      "domain": "electrical",
+      "nets": [
+        "plant/W102/net:io%2Eshd.b"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W103/net:io%2Eshd.a",
+      "domain": "electrical",
+      "nets": [
+        "plant/W103/net:io%2Eshd.a"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W103/net:io%2Eshd.b",
+      "domain": "electrical",
+      "nets": [
+        "plant/W103/net:io%2Eshd.b"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W104/net:io%2Eshd.a",
+      "domain": "electrical",
+      "nets": [
+        "plant/W104/net:io%2Eshd.a"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/W104/net:io%2Eshd.b",
+      "domain": "electrical",
+      "nets": [
+        "plant/W104/net:io%2Eshd.b"
+      ],
+      "ports": []
+    },
+    {
+      "id": "node:plant/net:fill_a",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:fill_a",
+        "plant/net:reg_out"
+      ],
+      "ports": [
+        "plant/FV-201:a",
+        "plant/L-003:a",
+        "plant/L-003:b",
+        "plant/PR-100:outlet"
+      ]
+    },
+    {
+      "id": "node:plant/net:fill_b",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:fill_b",
+        "plant/net:tank_in"
+      ],
+      "ports": [
+        "plant/FV-201:b",
+        "plant/L-004:a",
+        "plant/L-004:b",
+        "plant/TK-100:N1"
+      ]
+    },
+    {
+      "id": "node:plant/net:hv_a",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:hv_a",
+        "plant/net:supply"
+      ],
+      "ports": [
+        "plant/GN2-SUPPLY:port",
+        "plant/HV-001:a",
+        "plant/L-001:a",
+        "plant/L-001:b"
+      ]
+    },
+    {
+      "id": "node:plant/net:hv_b",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:hv_b",
+        "plant/net:reg_in"
+      ],
+      "ports": [
+        "plant/HV-001:b",
+        "plant/L-002:a",
+        "plant/L-002:b",
+        "plant/PR-100:inlet"
+      ]
+    },
+    {
+      "id": "node:plant/net:tank_out",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:tank_out",
+        "plant/net:vent_a"
+      ],
+      "ports": [
+        "plant/L-005:a",
+        "plant/L-005:b",
+        "plant/TK-100:N4",
+        "plant/VV-202:a"
+      ]
+    },
+    {
+      "id": "node:plant/net:tank_pressure",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:tank_pressure"
+      ],
+      "ports": [
+        "plant/PT-101:process",
+        "plant/TK-100:N2"
+      ]
+    },
+    {
+      "id": "node:plant/net:tank_well1",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:tank_well1"
+      ],
+      "ports": [
+        "plant/TK-100:well1",
+        "plant/TT-101/TT:well"
+      ]
+    },
+    {
+      "id": "node:plant/net:vent_b",
+      "domain": "fluidic",
+      "nets": [
+        "plant/net:vent_b",
+        "plant/net:vent_boundary"
+      ],
+      "ports": [
+        "plant/L-006:a",
+        "plant/L-006:b",
+        "plant/VENT:port",
+        "plant/VV-202:b"
+      ]
+    }
+  ],
+  "faces": [
+    {
+      "bundle": "bundle:plant/CAB-1:io.x10",
+      "connectors": [
+        {
+          "instance": "plant/CAB-1/X10/X",
+          "gender": "female"
+        },
+        {
+          "instance": "plant/W-FIELD-1/X1/X",
+          "gender": "male"
+        }
+      ]
+    },
+    {
+      "bundle": "bundle:plant/JB-1:io.x1",
+      "connectors": [
+        {
+          "instance": "plant/JB-1/X1/X",
+          "gender": "female"
+        },
+        {
+          "instance": "plant/W-FIELD-1/X2/X",
+          "gender": "male"
+        }
+      ]
+    }
+  ],
+  "diagnostics": []
+}

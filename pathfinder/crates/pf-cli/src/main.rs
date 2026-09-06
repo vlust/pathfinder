@@ -30,7 +30,7 @@ struct Source {
     /// Use the built-in hand-written IR fixture
     #[arg(long, conflicts_with = "config")]
     demo: bool,
-    /// Override a root config with a JSON value; repeat for multiple keys
+    /// Override NAME or INSTANCE/PATH.NAME with a JSON value; repeat for multiple keys
     #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
     config: Vec<(String, serde_json::Value)>,
 }
@@ -42,6 +42,9 @@ struct Build {
     /// Output directory
     #[arg(short, long, default_value = "out")]
     output: PathBuf,
+    /// Compare with a previous design.json (read before replacing output)
+    #[arg(long, value_name = "DESIGN.JSON")]
+    against: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -125,10 +128,32 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
     Ok(design)
 }
 
+fn baseline(build: &Build) -> Result<Option<Design>, Box<dyn Error>> {
+    build
+        .against
+        .as_ref()
+        .map(|path| {
+            load(&Source {
+                root: Some(path.clone()),
+                demo: false,
+                config: vec![],
+            })
+        })
+        .transpose()
+}
+
 fn build(build: &Build) -> Result<(), Box<dyn Error>> {
+    let previous = baseline(build)?;
+    build_against(build, previous.as_ref())
+}
+
+fn build_against(build: &Build, previous: Option<&Design>) -> Result<(), Box<dyn Error>> {
     let design = load(&build.source)?;
+    if previous.is_some_and(|old| old.root != design.root) {
+        return Err("comparison requires designs with the same root instance".into());
+    }
     let json = serde_json::to_string_pretty(&design)? + "\n";
-    let html = pf_cli::render_html(&design)?;
+    let html = pf_cli::render_html_against(&design, previous)?;
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
@@ -142,6 +167,18 @@ fn build(build: &Build) -> Result<(), Box<dyn Error>> {
         design.nodes.len()
     );
     println!("viewer: {}", build.output.join("index.html").display());
+    if let Some(previous) = previous {
+        let delta = pf_graph::diff(previous, &design);
+        println!(
+            "diff: +{} / -{} / ~{} instances; +{} / -{} / ~{} ports",
+            delta.instances.added.len(),
+            delta.instances.removed.len(),
+            delta.instances.changed.len(),
+            delta.ports.added.len(),
+            delta.ports.removed.len(),
+            delta.ports.changed.len()
+        );
+    }
     Ok(())
 }
 

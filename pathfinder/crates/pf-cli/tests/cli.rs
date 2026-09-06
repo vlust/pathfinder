@@ -58,7 +58,7 @@ fn demo_build_writes_matching_json_and_self_contained_html() {
     assert_eq!(serde_json::from_str::<Design>(data).unwrap(), design);
     assert!(!html.contains("__PF_"));
     assert!(!html.contains("<script src="));
-    assert!(html.contains("JSON.parse(document.getElementById(\"design\").textContent)"));
+    assert!(html.contains("id=\"canvas\""));
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn html_cannot_be_terminated_by_authored_data() {
     design.instances[0].tag = Some(payload.into());
     let html = pf_cli::render_html(&design).unwrap();
     assert!(!html.contains("<script>alert"));
-    assert_eq!(html.matches("</script>").count(), 2);
+    assert_eq!(html.matches("</script>").count(), 5);
     let data = html
         .split("id=\"design\">")
         .nth(1)
@@ -449,6 +449,13 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     fs::write(&root, "Child=Module('child.star')\nChild(name='C')\n").unwrap();
     // Start with a missing dependency, then repair it without restarting watch.
     let output = project.0.join("out");
+    fs::create_dir_all(&output).unwrap();
+    let baseline = pf_eval::evaluate_source("plant.star", "Component('baseline')").unwrap();
+    fs::write(
+        output.join("design.json"),
+        serde_json::to_vec(&baseline).unwrap(),
+    )
+    .unwrap();
     let errors = project.0.join("errors.log");
     let watcher = Watcher(
         Command::new(env!("CARGO_BIN_EXE_pf"))
@@ -456,6 +463,8 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
             .arg(&root)
             .arg("-o")
             .arg(&output)
+            .arg("--against")
+            .arg(output.join("design.json"))
             .stdout(std::process::Stdio::null())
             .stderr(fs::File::create(&errors).unwrap())
             .spawn()
@@ -482,5 +491,125 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     assert_eq!(fs::read(&json).unwrap(), previous);
     fs::write(&child, "Component('third')\n").unwrap();
     wait_until(|| fs::read_to_string(&json).is_ok_and(|s| s.contains("plant/C/third")));
+    let html = fs::read_to_string(output.join("index.html")).unwrap();
+    let previous = html
+        .split("id=\"previous\">")
+        .nth(1)
+        .unwrap()
+        .split("</script>")
+        .next()
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Design>(previous).unwrap(), baseline);
     drop(watcher);
+}
+
+#[test]
+fn stand_matches_reviewed_golden_graph() {
+    let actual = pf_eval::evaluate(&stand()).unwrap();
+    let golden: Design =
+        serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
+    assert_eq!(
+        actual, golden,
+        "review the graph delta before updating tests/fixtures/stand-1.json"
+    );
+}
+
+#[test]
+fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baseline() {
+    let out = Output::new();
+    let invoke = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("build")
+            .arg(stand())
+            .arg("-o")
+            .arg(&out.0)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    assert!(invoke(&[]).status.success());
+    let baseline_path = out.0.join("design.json");
+    let baseline: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
+    let result = invoke(&[
+        "--config",
+        "n_probes=2",
+        "--against",
+        baseline_path.to_str().unwrap(),
+    ]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +8"));
+    let html = fs::read_to_string(out.0.join("index.html")).unwrap();
+    let old = html
+        .split("id=\"previous\">")
+        .nth(1)
+        .unwrap()
+        .split("</script>")
+        .next()
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Design>(old).unwrap(), baseline);
+    let current: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
+    assert_eq!(current.instances.len(), 68);
+    // Inlining a second authored payload cannot terminate scripts or expand tokens.
+    let mut hostile = baseline.clone();
+    hostile.instances[0].tag = Some("</script><script>alert(1)</script>__PF_DESIGN_JSON__".into());
+    let safe = pf_cli::render_html_against(&current, Some(&hostile)).unwrap();
+    assert_eq!(safe.matches("</script>").count(), 5);
+    let old = safe
+        .split("id=\"previous\">")
+        .nth(1)
+        .unwrap()
+        .split("</script>")
+        .next()
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Design>(old).unwrap(), hostile);
+    assert!(
+        !invoke(&["--against", out.0.join("missing.json").to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(out.0.join("index.html")).unwrap(), html);
+    assert_eq!(
+        serde_json::from_slice::<Design>(&fs::read(&baseline_path).unwrap()).unwrap(),
+        current
+    );
+}
+
+#[test]
+fn scoped_config_reports_terminal_allocation_at_source() {
+    let result = cli(
+        &[
+            "check",
+            "--config",
+            "n_probes=2",
+            "--config",
+            "CAB-1.n_terminals=8",
+        ],
+        &stand(),
+    );
+    assert!(!result.status.success());
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(message.contains("cabinet.star:"), "{message}");
+    assert!(
+        message.contains("X1 has 8 terminals, allocation needs 10"),
+        "{message}"
+    );
+    let result = cli(
+        &[
+            "check",
+            "--config",
+            "n_probes=2",
+            "--config",
+            "CAB-1.n_terminals=12",
+        ],
+        &stand(),
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }

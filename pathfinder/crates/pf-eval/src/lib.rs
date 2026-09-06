@@ -65,7 +65,7 @@ impl EvalError {
 pub struct EvaluateOptions {
     pub project_root: Option<PathBuf>,
     pub std_root: Option<PathBuf>,
-    /// JSON values overriding config declarations on the root instance.
+    /// JSON overrides: root config names or root-relative instance/path.config names.
     pub config: Attributes,
 }
 struct PendingSegment {
@@ -112,7 +112,7 @@ struct Store {
     globals: Globals,
     project_root: PathBuf,
     std_root: PathBuf,
-    root_config: RefCell<Attributes>,
+    config_overrides: RefCell<Attributes>,
 }
 
 fn absolute(path: &Path) -> PathBuf {
@@ -192,13 +192,13 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         globals,
         project_root,
         std_root,
-        root_config: RefCell::new(options.config.clone()),
+        config_overrides: RefCell::new(options.config.clone()),
     };
     store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
-    if let Some(name) = store.root_config.borrow().keys().next() {
+    if let Some(name) = store.config_overrides.borrow().keys().next() {
         return Err(EvalError::new(
             filename,
-            format!("unknown root config {name:?}"),
+            format!("unknown root config or instance config {name:?}"),
         ));
     }
     store.finish(filename)
