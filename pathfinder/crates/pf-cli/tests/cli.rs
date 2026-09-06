@@ -47,7 +47,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
     );
     let design: Design =
         serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(design.instances.len(), 60);
+    assert_eq!(design.instances.len(), 67);
     design.validate().unwrap();
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let data = html
@@ -244,8 +244,8 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         },
     )
     .unwrap();
-    assert_eq!(before.instances.len(), 60);
-    assert_eq!(before.faces.len(), 2);
+    assert_eq!(before.instances.len(), 67);
+    assert_eq!(before.faces.len(), 1);
     assert_eq!(
         before
             .instances
@@ -266,8 +266,8 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     for path in [
         "plant/TT-102/TT",
         "plant/W105/W",
-        "plant/CAB-1/X1-rtd2_p",
-        "plant/JB-1/X2-rtd2_n",
+        "plant/CAB-1/X1/rtd2_p",
+        "plant/JB-1/X2/rtd2_n",
     ] {
         assert!(delta.instances.added.contains(&path.into()), "{path}");
     }
@@ -295,7 +295,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         .find(|n| n.ports.contains(&"plant/TT-102/TT:1".into()))
         .unwrap();
     assert!(added.ports.contains(&"plant/CAB-1/A_RTD:ch2.p".into()));
-    assert_eq!(added.ports.len(), 18);
+    assert_eq!(added.ports.len(), 16);
     // The fill valve has no unconditional path between inlet and outlet.
     let inlet = before
         .nodes
@@ -548,7 +548,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +8"));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +10"));
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let old = html
         .split("id=\"previous\">")
@@ -559,7 +559,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         .unwrap();
     assert_eq!(serde_json::from_str::<Design>(old).unwrap(), baseline);
     let current: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
-    assert_eq!(current.instances.len(), 68);
+    assert_eq!(current.instances.len(), 77);
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
     let expected = pf_cli::render_html_against(&current, Some(&baseline))
         .unwrap()

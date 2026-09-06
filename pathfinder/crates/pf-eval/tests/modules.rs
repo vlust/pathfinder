@@ -13,7 +13,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
     let project = Project::new(&[
         ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nView(lens = \"cabinet\")"),
-        ("part.star", "label = config(\"label\", str)\nView(kind = \"connector\", purpose = label, lens = \"electrical\")"),
+        ("part.star", "label = config(\"label\", str)\nView(kind = \"connector\", purpose = label, lens = \"electrical\", draw = \"box\")"),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(graph.instances.len(), 3);
@@ -26,7 +26,7 @@ fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
         .unwrap();
     assert_eq!(
         first.properties["viewer"],
-        json!({"kind":"connector", "purpose":"First connector", "lens":"electrical"})
+        json!({"kind":"connector", "purpose":"First connector", "lens":"electrical", "draw":"box"})
     );
     assert!(first.part.is_none());
     assert!(first.assembly.is_none());
@@ -157,6 +157,33 @@ fn component_documentation_is_attached_at_its_declaration() {
             .to_string();
         assert!(error.contains(message), "{error}");
     }
+}
+
+#[test]
+fn net_ids_keep_composed_separators_and_escape_only_authored_dots() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "M = Module(\"probe.star\")\nM(name = \"TT\")",
+        ),
+        (
+            "probe.star",
+            "Rtd = interface(p = Net, n = Net)\nrtd = io(\"rtd\", array(Rtd, 2), optional = True)\nodd = io(\"a.b\", Net, optional = True)\nnamed = Rtd(\"x.y\")\nComponent(\"C\", pins = {\"1\": rtd[0].p, \"2\": named.n, \"3\": odd})",
+        ),
+    ]);
+    let graph = project.build().unwrap();
+    let ids: Vec<&str> = graph.nets.iter().map(|n| n.id.as_str()).collect();
+    for expected in [
+        "plant/TT/net:io.rtd[0].p",
+        "plant/TT/net:io.a%2Eb",
+        "plant/TT/net:x%2Ey.n",
+    ] {
+        assert!(ids.contains(&expected), "{expected} missing from {ids:?}");
+    }
+    assert!(
+        ids.iter().all(|id| !id.contains("%2Ertd")),
+        "Pathfinder's own separators stay readable: {ids:?}"
+    );
 }
 
 struct Project(PathBuf);

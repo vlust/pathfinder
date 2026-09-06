@@ -10,12 +10,15 @@ cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stan
 
 Open `out/stand-1/index.html`. Enter CAB-1 and click the card's `ch1.p`
 port, then return to the plant to see node badges across the assemblies.
-Trace `plant/TT-101/TT:1` to `plant/CAB-1/A_RTD:ch1.p` for the 18-port,
-8-segment route. Open `out/stand-1-two/index.html` and select **Hide unchanged**
+Trace `plant/TT-101/TT:1` to `plant/CAB-1/A_RTD:ch1.p` for the 16-port,
+7-segment route: probe cable, junction-box terminal, harness cable, crimped
+lead end, harness connector, cabinet connector, cabinet terminal. Or click any
+wire in a drawing to follow that potential across every object it reaches. Open `out/stand-1-two/index.html` and select **Hide unchanged**
 to see the additional hardware. The default has one Pt100 probe and four short
 field cables: W101 (temperature), W102 (pressure), W103 (fill valve), and W104
 (vent valve). Increasing `n_probes` adds TT-102, W105, two terminals in each
-cabinet, another tank well, and RTD card pins `ch2.p` and `ch2.n`. Values from
+strip, two harness lead ends, another tank well, and RTD card pins `ch2.p` and
+`ch2.n`. Values from
 1 to 8 are supported. Existing probe nodes retain their IDs and membership.
 The configurable connector and RTD card are generic parts, not fixed-capacity
 manufacturer products.
@@ -27,6 +30,13 @@ connect to tank process ports. No flow simulation or control behaviour is
 implied by these connections.
 
 `cabinet.star`, `junction.star`, and `harness.star` own their assemblies.
+`strip.star` is a terminal strip: one spring terminal per circuit, joining the
+wire that arrives and the wire that leaves at one potential under two names.
+`leads.star` crimps one ferrule onto each core, so the harness ends in visible
+lead ends rather than stopping at the sheet edge; it declares `View(draw =
+"box")` so those terminations read as a place. The cabinet takes the harness on
+connector X10 and lands it on strip X1; the junction box has no plug, so the
+harness arrives as lead ends on strip X2.
 `lib/interfaces.star` defines shared nominal types and a contact allocation
 that grows with the probe count. Generic standard connectors and cables
 supply contacts and cores. Frame and enclosures are Components with Parts so

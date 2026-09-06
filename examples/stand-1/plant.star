@@ -57,7 +57,7 @@ tube("L-006", vv.b, vent.port, mm(3000), bar(40), DN(10))
 # Electrical: four short field cables at the default probe count.
 cab = CabinetModule(name = "CAB-1", ITF = Field, n_probes = n_probes)
 jb = JunctionBox(name = "JB-1", ITF = Field, n_probes = n_probes)
-FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.x1)
+FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field)
 probe_cables = [Cable(name = "W101" if i == 0 else "W%d" % (104 + i), ITF = Rtd2Wire,
     A = probes[i].rtd, B = jb.rtd[i], length = mm(2500)) for i in range(n_probes)]
 Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.loop, length = mm(2000))

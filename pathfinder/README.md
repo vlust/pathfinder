@@ -35,10 +35,13 @@ server, network access, or viewer build step.
 
 [`stand-1`](../examples/stand-1/README.md) contains the reduced GN2 process
 stand, including valves with ports in both domains, six tubes, a cabinet,
-a junction box, a connectorized harness, and four short field cables. The
-default build has 60 instances, 172 ports, 70 segments, and 26 nodes.
+a junction box, a field harness, and four short field cables. Both enclosures
+land their wiring on terminal strips; the harness plugs into the cabinet and
+arrives at the junction box as crimped lead ends. The default build has 67
+instances, 156 ports, 62 segments, and 26 nodes.
 Change the root config default or pass `--config n_probes=2` to add a probe,
-its cable, two terminals in each cabinet, and two pins on the RTD card.
+its cable, two terminals in each strip, two crimped lead ends in the harness,
+and two pins on the RTD card.
 Those card channels are ordinary physical pins, without software bindings.
 
 All commands except `watch` accept either a root `.star` file or a saved
@@ -121,6 +124,29 @@ exists; the tooltip carries the full path. Types come from `View(kind=)`, then
 `Part(kind=)`, then the assembly kind, and otherwise state only `Module` or
 `Component`. A wrapper module never inherits a child's type.
 
+A drawing shows the wiring of the product it draws, conductor by conductor: one
+line per wire, named after the circuit its contacts agree on. Connections are
+bundled only where they leave a product, because that product's internals are
+drawn on another sheet; a bundled line says how many conductors it carries and
+which interface they belong to. Each io group of the drawn module gets its own
+`to parent` box at the sheet edge, and contacts sit on the side facing whatever
+they connect to, so the layout runs left to right.
+
+Edge-only hardware that links exactly two things folds into its connection: a
+cable, tube, wire, or terminal becomes a labelled line rather than a box. Other
+hardware stays a box, so a terminal strip remains a place where two named
+connections meet at one potential. `View(draw=)` overrides that choice, and a
+drawing never folds away everything it contains, so opening a cable still shows
+the cable. An io group with nothing attached is not drawn.
+
+Clicking a line selects the connection itself and follows its potential through
+every module, assembly, and component that shares it; the inspector says how
+many ports across how many objects are highlighted, and Escape clears it. The
+details give the carrier and its documentation, both endpoints in context, the
+interface when bundled, and a row per conductor with colour, gauge, length,
+kind, and its nets. Double-click a folded connection, or use its **Open
+connection drawing** action, to open the carrier's own drawing.
+
 **Lens** selects the drawing: System overview, Electrical, Fluidic system,
 Harness, Cabinet, or PCB. The default comes from `View(lens=)`, then the
 assembly kind, then a single present connection domain; **Use default**
@@ -130,16 +156,19 @@ presentation only: objects and connections it hides are counted in a notice
 with **Show all domains**, a selection outside the lens keeps its details, and
 graph connectivity, tracing, and comparison are unaffected.
 
-Click a port or edge to highlight its derived node. Collapsed boxes show the
-number of highlighted descendant ports. In the detail pane, choose **Use as
-start** and **Use as end**, or enter full port IDs in the Trace inputs. Trace
+Click a port, contact, or connection to highlight its derived node. Collapsed
+boxes show the number of highlighted descendant ports. Finding the route
+between two ports lives under **Route between two ports**, which opens itself
+when a selection feeds it: in the detail pane, choose **Use as start** and
+**Use as end**, or enter full port IDs in its inputs. Trace
 finds a shortest route over nets and unconditional physical segments. It
 lists route ports, nets, and segments in order and retains the highlight when
 you navigate to another assembly. Branch ports outside the selected route
 are not included; net details list full node membership. Components do not
 implicitly join ports, so tracing across a closed valve reports no connection.
-The stand's `plant/TT-101/TT:1` → `plant/CAB-1/A_RTD:ch1.p` route has 18 ports
-and 8 segments.
+The stand's `plant/TT-101/TT:1` → `plant/CAB-1/A_RTD:ch1.p` route has 16 ports
+and 7 segments: probe cable, junction-box terminal, harness cable, crimped lead
+end, harness connector, cabinet connector, cabinet terminal.
 
 `pf build ... --against previous.json` embeds the validated previous graph
 alongside the new one. Added records are green, removed records red/dashed,
@@ -182,7 +211,7 @@ with the standard dialect and these additional globals:
 | `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
 | `array(type, n)` | Define a fixed-length array of connections |
 | `Board(**attrs)`, `Cabinet(**attrs)`, `Harness(**attrs)`, `Skid(**attrs)` | Declare the current module's assembly |
-| `View(*, kind=None, purpose=None, lens=None)` | Describe how the current instance is presented: its physical type, a short purpose, and a preferred drawing lens |
+| `View(*, kind=None, purpose=None, lens=None, draw=None)` | Describe how the current instance is presented: its physical type, a short purpose, a preferred drawing lens, and whether it is drawn as a `box` or a `connection` |
 
 `pins` accepts either a dictionary of net handles or a list of electrical pin
 names. A dictionary entry with `None` also declares an unbound electrical pin.
@@ -207,6 +236,13 @@ numeric-looking or dotted pin names; unknown pins are errors. Nets cannot be
 forged by passing strings. A segment in `Component(..., segments=[...])`
 belongs to that component; a standalone segment belongs to its declaring module.
 Each segment declaration may be attached to only one component, once.
+
+Implicit net names compose from the declaration that created them: a module's
+io `rtd` becomes `io.rtd`, an array element `io.rtd[0]`, and an interface field
+`io.rtd[0].p`, giving `plant/JB-1/net:io.rtd[0].p`. Only authored text is
+escaped — a dot or percent sign inside a name the author wrote becomes `%2E` or
+`%25`, so `a.b:c` and `a:b.c` cannot collide — and Pathfinder's own separators
+stay readable.
 
 Quantities serialize as `{"value": 2500, "unit": "mm"}`. They support equality
 and field access, without dimensional arithmetic or conversion. Part fields,
@@ -333,13 +369,17 @@ View(kind = "connector", purpose = gender + " mating connector", lens = "electri
 ```
 
 Each field is optional, but a call needs at least one. Blank values, an
-unknown lens, a second `View` on the same instance, and use during `load()`
-are errors. `lens` accepts `overview`, `electrical`, `fluidic`, `harness`,
-`cabinet`, or `pcb`. Because it runs during instance evaluation, `purpose`
+unknown lens or draw mode, a second `View` on the same instance, and use during
+`load()` are errors. `lens` accepts `overview`, `electrical`, `fluidic`,
+`harness`, `cabinet`, or `pcb`. `draw` accepts `box` or `connection` and
+overrides the folding rule below, which is how a set of crimped lead ends stays
+a place while a cable becomes a line. Because it runs during instance evaluation, `purpose`
 can be derived from config, giving each instance its own wording.
 
 The standard directory includes quantity and assembly exports, a deterministic
-colour palette, and generic `Cable.star` and `Connector.star` modules. The cable
+colour palette, and generic `Cable.star` and `Connector.star` modules. Both
+declare their own `View` identity, so a wrapper reads as a cable or a connector
+rather than as a module. The cable
 declares cores and an optional shield using ordinary configuration defaults;
 `CableSpec`, geometry, and segregation rules are outside v0.
 The connector records one segment per contact and registers its face. Each

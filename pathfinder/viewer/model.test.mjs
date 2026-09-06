@@ -11,8 +11,8 @@ const idx=PF.index(design);
 test('trace crosses cabinet, contacts, harness, terminals, and field cable',()=>{
   const route=PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p');
   assert.equal(route.error,undefined);
-  assert.equal(route.segments.length,8);
-  assert.equal(route.ports.length,18);
+  assert.equal(route.segments.length,7,'probe cable, terminal, harness cable, crimp, connector, connector, terminal');
+  assert.equal(route.ports.length,16);
   assert.equal(route.steps[0].id,'plant/TT-101/TT:1');
   assert.equal(route.steps.at(-1).id,'plant/CAB-1/A_RTD:ch1.p');
   route.segments.forEach((id,i)=>{
@@ -32,18 +32,61 @@ test('trace respects branches, isolated nets, domain boundaries, and closed equi
   assert.equal(tube.segments.length,1);
 });
 
-test('projection folds cables and tubes into edges but retains collapsed assemblies and bundle sockets',()=>{
+test('drawings unfold conductors inside a product and bundle only where a connection leaves one',()=>{
   const view=PF.project(idx,'plant');
   assert(view.boxes.some(b=>b.id==='plant/CAB-1'));
-  assert(!view.boxes.some(b=>b.id==='plant/W101'));
+  assert(!view.boxes.some(b=>b.id==='plant/W101'),'a cable linking exactly two things folds into a connection');
   assert(!view.boxes.some(b=>b.id==='plant/L-001'));
-  assert(view.edges.some(e=>e.label.includes('W101')&&e.segments.length===2&&e.bundle==='Rtd2Wire'));
-  assert(view.edges.some(e=>e.domain==='fluidic'&&e.label==='L-001'));
+  for(const e of view.edges) assert(view.sockets.has(e.a)&&view.sockets.has(e.b));
+  const harness=view.edges.filter(e=>e.label==='Field · 8 wires');
+  assert.equal(harness.length,2,'cabinet and junction box each reach the harness as one bundled connection');
+  assert.deepEqual([harness[0].conductors,harness[0].bundle],[8,'Field']);
+  const cable=view.edges.find(e=>e.carrier==='plant/W101');
+  assert.deepEqual([cable.label,cable.conductors,cable.bundle],['W101 · 2 wires',2,'Rtd2Wire']);
+  const tube=view.edges.find(e=>e.carrier==='plant/L-001');
+  assert.deepEqual([tube.label,tube.conductors,tube.domain],['L-001',1,'fluidic']);
+
   const cabinet=PF.project(idx,'plant/CAB-1');
   assert(cabinet.boxes.some(b=>b.boundary));
-  assert(cabinet.boxes.some(b=>b.id==='plant/CAB-1/A_RTD'));
-  assert(cabinet.edges.some(e=>e.segments.some(s=>s.includes('X1-rtd1_p'))));
-  for(const e of view.edges) assert(view.sockets.has(e.a)&&view.sockets.has(e.b));
+  assert(cabinet.boxes.some(b=>b.id==='plant/CAB-1/X1'),'a terminal strip is a place, not a connection');
+  assert(cabinet.edges.every(e=>e.conductors===1),'cabinet wiring is drawn conductor by conductor');
+  assert(cabinet.edges.every(e=>!e.bundle&&!/wires/.test(e.label)),'individual wires never carry an interface name');
+  assert.equal(cabinet.edges.filter(e=>e.label==='rtd1_p').length,2,'the lead at the sheet edge and the wire from connector to strip');
+  assert(cabinet.edges.some(e=>e.label==='card.rtd1_p'),'contacts that disagree fall back to the net name rather than a pin letter');
+  const connector=cabinet.boxes.find(b=>b.id==='plant/CAB-1/X10');
+  assert.equal(connector.sockets.length,16,'a connector shows every contact');
+  assert(connector.sockets.every(s=>s.nets.length===1));
+
+  const harnessView=PF.project(idx,'plant/W-FIELD-1');
+  assert(!harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/W1'));
+  const cores=harnessView.edges.filter(e=>e.carrier==='plant/W-FIELD-1/W1');
+  assert.equal(cores.length,8,'every core of the harness cable is its own line');
+  assert(cores.every(e=>e.conductors===1&&e.label.startsWith('W1 · ')));
+  assert.equal(harnessView.edges.length,24,'8 leads in, 8 cores, 8 crimped ends out');
+  assert(harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/E1'),'lead ends are a declared place, not a line');
+  const cableSheet=PF.project(idx,'plant/W101');
+  assert(cableSheet.boxes.some(b=>b.id==='plant/W101/W'),'a drawing never folds its only child away');
+  assert(!cableSheet.boxes.some(b=>b.boundary&&!b.sockets.length),'an unused io group is not drawn as an empty box');
+
+  const junction=PF.project(idx,'plant/JB-1');
+  assert(junction.boxes.some(b=>b.id==='plant/JB-1/X2'),'a strip wired only to the sheet edge stays a box');
+  assert(junction.edges.every(e=>e.conductors===1));
+});
+
+test('a connection lists the physical conductors it carries',()=>{
+  const view=PF.project(idx,'plant');
+  const cable=view.edges.find(e=>e.carrier==='plant/W101');
+  const rows=PF.conductors(idx,cable);
+  assert.deepEqual(rows.map(r=>r.name).sort(),['n','p']);
+  assert.equal(rows[0].kind,'core');
+  assert.equal(rows[0].attrs.gauge.unit,'mm2');
+  assert(rows[0].attrs.colour);
+  assert(rows.every(r=>r.nets.length===2&&r.nets.every(net=>idx.nets.has(net))));
+  const bundleOnly=view.edges.find(e=>e.label==='Field · 8 wires');
+  const bundled=PF.conductors(idx,bundleOnly);
+  assert.equal(bundled.length,8,'a bundle without physical carriers lists its nets');
+  assert(bundled.every(r=>r.segment===null&&r.nets.length===1));
+  assert(bundled.some(r=>r.name.endsWith('rtd1_p')));
 });
 
 test('diff preserves removed records and compares object data independent of key order',()=>{
@@ -120,7 +163,7 @@ test('lenses filter contacts and connections without changing identity or connec
   assert(!PF.projectLens(idx,'plant','fluidic').boxes.some(box=>box.id==='plant/CAB-1'));
   assert(PF.projectLens(idx,'plant','electrical').boxes.some(box=>box.id==='plant/CAB-1'));
   assert.equal(PF.stable(design),before);
-  assert.equal(PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p').ports.length,18);
+  assert.equal(PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p').ports.length,16);
   assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
 });
 

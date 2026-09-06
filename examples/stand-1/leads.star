@@ -1,0 +1,15 @@
+"""Crimped lead ends: one ferrule per core, ready to land on a terminal.
+
+A ferrule terminates a single core so it can be clamped under a screw or
+spring. Like a terminal it joins two connections at one potential, but it
+belongs to the harness rather than to the enclosure the harness lands in.
+"""
+ITF = config("ITF", Interface)
+gauge = config("gauge", mm2, default = mm2(0.5))
+a = io("a", ITF)
+b = io("b", ITF)
+View(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields), lens = "harness", draw = "box")
+
+[Component(f, pins = {"core": a[f], "lead": b[f]},
+    segments = [segment(a[f], b[f], kind = "crimp")],
+    part = Part(kind = "ferrule", gauge = gauge)) for f in ITF.fields]

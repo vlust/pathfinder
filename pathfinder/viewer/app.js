@@ -14,10 +14,10 @@
   const lensByScope = new Map();
   const activeLens = () => lensByScope.get(scope) || PF.defaultLens(merged,scope);
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
-  let traceResult = null, highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout;
+  let traceResult = null, highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
   const elk = new ELK();
   const short = (value, n = 42) => value.length > n ? value.slice(0, n - 1) + "…" : value;
-  const mark = (kind, id) => changes[kind].get(id) || "";
+  const mark = (kind, id) => changes[kind]?.get(id) || "";
   const el = (tag, text, className) => {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
@@ -28,8 +28,12 @@
     const item = el("button", text, className); item.type = "button"; item.addEventListener("click", action); return item;
   }
   function link(kind, id, label = id) {
-    return button(label, () => select(kind, id));
+    const item = button(label, () => select(kind, id));
+    item.title = id;
+    return item;
   }
+  const localName = path => String(path).split("/").at(-1);
+  const netLabel = id => merged.nets.get(id)?.name || localName(id);
   function badge(kind, id) {
     const state = mark(kind, id);
     return el("span", state ? `${{added:"+",removed:"−",changed:"~"}[state]} ${state}` : "", `diff-mark ${state}`);
@@ -47,7 +51,9 @@
       }
     }
     if (!merged.instances.has(scope)) scope = design.root;
-    if (!merged[selected.kind]?.has(selected.id)) selected = {kind:"instances", id:scope};
+    if (selected.kind === "connection") {
+      if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
+    } else if (!merged[selected.kind]?.has(selected.id)) selected = {kind:"instances", id:scope};
     for (const path of expanded) if (!merged.instances.has(path)) expanded.delete(path);
     for (const path of lensByScope.keys()) if (!merged.instances.has(path)) lensByScope.delete(path);
     $("summary").textContent = `${design.root} · ${design.instances.length} instances · ${design.ports.length} ports · ${design.nodes.length} nodes`;
@@ -60,6 +66,11 @@
     $("port-options").replaceChildren(...merged.design.ports.map(p => {const item=el("option"); item.value=p.id; return item;}));
   }
   function selectionPath() {
+    if (selected.kind === "connection") {
+      const socket = lastProjection?.sockets.get(selected.edge?.a);
+      const box = socket && !socket.box.startsWith("@boundary") && !socket.box.startsWith("junction:") ? socket.box : scope;
+      return selected.edge?.carrier || box;
+    }
     const record = merged[selected.kind].get(selected.id);
     return selected.kind === "instances" ? selected.id : record?.instance || record?.owner ||
       merged.ports.get(record?.ports?.[0])?.instance;
@@ -181,6 +192,16 @@
     for (const s of idx.design.segments) if (highlightNets.has(s.a) && highlightNets.has(s.b)) highlightSegments.add(s.id);
     $("trace-result").replaceChildren();
   }
+  // A connection is a view-level object: the physical link a drawing shows,
+  // rather than one arbitrary net or segment inside it.
+  function selectConnection(edge) {
+    const removed = edge.nets.some(id => mark("nets",id) === "removed") || edge.segments.some(id => mark("segments",id) === "removed");
+    selected = {kind:"connection", id:edge.id, edge};
+    // Following a connection follows its whole potential, through every module,
+    // assembly, and component it reaches.
+    nodeHighlight(removed ? old : current, edge.nets);
+    renderDetail(); renderTree(); renderCanvas();
+  }
   function select(kind,id,boundary = false) {
     selected = {kind,id,boundary}; const idx = snapshotFor(kind,id);
     const record = idx?.[kind].get(id);
@@ -198,11 +219,58 @@
   function refs(container, title, kind, ids) {
     if (!ids.length) return;
     container.appendChild(el("h3",title)); const list = el("ul",undefined,"record-list");
-    for (const id of ids) { const item=el("li"); item.append(link(kind,id),badge(kind,id)); list.appendChild(item); }
+    for (const id of ids) {
+      const item=el("li"); item.append(link(kind,id,kind === "nets" ? netLabel(id) : id),badge(kind,id)); list.appendChild(item);
+    }
     container.appendChild(list);
   }
+  function renderConnectionDetail(panel) {
+    const edge = selected.edge, carrier = edge.carrier ? merged.instances.get(edge.carrier) : null;
+    const unit = edge.domain === "fluidic" ? "line" : "conductor";
+    const plural = count => `${count} ${count === 1 ? unit : unit + "s"}`;
+    panel.replaceChildren();
+    $("detail-title").textContent = edge.label;
+    const state = [...edge.segments.map(id=>mark("segments",id)), ...edge.nets.map(id=>mark("nets",id))].find(Boolean) || "";
+    panel.appendChild(el("span", state ? `${{added:"+",removed:"−",changed:"~"}[state]} ${state}` : "", `diff-mark ${state}`));
+    panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${edge.domain === "fluidic" ? "Fluidic" : "Electrical"} · ${plural(edge.conductors)}`, "detail-identity"));
+    if (carrier?.doc) for (const paragraph of PF.paragraphs(carrier.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
+    for (const [label, socketId] of [["From", edge.a], ["To", edge.b]]) {
+      const socket = lastProjection?.sockets.get(socketId);
+      if (!socket) continue;
+      const row = el("p", undefined, "hint"), boundary = socket.box.startsWith("@boundary");
+      const box = boundary ? scope : socket.box;
+      row.append(document.createTextNode(`${label}: `));
+      if (merged.instances.has(box)) row.appendChild(link("instances", box, localName(box) + (boundary ? " (this drawing)" : "")));
+      else row.append(document.createTextNode(localName(socket.box)));
+      row.append(document.createTextNode(` · ${socket.name}`));
+      panel.appendChild(row);
+    }
+    if (edge.bundle) panel.appendChild(el("p", `Interface ${edge.bundle}. The ${unit}s below stay bundled on this sheet because the connection reaches a product drawn elsewhere.`, "hint"));
+    if (carrier) {
+      panel.appendChild(link("instances", carrier.path, `Carried by ${localName(carrier.path)}`));
+      if (carrier.kind === "module") panel.appendChild(button("Open connection drawing", ()=>enter(carrier.path)));
+    }
+    const rows = PF.conductors(merged, edge);
+    panel.appendChild(el("h3", `${unit[0].toUpperCase()}${unit.slice(1)}s (${rows.length})`));
+    const list = el("ul", undefined, "record-list");
+    for (const row of rows) {
+      const item = el("li");
+      item.appendChild(el("span", row.name, "conductor-name"));
+      const facts = [row.attrs.colour, quantity(row.attrs.gauge), quantity(row.attrs.length), row.kind].filter(Boolean);
+      if (facts.length) item.appendChild(el("span", facts.join(" · "), "conductor-meta"));
+      const nets = el("span", undefined, "conductor-nets");
+      for (const net of row.nets) nets.append(link("nets", net, netLabel(net)), badge("nets", net));
+      item.appendChild(nets);
+      if (row.segment) item.appendChild(badge("segments", row.segment));
+      list.appendChild(item);
+    }
+    panel.appendChild(list);
+  }
+  const quantity = value => value && typeof value === "object" && "value" in value ? `${value.value} ${value.unit || ""}`.trim() : "";
   function renderDetail() {
-    const {kind,id} = selected, record = merged[kind].get(id), panel = $("detail");
+    const panel = $("detail");
+    if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(panel);
+    const {kind,id} = selected, record = merged[kind].get(id);
     $("detail-title").textContent = id; panel.replaceChildren();
     panel.appendChild(badge(kind,id));
     if (!record) return;
@@ -245,6 +313,7 @@
     }
   }
   function setEndpoint(which,id) {
+    $("route").open = true;
     $("trace-"+which).value = id;
     if (mark("ports",id) === "removed") $("trace-snapshot").value="previous";
   }
@@ -287,6 +356,18 @@
     $("canvas").setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);
     $("canvas").style.width = `${lastLayout.width*zoom}px`; $("canvas").style.height = `${lastLayout.height*zoom}px`;
   }
+  function renderHighlightStatus() {
+    const status = $("highlight-status");
+    status.hidden = !highlightPorts.size && !highlightNets.size;
+    if (status.hidden) return;
+    const idx = highlightSnapshot === "previous" ? old : current;
+    const owners = new Set([...highlightPorts].map(id=>idx?.ports.get(id)?.instance).filter(Boolean));
+    const names = new Set([...highlightNets].map(id=>netLabel(id).split(".").at(-1)));
+    const circuit = names.size === 1 ? `${[...names][0]} · ` : "";
+    $("highlight-summary").textContent = traceResult
+      ? `Route highlighted · ${highlightPorts.size} ports · ${traceResult.segments.length} segments`
+      : `${circuit}${highlightPorts.size} ports across ${owners.size} objects${highlightSnapshot === "previous" ? " (previous build)" : ""}`;
+  }
   function renderLens(projection) {
     const lens = activeLens(), domain = PF.lenses[lens].domain;
     $("lens").value = lens;
@@ -296,8 +377,9 @@
     for (const d of ["electrical","fluidic"]) document.querySelector(`.legend-domain.${d}`).hidden = !!domain && domain !== d;
     const messages = [];
     if (projection.hidden.boxes || projection.hidden.edges) messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by this lens.`);
-    const record = merged[selected.kind].get(selected.id);
+    const record = merged[selected.kind]?.get(selected.id);
     const domains = selected.kind === "instances" ? PF.instanceDomains(merged,selected.id) :
+      selected.kind === "connection" ? [selected.edge?.domain].filter(Boolean) :
       [record?.domain || merged.nets.get(record?.a)?.domain].filter(Boolean);
     if (domain && domains.length && !domains.includes(domain)) messages.push("Selection is outside this lens; its details remain available.");
     if (domain) {
@@ -314,6 +396,8 @@
     const ticket = ++generation;
     const lens = activeLens(), domain = PF.lenses[lens].domain;
     const projection = PF.projectLens(merged,scope,lens);
+    lastProjection = projection;
+    if (selected.kind === "connection") selected.edge = projection.edges.find(e=>e.id === selected.id) || selected.edge;
     renderLens(projection);
     let {boxes,edges,sockets} = projection;
     if (changesOnly) {
@@ -321,7 +405,6 @@
       const connected=new Set(edges.flatMap(edge=>[sockets.get(edge.a).box,sockets.get(edge.b).box]));
       boxes=boxes.filter(box=>affected.has(box.id) || connected.has(box.id));
     }
-    const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":"RIGHT","elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
     for(const box of boxes) {
       box.identity = box.instance ? PF.identity(box.instance) : null;
       box.highlightCount = box.instance ? [...highlightPorts].filter(id=>{
@@ -329,18 +412,57 @@
         return port && PF.within(port.instance,box.instance.path) && (!domain || port.domain === domain);
       }).length : 0;
       box.headerHeight = !box.boundary && box.identity?.purpose ? 76 : 56;
-      const width=box.junction ? 16 : 254, height=box.junction ? 16 : Math.max(92,Math.ceil(box.sockets.length/2)*24+box.headerHeight+8)+(box.highlightCount?24:0);
-      box.width=width; box.height=height;
-      graph.children.push({id:box.id,width,height,layoutOptions:{"elk.portConstraints":"FIXED_POS"},ports:box.sockets.map((s,i)=>({id:s.id,width:6,height:6,x:box.junction?5:(i%2 ? width-3 : -3),y:box.junction?5:box.headerHeight+Math.floor(i/2)*24,layoutOptions:{"elk.port.side":i%2?"EAST":"WEST"}}))});
     }
-    for(const edge of edges) graph.edges.push({id:edge.id,sources:[edge.a],targets:[edge.b],labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]});
+    // Contacts face the box they connect to, so a wire leaves one side and
+    // arrives on the other instead of doubling back around its own box. Which
+    // side that is depends on placement, so the graph is laid out twice: once to
+    // learn the order of the boxes, once with the contacts turned to face it.
+    const partners=new Map();
+    for(const edge of edges) for(const [own,other] of [[edge.a,edge.b],[edge.b,edge.a]]) {
+      if(!partners.has(own)) partners.set(own,[]);
+      partners.get(own).push(sockets.get(other).box);
+    }
+    function build(sides) {
+      const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":"RIGHT","elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
+      for(const box of boxes) {
+        const side=socket=>sides?.get(socket.id) || "WEST";
+        const counts={WEST:0,EAST:0};
+        const placed=box.sockets.map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
+        const rows=Math.max(counts.WEST,counts.EAST);
+        const width=box.junction ? 16 : 254;
+        const height=box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8)+(box.highlightCount?24:0);
+        box.width=width; box.height=height;
+        graph.children.push({id:box.id,width,height,
+          layoutOptions:{"elk.portConstraints":sides?"FIXED_POS":"FREE"},
+          ports:placed.map(({socket,side,row})=>({id:socket.id,width:6,height:6,
+            x:box.junction?5:(side==="EAST" ? width-3 : -3),y:box.junction?5:box.headerHeight+row*24,
+            layoutOptions:{"elk.port.side":side}}))});
+      }
+      // The probe pass only needs the order of the boxes; labels are left out
+      // because free port placement with tiny junction nodes trips the layouter.
+      for(const edge of edges) graph.edges.push({id:edge.id,sources:[edge.a],targets:[edge.b],
+        ...(sides ? {labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]} : {})});
+      return graph;
+    }
     $("layout-status").textContent="Laying out graph…";
     try {
-      const layout=await elk.layout(graph);
+      const probe=await elk.layout(build(null)).catch(()=>null);
+      if(ticket !== generation) return;
+      const centre=new Map((probe?.children || []).map(child=>[child.id,child.x+child.width/2]));
+      const sides=new Map();
+      for(const box of boxes) for(const socket of box.sockets) {
+        const seen=(partners.get(socket.id) || []).map(id=>centre.get(id)).filter(x=>x !== undefined);
+        const towards=seen.length ? seen.reduce((a,b)=>a+b,0)/seen.length : Infinity;
+        sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
+      }
+      const layout=await elk.layout(build(sides));
       if(ticket !== generation) return;
       const canvas=$("canvas"); canvas.replaceChildren();
       lastLayout={width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)}; applyZoom();
       const edgeMap=new Map(edges.map(e=>[e.id,e]));
+      const openable=(node,edge)=>{
+        if(merged.instances.get(edge.carrier)?.kind === "module") node.addEventListener("dblclick",()=>enter(edge.carrier));
+      };
       for(const route of layout.edges || []) {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
         const active=edge.segments.some(id=>highlightSegments.has(id)) || ((!traceResult || !edge.segments.length) && edge.nets.some(id=>highlightNets.has(id)));
@@ -348,15 +470,18 @@
         for(const section of route.sections || []) {
           const points=[section.startPoint,...(section.bendPoints || []),section.endPoint];
           const d=points.map((p,i)=>`${i?"L":"M"}${p.x},${p.y}`).join(" ");
-          group.append(svg("path",{d,class:`edge ${edge.domain} ${edge.bundle?"bundle":""} ${state} ${active?"highlight":""}`}));
-          const hit=svg("path",{d,class:"edge-hit","aria-label":edge.label});
-          activate(hit,()=>select(edge.segments.length?"segments":"nets",edge.segments[0] || edge.nets[0])); group.appendChild(hit);
+          const chosen=selected.kind==="connection"&&selected.id===edge.id;
+          group.append(svg("path",{d,class:`edge ${edge.domain} ${edge.bundle?"bundle":""} ${state} ${active?"highlight":""} ${chosen?"selected":""}`}));
+          const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`});
+          activate(hit,()=>selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
         }
         for(const label of route.labels || []) {
           const text=svg("text",{x:label.x,y:label.y+11,class:"edge-label"},short(edge.label));
-          text.addEventListener("click",()=>select(edge.segments.length?"segments":"nets",edge.segments[0] || edge.nets[0])); group.appendChild(text);
+          text.addEventListener("click",()=>selectConnection(edge)); openable(text,edge); group.appendChild(text);
         }
-        group.appendChild(svg("title",{},`${edge.label}\n${edge.segments.length} segments · ${edge.nets.length} nets${state?" · "+state:""}`)); canvas.appendChild(group);
+        const facts=[edge.carrier?`Carried by ${edge.carrier}`:null, edge.bundle?`Interface ${edge.bundle}`:null,
+          `${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
+        group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`)); canvas.appendChild(group);
       }
       const boxMap=new Map(boxes.map(box=>[box.id,box]));
       for(const placed of layout.children || []) {
@@ -364,11 +489,11 @@
         const count=box.highlightCount;
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id});
         const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count?"highlight":""} ${selected.kind==="instances"&&selected.id===path?"selected":""}`});
-        if(path){ activate(rect,()=>select("instances",path,!!box.boundary)); rect.setAttribute("aria-label",`${path} · ${box.boundary?"Connections to parent":box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>enter(path)); }
+        if(path){ activate(rect,()=>select("instances",path,!!box.boundary)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>enter(path)); }
         group.appendChild(rect);
         if(!box.junction){
-          const subtitle = box.boundary ? `${path.split("/").at(-1)} interface` : box.identity.type;
-          group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?"Connections to parent":path.split("/").at(-1),28)),
+          const subtitle = box.boundary ? `${localName(path)} · ${box.field}` : box.identity.type;
+          group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?`${box.field} · to parent`:localName(path),28)),
             svg("text",{x:12,y:42,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),
             svg("title",{},`${path}\n${subtitle}${box.identity.purpose?"\n"+box.identity.purpose:""}`));
           if (!box.boundary && box.identity.purpose) group.appendChild(svg("text",{x:12,y:61,class:"node-subtitle"},short(box.identity.purpose,37)));
@@ -378,12 +503,15 @@
           const socket=sockets.get(p.id), active=socket.nets.some(n=>highlightNets.has(n));
           const dot=svg("circle",{cx:p.x+3,cy:p.y+3,r:socket.bundle?5:4,class:`socket ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
           activate(dot,()=>{ if(socket.ports.length) select("ports",socket.ports[0]); else if(socket.nets.length){ nodeHighlight(snapshotFor("nets",socket.nets[0]),socket.nets); selected={kind:"nets",id:socket.nets[0]}; renderDetail(); renderCanvas(); } });
-          dot.appendChild(svg("title",{},`${socket.name}${socket.bundle?" · "+socket.bundle:""}\n${socket.nets.join("\n")}`)); group.appendChild(dot);
-          if(!box.junction) group.appendChild(svg("text",{x:i%2?placed.width-12:12,y:p.y+7,"text-anchor":i%2?"end":"start",class:"socket-label"},short(socket.name,19)));
+          const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} ${socket.domain==="fluidic"?"lines":"conductors"}`:"one conductor";
+          dot.appendChild(svg("title",{},`${socket.name} · ${detail}\n${socket.nets.map(netLabel).join("\n")}`)); group.appendChild(dot);
+          const east=p.x>placed.width/2;
+          if(!box.junction) group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+7,"text-anchor":east?"end":"start",class:"socket-label"},short(socket.name,19)));
         }
         canvas.appendChild(group);
       }
       $("layout-status").textContent=`${scope} · ${boxes.length} boxes · ${edges.length} connections${highlightPorts.size?` · ${highlightPorts.size} highlighted ports (${highlightSnapshot})`:""}`;
+      renderHighlightStatus();
     } catch(error) { if(ticket===generation) $("layout-status").textContent=`Layout failed: ${error.message}`; }
   }
   $("lens").addEventListener("change",()=>{lensByScope.set(scope,$("lens").value);renderCanvas();});
@@ -397,7 +525,15 @@
   });
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
   $("trace-run").addEventListener("click",runTrace);
-  $("clear").addEventListener("click",()=>{highlightNets.clear();highlightPorts.clear();highlightSegments.clear();traceResult=null;$("trace-result").replaceChildren();renderCanvas();});
+  function clearHighlight() {
+    if (!highlightNets.size && !highlightPorts.size && !traceResult) return;
+    highlightNets.clear(); highlightPorts.clear(); highlightSegments.clear(); traceResult = null;
+    $("trace-result").replaceChildren(); renderCanvas();
+  }
+  $("clear").addEventListener("click",clearHighlight);
+  document.addEventListener("keydown",event=>{
+    if (event.key === "Escape" && !event.target.matches("input,select,textarea")) clearHighlight();
+  });
   $("zoom-in").addEventListener("click",()=>{zoom=Math.min(3,zoom*1.25);applyZoom();});
   $("zoom-out").addEventListener("click",()=>{zoom=Math.max(.1,zoom/1.25);applyZoom();});
   $("fit").addEventListener("click",()=>{if(lastLayout){zoom=Math.min(1,($("components").clientWidth-20)/lastLayout.width);applyZoom();}});

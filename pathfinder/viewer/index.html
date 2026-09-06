@@ -118,6 +118,7 @@
     .box.changed,.socket.changed,.edge.changed { stroke:var(--changed); }
     .box.highlight,.socket.highlight { stroke-width:3.5; }
     .edge.highlight { stroke-width:4.5; }
+    .edge.selected { stroke-width:4.5; stroke-dasharray:none; }
     .badge { fill:var(--ink); font-size:10px; font-weight:700; pointer-events:none; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
@@ -126,6 +127,9 @@
     #detail > .diff-mark:not(:empty) { display:block; margin:0 0 .5rem; }
     .record-list { padding-left:1rem; }
     .record-list li { margin:.3rem 0; }
+    .conductor-name { font-weight:700; }
+    .conductor-meta { color:var(--muted); margin-left:.5rem; }
+    .conductor-nets { display:flex; flex-wrap:wrap; gap:.1rem .6rem; }
     pre { white-space:pre-wrap; overflow-wrap:anywhere; font:.75rem/1.6 var(--mono); color:var(--muted); background:var(--surface); padding:.7rem; border:1px solid var(--line); border-radius:0; }
     hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
     .muted { color:var(--muted); }
@@ -136,6 +140,9 @@
     .technical-record { border-top:1px solid var(--line); padding-top:.8rem; margin-top:1rem; }
     .technical-record summary { color:var(--muted); font-size:.85rem; }
     .trace-actions { display:flex; gap:.5rem; margin:.8rem 0; }
+    #route summary { font-weight:700; margin:.4rem 0; }
+    #highlight-status:not([hidden]) { display:flex; align-items:baseline; gap:.6rem; margin:.6rem 0; font-size:.85rem; }
+    #highlight-summary { color:var(--muted); }
     #trace-result { font-size:.85rem; }
     #trace-result ol { padding-left:1.3rem; }
     #comparison { border-bottom:1px solid var(--line); padding:.7rem 1rem; font-size:.85rem; }
@@ -175,12 +182,16 @@
     </main>
     <aside class="inspector" aria-label="Selection and trace">
       <h2 id="detail-title">Selection</h2><div id="detail"></div>
-      <hr><h2>Trace a connection</h2>
-      <label for="trace-snapshot">Snapshot</label><select id="trace-snapshot"><option value="current">Current build</option><option value="previous">Previous build</option></select>
-      <label for="trace-from">Start port</label><input id="trace-from" list="port-options" placeholder="Select a port or enter its ID">
-      <label for="trace-to">End port</label><input id="trace-to" list="port-options" placeholder="Select a port or enter its ID"><datalist id="port-options"></datalist>
-      <div class="trace-actions"><button id="trace-run">Trace</button><button id="clear">Clear highlight</button></div><div id="trace-result" aria-live="polite"></div>
-      <p class="hint">Click a box for details. Double-click a module to enter it. Click a port or edge to highlight its node across assemblies.</p>
+      <hr>
+      <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
+      <details id="route">
+        <summary>Route between two ports</summary>
+        <label for="trace-snapshot">Snapshot</label><select id="trace-snapshot"><option value="current">Current build</option><option value="previous">Previous build</option></select>
+        <label for="trace-from">Start port</label><input id="trace-from" list="port-options" placeholder="Select a port or enter its ID">
+        <label for="trace-to">End port</label><input id="trace-to" list="port-options" placeholder="Select a port or enter its ID"><datalist id="port-options"></datalist>
+        <div class="trace-actions"><button id="trace-run">Trace</button></div><div id="trace-result" aria-live="polite"></div>
+      </details>
+      <p class="hint">Click a wire, contact, or connection to follow its potential through every module, assembly, and component; Escape clears it. Double-click a module or a folded connection to open its own drawing.</p>
     </aside>
   </div>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>

@@ -367,18 +367,30 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] kind: Option<&str>,
         #[starlark(require = named)] purpose: Option<&str>,
         #[starlark(require = named)] lens: Option<&str>,
+        #[starlark(require = named)] draw: Option<&str>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
         let mut view = serde_json::Map::new();
-        for (key, value) in [("kind", kind), ("purpose", purpose), ("lens", lens)] {
+        for (key, value) in [
+            ("kind", kind),
+            ("purpose", purpose),
+            ("lens", lens),
+            ("draw", draw),
+        ] {
             if let Some(value) = value {
                 ensure!(!value.trim().is_empty(), "View {key} must not be empty");
                 view.insert(key.into(), value.trim().into());
             }
         }
-        ensure!(!view.is_empty(), "View needs kind, purpose, or lens");
+        ensure!(!view.is_empty(), "View needs kind, purpose, lens, or draw");
+        if let Some(draw) = draw {
+            ensure!(
+                matches!(draw.trim(), "box" | "connection"),
+                "unknown View draw {draw:?}; expected box or connection"
+            );
+        }
         if let Some(lens) = lens {
             ensure!(
                 matches!(lens.trim(), "overview" | "electrical" | "fluidic" | "harness" | "cabinet" | "pcb"),

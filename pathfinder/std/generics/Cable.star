@@ -15,6 +15,7 @@ twisted = config("twisted", bool, default = True)
 jacket = config("jacket", str, default = "PUR")
 length = config("length", mm, default = mm(0))
 colours = config("colours", list, default = iec_pair_colours(len(ITF.fields)))
+View(kind = "cable", purpose = "%d cores, %s jacket" % (len(ITF.fields), jacket), lens = "electrical")
 
 cores = [
     segment(A[f], B[f], kind = "core", gauge = gauge, length = length, colour = colours[i])

@@ -96,6 +96,18 @@ const PF = (() => {
     const names = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
     return [...names].filter(name => stable(before?.[name]) !== stable(after?.[name])).sort();
   }
+  // The individual conductors a connection carries, with the physical facts the
+  // graph already holds. A connection never invents continuity: rows come from
+  // its own segments, or from its nets when nothing physical carries them.
+  function conductors(idx, edge) {
+    const label = net => (idx.nets.get(net)?.name || net).replace(/^io\./, "");
+    if (edge.segments.length) return edge.segments.map(id => {
+      const segment = idx.segments.get(id);
+      return {name: circuitName(idx, [label(segment.a), label(segment.b)], [segment.a, segment.b]),
+        segment: id, kind: segment.kind, attrs: segment.attrs || {}, nets: [segment.a, segment.b], owner: segment.owner};
+    });
+    return edge.nets.map(net => ({name: label(net), segment: null, kind: null, attrs: {}, nets: [net], owner: null}));
+  }
   function search(idx, query) {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -153,93 +165,173 @@ const PF = (() => {
     steps.push({kind: "ports", id: to});
     return {nets, segments, ports: [...ports], steps};
   }
-  // Project one module onto immediate children. Modules consisting entirely of
-  // edge components are folded into labelled edges, while assemblies stay boxes.
+  // Leads are the finest physical granularity a drawing can show: one contact
+  // carrying one net. Bundles are only re-formed where a connection leaves the
+  // product being drawn.
+  function bindingLeads(idx, binding, prefix, seen = new Set()) {
+    if (typeof binding === "string") {
+      if (idx.nets.has(binding)) return [{name: prefix, net: binding}];
+      if (seen.has(binding)) return [];
+      seen.add(binding);
+      const bundle = idx.bundles.get(binding);
+      return bundle ? Object.entries(bundle.fields).flatMap(([field, value]) => bindingLeads(idx, value, `${prefix}.${field}`, seen)) : [];
+    }
+    if (Array.isArray(binding)) return binding.flatMap((value, i) => bindingLeads(idx, value, `${prefix}[${i}]`, seen));
+    return Object.entries(binding || {}).flatMap(([field, value]) => bindingLeads(idx, value, `${prefix}.${field}`, seen));
+  }
+  function ioLeads(idx, instance) {
+    return Object.entries(instance?.io || {}).flatMap(([field, binding]) =>
+      bindingLeads(idx, binding, field).map(lead => ({...lead, field})));
+  }
+  function fieldInterface(idx, instance, field) {
+    const binding = instance?.io?.[field];
+    const ref = Array.isArray(binding) ? binding[0] : binding;
+    return typeof ref === "string" ? idx.bundles.get(ref)?.interface || null : null;
+  }
+  const localName = path => String(path).split("/").at(-1);
+  // The circuit a conductor belongs to: the field both of its contacts agree on,
+  // so `back.rtd1_p` meeting `a.rtd1_p` reads as `rtd1_p`. Contacts that disagree
+  // fall back to the net's own name rather than inventing a shared circuit.
+  function circuitName(idx, contacts, nets) {
+    const [a, b] = contacts.map(name => String(name).split(".").at(-1));
+    if (a && a === b) return a;
+    const named = idx.nets.get(nets[0])?.name;
+    return named ? named.replace(/^io\./, "") : nets[0];
+  }
+  // Project one module onto immediate children. Edge-only hardware that links
+  // exactly two things folds into a connection; anything else stays a box, so a
+  // terminal strip remains a place while a cable becomes a line.
   function project(idx, scope) {
     const children = idx.design.instances.filter(i => i.parent === scope);
+    const scopeInstance = idx.instances.get(scope);
+    // One boundary box per io group, so a harness can leave the sheet at both
+    // ends instead of folding every lead back into a single off-page box.
+    const boundaryLeads = ioLeads(idx, scopeInstance).map(lead => ({...lead, box: `@boundary:${lead.field}`}));
+    const boundaries = [...new Set(boundaryLeads.map(lead => lead.box))]
+      .map(id => ({id, instance: scopeInstance, boundary: true, field: id.slice("@boundary:".length), sockets: []}));
+    const owner = new Map();
+    for (const child of children) for (const i of idx.design.instances) if (within(i.path, child.path)) owner.set(i.path, child.path);
+    const touching = new Map();
+    const touch = (net, box) => { if (!touching.has(net)) touching.set(net, new Set()); touching.get(net).add(box); };
+    for (const port of idx.design.ports) if (owner.has(port.instance)) touch(port.net, owner.get(port.instance));
+    for (const lead of boundaryLeads) touch(lead.net, lead.box);
     const folded = new Set();
     for (const child of children) {
       const descendants = idx.design.instances.filter(i => within(i.path, child.path));
       const leaves = descendants.filter(i => i.kind === "component");
-      if (!descendants.some(i => i.assembly) && leaves.length && leaves.every(i => i.edge)) folded.add(child.path);
+      if (descendants.some(i => i.assembly) || !leaves.length || !leaves.every(i => i.edge)) continue;
+      // An author can say which one it is; otherwise hardware that links exactly
+      // two things is a connection and everything else is a place.
+      const declared = child.properties?.viewer?.draw;
+      if (declared === "box") continue;
+      const linked = new Set();
+      for (const boxes of touching.values()) if (boxes.has(child.path)) for (const box of boxes) if (box !== child.path) linked.add(box);
+      if (declared === "connection" || linked.size === 2) folded.add(child.path);
     }
+    // A drawing that folded everything would show only its own edges, so the
+    // contents of a cable stay boxes when nothing else would remain.
+    if (children.length && children.every(child => folded.has(child.path))) folded.clear();
     const boxes = children.filter(i => !folded.has(i.path)).map(instance => ({id: instance.path, instance, sockets: []}));
-    const scopeInstance = idx.instances.get(scope);
-    if (Object.keys(scopeInstance?.io || {}).length) boxes.unshift({id: "@boundary", instance: scopeInstance, boundary: true, sockets: []});
-    const sockets = new Map(), endpoints = new Map();
-    function socket(box, name, nets, ports, bundle) {
-      const id = `socket:${box.id}:${name}`;
-      const item = {id, box: box.id, name, nets, ports, bundle,
-        domain: idx.nets.get(nets[0])?.domain || "electrical"};
-      box.sockets.push(item); sockets.set(id, item);
-      for (const net of nets) {
-        if (!endpoints.has(net)) endpoints.set(net, []);
-        endpoints.get(net).push(id);
-      }
-    }
+    boxes.unshift(...boundaries);
+    const byId = new Map(boxes.map(box => [box.id, box]));
+    const leads = [];
     for (const box of boxes) {
-      if (box.instance.kind === "component" && !box.boundary) {
-        for (const p of idx.instancePorts.get(box.id) || []) socket(box, p.name, [p.net], [p.id]);
-      } else {
-        for (const [name, binding] of Object.entries(box.instance.io || {})) {
-          const nets = bindingNets(idx, binding);
-          const bundle = idx.bundles.get(binding)?.interface || (nets.length > 1 ? name : null);
-          socket(box, name, nets, [], bundle);
-        }
-      }
+      if (box.boundary) leads.push(...boundaryLeads.filter(lead => lead.box === box.id));
+      else if (box.instance.kind === "component")
+        leads.push(...(idx.instancePorts.get(box.id) || []).map(p => ({box: box.id, name: p.name, field: p.name, net: p.net, port: p.id})));
+      else leads.push(...ioLeads(idx, box.instance).map(lead => ({...lead, box: box.id})));
     }
-    // A retained module may have lost IO fields in a comparison. Preserve those
-    // old boundary contacts using actual cross-boundary net memberships.
+    // A retained module may have lost io fields in a comparison. Preserve those
+    // contacts using actual cross-boundary net memberships.
     for (const box of boxes.filter(b => !b.boundary && b.instance?.kind === "module")) {
-      const exposed = new Set(box.sockets.flatMap(s => s.nets));
+      const exposed = new Set(leads.filter(lead => lead.box === box.id).map(lead => lead.net));
       for (const port of idx.design.ports.filter(p => within(p.instance, box.id))) {
         if (exposed.has(port.net)) continue;
-        const external = idx.design.ports.some(p => p.net === port.net && !within(p.instance, box.id));
-        if (external) {
-          socket(box, port.instance.slice(box.id.length + 1) + ":" + port.name, [port.net], [], null);
-          exposed.add(port.net);
-        }
+        if (!idx.design.ports.some(p => p.net === port.net && !within(p.instance, box.id))) continue;
+        const name = port.instance.slice(box.id.length + 1) + ":" + port.name;
+        leads.push({box: box.id, name, field: name, net: port.net});
+        exposed.add(port.net);
       }
     }
+    const byNet = new Map();
+    for (const lead of leads) { if (!byNet.has(lead.net)) byNet.set(lead.net, []); byNet.get(lead.net).push(lead); }
     const visibleSegments = idx.design.segments.filter(segment => {
       if (!within(segment.owner, scope)) return false;
-      return !boxes.some(box => !box.boundary && within(segment.owner, box.id));
+      return !boxes.some(box => !box.boundary && box.instance && within(segment.owner, box.id));
     });
+    const links = [];
+    for (const [net, group] of byNet) for (const other of group.slice(1)) links.push({a: group[0], b: other, nets: [net]});
     // Keep invisible segment endpoints as junctions rather than inventing a
     // connection to another port on the same component.
-    for (const segment of visibleSegments) for (const net of [segment.a, segment.b]) {
-      if (!endpoints.has(net)) {
+    for (const segment of visibleSegments) {
+      const ends = [segment.a, segment.b].map(net => {
+        if (byNet.get(net)?.length) return byNet.get(net)[0];
         const box = {id: `junction:${net}`, junction: true, sockets: []};
-        boxes.push(box); socket(box, idx.nets.get(net)?.name || "net", [net], []);
+        boxes.push(box); byId.set(box.id, box);
+        const lead = {box: box.id, name: idx.nets.get(net)?.name || "net", field: "net", net};
+        byNet.set(net, [lead]);
+        return lead;
+      });
+      links.push({a: ends[0], b: ends[1], nets: [segment.a, segment.b], segment});
+    }
+    // Products keep their connections bundled: their internals are not on this
+    // sheet, so an eight-core link to one of them is one connection, not eight.
+    // The sheet's own boundary is not a product: a harness drawing should show
+    // every core arriving at its leads, not one thick line leaving the page.
+    const product = box => !box?.boundary && !!box?.instance?.assembly;
+    const bundled = new Set();
+    for (const [net, group] of byNet) if (group.some(lead => product(byId.get(lead.box)))) bundled.add(net);
+    for (const link of links) if (link.nets.some(net => bundled.has(net))) for (const net of link.nets) bundled.add(net);
+    const sockets = new Map();
+    function contact(lead) {
+      const box = byId.get(lead.box), aggregate = bundled.has(lead.net);
+      const id = `socket:${lead.box}:${aggregate ? lead.field : lead.name}`;
+      if (!sockets.has(id)) {
+        const socket = {id, box: lead.box, name: aggregate ? lead.field : lead.name, nets: [], ports: [], bundle: null,
+          domain: idx.nets.get(lead.net)?.domain || "electrical"};
+        sockets.set(id, socket); box.sockets.push(socket);
       }
+      const socket = sockets.get(id);
+      if (!socket.nets.includes(lead.net)) socket.nets.push(lead.net);
+      if (lead.port && !socket.ports.includes(lead.port)) socket.ports.push(lead.port);
+      if (aggregate && socket.nets.length > 1)
+        socket.bundle = (box.instance && fieldInterface(idx, box.instance, lead.field)) || lead.field;
+      return socket;
     }
     const edges = new Map();
-    function edge(a, b, netIds, segment, label, domain) {
-      if (a === b && !segment) return;
-      const pair = [a, b].sort();
-      const group = JSON.stringify([pair, segment?.owner || "net", domain]);
-      if (!edges.has(group)) edges.set(group, {id: `edge:${edges.size}`, a, b, nets: [], segments: [], label, domain});
-      const result = edges.get(group);
-      result.nets.push(...netIds);
-      if (segment) result.segments.push(segment.id);
-    }
-    for (const [net, points] of endpoints) for (const other of points.slice(1)) {
-      const label = sockets.get(points[0]).bundle || sockets.get(other).bundle || idx.nets.get(net)?.name || net;
-      edge(points[0], other, [net], null, label, idx.nets.get(net)?.domain);
-    }
-    for (const segment of visibleSegments) {
-      const owner = idx.instances.get(segment.owner);
-      let label = segment.owner.slice(scope.length + 1);
-      if (owner?.parent && folded.has(owner.parent)) label = owner.parent.slice(scope.length + 1);
-      edge(endpoints.get(segment.a)[0], endpoints.get(segment.b)[0], [segment.a, segment.b], segment, label, idx.nets.get(segment.a)?.domain);
+    for (const link of links) {
+      const a = contact(link.a), b = contact(link.b);
+      if (a.id === b.id && !link.segment) continue;
+      const domain = idx.nets.get(link.nets[0])?.domain;
+      const key = JSON.stringify([[a.id, b.id].sort(), link.segment?.owner || "net", domain]);
+      if (!edges.has(key)) edges.set(key, {id: `edge:${edges.size}`, a: a.id, b: b.id, nets: [], segments: [],
+        owner: link.segment?.owner || null, contacts: [link.a.name, link.b.name], domain});
+      const edge = edges.get(key);
+      edge.nets.push(...link.nets);
+      if (link.segment) edge.segments.push(link.segment.id);
     }
     for (const item of edges.values()) {
       item.nets = [...new Set(item.nets)];
       item.bundle = sockets.get(item.a).bundle || sockets.get(item.b).bundle;
-      if (item.bundle && item.segments.length) item.label += ` · ${item.bundle}`;
+      item.conductors = item.segments.length || item.nets.length;
+      if (item.owner) {
+        const instance = idx.instances.get(item.owner);
+        item.carrier = instance?.parent && folded.has(instance.parent) ? instance.parent : item.owner;
+      }
     }
-    return {boxes, sockets, edges: [...edges.values()]};
+    const carried = new Map();
+    for (const item of edges.values()) if (item.carrier) carried.set(item.carrier, (carried.get(item.carrier) || 0) + 1);
+    for (const item of edges.values()) {
+      const circuit = circuitName(idx, item.contacts, item.nets), name = item.carrier ? localName(item.carrier) : null;
+      if (item.conductors > 1) item.label = `${name || item.bundle || circuit} · ${item.conductors} ${item.domain === "fluidic" ? "lines" : "wires"}`;
+      else if (name) item.label = carried.get(item.carrier) > 1 ? `${name} · ${circuit}` : name;
+      else item.label = circuit || item.nets[0];
+    }
+    // An io group with nothing attached in this drawing, such as an unused
+    // shield, would render as an empty off-page box.
+    return {boxes: boxes.filter(box => !box.boundary || box.sockets.length), sockets, edges: [...edges.values()]};
   }
+
   // A lens changes presentation only. The original graph and trace index stay intact.
   function projectLens(idx, scope, lens) {
     const full = project(idx,scope), domain = lenses[lens]?.domain;
@@ -258,6 +350,6 @@ const PF = (() => {
     const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
     return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName};
 })();
 if (typeof module !== "undefined") module.exports = PF;

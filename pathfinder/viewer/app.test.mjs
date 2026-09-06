@@ -41,11 +41,11 @@ test('offline assembly navigation, node badges, search and physical trace',async
   assert(await page.locator('#canvas g[data-instance="plant/CAB-1"]').count());
   await enter(page,'plant/CAB-1');
   await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch1.p"]').click();
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('18 highlighted ports'));
+  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('16 highlighted ports'));
   await page.getByRole('button',{name:'Use as end',exact:true}).click();
   await page.locator('#trace-from').fill('plant/TT-101/TT:1');
   await page.locator('#trace-run').click();
-  assert.match(await page.locator('#trace-result').innerText(),/18 ports · 8 segments/);
+  assert.match(await page.locator('#trace-result').innerText(),/16 ports · 7 segments/);
   await page.locator('#breadcrumb button').first().click();await ready(page);
   assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1"] .badge').textContent(),'5 highlighted ports');
   assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] .badge').textContent(),'6 highlighted ports');
@@ -143,9 +143,10 @@ test('comparison shows added and removed instances, ports and edges with changes
     assert.equal(await page.locator('#instances button[data-instance="plant/FRAME"]').count(),0);
     await enter(page,'plant/CAB-1');
     assert(await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"].${state}`).count());
+    await page.locator('#route summary').click();
     await page.locator('#trace-snapshot').selectOption(name==='removed'?'previous':'current');
     await page.locator('#trace-from').fill('plant/TT-102/TT:1');await page.locator('#trace-to').fill('plant/CAB-1/A_RTD:ch2.p');await page.locator('#trace-run').click();
-    assert.match(await page.locator('#trace-result').innerText(),/18 ports · 8 segments/);
+    assert.match(await page.locator('#trace-result').innerText(),/16 ports · 7 segments/);
     await page.locator('#search').fill('FRAME');
     await page.locator('#results button[data-result-id="plant/FRAME"]').click();await ready(page);
     assert.equal(await page.locator('#changes-only').isChecked(),false,'search reveals a result hidden by the comparison filter');
@@ -168,9 +169,9 @@ test('served preview refreshes while retaining scope, retries failures, and neve
     await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').click();
     await page.locator('#instances button[data-toggle="plant/CAB-1"]').click();
     fail=true;await page.waitForFunction(()=>document.getElementById('live').textContent.includes('paused'));
-    assert.match(await page.locator('#summary').textContent(),/60 instances/);
+    assert.match(await page.locator('#summary').textContent(),/67 instances/);
     content=readFileSync(artifact('two','design.json'),'utf8');fail=false;
-    await page.waitForFunction(()=>document.getElementById('summary').textContent.includes('68 instances'));await ready(page);
+    await page.waitForFunction(()=>document.getElementById('summary').textContent.includes('77 instances'));await ready(page);
     assert.match(await page.locator('#layout-status').textContent(),/^plant\/CAB-1 ·/);
     assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'true','live updates preserve unrelated expanded branches');
     assert.equal(await page.locator('#instances button[data-toggle="plant/CAB-1"]').getAttribute('aria-expanded'),'false','live updates preserve deliberately collapsed branches');
@@ -200,7 +201,7 @@ test('authored documentation reaches the inspector and documentation-only change
   const plain=await detail();
   assert(!plain.includes('Documentation'),'objects without documentation show no empty section');
   await enter(page,'plant/W-FIELD-1');
-  assert.match(await detail(),/Connectorized field harness between the tank skid/);
+  assert.match(await detail(),/Field harness between the cabinet and the junction box/);
   await page.locator('#instances button[data-instance="plant/W-FIELD-1/X1"]').click();
   assert.match(await detail(),/One mating face and its back connections/,'a reused definition documents every instance');
   assert.deepEqual(errors,[]);
@@ -218,4 +219,55 @@ test('authored documentation reaches the inspector and documentation-only change
   await compared.page.locator('#instances button[data-instance="plant/FV-201"]').click();
   assert(!(await compared.page.locator('#detail').innerText()).includes('Only the documentation changed'),'unchanged objects say nothing about documentation');
   assert.deepEqual(compared.errors,[]);
+});
+
+test('drawings show individual conductors and a connection reports what it carries',async()=>{
+  const {page,errors}=await open('one');
+  const label=text=>page.locator('#canvas text.edge-label').filter({hasText:text}).first();
+  const detail=()=>page.locator('#detail').innerText();
+  // The overview keeps product-to-product wiring bundled.
+  await label('Field · 8 wires').click();
+  const bundle=await detail();
+  assert.match(bundle,/Bundle · Electrical · 8 conductors/);
+  assert.match(bundle,/Interface Field/);
+  assert.equal(await page.locator('#detail .conductor-name').count(),8);
+  await enter(page,'plant/W-FIELD-1');
+  assert.equal(await page.locator('#canvas text.edge-label').count(),24,'leads in, cores, and crimped ends are all drawn');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1/X1"] circle.socket').count(),16);
+  await label('W1 · rtd1_p').click();
+  const core=await detail();
+  assert.match(core,/Cable · Electrical · 1 conductor/);
+  assert.match(core,/Generic cable with physical core segments/,'the carrier brings its documentation');
+  assert.match(core,/From:.*X1/s);
+  assert.match(core,/rtd1_p/);
+  assert.match(await page.locator('#detail .conductor-meta').first().innerText(),/0\.5 mm2 · 18000 mm · core/);
+  // Following a connection follows its whole potential, and Escape clears it.
+  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('16 highlighted ports'));
+  assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>document.getElementById('highlight-status').hidden);
+  await ready(page);
+  assert(!(await page.locator('#layout-status').textContent()).includes('highlighted'));
+  assert.equal(await page.evaluate(()=>document.getElementById('route').open),false,'the route finder stays out of the way');
+  await label('W1 · rtd1_p').dblclick();
+  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1/W1 ·'));
+  await enter(page,'plant/W-FIELD-1');
+  await label('W1 · rtd1_p').click();
+  await page.getByRole('button',{name:'Open connection drawing'}).click();
+  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1/W1 ·'));
+  assert.match(await page.locator('#breadcrumb').innerText(),/W1/);
+  // Terminals keep two named connections at one potential.
+  await enter(page,'plant/CAB-1');
+  const wires=await page.locator('#canvas text.edge-label').allTextContents();
+  assert(wires.includes('rtd1_p')&&wires.includes('card.rtd1_p'),`${wires}`);
+  assert(!wires.some(text=>/Field/.test(text)),'interface names never label a single wire');
+  await label('card.rtd1_p').click();
+  assert.match(await detail(),/Connection · Electrical · 1 conductor/);
+  assert.match(await detail(),/From:.*X1/s);
+  // The route finder opens itself when a selection feeds it.
+  await page.locator('#canvas circle[data-port-id="plant/CAB-1/A_RTD:ch1.p"]').click();
+  await page.getByRole('button',{name:'Use as start',exact:true}).click();
+  assert.equal(await page.evaluate(()=>document.getElementById('route').open),true);
+  assert.equal(await page.locator('#trace-from').inputValue(),'plant/CAB-1/A_RTD:ch1.p');
+  assert.deepEqual(errors,[]);
 });

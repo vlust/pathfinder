@@ -288,7 +288,7 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
             let store = globals::store(eval)?;
             store.require_instance()?;
             let name = name
-                .map(str::to_owned)
+                .map(globals::implicit_name)
                 .unwrap_or_else(|| store.next_bundle_name());
             store.construct_bundle(&self.spec, &name, fields)
         })();

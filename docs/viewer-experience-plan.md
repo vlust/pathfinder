@@ -1,6 +1,6 @@
 # Pathfinder viewer experience plan
 
-Created: 2026-09-06. Status: step 1 accepted; steps 2, 3, and 4 implemented,
+Created: 2026-09-06. Status: step 1 accepted; steps 2 to 5 implemented,
 awaiting feedback.
 
 This is the working plan for improving design exploration after v0. It records
@@ -50,8 +50,9 @@ or artifact paths, checks run, feedback, and unresolved choices here. Mark a
 step implemented separately from feedback accepted. Later steps are proposals
 that can be revised as earlier previews teach us what works.
 
-Current next action: review steps 2, 3, and 4 in the rebuilt previews.
-Step 5 (symbol library) has not started.
+Current next action: review step 5 and 5a in the rebuilt previews, especially
+the harness sheet and click-to-follow highlighting. Steps 2 to 4 are also
+awaiting feedback. Step 6 (symbol library) has not started.
 
 ## Observations at the start of this plan
 
@@ -375,7 +376,130 @@ Feedback: Is documentation pleasant to author where the hardware is defined?
 Does the viewer put it where the user expects? Are summaries and full prose
 balanced? Is reuse versus instance-specific documentation understandable?
 
-### 5. Add an attachable, extensible symbol library
+### 5. Draw individual connections and open up what they carry
+
+Status: implemented; feedback pending.
+
+Review feedback that prompted this step (2026-09-06). The user reported that
+`Field` appeared on wires everywhere without any statement of what it meant;
+that net identifiers such as `plant/JB-1/net:io%2Ertd[0].n` were hard to read;
+that it was hard to tell what a cable or connection actually contained, and
+asked for "a more open system where more of what is inside a connection" is
+visible; and that a junction box should land its wiring on a terminal rather
+than a connector, to show connections that differ but share one potential.
+Asked how far to unfold, the user answered: in a cabinet, harness, or other
+electrical view, show every individual electrical connection, bundling only
+where a connection goes between products.
+
+Decisions: a product is an instance that declares an assembly. The sheet's own
+boundary is not a product, so leads unfold there too — this was left to the
+implementer and is the first thing to review. No manual bundle/conductor toggle
+for now.
+
+Implemented in `pathfinder/viewer/{model.js,app.js,index.html}`, the evaluator
+(`pf-eval/src/{lib.rs,interfaces.rs}`), and the example and standard sources.
+
+- Drawings project to leads: one contact carrying one net. A connection stays
+  bundled only when it reaches a product whose internals are drawn elsewhere;
+  everything inside the product being drawn is one line per conductor, named
+  after the circuit its two contacts agree on, falling back to the net name
+  rather than to a pin letter. Interface names no longer label single wires.
+- Bundled lines say what they are: `Field · 8 wires`, `W101 · 2 wires`.
+- Edge-only hardware that links exactly two things folds into its connection;
+  everything else stays a box. A cable or tube becomes a line, while a terminal
+  strip stays a place. This replaced the old rule, which folded any edge-only
+  module and would have hidden a strip in its own drawing.
+- Each io group of the drawn module gets its own `to parent` box, so a harness
+  leaves the sheet at both ends instead of folding back into one off-page box.
+- The graph is laid out twice: once to learn the order of the boxes, once with
+  every contact moved to the side facing what it connects to. Wires no longer
+  double back around their own box.
+- Clicking a line selects the connection itself rather than one arbitrary net
+  or segment inside it. Its details give the carrier and the carrier's
+  documentation, both endpoints in context, the interface when bundled, and a
+  row per conductor with colour, gauge, length, kind, and its nets. A folded
+  module can be opened from there as its own drawing.
+- Net identifiers compose readably: `io.rtd[0].p` instead of `io%2Ertd[0].p`.
+  Escaping now applies only to authored text, so authored dots and percent
+  signs are still escaped and cannot collide, while Pathfinder's own separators
+  stay intact. Net links in the inspector show the net name and keep the full
+  identifier in their tooltip.
+- The example gained `strip.star`: the cabinet lands connector X10 on terminal
+  strip X1, and the junction box has no plug at all, so the harness arrives as
+  flying leads on strip X2. Terminals moved inside their strip, so the tree
+  shows one collapsible `X1` instead of eight `X1-*` siblings that read like
+  nets. The standard `Cable.star` now declares its own `View` identity.
+
+Preview: [stand viewer](../out/stand-1/index.html) and
+[comparison viewer](../out/stand-1-two/index.html). Screenshots:
+`out/viewer-{harness,cabinet,junction}.png` and
+`out/viewer-connection{,-dark}.png`.
+
+Validation: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`,
+twelve graph-operation checks, and seven Chromium acceptance tests pass. New
+coverage checks conductor-level projection and product bundling, strips staying
+boxes while cables fold, conductor listings with their physical facts, readable
+net identifiers with authored dots still escaped, and the browser path from a
+drawn wire to its connection details and the carrier's own drawing. The stand
+changed shape, so the reviewed golden graph was regenerated: 58 instances, 140
+ports, 54 segments, and the same 26 nodes; the documented probe-to-card route
+is now 14 ports and 6 segments.
+
+Feedback exercise: open `W-FIELD-1` and follow one circuit from `cab · to
+parent` through the connector to its core; click a `W1 · …` line and read what
+it carries, then open the cable's own drawing. Compare `CAB-1` and `JB-1`:
+both land on strips, one behind a plug and one on flying leads. Then look at
+`plant` and check that product-to-product wiring is still bundled.
+
+Open questions: whether the sheet boundary should stay unfolded; whether a
+manual bundle/conductor override is wanted after all; whether a probe module
+carrying a Part should count as a product, which would bundle `W101` rather
+than drawing its two cores.
+
+#### 5a. Lead ends, opening folded connections, and following a potential
+
+Second review, 2026-09-07. The user asked how a harness can have only one
+connector; noted that the `W10X` cables appear in the tree but cannot be opened
+from the drawing, and asked whether they should be components at all; and said
+the tracing feature should work like KiCad — click or tap a connection and see
+it highlighted through modules, assemblies, and components — rather than
+through a two-field form. Chosen: give the flying-lead end visible terminations,
+and make a click follow the potential with the route finder moved out of the
+way.
+
+- `leads.star` crimps a ferrule onto every core, so `W-FIELD-1` now reads
+  connector, cable, lead ends. Each ferrule joins two connections at one
+  potential exactly as a terminal does, so the documented route grew by one
+  segment. The harness kept its single plug: the cabinet end is a connector,
+  the junction-box end is crimped leads on a terminal strip.
+- `View(draw = "box" | "connection")` lets an author decide how a module is
+  drawn. Without it, the lead ends folded into eight splice dots between two
+  folded connections. The default rule is unchanged.
+- A drawing never folds away everything it contains, so opening a cable shows
+  the cable rather than an empty sheet, and an io group with nothing attached
+  is no longer drawn as an empty off-page box.
+- Double-clicking a folded connection opens the carrier's own drawing, like
+  double-clicking a module box. The inspector's **Open connection drawing**
+  action remains.
+- Clicking any wire, contact, or connection follows its whole potential through
+  every module, assembly, and component, as clicking a port already did; the
+  inspector reports "16 ports across 9 objects" and Escape clears it. The
+  route finder moved into a collapsed **Route between two ports** disclosure
+  that opens itself when **Use as start** or **Use as end** feeds it.
+- The probe layout pass runs without edge labels: free port placement with
+  junction-sized nodes made the layouter throw, which blanked the canvas. A
+  failed probe pass now falls back instead of losing the drawing.
+
+Validation: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`,
+twelve graph-operation checks, and seven Chromium acceptance tests pass, with
+new coverage for potential following, Escape, the collapsed route finder,
+double-click opening, lead ends as a declared place, and cable drawings keeping
+their contents. Golden graph regenerated: 67 instances, 156 ports, 62 segments,
+26 nodes; the documented route is 16 ports and 7 segments. Previews rebuilt;
+screenshots in `out/viewer-{overview,harness,cabinet,junction,cable}.png` and
+`out/viewer-connection{,-dark}.png`, the last two with a followed potential.
+
+### 6. Add an attachable, extensible symbol library
 
 Status: not started.
 
@@ -405,7 +529,7 @@ Feedback: Are symbols recognizable? Is attaching or customizing one easy?
 Can the user still identify and explore the object? Does the model accommodate
 unusual components without forcing a new hardware taxonomy?
 
-### 6. Refine contextual information and connection exploration
+### 7. Refine contextual information and connection exploration
 
 Status: not started.
 
@@ -425,7 +549,7 @@ and their documentation. Check comparison and previous-snapshot exploration.
 Feedback: Does each visible element have an understandable purpose? What still
 requires opening raw records? What can be removed from the default view?
 
-### 7. Develop specialized drawings through separate pilots
+### 8. Develop specialized drawings through separate pilots
 
 Status: deferred until earlier feedback; split into individual implementations.
 
@@ -482,7 +606,11 @@ tracing, comparison snapshots, and live updates throughout this work.
 | 2026-09-06 | Step 3 | `View()` metadata, identity resolution, drawing lenses, contextual counts, and the reorganized inspector implemented (commit `3578d36`), then recorded here. | Awaiting identity/lens feedback. |
 | 2026-09-06 | Step 3 follow-up | Two stale CLI script-count assertions fixed; full `cargo test --workspace`, graph-operation, and browser checks pass; both previews rebuilt. | Step 4 needs one decision on component documentation syntax before implementation. |
 | 2026-09-06 | Step 4 decisions | User chose `doc=` on `Component(...)` and definition-level documentation only. | Implemented directly afterwards. |
-| 2026-09-06 | Step 4 | Module docstrings, `Component(doc=)`, the graph `doc` field, and inspector documentation implemented; golden graph regenerated; all Rust, graph-operation, and browser checks pass; previews and screenshots rebuilt. | Awaiting documentation feedback. Step 5 has not started. |
+| 2026-09-06 | Step 4 | Module docstrings, `Component(doc=)`, the graph `doc` field, and inspector documentation implemented; golden graph regenerated; all Rust, graph-operation, and browser checks pass; previews and screenshots rebuilt. | Awaiting documentation feedback. |
+| 2026-09-06 | Step 4 review | User feedback: unexplained `Field` labels, unreadable escaped net IDs, opaque cables, terminals preferred in the junction box, and a request to see every electrical connection inside a product. | Became step 5; symbol library moved to step 6. |
+| 2026-09-06 | Step 5 | Conductor-level drawings, product bundling, connection details, readable net IDs, terminal strips, and the two-pass layout implemented; golden graph regenerated; all checks pass. | Awaiting feedback, especially on boundary unfolding. |
+| 2026-09-07 | Step 5 review | User asked why the harness has one connector, could not open cables from the drawing, and wanted KiCad-style click-to-follow tracing. | Chose visible lead ends and click-follows-potential; recorded as 5a. |
+| 2026-09-07 | Step 5a | Crimped lead ends, `View(draw=)`, folded-connection opening, potential following with Escape, and the collapsed route finder implemented; golden graph regenerated; all checks pass. | Awaiting feedback. Step 6 has not started. |
 
 When resuming, read this plan, check the latest feedback and repository state,
 and continue the next unfinished step. Update this record before handing back

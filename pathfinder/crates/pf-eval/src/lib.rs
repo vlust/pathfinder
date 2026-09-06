@@ -530,14 +530,9 @@ impl Store {
             } else {
                 fields.insert(
                     field.clone(),
-                    self.fresh_io(
-                        ty,
-                        &format!(
-                            "{}.{}",
-                            globals::implicit_name(name),
-                            globals::implicit_name(field)
-                        ),
-                    )?,
+                    // `name` is already a composed, escaped path: escape only the
+                    // authored field, so Pathfinder's own separators stay readable.
+                    self.fresh_io(ty, &format!("{name}.{}", globals::implicit_name(field)))?,
                 );
             }
         }
