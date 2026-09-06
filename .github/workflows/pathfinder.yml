@@ -32,14 +32,6 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Test viewer and offline demo in Chromium
         run: node --test viewer/model.test.mjs viewer/app.test.mjs
-      - name: Build demo
-        run: cargo +stable run --locked -p pf-cli -- build --demo -o ../out
-      - name: Build Starlark leaf fixtures
-        run: |
-          cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/valve
-          cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
-      - name: Build multi-file plant
-        run: cargo +stable run --locked -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules
       - name: Build stand-1
         run: |
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1

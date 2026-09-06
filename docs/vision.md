@@ -108,4 +108,4 @@ To be clear about what does and doesn't get cheaper: software exploded partly be
 - A component can have a defined simulation for the P&ID environment and the electrical environment, using something like SPICE on the electrical side. Pathfinder supplies the topology and traces the connections, so full-system simulation reduces to defining a model per component. Open: whether models are properties of components or a parallel library keyed by component kind.
 - The reverse direction of the telemetry mapping is the one I keep underrating. Forward resolution (tag → signal → channel) is what makes control code stable. Backward resolution (device id + channel → signal → sensor, through named cables and pins) is what makes the observability layer, the harness browser, and field debugging all fall out of the same artifact.
 
-Further structuring of these, plus the open design questions, lives in `pathfinder.md`. 
+Further structuring of these, plus the open design questions, lives in [the Pathfinder design notes](pathfinder.md). 

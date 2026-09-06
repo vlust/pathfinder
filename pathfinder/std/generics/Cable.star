@@ -1,4 +1,4 @@
-"""Generic cable reduced from the showcase to the implemented v0 language.
+"""Generic cable with physical core segments and an optional shield.
 
 CableSpec defaults, geometry, and segregation rules are omitted. Length is
 an ordinary config value. One component records all physical core segments.

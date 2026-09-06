@@ -31,10 +31,12 @@ impl Drop for Output {
 }
 
 #[test]
-fn demo_build_writes_matching_json_and_self_contained_html() {
+fn stand_build_writes_matching_json_and_self_contained_html() {
     let out = Output::new();
     let result = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .args(["build", "--demo", "-o"])
+        .arg("build")
+        .arg(stand())
+        .arg("-o")
         .arg(&out.0)
         .output()
         .unwrap();
@@ -45,7 +47,7 @@ fn demo_build_writes_matching_json_and_self_contained_html() {
     );
     let design: Design =
         serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(design.instances.len(), 1);
+    assert_eq!(design.instances.len(), 60);
     design.validate().unwrap();
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let data = html
@@ -64,7 +66,7 @@ fn demo_build_writes_matching_json_and_self_contained_html() {
 #[test]
 fn html_cannot_be_terminated_by_authored_data() {
     let mut design: Design =
-        serde_json::from_str(include_str!("../../../tests/fixtures/demo.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
     let payload = "</script><script>alert('injected')</script>&\u{2028}__PF_APP_JS__";
     design.instances[0].tag = Some(payload.into());
     let html = pf_cli::render_html(&design).unwrap();
@@ -87,7 +89,7 @@ fn help_and_argument_validation_are_available() {
         .output()
         .unwrap();
     assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).contains("--demo"));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--against"));
     let missing = Command::new(env!("CARGO_BIN_EXE_pf"))
         .arg("build")
         .output()

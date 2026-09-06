@@ -36,11 +36,7 @@ fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> s
 }
 
 pub fn watch(args: &Build) -> Result<(), Box<dyn Error>> {
-    let root = args
-        .source
-        .root
-        .as_ref()
-        .ok_or("watch requires a .star source")?;
+    let root = &args.source.root;
     if root.extension().is_none_or(|ext| ext != "star") {
         return Err("watch requires a .star source".into());
     }

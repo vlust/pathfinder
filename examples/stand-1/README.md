@@ -1,7 +1,7 @@
 # STAND-1
 
-An executable reduction of the GN2 pressurisation showcase, using the v0
-language implemented in `pathfinder/`. Build from the repository root:
+The runnable GN2 pressurisation stand, using the v0 language implemented in
+`pathfinder/`. Build from the repository root:
 
 ```sh
 cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star -o out/stand-1

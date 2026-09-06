@@ -1,14 +1,16 @@
 # Pathfinder
 
-Design notes for the connectivity engine. This is the structuring pass that
-precedes the example project: what the nouns are, how they relate, what a
-Pathfinder project compiles *to*, and which questions are still open.
+Design notes for the connectivity engine: what the nouns are, how they
+relate, what a Pathfinder project compiles *to*, and which questions remain
+open. This document includes future capabilities; the [implementation
+reference](../pathfinder/README.md) describes what works today.
 
 Starting point: Diode's Zener language.
 <https://github.com/diodeinc/pcb/blob/main/docs/pages/spec.mdx>
 
-The showcase project in `examples/pathfinder-showcase/` exercises everything
-below on one small plant; read the two together.
+The runnable [stand-1 example](../examples/stand-1/README.md) exercises the
+implemented subset on a small plant. Software bindings, behaviours, and
+overlays below remain design proposals.
 
 ## 0. What we take from Zener, and what we add
 
@@ -149,7 +151,7 @@ not inferred. **Domain** comes from the net type and decides which netlist.
 **Module** is the scope and the `io` boundary. **Assembly** is declared on a
 module and decides drawing convention, layout file, BOM roll-up and test
 unit. Zener already has this for one case: `Board()`. Devices are orthogonal
-to all three - the valve driver board in the showcase is an assembly and a
+to all three - a custom valve driver board can be an assembly and a
 device, the Beckhoff terminal is a device and a bought leaf.
 
 The consequence is that the electrical export is *one* node-level netlist that
@@ -553,7 +555,7 @@ typed facts and validators.
    closed` and `coil energised ⇒ valve open` are needed for path tracing
    through a relay or a solenoid. A string is not enough. A small declarative
    form? A truth table? A simulation model that path tracing interrogates?
-   *Proposal (used in the showcase):* a component lists `behaviours`, each a
+   *Proposal:* a component lists `behaviours`, each a
    conditional continuity between two of its own ports:
    `continuity(contact.a, contact.b, when = energised(coil))` for the relay,
    `passage(a, b, when = energised(coil))` for the valve. A segment is the
@@ -578,13 +580,18 @@ typed facts and validators.
 8. **Serial numbers, calibration, as-built.** The mapping above is a *type*
    level artifact. Per-unit data (calibration coefficients, as-built cable
    lengths) has to attach somewhere without forking the design.
-   *Proposal (from the Pkl comparison in `examples/pathfinder-dream-pkl/`):*
+   *Proposal:*
    an **overlay by instance path**. An as-built file names the base design
    and a map from instance paths (`CAB-1/A_RTD`, `W-FIELD-1/W2`) to attribute
    deltas and per-unit facts; everything not named is inherited. The diff of
    that file is the work order. Open inside the proposal: derived values
    freeze where they were derived, so either patterns re-evaluate under the
    overlay or overlays are restricted to leaf attributes.
+
+9. **Harness design automation.** Can end-to-end connectivity be specified
+   first, with harness definitions choosing only connectors and bundle
+   structure? Which allocations can be derived, and which physical routing
+   decisions must remain explicit?
 
 ## Comparison notes
 

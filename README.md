@@ -1,0 +1,48 @@
+# ETEE / Pathfinder
+
+Code-first, connected engineering. Pathfinder evaluates a system defined in
+Starlark into one graph spanning electrical and fluidic connections. Its
+self-contained viewer lets you browse assemblies, trace physical connections,
+and compare design changes.
+
+## Start here
+
+- [Pathfinder development and language reference](pathfinder/README.md)
+- [Runnable GN2 stand](examples/stand-1/README.md)
+- [Connectivity engine design and open questions](docs/pathfinder.md)
+- [End-to-end engineering vision](docs/vision.md)
+- [Completed v0 scope and implementation plan](docs/plan.md)
+
+## Build the example
+
+From the repository root, with stable Rust installed:
+
+```sh
+cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star -o out/stand-1
+```
+
+Open `out/stand-1/index.html` in a browser. Change the design by adding a probe
+and compare it with the first build:
+
+```sh
+cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star --config n_probes=2 --against out/stand-1/design.json -o out/stand-1-two
+```
+
+Open `out/stand-1-two/index.html` and enable **Hide unchanged**.
+
+## Workspace
+
+| Path | Purpose |
+| --- | --- |
+| `pathfinder/crates/` | Graph model, Starlark evaluator, and CLI |
+| `pathfinder/std/` | Reusable Starlark modules |
+| `pathfinder/viewer/` | Offline viewer and browser tests |
+| `pathfinder/tests/fixtures/` | Regression inputs, rejection cases, and golden graph |
+| `examples/stand-1/` | Main example, exercised in CI |
+| `docs/` | Vision, design, and v0 scope |
+
+Run the Rust checks with `cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace`.
+Viewer test setup and development commands are in the implementation reference.
+Generated output goes in `out/`; build caches and installed test dependencies
+are ignored by Git. Earlier experiments and drafting notes are available in
+Git history.

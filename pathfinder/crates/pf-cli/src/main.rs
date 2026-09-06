@@ -25,11 +25,7 @@ struct Cli {
 #[derive(Args)]
 struct Source {
     /// Root .star file or an existing design.json
-    #[arg(required_unless_present = "demo", conflicts_with = "demo")]
-    root: Option<PathBuf>,
-    /// Use the built-in hand-written IR fixture
-    #[arg(long, conflicts_with = "config")]
-    demo: bool,
+    root: PathBuf,
     /// Override NAME or INSTANCE/PATH.NAME with a JSON value; repeat for multiple keys
     #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
     config: Vec<(String, serde_json::Value)>,
@@ -88,27 +84,20 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
             return Err(format!("duplicate config override {name:?}").into());
         }
     }
-    let mut design: Design = if source.demo {
-        serde_json::from_str(include_str!("../../../tests/fixtures/demo.json"))?
-    } else {
-        let root = source
-            .root
-            .as_ref()
-            .expect("clap requires a root or --demo");
-        if root.extension().is_some_and(|ext| ext == "json") {
-            if !config.is_empty() {
-                return Err("--config requires a .star source".into());
-            }
-            serde_json::from_slice(&fs::read(root)?)?
-        } else {
-            pf_eval::evaluate_with_options(
-                root,
-                &pf_eval::EvaluateOptions {
-                    config,
-                    ..Default::default()
-                },
-            )?
+    let root = &source.root;
+    let mut design: Design = if root.extension().is_some_and(|ext| ext == "json") {
+        if !config.is_empty() {
+            return Err("--config requires a .star source".into());
         }
+        serde_json::from_slice(&fs::read(root)?)?
+    } else {
+        pf_eval::evaluate_with_options(
+            root,
+            &pf_eval::EvaluateOptions {
+                config,
+                ..Default::default()
+            },
+        )?
     };
     design.derive_nodes()?;
     for diagnostic in &design.diagnostics {
@@ -134,8 +123,7 @@ fn baseline(build: &Build) -> Result<Option<Design>, Box<dyn Error>> {
         .as_ref()
         .map(|path| {
             load(&Source {
-                root: Some(path.clone()),
-                demo: false,
+                root: path.clone(),
                 config: vec![],
             })
         })

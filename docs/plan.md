@@ -1,4 +1,9 @@
-# Pathfinder v0: plan
+# Pathfinder v0: completed plan
+
+This records the completed v0 scope and implementation milestones. Paths
+and commands below are relative to the repository root. Use the
+[implementation reference](../pathfinder/README.md) for current development
+commands and the supported language.
 
 Goal, in one sentence: **a system defined in `.star` files evaluates to a
 JSON graph, and a static HTML page lets you browse that graph by assembly,
@@ -31,8 +36,8 @@ checks the fourteen-port, six-segment connection without those terminals.
 
 CI runs Rust checks, the reviewed `stand-1` golden graph, v0 rejection
 fixtures, JavaScript graph tests, and Chromium acceptance tests covering file
-previews, navigation, tracing, diff, and live HTTP refresh. The dream showcase
-remains a design document. See `pathfinder/README.md` for runnable commands,
+previews, navigation, tracing, diff, and live HTTP refresh. See the
+[implementation reference](../pathfinder/README.md) for runnable commands,
 the implemented language subset, and remaining v1 exclusions.
 
 Phase 3 semantic clarification: omitted required IO creates fresh nets so
@@ -54,7 +59,7 @@ Review clarifications applied before phase 1:
   the first IR version. Nested interface bindings can hold references,
   arrays, and field maps.
 - The phase 2 valve fixture must not unconditionally join its fluid ports:
-  the showcase defines a normally closed valve. Any reduced continuity demo
+  the design models a normally closed valve. Any reduced continuity demo
   must use a physical wire or tube, or explicitly be a different component.
 
 The illustrative JSON below remains a design sketch; the implemented ID
@@ -72,7 +77,7 @@ rules are documented in the README. The demo script uses the current example.
 | IR | one JSON file: instance tree, ports, nets, bundles, segments, derived nodes, assemblies, diagnostics | any second format |
 | viewer | static HTML, one file, JSON inlined; assembly box view with automatic layout; click into; instance and net detail; node highlight across assemblies; trace between two ports; search; diff against a previous build | editing, layout persistence, CAD views, hand-placed symbols |
 | CLI | `pf build`, `pf check`, `pf netlist`, `pf bom`, `pf watch` | package registry, `@pf` as a real dependency (it is a directory) |
-| example | `examples/stand-1/`, the showcase reduced to what v0 evaluates, kept green in CI | making the dream showcase evaluate |
+| example | `examples/stand-1/`, the runnable GN2 stand, kept green in CI | speculative examples using unimplemented language features |
 
 ### Out, explicitly
 
@@ -94,9 +99,7 @@ because each one is expensive to change afterwards.
 1. **Rust + starlark-rust.** pathfinder.md already chose this and the reasons
    still hold: the same evaluator has to run under an edge controller and
    behind a web UI later, and starlark-rust is the implementation Buck2 and
-   Zener run on. Cost today: `cargo` is not installed on this machine, so
-   phase 0 starts with `rustup`. A Python prototype would be two weeks
-   faster and then thrown away.
+   Zener run on. Stable Rust is the development toolchain.
 2. **The IR is a graph, not a netlist.** Ports, nets, segments as first-class
    records; nodes derived and stored alongside so the viewer does not
    recompute them. This is pathfinder.md §3 taken literally and it is the
@@ -115,7 +118,7 @@ because each one is expensive to change afterwards.
    (instance path + port name, net path + ordinal) plus a set difference in
    the viewer.
 6. **`@pf` is a directory** (`std/`) resolved by the CLI, containing the
-   generics the showcase assumes. No registry, no versions.
+   reusable cable and connector modules. No registry, no versions.
 
 ## 3. The IR
 
@@ -176,15 +179,14 @@ pathfinder/
   viewer/                    index.html, app.js, elk.bundled.js; pf-cli inlines these
   tests/                     .star fixtures with expected design.json
 examples/stand-1/            the v0 example, evaluates, checked in CI
-examples/pathfinder-showcase the dream, unchanged, does not evaluate
 ```
 
 ## 5. Phases
 
-Each phase ends with something runnable. Do them in order; later phases
-depend on the ids and shapes of earlier ones. Effort is a working-days
-guess for one person, given that the language semantics are the hard part
-and the viewer is not.
+These phases were completed in order. The day estimates record the original
+planning assumptions. Early scaffolding was subsequently replaced by the
+runnable stand and its golden graph; the small evaluator fixtures remain
+regression tests.
 
 ### Phase 0: scaffold (1 day)
 
@@ -203,8 +205,7 @@ and the viewer is not.
 - Tests: a hand-built cable between two connectors yields the expected
   nodes; the diff of that graph with one extra core lists one segment.
 
-Done when: a Rust test builds the graph the showcase's harness would
-produce and round-trips it through JSON unchanged.
+Done when: a Rust test builds the graph of a cable between connectors and round-trips it through JSON unchanged.
 
 ### Phase 2: evaluator, leaves (3 days)
 
@@ -234,14 +235,13 @@ builds and the viewer shows one box with four ports in two colours.
 - `Connector(ITF, face, gender, back)` in `std/`, and the face check: for
   every bundle passed as `face`, exactly one male and one female.
 
-Done when: `std/generics/Cable.star` from the showcase evaluates unchanged
-(minus `geometry`, `segregate`, `CableSpec`), and a plant file with a
+Done when: the generic `std/generics/Cable.star` evaluates, and a plant file with a
 cabinet, a harness, a junction box and one probe produces one electrical
 node from probe pin to card terminal through fourteen ports.
 
 ### Phase 4: example and CLI (2 days)
 
-- `examples/stand-1/`: the showcase's P&ID, cabinet, harness, JB, four
+- `examples/stand-1/`: a P&ID, cabinet, harness, JB, four
   field cables, no `device()`, no control module, no overlays. One `config`
   at the top, `n_probes`, that adds a probe, a cable, terminals and a
   channel when incremented. This is the demo variable.
@@ -288,7 +288,7 @@ code.
 - Golden `design.json` for `stand-1` in the repo; CI fails on unintended
   change.
 - README for `pathfinder/` with the language subset actually implemented,
-  so the showcase and the implementation are not confused.
+  so design proposals and implemented capabilities are not confused.
 
 ## 6. Demo script
 
@@ -319,9 +319,9 @@ config keys can be overridden. `watch --against` freezes its baseline at startup
 
 ## 7. Risks
 
-- **Starlark semantics of `io` inside comprehensions.** The showcase's
-  `Tank.star` declares io in a loop. v0 forbids it (Zener does too) and the
-  example is written without it. Decide later.
+- **Starlark semantics of `io` inside comprehensions.** v0 requires direct
+  top-level declarations. Whether to support dynamic IO declarations later
+  remains open.
 - **Layout quality.** ELK layered on a cabinet with forty terminals will be
   ugly at first. Acceptable for v0; the fix is per-assembly-kind layout
   hints (terminal strips as one node with ordered ports), not a different

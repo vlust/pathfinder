@@ -1,13 +1,13 @@
 # Pathfinder
 
-Implementation of [the v0 plan](../plan.md). Phases 0–6 are complete:
+Implementation of [the v0 plan](../docs/plan.md). Phases 0–6 are complete:
 the Rust evaluator and graph IR, CLI reports and watch, the executable
 `stand-1` example, and a self-contained interactive viewer with assembly
 navigation, connection tracing, search, and visual comparison.
 
-The dream showcase in `../examples/pathfinder-showcase/` remains a design
-document. Software channels, behaviour simulation, CAD, overlays, dimensional
-units, and authoring in the viewer are outside v0.
+The broader [design notes](../docs/pathfinder.md) cover future directions.
+Software channels, behaviour simulation, CAD, overlays, dimensional units,
+and authoring in the viewer are outside v0.
 
 ## Run
 
@@ -16,10 +16,6 @@ Install stable Rust using rustup, then run from this directory:
 ```sh
 cargo test --workspace
 cargo run -p pf-cli -- build --help
-cargo run -p pf-cli -- build --demo -o ../out
-cargo run -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/valve
-cargo run -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
-cargo run -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules
 cargo run -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
 cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/stand-1/design.json -o ../out/stand-1-two
 cargo run -p pf-cli -- check ../examples/stand-1/plant.star
@@ -28,23 +24,12 @@ cargo run -p pf-cli -- bom ../out/stand-1/design.json
 ```
 
 If Rust is installed but Cargo is not on your PATH, first run
-`. "$HOME/.cargo/env"`. The demo loads `tests/fixtures/demo.json`, validates and
-derives its graph, and writes `../out/design.json` and `../out/index.html`.
+`. "$HOME/.cargo/env"`. The stand build evaluates the source, validates its
+graph, and writes `../out/stand-1/design.json` and `../out/stand-1/index.html`.
 Open the generated HTML directly in a browser. It contains both its data and
 JavaScript, the vendored layout engine, and its license text. It needs no
 server, network access, or viewer build step.
 `viewer/index.html` is an embedding template, not the generated page.
-
-The valve fixture shows one component with two electrical pins and two fluid
-ports. All four remain separate nodes: a normally closed valve does not
-declare unconditional continuity. The wire fixture demonstrates two cable
-cores between connectors, using component port handles.
-
-The multi-file plant builds a cabinet, harness, junction box, and probe. Each
-of its two RTD conductors connects the probe to the card through fourteen
-ports and six physical segments. It has 19 instances, 28 ports, 12 segments,
-two mated connector faces, and four assemblies. Four unused optional shield
-nets remain isolated, so the IR contains six nodes in total.
 
 ## Stand example, reports, and watch
 
@@ -282,8 +267,8 @@ available through attributes such as `ITF.cable.gauge`.
 
 The standard directory includes quantity and assembly exports, a deterministic
 colour palette, and generic `Cable.star` and `Connector.star` modules. The cable
-keeps the showcase's core/optional-shield declarations with ordinary config
-defaults replacing `CableSpec` and geometry; segregation rules are omitted.
+declares cores and an optional shield using ordinary configuration defaults;
+`CableSpec`, geometry, and segregation rules are outside v0.
 The connector records one segment per contact and registers its face. Each
 face bundle must be used by exactly one male and one female connector.
 Registered connectors remain boxes in the graph's rendering hints even though
@@ -389,7 +374,7 @@ cover incompatible interfaces, unresolved conductors, cross-domain segments,
 connector gender/interface failures, unknown arguments, and missing config;
 the other evaluator tests cover the remaining v0 declaration and resolver
 errors. Software/channel, current/gauge, fluid pressure/medium, and device
-address rules from the dream document remain outside this implementation.
+address rules from the design notes remain outside this implementation.
 
 See [third-party notices](viewer/THIRD_PARTY.md) for the pinned layout library,
 source archive, checksum, and license. Browser test dependencies are locked
