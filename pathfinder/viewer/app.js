@@ -10,6 +10,7 @@
   const previous = JSON.parse($("previous").textContent);
   let current, old, merged, changes, affected;
   let scope = design.root, selected = {kind: "instances", id: design.root};
+  const expanded = new Set([design.root]);
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
   let traceResult = null, highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout;
   const elk = new ELK();
@@ -45,6 +46,7 @@
     }
     if (!merged.instances.has(scope)) scope = design.root;
     if (!merged[selected.kind]?.has(selected.id)) selected = {kind:"instances", id:scope};
+    for (const path of expanded) if (!merged.instances.has(path)) expanded.delete(path);
     $("summary").textContent = `${design.root} · ${design.instances.length} instances · ${design.ports.length} ports · ${design.nodes.length} nodes`;
     document.title = `${design.root} — Pathfinder`;
     $("comparison").hidden = !previous;
@@ -54,7 +56,37 @@
     $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
     $("port-options").replaceChildren(...merged.design.ports.map(p => {const item=el("option"); item.value=p.id; return item;}));
   }
+  function selectionPath() {
+    const record = merged[selected.kind].get(selected.id);
+    return selected.kind === "instances" ? selected.id : record?.instance || record?.owner ||
+      merged.ports.get(record?.ports?.[0])?.instance;
+  }
+  function revealAncestors(path, includeSelf = false) {
+    let at = merged.instances.get(path);
+    if (!includeSelf) at = merged.instances.get(at?.parent);
+    while (at) { expanded.add(at.path); at = merged.instances.get(at.parent); }
+  }
+  function scrollTreeTo(path) {
+    const row = [...$("instances").querySelectorAll(".tree-row")].find(row => row.dataset.path === path);
+    if (!row || !row.getClientRects().length) return;
+    const viewport = $("tree-scroll"), bounds = viewport.getBoundingClientRect(), target = row.getBoundingClientRect();
+    if (target.top < bounds.top) viewport.scrollTop += target.top - bounds.top;
+    else if (target.bottom > bounds.bottom) viewport.scrollTop += target.bottom - bounds.bottom;
+  }
+  function inspectInDrawing(kind, id) {
+    const record = merged[kind].get(id);
+    scope = kind === "instances" ? record.parent || id : record.owner || scope;
+    // A search result must be locatable even when the comparison filter hid it.
+    if (changesOnly && !affected.has(kind === "instances" ? id : record.owner)) {
+      changesOnly = false; $("changes-only").checked = false;
+    }
+    select(kind, id);
+  }
   function renderTree() {
+    const viewport = $("tree-scroll"), scroll = viewport.scrollTop;
+    const focused = $("instances").contains(document.activeElement) ? document.activeElement : null;
+    const focusPath = focused?.dataset.treePath, focusAction = focused?.dataset.treeAction;
+    const selectedPath = selectionPath();
     const children = new Map();
     for (const i of merged.design.instances) {
       if (!children.has(i.parent)) children.set(i.parent, []);
@@ -62,35 +94,75 @@
     }
     function branch(instance) {
       if (changesOnly && !affected.has(instance.path)) return null;
-      const item = el("li");
-      const choose = button(instance.path.split("/").at(-1), () => {
-        if (instance.kind === "module") enter(instance.path);
-        else { scope = instance.parent || design.root; select("instances", instance.path); renderTree(); }
-      }, `${instance.assembly ? "assembly" : ""} ${selected.id === instance.path ? "selected" : ""} ${mark("instances",instance.path)}`);
-      choose.dataset.instance = instance.path; choose.appendChild(badge("instances", instance.path));
+      const item = el("li"), name = instance.path.split("/").at(-1);
+      const row = el("div", undefined, `tree-row ${selectedPath === instance.path ? "selected" : ""}`);
+      row.dataset.path = instance.path;
+      function control(text, action, className, actionName, label) {
+        const node = button(text, action, className);
+        node.dataset.treePath = instance.path; node.dataset.treeAction = actionName;
+        node.setAttribute("aria-label", label); node.title = label;
+        return node;
+      }
+      const choose = control(undefined, () => inspectInDrawing("instances", instance.path),
+        `tree-select ${instance.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select", `Select ${instance.path}`);
+      choose.dataset.instance = instance.path;
+      choose.setAttribute("aria-pressed", String(selectedPath === instance.path));
+      choose.append(el("span", name, "tree-name"), badge("instances", instance.path));
       const descendants = (children.get(instance.path) || []).map(branch).filter(Boolean);
       if (descendants.length) {
-        const details = el("details"), summary = el("summary");
-        details.open = PF.within(scope, instance.path) || PF.within(selected.id, instance.path);
-        summary.appendChild(choose); details.appendChild(summary);
-        const list = el("ul"); list.append(...descendants); details.appendChild(list); item.appendChild(details);
-      } else item.appendChild(choose);
+        const isExpanded = expanded.has(instance.path);
+        const toggle = control(isExpanded ? "▾" : "▸", () => {
+          if (expanded.has(instance.path)) expanded.delete(instance.path); else expanded.add(instance.path);
+          renderTree();
+        }, "tree-toggle", "toggle", `${isExpanded ? "Collapse" : "Expand"} ${instance.path}`);
+        toggle.dataset.toggle = instance.path; toggle.setAttribute("aria-expanded", String(isExpanded));
+        row.appendChild(toggle);
+        const list = el("ul"); list.hidden = !isExpanded; list.append(...descendants);
+        item.append(row, list);
+      } else { row.appendChild(el("span", undefined, "tree-spacer")); item.appendChild(row); }
+      row.appendChild(choose);
+      if (scope === instance.path) {
+        const viewing = el("span", "Viewing", "tree-viewing");
+        row.setAttribute("aria-current", "location"); row.appendChild(viewing);
+      }
+      if (instance.kind === "module") {
+        const open = control("→", () => enter(instance.path), "tree-open", "open", `Open drawing ${instance.path}`);
+        open.dataset.openInstance = instance.path; row.appendChild(open);
+      } else row.appendChild(el("span", undefined, "tree-spacer"));
       return item;
     }
     $("instances").replaceChildren(...(children.get(null) || []).map(branch).filter(Boolean));
+    viewport.scrollTop = scroll;
+    if (focusPath) {
+      const controls = [...$("instances").querySelectorAll("button")];
+      let target = controls.find(node => node.dataset.treePath === focusPath && node.dataset.treeAction === focusAction && node.getClientRects().length);
+      let parent = merged.instances.get(focusPath)?.parent;
+      while (!target && parent) {
+        target = controls.find(node => node.dataset.treePath === parent && node.dataset.treeAction === "toggle" && node.getClientRects().length);
+        parent = merged.instances.get(parent)?.parent;
+      }
+      target?.focus({preventScroll:true});
+    }
     const crumb = []; let at = merged.instances.get(scope);
     while (at) { crumb.unshift(at); at = merged.instances.get(at.parent); }
-    $("breadcrumb").replaceChildren(...crumb.flatMap((i,n) => [ ...(n ? [el("span","/")] : []), button(i.path.split("/").at(-1), () => enter(i.path)) ]));
+    $("breadcrumb").replaceChildren(...crumb.flatMap((i,n) => {
+      const part = button(i.path.split("/").at(-1), () => enter(i.path));
+      part.title = i.path;
+      if (i.path === scope) part.setAttribute("aria-current", "location");
+      return [ ...(n ? [el("span","/")] : []), part ];
+    }));
   }
   function renderSearch() {
     const matches = PF.search(merged, $("search").value);
     $("results").replaceChildren(...matches.slice(0,100).map(({kind,id}) => {
       const item = el("li");
-      item.appendChild(button(id, () => {
-        const record = merged[kind].get(id);
-        scope = kind === "instances" ? (record.kind === "module" ? id : record.parent || design.root) : record.owner;
-        select(kind,id); renderTree();
-      })); item.appendChild(badge(kind,id)); return item;
+      const record = merged[kind].get(id);
+      const result = button(undefined, () => inspectInDrawing(kind,id), "search-result");
+      result.dataset.resultId = id; result.title = id;
+      const name = kind === "instances" ? id.split("/").at(-1) : record.name || id;
+      const parent = kind === "instances" ? record.parent : record.owner;
+      result.append(el("span", name, "result-name"), el("span", parent ? `${kind === "nets" ? "Net · " : ""}in ${parent}` : "Design root", "result-context"), badge(kind,id));
+      item.appendChild(result); return item;
     }));
     if (matches.length > 100) $("results").appendChild(el("li",`${matches.length} matches; refine your search to see more.`));
   }
@@ -113,9 +185,13 @@
       const nets = kind === "ports" ? [record.net] : kind === "nets" ? [id] : kind === "segments" ? [record.a,record.b] : kind === "nodes" ? record.nets : [];
       nodeHighlight(idx,nets);
     }
-    renderDetail(); renderTree(); renderCanvas();
+    revealAncestors(selectionPath());
+    renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
   }
-  function enter(path) { scope = path; selected = {kind:"instances",id:path}; renderTree(); renderDetail(); renderCanvas(); }
+  function enter(path) {
+    scope = path; selected = {kind:"instances",id:path}; revealAncestors(path, true);
+    renderTree(); renderDetail(); renderCanvas(); scrollTreeTo(path);
+  }
   function refs(container, title, kind, ids) {
     if (!ids.length) return;
     container.appendChild(el("h3",title)); const list = el("ul",undefined,"record-list");
@@ -169,7 +245,7 @@
       for (const step of traceResult.steps) {const item=el("li"); item.appendChild(button(`${step.kind.slice(0,-1)} · ${step.id}`,()=>{
         selected=step; renderDetail();
         const r=idx[step.kind].get(step.id); const owner=r.instance || r.owner;
-        if(owner) {scope=merged.instances.get(owner)?.parent || scope; renderTree(); renderCanvas();}
+        if(owner) {scope=r.instance ? merged.instances.get(owner)?.parent || scope : owner; revealAncestors(selectionPath()); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());}
       })); list.appendChild(item);}
       panel.appendChild(list);
     }
@@ -263,6 +339,11 @@
     } catch(error) { if(ticket===generation) $("layout-status").textContent=`Layout failed: ${error.message}`; }
   }
   $("search").addEventListener("input",renderSearch);
+  $("reveal-selection").addEventListener("click",()=>{
+    const path = selectionPath() || scope;
+    if (changesOnly && !affected.has(path)) { changesOnly = false; $("changes-only").checked = false; renderCanvas(); }
+    revealAncestors(path); renderTree(); scrollTreeTo(path);
+  });
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
   $("trace-run").addEventListener("click",runTrace);
   $("clear").addEventListener("click",()=>{highlightNets.clear();highlightPorts.clear();highlightSegments.clear();traceResult=null;$("trace-result").replaceChildren();renderCanvas();});

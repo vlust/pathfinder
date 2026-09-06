@@ -1,6 +1,6 @@
 # Pathfinder viewer experience plan
 
-Created: 2026-09-06. Status: step 1 implemented; awaiting visual feedback.
+Created: 2026-09-06. Status: step 1 accepted; step 2 implemented, awaiting feedback.
 
 This is the working plan for improving design exploration after v0. It records
 the user's direction and feedback checkpoints so work can continue across
@@ -49,9 +49,9 @@ or artifact paths, checks run, feedback, and unresolved choices here. Mark a
 step implemented separately from feedback accepted. Later steps are proposals
 that can be revised as earlier previews teach us what works.
 
-Current next action: review the JetBrains Mono typography revision. The user
-liked the visual refresh and requested this font trial before moving on.
-Start step 2 after the typography feedback checkpoint.
+Current next action: review step 2 tree navigation, then refine it if needed.
+The user accepted the visual refresh and JetBrains Mono. Start step 3 (object
+identity and drawing lenses) after the navigation feedback checkpoint.
 
 ## Current observations
 
@@ -76,7 +76,7 @@ Inspected on 2026-09-06:
 
 ### 1. Establish the visual foundation
 
-Status: implemented; feedback pending.
+Status: implemented and accepted, including JetBrains Mono.
 
 Implemented in `pathfinder/viewer/index.html` and `pathfinder/viewer/app.js`:
 
@@ -84,8 +84,9 @@ Implemented in `pathfinder/viewer/index.html` and `pathfinder/viewer/app.js`:
   in the header. Preference persists when storage is available; switching also
   works when storage is disabled.
 - Shared color tokens; JetBrains Mono throughout the interface, including
-  headings, identifiers, drawing labels, and prose; flat canvas and surfaces; square drawing boxes and
-  count badges; small control corners; no dotted gradient or highlight glow.
+  headings, identifiers, drawing labels, and prose; flat canvas and surfaces;
+  square drawing boxes and count badges; small control corners; no dotted
+  gradient or highlight glow.
 - Teal electrical and amber fluidic connections. Neutral selected-box fill and
   thicker highlighted connections retain domain/comparison colors. Drawing
   strokes remain visible when zooming out. Change legend is comparison-only.
@@ -97,6 +98,9 @@ Mono. The font stack prefers JetBrains Mono and recognizes the locally installed
 JetBrainsMono Nerd Font variant. This trial uses system fonts without network
 requests or embedded font assets; other machines use the monospace fallback if
 neither variant is installed. Font sizes are unchanged for this comparison.
+Chromium confirmed the actual rendered font is `JetBrainsMono NF` in headings,
+summary text, and canvas titles. Both previews and screenshots were rebuilt;
+browser spot checks passed, including the narrow viewport.
 
 Preview: [stand viewer](../out/stand-1/index.html), with a
 [two-probe comparison](../out/stand-1-two/index.html). These are generated,
@@ -135,7 +139,48 @@ sharp or too weak? Is text readable at the preferred density? Are accents useful
 
 ### 2. Make containment and navigation obvious
 
-Status: not started.
+Status: implemented; feedback pending.
+
+Implemented in `pathfinder/viewer/index.html` and `pathfinder/viewer/app.js`;
+browser coverage updated in `pathfinder/viewer/app.test.mjs`.
+
+- Wider tree pane, visible branch guides, aligned chevrons and leaf spacing,
+  compact full-row selection, and an independently scrolling tree.
+- Chevron expands/collapses without navigating or selecting. Clicking a name
+  selects the object in its containing drawing. A separate **→** control opens
+  a module drawing. Canvas clicks still select, double-clicks open modules,
+  and the inspector's Open module action remains available.
+- Explicit **Viewing** marker and stronger current breadcrumb distinguish the
+  open drawing from the selected object. Selecting a port/net marks its owner
+  in the tree. **Locate** reveals a selection after branches are collapsed.
+- Expanded/collapsed branches survive selection, navigation, filtering, and
+  live refresh in the same open viewer. Deleted paths are pruned; expansion
+  state is not persisted across page reloads. Tree scroll position and keyboard
+  focus survive rerendering; selecting an object reveals its ancestors.
+- Search results show a short name plus parent context and reveal the matching
+  row without opening the selected module. Full identifiers remain in tooltips.
+  Searching for an object hidden by Hide unchanged clears that filter so the
+  result can be located.
+
+Preview: [stand viewer](../out/stand-1/index.html) and
+[comparison viewer](../out/stand-1-two/index.html), rebuilt for this step.
+Screenshots: `out/viewer-tree-light.png`, `out/viewer-tree-dark.png`, and
+`out/viewer-tree-search.png` (generated, ignored artifacts).
+
+Validation: CLI build and both example artifacts; JavaScript syntax and
+graph-operation checks; all five Chromium acceptance tests. New coverage checks
+separate selection/expansion/opening, keyboard focus and Tab/Enter/Space controls,
+preserved unrelated expansion, deliberately collapsed branches across live
+updates, contextual search/reveal, Locate, filtered search, and a 720px viewport.
+Existing tracing, offline use, comparison snapshots, and live refresh checks pass.
+Both palettes and the search preview were visually reviewed.
+
+Feedback exercise: expand `W-FIELD-1`, select `X1`, then use **→** to enter its
+drawing. Visit `CAB-1` and return; try searching for `X1` to distinguish the
+harness connector from the junction-box connector. Does the distinction between
+expanding, selecting, and opening feel natural? Is containment clear enough?
+
+Original scope and review criteria:
 
 Add branch guides, useful indentation, aligned expansion controls, and full-row
 selection. Preserve expanded branches across selection and live updates where
@@ -319,6 +364,8 @@ tracing, comparison snapshots, and live updates throughout this work.
 | 2026-09-06 | Planning | Repository inspected; plan recorded. No viewer changes. | User requested flat styling, clear hierarchy, source docs, attachable symbols, and early drawing lenses. Start step 1; collect feedback before step 2. |
 | 2026-09-06 | Step 1 | Both palettes implemented; stand and comparison previews generated; browser and graph checks passed. See step 1 for files and validation. | Awaiting feedback on palette comfort, contrast, typography/density, and accent use. Step 2 has not started. |
 | 2026-09-06 | Step 1 typography | Switched the interface font stack to JetBrains Mono, including the installed Nerd Font variant; applied it to prose and controls as well as existing monospace labels. | User likes the visual refresh; JetBrains Mono trial awaiting feedback. Step 2 has not started. |
+| 2026-09-06 | Step 1 accepted | User: “very nice, love it lets continue”. | Keep both palettes and JetBrains Mono; proceed to navigation. |
+| 2026-09-06 | Step 2 | Tree navigation and contextual search implemented; previews rebuilt; all five browser tests and graph-operation checks passed. | Awaiting navigation feedback. Step 3 has not started. |
 
 When resuming, read this plan, check the latest feedback and repository state,
 and continue the next unfinished step. Update this record before handing back

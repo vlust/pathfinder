@@ -40,28 +40,47 @@
     .appearance { display:flex; align-items:center; gap:.5rem; }
     .appearance label { margin:0; color:var(--muted); font-size:.8rem; }
     .appearance select { width:auto; padding:.3rem .45rem; font-size:.85rem; }
-    .workspace { display:grid; grid-template-columns:245px minmax(320px,1fr) 340px; flex:1; min-height:0; }
+    .workspace { display:grid; grid-template-columns:280px minmax(320px,1fr) 340px; flex:1; min-height:0; }
     aside { padding:1rem; overflow:auto; }
-    .sidebar { border-right:1px solid var(--line); }
+    .sidebar { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     .inspector { border-left:1px solid var(--line); }
     main { min-width:0; min-height:0; display:flex; flex-direction:column; }
     input,select { width:100%; background:var(--paper); border:1px solid var(--control-line); color:inherit; border-radius:2px; padding:.5rem; }
     input::placeholder { color:var(--muted); opacity:1; }
     label { font-size:.85rem; display:block; margin:.6rem 0 .35rem; }
     input[type=checkbox] { width:auto; accent-color:var(--ink); }
-    #instances ul, #instances { list-style:none; margin:0; padding-left:.65rem; }
-    #instances { padding:0; margin-top:1rem; }
-    #instances button { background:transparent; border:0; padding:.35rem .1rem; text-align:left; overflow-wrap:anywhere; max-width:100%; font: .85rem var(--mono); }
+    .tree-heading { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin:.9rem 0 .4rem; }
+    .tree-heading h2 { margin:0; }
+    #reveal-selection { font-size:.75rem; padding:.25rem .4rem; }
+    .tree-hint { font-size:.7rem; margin:0 0 .65rem; color:var(--muted); }
+    #tree-scroll { flex:1; min-height:0; overflow:auto; padding:3px; }
+    #instances, #instances ul { list-style:none; margin:0; padding:0; }
+    #instances ul { margin-left:10px; padding-left:13px; border-left:1px solid var(--control-line); }
+    #instances li { position:relative; }
+    #instances ul > li::before { content:""; position:absolute; left:-13px; top:15px; width:13px; border-top:1px solid var(--control-line); }
+    .tree-row { display:flex; align-items:center; min-height:30px; }
+    #instances button { background:transparent; border:0; border-radius:0; text-align:left; font:.85rem var(--mono); }
     #instances button:hover { background:var(--hover); }
+    #instances .tree-toggle, #instances .tree-open, .tree-spacer { flex:0 0 22px; width:22px; padding:.25rem 0; text-align:center; }
+    #instances .tree-open { color:var(--muted); }
+    #instances .tree-select { flex:1; min-width:0; padding:.35rem .3rem; overflow-wrap:anywhere; }
+    #instances .tree-name { display:block; }
+    #instances .diff-mark:not(:empty) { display:block; margin:.15rem 0 0; font-size:.65rem; }
+    .diff-mark:empty { display:none; }
     #instances .assembly { font-weight:750; }
     #instances .selected { background:var(--selection); }
+    .tree-viewing { font-size:.6rem; color:var(--muted); padding:0 .25rem; }
+    #instances [aria-current=location] { box-shadow:inset 2px 0 var(--ink); }
     summary { cursor:pointer; }
-    #results { padding:0; list-style:none; }
-    #results button { text-align:left; overflow-wrap:anywhere; width:100%; margin-top:.3rem; font-size:.8rem; }
+    #results { padding:0; list-style:none; margin:0; max-height:220px; overflow:auto; flex-shrink:0; }
+    #results button { text-align:left; overflow-wrap:anywhere; width:100%; margin-top:.3rem; font-size:.8rem; padding:.5rem; }
+    .result-name { display:block; }
+    .result-context { display:block; font-size:.7rem; color:var(--muted); margin-top:.3rem; }
     .toolbar { display:flex; align-items:center; gap:.5rem; padding:.7rem 1rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
     #breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem; flex:1; font-family:var(--mono); }
     #breadcrumb button { background:transparent; border:0; }
     #breadcrumb button:hover { background:var(--hover); }
+    #breadcrumb [aria-current=location] { font-weight:700; color:var(--ink); }
     .legend { color:var(--muted); font-size:.8rem; padding:.6rem 1rem; display:flex; gap:1rem; flex-wrap:wrap; }
     .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
     .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; }
@@ -109,12 +128,12 @@
     #trace-result ol { padding-left:1.3rem; }
     #comparison { border-bottom:1px solid var(--line); padding:.7rem 1rem; font-size:.85rem; }
     .hint { color:var(--muted); font-size:.8rem; }
-    @media(max-width:1100px) { .workspace { grid-template-columns:190px minmax(300px,1fr) 280px; } }
+    @media(max-width:1100px) { .workspace { grid-template-columns:220px minmax(300px,1fr) 280px; } }
     @media(max-width:800px) {
       body { height:auto; min-height:100vh; }
       header { gap:.7rem; } #live { margin-left:0; } .appearance { margin-left:auto; }
       .workspace { flex:none; grid-template-columns:1fr; }
-      .sidebar { max-height:300px; } main { min-height:600px; } #components { min-height:450px; }
+      .sidebar { height:380px; } #results { max-height:120px; } main { min-height:600px; } #components { min-height:450px; }
       aside { border:0; border-bottom:1px solid var(--line); }
     }
   </style>
@@ -129,7 +148,9 @@
   <div class="workspace">
     <aside class="sidebar" aria-label="Instance navigation">
       <label for="search">Find hardware or nets</label><input id="search" type="search" placeholder="Name, tag, part number, net…"><ul id="results"></ul>
-      <h2>Instances</h2><ul id="instances"></ul>
+      <div class="tree-heading"><h2>Instances</h2><button id="reveal-selection" title="Reveal the selected object in the tree">Locate</button></div>
+      <p class="tree-hint">Click name to select · → open drawing</p>
+      <div id="tree-scroll"><ul id="instances"></ul></div>
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>

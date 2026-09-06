@@ -92,8 +92,15 @@ amber. Selection uses a neutral fill, and connection highlights use thicker
 lines. Change colors and their legend appear only with a comparison baseline.
 
 The left pane contains the instance tree and search by instance path, tag,
-part number, or net name. Assemblies are bold. Click a module in the tree
-or double-click its diagram box to enter it; use the breadcrumb to go up.
+part number, or net name. Assemblies are bold. Use a chevron to expand a branch;
+click a name to select the object in its containing drawing. Use the row's
+**→** button to open a module's drawing, or double-click its diagram box;
+use the breadcrumb to go up. Tree controls also work with Tab and Enter/Space.
+Expanded branches persist during navigation and live updates within the open
+viewer. **Viewing** identifies the current drawing; a filled row identifies
+the selected object (or the owner of a selected port/net). **Locate** reveals
+the selection in the tree. Search results show their parent context and reveal
+the selected result; if **Hide unchanged** hid it, the filter clears to show it.
 Click any box for IO, config, ports, Part, tag, properties, and record data.
 Ports and referenced nets are links to their own details and derived nodes.
 

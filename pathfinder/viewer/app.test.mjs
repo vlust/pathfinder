@@ -24,7 +24,7 @@ async function open(name) {
   return {page,errors};
 }
 async function enter(page,id) {
-  await page.locator(`#instances button[data-instance="${id}"]`).click();
+  await page.locator(`#instances button[data-open-instance="${id}"]`).click();
   await page.waitForFunction(id=>document.getElementById('layout-status').textContent.startsWith(id+' ·')&&document.getElementById('layout-status').textContent.includes(' boxes ·'),id);
 }
 before(async()=>{
@@ -54,7 +54,7 @@ test('offline assembly navigation, node badges, search and physical trace',async
   await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] rect.box').dblclick();
   await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1 ·'));
   await page.locator('#search').fill('TT-101');
-  await page.locator('#results button').filter({hasText:'plant/TT-101/TT'}).click();await ready(page);
+  await page.locator('#results button[data-result-id="plant/TT-101/TT"]').click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/TT-101/TT');
   await page.locator('#trace-from').fill('plant/FV-201:a');await page.locator('#trace-to').fill('plant/FV-201:b');await page.locator('#trace-run').click();
   assert.match(await page.locator('#trace-result').innerText(),/No unconditional/);
@@ -64,6 +64,73 @@ test('offline assembly navigation, node badges, search and physical trace',async
   assert.deepEqual(requests,[],'file previews must not fetch anything');assert.deepEqual(errors,[]);
   await page.screenshot({path:join(root,'out/viewer-acceptance.png'),fullPage:true});
   await page.close();
+});
+
+test('tree separates expansion, selection and opening while preserving branches and keyboard focus',async()=>{
+  const {page,errors}=await open('one');
+  const toggle=path=>page.locator(`#instances button[data-toggle="${path}"]`);
+  const choose=path=>page.locator(`#instances button[data-instance="${path}"]`);
+  const row=path=>page.locator(`#instances .tree-row[data-path="${path}"]`);
+  await toggle('plant/W-FIELD-1').focus();
+  await page.keyboard.press('Space');
+  assert.equal(await toggle('plant/W-FIELD-1').getAttribute('aria-expanded'),'true');
+  assert(await toggle('plant/W-FIELD-1').evaluate(el=>el===document.activeElement));
+  assert.match(await page.locator('#layout-status').textContent(),/^plant ·/);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant');
+  await toggle('plant/W-FIELD-1/X1').click();
+  await choose('plant/W-FIELD-1/X1').focus();
+  await page.keyboard.press('Enter');await ready(page);
+  assert.match(await page.locator('#layout-status').textContent(),/^plant\/W-FIELD-1 ·/);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1/X1');
+  assert.equal(await row('plant/W-FIELD-1').getAttribute('aria-current'),'location');
+  assert.match(await row('plant/W-FIELD-1/X1').getAttribute('class'),/selected/);
+  assert(await choose('plant/W-FIELD-1/X1').evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Tab');await page.keyboard.press('Enter');await ready(page);
+  assert.match(await page.locator('#layout-status').textContent(),/^plant\/W-FIELD-1\/X1 ·/);
+  await enter(page,'plant/CAB-1');
+  assert.equal(await toggle('plant/W-FIELD-1/X1').getAttribute('aria-expanded'),'true');
+  await toggle('plant/CAB-1').click();
+  await page.locator('#canvas g[data-instance="plant/CAB-1/A_RTD"] rect.box').click();await ready(page);
+  assert.equal(await toggle('plant/CAB-1').getAttribute('aria-expanded'),'true','canvas selection reveals its ancestors');
+  await toggle('plant').click();
+  assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),false);
+  await page.locator('#reveal-selection').click();
+  assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),true);
+  assert.equal(await toggle('plant/W-FIELD-1/X1').getAttribute('aria-expanded'),'true');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-tree-light.png')});
+  await page.locator('#theme').selectOption('dark');
+  await page.screenshot({path:join(root,'out/viewer-tree-dark.png')});
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('search shows parent context and reveals a result inside collapsed branches',async()=>{
+  const {page,errors}=await open('one');
+  await page.locator('#search').fill('X1');
+  const result=page.locator('#results button[data-result-id="plant/W-FIELD-1/X1"]');
+  assert.equal(await result.locator('.result-name').textContent(),'X1');
+  assert.equal(await result.locator('.result-context').textContent(),'in plant/W-FIELD-1');
+  await result.click();await ready(page);
+  assert.match(await page.locator('#layout-status').textContent(),/^plant\/W-FIELD-1 ·/);
+  const selected=page.locator('#instances button[data-instance="plant/W-FIELD-1/X1"]');
+  assert.equal(await selected.isVisible(),true);
+  assert.equal(await selected.getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'false','selecting a module does not expand or open it');
+  const inViewport=await selected.evaluate(el=>{
+    const row=el.getBoundingClientRect(),viewport=document.getElementById('tree-scroll').getBoundingClientRect();
+    return row.top>=viewport.top && row.bottom<=viewport.bottom;
+  });
+  assert(inViewport,'search reveals the selected row within the tree viewport');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-tree-search.png')});
+  await page.setViewportSize({width:720,height:900});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('#reveal-selection').click();
+  assert(await selected.evaluate(el=>{
+    const row=el.getBoundingClientRect(),viewport=document.getElementById('tree-scroll').getBoundingClientRect();
+    return row.top>=viewport.top && row.bottom<=viewport.bottom;
+  }),'Locate remains usable with narrow-screen search results');
+  assert.deepEqual(errors,[]);await page.close();
 });
 
 test('comparison shows added and removed instances, ports and edges with changes-only navigation',async()=>{
@@ -79,6 +146,10 @@ test('comparison shows added and removed instances, ports and edges with changes
     await page.locator('#trace-snapshot').selectOption(name==='removed'?'previous':'current');
     await page.locator('#trace-from').fill('plant/TT-102/TT:1');await page.locator('#trace-to').fill('plant/CAB-1/A_RTD:ch2.p');await page.locator('#trace-run').click();
     assert.match(await page.locator('#trace-result').innerText(),/18 ports · 8 segments/);
+    await page.locator('#search').fill('FRAME');
+    await page.locator('#results button[data-result-id="plant/FRAME"]').click();await ready(page);
+    assert.equal(await page.locator('#changes-only').isChecked(),false,'search reveals a result hidden by the comparison filter');
+    assert.equal(await page.locator('#instances button[data-instance="plant/FRAME"]').getAttribute('aria-pressed'),'true');
     assert.deepEqual(errors,[]);await page.close();
   }
 });
@@ -93,11 +164,16 @@ test('served preview refreshes while retaining scope, retries failures, and neve
   const page=await browser.newPage({viewport:{width:1600,height:1000}}); const errors=[];page.on('pageerror',e=>errors.push(e.message));
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await enter(page,'plant/CAB-1');
+    await page.locator('#instances button[data-toggle="plant/W-FIELD-1"]').click();
+    await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').click();
+    await page.locator('#instances button[data-toggle="plant/CAB-1"]').click();
     fail=true;await page.waitForFunction(()=>document.getElementById('live').textContent.includes('paused'));
     assert.match(await page.locator('#summary').textContent(),/60 instances/);
     content=readFileSync(artifact('two','design.json'),'utf8');fail=false;
     await page.waitForFunction(()=>document.getElementById('summary').textContent.includes('68 instances'));await ready(page);
     assert.match(await page.locator('#layout-status').textContent(),/^plant\/CAB-1 ·/);
+    assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'true','live updates preserve unrelated expanded branches');
+    assert.equal(await page.locator('#instances button[data-toggle="plant/CAB-1"]').getAttribute('aria-expanded'),'false','live updates preserve deliberately collapsed branches');
     assert(await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"]').count());
     const hostile=JSON.parse(content);hostile.instances.find(i=>i.path==='plant/CAB-1/A_RTD').tag='<img src=x onerror="window.injected=1">';content=JSON.stringify(hostile);
     await page.waitForTimeout(1300);
