@@ -3,6 +3,41 @@ const PF = (() => {
   const kinds = ["instances", "ports", "nets", "bundles", "segments", "nodes", "faces"];
   const key = (kind, record) => kind === "instances" ? record.path : kind === "faces" ? record.bundle : record.id;
   const within = (path, parent) => path === parent || path.startsWith(parent + "/");
+  const lenses = {
+    overview: {label:"System overview", domain:null},
+    electrical: {label:"Electrical", domain:"electrical"},
+    fluidic: {label:"Fluidic system", domain:"fluidic"},
+    harness: {label:"Harness", domain:"electrical"},
+    cabinet: {label:"Cabinet", domain:"electrical"},
+    pcb: {label:"PCB", domain:"electrical"},
+  };
+  const textValue = value => typeof value === "string" ? value.trim() : "";
+  function humanize(value) {
+    const words = textValue(value).replace(/[-_]+/g," ");
+    return words ? words[0].toUpperCase()+words.slice(1) : "";
+  }
+  function identity(instance) {
+    const view = instance?.properties?.viewer || {};
+    return {
+      type: humanize(view.kind) || humanize(instance?.part?.kind) ||
+        ({Board:"PCB",Cabinet:"Cabinet",Harness:"Harness",Skid:"Skid"}[instance?.assembly?.kind]) ||
+        (instance?.kind === "module" ? "Module" : "Component"),
+      purpose: textValue(view.purpose),
+    };
+  }
+  function instanceDomains(idx, path) {
+    const nets = Object.values(idx.instances.get(path)?.io || {}).flatMap(binding=>bindingNets(idx,binding));
+    const domains = new Set([...idx.design.ports.filter(p=>within(p.instance,path)).map(p=>p.domain), ...nets.map(n=>idx.nets.get(n)?.domain)]);
+    return ["electrical","fluidic"].filter(domain=>domains.has(domain));
+  }
+  function defaultLens(idx, path) {
+    const instance = idx.instances.get(path), declared = instance?.properties?.viewer?.lens;
+    if (Object.hasOwn(lenses, declared)) return declared;
+    const assembly = {Board:"pcb",Cabinet:"cabinet",Harness:"harness",Skid:"overview"}[instance?.assembly?.kind];
+    if (assembly) return assembly;
+    const domains = instanceDomains(idx,path);
+    return domains.length === 1 ? domains[0] : "overview";
+  }
   const stable = value => JSON.stringify(value, function (_, item) {
     return item && !Array.isArray(item) && typeof item === "object"
       ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item;
@@ -56,7 +91,7 @@ const PF = (() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     return [
-      ...idx.design.instances.filter(i => [i.path, i.tag, i.part?.mpn].some(v => String(v || "").toLowerCase().includes(q)))
+      ...idx.design.instances.filter(i => [i.path, i.tag, i.part?.mpn, identity(i).type, identity(i).purpose].some(v => String(v || "").toLowerCase().includes(q)))
         .map(i => ({kind: "instances", id: i.path})),
       ...idx.design.nets.filter(n => [n.id, n.name].some(v => String(v || "").toLowerCase().includes(q)))
         .map(n => ({kind: "nets", id: n.id})),
@@ -196,6 +231,24 @@ const PF = (() => {
     }
     return {boxes, sockets, edges: [...edges.values()]};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project};
+  // A lens changes presentation only. The original graph and trace index stay intact.
+  function projectLens(idx, scope, lens) {
+    const full = project(idx,scope), domain = lenses[lens]?.domain;
+    if (!domain) return {...full, hidden:{boxes:0,edges:0}};
+    const sockets = new Map();
+    for (const [id,s] of full.sockets) {
+      const nets = s.nets.filter(net=>idx.nets.get(net)?.domain === domain);
+      if (nets.length) sockets.set(id,{...s,nets,domain,ports:s.ports.filter(port=>idx.ports.get(port)?.domain === domain)});
+    }
+    const boxes = full.boxes.map(box=>({...box,sockets:box.sockets.map(s=>sockets.get(s.id)).filter(Boolean)})).filter(box=>{
+      if (box.sockets.length) return true;
+      if (!box.instance) return false;
+      const domains = instanceDomains(idx,box.instance.path);
+      return !domains.length || domains.includes(domain);
+    });
+    const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
+    return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
+  }
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens};
 })();
 if (typeof module !== "undefined") module.exports = PF;

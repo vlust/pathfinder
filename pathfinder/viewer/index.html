@@ -81,6 +81,14 @@
     #breadcrumb button { background:transparent; border:0; }
     #breadcrumb button:hover { background:var(--hover); }
     #breadcrumb [aria-current=location] { font-weight:700; color:var(--ink); }
+    .lens-toolbar { display:flex; align-items:center; gap:.65rem; padding:.55rem 1rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+    .lens-toolbar label { margin:0; color:var(--muted); }
+    #lens { width:auto; max-width:100%; padding:.35rem .5rem; }
+    #lens-context { color:var(--muted); font-size:.75rem; }
+    #default-lens { font-size:.75rem; }
+    #lens-notice { margin:0; padding:.6rem 1rem; background:var(--surface); font-size:.75rem; line-height:1.6; }
+    #show-overview { margin-left:.5rem; text-decoration:underline; }
+    #lens-empty { position:absolute; top:1rem; left:1rem; right:1rem; color:var(--muted); }
     .legend { color:var(--muted); font-size:.8rem; padding:.6rem 1rem; display:flex; gap:1rem; flex-wrap:wrap; }
     .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
     .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; }
@@ -110,8 +118,7 @@
     .box.changed,.socket.changed,.edge.changed { stroke:var(--changed); }
     .box.highlight,.socket.highlight { stroke-width:3.5; }
     .edge.highlight { stroke-width:4.5; }
-    .badge { fill:var(--paper); font-size:10px; font-weight:700; }
-    .badge-bg { fill:var(--ink); }
+    .badge { fill:var(--ink); font-size:10px; font-weight:700; pointer-events:none; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
     .link:hover { text-decoration:underline; text-underline-offset:3px; }
@@ -123,6 +130,10 @@
     hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
     .muted { color:var(--muted); }
     #detail-title { overflow-wrap:anywhere; }
+    .detail-identity { font-size:1rem; font-weight:700; margin:.6rem 0; }
+    .detail-purpose { margin:.4rem 0; }
+    .technical-record { border-top:1px solid var(--line); padding-top:.8rem; margin-top:1rem; }
+    .technical-record summary { color:var(--muted); font-size:.85rem; }
     .trace-actions { display:flex; gap:.5rem; margin:.8rem 0; }
     #trace-result { font-size:.85rem; }
     #trace-result ol { padding-left:1.3rem; }
@@ -155,8 +166,10 @@
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
       <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
+      <div class="lens-toolbar"><label for="lens">Lens</label><select id="lens"><option value="overview">System overview</option><option value="electrical">Electrical</option><option value="fluidic">Fluidic system</option><option value="harness">Harness</option><option value="cabinet">Cabinet</option><option value="pcb">PCB</option></select><span id="lens-context"></span><button id="default-lens" hidden>Use default</button></div>
+      <p id="lens-notice" role="status" hidden><span id="lens-hidden"></span><button id="show-overview" class="link">Show all domains</button></p>
       <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
-      <section id="components" aria-label="Assembly diagram"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
+      <section id="components" aria-label="Assembly diagram"><p id="lens-empty" hidden></p><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
       <p id="layout-status" role="status">Laying out graph…</p>
     </main>
     <aside class="inspector" aria-label="Selection and trace">

@@ -79,3 +79,47 @@ test('vendored ELK routes projected edges without network access',async()=>{
   assert(result.width>0&&result.height>0);
   assert(result.edges.every(e=>e.sections?.length));
 });
+
+test('identity uses authored metadata and never borrows a wrapper child type',()=>{
+  assert.equal(PF.identity(idx.instances.get('plant/FV-201')).type,'Solenoid valve');
+  const connector=structuredClone(idx.instances.get('plant/W-FIELD-1/X1'));
+  connector.properties={};
+  assert.equal(PF.identity(connector).type,'Module');
+  connector.properties.viewer={kind:'connector',purpose:'Male field connector'};
+  assert.deepEqual(PF.identity(connector),{type:'Connector',purpose:'Male field connector'});
+  assert.equal(PF.identity({kind:'component',properties:{viewer:{kind:4,purpose:[]}}}).type,'Component');
+  assert.equal(PF.identity({kind:'module',assembly:{kind:'Board'}}).type,'PCB');
+});
+
+test('lens defaults distinguish assembly context from connection domains',()=>{
+  assert.equal(PF.defaultLens(idx,'plant'),'overview','a skid is not automatically fluidic');
+  assert.equal(PF.defaultLens(idx,'plant/CAB-1'),'cabinet');
+  assert.equal(PF.defaultLens(idx,'plant/W-FIELD-1'),'harness');
+  assert.equal(PF.defaultLens(idx,'plant/TT-101'),'overview','mixed modules retain both domains');
+  const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
+  root.properties.viewer={lens:'fluidic'};
+  assert.equal(PF.defaultLens(PF.index(data),'plant'),'fluidic');
+  root.properties.viewer.lens='__proto__';
+  assert.equal(PF.defaultLens(PF.index(data),'plant'),'overview');
+  root.assembly.kind='Board';
+  assert.equal(PF.defaultLens(PF.index(data),'plant'),'pcb');
+});
+
+test('lenses filter contacts and connections without changing identity or connectivity',()=>{
+  const before=PF.stable(design);
+  for(const domain of ['electrical','fluidic']) {
+    const view=PF.projectLens(idx,'plant',domain);
+    const valve=view.boxes.find(box=>box.id==='plant/FV-201');
+    assert(valve);
+    assert.deepEqual(valve.sockets.map(s=>s.name).sort(),domain==='electrical'?['A1','A2']:['a','b']);
+    assert(view.edges.every(edge=>edge.domain===domain&&view.sockets.has(edge.a)&&view.sockets.has(edge.b)));
+    assert(view.hidden.edges>0);
+    assert(view.boxes.some(box=>box.id==='plant/FRAME'),'unconnected physical context is retained');
+    for(const socket of view.sockets.values()) assert(socket.nets.every(id=>idx.nets.get(id).domain===domain));
+  }
+  assert(!PF.projectLens(idx,'plant','fluidic').boxes.some(box=>box.id==='plant/CAB-1'));
+  assert(PF.projectLens(idx,'plant','electrical').boxes.some(box=>box.id==='plant/CAB-1'));
+  assert.equal(PF.stable(design),before);
+  assert.equal(PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p').ports.length,18);
+  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
+});

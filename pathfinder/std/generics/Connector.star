@@ -3,6 +3,7 @@ ITF = config("ITF", Interface)
 face = io("face", ITF)
 back = io("back", ITF)
 gender = config("gender", str, allowed = ["male", "female"])
+View(kind = "connector", purpose = gender + " mating connector", lens = "electrical")
 
 connector = Component(
     name = "X",

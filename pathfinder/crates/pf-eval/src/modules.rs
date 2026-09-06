@@ -363,6 +363,39 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(owned.alloc(eval.heap(), &store.globals))
     }
 
+    fn View(
+        #[starlark(require = named)] kind: Option<&str>,
+        #[starlark(require = named)] purpose: Option<&str>,
+        #[starlark(require = named)] lens: Option<&str>,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        let mut view = serde_json::Map::new();
+        for (key, value) in [("kind", kind), ("purpose", purpose), ("lens", lens)] {
+            if let Some(value) = value {
+                ensure!(!value.trim().is_empty(), "View {key} must not be empty");
+                view.insert(key.into(), value.trim().into());
+            }
+        }
+        ensure!(!view.is_empty(), "View needs kind, purpose, or lens");
+        if let Some(lens) = lens {
+            ensure!(
+                matches!(lens.trim(), "overview" | "electrical" | "fluidic" | "harness" | "cabinet" | "pcb"),
+                "unknown View lens {lens:?}; expected overview, electrical, fluidic, harness, cabinet, or pcb"
+            );
+        }
+        let mut state = store.state.borrow_mut();
+        let instance = state.builder.current_instance_mut();
+        ensure!(
+            !instance.properties.contains_key("viewer"),
+            "{} already declares View metadata",
+            instance.path
+        );
+        instance.properties.insert("viewer".into(), view.into());
+        Ok(NoneType)
+    }
+
     fn Board(#[starlark(kwargs)] kwargs: Value, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
         assembly(AssemblyKind::Board, kwargs, eval)
     }

@@ -280,7 +280,13 @@
       },
       "tag": null,
       "part": null,
-      "properties": {},
+      "properties": {
+        "viewer": {
+          "kind": "connector",
+          "lens": "electrical",
+          "purpose": "female mating connector"
+        }
+      },
       "declarations": {},
       "edge": false
     },
@@ -429,7 +435,13 @@
       },
       "tag": null,
       "part": null,
-      "properties": {},
+      "properties": {
+        "viewer": {
+          "kind": "connector",
+          "lens": "electrical",
+          "purpose": "female mating connector"
+        }
+      },
       "declarations": {},
       "edge": false
     },
@@ -838,7 +850,12 @@
       },
       "tag": null,
       "part": null,
-      "properties": {},
+      "properties": {
+        "viewer": {
+          "kind": "Pt100 probe",
+          "purpose": "Temperature measurement at the tank well"
+        }
+      },
       "declarations": {},
       "edge": false
     },
@@ -1005,7 +1022,13 @@
       },
       "tag": null,
       "part": null,
-      "properties": {},
+      "properties": {
+        "viewer": {
+          "kind": "connector",
+          "lens": "electrical",
+          "purpose": "male mating connector"
+        }
+      },
       "declarations": {},
       "edge": false
     },
@@ -1042,7 +1065,13 @@
       },
       "tag": null,
       "part": null,
-      "properties": {},
+      "properties": {
+        "viewer": {
+          "kind": "connector",
+          "lens": "electrical",
+          "purpose": "male mating connector"
+        }
+      },
       "declarations": {},
       "edge": false
     },

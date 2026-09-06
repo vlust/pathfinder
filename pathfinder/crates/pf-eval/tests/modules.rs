@@ -8,6 +8,68 @@ use std::{
 };
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+#[test]
+fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
+    let project = Project::new(&[
+        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nView(lens = \"cabinet\")"),
+        ("part.star", "label = config(\"label\", str)\nView(kind = \"connector\", purpose = label, lens = \"electrical\")"),
+    ]);
+    let graph = project.build().unwrap();
+    assert_eq!(graph.instances.len(), 3);
+    assert!(graph.ports.is_empty());
+    assert!(graph.segments.is_empty());
+    let first = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/X1")
+        .unwrap();
+    assert_eq!(
+        first.properties["viewer"],
+        json!({"kind":"connector", "purpose":"First connector", "lens":"electrical"})
+    );
+    assert!(first.part.is_none());
+    assert!(first.assembly.is_none());
+    let second = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/X2")
+        .unwrap();
+    assert_eq!(second.properties["viewer"]["purpose"], "Second connector");
+    let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
+    assert_eq!(graph, roundtrip);
+}
+
+#[test]
+fn view_rejects_invalid_or_duplicate_metadata() {
+    for (source, message) in [
+        ("View()", "View needs"),
+        ("View(kind = \" \" )", "must not be empty"),
+        ("View(lens = \"schematic\")", "unknown View lens"),
+        (
+            "View(kind = \"connector\")\nView(lens = \"electrical\")",
+            "already declares View",
+        ),
+    ] {
+        let error = evaluate_source("plant.star", source)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(message), "{error}");
+    }
+    let project = Project::new(&[
+        ("plant.star", "load(\"lib.star\", \"helper\")"),
+        (
+            "lib.star",
+            "View(kind = \"connector\")\ndef helper():\n    pass",
+        ),
+    ]);
+    assert!(project
+        .build()
+        .unwrap_err()
+        .to_string()
+        .contains("load() time"));
+}
+
 struct Project(PathBuf);
 impl Project {
     fn new(files: &[(&str, &str)]) -> Self {

@@ -47,8 +47,8 @@ test('offline assembly navigation, node badges, search and physical trace',async
   await page.locator('#trace-run').click();
   assert.match(await page.locator('#trace-result').innerText(),/18 ports · 8 segments/);
   await page.locator('#breadcrumb button').first().click();await ready(page);
-  assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1"] .badge').textContent(),'5');
-  assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] .badge').textContent(),'6');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1"] .badge').textContent(),'5 highlighted ports');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] .badge').textContent(),'6 highlighted ports');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-root.png'),fullPage:true});
   await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] rect.box').dblclick();
@@ -178,6 +178,7 @@ test('served preview refreshes while retaining scope, retries failures, and neve
     const hostile=JSON.parse(content);hostile.instances.find(i=>i.path==='plant/CAB-1/A_RTD').tag='<img src=x onerror="window.injected=1">';content=JSON.stringify(hostile);
     await page.waitForTimeout(1300);
     await page.locator('#canvas g[data-instance="plant/CAB-1/A_RTD"] rect.box').click();
+    await page.locator('#detail .technical-record summary').click();
     assert.match(await page.locator('#detail').textContent(),/<img src=x/);
     assert.equal(await page.evaluate(()=>window.injected),undefined);
     assert.equal(await page.locator('#detail img').count(),0);assert(hits>=3);assert.deepEqual(errors,[]);
