@@ -65,6 +65,8 @@ impl EvalError {
 pub struct EvaluateOptions {
     pub project_root: Option<PathBuf>,
     pub std_root: Option<PathBuf>,
+    /// JSON values overriding config declarations on the root instance.
+    pub config: Attributes,
 }
 struct PendingSegment {
     a: NetValue,
@@ -110,6 +112,7 @@ struct Store {
     globals: Globals,
     project_root: PathBuf,
     std_root: PathBuf,
+    root_config: RefCell<Attributes>,
 }
 
 fn absolute(path: &Path) -> PathBuf {
@@ -134,6 +137,10 @@ fn absolute(path: &Path) -> PathBuf {
 }
 pub fn evaluate(path: &Path) -> Result<Design, EvalError> {
     evaluate_with_options(path, &EvaluateOptions::default())
+}
+/// The bundled standard-library directory, also watched by CLI callers.
+pub fn standard_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std")
 }
 pub fn evaluate_with_options(path: &Path, options: &EvaluateOptions) -> Result<Design, EvalError> {
     let source = fs::read_to_string(path).map_err(|e| {
@@ -160,12 +167,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
             .as_deref()
             .unwrap_or_else(|| path.parent().unwrap()),
     );
-    let std_root = absolute(
-        &options
-            .std_root
-            .clone()
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std")),
-    );
+    let std_root = absolute(&options.std_root.clone().unwrap_or_else(standard_root));
     let label = path
         .strip_prefix(&project_root)
         .unwrap_or(&path)
@@ -190,8 +192,15 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         globals,
         project_root,
         std_root,
+        root_config: RefCell::new(options.config.clone()),
     };
     store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
+    if let Some(name) = store.root_config.borrow().keys().next() {
+        return Err(EvalError::new(
+            filename,
+            format!("unknown root config {name:?}"),
+        ));
+    }
     store.finish(filename)
 }
 

@@ -599,3 +599,42 @@ fn connector_faces_require_one_male_and_one_female() {
     project.write("plant.star", &format!("{header}C(name='M',ITF=T,face=face,back=T(),gender='male')\nC(name='F',ITF=T,face=face,back=T(),gender='female')"));
     assert_eq!(project.build().unwrap().faces.len(), 1);
 }
+
+#[test]
+fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
+    let project = Project::new(&[
+        ("plant.star", "Child=Module('child.star')\nChild(name='C')\nn=config('n', int, default=1)\nxs=config('xs', list, default=[])\nxs.append(99)\nComponent('R', properties={'n':n, 'xs':xs})"),
+        ("child.star", "n=config('n', int, default=7)\nComponent('C', properties={'n':n})"),
+    ]);
+    let options = EvaluateOptions {
+        config: [("n".into(), json!(2)), ("xs".into(), json!([1, 2]))].into(),
+        ..Default::default()
+    };
+    let graph = evaluate_with_options(&project.0.join("plant.star"), &options).unwrap();
+    let root = graph.instances.iter().find(|i| i.path == "plant").unwrap();
+    assert_eq!(root.config["n"], 2);
+    assert_eq!(root.config["xs"], json!([1, 2]));
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/C")
+            .unwrap()
+            .config["n"],
+        7
+    );
+    assert_eq!(options.config["xs"], json!([1, 2]));
+    let bad = EvaluateOptions {
+        config: [("n".into(), json!("two"))].into(),
+        ..Default::default()
+    };
+    let error = evaluate_with_options(&project.0.join("plant.star"), &bad).unwrap_err();
+    assert!(error.diagnostic.at.contains("plant.star:3:"));
+    assert!(error.diagnostic.message.contains("expects int"));
+    project.write("plant.star", "n=io('n', Net, optional=True)");
+    assert!(evaluate_with_options(&project.0.join("plant.star"), &bad)
+        .unwrap_err()
+        .diagnostic
+        .message
+        .contains("unknown root config"));
+}

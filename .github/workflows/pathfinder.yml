@@ -2,9 +2,9 @@ name: Pathfinder
 
 on:
   push:
-    paths: ["pathfinder/**", ".github/workflows/pathfinder.yml"]
+    paths: ["pathfinder/**", "examples/stand-1/**", ".github/workflows/pathfinder.yml"]
   pull_request:
-    paths: ["pathfinder/**", ".github/workflows/pathfinder.yml"]
+    paths: ["pathfinder/**", "examples/stand-1/**", ".github/workflows/pathfinder.yml"]
 
 jobs:
   test:
@@ -20,6 +20,11 @@ jobs:
         run: cargo +stable fmt --all -- --check
       - name: Lint
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test viewer polling
+        run: node --test viewer/app.test.mjs
       - name: Test
         run: cargo +stable test --locked --workspace
       - name: Build demo
@@ -30,3 +35,7 @@ jobs:
           cargo +stable run --locked -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
       - name: Build multi-file plant
         run: cargo +stable run --locked -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules
+      - name: Build stand-1
+        run: |
+          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
+          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 -o ../out/stand-1-two

@@ -1,7 +1,15 @@
-use std::{error::Error, fs, path::PathBuf, process::ExitCode};
+use std::{
+    collections::BTreeMap,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
-use clap::{Parser, Subcommand};
-use pf_graph::{Design, Level};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use pf_graph::{Design, Domain, Level};
+
+mod watch;
 
 #[derive(Parser)]
 #[command(
@@ -14,61 +22,165 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Args)]
+struct Source {
+    /// Root .star file or an existing design.json
+    #[arg(required_unless_present = "demo", conflicts_with = "demo")]
+    root: Option<PathBuf>,
+    /// Use the built-in hand-written IR fixture
+    #[arg(long, conflicts_with = "config")]
+    demo: bool,
+    /// Override a root config with a JSON value; repeat for multiple keys
+    #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
+    config: Vec<(String, serde_json::Value)>,
+}
+
+#[derive(Args)]
+struct Build {
+    #[command(flatten)]
+    source: Source,
+    /// Output directory
+    #[arg(short, long, default_value = "out")]
+    output: PathBuf,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DomainArg {
+    Electrical,
+    Fluidic,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Write design.json and a self-contained index.html
-    Build {
-        /// Root .star file; modules resolve relative to their declaring file
-        #[arg(required_unless_present = "demo", conflicts_with = "demo")]
-        root: Option<PathBuf>,
-        /// Build the built-in hand-written IR fixture to try the scaffold
-        #[arg(long)]
-        demo: bool,
-        /// Output directory
-        #[arg(short, long, default_value = "out")]
-        output: PathBuf,
+    Build(Build),
+    /// Validate a design, printing diagnostics and failing on errors
+    Check(Source),
+    /// Print a JSON array of connectivity nodes
+    Netlist {
+        #[command(flatten)]
+        source: Source,
+        #[arg(long, value_enum, default_value = "electrical")]
+        domain: DomainArg,
     },
+    /// Print a JSON bill of materials grouped by nearest assembly
+    Bom(Source),
+    /// Rebuild on .star changes in the project and standard library (Ctrl-C to stop)
+    Watch(Build),
+}
+
+fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
+    let (name, value) = raw.split_once('=').ok_or("expected NAME=JSON")?;
+    if name.is_empty() {
+        return Err("config name cannot be empty".into());
+    }
+    let value = serde_json::from_str(value).map_err(|e| format!("invalid config JSON: {e}"))?;
+    Ok((name.into(), value))
+}
+
+fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
+    let mut config = BTreeMap::new();
+    for (name, value) in &source.config {
+        if config.insert(name.clone(), value.clone()).is_some() {
+            return Err(format!("duplicate config override {name:?}").into());
+        }
+    }
+    let mut design: Design = if source.demo {
+        serde_json::from_str(include_str!("../../../tests/fixtures/demo.json"))?
+    } else {
+        let root = source
+            .root
+            .as_ref()
+            .expect("clap requires a root or --demo");
+        if root.extension().is_some_and(|ext| ext == "json") {
+            if !config.is_empty() {
+                return Err("--config requires a .star source".into());
+            }
+            serde_json::from_slice(&fs::read(root)?)?
+        } else {
+            pf_eval::evaluate_with_options(
+                root,
+                &pf_eval::EvaluateOptions {
+                    config,
+                    ..Default::default()
+                },
+            )?
+        }
+    };
+    design.derive_nodes()?;
+    for diagnostic in &design.diagnostics {
+        eprintln!(
+            "{:?} {}: {}",
+            diagnostic.level, diagnostic.at, diagnostic.message
+        );
+    }
+    let errors = design
+        .diagnostics
+        .iter()
+        .filter(|d| d.level == Level::Error)
+        .count();
+    if errors != 0 {
+        return Err(format!("validation failed with {errors} errors").into());
+    }
+    Ok(design)
+}
+
+fn build(build: &Build) -> Result<(), Box<dyn Error>> {
+    let design = load(&build.source)?;
+    let json = serde_json::to_string_pretty(&design)? + "\n";
+    let html = pf_cli::render_html(&design)?;
+    fs::create_dir_all(&build.output)?;
+    // Rename complete files so HTTP polling never reads a partial JSON write.
+    publish(&build.output.join("index.html"), &html)?;
+    publish(&build.output.join("design.json"), &json)?;
+    println!(
+        "built {} instances, {} ports, {} nets, {} segments, {} nodes, 0 errors",
+        design.instances.len(),
+        design.ports.len(),
+        design.nets.len(),
+        design.segments.len(),
+        design.nodes.len()
+    );
+    println!("viewer: {}", build.output.join("index.html").display());
+    Ok(())
+}
+
+fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let result = fs::write(&temp, contents).and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let Cli { command } = Cli::parse();
-    match command {
-        Command::Build { root, demo, output } => {
-            let mut design: Design = if demo {
-                serde_json::from_str(include_str!("../../../tests/fixtures/demo.json"))?
-            } else {
-                pf_eval::evaluate(&root.expect("clap requires a root or --demo"))?
-            };
-            design.derive_nodes()?;
-            let errors = design
-                .diagnostics
-                .iter()
-                .filter(|d| d.level == Level::Error)
-                .count();
-            if errors != 0 {
-                for diagnostic in &design.diagnostics {
-                    eprintln!(
-                        "{:?} {}: {}",
-                        diagnostic.level, diagnostic.at, diagnostic.message
-                    );
-                }
-                return Err(format!("build failed with {errors} errors").into());
-            }
-            let json = serde_json::to_string_pretty(&design)? + "\n";
-            let html = pf_cli::render_html(&design)?;
-            fs::create_dir_all(&output)?;
-            fs::write(output.join("design.json"), json)?;
-            fs::write(output.join("index.html"), html)?;
+    match Cli::parse().command {
+        Command::Build(args) => build(&args)?,
+        Command::Check(source) => {
+            let design = load(&source)?;
             println!(
-                "built {} instances, {} ports, {} nets, {} segments, {} nodes, {errors} errors",
-                design.instances.len(),
-                design.ports.len(),
-                design.nets.len(),
-                design.segments.len(),
-                design.nodes.len()
+                "checked {}: {} instances, 0 errors",
+                design.root,
+                design.instances.len()
             );
-            println!("viewer: {}", output.join("index.html").display());
         }
+        Command::Netlist { source, domain } => {
+            let design = load(&source)?;
+            let domain = match domain {
+                DomainArg::Electrical => Domain::Electrical,
+                DomainArg::Fluidic => Domain::Fluidic,
+            };
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&pf_cli::netlist(&design, domain))?
+            );
+        }
+        Command::Bom(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&pf_cli::bom(&load(&source)?))?
+        ),
+        Command::Watch(args) => watch::watch(&args)?,
     }
     Ok(())
 }

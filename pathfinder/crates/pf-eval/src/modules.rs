@@ -318,6 +318,23 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let store = globals::store(eval)?;
         let at = location(eval);
         let supplied = declare(store, name, &at)?;
+        let supplied = if store
+            .state
+            .borrow()
+            .builder
+            .current_instance()
+            .parent
+            .is_none()
+        {
+            store
+                .root_config
+                .borrow_mut()
+                .remove(name)
+                .map(Argument::Json)
+                .or(supplied)
+        } else {
+            supplied
+        };
         let ty = TypeSpec::from_value(r#type, &store.globals)?;
         let value = match supplied {
             Some(value) => value.alloc(eval.heap(), &store.globals),

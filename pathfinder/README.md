@@ -1,14 +1,15 @@
 # Pathfinder
 
-Implementation of [the v0 plan](../plan.md). Phases 0–3 are implemented:
+Implementation of [the v0 plan](../plan.md). Phases 0–4 are implemented:
 the Rust workspace, graph IR, builder, node derivation, JSON serialization,
 record diff, Starlark modules, typed interfaces and configuration, assemblies,
 connector-face checks, and a static viewer with component boxes and ports
 colored by domain.
 
-The `stand-1` example, `check`, `netlist`, `bom`, and `watch` start in phase 4.
-Interactive assembly navigation, tracing, and visual diff are planned for
-phase 5. The dream examples in `../examples/` remain design documents.
+The reduced `stand-1` example, `check`, `netlist`, `bom`, root configuration
+overrides, and `watch` are implemented. Interactive assembly navigation,
+tracing, and visual diff are planned for phase 5. The dream examples in
+`../examples/` remain design documents.
 
 ## Run
 
@@ -21,6 +22,11 @@ cargo run -p pf-cli -- build --demo -o ../out
 cargo run -p pf-cli -- build tests/fixtures/parts/SolenoidValve.star -o ../out/valve
 cargo run -p pf-cli -- build tests/fixtures/parts/Wire.star -o ../out/wire
 cargo run -p pf-cli -- build tests/fixtures/modules/plant.star -o ../out/modules
+cargo run -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
+cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 -o ../out/stand-1-two
+cargo run -p pf-cli -- check ../examples/stand-1/plant.star
+cargo run -p pf-cli -- netlist ../out/stand-1/design.json --domain electrical
+cargo run -p pf-cli -- bom ../out/stand-1/design.json
 ```
 
 If Rust is installed but Cargo is not on your PATH, first run
@@ -40,6 +46,53 @@ of its two RTD conductors connects the probe to the card through fourteen
 ports and six physical segments. It has 19 instances, 28 ports, 12 segments,
 two mated connector faces, and four assemblies. Four unused optional shield
 nets remain isolated, so the IR contains six nodes in total.
+
+## Stand example, reports, and watch
+
+[`stand-1`](../examples/stand-1/README.md) contains the reduced GN2 process
+stand, including valves with ports in both domains, six tubes, a cabinet,
+a junction box, a connectorized harness, and four short field cables. The
+default build has 60 instances, 172 ports, 70 segments, and 26 nodes.
+Change the root config default or pass `--config n_probes=2` to add a probe,
+its cable, two terminals in each cabinet, and two pins on the RTD card.
+Those card channels are ordinary physical pins, without software bindings.
+
+All commands except `watch` accept either a root `.star` file or a saved
+`design.json`; saved graphs are validated and their nodes rederived. `check`
+prints diagnostics to stderr and a success count to stdout; errors return
+nonzero. `netlist` emits a JSON array of nodes with IDs, domains, nets, and
+ports, including isolated nets. Its domain defaults to `electrical` and can
+be `fluidic`. `bom` emits a JSON array of assembly groups with `items`, each
+containing `part`, `quantity`, and `instances`. Each instance Part is counted
+once under its nearest assembly, falling back to the root. Identical full
+Part metadata groups together. Quantities count instances, not cable or tube
+length; lengths remain in graph properties. Assembly attributes are metadata,
+so purchased frames and enclosures in the example are explicit Components.
+
+`--config NAME=JSON` overrides only root config declarations and may be
+repeated for different names. Values must be JSON, e.g. `n_probes=2`,
+`enabled=true`, or `'jacket="PUR"'`. Unknown names, duplicate overrides, and
+type or allowed-value mismatches fail. Config overrides require Starlark
+input; nested instance overrides and `--against` are not implemented yet.
+Embedders pass the same JSON values through `EvaluateOptions.config`.
+
+```sh
+cargo run -p pf-cli -- watch ../examples/stand-1/plant.star -o ../out/stand-1
+# In another terminal, from pathfinder/:
+python3 -m http.server 8000 --bind 127.0.0.1 --directory ../out/stand-1
+# Open http://127.0.0.1:8000/
+```
+
+Watch checks `.star` contents every 250 ms under the root source directory
+and bundled `std/`, skipping `.git`, `target`, the output directory, and
+symlinked directories. Output must differ from the source directory. New,
+changed, and deleted sources trigger evaluation. Source errors print while
+watch keeps running and retains the previous valid artifacts; Ctrl-C stops
+it. HTTP(S) previews poll their sibling `design.json` once per second and
+replace the displayed graph when it changes. Failed fetches retry and retain
+the previous view. Files opened directly from disk do not poll or fetch.
+Artifact replacement uses a temporary file and rename to avoid partial JSON
+reads. Watch does not start an HTTP server.
 
 ## Implemented Starlark subset
 
@@ -250,6 +303,7 @@ ownership, and domains.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+node --test viewer/app.test.mjs # Node.js 22 in CI
 ```
 
 The graph integration tests build a cable between two connectors, assert the
@@ -261,3 +315,10 @@ cover the valve and cable fixtures, quantities, metadata, port handles,
 stable implicit net IDs, and invalid declarations with source locations.
 Module tests cover fresh instance/config state, load resolution, shared types,
 arrays, assemblies, connector pairing, and the fourteen-port acceptance fixture.
+
+Phase 4 tests cover root config typing and isolation, the one-to-two probe
+expansion with preserved existing nodes, BOM counts and assembly ownership,
+domain-filtered netlists, validation of saved JSON, and watch recovery after
+missing, invalid, and deleted dependencies. Viewer tests exercise polling,
+unchanged data, text-only rendering, fetch failures, and file previews using
+a small DOM stub; they do not test browser layout.

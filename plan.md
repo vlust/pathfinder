@@ -13,7 +13,7 @@ cable, its terminals and its card channel appear, highlighted as new.
 
 ## Implementation status
 
-Phases 0–3 are implemented in `pathfinder/`: the workspace, graph model,
+Phases 0–4 are implemented in `pathfinder/`: the workspace, graph model,
 builder, node derivation, JSON round-trip, record diff, and Starlark evaluator.
 `pf build <file.star>` supports nets, components, port handles, parts,
 segments, quantities, loads, per-instance module evaluation, typed io/config,
@@ -26,8 +26,14 @@ ports in two domains; `Wire.star` demonstrates two cable cores between
 connectors. `tests/fixtures/modules/plant.star` builds a cabinet, harness,
 junction box, and probe with fourteen ports and six segments per RTD conductor
 from the probe to the card. The `std/` directory contains the reduced generic
-cable and connector modules. Phase 4 (the stand-1 example and CLI exports/watch)
-is next. The showcase does not evaluate yet. See `pathfinder/README.md` for
+cable and connector modules. `examples/stand-1/plant.star` now evaluates the
+reduced P&ID, cabinet, harness, junction box, and four field cables. Root
+`--config n_probes=2` adds the second probe, cable, terminals, and physical
+card pins without changing the first probe's connectivity. `check`, JSON
+`netlist` and per-assembly `bom`, and source polling with `watch` are implemented;
+HTTP-served viewers refresh from `design.json`. Both probe counts build in CI.
+Phase 5 (interactive assembly navigation, tracing, and visual diff) is next.
+The dream showcase remains a design document. See `pathfinder/README.md` for
 commands and the exact implemented language subset.
 
 Phase 3 semantic clarification: omitted required IO creates fresh nets so
@@ -293,7 +299,7 @@ $ pf build examples/stand-1/plant.star -o out/
 $ xdg-open out/index.html
    # browse: STAND-1 > CAB-1 > A_RTD; click A_RTD:1; TT-101:1 lights up on the far side
    # trace TT-101:1 to A_RTD:1: 14 ports, 6 segments
-$ sed -i 's/n_probes = 1/n_probes = 2/' examples/stand-1/plant.star
+$ sed -i 's/default = 1, allowed/default = 2, allowed/' examples/stand-1/plant.star
 $ pf build examples/stand-1/plant.star -o out/ --against out/design.json
    +1 instance TT-102, +1 W105, +2 ports on JB-1.X2, +1 segment CAB-1/W_SPARE, +1 node
 $ # reload: new things are green, diff toggle on
