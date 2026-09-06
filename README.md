@@ -9,6 +9,7 @@ and compare design changes.
 
 - [Pathfinder development and language reference](pathfinder/README.md)
 - [Runnable GN2 stand](examples/stand-1/README.md)
+- [Viewer experience plan and feedback checkpoints](docs/viewer-experience-plan.md)
 - [Connectivity engine design and open questions](docs/pathfinder.md)
 - [End-to-end engineering vision](docs/vision.md)
 - [Completed v0 scope and implementation plan](docs/plan.md)

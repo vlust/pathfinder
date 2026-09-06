@@ -1,0 +1,325 @@
+# Pathfinder viewer experience plan
+
+Created: 2026-09-06. Status: step 1 implemented; awaiting visual feedback.
+
+This is the working plan for improving design exploration after v0. It records
+the user's direction and feedback checkpoints so work can continue across
+sessions. The [completed v0 plan](plan.md) remains a historical record;
+the [implementation reference](../pathfinder/README.md) describes current behavior.
+
+## Intent and agreed direction
+
+Make the viewer comfortable to look at for long periods, and make it easy to
+answer: What am I looking at? Where does it belong? What does it do? What
+connects here?
+
+- Flat styling: warm white with black lines, or soft dark grey with white
+  lines. No gradients, decorative glow, or excessive rounded corners.
+  The visual reference is a cream terminal with crisp dark text, thin borders,
+  and sparse teal, green, and amber accents. The terminal itself need not be
+  reproduced. Exact colors and typography remain open for feedback.
+- Minimal information on the canvas, with explicit meaning for each label,
+  symbol, count, and connection. More detail should be easy to discover.
+- Clear containment in the navigation tree and clear physical identity for
+  components and assemblies. A tag such as `X1` is insufficient by itself.
+- Source-authored documentation is a core exploration feature. Provide native
+  docstrings for modules and a natural place to document components, harnesses,
+  cabinets, boards, and other design objects in code, then display that prose
+  in the viewer.
+- An extensible symbol library should let authors attach representations to
+  components. A component can have different symbols for different views.
+  Presentation should support the design process without requiring every
+  component to fit a predefined visual category.
+- Introduce drawing lenses early: users should know whether they are viewing
+  a harness, cabinet, PCB schematic, fluidic system, or overall system, even
+  while some lenses initially share the same renderer.
+- Electrical and fluidic are connection domains. Harness, cabinet, and PCB
+  describe different contexts within the electrical domain. Keep these
+  concepts distinct when designing the controls and metadata.
+
+## How to work through this plan
+
+Implement one numbered step at a time. Show a working preview against the
+same example design, summarize validation, and collect guided feedback before
+starting the next step. The user requested these checkpoints; they are part
+of the workflow. Do not implement the entire roadmap in one pass.
+
+Each step should leave a usable viewer. Record changed files, preview commands
+or artifact paths, checks run, feedback, and unresolved choices here. Mark a
+step implemented separately from feedback accepted. Later steps are proposals
+that can be revised as earlier previews teach us what works.
+
+Current next action: review the JetBrains Mono typography revision. The user
+liked the visual refresh and requested this font trial before moving on.
+Start step 2 after the typography feedback checkpoint.
+
+## Current observations
+
+Inspected on 2026-09-06:
+
+- The tree uses small indentation and bold assembly names; its expanded state
+  is reconstructed during rendering from the viewed and selected paths.
+- Canvas subtitles generally show `module`, `component`, or assembly kind.
+  Useful physical types already exist in some `Part(kind=...)` metadata.
+- Corner badges count highlighted descendant ports, without visible wording
+  explaining the count.
+- The inspector displays a raw JSON record prominently, while tracing controls
+  and the electrical/fluidic/change legend are always visible.
+- All contexts use one box-and-connection projection. Cables and tubes can be
+  folded into edges. There is no component symbol library or dedicated
+  instance documentation field in the current graph model.
+- Connector modules illustrate the identity gap: `X1` in the field harness
+  contains a connector component with useful part metadata, but the wrapper
+  itself appears as a generic module. Names must not be used to guess type.
+
+## Steps and feedback checkpoints
+
+### 1. Establish the visual foundation
+
+Status: implemented; feedback pending.
+
+Implemented in `pathfinder/viewer/index.html` and `pathfinder/viewer/app.js`:
+
+- Warm light (default) and soft charcoal palettes, with an Appearance selector
+  in the header. Preference persists when storage is available; switching also
+  works when storage is disabled.
+- Shared color tokens; JetBrains Mono throughout the interface, including
+  headings, identifiers, drawing labels, and prose; flat canvas and surfaces; square drawing boxes and
+  count badges; small control corners; no dotted gradient or highlight glow.
+- Teal electrical and amber fluidic connections. Neutral selected-box fill and
+  thicker highlighted connections retain domain/comparison colors. Drawing
+  strokes remain visible when zooming out. Change legend is comparison-only.
+- Theme-aware focus outlines and form controls. Panels fit the available desktop
+  height and retain the existing stacked layout on narrow screens.
+
+Typography revision: the user liked the initial styling and requested JetBrains
+Mono. The font stack prefers JetBrains Mono and recognizes the locally installed
+JetBrainsMono Nerd Font variant. This trial uses system fonts without network
+requests or embedded font assets; other machines use the monospace fallback if
+neither variant is installed. Font sizes are unchanged for this comparison.
+
+Preview: [stand viewer](../out/stand-1/index.html), with a
+[two-probe comparison](../out/stand-1-two/index.html). These are generated,
+ignored artifacts; rebuild with the commands below if absent. Screenshots are
+in `out/viewer-{light,dark}-{overview,harness,comparison}.png`, with an additional
+`out/viewer-narrow.png`. The harness screenshots show a selected connector.
+
+Validation: CLI build; JavaScript syntax and graph-operation checks; all three
+existing Chromium acceptance tests (navigation/trace, comparison, live refresh);
+browser spot checks for switching/persistence, disabled storage, conditional
+legend, selection, active comparison trace, visible focus, and a 720px viewport.
+Text and semantic palette colors have at least 4.5:1 contrast against the canvas
+in both themes. Screenshots reviewed for both palettes, overview, harness,
+and active comparison. Full-sheet Fit still makes labels small on large graphs;
+this existing layout/zoom limitation remains for later exploration work.
+
+The following scope and feedback criteria remain the basis for review:
+
+Deliver two switchable palettes on the existing viewer: warm white/near-black
+and soft charcoal/off-white. Start with the light palette as the proposed
+default. Use shared style tokens, flat surfaces, thin borders, mostly square
+corners, and consistent text hierarchy. Explore monospace for identifiers and
+headings without committing to monospace for all prose.
+
+Use color for declared purposes. Keep electrical and fluidic accents consistent;
+give selection a clear treatment distinguishable from domain and change state.
+Show comparison colors and their legend only during comparison. Preserve
+visible keyboard focus and readable labels in both palettes.
+
+Validate with the generated stand viewer, including a selected object, a
+highlighted connection, and a comparison. This step changes presentation;
+navigation and connectivity semantics remain as currently implemented.
+
+Feedback: Which palette is comfortable for sustained use? Is contrast too
+sharp or too weak? Is text readable at the preferred density? Are accents useful?
+
+### 2. Make containment and navigation obvious
+
+Status: not started.
+
+Add branch guides, useful indentation, aligned expansion controls, and full-row
+selection. Preserve expanded branches across selection and live updates where
+the objects still exist. Distinguish the viewed assembly from the selected
+object. Separate branch expansion from entering a drawing, and make the
+selection/open interaction consistent between tree and canvas.
+
+Keep the breadcrumb clear. Search results should show parent context and reveal
+the matching object in the tree. Avoid requiring full instance paths in every
+row. Retain keyboard access to expansion, selection, and opening.
+
+Validate by finding a connector in `W-FIELD-1`, opening its parent, navigating
+to `CAB-1`, and returning without losing orientation or unnecessarily collapsing
+branches. Check navigation after a live update.
+
+Feedback: Is it immediately clear what belongs to what? Are selection and
+opening predictable? Does the tree show enough context without becoming noisy?
+
+### 3. Introduce object identity and drawing lenses
+
+Status: not started.
+
+Give boxes a compact identifier and physical type, with a short purpose only
+when supported by authored data. Reuse reliable assembly/part metadata and
+provide an honest generic fallback. Resolve how wrapper modules declare their
+own physical identity; do not blindly inherit a child's type.
+
+Make the current drawing context prominent, using candidate labels such as
+System overview, Harness, Cabinet, PCB schematic, and Fluidic system. Expose
+the active connection domain or domains clearly. Prototype a compact lens
+control and context label before settling their exact arrangement.
+
+Use declared assembly information for sensible defaults where available, and
+allow an explicit view choice. Generic modules and fluidic sheets need a
+deliberate metadata/default policy. A `Skid` is not automatically a P&ID.
+Initially, electrical lenses may share a renderer; describe them as connectivity
+views until specialized drawings exist. Retain object identity and selection
+across view changes. Make any hidden-domain context discoverable.
+
+Replace mysterious badges with contextual wording, such as “3 highlighted
+ports.” Explain parent-boundary boxes. Start the inspector with type and parent
+context, and move raw records behind a technical-details disclosure.
+
+Validate with the cabinet, harness, generic probe module, and mixed-domain valve.
+
+Feedback: Can the user tell what the object is and what kind of drawing is open?
+Do lens defaults help? Is any essential context lost when changing views?
+
+### 4. Carry native source documentation into the viewer
+
+Status: not started.
+
+Implement a small end-to-end documentation path: source → evaluator → saved
+graph → offline viewer. Extract a module's native leading docstring and make it
+available on its evaluated instances, including modules declaring assemblies.
+Provide an explicit, ergonomic way to document directly declared components.
+
+Before implementing the authoring API, inspect the parser's docstring support
+and show concrete module and component examples. A component call does not
+automatically have a native function/module docstring; choose its attachment
+syntax deliberately. Resolve reusable definition documentation versus optional
+instance-specific notes, ownership, and precedence without implicit attachment
+of arbitrary neighboring strings or comments.
+
+Place documentation prominently in the selected object's details. Keep long
+prose off the canvas; a short authored summary may support identification.
+Use readable paragraphs and preserve useful whitespace. Plain text versus a
+small Markdown subset is an open presentation choice. Render source text safely
+and preserve the single-file offline artifact. Old graphs without documentation
+must still open normally.
+
+Document the stand root, harness, connector, and one mixed-domain component as
+review examples. Verify extraction and attachment, repeated module instances,
+multiline text, absent docs, old graph loading, and live documentation updates.
+Define how documentation-only changes appear in comparisons without suggesting
+that connectivity changed.
+
+Feedback: Is documentation pleasant to author where the hardware is defined?
+Does the viewer put it where the user expects? Are summaries and full prose
+balanced? Is reuse versus instance-specific documentation understandable?
+
+### 5. Add an attachable, extensible symbol library
+
+Status: not started.
+
+Prototype a small vector symbol library and an author-facing reference mechanism
+for selecting a symbol on a component. Choose the asset format, storage, and
+attachment syntax using working source examples before broadening the API.
+Support project-defined symbols alongside bundled ones and retain a labelled
+box fallback when no suitable representation is available.
+
+Model symbols as presentations of existing instances. Define named connection
+anchors and explicit bindings to real ports or interfaces. Keep symbol geometry
+separate from topology: a drawing must not invent continuity, flow, or behavior.
+Handle unknown symbols or invalid bindings with useful diagnostics and a
+recoverable representation. Bundle required assets into the offline viewer.
+
+Allow different representations per lens/domain for the same physical component.
+Begin with a connector, terminal, tank, and solenoid valve. The valve is the
+test case for electrical and fluidic symbols sharing one identity. Review
+symbol conventions and asset licenses before claiming standard P&ID/electrical
+notation. Avoid committing to a large library before these examples work.
+
+Verify anchor routing, selection and tracing, both palettes, missing symbols,
+old graphs, and custom project symbols. New rendering must preserve existing
+graph connectivity and comparison behavior.
+
+Feedback: Are symbols recognizable? Is attaching or customizing one easy?
+Can the user still identify and explore the object? Does the model accommodate
+unusual components without forcing a new hardware taxonomy?
+
+### 6. Refine contextual information and connection exploration
+
+Status: not started.
+
+With identity, docs, and symbols available, tune the information hierarchy across
+canvas and inspector. Present what an object is, its purpose, its parent, and
+its connections before optional properties and raw technical data.
+
+Make tracing available when useful without permanently occupying the inspector.
+Explain connections using endpoint context and distinguish a port, bundle,
+cable, conductor, and fluidic line. Decide which labels appear by default,
+on selection, or in expanded details using actual crowded drawings.
+
+Validate by inspecting a valve, connector, and cable, then following the
+existing probe-to-card trace across assemblies. Retain access to folded cables
+and their documentation. Check comparison and previous-snapshot exploration.
+
+Feedback: Does each visible element have an understandable purpose? What still
+requires opening raw records? What can be removed from the default view?
+
+### 7. Develop specialized drawings through separate pilots
+
+Status: deferred until earlier feedback; split into individual implementations.
+
+- Fluidic pilot: the GN2 process chain with reviewed P&ID symbols and legible
+  process connections.
+- Harness pilot: connector faces, pin identity, cable cores, and endpoint mapping.
+- Cabinet pilot: terminals, cards, and wiring organized for electrical reading.
+  Physical cabinet placement is a separate future concern.
+- PCB pilot: board-level electrical symbols and nets using an appropriate small
+  example. PCB layout/CAD is outside this exploration plan.
+- Overview experiment: one box containing both valve and coil representations,
+  exposing the two domains while preserving one component identity.
+
+Review each pilot before generalizing it. Decide whether automatic lens changes
+on entry are welcome based on experience with the early explicit controls.
+The combined overview is an experiment, not a committed default for all objects.
+
+## Implementation map and validation
+
+- [Viewer template/styles](../pathfinder/viewer/index.html)
+- [Viewer interactions/rendering](../pathfinder/viewer/app.js)
+- [Graph projection/search/tracing](../pathfinder/viewer/model.js)
+- [Graph schema](../pathfinder/crates/pf-graph/src/model.rs)
+- [Evaluator](../pathfinder/crates/pf-eval/src/lib.rs) and its module/global helpers
+- [Runnable stand](../examples/stand-1/README.md)
+- [Browser checks](../pathfinder/viewer/app.test.mjs) and
+  [graph-operation checks](../pathfinder/viewer/model.test.mjs)
+
+Build a review artifact from the repository root:
+
+```sh
+cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star -o out/stand-1
+```
+
+Open `out/stand-1/index.html`; the viewer template is not a runnable preview.
+Use the [check commands](../pathfinder/README.md#checks) for test setup.
+Run checks proportional to each change: visual review for styling, existing
+browser coverage for interactions, and focused evaluator/serialization tests
+plus relevant Rust checks for new source or graph fields. Update fixtures only
+when the changed contract is intentional.
+
+Preserve offline use, stable physical identities, actual port connectivity,
+tracing, comparison snapshots, and live updates throughout this work.
+
+## Progress and decisions
+
+| Date | Step | Implementation / validation | Feedback / next action |
+| --- | --- | --- | --- |
+| 2026-09-06 | Planning | Repository inspected; plan recorded. No viewer changes. | User requested flat styling, clear hierarchy, source docs, attachable symbols, and early drawing lenses. Start step 1; collect feedback before step 2. |
+| 2026-09-06 | Step 1 | Both palettes implemented; stand and comparison previews generated; browser and graph checks passed. See step 1 for files and validation. | Awaiting feedback on palette comfort, contrast, typography/density, and accent use. Step 2 has not started. |
+| 2026-09-06 | Step 1 typography | Switched the interface font stack to JetBrains Mono, including the installed Nerd Font variant; applied it to prose and controls as well as existing monospace labels. | User likes the visual refresh; JetBrains Mono trial awaiting feedback. Step 2 has not started. |
+
+When resuming, read this plan, check the latest feedback and repository state,
+and continue the next unfinished step. Update this record before handing back
+a preview so the next session does not depend on chat history.

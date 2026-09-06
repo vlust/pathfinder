@@ -1,6 +1,11 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
+  $("theme").value = document.documentElement.dataset.theme;
+  $("theme").addEventListener("change", () => {
+    document.documentElement.dataset.theme = $("theme").value;
+    try { localStorage.setItem("pf-theme", $("theme").value); } catch (_) { /* Storage is optional. */ }
+  });
   let design = JSON.parse($("design").textContent);
   const previous = JSON.parse($("previous").textContent);
   let current, old, merged, changes, affected;
@@ -43,6 +48,7 @@
     $("summary").textContent = `${design.root} · ${design.instances.length} instances · ${design.ports.length} ports · ${design.nodes.length} nodes`;
     document.title = `${design.root} — Pathfinder`;
     $("comparison").hidden = !previous;
+    $("comparison-legend").hidden = !previous;
     $("trace-snapshot").options[1].disabled = !previous;
     const counts = Object.values(changes).flatMap(values => [...values.values()]);
     $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
@@ -236,13 +242,13 @@
           const port=(highlightSnapshot==="previous"?old:current)?.ports.get(id); return port && PF.within(port.instance,path);
         }).length : 0;
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id});
-        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:7,class:`box ${box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count?"highlight":""}`});
+        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count?"highlight":""} ${selected.kind==="instances"&&selected.id===path?"selected":""}`});
         if(path){ activate(rect,()=>select("instances",path)); rect.setAttribute("aria-label",path); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>enter(path)); }
         group.appendChild(rect);
         if(!box.junction){
           group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?"Boundary · "+path.split("/").at(-1):path.split("/").at(-1),30)),
             svg("text",{x:12,y:40,class:"node-subtitle"},`${box.instance.assembly?.kind || box.instance.kind}${mark("instances",path)?" · "+mark("instances",path):""}`));
-          if(count){group.append(svg("rect",{x:placed.width-57,y:8,width:47,height:22,rx:10,class:"badge-bg"}),svg("text",{x:placed.width-33,y:23,"text-anchor":"middle",class:"badge"},String(count)));}
+          if(count){group.append(svg("rect",{x:placed.width-57,y:8,width:47,height:22,rx:0,class:"badge-bg"}),svg("text",{x:placed.width-33,y:23,"text-anchor":"middle",class:"badge"},String(count)));}
         }
         for(const [i,p] of (placed.ports || []).entries()) {
           const socket=sockets.get(p.id), active=socket.nets.some(n=>highlightNets.has(n));

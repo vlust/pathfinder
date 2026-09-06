@@ -85,6 +85,12 @@ reads. Watch does not start an HTTP server.
 
 ## Browse, trace, and compare
 
+Use **Appearance** in the header to switch between warm light and soft charcoal
+palettes. Light is the default; the viewer remembers the choice when browser
+storage is available. Electrical connections are teal and fluidic connections
+amber. Selection uses a neutral fill, and connection highlights use thicker
+lines. Change colors and their legend appear only with a comparison baseline.
+
 The left pane contains the instance tree and search by instance path, tag,
 part number, or net name. Assemblies are bold. Click a module in the tree
 or double-click its diagram box to enter it; use the breadcrumb to go up.
