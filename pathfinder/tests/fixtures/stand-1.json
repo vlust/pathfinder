@@ -19,6 +19,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -280,6 +281,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "One mating face and its back connections; identity belongs to the face bundle.",
       "properties": {
         "viewer": {
           "kind": "connector",
@@ -332,6 +334,7 @@
       "part": {
         "kind": "solenoid-valve"
       },
+      "doc": "Normally closed fill valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: a closed valve\ncarries no continuity, and the coil is not part of the process path.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -435,6 +438,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "One mating face and its back connections; identity belongs to the face bundle.",
       "properties": {
         "viewer": {
           "kind": "connector",
@@ -928,6 +932,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Connectorized field harness between the tank skid and the junction box.\n\nBoth ends are male connectors on a single cable, so the harness can be\nunplugged and replaced without disturbing the cabinet wiring. Continuity\nbelongs to the cable cores; the connectors only mate faces to backs.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -970,6 +975,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -1022,6 +1028,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "One mating face and its back connections; identity belongs to the face bundle.",
       "properties": {
         "viewer": {
           "kind": "connector",
@@ -1065,6 +1072,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "One mating face and its back connections; identity belongs to the face bundle.",
       "properties": {
         "viewer": {
           "kind": "connector",
@@ -1123,6 +1131,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -1190,6 +1199,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -1257,6 +1267,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
       "properties": {},
       "declarations": {},
       "edge": false
@@ -1324,6 +1335,7 @@
       },
       "tag": null,
       "part": null,
+      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
       "properties": {},
       "declarations": {},
       "edge": false

@@ -60,6 +60,22 @@ fn harness(cores: usize) -> Design {
 }
 
 #[test]
+fn graphs_saved_without_documentation_still_load() {
+    let design = harness(2);
+    let mut saved = serde_json::to_value(&design).unwrap();
+    for instance in saved["instances"].as_array_mut().unwrap() {
+        assert!(
+            instance.get("doc").is_none(),
+            "undocumented instances stay out of the saved graph"
+        );
+        instance["doc"] = serde_json::Value::Null;
+    }
+    let reloaded: Design = serde_json::from_value(saved).unwrap();
+    assert_eq!(reloaded, design);
+    reloaded.validate().unwrap();
+}
+
+#[test]
 fn cable_preserves_topology_and_round_trips() {
     let design = harness(2);
     assert_eq!(design.instances.len(), 5);

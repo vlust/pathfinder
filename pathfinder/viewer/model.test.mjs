@@ -123,3 +123,24 @@ test('lenses filter contacts and connections without changing identity or connec
   assert.equal(PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p').ports.length,18);
   assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
 });
+
+test('authored documentation reaches the graph as plain paragraphs',()=>{
+  const valve=idx.instances.get('plant/FV-201'),harness=idx.instances.get('plant/W-FIELD-1');
+  assert.match(valve.doc,/^Normally closed fill valve/);
+  assert.equal(PF.paragraphs(valve.doc).length,2);
+  assert.match(PF.paragraphs(valve.doc)[1],/A1 and A2 are the 24 V coil\. The\ntwo domains/,'authored line breaks survive');
+  assert.equal(PF.paragraphs(harness.doc).length,2);
+  assert.deepEqual(PF.paragraphs(idx.instances.get('plant/HV-001').doc),[],'undocumented objects render nothing');
+  assert.deepEqual(PF.paragraphs('one\n\n  \n two \n\nthree'),['one',' two ','three']);
+});
+
+test('documentation-only edits are distinguishable from connectivity changes',()=>{
+  const before=structuredClone(idx.instances.get('plant/FV-201'));
+  const after=structuredClone(before);after.doc='Rewritten description.';
+  assert.deepEqual(PF.changedKeys(before,after),['doc']);
+  after.tag='FV-202';
+  assert.deepEqual(PF.changedKeys(before,after),['doc','tag']);
+  assert.deepEqual(PF.changedKeys(before,structuredClone(before)),[]);
+  const documented=structuredClone(before);delete documented.doc;
+  assert.deepEqual(PF.changedKeys(documented,before),['doc'],'adding documentation is a documentation change');
+});

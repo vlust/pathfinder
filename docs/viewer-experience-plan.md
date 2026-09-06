@@ -1,6 +1,7 @@
 # Pathfinder viewer experience plan
 
-Created: 2026-09-06. Status: step 1 accepted; step 2 implemented, awaiting feedback.
+Created: 2026-09-06. Status: step 1 accepted; steps 2, 3, and 4 implemented,
+awaiting feedback.
 
 This is the working plan for improving design exploration after v0. It records
 the user's direction and feedback checkpoints so work can continue across
@@ -49,13 +50,13 @@ or artifact paths, checks run, feedback, and unresolved choices here. Mark a
 step implemented separately from feedback accepted. Later steps are proposals
 that can be revised as earlier previews teach us what works.
 
-Current next action: review step 2 tree navigation, then refine it if needed.
-The user accepted the visual refresh and JetBrains Mono. Start step 3 (object
-identity and drawing lenses) after the navigation feedback checkpoint.
+Current next action: review steps 2, 3, and 4 in the rebuilt previews.
+Step 5 (symbol library) has not started.
 
-## Current observations
+## Observations at the start of this plan
 
-Inspected on 2026-09-06:
+Inspected on 2026-09-06, before step 1. Steps 2 to 4 have since addressed the
+tree, badges, inspector, identity, and instance documentation:
 
 - The tree uses small indentation and bold assembly names; its expanded state
   is reconstructed during rendering from the viewed and selected paths.
@@ -201,7 +202,56 @@ opening predictable? Does the tree show enough context without becoming noisy?
 
 ### 3. Introduce object identity and drawing lenses
 
-Status: not started.
+Status: implemented; feedback pending.
+
+Implemented in `pathfinder/crates/pf-eval/src/modules.rs`, the viewer
+(`index.html`, `app.js`, `model.js`), and the example sources; coverage in
+`pathfinder/crates/pf-eval/tests/modules.rs`, `viewer/model.test.mjs`, and
+`viewer/app.test.mjs`.
+
+- New `View(kind=, purpose=, lens=)` declaration attaches presentation metadata
+  to the current instance under `properties.viewer`. It creates no hardware,
+  rejects empty values, unknown lenses, duplicate declarations, and use at
+  `load()` time. `Connector.star` and `probe.star` declare their own identity,
+  so a wrapper module states what it is instead of inheriting a child's type.
+- `PF.identity` resolves a physical type from authored `View(kind=)`, then
+  `Part(kind=)`, then assembly kind, and falls back to the honest `Module` or
+  `Component`. Boxes show name, type, and an authored purpose when present;
+  the full path, type, and purpose remain in the box tooltip.
+- A Lens control offers System overview, Electrical, Fluidic system, Harness,
+  Cabinet, and PCB. Defaults come from `View(lens=)`, then assembly kind, then
+  a single present connection domain; a `Skid` stays System overview rather
+  than becoming a P&ID. The choice is per module, with **Use default** to
+  return. The context line states the current object's type and the active
+  connection domain. Electrical lenses share the renderer and are described as
+  connectivity views.
+- A lens filters presentation only. Hidden objects and connections are counted
+  in a notice with **Show all domains**; a selection outside the lens keeps its
+  details and says so; highlighted ports hidden by the domain filter are
+  reported. Identity, selection, tracing, and connectivity are unchanged.
+- Corner counts became the contextual label `N highlighted ports`. Selecting a
+  boundary box explains that it shows the module's exposed connections to its
+  parent drawing. The inspector opens with type, purpose, parent, connection
+  domains, ports, and nets; the raw record moved behind **Technical details**.
+
+Preview: [stand viewer](../out/stand-1/index.html) and
+[comparison viewer](../out/stand-1-two/index.html), rebuilt for this step.
+
+Validation: `cargo test --workspace`, the nine graph-operation checks, and all
+five Chromium acceptance tests pass. New coverage checks View scoping and
+rejection, identity resolution and its fallbacks, lens defaults per assembly
+and domain, and that lens projection preserves the underlying graph. Two CLI
+tests asserted a literal count of five `</script>` terminators, which the
+step 1 theme bootstrap script made stale; they now compare a hostile render
+against a clean render of the same design, so they still detect an injected
+terminator without hard-coding the template's script count.
+
+Feedback exercise: open `CAB-1` and `W-FIELD-1` and check the default lens and
+context line; switch `plant` between System overview and Fluidic system; select
+the mixed-domain valve `FV-201` while a single-domain lens is active; select a
+`Connections to parent` box inside a module.
+
+Original scope and review criteria:
 
 Give boxes a compact identifier and physical type, with a short purpose only
 when supported by authored data. Reuse reliable assembly/part metadata and
@@ -231,7 +281,70 @@ Do lens defaults help? Is any essential context lost when changing views?
 
 ### 4. Carry native source documentation into the viewer
 
-Status: not started.
+Status: implemented; feedback pending.
+
+Authoring decisions (chosen by the user, 2026-09-06): a component is
+documented by a `doc=` keyword on its own `Component(...)` call, and
+documentation describes the reusable definition, with no call-site note
+mechanism for now. Per-instance wording stays with `View(purpose=)`, which is
+already computed from config.
+
+Implemented in `pathfinder/crates/pf-graph/src/{model.rs,builder.rs}`,
+`pathfinder/crates/pf-eval/src/{lib.rs,globals.rs}`, the viewer
+(`model.js`, `app.js`, `index.html`), and the example sources; coverage in
+`pf-eval/tests/modules.rs`, `pf-graph/tests/graph.rs`, `viewer/model.test.mjs`,
+and `viewer/app.test.mjs`.
+
+- A module's leading string literal becomes its documentation, read from the
+  parsed AST exactly as Starlark and Python define a docstring. It attaches to
+  the instance being evaluated, so it works for the root, for modules that
+  declare assemblies, and for every instance of a repeated definition.
+  Comments, later strings, and a loaded library's own docstring are never
+  adopted. Standard modules that already had docstrings, such as `Cable.star`
+  and `Connector.star`, became documented without further authoring.
+- `Component(..., doc="...")` documents a directly declared component. An
+  empty value is an error, matching `View`.
+- Both paths share one normalization: continuation lines lose their common
+  indentation so an indented triple-quoted string reads as written, blank
+  lines separate paragraphs, and other line breaks are the author's and are
+  preserved.
+- Instances carry an optional `doc` field in the graph. It is omitted when
+  absent, so earlier graphs load unchanged, and it survives save/load and the
+  live refresh path like any other instance data.
+- The inspector shows **Documentation** directly under the object's type and
+  purpose, as plain-text paragraphs with authored line breaks. Objects without
+  documentation show no section. Prose stays off the canvas; the box keeps its
+  short authored purpose.
+- A comparison whose only difference is documentation says "Only the
+  documentation changed. Ports, nets, and connections are unchanged." The
+  record still counts as changed, which is honest, but the wording prevents
+  reading it as a connectivity change.
+- Documented review examples: the stand root, `W-FIELD-1` (harness),
+  `@pf/generics/Connector.star` (connector, pre-existing docstring), and the
+  mixed-domain valve `FV-201`.
+
+Preview: [stand viewer](../out/stand-1/index.html) and
+[comparison viewer](../out/stand-1-two/index.html), rebuilt for this step.
+Screenshots: `out/viewer-docs-light.png` and `out/viewer-docs-dark.png` show
+`FV-201` selected.
+
+Validation: `cargo fmt --all -- --check`, `cargo clippy --workspace
+--all-targets -D warnings`, `cargo test --workspace`, eleven graph-operation
+checks, and six Chromium acceptance tests pass. New coverage checks docstring
+extraction and dedenting, definition documentation on repeated instances,
+absent documentation, library docstrings staying out of the graph, `doc=`
+attachment and rejection, graphs saved without documentation, paragraph
+splitting, documentation-only change detection, and the browser path from
+authored source to inspector including a documentation-only comparison.
+The reviewed golden graph was regenerated; its delta is twelve added `doc`
+fields and no topology change.
+
+Open presentation choice: documentation is rendered as plain text. A small
+Markdown subset was not adopted; nothing in the current examples needed it.
+Search still matches paths, tags, part numbers, and identity, not prose, so
+that every result row can be explained by what it shows.
+
+Original scope:
 
 Implement a small end-to-end documentation path: source → evaluator → saved
 graph → offline viewer. Extract a module's native leading docstring and make it
@@ -366,6 +479,10 @@ tracing, comparison snapshots, and live updates throughout this work.
 | 2026-09-06 | Step 1 typography | Switched the interface font stack to JetBrains Mono, including the installed Nerd Font variant; applied it to prose and controls as well as existing monospace labels. | User likes the visual refresh; JetBrains Mono trial awaiting feedback. Step 2 has not started. |
 | 2026-09-06 | Step 1 accepted | User: “very nice, love it lets continue”. | Keep both palettes and JetBrains Mono; proceed to navigation. |
 | 2026-09-06 | Step 2 | Tree navigation and contextual search implemented; previews rebuilt; all five browser tests and graph-operation checks passed. | Awaiting navigation feedback. Step 3 has not started. |
+| 2026-09-06 | Step 3 | `View()` metadata, identity resolution, drawing lenses, contextual counts, and the reorganized inspector implemented (commit `3578d36`), then recorded here. | Awaiting identity/lens feedback. |
+| 2026-09-06 | Step 3 follow-up | Two stale CLI script-count assertions fixed; full `cargo test --workspace`, graph-operation, and browser checks pass; both previews rebuilt. | Step 4 needs one decision on component documentation syntax before implementation. |
+| 2026-09-06 | Step 4 decisions | User chose `doc=` on `Component(...)` and definition-level documentation only. | Implemented directly afterwards. |
+| 2026-09-06 | Step 4 | Module docstrings, `Component(doc=)`, the graph `doc` field, and inspector documentation implemented; golden graph regenerated; all Rust, graph-operation, and browser checks pass; previews and screenshots rebuilt. | Awaiting documentation feedback. Step 5 has not started. |
 
 When resuming, read this plan, check the latest feedback and repository state,
 and continue the next unfinished step. Update this record before handing back

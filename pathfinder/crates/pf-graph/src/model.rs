@@ -66,6 +66,10 @@ pub struct Instance {
     pub tag: Option<String>,
     #[serde(default)]
     pub part: Option<Part>,
+    /// Authored prose describing this instance. Graphs saved before
+    /// documentation existed simply omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
     #[serde(default)]
     pub properties: Attributes,
     #[serde(default)]

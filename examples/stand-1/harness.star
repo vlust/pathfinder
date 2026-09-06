@@ -1,3 +1,9 @@
+"""Connectorized field harness between the tank skid and the junction box.
+
+Both ends are male connectors on a single cable, so the harness can be
+unplugged and replaced without disturbing the cabinet wiring. Continuity
+belongs to the cable cores; the connectors only mate faces to backs.
+"""
 ITF = config("ITF", Interface)
 length = config("length", mm, default = mm(18000))
 cab = io("cab", ITF)

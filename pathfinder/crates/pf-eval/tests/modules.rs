@@ -70,6 +70,95 @@ fn view_rejects_invalid_or_duplicate_metadata() {
         .contains("load() time"));
 }
 
+#[test]
+fn module_documentation_comes_from_the_leading_docstring_of_each_definition() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "\"\"\"The stand itself.\n\n    Two identical probes, documented once.\n    \"\"\"\nload(\"lib.star\", \"helper\")\nP = Module(\"probe.star\")\nP(name = \"TT-101\")\nP(name = \"TT-102\")\nM = Module(\"plain.star\")\nM(name = \"X1\")\nhelper()\n\"trailing strings are not documentation\"",
+        ),
+        (
+            "probe.star",
+            "\"\"\"Pt100 probe.\n\n      Indented continuation lines keep their relative shape:\n        a nested line stays nested.\n\n    \"\"\"\nComponent(\"TT\", pins = [\"1\", \"2\"])",
+        ),
+        ("plain.star", "# A leading comment is not a docstring.\nComponent(\"C\", pins = [\"1\"])"),
+        ("lib.star", "\"\"\"A loaded library documents itself, not any instance.\"\"\"\ndef helper():\n    pass"),
+    ]);
+    let graph = project.build().unwrap();
+    let doc = |path: &str| {
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == path)
+            .unwrap()
+            .doc
+            .clone()
+    };
+    assert_eq!(
+        doc("plant").unwrap(),
+        "The stand itself.\n\nTwo identical probes, documented once."
+    );
+    assert_eq!(
+        doc("plant/TT-101"),
+        Some(
+            "Pt100 probe.\n\nIndented continuation lines keep their relative shape:\n  a nested line stays nested.".into()
+        ),
+        "documentation belongs to the definition, so every instance carries it"
+    );
+    assert_eq!(doc("plant/TT-101"), doc("plant/TT-102"));
+    assert_eq!(
+        doc("plant/X1"),
+        None,
+        "comments are not adopted as documentation"
+    );
+    assert_eq!(doc("plant/TT-101/TT"), None);
+    assert!(
+        graph.instances.iter().all(|i| i
+            .doc
+            .as_deref()
+            .is_none_or(|doc| !doc.contains("loaded library"))),
+        "a library docstring never becomes instance documentation"
+    );
+    let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
+    assert_eq!(graph, roundtrip);
+}
+
+#[test]
+fn component_documentation_is_attached_at_its_declaration() {
+    let graph = evaluate_source(
+        "plant.star",
+        "Component(\"FV-201\", pins = [\"A1\", \"A2\"], doc = \"\"\"Energize to open.\n\n    The coil is not part of the process path.\n    \"\"\")\nComponent(\"HV-001\", pins = [\"a\"])",
+    )
+    .unwrap();
+    let valve = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/FV-201")
+        .unwrap();
+    assert_eq!(
+        valve.doc.as_deref(),
+        Some("Energize to open.\n\nThe coil is not part of the process path.")
+    );
+    assert_eq!(
+        graph
+            .instances
+            .iter()
+            .find(|i| i.path == "plant/HV-001")
+            .unwrap()
+            .doc,
+        None
+    );
+    for (source, message) in [
+        ("Component(\"C\", doc = \"  \")", "must not be empty"),
+        ("Component(\"C\", doc = 4)", "doc"),
+    ] {
+        let error = evaluate_source("plant.star", source)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
 struct Project(PathBuf);
 impl Project {
     fn new(files: &[(&str, &str)]) -> Self {

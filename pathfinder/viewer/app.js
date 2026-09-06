@@ -211,6 +211,10 @@
       panel.appendChild(el("p",identity.type,"detail-identity"));
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
       if (selected.boundary) panel.appendChild(el("p","These are this module’s exposed connections to its parent drawing, not an additional component.","hint"));
+      if (record.doc) {
+        panel.appendChild(el("h3","Documentation"));
+        for (const paragraph of PF.paragraphs(record.doc)) panel.appendChild(el("p",paragraph,"doc-text"));
+      }
       panel.appendChild(el("p",domains.length ? `Connections: ${domains.map(d=>d === "electrical" ? "Electrical" : "Fluidic").join(" · ")}` : "No connection ports", "hint"));
       if (record.kind === "module") panel.appendChild(button("Open module",()=>enter(id)));
       if (record.parent) panel.appendChild(link("instances",record.parent,"Parent: "+record.parent));
@@ -234,6 +238,9 @@
     const technical = el("details",undefined,"technical-record");
     technical.append(el("summary","Technical details"),el("pre",JSON.stringify(record,null,2))); panel.appendChild(technical);
     if (mark(kind,id) === "changed") {
+      const fields = PF.changedKeys(old[kind].get(id),record);
+      if (fields.length && fields.every(field=>field === "doc"))
+        panel.appendChild(el("p","Only the documentation changed. Ports, nets, and connections are unchanged.","hint"));
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(old[kind].get(id),null,2))); panel.appendChild(details);
     }
   }

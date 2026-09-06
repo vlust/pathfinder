@@ -24,7 +24,13 @@ reg = Component("PR-100", pins = {"inlet": Line("reg_in"), "outlet": Line("reg_o
 fill = DigitalOut24V("fill")
 vent_coil = DigitalOut24V("vent_coil")
 fv = Component("FV-201", pins = {"a": Line("fill_a"), "b": Line("fill_b"), "A1": fill.out, "A2": fill.ret},
-    part = Part(kind = "solenoid-valve"), tag = "FV-201")
+    part = Part(kind = "solenoid-valve"), tag = "FV-201",
+    doc = """Normally closed fill valve, energize to open.
+
+    Ports a and b are the process line; A1 and A2 are the 24 V coil. The
+    two domains share one physical valve but never join: a closed valve
+    carries no continuity, and the coil is not part of the process path.
+    """)
 vv = Component("VV-202", pins = {"a": Line("vent_a"), "b": Line("vent_b"), "A1": vent_coil.out, "A2": vent_coil.ret},
     part = Part(kind = "solenoid-valve"), tag = "VV-202")
 tank = Component("TK-100", pins = {"N1": Line("tank_in"), "N2": Line("tank_pressure"), "N4": Line("tank_out")} |

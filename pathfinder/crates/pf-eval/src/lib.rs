@@ -15,7 +15,7 @@ use starlark::{
     environment::{FrozenModule, Globals, GlobalsBuilder, Module},
     eval::{Evaluator, FileLoader},
     syntax::{
-        ast::{AstStmt, Expr, Stmt},
+        ast::{AstLiteral, AstStmt, Expr, Stmt},
         AstModule, Dialect,
     },
 };
@@ -204,6 +204,51 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
     store.finish(filename)
 }
 
+/// A module's documentation is its own leading string literal, exactly as in
+/// Starlark and Python. Nothing else in the file is adopted as documentation.
+fn module_docstring(ast: &AstModule) -> Option<String> {
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return None;
+    };
+    match &stmts.first()?.node {
+        Stmt::Expression(expr) => match &expr.node {
+            Expr::Literal(AstLiteral::String(text)) => clean_doc(&text.node),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Normalize authored prose: drop the common indentation of the continuation
+/// lines so an indented triple-quoted string reads as written, and drop
+/// surrounding blank lines. Interior blank lines and line breaks are kept.
+pub(crate) fn clean_doc(raw: &str) -> Option<String> {
+    let mut lines = raw.lines();
+    let first = lines.next().unwrap_or_default().trim().to_owned();
+    let rest: Vec<&str> = lines.collect();
+    let indent = rest
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let mut out = vec![first];
+    for line in rest {
+        out.push(if line.len() > indent {
+            line[indent..].trim_end().to_owned()
+        } else {
+            String::new()
+        });
+    }
+    while out.last().is_some_and(|line| line.is_empty()) {
+        out.pop();
+    }
+    while out.first().is_some_and(|line| line.is_empty()) {
+        out.remove(0);
+    }
+    (!out.is_empty()).then(|| out.join("\n"))
+}
+
 fn declaration_sites(ast: &AstModule) -> BTreeSet<String> {
     fn visit(stmt: &AstStmt, ast: &AstModule, out: &mut BTreeSet<String>) {
         match &stmt.node {
@@ -370,6 +415,7 @@ impl Store {
         let ast = AstModule::parse(filename, source.into(), &Dialect::Standard)
             .map_err(|e| EvalError::starlark(e, filename))?;
         let sites = declaration_sites(&ast);
+        let doc = module_docstring(&ast);
         self.push_context(Context {
             path: path.into(),
             label: self.label(path),
@@ -380,6 +426,7 @@ impl Store {
             declaration_sites: sites,
             called_at: called_at.into(),
         })?;
+        self.state.borrow_mut().builder.current_instance_mut().doc = doc;
         let result = (|| {
             let loader = self.loader(&ast, path)?;
             Module::with_temp_heap(|module| {

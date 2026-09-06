@@ -67,11 +67,16 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
 fn html_cannot_be_terminated_by_authored_data() {
     let mut design: Design =
         serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
+    // The template's own script count is the baseline; authored data must not add one.
+    let expected = pf_cli::render_html(&design)
+        .unwrap()
+        .matches("</script>")
+        .count();
     let payload = "</script><script>alert('injected')</script>&\u{2028}__PF_APP_JS__";
     design.instances[0].tag = Some(payload.into());
     let html = pf_cli::render_html(&design).unwrap();
     assert!(!html.contains("<script>alert"));
-    assert_eq!(html.matches("</script>").count(), 5);
+    assert_eq!(html.matches("</script>").count(), expected);
     let data = html
         .split("id=\"design\">")
         .nth(1)
@@ -556,10 +561,14 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
     let current: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
     assert_eq!(current.instances.len(), 68);
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
+    let expected = pf_cli::render_html_against(&current, Some(&baseline))
+        .unwrap()
+        .matches("</script>")
+        .count();
     let mut hostile = baseline.clone();
     hostile.instances[0].tag = Some("</script><script>alert(1)</script>__PF_DESIGN_JSON__".into());
     let safe = pf_cli::render_html_against(&current, Some(&hostile)).unwrap();
-    assert_eq!(safe.matches("</script>").count(), 5);
+    assert_eq!(safe.matches("</script>").count(), expected);
     let old = safe
         .split("id=\"previous\">")
         .nth(1)

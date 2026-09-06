@@ -1,7 +1,7 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -183,4 +183,39 @@ test('served preview refreshes while retaining scope, retries failures, and neve
     assert.equal(await page.evaluate(()=>window.injected),undefined);
     assert.equal(await page.locator('#detail img').count(),0);assert(hits>=3);assert.deepEqual(errors,[]);
   } finally {await page.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('authored documentation reaches the inspector and documentation-only changes are explained',async()=>{
+  const {page,errors}=await open('one');
+  const detail=()=>page.locator('#detail').innerText();
+  assert.match(await detail(),/Reduced GN2 stand: process equipment/,'the root shows its module docstring');
+  await page.locator('#instances button[data-instance="plant/FV-201"]').click();
+  const valve=await detail();
+  assert.match(valve,/Documentation/);
+  assert.match(valve,/Normally closed fill valve, energize to open\./);
+  assert.match(valve,/A1 and A2 are the 24 V coil/,'component doc= prose is shown in full');
+  assert.equal(await page.locator('#detail .doc-text').count(),2,'blank lines separate paragraphs');
+  assert(!(await page.evaluate(()=>document.getElementById('canvas').textContent)).includes('Normally closed fill valve'),'long prose stays off the canvas');
+  await page.locator('#instances button[data-instance="plant/HV-001"]').click();
+  const plain=await detail();
+  assert(!plain.includes('Documentation'),'objects without documentation show no empty section');
+  await enter(page,'plant/W-FIELD-1');
+  assert.match(await detail(),/Connectorized field harness between the tank skid/);
+  await page.locator('#instances button[data-instance="plant/W-FIELD-1/X1"]').click();
+  assert.match(await detail(),/One mating face and its back connections/,'a reused definition documents every instance');
+  assert.deepEqual(errors,[]);
+  // A documentation-only rebuild must not read as a connectivity change.
+  const edited=join(temp,'edited');
+  cpSync(join(root,'examples/stand-1'),edited,{recursive:true});
+  const plant=join(edited,'plant.star');
+  writeFileSync(plant,readFileSync(plant,'utf8').replace('Reduced GN2 stand:','Rewritten GN2 stand:'));
+  execFileSync(pf,['build',plant,'-o',join(temp,'docs'),'--against',artifact('one','design.json')],{encoding:'utf8'});
+  const compared=await open('docs');
+  assert.match(await compared.page.locator('#diff-summary').innerText(),/0 added · 0 removed · 1 changed records/,'rewording a docstring changes one record and no connections');
+  const root_detail=await compared.page.locator('#detail').innerText();
+  assert.match(root_detail,/Rewritten GN2 stand/);
+  assert.match(root_detail,/Only the documentation changed\. Ports, nets, and connections are unchanged\./);
+  await compared.page.locator('#instances button[data-instance="plant/FV-201"]').click();
+  assert(!(await compared.page.locator('#detail').innerText()).includes('Only the documentation changed'),'unchanged objects say nothing about documentation');
+  assert.deepEqual(compared.errors,[]);
 });

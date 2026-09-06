@@ -87,6 +87,15 @@ const PF = (() => {
     }
     return [...new Set(Object.values(binding || {}).flatMap(value => bindingNets(idx, value, seen)))];
   }
+  // Authored prose is plain text. Blank lines separate paragraphs; other line
+  // breaks are the author's and are preserved by the viewer.
+  function paragraphs(doc) {
+    return String(doc || "").split(/\n\s*\n/).map(part => part.replace(/^\n+|\n+$/g, "")).filter(Boolean);
+  }
+  function changedKeys(before, after) {
+    const names = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+    return [...names].filter(name => stable(before?.[name]) !== stable(after?.[name])).sort();
+  }
   function search(idx, query) {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -249,6 +258,6 @@ const PF = (() => {
     const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
     return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys};
 })();
 if (typeof module !== "undefined") module.exports = PF;

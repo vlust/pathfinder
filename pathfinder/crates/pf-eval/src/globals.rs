@@ -222,6 +222,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] properties: Option<Value>,
         #[starlark(require = named)] tag: Option<Value>,
         #[starlark(require = named)] prefix: Option<&str>,
+        #[starlark(require = named)] doc: Option<&str>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
         let mut properties = attributes(properties, "properties")?;
@@ -229,6 +230,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             properties.insert("prefix".into(), prefix.into());
         }
         let tag = optional_string(tag, "tag")?;
+        let doc = doc
+            .map(|text| {
+                crate::clean_doc(text).ok_or_else(|| anyhow!("Component doc must not be empty"))
+            })
+            .transpose()?;
         let part = part
             .filter(|v| !v.is_none())
             .map(|v| {
@@ -302,6 +308,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             instance.part = part;
             instance.properties = properties;
             instance.tag = tag;
+            instance.doc = doc;
         }
         let mut pins = BTreeMap::new();
         for (pin, supplied) in pin_nets {

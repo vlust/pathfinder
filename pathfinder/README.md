@@ -101,8 +101,13 @@ viewer. **Viewing** identifies the current drawing; a filled row identifies
 the selected object (or the owner of a selected port/net). **Locate** reveals
 the selection in the tree. Search results show their parent context and reveal
 the selected result; if **Hide unchanged** hid it, the filter clears to show it.
-Click any box for IO, config, ports, Part, tag, properties, and record data.
-Ports and referenced nets are links to their own details and derived nodes.
+Selecting an object opens its physical type, authored purpose, its
+documentation, parent, connection domains, IO, config, ports, Part, tag, and
+properties. Documentation is shown as authored paragraphs; objects without it
+show no documentation section. The raw record sits behind **Technical
+details**. When a comparison shows a record whose only difference is its
+documentation, the details say so, because connectivity did not change. Ports and referenced nets are links
+to their own details and derived nodes.
 
 The centre shows the current module's children using vendored ELK layered
 layout. Child modules and assemblies expose IO sockets. Cables, tubes, wires,
@@ -110,6 +115,20 @@ and other components marked `edge` become labelled edges; bundles are thick
 edges labelled with their interface. Electrical and fluidic connections have
 different colours. Scroll to pan, use +/− to zoom, and Fit to see the whole
 sheet. Large sheets can be wide; layout is automatic and is not persisted.
+
+Each box shows its name, its physical type, and an authored purpose when one
+exists; the tooltip carries the full path. Types come from `View(kind=)`, then
+`Part(kind=)`, then the assembly kind, and otherwise state only `Module` or
+`Component`. A wrapper module never inherits a child's type.
+
+**Lens** selects the drawing: System overview, Electrical, Fluidic system,
+Harness, Cabinet, or PCB. The default comes from `View(lens=)`, then the
+assembly kind, then a single present connection domain; **Use default**
+returns to it, and the choice is remembered per module for the session. The
+electrical lenses currently share one connectivity renderer. A lens changes
+presentation only: objects and connections it hides are counted in a notice
+with **Show all domains**, a selection outside the lens keeps its details, and
+graph connectivity, tracing, and comparison are unaffected.
 
 Click a port or edge to highlight its derived node. Collapsed boxes show the
 number of highlighted descendant ports. In the detail pane, choose **Use as
@@ -153,7 +172,7 @@ with the standard dialect and these additional globals:
 |---|---|
 | `Net(name=None)` | Create an electrical net |
 | `Line(name=None)` | Create a fluidic net |
-| `Component(name, *, pins=None, part=None, segments=None, properties=None, tag=None, prefix=None)` | Declare a leaf component and return its port handles; an optional prefix is recorded in properties |
+| `Component(name, *, pins=None, part=None, segments=None, properties=None, tag=None, prefix=None, doc=None)` | Declare a leaf component and return its port handles; an optional prefix is recorded in properties, and `doc` documents this component |
 | `Part(**fields)` | Capture arbitrary JSON part metadata |
 | `segment(a, b, *, kind="wire", **attrs)` | Declare unconditional continuity between two nets in the same domain |
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
@@ -163,6 +182,7 @@ with the standard dialect and these additional globals:
 | `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
 | `array(type, n)` | Define a fixed-length array of connections |
 | `Board(**attrs)`, `Cabinet(**attrs)`, `Harness(**attrs)`, `Skid(**attrs)` | Declare the current module's assembly |
+| `View(*, kind=None, purpose=None, lens=None)` | Describe how the current instance is presented: its physical type, a short purpose, and a preferred drawing lens |
 
 `pins` accepts either a dictionary of net handles or a list of electrical pin
 names. A dictionary entry with `None` also declares an unbound electrical pin.
@@ -277,6 +297,46 @@ Omitted fields receive fresh nets. Field access works as `bundle.p` or
 `bundle["p"]`; array values use normal list indexing and slicing. `ITF.fields`
 preserves field declaration order. Non-type fields are interface metadata,
 available through attributes such as `ITF.cable.gauge`.
+
+A module's leading string literal is its documentation, exactly as in Starlark
+and Python, and every instance of that module carries it. Components are
+documented where they are declared, with `doc=`:
+
+```python
+"""Connectorized field harness between the tank skid and the junction box.
+
+Both ends are male connectors on a single cable, so the harness can be
+unplugged without disturbing the cabinet wiring.
+"""
+Component("FV-201", pins = {"a": Line("fill_a"), "A1": fill.out},
+    doc = """Normally closed fill valve, energize to open.
+
+    The coil is not part of the process path.
+    """)
+```
+
+Nothing else becomes documentation: not comments, not a string further down
+the file, and not a loaded library's own docstring. Continuation lines lose
+their common indentation, so an indented triple-quoted string reads as
+written; blank lines separate paragraphs and other line breaks are preserved.
+An empty `doc=` is an error. Documentation describes the definition, so
+repeated instances share it; per-instance wording belongs in `View(purpose=)`,
+which can be computed from config. Instance documentation is saved as the
+optional `doc` field, and graphs written before it existed still load.
+
+`View` records how an instance is presented, not what it is made of. It
+creates no ports, segments, or parts, and stores its fields under the
+instance's `viewer` property:
+
+```python
+View(kind = "connector", purpose = gender + " mating connector", lens = "electrical")
+```
+
+Each field is optional, but a call needs at least one. Blank values, an
+unknown lens, a second `View` on the same instance, and use during `load()`
+are errors. `lens` accepts `overview`, `electrical`, `fluidic`, `harness`,
+`cabinet`, or `pcb`. Because it runs during instance evaluation, `purpose`
+can be derived from config, giving each instance its own wording.
 
 The standard directory includes quantity and assembly exports, a deterministic
 colour palette, and generic `Cable.star` and `Connector.star` modules. The cable

@@ -38,6 +38,7 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         config: Attributes::new(),
         tag: None,
         part: None,
+        doc: None,
         properties: Attributes::new(),
         declarations: Attributes::new(),
         edge: false,
