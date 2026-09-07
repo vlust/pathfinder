@@ -77,6 +77,8 @@ enum Command {
     },
     /// Print a JSON bill of materials grouped by nearest assembly
     Bom(Source),
+    /// Print physical electrical connection endpoints and conductor assignments
+    Connections(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
 }
@@ -217,6 +219,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         Command::Bom(source) => println!(
             "{}",
             serde_json::to_string_pretty(&pf_cli::bom(&load(&source)?))?
+        ),
+        Command::Connections(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&pf_cli::connections(&load(&source)?))?
         ),
         Command::Watch(args) => watch::watch(&args)?,
     }

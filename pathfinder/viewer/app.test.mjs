@@ -40,7 +40,7 @@ test('offline assembly navigation, highlighting, and search',async()=>{
   const requests=[];page.on('request',r=>requests.push(r.url()));
   assert(await page.locator('#canvas g[data-instance="plant/CAB-1"]').count());
   await enter(page,'plant/CAB-1');
-  await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch1.p"]').click();
+  await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:1"]').click();
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted==='16');
   assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/,
     'one click follows the whole potential, across the drawings it reaches');
@@ -147,8 +147,8 @@ test('comparison shows added and removed instances, ports and edges with changes
     assert(await page.locator('#instances button[data-instance="plant/TT-102"]').count());
     assert.equal(await page.locator('#instances button[data-instance="plant/FRAME"]').count(),0);
     await enter(page,'plant/CAB-1');
-    assert(await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"].${state}`).count());
-    await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"].${state}`).click();await ready(page);
+    assert(await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:3"].${state}`).count());
+    await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:3"].${state}`).click();await ready(page);
     // A removed contact is followed through the build that still has it.
     assert.match(await page.locator('#highlight-status').innerText(),
       new RegExp(`16 ports across \\d+ objects${state==='removed'?' \\(previous build\\)':''}`));
@@ -180,7 +180,7 @@ test('served preview refreshes while retaining scope, retries failures, and neve
     assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/CAB-1');
     assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'true','live updates preserve unrelated expanded branches');
     assert.equal(await page.locator('#instances button[data-toggle="plant/CAB-1"]').getAttribute('aria-expanded'),'false','live updates preserve deliberately collapsed branches');
-    assert(await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"]').count());
+    assert(await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:3"]').count());
     const hostile=JSON.parse(content);hostile.instances.find(i=>i.path==='plant/CAB-1/A_RTD').tag='<img src=x onerror="window.injected=1">';content=JSON.stringify(hostile);
     await page.waitForTimeout(1300);
     await page.locator('#canvas g[data-instance="plant/CAB-1/A_RTD"] rect.box').click();
@@ -492,5 +492,20 @@ test('dense drawings keep component labels separate and every connection attache
     assert.equal(await page.evaluate(()=>document.getElementById('layout-status').textContent),'',
       `${scope}: a finished drawing reports nothing`);
   }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('allocated cabinet contacts show physical pins and connection details link to them',async()=>{
+  const {page,errors}=await open('one');
+  await enter(page,'plant/CAB-1');
+  const strip=page.locator('#canvas g[data-instance="plant/CAB-1/X1"]');
+  assert((await strip.locator('.socket-label').allTextContents()).includes('3:a · fill_out'));
+  const connector=page.locator('#canvas g[data-instance="plant/CAB-1/X10"]');
+  assert((await connector.locator('.socket-label').allTextContents()).includes('X:back.3 · fill_out'));
+  await strip.screenshot({path:join(root,'out/viewer-allocated-strip.png')});
+  await page.locator('#canvas g[data-edge-id]').filter({has:page.locator('text.edge-label').filter({hasText:/^fill_out$/})}).locator('text.edge-label').last().click();
+  const detail=await page.locator('#detail').textContent();
+  assert.match(detail,/plant\/CAB-1\/X1\/3:a/);
+  assert.match(detail,/plant\/CAB-1\/X10\/X:back\.3/);
   assert.deepEqual(errors,[]);await page.close();
 });

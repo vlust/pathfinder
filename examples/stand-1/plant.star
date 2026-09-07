@@ -6,12 +6,13 @@ GN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT
 Valves, the regulator, and tank declare ports, not unconditional continuity.
 Only tubes, wires, terminals, and connector contacts join nodes.
 """
-load("//lib/interfaces.star", "field_interface", "Rtd2Wire", "Loop420", "DigitalOut24V")
+load("//lib/interfaces.star", "field_interface", "field_allocation", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent", "Transmitter",
     "LoopSource", "Rtd", "Well")
 
 n_probes = config("n_probes", int, default = 1, allowed = [1, 2, 3, 4, 5, 6, 7, 8])
 Field = field_interface(n_probes)
+assigned = field_allocation(n_probes)
 CabinetModule = Module("cabinet.star")
 JunctionBox = Module("junction.star")
 FieldHarness = Module("harness.star")
@@ -68,13 +69,13 @@ tube("L-005", tank.N4, vv.a, mm(500), bar(40))
 tube("L-006", vv.b, vent.port, mm(3000), bar(40), DN(10))
 
 # Electrical: four short field cables at the default probe count.
-cab = CabinetModule(name = "CAB-1", ITF = Field, n_probes = n_probes)
-jb = JunctionBox(name = "JB-1", ITF = Field, n_probes = n_probes)
-FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field)
-probe_cables = [Cable(name = "W101" if i == 0 else "W%d" % (104 + i), ITF = Rtd2Wire,
+cab = CabinetModule(name = "CAB-1", ITF = Field, n_probes = n_probes, pinout = assigned, positions = assigned)
+jb = JunctionBox(name = "JB-1", ITF = Field, n_probes = n_probes, positions = assigned)
+FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field, pinout = assigned, core_map = assigned)
+probe_cables = [Cable(name = "W101" if i == 0 else "W%d" % (104 + i), ITF = Rtd2Wire, core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH", "2": "BN"},
     A = rtds[i], B = jb.rtd[i], length = mm(2500)) for i in range(n_probes)]
-Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.loop, length = mm(2000))
-Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.do[0], length = mm(2000))
-Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.do[1], length = mm(3000))
+Cable(name = "W102", ITF = Loop420, core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH", "2": "BN"}, A = pressure, B = jb.loop, length = mm(2000))
+Cable(name = "W103", ITF = DigitalOut24V, core_map = {"out": "1", "ret": "2"}, core_colours = {"1": "WH", "2": "BN"}, A = fill, B = jb.do[0], length = mm(2000))
+Cable(name = "W104", ITF = DigitalOut24V, core_map = {"out": "1", "ret": "2"}, core_colours = {"1": "WH", "2": "BN"}, A = vent_coil, B = jb.do[1], length = mm(3000))
 Component("FRAME", part = Part(kind = "stand-frame"))
 Skid(name = "STAND-1")

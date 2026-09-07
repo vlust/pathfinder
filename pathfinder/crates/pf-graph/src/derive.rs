@@ -297,6 +297,48 @@ impl Design {
                         &connector.instance,
                     ));
                 }
+                if face
+                    .connectors
+                    .iter()
+                    .any(|other| other.pinout != connector.pinout)
+                {
+                    return Err(invalid(
+                        &face.bundle,
+                        "mating connector pin allocations disagree",
+                    ));
+                }
+                if !connector.pinout.is_empty() {
+                    let fields = &bundles[face.bundle.as_str()].fields;
+                    if !connector.pinout.keys().eq(fields.keys()) {
+                        return Err(invalid(
+                            &connector.instance,
+                            "pin allocation must cover every face field",
+                        ));
+                    }
+                    let mut used = BTreeSet::new();
+                    for (field, pin) in &connector.pinout {
+                        if pin.trim().is_empty() || !used.insert(pin) {
+                            return Err(invalid(
+                                &connector.instance,
+                                "empty or duplicate physical contact",
+                            ));
+                        }
+                        let port_id = format!("{}:face.{pin}", connector.instance);
+                        let Some(port) = self.ports.iter().find(|port| port.id == port_id) else {
+                            return Err(unknown(
+                                &connector.instance,
+                                "allocated contact",
+                                &port_id,
+                            ));
+                        };
+                        if fields[field] != Binding::Ref(port.net.clone()) {
+                            return Err(invalid(
+                                &port_id,
+                                "allocated contact does not carry its face field",
+                            ));
+                        }
+                    }
+                }
             }
         }
         Ok(())

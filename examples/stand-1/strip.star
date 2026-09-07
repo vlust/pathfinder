@@ -5,13 +5,16 @@ side a and the wire leaving on side b keep their own identity and their own
 names; the terminal gives them the same potential.
 """
 load("//lib/interfaces.star", "terminal")
-load("@pf/symbols.star", "Terminal")
+load("@pf/allocation.star", "allocation")
 ITF = config("ITF", Interface)
-n = config("n", int, default = 0)
+positions = config("positions", dict)
+assigned = allocation(ITF.fields, positions)
+n = config("n", int, default = len(ITF.fields))
+available = [str(i + 1) for i in range(n)]
+_capacity = None if all([p in available for p in assigned.values()]) else fail("terminal position outside strip capacity")
 a = io("a", ITF)
 b = io("b", ITF)
 View(kind = "terminal strip", lens = "electrical")
 
-[terminal(f, a[f], b[f]) for f in ITF.fields]
-[Component("spare%d" % (i + 1), pins = ["a", "b"], part = Part(kind = "spare-terminal"),
-    symbol = Terminal) for i in range(n - len(ITF.fields))]
+[terminal(assigned[f], a[f], b[f], circuit = f) for f in ITF.fields]
+[terminal(p, Net(), Net()) for p in available if p not in assigned.values()]

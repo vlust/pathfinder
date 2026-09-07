@@ -13,7 +13,7 @@ const idx=PF.index(design);
 test('derived potentials span cabinet, contacts, harness, terminals, and field cable',()=>{
   const node=id=>idx.netNode.get(idx.ports.get(id).net);
   const probe=node('plant/TT-101:1');
-  assert.equal(probe.id,node('plant/CAB-1/A_RTD:ch1.p').id,'probe wiring reaches the card');
+  assert.equal(probe.id,node('plant/CAB-1/A_RTD:1').id,'probe wiring reaches the card');
   assert.equal(probe.ports.length,16);
   assert.equal(probe.nets.length,8);
   assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:b').id,'closed equipment is not continuity');
@@ -319,4 +319,25 @@ test('through-segments and anchors orient both ends without changing the project
     for(const edge of view.edges) assert.notEqual(sides.get(edge.a),sides.get(edge.b),scope);
     assert.equal(PF.stable(design),original);
   }
+});
+
+test('physical endpoint labels resolve through wrappers without replacing circuit identity',()=>{
+  const view=PF.projectLens(idx,'plant/CAB-1','electrical');
+  const strip=view.boxes.find(b=>b.id==='plant/CAB-1/X1');
+  const socket=strip.sockets.find(s=>s.name==='a.fill_out');
+  assert.equal(socket.label,'3:a · fill_out');
+  assert.deepEqual(socket.physicalPorts,['plant/CAB-1/X1/3:a']);
+  const connector=view.boxes.find(b=>b.id==='plant/CAB-1/X10');
+  assert.equal(connector.sockets.find(s=>s.name==='back.fill_out').label,'X:back.3 · fill_out');
+  assert(connector.symbol.drawn,'logical interface names still bind the wrapper symbol');
+  const leaf=PF.projectLens(idx,'plant/CAB-1/X10','electrical').boxes.find(b=>b.id==='plant/CAB-1/X10/X');
+  assert(leaf.symbol.drawn,'physical pin names bind the leaf symbol');
+  assert(leaf.sockets.some(s=>s.name==='back.3'&&s.label==='back.3 · fill_out'));
+  assert(view.edges.some(e=>e.label==='fill_out'),'wires retain their circuit labels');
+  const ambiguous=structuredClone(design);
+  ambiguous.ports.push({...idx.ports.get('plant/CAB-1/X1/3:a'),id:'plant/CAB-1/X1/3:extra',name:'extra'});
+  const projected=PF.project(PF.index(ambiguous),'plant/CAB-1');
+  const fanout=projected.boxes.find(b=>b.id===strip.id).sockets.find(s=>s.name==='a.fill_out');
+  assert.equal(fanout.label,undefined,'a fan-out must not be labelled as one arbitrary pin');
+  assert.equal(fanout.physicalPorts.length,2);
 });

@@ -241,8 +241,9 @@
       row.append(document.createTextNode(`${label}: `));
       if (merged.instances.has(box)) row.appendChild(link("instances", box, localName(box) + (boundary ? " (this drawing)" : "")));
       else row.append(document.createTextNode(localName(socket.box)));
-      row.append(document.createTextNode(` · ${socket.name}`));
+      row.append(document.createTextNode(` · ${socket.label || socket.name}`));
       panel.appendChild(row);
+      if (socket.physicalPorts?.length) refs(panel, `${label} physical contacts`, "ports", socket.physicalPorts);
     }
     if (edge.bundle) panel.appendChild(el("p", `Interface ${edge.bundle}. The ${unit}s below stay bundled on this sheet because the connection reaches a product drawn elsewhere.`, "hint"));
     if (carrier) {
@@ -255,7 +256,7 @@
     for (const row of rows) {
       const item = el("li");
       item.appendChild(el("span", row.name, "conductor-name"));
-      const facts = [row.attrs.colour, quantity(row.attrs.gauge), quantity(row.attrs.length), row.kind].filter(Boolean);
+      const facts = [row.attrs.core ? `Core ${row.attrs.core}` : null, row.attrs.colour, quantity(row.attrs.gauge), quantity(row.attrs.length), row.kind].filter(Boolean);
       if (facts.length) item.appendChild(el("span", facts.join(" · "), "conductor-meta"));
       const nets = el("span", undefined, "conductor-nets");
       for (const net of row.nets) nets.append(link("nets", net, netLabel(net)), badge("nets", net));
@@ -501,10 +502,10 @@
         }
         const side=socket=>fixedSides.get(socket.id) || sides?.get(socket.id) || "WEST";
         const counts={WEST:0,EAST:0};
-        const placed=[...box.sockets].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+        const placed=[...box.sockets].sort((a,b)=>(a.physicalName || a.name).localeCompare(b.physicalName || b.name,undefined,{numeric:true}))
           .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
-        const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min(p.socket.name.length,28)*6));
+        const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min((p.socket.label || p.socket.name).length,28)*6));
         const width=box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalSegments.length?100:48),
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
         const height=box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
@@ -617,15 +618,16 @@
           const dot=svg("circle",{cx:p.x+3,cy:p.y+3,r:socket.bundle?5:4,class:`socket ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
           activate(dot,()=>{ if(socket.ports.length) select("ports",socket.ports[0]); else if(socket.nets.length){ nodeHighlight(snapshotFor("nets",socket.nets[0]),socket.nets); selected={kind:"nets",id:socket.nets[0]}; renderDetail(); renderCanvas(); } });
           const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} ${socket.domain==="fluidic"?"lines":"conductors"}`:"one conductor";
-          dot.appendChild(svg("title",{},`${socket.name} · ${detail}\n${socket.nets.map(netLabel).join("\n")}`)); group.appendChild(dot);
+          dot.appendChild(svg("title",{},`${socket.label || socket.name} · ${detail}\n${socket.nets.map(netLabel).join("\n")}`)); group.appendChild(dot);
           if(symbol) {
             const [x,y]=[p.x+3,p.y+3], side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);
             const label={WEST:{x:x+8,y:y-5,"text-anchor":"start"},EAST:{x:x-8,y:y-5,"text-anchor":"end"},
               NORTH:{x:x+7,y:y+13,"text-anchor":"start"},SOUTH:{x:x+7,y:y-7,"text-anchor":"start"}}[side];
-            group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(socket.name,14)));
+            const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : socket.label || socket.name;
+            group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(contactLabel,28)));
           } else {
             const east=p.x>placed.width/2;
-            if(!box.junction) group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+(box.internalSegments.length?-3:7),"text-anchor":east?"end":"start",class:"socket-label"},short(socket.name,28)));
+            if(!box.junction) group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+(box.internalSegments.length?-3:7),"text-anchor":east?"end":"start",class:"socket-label"},short(socket.label || socket.name,28)));
           }
         }
         canvas.appendChild(group);

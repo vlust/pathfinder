@@ -10,6 +10,49 @@ pub fn netlist(design: &Design, domain: pf_graph::Domain) -> Vec<&pf_graph::Node
         .collect()
 }
 
+/// Direct connection requirements, not transitive node membership or a cut list.
+/// Keep fan-outs explicit: a shared net does not specify a wire routing topology.
+pub fn connections(design: &Design) -> serde_json::Value {
+    use pf_graph::Domain;
+    use serde_json::json;
+    let endpoint = |port: &pf_graph::Port| {
+        json!({
+            "port": port.id, "instance": port.instance, "pin": port.name
+        })
+    };
+    let connections: Vec<_> = design.nets.iter().filter(|net| net.domain == Domain::Electrical)
+        .map(|net| {
+            let endpoints: Vec<_> = design.ports.iter().filter(|port| port.net == net.id).map(&endpoint).collect();
+            json!({"net": net.id, "circuit": net.name,
+                "status": match endpoints.len() { 0 | 1 => "unconnected", 2 => "point_to_point", _ => "junction_requires_routing" },
+                "endpoints": endpoints})
+        }).collect();
+    let conductors: Vec<_> = design
+        .segments
+        .iter()
+        .filter(|segment| matches!(segment.kind.as_str(), "core" | "wire"))
+        .filter(|segment| {
+            design
+                .nets
+                .iter()
+                .any(|net| net.id == segment.a && net.domain == Domain::Electrical)
+        })
+        .map(|segment| {
+            let ends = |net: &str| {
+                design
+                    .ports
+                    .iter()
+                    .filter(|port| port.instance == segment.owner && port.net == net)
+                    .map(&endpoint)
+                    .collect::<Vec<_>>()
+            };
+            json!({"segment": segment.id, "owner": segment.owner, "kind": segment.kind,
+                "a": ends(&segment.a), "b": ends(&segment.b), "attributes": segment.attrs})
+        })
+        .collect();
+    json!({"connections": connections, "conductors": conductors})
+}
+
 /// Count each instance Part once under its nearest assembly (or the root).
 /// Full part metadata is the grouping key, preserving distinct generic specs.
 pub fn bom(design: &Design) -> serde_json::Value {

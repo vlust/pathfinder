@@ -446,6 +446,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         face: Value,
         gender: &str,
         component: Value,
+        #[starlark(require = named)] pinout: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
@@ -461,6 +462,26 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             "female" => Gender::Female,
             _ => bail!("connector gender must be male or female"),
         };
+        let pinout = pinout
+            .map(|value| -> anyhow::Result<BTreeMap<String, String>> {
+                let dict = DictRef::from_value(value)
+                    .ok_or_else(|| anyhow!("pinout must be a dictionary"))?;
+                dict.iter()
+                    .map(|(key, value)| {
+                        Ok((
+                            key.unpack_str()
+                                .ok_or_else(|| anyhow!("pinout fields must be strings"))?
+                                .to_owned(),
+                            value
+                                .unpack_str()
+                                .ok_or_else(|| anyhow!("pinout designations must be strings"))?
+                                .to_owned(),
+                        ))
+                    })
+                    .collect()
+            })
+            .transpose()?
+            .unwrap_or_default();
         store
             .state
             .borrow_mut()
@@ -471,6 +492,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 connector: Connector {
                     instance: component.path.clone(),
                     gender,
+                    pinout,
                 },
                 at: location(eval),
             });

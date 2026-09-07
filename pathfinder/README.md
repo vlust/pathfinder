@@ -21,6 +21,7 @@ cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 
 cargo run -p pf-cli -- check ../examples/stand-1/plant.star
 cargo run -p pf-cli -- netlist ../out/stand-1/design.json --domain electrical
 cargo run -p pf-cli -- bom ../out/stand-1/design.json
+cargo run -p pf-cli -- connections ../out/stand-1/design.json
 ```
 
 If Rust is installed but Cargo is not on your PATH, first run
@@ -37,7 +38,7 @@ server, network access, or viewer build step.
 stand, including valves with ports in both domains, six tubes, a cabinet,
 a junction box, a field harness, and four short field cables. Both enclosures
 land their wiring on terminal strips; the harness plugs into the cabinet and
-arrives at the junction box as crimped lead ends. The default build has 67
+arrives at the junction box as crimped lead ends. The default build has 66
 instances, 156 ports, 62 segments, and 26 nodes.
 Change the root config default or pass `--config n_probes=2` to add a probe,
 its cable, two terminals in each strip, two crimped lead ends in the harness,
@@ -239,7 +240,7 @@ another assembly, so a potential can be read across the drawings it reaches.
 The node is the whole potential: every net joined by a physical segment, with
 its branches. Components never implicitly join their own ports, so a closed
 valve is two potentials, not one. The stand's `plant/TT-101:1` reaches
-`plant/CAB-1/A_RTD:ch1.p` over 16 ports through probe cable, junction-box
+`plant/CAB-1/A_RTD:1` over 16 ports through probe cable, junction-box
 terminal, harness cable, crimped lead end, harness connector, cabinet
 connector, and cabinet terminal.
 
@@ -466,6 +467,56 @@ The connector records one segment per contact and registers its face. Each
 face bundle must be used by exactly one male and one female connector.
 Registered connectors remain boxes in the graph's rendering hints even though
 their contacts declare continuity.
+
+## Physical allocations
+
+`Component(pins={"A1": signal})` separates a physical pin designation from its
+connected net. Module IO continues to describe logical interfaces. The viewer
+resolves a module contact to descendant ports on the same direct net and shows
+the physical endpoint alongside the circuit, when that endpoint is unique.
+It retains logical socket names internally for symbols and grouping; drawing
+anchor numbers never allocate hardware pins. Ambiguous contacts retain their
+logical label and expose all physical endpoints in connection details.
+
+The generic connector accepts `pinout`, a dictionary from every interface field
+to its physical contact designation:
+
+```python
+Connector(name = "J1", ITF = Signals, face = mating, back = internal,
+    gender = "female", pinout = {"enable": "7", "return_": "2"})
+```
+
+Its component pins become `face.7`, `back.7`, `face.2`, and `back.2`. Both mating
+halves must declare the same assignment. Missing fields, duplicate designations,
+and disagreement between mating pinouts fail validation. Saved graphs also
+validate that each allocated face contact actually carries the declared field.
+Older graphs and connector calls without `pinout` keep logical contact names;
+a pair with only one allocated half fails rather than assuming a mapping.
+
+Cables accept `core_map` with the same field-to-designation shape and require
+`core_colours` keyed by physical core ID when allocated:
+
+```python
+Cable(name = "W1", ITF = Signals, A = source, B = destination,
+    core_map = {"enable": "7", "return_": "2"},
+    core_colours = {"7": "GN", "2": "BN"})
+```
+
+Allocated core segments record `core` and `circuit` alongside colour, gauge,
+and length. Without allocation, existing `colours` lists remain in interface
+field order. Assignments are explicit design data, not manufacturer validation.
+The stand example's numbered terminal strips accept `positions` and reject
+positions outside their configured capacity. Unused positions contain spare
+through-terminals with the same continuity as allocated ones.
+
+`pf connections SOURCE` emits JSON with `connections` (direct electrical nets,
+circuit names, component-pin endpoints, and a status) and `conductors` (declared
+wire/core segments with their endpoints and attributes). Status is
+`point_to_point`, `unconnected`, or `junction_requires_routing`. It never expands
+a transitive potential into invented wire runs or chooses an order for branches.
+Connector mating is included among the connection requirements. The report is
+not a cut list or a certification that every component has been physically
+allocated; legacy logical pins remain visible as authored.
 
 ## Graph API
 

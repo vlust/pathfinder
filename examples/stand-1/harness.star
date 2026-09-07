@@ -5,7 +5,10 @@ disturbing the cabinet wiring. The junction-box end is flying leads: every core
 is crimped into a ferrule and lands on its own terminal. Continuity belongs to
 the cable cores and those crimps; the connector only mates its face to its back.
 """
+load("@pf/colours.star", "iec_pair_colours")
 ITF = config("ITF", Interface)
+pinout = config("pinout", dict)
+core_map = config("core_map", dict)
 length = config("length", mm, default = mm(18000))
 cab = io("cab", ITF)
 jb = io("jb", ITF)
@@ -14,7 +17,8 @@ Cable = Module("@pf/generics/Cable.star")
 Leads = Module("leads.star")
 A = ITF("A")
 B = ITF("B")
-Connector(name = "X1", ITF = ITF, face = cab, back = A, gender = "male")
-Cable(name = "W1", ITF = ITF, A = A, B = B, length = length)
-Leads(name = "E1", ITF = ITF, a = B, b = jb)
+Connector(name = "X1", ITF = ITF, face = cab, back = A, gender = "male", pinout = pinout)
+Cable(name = "W1", ITF = ITF, A = A, B = B, length = length, core_map = core_map,
+    core_colours = {str(i + 1): c for i, c in enumerate(iec_pair_colours(len(ITF.fields)))})
+Leads(name = "E1", ITF = ITF, a = B, b = jb, core_map = core_map)
 Harness(name = "W-FIELD-1")

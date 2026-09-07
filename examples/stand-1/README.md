@@ -8,7 +8,7 @@ cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stan
 cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star --config n_probes=2 --against out/stand-1/design.json -o out/stand-1-two
 ```
 
-Open `out/stand-1/index.html`. Enter CAB-1 and click the card's `ch1.p`
+Open `out/stand-1/index.html`. Enter CAB-1 and click the card's `1`
 port, then return to the plant: every object carrying that potential is
 recoloured. It is one node of 16 ports reaching `plant/TT-101:1` through the
 probe cable, junction-box terminal, harness cable, crimped lead end, harness
@@ -17,8 +17,8 @@ drawing follows its potential the same way. Open `out/stand-1-two/index.html` an
 to see the additional hardware. The default has one Pt100 probe and four short
 field cables: W101 (temperature), W102 (pressure), W103 (fill valve), and W104
 (vent valve). Increasing `n_probes` adds TT-102, W105, two terminals in each
-strip, two harness lead ends, another tank well, and RTD card pins `ch2.p` and
-`ch2.n`. Values from
+strip, two harness lead ends, another tank well, and RTD card pins `3` and
+`4`. Values from
 1 to 8 are supported. Existing probe nodes retain their IDs and membership.
 The configurable connector and RTD card are generic parts, not fixed-capacity
 manufacturer products.
@@ -51,3 +51,52 @@ See [the Pathfinder README](../../pathfinder/README.md) for `check`, `netlist`,
 The cabinet also exposes `n_terminals`: `--config n_probes=2 --config
 CAB-1.n_terminals=8` reports the shortage at the cabinet source location.
 `CAB-1.n_terminals=12` supplies the ten allocated and two spare terminals.
+
+## Physical assignments
+
+The example now assigns strip positions, connector contacts, cable cores, and
+card pins explicitly. These are design assignments for generic hardware, not a
+verified manufacturer pinout. Strip positions and core IDs must be marked on
+the built assemblies; `a`/`b` distinguish the two terminal clamp sides, and
+`face`/`back` distinguish a connector contact's mating and termination sides.
+Select real products and map their actual markings before releasing assembly
+instructions. Connector orientation, product compatibility, and individual
+cabinet wire lengths are still unspecified.
+
+`lib/interfaces.star:field_allocation()` declares the default allocation:
+
+| Circuit | Strip position / connector contact / harness core |
+| --- | --- |
+| `loop_p`, `loop_n` | `1`, `2` |
+| `fill_out`, `fill_ret` | `3`, `4` |
+| `vent_out`, `vent_ret` | `5`, `6` |
+| `rtd1_p`, `rtd1_n` | `7`, `8` |
+| Additional probe pairs | `9`/`10`, then subsequent pairs |
+
+The example uses the same numbers along the harness route, but the assignments
+are independent: cabinet `positions` and `pinout`, junction-box `positions`,
+and harness `pinout` and `core_map` can differ. Both mating connector halves
+must assign each circuit to the same contact. The generic RTD card uses pins
+`1`/`2` for the first probe, `3`/`4` for the second; the digital output card
+uses `1`/`2` for fill and `3`/`4` for vent. Short field cables use cores `1`/`2`.
+Cable colours are assigned by core ID, so circuit field order does not define
+which colour a numbered core has. Colours repeat on larger harnesses; core
+numbers provide the unique identification.
+
+In the cabinet drawing, `3:a · fill_out` identifies terminal position 3,
+clamp a, carrying the fill output. `X:back.3 · fill_out` identifies the actual
+connector component X, contact 3, on its termination side. Logical interface
+names remain on assembly boundaries and in technical details.
+
+Export the direct electrical connections and conductor details:
+
+```sh
+pathfinder/target/debug/pf connections out/stand-1/design.json > out/stand-1/connections.json
+```
+
+Each connection lists its actual component pins. Cable records include core
+ID, circuit, colour, gauge, and length. This report describes connections,
+including connector mating, rather than declaring a separate wire for every
+row. Nets with more than two endpoints are flagged `junction_requires_routing`;
+the graph does not specify their wire routing order. Unconnected nets remain
+visible. This is a connection schedule, not a complete manufacturing cut list.

@@ -866,3 +866,126 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
         assert_eq!(error.diagnostic.level, pf_graph::Level::Error);
     }
 }
+
+#[test]
+fn explicit_connector_pinouts_bind_physical_contacts_and_reject_mismatches() {
+    let source = r#"
+T = interface(fill = Net, return_ = Net)
+C = Module("@pf/generics/Connector.star")
+face = T("face")
+C(name = "J", ITF = T, face = face, back = T("back_j"), gender = "female", pinout = {"fill": "7", "return_": "2"})
+C(name = "P", ITF = T, face = face, back = T("back_p"), gender = "male", pinout = {"return_": "2", "fill": "7"})
+"#;
+    let project = Project::new(&[("plant.star", source)]);
+    let graph = project.build().unwrap();
+    let pin = graph
+        .ports
+        .iter()
+        .find(|p| p.id == "plant/J/X:face.7")
+        .unwrap();
+    assert_eq!(pin.net, "plant/net:face.fill");
+    assert_eq!(graph.faces[0].connectors[0].pinout["fill"], "7");
+    let mut restored: Design =
+        serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
+    restored.derive_nodes().unwrap();
+    assert_eq!(graph, restored);
+    restored.faces[0].connectors[0]
+        .pinout
+        .insert("fill".into(), "9".into());
+    assert!(restored
+        .derive_nodes()
+        .unwrap_err()
+        .to_string()
+        .contains("allocations disagree"));
+    // Matching metadata is insufficient if it disagrees with the actual port nets.
+    let mut corrupt = graph.clone();
+    for connector in &mut corrupt.faces[0].connectors {
+        connector.pinout.insert("fill".into(), "2".into());
+        connector.pinout.insert("return_".into(), "7".into());
+    }
+    assert!(corrupt
+        .derive_nodes()
+        .unwrap_err()
+        .to_string()
+        .contains("does not carry"));
+    for (mapping, message) in [
+        (
+            "{\"fill\": \"2\", \"return_\": \"7\"}",
+            "allocations disagree",
+        ),
+        ("{\"fill\": \"7\"}", "cover every interface field"),
+        (
+            "{\"fill\": \"7\", \"return_\": \"7\"}",
+            "duplicate physical designation",
+        ),
+        (
+            "{\"fill\": \"7\", \"return_\": \"2\", \"extra\": \"3\"}",
+            "cover every interface field",
+        ),
+        ("{\"fill\": 7, \"return_\": \"2\"}", "nonempty strings"),
+        ("{\"fill\": \" \", \"return_\": \"2\"}", "nonempty strings"),
+    ] {
+        let changed = source.replace("{\"return_\": \"2\", \"fill\": \"7\"}", mapping);
+        let invalid = Project::new(&[("plant.star", &changed)]);
+        let error = invalid.build().unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
+fn cable_core_assignment_is_independent_of_interface_field_order() {
+    for fields in ["fill = Net, return_ = Net", "return_ = Net, fill = Net"] {
+        let source = format!(
+            r#"
+T = interface({fields})
+C = Module("@pf/generics/Cable.star")
+C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "return_": "2"}}, core_colours = {{"7": "GN", "2": "BN"}})
+"#
+        );
+        let project = Project::new(&[("plant.star", &source)]);
+        let graph = project.build().unwrap();
+        assert_eq!(
+            graph
+                .ports
+                .iter()
+                .find(|p| p.id == "plant/W1/W:A.7")
+                .unwrap()
+                .net,
+            "plant/net:A.fill"
+        );
+        let core = graph
+            .segments
+            .iter()
+            .find(|s| s.attrs.get("core") == Some(&json!("7")))
+            .unwrap();
+        assert_eq!(core.attrs["circuit"], "fill");
+        assert_eq!(core.attrs["colour"], "GN");
+        assert_eq!(core.a, "plant/net:A.fill");
+        assert_eq!(core.b, "plant/net:B.fill");
+    }
+}
+
+#[test]
+fn allocated_cables_require_complete_physical_colour_assignments() {
+    for colours in [
+        "None",
+        "{}",
+        "{\"1\": \"WH\"}",
+        "{\"1\": \"WH\", \"2\": \"BN\", \"3\": \"GN\"}",
+        "{\"1\": \"\", \"2\": \"BN\"}",
+    ] {
+        let source = format!(
+            r#"
+T = interface(p = Net, n = Net)
+C = Module("@pf/generics/Cable.star")
+C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}, core_colours = {colours})
+"#
+        );
+        let project = Project::new(&[("plant.star", &source)]);
+        let error = project.build().unwrap_err().to_string();
+        assert!(
+            error.contains("core_colours") || error.contains("core colours"),
+            "{error}"
+        );
+    }
+}

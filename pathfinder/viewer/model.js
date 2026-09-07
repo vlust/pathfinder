@@ -118,7 +118,7 @@ const PF = (() => {
     }));
     // Separate lanes keep extensions from crossing another representation. For
     // drawings with top/bottom anchors, separate both axes to reserve those lanes.
-    const marginX = Math.max(24,...parts.flatMap(p=>p.sockets.map(s=>Math.min(s.name.length,14)*6+16)));
+    const marginX = Math.max(24,...parts.flatMap(p=>p.sockets.map(s=>Math.min((s.physicalName || s.name).length,28)*6+16)));
     const widest = Math.max(...parts.map(p=>p.def.width));
     let offsetX = marginX, offsetY = 32;
     for (const part of parts) {
@@ -427,6 +427,21 @@ const PF = (() => {
       if (item.conductors > 1) item.label = `${name || item.bundle || circuit} · ${item.conductors} ${item.domain === "fluidic" ? "lines" : "wires"}`;
       else if (name) item.label = carried.get(item.carrier) > 1 ? `${name} · ${circuit}` : name;
       else item.label = circuit || item.nets[0];
+    }
+    // Keep logical socket names for interface grouping and symbol bindings.
+    // Physical labels are resolved from actual descendant ports on this net,
+    // never from a symbol row or from the transitive electrical potential.
+    for (const socket of sockets.values()) {
+      const box = byId.get(socket.box);
+      if (!box.instance || box.boundary || box.instance.assembly || socket.bundle || socket.domain !== 'electrical') continue;
+      const ports = idx.design.ports.filter(p => within(p.instance, box.id) && socket.nets.includes(p.net));
+      socket.physicalPorts = ports.map(p => p.id);
+      if (ports.length !== 1) continue; // A fan-out has no single physical endpoint.
+      const port = ports[0];
+      const endpoint = port.instance === box.id ? port.name : `${port.instance.slice(box.id.length + 1)}:${port.name}`;
+      const circuit = (idx.nets.get(port.net)?.name || '').replace(/^io\./, '').split('.').at(-1);
+      socket.physicalName = endpoint;
+      socket.label = circuit && circuit !== endpoint ? `${endpoint} · ${circuit}` : endpoint;
     }
     // An io group with nothing attached in this drawing, such as an unused
     // shield, would render as an empty off-page box.

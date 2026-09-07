@@ -266,17 +266,14 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     for path in [
         "plant/TT-102",
         "plant/W105/W",
-        "plant/CAB-1/X1/rtd2_p",
-        "plant/JB-1/X2/rtd2_n",
+        "plant/CAB-1/X1/9",
+        "plant/JB-1/X2/10",
     ] {
         assert!(delta.instances.added.contains(&path.into()), "{path}");
     }
-    assert!(delta
-        .ports
-        .added
-        .contains(&"plant/CAB-1/A_RTD:ch2.p".into()));
-    for pole in ["p", "n"] {
-        let port = format!("plant/CAB-1/A_RTD:ch1.{pole}");
+    assert!(delta.ports.added.contains(&"plant/CAB-1/A_RTD:3".into()));
+    for pin in ["1", "2"] {
+        let port = format!("plant/CAB-1/A_RTD:{pin}");
         let old = before
             .nodes
             .iter()
@@ -294,7 +291,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         .iter()
         .find(|n| n.ports.contains(&"plant/TT-102:1".into()))
         .unwrap();
-    assert!(added.ports.contains(&"plant/CAB-1/A_RTD:ch2.p".into()));
+    assert!(added.ports.contains(&"plant/CAB-1/A_RTD:3".into()));
     assert_eq!(added.ports.len(), 16);
     // The fill valve has no unconditional path between inlet and outlet.
     let inlet = before
@@ -737,4 +734,111 @@ fn scoped_config_reports_terminal_allocation_at_source() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+}
+
+#[test]
+fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
+    let graph = pf_eval::evaluate(&stand()).unwrap();
+    let output = cli(&["connections"], &stand());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report, pf_cli::connections(&graph));
+    let connection = report["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["net"] == "plant/CAB-1/net:back.fill_out")
+        .unwrap();
+    assert_eq!(connection["status"], "point_to_point");
+    let ports: Vec<_> = connection["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["port"].as_str().unwrap())
+        .collect();
+    assert_eq!(ports, ["plant/CAB-1/X1/3:a", "plant/CAB-1/X10/X:back.3"]);
+    let core = report["conductors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["owner"] == "plant/W-FIELD-1/W1/W" && row["attributes"]["core"] == "3")
+        .unwrap();
+    assert_eq!(core["a"][0]["pin"], "A.3");
+    assert_eq!(core["b"][0]["pin"], "B.3");
+    assert_eq!(core["attributes"]["circuit"], "fill_out");
+    assert_eq!(core["attributes"]["colour"], "GN");
+    let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();
+    let report = pf_cli::connections(&branch);
+    assert_eq!(report["connections"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        report["connections"][0]["status"],
+        "junction_requires_routing"
+    );
+    assert_eq!(
+        report["connections"][0]["endpoints"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(report["conductors"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn strip_positions_and_connector_pins_can_be_allocated_independently() {
+    let positions = serde_json::json!({"loop_p":"3", "loop_n":"2", "fill_out":"1", "fill_ret":"4", "vent_out":"5", "vent_ret":"6", "rtd1_p":"7", "rtd1_n":"8"});
+    let graph = pf_eval::evaluate_with_options(
+        &stand(),
+        &pf_eval::EvaluateOptions {
+            config: [("CAB-1.positions".into(), positions.clone())].into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        graph
+            .ports
+            .iter()
+            .find(|p| p.id == "plant/CAB-1/X1/1:a")
+            .unwrap()
+            .net,
+        "plant/CAB-1/net:back.fill_out"
+    );
+    assert_eq!(
+        graph
+            .ports
+            .iter()
+            .find(|p| p.id == "plant/CAB-1/X10/X:back.3")
+            .unwrap()
+            .net,
+        "plant/CAB-1/net:back.fill_out"
+    );
+    let mut positions = positions;
+    positions["fill_out"] = serde_json::json!("10");
+    let mut options = pf_eval::EvaluateOptions {
+        config: [("CAB-1.positions".into(), positions)].into(),
+        ..Default::default()
+    };
+    assert!(pf_eval::evaluate_with_options(&stand(), &options)
+        .unwrap_err()
+        .to_string()
+        .contains("outside strip capacity"));
+    options
+        .config
+        .insert("CAB-1.n_terminals".into(), serde_json::json!(10));
+    let graph = pf_eval::evaluate_with_options(&stand(), &options).unwrap();
+    for spare in ["1", "9"] {
+        let a = format!("plant/CAB-1/X1/{spare}:a");
+        let b = format!("plant/CAB-1/X1/{spare}:b");
+        let node = graph.nodes.iter().find(|n| n.ports.contains(&a)).unwrap();
+        assert_eq!(
+            node.ports,
+            [a, b],
+            "spare terminals retain physical continuity"
+        );
+    }
 }

@@ -188,6 +188,9 @@ pub enum Gender {
 pub struct Connector {
     pub instance: String,
     pub gender: Gender,
+    /// Circuit field to physical contact designation; empty for legacy designs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinout: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
