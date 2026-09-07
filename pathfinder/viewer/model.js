@@ -25,6 +25,126 @@ const PF = (() => {
       purpose: textValue(view.purpose),
     };
   }
+  // A symbol is a presentation of an instance that already exists. The active
+  // lens chooses which drawing applies, then that lens's connection domain,
+  // then the "default" drawing.
+  function symbolFor(idx, instance, lens) {
+    const views = instance?.symbol;
+    if (!views) return null;
+    const view = [lens, lenses[lens]?.domain, "default"].find(key => key && views[key]);
+    if (!view) return null;
+    const reference = views[view];
+    return {view, name: reference.name, bindings: reference.anchors || {}, def: idx.symbols.get(reference.name) || null};
+  }
+  // Every contact reaches an anchor or the symbol is not used: a drawing that
+  // quietly hid a connection would be worse than a labelled box. A symbol the
+  // graph does not define is reported the same way.
+  function placeSymbol(symbol, sockets) {
+    if (!symbol) return null;
+    if (!symbol.def) return {...symbol, drawn: false, missing: true, unplaced: sockets.map(s => s.name)};
+    const taken = new Set(), anchors = new Map(), unplaced = [];
+    for (const socket of sockets) {
+      const anchor = Object.keys(symbol.def.anchors)
+        .find(name => !taken.has(name) && (symbol.bindings[name] || name) === socket.name);
+      if (anchor === undefined) { unplaced.push(socket.name); continue; }
+      taken.add(anchor); anchors.set(socket.id, anchor);
+    }
+    return {...symbol, drawn: !unplaced.length, missing: false, unplaced, anchors};
+  }
+  function attachSymbols(idx, boxes, lens) {
+    for (const box of boxes) {
+      if (box.boundary || box.junction) { box.symbol = null; continue; }
+      const domains = instanceDomains(idx, box.instance.path);
+      // Domain drawings remain independent. The overview only supplies their
+      // shared physical frame; a single-domain lens never sees the other art.
+      if (!lenses[lens]?.domain && domains.length > 1 &&
+          (box.instance.kind === "component" || domains.some(domain => box.instance.symbol?.[domain]))) {
+        const parts = domains.map(domain => ({domain,
+          sockets: box.sockets.filter(socket => socket.domain === domain),
+          symbol: placeSymbol(symbolFor(idx, box.instance, domain), box.sockets.filter(socket => socket.domain === domain))}));
+        box.symbol = groupSymbols(parts);
+      } else box.symbol = placeSymbol(symbolFor(idx, box.instance, lens), box.sockets);
+    }
+    return boxes;
+  }
+  const anchorSide = (def,x,y) =>
+    [[x,"WEST"],[def.width-x,"EAST"],[y,"NORTH"],[def.height-y,"SOUTH"]].sort((a,b)=>a[0]-b[0])[0][1];
+  // Fixed symbol anchors and real through-segments give the layout a consistent
+  // reading direction. This is presentation only, never an assertion of flow.
+  function presentationSides(idx, boxes, edges, sockets) {
+    const sides = new Map();
+    for (const box of boxes) {
+      if (box.symbol?.drawn) {
+        for (const socket of box.sockets) {
+          const [x,y] = box.symbol.def.anchors[box.symbol.anchors.get(socket.id)];
+          sides.set(socket.id,box.symbol.sides?.get(socket.id) || anchorSide(box.symbol.def,x,y));
+        }
+      } else if (box.instance && !box.boundary) {
+        const ends = new Map();
+        for (const segment of idx.design.segments.filter(s=>within(s.owner,box.instance.path)))
+          for (const [net,side] of [[segment.a,"WEST"],[segment.b,"EAST"]]) {
+            if (!ends.has(net)) ends.set(net,new Set());
+            ends.get(net).add(side);
+          }
+        for (const socket of box.sockets) {
+          const seen = new Set(socket.nets.flatMap(net=>[...(ends.get(net) || [])]));
+          if (seen.size === 1) sides.set(socket.id,[...seen][0]);
+        }
+      }
+    }
+    const partners = new Map();
+    for (const edge of edges) for (const [a,b] of [[edge.a,edge.b],[edge.b,edge.a]]) {
+      if (!partners.has(a)) partners.set(a,[]);
+      partners.get(a).push(b);
+    }
+    for (const [id,others] of partners) if (!sides.has(id)) {
+      const seen = new Set(others.map(other=>sides.get(other)).filter(side=>side === "WEST" || side === "EAST"));
+      if (seen.size === 1) sides.set(id,[...seen][0] === "WEST" ? "EAST" : "WEST");
+    }
+    return sides;
+  }
+  function groupSymbols(parts) {
+    for (const part of parts) {
+      if (part.symbol?.drawn) { part.def = part.symbol.def; part.anchors = part.symbol.anchors; }
+      else {
+        // A missing or incomplete representation falls back in its own domain,
+        // without hiding contacts or taking away the other domain's drawing.
+        const width = 104, height = Math.max(48, 24 + part.sockets.length * 24);
+        part.def = {width,height,anchors:Object.fromEntries(part.sockets.map((s,i)=>[s.id,[0,32+i*24]])),
+          draw:[{d:`M 0 0 H ${width} V ${height} H 0 Z`,fill:"surface"}]};
+        part.anchors = new Map(part.sockets.map(s=>[s.id,s.id]));
+      }
+    }
+    const vertical = parts.every(part => [...part.anchors.values()].every(name => {
+      const [x,y] = part.def.anchors[name];
+      return ["WEST","EAST"].includes(anchorSide(part.def,x,y));
+    }));
+    // Separate lanes keep extensions from crossing another representation. For
+    // drawings with top/bottom anchors, separate both axes to reserve those lanes.
+    const marginX = Math.max(24,...parts.flatMap(p=>p.sockets.map(s=>Math.min(s.name.length,14)*6+16)));
+    const widest = Math.max(...parts.map(p=>p.def.width));
+    let offsetX = marginX, offsetY = 32;
+    for (const part of parts) {
+      part.x = offsetX + (vertical ? (widest-part.def.width)/2 : 0); part.y = offsetY;
+      offsetY += part.def.height + 40;
+      if (!vertical) offsetX += part.def.width + 40;
+    }
+    const width = Math.max(...parts.map(p=>p.x+p.def.width)) + marginX, height = offsetY - 16;
+    const anchors = {}, bindings = new Map(), sides = new Map();
+    for (const part of parts) {
+      part.extensions = [];
+      for (const socket of part.sockets) {
+        const [x,y] = part.def.anchors[part.anchors.get(socket.id)];
+        const side = anchorSide(part.def,x,y), start = [part.x+x,part.y+y];
+        const end = {WEST:[0,start[1]],EAST:[width,start[1]],NORTH:[start[0],0],SOUTH:[start[0],height]}[side];
+        anchors[socket.id] = end; bindings.set(socket.id,socket.id); sides.set(socket.id,side);
+        part.extensions.push({d:`M ${start.join(" ")} L ${end.join(" ")}`});
+      }
+    }
+    return {drawn:true,grouped:true,parts,anchors:bindings,sides,
+      name:parts.map(p=>p.symbol?.name || `${p.domain} connections`).join(" + "),
+      def:{width,height,anchors}};
+  }
   function instanceDomains(idx, path) {
     const nets = Object.values(idx.instances.get(path)?.io || {}).flatMap(binding=>bindingNets(idx,binding));
     const domains = new Set([...idx.design.ports.filter(p=>within(p.instance,path)).map(p=>p.domain), ...nets.map(n=>idx.nets.get(n)?.domain)]);
@@ -45,6 +165,9 @@ const PF = (() => {
   function index(design) {
     const result = {design};
     for (const kind of kinds) result[kind] = new Map(design[kind].map(record => [key(kind, record), record]));
+    // Shared geometry is indexed separately; its changes mark the instances
+    // that actually use it, rather than counting extra physical objects.
+    result.symbols = new Map((design.symbols || []).map(symbol => [symbol.id, symbol]));
     result.netNode = new Map();
     result.instancePorts = new Map();
     for (const node of design.nodes) for (const net of node.nets) result.netNode.set(net, node);
@@ -56,6 +179,8 @@ const PF = (() => {
   }
   function compare(before, after) {
     const changes = {};
+    const oldSymbols = new Map((before?.symbols || []).map(s=>[s.id,s]));
+    const newSymbols = new Map((after.symbols || []).map(s=>[s.id,s]));
     for (const kind of kinds) {
       const old = new Map((before?.[kind] || []).map(r => [key(kind, r), r]));
       const now = new Map(after[kind].map(r => [key(kind, r), r]));
@@ -63,7 +188,8 @@ const PF = (() => {
       if (!before) continue;
       for (const [id, record] of now) {
         if (!old.has(id)) changes[kind].set(id, "added");
-        else if (stable(record) !== stable(old.get(id))) changes[kind].set(id, "changed");
+        else if (stable(record) !== stable(old.get(id)) || (kind === "instances" &&
+          Object.values(record.symbol || {}).some(ref=>stable(oldSymbols.get(ref.name)) !== stable(newSymbols.get(ref.name))))) changes[kind].set(id, "changed");
       }
       for (const id of old.keys()) if (!now.has(id)) changes[kind].set(id, "removed");
     }
@@ -71,11 +197,33 @@ const PF = (() => {
   }
   function union(before, after) {
     const result = {...after};
+    const symbols = new Map((before?.symbols || []).map(s => [s.id, s]));
+    for (const symbol of after.symbols || []) symbols.set(symbol.id, symbol);
     for (const kind of kinds) {
       const records = new Map((before?.[kind] || []).map(r => [key(kind, r), r]));
       for (const r of after[kind]) records.set(key(kind, r), r);
       result[kind] = [...records.values()].sort((a, b) => key(kind, a).localeCompare(key(kind, b)));
     }
+    // Removed hardware retains its old drawing when the current snapshot has
+    // redefined that name. These aliases exist only in the display projection.
+    const currentInstances = new Set(after.instances.map(i=>i.path));
+    const oldSymbols = new Map((before?.symbols || []).map(s=>[s.id,s]));
+    const aliases = new Map();
+    result.instances = result.instances.map(instance=>{
+      if (currentInstances.has(instance.path) || !instance.symbol) return instance;
+      const refs = Object.fromEntries(Object.entries(instance.symbol).map(([view,ref])=>{
+        const def = oldSymbols.get(ref.name);
+        if (!def || stable(def) === stable(symbols.get(ref.name))) return [view,ref];
+        if (!aliases.has(ref.name)) {
+          let id = `previous.${aliases.size}`;
+          while (symbols.has(id)) id += ".old";
+          symbols.set(id,{...def,id}); aliases.set(ref.name,id);
+        }
+        return [view,{...ref,name:aliases.get(ref.name)}];
+      }));
+      return {...instance,symbol:refs};
+    });
+    result.symbols = [...symbols.values()].sort((a, b) => a.id.localeCompare(b.id));
     return result;
   }
   function bindingNets(idx, binding, seen = new Set()) {
@@ -335,7 +483,7 @@ const PF = (() => {
   // A lens changes presentation only. The original graph and trace index stay intact.
   function projectLens(idx, scope, lens) {
     const full = project(idx,scope), domain = lenses[lens]?.domain;
-    if (!domain) return {...full, hidden:{boxes:0,edges:0}};
+    if (!domain) return {...full, boxes:attachSymbols(idx,full.boxes,lens), hidden:{boxes:0,edges:0}};
     const sockets = new Map();
     for (const [id,s] of full.sockets) {
       const nets = s.nets.filter(net=>idx.nets.get(net)?.domain === domain);
@@ -343,13 +491,15 @@ const PF = (() => {
     }
     const boxes = full.boxes.map(box=>({...box,sockets:box.sockets.map(s=>sockets.get(s.id)).filter(Boolean)})).filter(box=>{
       if (box.sockets.length) return true;
+      if (box.boundary) return false;
       if (!box.instance) return false;
       const domains = instanceDomains(idx,box.instance.path);
       return !domains.length || domains.includes(domain);
     });
     const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
+    attachSymbols(idx,boxes,lens);
     return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides};
 })();
 if (typeof module !== "undefined") module.exports = PF;

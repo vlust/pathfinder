@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
-use crate::{Binding, Design, InstanceKind, Node};
+use crate::{Binding, Design, InstanceKind, Node, Symbol};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum GraphError {
@@ -53,6 +53,106 @@ fn index<'a, T>(
     Ok(result)
 }
 
+/// Path data is drawing geometry, never markup: only path commands and numbers
+/// are accepted, so a symbol cannot carry anything else into the viewer.
+fn path_data(d: &str, at: &str) -> Result<(), GraphError> {
+    if d.is_empty() || d.len() > 2000 {
+        return Err(invalid(at, "symbol path data must be 1 to 2000 characters"));
+    }
+    if !d.starts_with(['M', 'm']) {
+        return Err(invalid(
+            at,
+            "symbol path data must start with a move (M or m)",
+        ));
+    }
+    if let Some(c) = d.chars().find(|c| {
+        !matches!(
+            c,
+            'M' | 'm'
+                | 'L'
+                | 'l'
+                | 'H'
+                | 'h'
+                | 'V'
+                | 'v'
+                | 'C'
+                | 'c'
+                | 'S'
+                | 's'
+                | 'Q'
+                | 'q'
+                | 'T'
+                | 't'
+                | 'A'
+                | 'a'
+                | 'Z'
+                | 'z'
+                | '0'..='9' | '.' | ',' | '+' | '-' | 'e' | 'E' | ' '
+        )
+    }) {
+        return Err(invalid(
+            at,
+            format!("symbol path data may only contain path commands and numbers; found {c:?}"),
+        ));
+    }
+    Ok(())
+}
+
+impl Symbol {
+    /// Check a symbol as drawing geometry. Producers other than the evaluator
+    /// reach the viewer through saved JSON, so the graph checks this itself.
+    pub fn check(&self) -> Result<(), GraphError> {
+        let at = &self.id;
+        if self.id.is_empty()
+            || self.id.len() > 64
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            return Err(invalid(
+                at,
+                "symbol name must be 1 to 64 characters of letters, digits, '.', '-', or '_'",
+            ));
+        }
+        for (label, value) in [("width", self.width), ("height", self.height)] {
+            if !value.is_finite() || value <= 0.0 || value > 2000.0 {
+                return Err(invalid(at, format!("symbol {label} must be 0 to 2000")));
+            }
+        }
+        if self.draw.is_empty() || self.draw.len() > 64 {
+            return Err(invalid(at, "a symbol needs 1 to 64 drawn paths"));
+        }
+        for stroke in &self.draw {
+            path_data(&stroke.d, at)?;
+        }
+        if self.anchors.len() > 64 {
+            return Err(invalid(at, "a symbol may declare at most 64 anchors"));
+        }
+        for (name, [x, y]) in &self.anchors {
+            if name.is_empty() {
+                return Err(invalid(at, "symbol anchor names must not be empty"));
+            }
+            if !x.is_finite()
+                || !y.is_finite()
+                || *x < 0.0
+                || *y < 0.0
+                || *x > self.width
+                || *y > self.height
+            {
+                return Err(invalid(
+                    at,
+                    format!(
+                        "anchor {name} lies outside the symbol's own {} by {} area",
+                        self.width, self.height
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Design {
     /// Validate authored records. Derived nodes, net port lists, and edge markers
     /// are rebuilt by `derive_nodes`, never treated as the source of truth.
@@ -69,6 +169,10 @@ impl Design {
         index(&self.ports, "port", |x| &x.id)?;
         index(&self.segments, "segment", |x| &x.id)?;
         index(&self.faces, "face", |x| &x.bundle)?;
+        let symbols = index(&self.symbols, "symbol", |x| &x.id)?;
+        for symbol in &self.symbols {
+            symbol.check()?;
+        }
         let root = instances
             .get(self.root.as_str())
             .ok_or_else(|| unknown(&self.root, "root instance", &self.root))?;
@@ -93,6 +197,16 @@ impl Design {
                         &instance.path,
                         "path must be an immediate child of its parent module",
                     ));
+                }
+            }
+            for reference in instance.symbol.values() {
+                let symbol = symbols
+                    .get(reference.name.as_str())
+                    .ok_or_else(|| unknown(&instance.path, "symbol", &reference.name))?;
+                for anchor in reference.anchors.keys() {
+                    if !symbol.anchors.contains_key(anchor) {
+                        return Err(unknown(&instance.path, "symbol anchor", anchor));
+                    }
                 }
             }
             if instance.kind == InstanceKind::Component
@@ -198,6 +312,7 @@ impl Design {
         self.bundles.sort_by(|a, b| a.id.cmp(&b.id));
         self.segments.sort_by(|a, b| a.id.cmp(&b.id));
         self.faces.sort_by(|a, b| a.bundle.cmp(&b.bundle));
+        self.symbols.sort_by(|a, b| a.id.cmp(&b.id));
         for face in &mut self.faces {
             face.connectors.sort_by(|a, b| a.instance.cmp(&b.instance));
         }

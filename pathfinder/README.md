@@ -158,6 +158,54 @@ presentation only: objects and connections it hides are counted in a notice
 with **Show all domains**, a selection outside the lens keeps its details, and
 graph connectivity, tracing, and comparison are unaffected.
 
+Components can attach vector drawings with `symbol=`, and modules with
+`View(symbol=)`. A mixed electrical/fluidic component has independent domain
+representations inside one physical identity box in System overview. Each pure
+domain lens shows only its own representation, without the enclosing group.
+Selecting either representation selects the same instance; following a potential
+highlights only the domain it reaches. Domains without a usable drawing retain
+labelled contacts, including inside a mixed component's group.
+
+```python
+load("@pf/symbols.star", "Valve", "Coil")
+Component("FV", pins = {"a": Line(), "b": Line(), "A1": Net(), "A2": Net()},
+    symbol = {"fluidic": Valve, "electrical": Coil})
+```
+
+The bundled library also provides `Terminal`, `Ferrule`, `connector(contacts, gender)`,
+and `tank(wells)`. These are original illustrative drawings, with no claim of
+compliance with a schematic notation standard. Projects can define and load
+symbols from their own `.star` libraries:
+
+```python
+Contact = symbol("project.contact", size = (80, 40),
+    draw = ["M 0 20 H 80", {"d": "M 30 10 H 50 V 30 H 30 Z", "fill": "surface"}],
+    anchors = {"left": (0, 20), "right": (80, 20)})
+Component("X", pins = ["p", "n"], symbol = Contact(left = "p", right = "n"))
+```
+
+`draw` accepts SVG path-data strings or dictionaries with `d` and optional
+`fill` (`none`, `surface`, or `ink`). Geometry uses the symbol's coordinates;
+colors come from the viewer palette. Put named anchors on the drawing border.
+Calling a symbol binds anchors to real component pin names or module IO lead
+names such as `face.p`; omitted bindings use the anchor's name. Symbols never
+create hardware or continuity. Required definitions are stored once in the graph
+and embedded in the offline viewer, without external asset requests.
+
+A single symbol is the `default` representation. A dictionary can select
+`electrical`, `fluidic`, or a particular lens (`harness`, `cabinet`, `pcb`,
+`overview`); a pure lens prefers its own entry, then its domain, then `default`.
+Mixed components' overview groups their domain representations. For example,
+`pcb` can override a coil drawing while the overview still uses `electrical`.
+Modules with explicit domain drawings can use the same grouping.
+
+Malformed definitions, unknown anchor names, conflicting definitions of one
+symbol name, and explicit bindings to nonexistent component pins produce source
+errors. Missing definitions or unmatched visible contacts in a viewer input
+fall back to a labelled box with an inspector explanation. Inside a group only
+the affected domain falls back. Changing shared geometry marks its users as
+changed in a comparison; removed objects retain their previous geometry.
+
 Click a port, contact, or connection to highlight its derived node. Collapsed
 boxes show the number of highlighted descendant ports. Finding the route
 between two ports lives under **Route between two ports**, which opens itself
@@ -480,6 +528,18 @@ covering offline rendering, navigation, node badges, route tracing, search,
 added/removed records, changes-only navigation, HTTP recovery and refresh,
 and authored HTML remaining inert text. `PF_BIN` and `PF_BROWSER` can select
 an existing CLI binary and Chromium executable for the browser tests.
+
+For a component-by-component visual review, build a viewer and run from the
+repository root:
+
+```sh
+node pathfinder/viewer/visual-review.mjs out/stand-1 out/component-review
+```
+
+Open `out/component-review/index.html` for native-size component galleries and
+complete drawings from every module and applicable domain. The capture script
+requires the same Playwright/Chromium setup as the browser tests. See the
+[component review](../docs/viewer-component-review.md) for the current findings.
 
 The canonical default graph is checked against `tests/fixtures/stand-1.json`.
 If an intentional graph change breaks the golden test, build to a temporary

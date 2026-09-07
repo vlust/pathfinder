@@ -39,6 +39,7 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         tag: None,
         part: None,
         doc: None,
+        symbol: BTreeMap::new(),
         properties: Attributes::new(),
         declarations: Attributes::new(),
         edge: false,
@@ -59,6 +60,7 @@ impl Builder {
                 segments: vec![],
                 nodes: vec![],
                 faces: vec![],
+                symbols: vec![],
                 diagnostics: vec![],
             },
             stack: vec![0],
@@ -246,6 +248,23 @@ impl Builder {
         }
         self.design.faces.push(face);
         Ok(())
+    }
+
+    /// Register a symbol definition once. Two different drawings cannot share
+    /// one name: the reference on an instance would be ambiguous.
+    pub fn symbol(&mut self, symbol: Symbol) -> Result<(), GraphError> {
+        symbol.check()?;
+        match self.design.symbols.iter().find(|s| s.id == symbol.id) {
+            Some(existing) if *existing == symbol => Ok(()),
+            Some(_) => Err(GraphError::Duplicate {
+                kind: "symbol",
+                id: symbol.id,
+            }),
+            None => {
+                self.design.symbols.push(symbol);
+                Ok(())
+            }
+        }
     }
 
     pub fn diagnostic(&mut self, diagnostic: Diagnostic) {

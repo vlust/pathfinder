@@ -1,6 +1,6 @@
 # Pathfinder viewer experience plan
 
-Created: 2026-09-06. Status: step 1 accepted; steps 2 to 5 implemented,
+Created: 2026-09-06. Status: step 1 accepted; steps 2 to 6 implemented,
 awaiting feedback.
 
 This is the working plan for improving design exploration after v0. It records
@@ -50,9 +50,12 @@ or artifact paths, checks run, feedback, and unresolved choices here. Mark a
 step implemented separately from feedback accepted. Later steps are proposals
 that can be revised as earlier previews teach us what works.
 
-Current next action: review step 5 and 5a in the rebuilt previews, especially
-the harness sheet and click-to-follow highlighting. Steps 2 to 4 are also
-awaiting feedback. Step 6 (symbol library) has not started.
+Current next action: review the step 6a visual corrections in the rebuilt
+previews and component gallery, especially the harness, cable, connector, and
+tank drawings. Check `FV-201` and `VV-202` across the three domain views too. The user asked
+for independent electrical/fluidic symbols grouped by one physical identity box.
+Step 6 is implemented; visual feedback is pending. Earlier unaccepted steps
+remain open for feedback; step 7 has not started.
 
 ## Observations at the start of this plan
 
@@ -508,7 +511,75 @@ screenshots in `out/viewer-{overview,harness,cabinet,junction,cable}.png` and
 
 ### 6. Add an attachable, extensible symbol library
 
-Status: not started.
+Status: implemented; feedback pending.
+
+Review direction, 2026-09-07: the user prefers two independent symbols when a
+component has both fluidic and electrical connections, grouped only by an outer
+box. Each single-domain view should stay clean. This supersedes the combined
+valve/coil drawing in the uncommitted prototype and moves the overview experiment
+from step 8 into this step.
+
+Implemented in the graph schema/builder/validation, evaluator globals/values and
+`View`, `std/symbols.star`, `std/generics/Connector.star`, the viewer, and stand
+sources. Authoring examples and the reference are in `pathfinder/README.md`.
+
+- `symbol(name, size=, draw=, anchors=, doc=)` defines project or bundled line
+  art. `Component(symbol=)` and `View(symbol=)` attach it to existing physical
+  instances. Calling a definition binds named anchors to actual pins or module
+  IO leads; unbound names match directly. A dictionary selects domain/lens
+  representations without defining more hardware.
+- The bundled examples cover terminals, configurable connectors, tanks with
+  configurable thermowells, valves, and coils. Paths are authored here and
+  painted with the viewer palette; they make no standards-compliance claim.
+  Referenced definitions are deduplicated in the graph and embedded offline.
+- Mixed components have independent domain drawings within one overview box.
+  `FV-201` and `VV-202` attach `{"fluidic": Valve, "electrical": Coil}`. The
+  overview draws both; each pure domain draws only its own symbol, with its
+  own geometry and anchors. Electrical context lenses can override their symbol
+  independently. Modules with domain attachments use the same grouping.
+- A group preserves one physical identifier, inspector, tree entry, and
+  selection. Tracing highlights the relevant domain drawing and real contacts;
+  there is no connecting stroke or implied continuity between the two symbols.
+- Anchor positions remain fixed during layout. The overview extends each
+  symbol's contacts to the enclosing frame; top/bottom anchors receive separate
+  layout lanes. Single-domain drawings use the symbol's original anchor positions.
+- Unmatched contacts or a missing definition retain a labelled fallback and
+  inspector explanation. Within a mixed group, only the affected domain falls
+  back, so it cannot remove the other drawing or hide its own contacts. Mixed
+  components without attached art use labelled domain boxes.
+- Authoring rejects malformed geometry, unknown anchors, explicit bindings to
+  nonexistent component pins, and conflicting definitions with the same name.
+  Old graphs without symbol fields still load. Shared geometry changes mark
+  their users in comparisons; removed hardware retains its old geometry.
+- Lens switches update the inspector's drawing explanation as well as the
+  canvas, preserving selection and tracing.
+
+Preview: [stand viewer](../out/stand-1/index.html) and
+[comparison viewer](../out/stand-1-two/index.html). Screenshots:
+`out/viewer-symbol-group-{light,dark}.png`,
+`out/viewer-symbol-{fluidic,electrical}.png`,
+`out/viewer-symbol-sheet-{fluidic,electrical}.png`, and
+`out/viewer-symbol-overview.png`.
+
+Validation: formatting and clippy checks, all workspace Rust tests (including
+four new symbol tests), sixteen graph-operation checks, and eight Chromium
+acceptance tests. Coverage includes symbol serialization, independent domain
+bindings, custom geometry and lens overrides, missing/incomplete symbols,
+legacy graphs, unchanged tracing/topology, comparisons, lens switching, shared
+selection, domain-specific highlights, offline use, and live refresh. Light and
+dark grouped symbols and both pure drawings were visually reviewed. The golden
+graph delta is 23 symbol attachments and six definitions; all existing physical
+records and topology are unchanged (67 instances, 156 ports, 62 segments,
+26 nodes).
+
+Feedback exercise: select `FV-201`, switch between System overview, Fluidic
+system, and Electrical, then follow `A1` in the overview. Does the shared box
+communicate one physical valve while keeping its two representations clear?
+Compare the terminal strip and harness connector symbols as well. Group layout
+is automatic; manual positioning and reviewed specialized notation remain for
+later pilots.
+
+Original scope:
 
 Prototype a small vector symbol library and an author-facing reference mechanism
 for selecting a symbol on a component. Choose the asset format, storage, and
@@ -535,6 +606,40 @@ graph connectivity and comparison behavior.
 Feedback: Are symbols recognizable? Is attaching or customizing one easy?
 Can the user still identify and explore the object? Does the model accommodate
 unusual components without forcing a new hardware taxonomy?
+
+#### 6a. Review every component and correct shared visual defects
+
+Status: implemented; feedback pending.
+
+The user reported that many components looked visually buggy and requested a
+review of all of them. The [component review](viewer-component-review.md) records
+the complete inventory, findings by component family, previews, and reproduction
+commands. Reviewed the default stand (67 instances, 19 drawings) and the
+maximum eight-probe stand (137 instances, 47 drawings).
+
+- Fixed phantom parent-boundary boxes in pure lenses, collective boundary
+  selection on module entry, and highlighting unrelated boundary fields.
+- Used fixed symbol anchors and real through-segments to place opposite ends
+  consistently. Sorted generic contact rows and connector bindings to avoid
+  needless permutations at plugs and strips. This changes layout only.
+- Redrew connectors with legible contact rows, added compact ferrule symbols,
+  and exposed actual internal conductors in opened cable components. Following
+  one connector contact no longer recolors all its circuits.
+- Reserved caption/highlight space, wrapped purposes, made symbol captions
+  clickable, moved tank captions clear of top anchors, widened tank label
+  space, and reduced mixed-domain fallback boxes while keeping labels clear.
+- Added `viewer/visual-review.mjs` to capture every module/domain through the
+  actual UI and generate component galleries, complete drawings, and an error
+  inventory. Both default and eight-probe runs reported zero rendering errors.
+
+Preview: [stand viewer](../out/stand-1/index.html),
+[component gallery](../out/component-review/index.html), and
+[eight-probe gallery](../out/component-review-eight/index.html).
+Validation: all workspace Rust tests, 18 model checks, and 10 browser checks pass,
+including dense label-overlap and connection-endpoint checks. Reviewed the
+presentation-only golden delta: twelve symbol attachments changed or added,
+connector/tank geometry updated, and one ferrule definition added. Connectivity
+is unchanged. Step 7 remains unstarted pending visual feedback.
 
 ### 7. Refine contextual information and connection exploration
 
@@ -567,12 +672,13 @@ Status: deferred until earlier feedback; split into individual implementations.
   Physical cabinet placement is a separate future concern.
 - PCB pilot: board-level electrical symbols and nets using an appropriate small
   example. PCB layout/CAD is outside this exploration plan.
-- Overview experiment: one box containing both valve and coil representations,
-  exposing the two domains while preserving one component identity.
+- Overview grouping: implemented in step 6 following user feedback. Refine its
+  automatic layout if the review calls for it.
 
 Review each pilot before generalizing it. Decide whether automatic lens changes
 on entry are welcome based on experience with the early explicit controls.
-The combined overview is an experiment, not a committed default for all objects.
+Independent domain drawings grouped by physical identity are now the chosen
+overview direction for mixed components; specialized notation remains open.
 
 ## Implementation map and validation
 
@@ -618,6 +724,9 @@ tracing, comparison snapshots, and live updates throughout this work.
 | 2026-09-06 | Step 5 | Conductor-level drawings, product bundling, connection details, readable net IDs, terminal strips, and the two-pass layout implemented; golden graph regenerated; all checks pass. | Awaiting feedback, especially on boundary unfolding. |
 | 2026-09-07 | Step 5 review | User asked why the harness has one connector, could not open cables from the drawing, and wanted KiCad-style click-to-follow tracing. | Chose visible lead ends and click-follows-potential; recorded as 5a. |
 | 2026-09-07 | Step 5a | Crimped lead ends, `View(draw=)`, folded-connection opening, potential following with Escape, and the collapsed route finder implemented; golden graph regenerated; all checks pass. | Awaiting feedback. Step 6 has not started. |
+| 2026-09-07 | Step 6 | Continued the uncommitted symbol prototype with independent domain drawings, shared overview frames, bound anchors, per-domain fallbacks and highlighting, comparison support, authoring docs, and rebuilt previews. Rust, model, and browser checks pass; topology unchanged. | User chose separate electrical/fluidic symbols for one physical component. Implementation ready for visual feedback; step 7 has not started. |
+| 2026-09-07 | Step 6a visual review | Audited all default and eight-probe drawings; corrected shared layout, labels, symbols, boundary selection/highlighting, and cable internals. Added reproducible visual galleries; Rust, 18 model, and 10 browser checks pass. | User requested review of every component's visuals. Corrections ready for feedback; step 7 remains unstarted. |
+
 
 When resuming, read this plan, check the latest feedback and repository state,
 and continue the next unfinished step. Update this record before handing back

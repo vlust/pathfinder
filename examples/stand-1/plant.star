@@ -7,6 +7,7 @@ Valves, the regulator, and tank declare ports, not unconditional continuity.
 Only tubes, wires, terminals, and connector contacts join nodes.
 """
 load("//lib/interfaces.star", "field_interface", "Rtd2Wire", "Loop420", "DigitalOut24V")
+load("@pf/symbols.star", "Valve", "Coil", "tank")
 
 n_probes = config("n_probes", int, default = 1, allowed = [1, 2, 3, 4, 5, 6, 7, 8])
 Field = field_interface(n_probes)
@@ -25,6 +26,7 @@ fill = DigitalOut24V("fill")
 vent_coil = DigitalOut24V("vent_coil")
 fv = Component("FV-201", pins = {"a": Line("fill_a"), "b": Line("fill_b"), "A1": fill.out, "A2": fill.ret},
     part = Part(kind = "solenoid-valve"), tag = "FV-201",
+    symbol = {"fluidic": Valve, "electrical": Coil},
     doc = """Normally closed fill valve, energize to open.
 
     Ports a and b are the process line; A1 and A2 are the 24 V coil. The
@@ -32,10 +34,11 @@ fv = Component("FV-201", pins = {"a": Line("fill_a"), "b": Line("fill_b"), "A1":
     carries no continuity, and the coil is not part of the process path.
     """)
 vv = Component("VV-202", pins = {"a": Line("vent_a"), "b": Line("vent_b"), "A1": vent_coil.out, "A2": vent_coil.ret},
-    part = Part(kind = "solenoid-valve"), tag = "VV-202")
+    part = Part(kind = "solenoid-valve"), tag = "VV-202",
+    symbol = {"fluidic": Valve, "electrical": Coil})
 tank = Component("TK-100", pins = {"N1": Line("tank_in"), "N2": Line("tank_pressure"), "N4": Line("tank_out")} |
     {"well%d" % (i + 1): Line("tank_well%d" % (i + 1)) for i in range(n_probes)},
-    part = Part(kind = "tank", volume_l = 50, pn = bar(40)))
+    part = Part(kind = "tank", volume_l = 50, pn = bar(40)), symbol = tank(n_probes))
 vent = Component("VENT", pins = {"port": Line("vent_boundary")})
 pressure = Loop420("pressure")
 Component("PT-101", pins = {"process": tank.N2, "1": pressure.p, "2": pressure.n},

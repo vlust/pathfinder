@@ -105,6 +105,23 @@
     .box.selected { fill:var(--selection); stroke-width:2.5; }
     .node-title { fill:var(--ink); font-size:13px; font-weight:650; pointer-events:none; }
     .node-subtitle,.socket-label { fill:var(--muted); font-size:10px; pointer-events:none; }
+    /* A symbol is line art in the viewer's own palette: the author chooses the
+       shape and where connections reach it, never a colour. The frame beneath
+       it carries selection and keeps the whole node clickable. */
+    .symbol { pointer-events:none; }
+    .symbol path { fill:none; stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
+    .symbol path.fill-surface { fill:var(--surface); }
+    .symbol path.fill-ink { fill:var(--ink); }
+    .symbol.highlight path { stroke:var(--highlight); }
+    .symbol.added path { stroke:var(--added); }
+    .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
+    .symbol.changed path { stroke:var(--changed); }
+    .box.symbol-group { fill:var(--paper); stroke:var(--muted); }
+    .box.symbol-group.selected { fill:var(--selection); stroke:var(--ink); }
+    .box.symbol-frame { fill:transparent; stroke:none; }
+    .box.symbol-frame.selected { fill:var(--selection); stroke:var(--ink); stroke-width:1; }
+    .caption { pointer-events:auto; cursor:pointer; }
+    .caption,.anchor-label { paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; }
     .socket { fill:var(--paper); stroke:var(--electrical); stroke-width:2; cursor:pointer; }
     .socket.fluidic { stroke:var(--fluidic); }
     .edge { fill:none; stroke:var(--electrical); stroke-width:1.4; cursor:pointer; }

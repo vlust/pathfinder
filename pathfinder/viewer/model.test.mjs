@@ -187,3 +187,99 @@ test('documentation-only edits are distinguishable from connectivity changes',()
   const documented=structuredClone(before);delete documented.doc;
   assert.deepEqual(PF.changedKeys(documented,before),['doc'],'adding documentation is a documentation change');
 });
+
+test('domain symbols share identity but keep geometry, bindings, and connectivity independent',()=>{
+  const before=PF.stable(design);
+  const overview=PF.projectLens(idx,'plant','overview');
+  const box=overview.boxes.find(b=>b.id==='plant/FV-201');
+  assert(box.symbol.grouped);
+  assert.deepEqual(box.symbol.parts.map(p=>[p.domain,p.symbol.name]),[['electrical','pf.coil'],['fluidic','pf.valve']]);
+  assert.equal(box.symbol.anchors.size,4);
+  for(const lens of ['fluidic','electrical','harness','cabinet','pcb']) {
+    const pure=PF.projectLens(idx,'plant',lens).boxes.find(b=>b.id===box.id);
+    const domain=PF.lenses[lens].domain;
+    assert(pure.symbol.drawn);
+    assert(!pure.symbol.grouped);
+    assert.deepEqual(pure.symbol.def,box.symbol.parts.find(p=>p.domain===domain).def);
+    assert(pure.sockets.every(s=>s.domain===domain));
+  }
+  assert.equal(PF.stable(design),before);
+  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:A1').error,/different domains/);
+  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
+});
+
+test('missing or incomplete symbols retain every contact with independent domain fallbacks',()=>{
+  for(const failure of ['missing','incomplete']) {
+    const data=structuredClone(design);
+    if(failure==='missing') data.symbols=data.symbols.filter(s=>s.id!=='pf.coil');
+    else data.instances.find(i=>i.path==='plant/FV-201').symbol.electrical.anchors={A1:'absent'};
+    const index=PF.index(data);
+    const box=PF.projectLens(index,'plant','overview').boxes.find(b=>b.id==='plant/FV-201');
+    assert(box.symbol.grouped);
+    assert.equal(box.sockets.length,4);
+    assert.equal(box.symbol.anchors.size,4);
+    const [electrical,fluidic]=box.symbol.parts;
+    assert(!electrical.symbol.drawn);
+    assert.equal(electrical.symbol.missing,failure==='missing');
+    assert(fluidic.symbol.drawn);
+    const pure=PF.projectLens(index,'plant','electrical').boxes.find(b=>b.id===box.id);
+    assert(!pure.symbol.drawn);
+    assert.equal(pure.sockets.length,2);
+  }
+  const legacy=structuredClone(design);
+  delete legacy.symbols;
+  for(const instance of legacy.instances) delete instance.symbol;
+  const legacyView=PF.projectLens(PF.index(legacy),'plant','overview');
+  assert(legacyView.boxes.every(b=>!b.symbol || b.symbol.parts.every(p=>!p.symbol)));
+  assert.equal(legacyView.boxes.find(b=>b.id==='plant/FV-201').symbol.anchors.size,4);
+});
+
+test('project symbols use explicit anchors and lens overrides without new topology',()=>{
+  const data=structuredClone(design), valve=data.instances.find(i=>i.path==='plant/FV-201');
+  data.symbols.push({id:'project.actuator',width:80,height:40,draw:[{d:'M 0 20 H 80'}],anchors:{positive:[0,20],negative:[80,20]}});
+  valve.symbol.pcb={name:'project.actuator',anchors:{positive:'A1',negative:'A2'}};
+  const box=PF.projectLens(PF.index(data),'plant','pcb').boxes.find(b=>b.id===valve.path);
+  assert(box.symbol.drawn);
+  assert.equal(box.symbol.name,'project.actuator');
+  assert.deepEqual([...box.symbol.anchors.values()],['positive','negative']);
+  assert.equal(data.ports.length,design.ports.length);
+});
+
+test('symbol geometry changes mark users and removed objects retain their previous drawing',()=>{
+  const before=structuredClone(design),after=structuredClone(design);
+  after.symbols.find(s=>s.id==='pf.coil').draw=[{d:'M 0 24 H 96'}];
+  after.instances=after.instances.filter(i=>i.path!=='plant/VV-202');
+  const changes=PF.compare(before,after);
+  assert.equal(changes.instances.get('plant/FV-201'),'changed');
+  assert.equal(changes.instances.get('plant/VV-202'),'removed');
+  assert(!changes.instances.has('plant/TK-100'));
+  const merged=PF.index(PF.union(before,after));
+  const current=PF.symbolFor(merged,merged.instances.get('plant/FV-201'),'electrical');
+  const previous=PF.symbolFor(merged,merged.instances.get('plant/VV-202'),'electrical');
+  assert.deepEqual(current.def.draw,[{d:'M 0 24 H 96'}]);
+  assert.deepEqual(previous.def.draw,idx.symbols.get('pf.coil').draw);
+  assert.notEqual(current.name,previous.name);
+  assert.equal(PF.stable(before),PF.stable(design));
+});
+
+test('domain filtering removes empty boundary boxes and keeps the matching parent connection',()=>{
+  for(const [lens,field] of [['fluidic','well'],['electrical','rtd']]) {
+    const view=PF.projectLens(idx,'plant/TT-101',lens);
+    assert.deepEqual(view.boxes.filter(b=>b.boundary).map(b=>b.field),[field]);
+    assert(view.boxes.filter(b=>b.boundary).every(b=>b.sockets.length));
+  }
+});
+
+test('through-segments and anchors orient both ends without changing the projected graph',()=>{
+  for(const scope of ['plant/W101','plant/W-FIELD-1/W1','plant/CAB-1/X1','plant/W-FIELD-1/E1','plant/CAB-1/X10']) {
+    const view=PF.projectLens(idx,scope,'electrical');
+    const original=PF.stable(design);
+    const sides=PF.presentationSides(idx,view.boxes,view.edges,view.sockets);
+    for(const box of view.boxes.filter(b=>!b.boundary)) {
+      assert(box.sockets.some(s=>sides.get(s.id)==='WEST'),scope);
+      assert(box.sockets.some(s=>sides.get(s.id)==='EAST'),scope);
+    }
+    for(const edge of view.edges) assert.notEqual(sides.get(edge.a),sides.get(edge.b),scope);
+    assert.equal(PF.stable(design),original);
+  }
+});

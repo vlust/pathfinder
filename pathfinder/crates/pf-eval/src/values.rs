@@ -1,8 +1,10 @@
 use std::{collections::BTreeMap, fmt};
 
 use allocative::Allocative;
-use pf_graph::{Attributes, Domain};
+use anyhow::anyhow;
+use pf_graph::{Attributes, Domain, Symbol};
 use starlark::{
+    eval::{Arguments, Evaluator},
     starlark_simple_value,
     values::{
         starlark_value, Heap, NoSerialize, ProvidesStaticType, StarlarkPagablePanic, StarlarkValue,
@@ -98,3 +100,63 @@ impl fmt::Display for SegmentValue {
 
 #[starlark_value(type = "segment")]
 impl<'v> StarlarkValue<'v> for SegmentValue {}
+
+/// A symbol definition together with the anchor bindings chosen where it is
+/// used. Calling a symbol binds anchors to contacts: `Valve(A1 = "coil_p")`
+/// says the A1 anchor reaches the pin named `coil_p`. Unbound anchors reach
+/// the contact that already carries their own name.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct SymbolValue {
+    #[allocative(skip)]
+    pub symbol: Symbol,
+    #[allocative(skip)]
+    pub anchors: BTreeMap<String, String>,
+}
+starlark_simple_value!(SymbolValue);
+
+impl fmt::Display for SymbolValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "symbol({})", self.symbol.id)
+    }
+}
+
+#[starlark_value(type = "symbol")]
+impl<'v> StarlarkValue<'v> for SymbolValue {
+    fn invoke(
+        &self,
+        _me: Value<'v>,
+        args: &Arguments<'v, '_>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        args.no_positional_args(eval.heap())?;
+        let result = (|| -> anyhow::Result<SymbolValue> {
+            let mut anchors = self.anchors.clone();
+            for (key, value) in args.names_map().map_err(|e| e.into_anyhow())? {
+                let anchor = key.as_str();
+                if !self.symbol.anchors.contains_key(anchor) {
+                    return Err(anyhow!(
+                        "{} has no anchor {anchor:?}; it declares {}",
+                        self.symbol.id,
+                        self.symbol
+                            .anchors
+                            .keys()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+                let contact = value
+                    .unpack_str()
+                    .ok_or_else(|| anyhow!("anchor {anchor:?} must be bound to a contact name"))?;
+                anchors.insert(anchor.to_owned(), contact.to_owned());
+            }
+            Ok(SymbolValue {
+                symbol: self.symbol.clone(),
+                anchors,
+            })
+        })();
+        result
+            .map(|v| eval.heap().alloc(v))
+            .map_err(starlark::Error::new_other)
+    }
+}

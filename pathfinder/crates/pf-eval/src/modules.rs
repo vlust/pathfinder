@@ -368,6 +368,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] purpose: Option<&str>,
         #[starlark(require = named)] lens: Option<&str>,
         #[starlark(require = named)] draw: Option<&str>,
+        #[starlark(require = named)] symbol: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
@@ -384,7 +385,17 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 view.insert(key.into(), value.trim().into());
             }
         }
-        ensure!(!view.is_empty(), "View needs kind, purpose, lens, or draw");
+        let symbol = symbol
+            .filter(|v| !v.is_none())
+            // A module's contacts are its io leads, which the drawing resolves;
+            // an anchor that reaches nothing falls back to a labelled box.
+            .map(|value| globals::attach_symbol(store, value, None))
+            .transpose()?
+            .unwrap_or_default();
+        ensure!(
+            !view.is_empty() || !symbol.is_empty(),
+            "View needs kind, purpose, lens, draw, or symbol"
+        );
         if let Some(draw) = draw {
             ensure!(
                 matches!(draw.trim(), "box" | "connection"),
@@ -393,18 +404,22 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         }
         if let Some(lens) = lens {
             ensure!(
-                matches!(lens.trim(), "overview" | "electrical" | "fluidic" | "harness" | "cabinet" | "pcb"),
-                "unknown View lens {lens:?}; expected overview, electrical, fluidic, harness, cabinet, or pcb"
+                globals::LENSES.contains(&lens.trim()),
+                "unknown View lens {lens:?}; expected {}",
+                globals::LENSES.join(", ")
             );
         }
         let mut state = store.state.borrow_mut();
         let instance = state.builder.current_instance_mut();
         ensure!(
-            !instance.properties.contains_key("viewer"),
+            !instance.properties.contains_key("viewer") && instance.symbol.is_empty(),
             "{} already declares View metadata",
             instance.path
         );
-        instance.properties.insert("viewer".into(), view.into());
+        if !view.is_empty() {
+            instance.properties.insert("viewer".into(), view.into());
+        }
+        instance.symbol = symbol;
         Ok(NoneType)
     }
 

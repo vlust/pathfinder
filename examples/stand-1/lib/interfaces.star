@@ -1,4 +1,5 @@
 """Physical interfaces and allocation shared by cabinet, harness, and JB."""
+load("@pf/symbols.star", "Terminal")
 Rtd2Wire = interface(p = Net, n = Net)
 Loop420 = interface(p = Net, n = Net)
 DigitalOut24V = interface(out = Net, ret = Net)
@@ -11,4 +12,5 @@ def field_interface(n):
 def terminal(name, a, b):
     return Component(name, pins = {"a": a, "b": b},
         segments = [segment(a, b, kind = "terminal")],
-        part = Part(kind = "spring-terminal", gauge = mm2(0.5)))
+        part = Part(kind = "spring-terminal", gauge = mm2(0.5)),
+        symbol = Terminal)

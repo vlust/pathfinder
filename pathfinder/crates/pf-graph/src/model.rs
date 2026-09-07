@@ -41,6 +41,57 @@ pub struct Part {
     pub attrs: Attributes,
 }
 
+/// How a symbol path is painted. Symbols are line art in the viewer's own
+/// palette; authors choose emphasis, never a colour.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fill {
+    #[default]
+    None,
+    Surface,
+    Ink,
+}
+
+impl Fill {
+    fn is_none(&self) -> bool {
+        matches!(self, Fill::None)
+    }
+}
+
+/// One stroked path in a symbol's own coordinate space.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stroke {
+    pub d: String,
+    #[serde(default, skip_serializing_if = "Fill::is_none")]
+    pub fill: Fill,
+}
+
+/// A drawn representation of an instance. Geometry is presentation only: it
+/// never implies continuity, flow, or behaviour. An anchor names a point where
+/// a connection reaches the drawing; the instance binds it to a real pin or io
+/// field, and the viewer falls back to a labelled box when a binding is
+/// missing. Anchors belong on the symbol's border so a contact and its label
+/// have room outside the body.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Symbol {
+    pub id: String,
+    pub width: f64,
+    pub height: f64,
+    pub draw: Vec<Stroke>,
+    pub anchors: BTreeMap<String, [f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
+}
+
+/// An instance's use of a symbol: which one, and which contact each anchor
+/// reaches. An anchor with no entry binds to the contact of the same name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SymbolRef {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub anchors: BTreeMap<String, String>,
+}
+
 /// A reference is a net ID or bundle ID; arrays and nested fields support interfaces.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -70,6 +121,10 @@ pub struct Instance {
     /// documentation existed simply omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
+    /// Drawn representations, keyed by "default" or by the lens or connection
+    /// domain they apply to. Graphs saved before symbols existed omit it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub symbol: BTreeMap<String, SymbolRef>,
     #[serde(default)]
     pub properties: Attributes,
     #[serde(default)]
@@ -166,5 +221,8 @@ pub struct Design {
     pub segments: Vec<Segment>,
     pub nodes: Vec<Node>,
     pub faces: Vec<Face>,
+    /// Symbol definitions referenced by instances, stored once per symbol.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<Symbol>,
     pub diagnostics: Vec<Diagnostic>,
 }

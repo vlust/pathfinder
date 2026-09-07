@@ -50,6 +50,7 @@
         affected.add(path); path = merged.instances.get(path)?.parent;
       }
     }
+    lastProjection = null;
     if (!merged.instances.has(scope)) scope = design.root;
     if (selected.kind === "connection") {
       if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
@@ -279,6 +280,17 @@
       panel.appendChild(el("p",identity.type,"detail-identity"));
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
       if (selected.boundary) panel.appendChild(el("p","These are this module’s exposed connections to its parent drawing, not an additional component.","hint"));
+      const chosen = PF.symbolFor(merged,record,activeLens()), placed = drawnAs(id);
+      if (placed?.grouped) {
+        panel.appendChild(el("p", "Independent domain drawings of one physical component.", "hint"));
+        for (const part of placed.parts) panel.appendChild(el("p",
+          `${PF.lenses[part.domain].label}: ${part.symbol?.drawn ? part.symbol.name : "labelled box"}` +
+          (part.symbol?.missing ? ` (${part.symbol.name} is missing)` : part.symbol?.unplaced?.length ? ` (unbound contacts: ${part.symbol.unplaced.join(", ")})` : ""), "hint"));
+      } else if (chosen) panel.appendChild(el("p", !chosen.def
+        ? `Symbol ${chosen.name} is not in this graph; drawn as a labelled box.`
+        : placed && !placed.drawn
+          ? `Drawn as a labelled box: ${placed.unplaced.length} of this object’s connections have no anchor on ${chosen.name} (${placed.unplaced.join(", ")}).`
+          : `Drawn as ${chosen.name}${chosen.view === "default" ? "" : ` in the ${chosen.view} view`}.`, "hint"));
       if (record.doc) {
         panel.appendChild(el("h3","Documentation"));
         for (const paragraph of PF.paragraphs(record.doc)) panel.appendChild(el("p",paragraph,"doc-text"));
@@ -307,7 +319,10 @@
     technical.append(el("summary","Technical details"),el("pre",JSON.stringify(record,null,2))); panel.appendChild(technical);
     if (mark(kind,id) === "changed") {
       const fields = PF.changedKeys(old[kind].get(id),record);
-      if (fields.length && fields.every(field=>field === "doc"))
+      const geometryChanged = kind === "instances" && Object.values(record.symbol || {}).some(ref=>
+        PF.stable(old.symbols.get(ref.name)) !== PF.stable(current.symbols.get(ref.name)));
+      if (geometryChanged) panel.appendChild(el("p","Symbol geometry changed." + (!fields.length ? " Ports, nets, and connections are unchanged." : ""),"hint"));
+      if (!geometryChanged && fields.length && fields.every(field=>field === "doc"))
         panel.appendChild(el("p","Only the documentation changed. Ports, nets, and connections are unchanged.","hint"));
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(old[kind].get(id),null,2))); panel.appendChild(details);
     }
@@ -392,11 +407,30 @@
     $("lens-empty").textContent = `No objects to show in the ${PF.lenses[lens].label.toLowerCase()} lens. Try System overview or another module.`;
     $("canvas").setAttribute("aria-label",`${PF.lenses[lens].label} of ${scope}`);
   }
+  // One projection per drawing and lens, so the inspector can say how an object
+  // is drawn without repeating the work the canvas already did.
+  function viewProjection() {
+    const lens = activeLens();
+    if (!lastProjection || lastProjection.scope !== scope || lastProjection.lens !== lens)
+      lastProjection = Object.assign(PF.projectLens(merged,scope,lens),{scope,lens});
+    return lastProjection;
+  }
+  function wrapText(text,limit) {
+    const lines=[];
+    for (const word of text.split(/\s+/)) {
+      if (lines.length && lines.at(-1).length+word.length+1<=limit) lines[lines.length-1]+=" "+word;
+      else lines.push(word);
+    }
+    return lines;
+  }
+  const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
+  const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
+  // The border an anchor sits on decides which way its connection leaves.
+  const anchorSide = PF.anchorSide;
   async function renderCanvas() {
     const ticket = ++generation;
     const lens = activeLens(), domain = PF.lenses[lens].domain;
-    const projection = PF.projectLens(merged,scope,lens);
-    lastProjection = projection;
+    const projection = viewProjection();
     if (selected.kind === "connection") selected.edge = projection.edges.find(e=>e.id === selected.id) || selected.edge;
     renderLens(projection);
     let {boxes,edges,sockets} = projection;
@@ -407,11 +441,18 @@
     }
     for(const box of boxes) {
       box.identity = box.instance ? PF.identity(box.instance) : null;
+      const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s=>s.nets)) : null;
       box.highlightCount = box.instance ? [...highlightPorts].filter(id=>{
         const port = (highlightSnapshot === "previous" ? old : current)?.ports.get(id);
-        return port && PF.within(port.instance,box.instance.path) && (!domain || port.domain === domain);
+        return port && PF.within(port.instance,box.instance.path) && (!domain || port.domain === domain) && (!boundaryNets || boundaryNets.has(port.net));
       }).length : 0;
-      box.headerHeight = !box.boundary && box.identity?.purpose ? 76 : 56;
+      box.purposeLines = !box.boundary && box.identity?.purpose ? wrapText(box.identity.purpose,38) : [];
+      box.headerHeight = 56 + box.purposeLines.length * 14;
+      box.internalSegments = !box.symbol?.drawn && box.instance?.kind === "component"
+        ? merged.design.segments.filter(segment=>segment.owner===box.id).map(segment=>({segment,
+          a:box.sockets.find(s=>s.nets.includes(segment.a)),b:box.sockets.find(s=>s.nets.includes(segment.b))}))
+          .filter(link=>link.a && link.b && link.a.id!==link.b.id) : [];
+      if (box.internalSegments.length) box.headerHeight += 12;
     }
     // Contacts face the box they connect to, so a wire leaves one side and
     // arrives on the other instead of doubling back around its own box. Which
@@ -422,26 +463,57 @@
       if(!partners.has(own)) partners.set(own,[]);
       partners.get(own).push(sockets.get(other).box);
     }
+    const fixedSides = PF.presentationSides(merged,boxes,edges,sockets);
     function build(sides) {
       const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":"RIGHT","elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
       for(const box of boxes) {
-        const side=socket=>sides?.get(socket.id) || "WEST";
+        // A symbol places its own contacts: the author fixed them, and the
+        // drawing must not move a connection away from the shape it belongs to.
+        const symbol=box.symbol?.drawn ? box.symbol.def : null;
+        if(symbol) {
+          box.width=symbol.width; box.height=symbol.height;
+          // The caption is a node label so the layouter reserves room for it
+          // above the shape instead of letting it land on a neighbour.
+          const caption=[short(localName(box.instance.path),32),box.identity.type,...box.purposeLines];
+          box.captionLines = caption;
+          const north = box.sockets.some(socket=>fixedSides.get(socket.id) === "NORTH");
+          const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
+          graph.children.push({id:box.id,width:symbol.width,height:symbol.height,
+            layoutOptions:{"elk.portConstraints":"FIXED_POS","elk.nodeLabels.placement":placement,"elk.spacing.labelNode":"12"},
+            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map(line=>line.length))*7.8,height:caption.length*14+4},
+              ...(box.highlightCount ? [{id:"highlight",text:`${box.highlightCount} highlighted ports`,width:160,height:18,
+                layoutOptions:{"elk.nodeLabels.placement":"OUTSIDE V_BOTTOM H_CENTER"}}] : [])],
+            ports:box.sockets.map(socket=>{
+              const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
+              return {id:socket.id,width:6,height:6,x:x-3,y:y-3,
+                layoutOptions:{"elk.port.side":box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y)}};
+            })});
+          continue;
+        }
+        const side=socket=>fixedSides.get(socket.id) || sides?.get(socket.id) || "WEST";
         const counts={WEST:0,EAST:0};
-        const placed=box.sockets.map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
+        const placed=[...box.sockets].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+          .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
-        const width=box.junction ? 16 : 254;
+        const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min(p.socket.name.length,28)*6));
+        const width=box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalSegments.length?100:48),
+          ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
         const height=box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8)+(box.highlightCount?24:0);
         box.width=width; box.height=height;
         graph.children.push({id:box.id,width,height,
-          layoutOptions:{"elk.portConstraints":sides?"FIXED_POS":"FREE"},
+          layoutOptions:{"elk.portConstraints":sides || box.sockets.some(s=>fixedSides.has(s.id)) ? "FIXED_POS":"FREE"},
           ports:placed.map(({socket,side,row})=>({id:socket.id,width:6,height:6,
             x:box.junction?5:(side==="EAST" ? width-3 : -3),y:box.junction?5:box.headerHeight+row*24,
             layoutOptions:{"elk.port.side":side}}))});
       }
       // The probe pass only needs the order of the boxes; labels are left out
       // because free port placement with tiny junction nodes trips the layouter.
-      for(const edge of edges) graph.edges.push({id:edge.id,sources:[edge.a],targets:[edge.b],
-        ...(sides ? {labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]} : {})});
+      for(const edge of edges) {
+        const rank = id => ({EAST:1,WEST:-1}[fixedSides.get(id)] || 0);
+        const [source,target] = rank(edge.a) < rank(edge.b) ? [edge.b,edge.a] : [edge.a,edge.b];
+        graph.edges.push({id:edge.id,sources:[source],targets:[target],
+          ...(sides ? {labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]} : {})});
+      }
       return graph;
     }
     $("layout-status").textContent="Laying out graph…";
@@ -486,17 +558,54 @@
       const boxMap=new Map(boxes.map(box=>[box.id,box]));
       for(const placed of layout.children || []) {
         const box=boxMap.get(placed.id), path=box.instance?.path;
-        const count=box.highlightCount;
-        const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id});
-        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count?"highlight":""} ${selected.kind==="instances"&&selected.id===path?"selected":""}`});
-        if(path){ activate(rect,()=>select("instances",path,!!box.boundary)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>enter(path)); }
+        const count=box.highlightCount, symbol=box.symbol?.drawn ? box.symbol.def : null;
+        const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,"data-symbol":symbol?box.symbol.name:""});
+        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
+        if(path){ activate(rect,()=>select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>enter(path)); }
         group.appendChild(rect);
-        if(!box.junction){
+        for (const {segment,a,b} of box.internalSegments) {
+          const from=placed.ports.find(p=>p.id===a.id),to=placed.ports.find(p=>p.id===b.id);
+          const d=`M ${from.x+3} ${from.y+3} L ${to.x+3} ${to.y+3}`;
+          const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("segments",segment.id)} ${highlightSegments.has(segment.id)?"highlight":""}`,"data-segment-id":segment.id});
+          const hit=svg("path",{d,class:"edge-hit","aria-label":`${segment.kind} · ${a.name} to ${b.name}`});
+          activate(hit,()=>select("segments",segment.id));
+          group.append(wire,hit);
+        }
+        if(symbol){
+          const drawArt = (def, target, active, attrs = {}) => {
+            const art=svg("g",{...attrs,class:`symbol ${mark("instances",path)} ${active?"highlight":""}`});
+            for(const stroke of def.draw)
+              art.appendChild(svg("path",{d:stroke.d,class:stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:""}));
+            target.appendChild(art);
+          };
+          if (box.symbol.grouped) {
+            for (const part of box.symbol.parts) {
+              const active = part.sockets.length <= 2 && part.sockets.some(socket=>socket.nets.some(net=>highlightNets.has(net)));
+              drawArt({draw:part.extensions},group,active);
+              drawArt(part.def,group,active,{transform:`translate(${part.x},${part.y})`,
+                "data-symbol-part":part.domain,"data-symbol-name":part.symbol?.drawn ? part.symbol.name : ""});
+              group.appendChild(svg("text",{x:part.x+part.def.width/2,y:part.y-10,"text-anchor":"middle",class:"node-subtitle"},PF.lenses[part.domain].label));
+            }
+          } else drawArt(symbol,group,!!count && box.sockets.length <= 2);
+          const caption=captionOf(box), label=placed.labels?.find(l=>l.id==="caption");
+          const at={x:(label?.x ?? 0)+(label?.width ?? placed.width)/2, y:(label?.y ?? -40)+12};
+          box.captionLines.forEach((line,i)=>{
+            const text=svg("text",{x:at.x,y:at.y+i*14,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption`},line);
+            text.addEventListener("click",()=>select("instances",path));
+            if(box.instance.kind==="module") text.addEventListener("dblclick",()=>enter(path));
+            group.appendChild(text);
+          });
+          group.appendChild(svg("title",{},`${path}\n${caption}\nDrawn as ${box.symbol.name}`));
+          if(count) {
+            const badge=placed.labels?.find(l=>l.id==="highlight");
+            group.appendChild(svg("text",{x:(badge?.x || 0)+(badge?.width || placed.width)/2,y:(badge?.y ?? placed.height)+13,"text-anchor":"middle",class:"badge highlight"},`${count} highlighted ${count===1?"port":"ports"}`));
+          }
+        } else if(!box.junction){
           const subtitle = box.boundary ? `${localName(path)} · ${box.field}` : box.identity.type;
           group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?`${box.field} · to parent`:localName(path),28)),
             svg("text",{x:12,y:42,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),
             svg("title",{},`${path}\n${subtitle}${box.identity.purpose?"\n"+box.identity.purpose:""}`));
-          if (!box.boundary && box.identity.purpose) group.appendChild(svg("text",{x:12,y:61,class:"node-subtitle"},short(box.identity.purpose,37)));
+          box.purposeLines.forEach((line,i)=>group.appendChild(svg("text",{x:12,y:61+i*14,class:"node-subtitle"},line)));
           if(count) group.appendChild(svg("text",{x:12,y:placed.height-12,class:"badge highlight"},`${count} highlighted ${count===1?"port":"ports"}`));
         }
         for(const [i,p] of (placed.ports || []).entries()) {
@@ -505,8 +614,15 @@
           activate(dot,()=>{ if(socket.ports.length) select("ports",socket.ports[0]); else if(socket.nets.length){ nodeHighlight(snapshotFor("nets",socket.nets[0]),socket.nets); selected={kind:"nets",id:socket.nets[0]}; renderDetail(); renderCanvas(); } });
           const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} ${socket.domain==="fluidic"?"lines":"conductors"}`:"one conductor";
           dot.appendChild(svg("title",{},`${socket.name} · ${detail}\n${socket.nets.map(netLabel).join("\n")}`)); group.appendChild(dot);
-          const east=p.x>placed.width/2;
-          if(!box.junction) group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+7,"text-anchor":east?"end":"start",class:"socket-label"},short(socket.name,19)));
+          if(symbol) {
+            const [x,y]=[p.x+3,p.y+3], side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);
+            const label={WEST:{x:x+8,y:y-5,"text-anchor":"start"},EAST:{x:x-8,y:y-5,"text-anchor":"end"},
+              NORTH:{x:x+7,y:y+13,"text-anchor":"start"},SOUTH:{x:x+7,y:y-7,"text-anchor":"start"}}[side];
+            group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(socket.name,14)));
+          } else {
+            const east=p.x>placed.width/2;
+            if(!box.junction) group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+(box.internalSegments.length?-3:7),"text-anchor":east?"end":"start",class:"socket-label"},short(socket.name,28)));
+          }
         }
         canvas.appendChild(group);
       }
@@ -514,9 +630,9 @@
       renderHighlightStatus();
     } catch(error) { if(ticket===generation) $("layout-status").textContent=`Layout failed: ${error.message}`; }
   }
-  $("lens").addEventListener("change",()=>{lensByScope.set(scope,$("lens").value);renderCanvas();});
-  $("default-lens").addEventListener("click",()=>{lensByScope.delete(scope);renderCanvas();});
-  $("show-overview").addEventListener("click",()=>{lensByScope.set(scope,"overview");renderCanvas();});
+  $("lens").addEventListener("change",()=>{lensByScope.set(scope,$("lens").value);renderDetail();renderCanvas();});
+  $("default-lens").addEventListener("click",()=>{lensByScope.delete(scope);renderDetail();renderCanvas();});
+  $("show-overview").addEventListener("click",()=>{lensByScope.set(scope,"overview");renderDetail();renderCanvas();});
   $("search").addEventListener("input",renderSearch);
   $("reveal-selection").addEventListener("click",()=>{
     const path = selectionPath() || scope;

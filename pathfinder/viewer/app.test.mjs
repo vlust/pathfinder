@@ -280,3 +280,133 @@ test('drawings show individual conductors and a connection reports what it carri
   assert.equal(await page.locator('#trace-from').inputValue(),'plant/CAB-1/A_RTD:ch1.p');
   assert.deepEqual(errors,[]);
 });
+
+test('mixed components group independent symbols and keep pure domain drawings clean',async()=>{
+  const {page,errors}=await open('one');
+  const valve=()=>page.locator('#canvas g[data-instance="plant/FV-201"]');
+  assert.equal(await valve().locator('[data-symbol-part]').count(),2);
+  assert.equal(await valve().locator('.symbol-group').count(),1);
+  assert.equal(await valve().locator('circle[data-port-id]').count(),4);
+  await valve().locator('.box').click(); await ready(page);
+  assert.match(await page.locator('#detail').innerText(),/Independent domain drawings/);
+  for (const theme of ['light','dark']) {
+    await page.selectOption('#theme',theme);
+    await valve().scrollIntoViewIfNeeded();
+    await valve().screenshot({path:join(root,`out/viewer-symbol-group-${theme}.png`)});
+  }
+  await valve().locator('circle[data-port-id="plant/FV-201:A1"]').click(); await ready(page);
+  assert.equal(await valve().locator('[data-symbol-part="electrical"].highlight').count(),1);
+  assert.equal(await valve().locator('[data-symbol-part="fluidic"].highlight').count(),0);
+  assert.match(await page.locator('#highlight-status').innerText(),/ports/);
+  await page.keyboard.press('Escape'); await ready(page);
+  await valve().locator('.box').click(); await ready(page);
+  for (const [lens,name,ports] of [['fluidic','pf.valve',['a','b']],['electrical','pf.coil',['A1','A2']]]) {
+    await page.selectOption('#lens',lens); await ready(page);
+    assert.equal(await valve().getAttribute('data-symbol'),name);
+    assert.equal(await valve().locator('[data-symbol-part],.symbol-group').count(),0);
+    assert.deepEqual((await valve().locator('circle').evaluateAll(nodes=>nodes.map(n=>n.dataset.portId.split(':').at(-1)))).sort(),ports);
+    assert.equal(await page.locator('#detail-title').textContent(),'plant/FV-201');
+    assert.match(await page.locator('#detail').innerText(),new RegExp(name.replaceAll('.','\\.')));
+    assert(!(await page.locator('#detail').innerText()).includes('Independent domain drawings'));
+    await page.selectOption('#theme','light');
+    await valve().scrollIntoViewIfNeeded();
+    await valve().screenshot({path:join(root,`out/viewer-symbol-${lens}.png`)});
+    await page.locator('#fit').click();
+    await page.screenshot({path:join(root,`out/viewer-symbol-sheet-${lens}.png`)});
+  }
+  await page.selectOption('#lens','overview'); await ready(page);
+  assert.equal(await valve().locator('[data-symbol-part]').count(),2);
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-symbol-overview.png')});
+  assert.deepEqual(errors,[]); await page.close();
+});
+
+test('parent boundaries select and highlight independently, and cable conductors stay visible',async()=>{
+  const {page,errors}=await open('one');
+  await enter(page,'plant/TT-101');
+  assert.equal(await page.locator('#canvas .box.selected').count(),0,'opening a module does not select every parent boundary');
+  await page.locator('#canvas g[data-instance="@boundary:well"] .box').click();await ready(page);
+  assert.equal(await page.locator('#canvas .box.selected').count(),1);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] .box.selected').count(),1);
+  await page.locator('circle[data-port-id="plant/TT-101/TT:1"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] .badge').count(),1);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] .badge').count(),0);
+  await page.selectOption('#lens','fluidic');await ready(page);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"]').count(),0);
+  await page.keyboard.press('Escape');await ready(page);
+  await page.locator('#search').fill('plant/W101');
+  await page.locator('#results button[data-result-id="plant/W101"]').click();await ready(page);
+  await page.getByRole('button',{name:'Open module',exact:true}).click();await ready(page);
+  const wire=page.locator('#canvas .internal-connection').first();
+  assert.equal(await page.locator('#canvas .internal-connection').count(),2);
+  assert(await page.evaluate(()=>{
+    const nodes=['@boundary:A','plant/W101/W','@boundary:B'].map(id=>document.querySelector(`#canvas g[data-instance="${id}"]`).getBoundingClientRect());
+    return nodes[0].right<nodes[1].left && nodes[1].right<nodes[2].left;
+  }),'a cable has its two ends on opposite sides');
+  await page.locator('#canvas g[data-instance="plant/W101/W"]').scrollIntoViewIfNeeded();
+  const point=await wire.evaluate(path=>{
+    const p=path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM());
+    return {x:p.x,y:p.y};
+  });
+  await page.mouse.click(point.x,point.y);await ready(page);
+  assert.equal(await page.locator('#canvas .internal-connection.highlight').count(),1);
+  await page.keyboard.press('Escape');await ready(page);
+  await page.locator('#search').fill('plant/W-FIELD-1/X1');
+  await page.locator('#results button[data-result-id="plant/W-FIELD-1/X1"]').click();await ready(page);
+  const connector=page.locator('#canvas g[data-instance="plant/W-FIELD-1/X1"]');
+  await connector.locator('.node-title.caption').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1/X1');
+  await connector.locator('circle').first().click();await ready(page);
+  assert.equal(await connector.locator('.symbol.highlight').count(),0,'one contact does not recolor unrelated connector rows');
+  assert.equal(await connector.locator('circle.highlight').count(),2);
+  assert.equal(await connector.locator('.badge').count(),1);
+  for(const theme of ['light','dark']) {
+    await page.selectOption('#theme',theme);
+    await connector.screenshot({path:join(root,`out/viewer-reviewed-connector-${theme}.png`)});
+  }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('dense drawings keep component labels separate and every connection attached',async()=>{
+  build('eight','--config','n_probes=8');
+  const {page,errors}=await open('eight');
+  const scopes=['plant','plant/CAB-1','plant/CAB-1/X10','plant/CAB-1/X1','plant/W-FIELD-1','plant/W-FIELD-1/E1','plant/W-FIELD-1/W1'];
+  for(const scope of scopes) {
+    if(scope!=='plant') {
+      await page.locator('#search').fill(scope);
+      await page.locator(`#results button[data-result-id="${scope}"]`).click();await ready(page);
+      await page.getByRole('button',{name:'Open module',exact:true}).click();await ready(page);
+    }
+    const overlap=await page.evaluate(()=>{
+      const conflicts=[];
+      for(const group of document.querySelectorAll('#canvas g[data-instance]')) {
+        const texts=[...group.querySelectorAll('text')];
+        for(let i=0;i<texts.length;i++) for(const b of texts.slice(i+1)) {
+          const a=texts[i],ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();
+          if(Math.min(ra.right,rb.right)-Math.max(ra.left,rb.left)>1 && Math.min(ra.bottom,rb.bottom)-Math.max(ra.top,rb.top)>1)
+            conflicts.push([group.dataset.instance,a.textContent,b.textContent]);
+        }
+      }
+      return conflicts;
+    });
+    assert.deepEqual(overlap,[],`${scope}: component labels must not overlap`);
+    if(scope==='plant') {
+      const tank=page.locator('#canvas g[data-instance="plant/TK-100"]');
+      assert.equal(await tank.locator('circle.fluidic').count(),11);
+      await tank.screenshot({path:join(root,'out/viewer-reviewed-tank-eight.png')});
+    }
+    const detached=await page.evaluate(()=>{
+      const canvas=document.getElementById('canvas');
+      const dots=[...canvas.querySelectorAll('circle.socket')].map(dot=>
+        new DOMPoint(Number(dot.getAttribute('cx')),Number(dot.getAttribute('cy'))).matrixTransform(dot.getCTM()));
+      return [...canvas.querySelectorAll('path.edge')].flatMap(path=>{
+        const ends=[path.getPointAtLength(0),path.getPointAtLength(path.getTotalLength())].map(p=>p.matrixTransform(path.getCTM()));
+        return ends.filter(end=>!dots.some(dot=>Math.hypot(dot.x-end.x,dot.y-end.y)<=7)).map(()=>path.getAttribute('d'));
+      });
+    });
+    assert.deepEqual(detached,[],`${scope}: drawn connections must reach actual contacts`);
+    const drawing=await page.locator('#layout-status').textContent();
+    assert(!drawing.includes('failed'));
+  }
+  assert.deepEqual(errors,[]);await page.close();
+});

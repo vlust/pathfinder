@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Context};
-use pf_graph::{Attributes, Domain, InstanceKind, Part};
+use pf_graph::{Attributes, Domain, Fill, InstanceKind, Part, Stroke, Symbol, SymbolRef};
 use starlark::{
     environment::GlobalsBuilder,
     eval::Evaluator,
@@ -19,9 +19,19 @@ use starlark::{
 };
 
 use crate::{
-    values::{ComponentValue, NetValue, PartValue, SegmentValue},
+    values::{ComponentValue, NetValue, PartValue, SegmentValue, SymbolValue},
     PendingSegment, Store,
 };
+
+/// The drawing lenses a symbol attachment may name, alongside "default".
+pub(crate) const LENSES: [&str; 6] = [
+    "overview",
+    "electrical",
+    "fluidic",
+    "harness",
+    "cabinet",
+    "pcb",
+];
 
 pub(crate) fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a Store> {
     eval.extra
@@ -139,8 +149,150 @@ pub(crate) fn implicit_name(value: &str) -> String {
     value.replace('%', "%25").replace('.', "%2E")
 }
 
+fn number(value: &serde_json::Value, label: &str) -> anyhow::Result<f64> {
+    value
+        .as_f64()
+        .ok_or_else(|| anyhow!("{label} must be a number"))
+}
+
+fn point(value: &serde_json::Value, label: &str) -> anyhow::Result<[f64; 2]> {
+    let pair = value
+        .as_array()
+        .filter(|values| values.len() == 2)
+        .ok_or_else(|| anyhow!("{label} must be two numbers"))?;
+    Ok([number(&pair[0], label)?, number(&pair[1], label)?])
+}
+
+/// A symbol attachment is one drawing, or one drawing per lens or connection
+/// domain: `symbol = Valve` or `symbol = {"default": Valve, "electrical": Coil}`.
+/// The viewer prefers the active lens, then that lens's domain, then "default".
+pub(crate) fn symbol_views(value: Value) -> anyhow::Result<Vec<(String, SymbolValue)>> {
+    let one = |value: Value| {
+        value
+            .downcast_ref::<SymbolValue>()
+            .cloned()
+            .ok_or_else(|| anyhow!("symbol must be a symbol() value, or a dictionary of them"))
+    };
+    if let Some(dict) = DictRef::from_value(value) {
+        let mut views = vec![];
+        for (key, value) in dict.iter() {
+            let key = key
+                .unpack_str()
+                .ok_or_else(|| anyhow!("symbol keys must be strings"))?;
+            ensure!(
+                key == "default" || LENSES.contains(&key),
+                "unknown symbol view {key:?}; expected default, {}",
+                LENSES.join(", ")
+            );
+            views.push((key.to_owned(), one(value)?));
+        }
+        ensure!(!views.is_empty(), "symbol needs at least one drawing");
+        Ok(views)
+    } else {
+        Ok(vec![("default".to_owned(), one(value)?)])
+    }
+}
+
+/// Register the drawings an instance uses and record its references. Contacts,
+/// when the caller knows them, are checked here so a mistyped pin is a source
+/// error rather than a silent fallback in the viewer.
+pub(crate) fn attach_symbol(
+    store: &Store,
+    value: Value,
+    contacts: Option<&BTreeSet<String>>,
+) -> anyhow::Result<BTreeMap<String, SymbolRef>> {
+    let mut refs = BTreeMap::new();
+    for (view, used) in symbol_views(value)? {
+        if let Some(contacts) = contacts {
+            for (anchor, contact) in &used.anchors {
+                ensure!(
+                    contacts.contains(contact),
+                    "{} binds anchor {anchor} to {contact:?}, which is not one of this component's pins",
+                    used.symbol.id
+                );
+            }
+        }
+        let name = used.symbol.id.clone();
+        store.state.borrow_mut().builder.symbol(used.symbol)?;
+        refs.insert(
+            view,
+            SymbolRef {
+                name,
+                anchors: used.anchors,
+            },
+        );
+    }
+    Ok(refs)
+}
+
 #[starlark_module]
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
+    /// Define a drawn representation. Geometry is presentation only: paths are
+    /// path data in the symbol's own coordinate space, and an anchor merely says
+    /// where a connection reaches the drawing.
+    fn symbol(
+        name: &str,
+        #[starlark(require = named)] size: Value,
+        #[starlark(require = named)] draw: Value,
+        #[starlark(require = named)] anchors: Value,
+        #[starlark(require = named)] doc: Option<&str>,
+    ) -> anyhow::Result<SymbolValue> {
+        let [width, height] = point(&metadata(size, 0)?, "symbol size")?;
+        let paths = metadata(draw, 0)?;
+        let paths = paths
+            .as_array()
+            .ok_or_else(|| anyhow!("draw must be a list of paths"))?;
+        let mut strokes = vec![];
+        for path in paths {
+            let (d, fill) = match path {
+                serde_json::Value::String(d) => (d.clone(), Fill::None),
+                serde_json::Value::Object(fields) => (
+                    fields
+                        .get("d")
+                        .and_then(|d| d.as_str())
+                        .ok_or_else(|| anyhow!("a drawn path needs d = \"...\""))?
+                        .to_owned(),
+                    match fields.get("fill").and_then(|f| f.as_str()) {
+                        None | Some("none") => Fill::None,
+                        Some("surface") => Fill::Surface,
+                        Some("ink") => Fill::Ink,
+                        Some(other) => {
+                            bail!("unknown fill {other:?}; expected none, surface, or ink")
+                        }
+                    },
+                ),
+                _ => bail!("draw takes path strings or {{\"d\": ..., \"fill\": ...}} dictionaries"),
+            };
+            strokes.push(Stroke { d, fill });
+        }
+        let mut points = BTreeMap::new();
+        let anchors = metadata(anchors, 0)?;
+        for (anchor, value) in anchors
+            .as_object()
+            .ok_or_else(|| anyhow!("anchors must be a dictionary of points"))?
+        {
+            points.insert(anchor.clone(), point(value, &format!("anchor {anchor}"))?);
+        }
+        let doc = doc
+            .map(|text| {
+                crate::clean_doc(text).ok_or_else(|| anyhow!("symbol doc must not be empty"))
+            })
+            .transpose()?;
+        let symbol = Symbol {
+            id: name.to_owned(),
+            width,
+            height,
+            draw: strokes,
+            anchors: points,
+            doc,
+        };
+        symbol.check()?;
+        Ok(SymbolValue {
+            symbol,
+            anchors: BTreeMap::new(),
+        })
+    }
+
     fn Net(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
         net(
             Domain::Electrical,
@@ -223,6 +375,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] tag: Option<Value>,
         #[starlark(require = named)] prefix: Option<&str>,
         #[starlark(require = named)] doc: Option<&str>,
+        #[starlark(require = named)] symbol: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
         let mut properties = attributes(properties, "properties")?;
@@ -292,6 +445,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         }
         let store = store(eval)?;
         store.require_instance()?;
+        let symbol = symbol
+            .filter(|v| !v.is_none())
+            .map(|value| attach_symbol(store, value, Some(&pin_nets.keys().cloned().collect())))
+            .transpose()?
+            .unwrap_or_default();
         let filename = store.contexts.borrow().last().unwrap().label.clone();
         let mut state = store.state.borrow_mut();
         for &token in &tokens {
@@ -309,6 +467,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             instance.properties = properties;
             instance.tag = tag;
             instance.doc = doc;
+            instance.symbol = symbol;
         }
         let mut pins = BTreeMap::new();
         for (pin, supplied) in pin_nets {
