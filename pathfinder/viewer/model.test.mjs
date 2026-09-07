@@ -8,28 +8,17 @@ const ELK=require('./elk.bundled.js');
 const design=JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url)));
 const idx=PF.index(design);
 
-test('trace crosses cabinet, contacts, harness, terminals, and field cable',()=>{
-  const route=PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p');
-  assert.equal(route.error,undefined);
-  assert.equal(route.segments.length,7,'probe cable, terminal, harness cable, crimp, connector, connector, terminal');
-  assert.equal(route.ports.length,16);
-  assert.equal(route.steps[0].id,'plant/TT-101/TT:1');
-  assert.equal(route.steps.at(-1).id,'plant/CAB-1/A_RTD:ch1.p');
-  route.segments.forEach((id,i)=>{
-    const segment=idx.segments.get(id);
-    assert.deepEqual(new Set([segment.a,segment.b]),new Set([route.nets[i],route.nets[i+1]]));
-  });
-  const reverse=PF.trace(idx,'plant/CAB-1/A_RTD:ch1.p','plant/TT-101/TT:1');
-  assert.deepEqual(reverse.segments,[...route.segments].reverse());
-});
-
-test('trace respects branches, isolated nets, domain boundaries, and closed equipment',()=>{
-  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
-  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:A1').error,/different domains/);
-  assert.match(PF.trace(idx,'missing','plant/FV-201:a').error,/exist/);
-  assert.deepEqual(PF.trace(idx,'plant/TT-101/TT:1','plant/TT-101/TT:1').segments,[]);
-  const tube=PF.trace(idx,'plant/PR-100:outlet','plant/FV-201:a');
-  assert.equal(tube.segments.length,1);
+// A potential is the derived node: every net a physical segment joins. The
+// viewer follows one by clicking, so what it highlights is exactly this set.
+test('derived potentials span cabinet, contacts, harness, terminals, and field cable',()=>{
+  const node=id=>idx.netNode.get(idx.ports.get(id).net);
+  const probe=node('plant/TT-101/TT:1');
+  assert.equal(probe.id,node('plant/CAB-1/A_RTD:ch1.p').id,'probe wiring reaches the card');
+  assert.equal(probe.ports.length,16);
+  assert.equal(probe.nets.length,8);
+  assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:b').id,'closed equipment is not continuity');
+  assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:A1').id,'domains never share a potential');
+  assert.equal(node('plant/PR-100:outlet').id,node('plant/FV-201:a').id,'a tube joins the ports at its ends');
 });
 
 test('drawings unfold conductors inside a product and bundle only where a connection leaves one',()=>{
@@ -163,8 +152,7 @@ test('lenses filter contacts and connections without changing identity or connec
   assert(!PF.projectLens(idx,'plant','fluidic').boxes.some(box=>box.id==='plant/CAB-1'));
   assert(PF.projectLens(idx,'plant','electrical').boxes.some(box=>box.id==='plant/CAB-1'));
   assert.equal(PF.stable(design),before);
-  assert.equal(PF.trace(idx,'plant/TT-101/TT:1','plant/CAB-1/A_RTD:ch1.p').ports.length,16);
-  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
+  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101/TT:1').net).ports.length,16,'a lens never changes a potential');
 });
 
 test('authored documentation reaches the graph as plain paragraphs',()=>{
@@ -204,8 +192,9 @@ test('domain symbols share identity but keep geometry, bindings, and connectivit
     assert(pure.sockets.every(s=>s.domain===domain));
   }
   assert.equal(PF.stable(design),before);
-  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:A1').error,/different domains/);
-  assert.match(PF.trace(idx,'plant/FV-201:a','plant/FV-201:b').error,/No unconditional/);
+  const node=id=>idx.netNode.get(idx.ports.get(id).net).id;
+  assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:A1'),'shared geometry never joins domains');
+  assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:b'));
 });
 
 test('missing or incomplete symbols retain every contact with independent domain fallbacks',()=>{

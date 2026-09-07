@@ -35,17 +35,15 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
 
-test('offline assembly navigation, highlighting, search and physical trace',async()=>{
+test('offline assembly navigation, highlighting, and search',async()=>{
   const {page,errors}=await open('one');
   const requests=[];page.on('request',r=>requests.push(r.url()));
   assert(await page.locator('#canvas g[data-instance="plant/CAB-1"]').count());
   await enter(page,'plant/CAB-1');
   await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch1.p"]').click();
   await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('16 highlighted ports'));
-  await page.getByRole('button',{name:'Use as end',exact:true}).click();
-  await page.locator('#trace-from').fill('plant/TT-101/TT:1');
-  await page.locator('#trace-run').click();
-  assert.match(await page.locator('#trace-result').innerText(),/16 ports · 7 segments/);
+  assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/,
+    'one click follows the whole potential, across the drawings it reaches');
   await page.locator('#breadcrumb button').first().click();await ready(page);
   const geometry=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#canvas g[data-instance]')]
     .map(g=>[g.dataset.instance,g.getAttribute('transform')+' '+g.querySelector('rect.box')?.getAttribute('height')])));
@@ -64,8 +62,7 @@ test('offline assembly navigation, highlighting, search and physical trace',asyn
   await page.locator('#search').fill('TT-101');
   await page.locator('#results button[data-result-id="plant/TT-101/TT"]').click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/TT-101/TT');
-  await page.locator('#trace-from').fill('plant/FV-201:a');await page.locator('#trace-to').fill('plant/FV-201:b');await page.locator('#trace-run').click();
-  assert.match(await page.locator('#trace-result').innerText(),/No unconditional/);
+  await page.keyboard.press('Escape');
   await ready(page);
   assert.equal(await page.locator('#canvas .highlight').count(),0);
   await page.waitForTimeout(1200);
@@ -151,10 +148,10 @@ test('comparison shows added and removed instances, ports and edges with changes
     assert.equal(await page.locator('#instances button[data-instance="plant/FRAME"]').count(),0);
     await enter(page,'plant/CAB-1');
     assert(await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"].${state}`).count());
-    await page.locator('#route summary').click();
-    await page.locator('#trace-snapshot').selectOption(name==='removed'?'previous':'current');
-    await page.locator('#trace-from').fill('plant/TT-102/TT:1');await page.locator('#trace-to').fill('plant/CAB-1/A_RTD:ch2.p');await page.locator('#trace-run').click();
-    assert.match(await page.locator('#trace-result').innerText(),/16 ports · 7 segments/);
+    await page.locator(`circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"].${state}`).click();await ready(page);
+    // A removed contact is followed through the build that still has it.
+    assert.match(await page.locator('#highlight-status').innerText(),
+      new RegExp(`16 ports across \\d+ objects${state==='removed'?' \\(previous build\\)':''}`));
     await page.locator('#search').fill('FRAME');
     await page.locator('#results button[data-result-id="plant/FRAME"]').click();await ready(page);
     assert.equal(await page.locator('#changes-only').isChecked(),false,'search reveals a result hidden by the comparison filter');
@@ -268,7 +265,6 @@ test('drawings show individual conductors and a connection reports what it carri
   assert(!(await page.locator('#layout-status').textContent()).includes('highlighted'));
   assert.equal(await page.locator('#canvas path.edge.selected').count(),0,'Escape releases the followed connection too');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1','and returns the inspector to the open drawing');
-  assert.equal(await page.evaluate(()=>document.getElementById('route').open),false,'the route finder stays out of the way');
   await label('W1 · rtd1_p').dblclick();
   await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1/W1 ·'));
   await enter(page,'plant/W-FIELD-1');
@@ -284,11 +280,6 @@ test('drawings show individual conductors and a connection reports what it carri
   await label('card.rtd1_p').click();
   assert.match(await detail(),/Connection · Electrical · 1 conductor/);
   assert.match(await detail(),/From:.*X1/s);
-  // The route finder opens itself when a selection feeds it.
-  await page.locator('#canvas circle[data-port-id="plant/CAB-1/A_RTD:ch1.p"]').click();
-  await page.getByRole('button',{name:'Use as start',exact:true}).click();
-  assert.equal(await page.evaluate(()=>document.getElementById('route').open),true);
-  assert.equal(await page.locator('#trace-from').inputValue(),'plant/CAB-1/A_RTD:ch1.p');
   assert.deepEqual(errors,[]);
 });
 
@@ -372,6 +363,30 @@ test('parent boundaries select and highlight independently, and cable conductors
   assert.equal(await connector.locator('circle.highlight').count(),2);
   assert.equal(await connector.locator('rect.box.highlight').count(),0,
     'a connector shows the contacts on the potential, not a recoloured box');
+  // Keyboard focus must not outline a wire's bounding box: that rectangle
+  // encloses every unrelated component the wire happens to cross.
+  await page.keyboard.press('Tab');
+  const focused=await page.evaluate(()=>{
+    document.querySelector('#canvas g[data-edge-id] path.edge-hit').focus();
+    const style=getComputedStyle(document.activeElement);
+    return {visible:document.activeElement.matches(':focus-visible'),outline:style.outlineStyle,
+      stroke:style.stroke,opacity:style.strokeOpacity};
+  });
+  assert.equal(focused.visible,true,'a connection is reachable by keyboard');
+  assert.equal(focused.outline,'none','no bounding-box ring');
+  // Nor the browser's own default ring, which some draw on a plain :focus.
+  const clicked=await page.evaluate(()=>{
+    document.getElementById('search').click();
+    document.querySelector('#canvas g[data-edge-id] path.edge-hit').focus();
+    return getComputedStyle(document.activeElement).outlineStyle;
+  });
+  assert.equal(clicked,'none','no ring on a wire focused by pointer either');
+  assert.notEqual(focused.stroke,'rgba(0, 0, 0, 0)','focus is shown along the wire itself');
+  const boxRing=await page.evaluate(()=>{
+    document.querySelector('#canvas rect.box').focus();
+    return getComputedStyle(document.activeElement).outlineStyle;
+  });
+  assert.equal(boxRing,'solid','a box, whose bounding box is the box, keeps its ring');
   for(const theme of ['light','dark']) {
     await page.selectOption('#theme',theme);
     await connector.screenshot({path:join(root,`out/viewer-reviewed-connector-${theme}.png`)});

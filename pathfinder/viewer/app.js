@@ -14,7 +14,7 @@
   const lensByScope = new Map();
   const activeLens = () => lensByScope.get(scope) || PF.defaultLens(merged,scope);
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
-  let traceResult = null, highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
+  let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
   const elk = new ELK();
   const short = (value, n = 42) => value.length > n ? value.slice(0, n - 1) + "…" : value;
@@ -62,10 +62,8 @@
     document.title = `${design.root} — Pathfinder`;
     $("comparison").hidden = !previous;
     $("comparison-legend").hidden = !previous;
-    $("trace-snapshot").options[1].disabled = !previous;
     const counts = Object.values(changes).flatMap(values => [...values.values()]);
     $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
-    $("port-options").replaceChildren(...merged.design.ports.map(p => {const item=el("option"); item.value=p.id; return item;}));
   }
   function selectionPath() {
     if (selected.kind === "connection") {
@@ -185,14 +183,13 @@
   function snapshotFor(kind, id) { return mark(kind,id) === "removed" ? old : current; }
   function nodeHighlight(idx, nets) {
     highlightSnapshot = idx === old ? "previous" : "current";
-    highlightNets = new Set(); highlightPorts = new Set(); highlightSegments = new Set(); traceResult = null;
+    highlightNets = new Set(); highlightPorts = new Set(); highlightSegments = new Set();
     for (const net of nets) {
       const node = idx.netNode.get(net);
       for (const n of node?.nets || []) highlightNets.add(n);
       for (const p of node?.ports || []) highlightPorts.add(p);
     }
     for (const s of idx.design.segments) if (highlightNets.has(s.a) && highlightNets.has(s.b)) highlightSegments.add(s.id);
-    $("trace-result").replaceChildren();
   }
   // A connection is a view-level object: the physical link a drawing shows,
   // rather than one arbitrary net or segment inside it.
@@ -304,7 +301,6 @@
     } else if (kind === "ports") {
       panel.appendChild(link("instances",record.instance));
       refs(panel,"Net","nets",[record.net]);
-      panel.append(button("Use as start",()=>setEndpoint("from",id)),button("Use as end",()=>setEndpoint("to",id)));
     } else if (kind === "nets") {
       const idx = snapshotFor(kind,id), node = idx.netNode.get(id);
       if (node) {
@@ -327,30 +323,6 @@
         panel.appendChild(el("p","Only the documentation changed. Ports, nets, and connections are unchanged.","hint"));
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(old[kind].get(id),null,2))); panel.appendChild(details);
     }
-  }
-  function setEndpoint(which,id) {
-    $("route").open = true;
-    $("trace-"+which).value = id;
-    if (mark("ports",id) === "removed") $("trace-snapshot").value="previous";
-  }
-  function runTrace() {
-    const idx = $("trace-snapshot").value === "previous" ? old : current;
-    traceResult = idx ? PF.trace(idx,$("trace-from").value.trim(),$("trace-to").value.trim()) : {error:"No previous build loaded."};
-    highlightSnapshot = idx === old ? "previous" : "current";
-    highlightNets = new Set(traceResult.nets || []); highlightPorts = new Set(traceResult.ports || []); highlightSegments = new Set(traceResult.segments || []);
-    const panel = $("trace-result"); panel.replaceChildren();
-    if (traceResult.error) panel.appendChild(el("p",traceResult.error));
-    else {
-      panel.appendChild(el("p",`${traceResult.ports.length} ports · ${traceResult.segments.length} segments · ${traceResult.nets.length} nets on the shortest physical route (${highlightSnapshot}).`));
-      const list=el("ol");
-      for (const step of traceResult.steps) {const item=el("li"); item.appendChild(button(`${step.kind.slice(0,-1)} · ${step.id}`,()=>{
-        selected=step; renderDetail();
-        const r=idx[step.kind].get(step.id); const owner=r.instance || r.owner;
-        if(owner) {scope=r.instance ? merged.instances.get(owner)?.parent || scope : owner; revealAncestors(selectionPath()); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());}
-      })); list.appendChild(item);}
-      panel.appendChild(list);
-    }
-    renderCanvas();
   }
   function svg(tag, attrs = {}, text) {
     const node = document.createElementNS("http://www.w3.org/2000/svg",tag);
@@ -404,9 +376,8 @@
     const owners = new Set([...highlightPorts].map(id=>idx?.ports.get(id)?.instance).filter(Boolean));
     const names = new Set([...highlightNets].map(id=>netLabel(id).split(".").at(-1)));
     const circuit = names.size === 1 ? `${[...names][0]} · ` : "";
-    $("highlight-summary").textContent = traceResult
-      ? `Route highlighted · ${highlightPorts.size} ports · ${traceResult.segments.length} segments`
-      : `${circuit}${highlightPorts.size} ports across ${owners.size} objects${highlightSnapshot === "previous" ? " (previous build)" : ""}`;
+    $("highlight-summary").textContent =
+      `${circuit}${highlightPorts.size} ports across ${owners.size} objects${highlightSnapshot === "previous" ? " (previous build)" : ""}`;
   }
   function renderLens(projection) {
     const lens = activeLens(), domain = PF.lenses[lens].domain;
@@ -562,7 +533,7 @@
       };
       for(const route of layout.edges || []) {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
-        const active=edge.segments.some(id=>highlightSegments.has(id)) || ((!traceResult || !edge.segments.length) && edge.nets.some(id=>highlightNets.has(id)));
+        const active=edge.segments.some(id=>highlightSegments.has(id)) || edge.nets.some(id=>highlightNets.has(id));
         const group=svg("g",{"data-edge-id":edge.id,"data-segments":edge.segments.join(" ")});
         for(const section of route.sections || []) {
           const points=[section.startPoint,...(section.bendPoints || []),section.endPoint];
@@ -660,15 +631,14 @@
     revealAncestors(path); renderTree(); scrollTreeTo(path);
   });
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
-  $("trace-run").addEventListener("click",runTrace);
   function clearHighlight() {
     const followed = selected.kind === "connection";
-    if (!highlightNets.size && !highlightPorts.size && !traceResult && !followed) return;
-    highlightNets.clear(); highlightPorts.clear(); highlightSegments.clear(); traceResult = null;
+    if (!highlightNets.size && !highlightPorts.size && !followed) return;
+    highlightNets.clear(); highlightPorts.clear(); highlightSegments.clear();
     // The connection that was followed is part of the same gesture, so clearing
     // returns the drawing to its unselected state instead of leaving one edge marked.
     if (followed) { selected = {kind:"instances", id:scope}; renderDetail(); }
-    $("trace-result").replaceChildren(); renderCanvas();
+    renderCanvas();
   }
   $("clear").addEventListener("click",clearHighlight);
   document.addEventListener("keydown",event=>{
@@ -725,7 +695,7 @@
         const fingerprint=PF.stable(next);
         if(fingerprint!==content){
           design=next;content=fingerprint;refreshIndex();renderTree();renderSearch();renderDetail();
-          if(traceResult)runTrace(); else {highlightNets.clear();highlightPorts.clear();highlightSegments.clear();renderCanvas();}
+          highlightNets.clear();highlightPorts.clear();highlightSegments.clear();renderCanvas();
         }
         $("live").textContent="Live · checking every second";
       } catch(error){$("live").textContent="Live paused · retrying";} finally {setTimeout(poll,1000);}

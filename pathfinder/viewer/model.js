@@ -266,53 +266,6 @@ const PF = (() => {
         .map(n => ({kind: "nets", id: n.id})),
     ];
   }
-  // BFS traverses nets and physical segments only. A component's collection of
-  // ports never implies continuity. Current and previous snapshots stay separate.
-  function trace(idx, from, to) {
-    const a = idx.ports.get(from), b = idx.ports.get(to);
-    if (!a || !b) return {error: "Both ports must exist in the selected snapshot."};
-    if (a.domain !== b.domain) return {error: "Ports are in different domains."};
-    const adjacency = new Map();
-    for (const segment of idx.design.segments) {
-      for (const [source, target] of [[segment.a, segment.b], [segment.b, segment.a]]) {
-        if (!adjacency.has(source)) adjacency.set(source, []);
-        adjacency.get(source).push({net: target, segment: segment.id});
-      }
-    }
-    const visited = new Map([[a.net, null]]), queue = [a.net];
-    for (let i = 0; i < queue.length && !visited.has(b.net); i++) {
-      for (const edge of adjacency.get(queue[i]) || []) {
-        if (!visited.has(edge.net)) {
-          visited.set(edge.net, {net: queue[i], segment: edge.segment});
-          queue.push(edge.net);
-        }
-      }
-    }
-    if (!visited.has(b.net)) return {error: "No unconditional connection between these ports."};
-    const nets = [b.net], segments = [];
-    let at = b.net;
-    while (visited.get(at)) {
-      const step = visited.get(at);
-      segments.push(step.segment); nets.push(step.net); at = step.net;
-    }
-    nets.reverse(); segments.reverse();
-    const steps = [{kind: "ports", id: from}];
-    const ports = new Set([from, to]);
-    for (let i = 0; i < nets.length; i++) {
-      steps.push({kind: "nets", id: nets[i]});
-      // List branch ports as node members in detail, but only segment-owner ports
-      // and endpoints belong to the selected route.
-      for (const id of [segments[i - 1], segments[i]].filter(Boolean)) {
-        const owner = idx.segments.get(id).owner;
-        for (const port of idx.instancePorts.get(owner) || []) {
-          if (port.net === nets[i]) { ports.add(port.id); steps.push({kind: "ports", id: port.id}); }
-        }
-      }
-      if (segments[i]) steps.push({kind: "segments", id: segments[i]});
-    }
-    steps.push({kind: "ports", id: to});
-    return {nets, segments, ports: [...ports], steps};
-  }
   // Leads are the finest physical granularity a drawing can show: one contact
   // carrying one net. Bundles are only re-formed where a connection leaves the
   // product being drawn.
@@ -500,6 +453,6 @@ const PF = (() => {
     attachSymbols(idx,boxes,lens);
     return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, trace, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides};
 })();
 if (typeof module !== "undefined") module.exports = PF;

@@ -94,7 +94,7 @@ for plain file names in the output directory only — no subtrees, no traversal,
 no caching — because the viewer needs `index.html` and `design.json` and a
 build directory is not a web root to explore.
 
-## Browse, trace, and compare
+## Browse and compare
 
 Use **Appearance** in the header to switch between warm light and soft charcoal
 palettes. Light is the default; the viewer remembers the choice when browser
@@ -217,32 +217,37 @@ fall back to a labelled box with an inspector explanation. Inside a group only
 the affected domain falls back. Changing shared geometry marks its users as
 changed in a comparison; removed objects retain their previous geometry.
 
-Click a port, contact, or connection to highlight its derived node. Contacts
+Click a port, contact, or connection to highlight its derived node — one
+click, no form to fill in. Contacts
 on the potential turn colour, and a box whose descendants carry it is outlined
 in the same colour; a highlight only ever recolours, so following a potential
 never moves or resizes anything in the drawing. Escape clears the highlight
-and releases the followed connection. Finding the route
-between two ports lives under **Route between two ports**, which opens itself
-when a selection feeds it: in the detail pane, choose **Use as start** and
-**Use as end**, or enter full port IDs in its inputs. Trace
-finds a shortest route over nets and unconditional physical segments. It
-lists route ports, nets, and segments in order and retains the highlight when
-you navigate to another assembly. Branch ports outside the selected route
-are not included; net details list full node membership. Components do not
-implicitly join ports, so tracing across a closed valve reports no connection.
-The stand's `plant/TT-101/TT:1` → `plant/CAB-1/A_RTD:ch1.p` route has 16 ports
-and 7 segments: probe cable, junction-box terminal, harness cable, crimped lead
-end, harness connector, cabinet connector, cabinet terminal.
+and releases the followed connection. A highlight is kept when you navigate to
+another assembly, so a potential can be read across the drawings it reaches.
+
+The node is the whole potential: every net joined by a physical segment, with
+its branches. Components never implicitly join their own ports, so a closed
+valve is two potentials, not one. The stand's `plant/TT-101/TT:1` reaches
+`plant/CAB-1/A_RTD:ch1.p` over 16 ports through probe cable, junction-box
+terminal, harness cable, crimped lead end, harness connector, cabinet
+connector, and cabinet terminal.
+
+The viewer answers what is connected to what and what changed; it deliberately
+stops there. Ordered path finding between two chosen ports, and anything else
+that needs a workflow of its own, belongs in a tool built on `design.json`
+rather than in this lens on it. That is what the published graph is for: nodes,
+segments, and ports are all there, and nothing here is privileged over what
+another tool can compute from the same file.
 
 `pf build ... --against previous.json` embeds the validated previous graph
 alongside the new one. Added records are green, removed records red/dashed,
 and changed records amber; the labels and record details also identify the
 state. **Hide unchanged** keeps changed records and their necessary ancestor
 or endpoint context. The previous values of changed records are available in
-details. Removed instances and ports remain navigable; choose **Previous
-build** in the trace snapshot selector to follow their original wiring. Trace
-never joins connectivity from different snapshots. New builds must have the
-same root instance as the comparison baseline.
+details. Removed instances and ports remain navigable, and clicking one
+follows its wiring in the build that still has it — the highlight says which.
+Connectivity from different snapshots is never joined. New builds must have
+the same root instance as the comparison baseline.
 
 The baseline is read before either output artifact is replaced, so this works:
 
@@ -253,8 +258,8 @@ cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 
 
 `watch --against` keeps the baseline fixed for the watch session, including
 when it points at the output file. HTTP polling preserves the open module,
-search, and comparison filter, and recomputes an active trace after changes.
-A plain node highlight clears on live rebuild to avoid showing stale wiring.
+search, and comparison filter. A highlight clears on live rebuild to avoid
+showing stale wiring.
 
 ## Implemented Starlark subset
 
@@ -540,7 +545,7 @@ domain-filtered netlists, validation of saved JSON, watch recovery after
 missing, invalid, and deleted dependencies, and the watch server's responses,
 traversal refusals, and republished graph. Viewer tests now run in headless Chromium against generated artifacts,
 covering offline rendering, navigation, zoom and pan gestures, highlighting
-without reflow, route tracing, search,
+without reflow, search,
 added/removed records, changes-only navigation, HTTP recovery and refresh,
 and authored HTML remaining inert text. `PF_BIN` and `PF_BROWSER` can select
 an existing CLI binary and Chromium executable for the browser tests.
