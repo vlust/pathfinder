@@ -236,10 +236,23 @@ changed in a comparison; removed objects retain their previous geometry.
 Click a port, contact, or connection to highlight its derived node — one
 click, no form to fill in. Contacts
 on the potential turn colour, and a box whose descendants carry it is outlined
-in the same colour; a highlight only ever recolours, so following a potential
-never moves or resizes anything in the drawing. Escape clears the highlight
+in the same colour. In Electrical, physical wires retain their insulation colours
+inside a wider highlight outline; following a potential never changes layout.
+Escape clears the highlight
 and releases the followed connection. A highlight is kept when you navigate to
 another assembly, so a potential can be read across the drawings it reaches.
+
+The Electrical lens paints physical wire/core segments with their declared
+`colour`: BK, WH, BN, RD, OG, YE, GN, BU, VT, GY, PK, TQ, SR, or SN.
+Concatenated codes such as `WHBU` (or `WH/BU`) show base and stripe colours in
+order; up to three colours are supported. These are display swatches, not a
+standard core-assignment scheme. Unspecified/unrecognized colours and folded
+multi-conductor connections use neutral grey, with explanations in connection
+details. Logical connections without an identified wire use dashed grey.
+Termination stubs inherit colour only from one unambiguous adjacent conductor;
+colour is never propagated through a whole potential. System overview retains
+electrical/fluidic domain colours. Both themes outline wires for contrast;
+selection and comparison colours stay on the outline.
 
 The node is the whole potential: every net joined by a physical segment, with
 its branches. Components never implicitly join their own ports, so a closed

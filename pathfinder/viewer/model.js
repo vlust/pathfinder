@@ -468,6 +468,31 @@ const PF = (() => {
     attachSymbols(idx,boxes,lens);
     return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides};
+  // Display swatches, not a core-assignment standard or inferred wire material.
+  const wireSwatches = {BK:'#171717',WH:'#ffffff',BN:'#87502d',RD:'#d52b28',
+    OG:'#ef831d',YE:'#f5d52b',GN:'#27823e',BU:'#2469d8',VT:'#8845ae',
+    GY:'#969696',PK:'#ef91b4',TQ:'#35b8b0',SR:'#bfc3c7',SN:'#bfc3c7'};
+  function wireColour(value) {
+    if (typeof value !== 'string' || !value.trim()) return {colours:[],label:'Colour unspecified'};
+    const code=value.trim().toUpperCase().replace(/[\s/+-]/g,'');
+    const parts=code.match(/.{2}/g) || [];
+    if (code.length % 2 || !parts.length || parts.length > 3 || parts.some(p=>!wireSwatches[p]))
+      return {colours:[],label:`Unrecognized wire colour: ${value}`};
+    return {colours:parts.map(p=>wireSwatches[p]),label:parts.join('/')};
+  }
+  function edgeColour(idx, edge) {
+    if (edge.conductors > 1 || edge.segments.length > 1)
+      return {colours:[],label:'Multiple conductors — expand to inspect colours'};
+    const physical=s=>['core','wire','drain'].includes(s.kind);
+    const direct=edge.segments.map(id=>idx.segments.get(id)).filter(Boolean);
+    if (direct.length) return physical(direct[0]) ? wireColour(direct[0].attrs?.colour)
+      : {colours:[],label:direct[0].kind};
+    // A termination stub may inherit its one adjacent conductor, never an
+    // entire potential's colour or a colour across a splice/terminal.
+    const adjacent=idx.design.segments.filter(s=>physical(s) && edge.nets.some(n=>s.a===n||s.b===n));
+    return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
+      : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Logical connection — no wire colour specified',logical:!adjacent.length};
+  }
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides, wireColour, edgeColour};
 })();
 if (typeof module !== "undefined") module.exports = PF;

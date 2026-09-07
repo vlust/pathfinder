@@ -259,7 +259,7 @@ test('drawings show individual conductors and a connection reports what it carri
       plain:read(all.find(e=>!e.classList.contains('highlight')))};
   });
   assert.notEqual(strokes.followed.stroke,strokes.plain.stroke,'a followed potential changes colour');
-  assert.equal(strokes.followed.width,strokes.plain.width,'and not weight');
+  assert(Number.parseFloat(strokes.followed.width)>Number.parseFloat(strokes.plain.width),'the physical wire keeps its colour inside a wider highlight casing');
   assert.equal(await page.locator('#canvas path.edge.selected').count(),1);
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.getElementById('highlight-status').hidden);
@@ -545,5 +545,30 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
   assert.match(details,/foil \+ braid.*drain D/);
   assert.equal(await page.getByRole('link',{name:'Datasheet'}).getAttribute('href'),'https://catalog.belden.com/techdata/EN/9842_techdata.pdf');
   await page.screenshot({path:join(root,'out/viewer-harness-spec.png')});
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('electrical wires retain physical colours and stripes across selection and themes',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/DATA-LINK');
+  const stripes=page.locator('#canvas [data-wire-colour="WH/BU"]');
+  assert(await stripes.count()>0);
+  assert(await page.locator('#canvas [data-wire-colour="BU/WH"]').count()>0);
+  assert.equal(await stripes.first().locator('.wire-stripe').count(),1);
+  const read=()=>stripes.first().locator('.wire-paint').evaluateAll(paths=>paths.map(p=>getComputedStyle(p).stroke));
+  assert.deepEqual(await read(),['rgb(255, 255, 255)','rgb(36, 105, 216)']);
+  await page.locator('#canvas g[data-instance="plant/DATA-LINK/X1"] circle.socket').first().click();await ready(page);
+  assert.deepEqual(await read(),['rgb(255, 255, 255)','rgb(36, 105, 216)']);
+  assert(await page.locator('#canvas .wire-casing.highlight').count()>0);
+  for(const theme of ['light','dark']) {
+    await page.locator('#theme').selectOption(theme);
+    assert.deepEqual(await read(),['rgb(255, 255, 255)','rgb(36, 105, 216)']);
+    await page.screenshot({path:join(root,`out/viewer-wire-colours-${theme}.png`)});
+  }
+  await page.locator('#lens').selectOption('overview');await ready(page);
+  assert.equal(await page.locator('#canvas .wire-paint').count(),0);
+  await enter(page,'plant/POWER-BREAKOUT');
+  assert(await page.locator('#canvas [data-wire-colour="RD"]').count()>0);
+  assert(await page.locator('#canvas [data-wire-colour="BK"]').count()>0);
   assert.deepEqual(errors,[]);await page.close();
 });

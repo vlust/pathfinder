@@ -156,6 +156,18 @@
     .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
     .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
+    /* Physical colour stays inside a contrasting casing. Selection and diff
+       colours belong to the casing, so wire identity survives highlighting. */
+    :root { --wire-unknown:#858585; }
+    .edge.wire-casing { stroke:var(--ink); stroke-width:4.5; stroke-linejoin:round; }
+    .wire-paint { fill:none; stroke-width:2.8; stroke-linejoin:round; vector-effect:non-scaling-stroke; pointer-events:none; }
+    .wire-paint-group { pointer-events:none; }
+    .wire-paint-group.logical .wire-paint { stroke-dasharray:5 4; }
+    .edge.wire-casing.logical { stroke-dasharray:5 4; }
+    .edge.wire-casing.highlight,.edge.wire-casing.selected { stroke:var(--highlight); stroke-width:7; }
+    .edge.wire-casing.added { stroke:var(--added); }
+    .edge.wire-casing.removed { stroke:var(--removed); stroke-dasharray:6 4; }
+    .edge.wire-casing.changed { stroke:var(--changed); }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
     .link:hover { text-decoration:underline; text-underline-offset:3px; }

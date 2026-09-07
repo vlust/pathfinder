@@ -341,3 +341,24 @@ test('physical endpoint labels resolve through wrappers without replacing circui
   assert.equal(fanout.label,undefined,'a fan-out must not be labelled as one arbitrary pin');
   assert.equal(fanout.physicalPorts.length,2);
 });
+
+test('wire colours preserve stripe order and reject unknown metadata safely',()=>{
+  assert.deepEqual(PF.wireColour('WHBU').colours,['#ffffff','#2469d8']);
+  assert.deepEqual(PF.wireColour('BU/WH').colours,['#2469d8','#ffffff']);
+  assert.equal(PF.wireColour('GN/YE').colours.length,2);
+  for(const value of [null,{},'','BUX','url(https://example.com)']) assert.deepEqual(PF.wireColour(value).colours,[]);
+});
+
+test('conductor colour follows physical segments, never transitive potentials or bundles',()=>{
+  const segments=[{id:'red',a:'a',b:'b',kind:'wire',attrs:{colour:'RD'}},
+    {id:'terminal',a:'b',b:'c',kind:'terminal'},
+    {id:'black',a:'c',b:'d',kind:'wire',attrs:{colour:'BK'}}];
+  const idx={design:{segments},segments:new Map(segments.map(s=>[s.id,s]))};
+  const edge=(nets,ids=[])=>({nets,segments:ids,conductors:1});
+  assert.equal(PF.edgeColour(idx,edge(['a'])).label,'RD');
+  assert.equal(PF.edgeColour(idx,edge(['d'])).label,'BK');
+  assert.deepEqual(PF.edgeColour(idx,edge(['b','c'])).colours,[]);
+  assert.deepEqual(PF.edgeColour(idx,edge(['b','c'],['terminal'])).colours,[]);
+  assert.deepEqual(PF.edgeColour(idx,{...edge(['a'],['red']),conductors:2}).colours,[]);
+  assert.equal(PF.edgeColour(idx,edge(['missing'])).logical,true);
+});

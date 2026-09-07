@@ -14,7 +14,7 @@ on documenting individual cables and harnesses.
 | Numbered contacts and signal labels | Supported | Stand pin allocation and grouped inspector table |
 | Nonsequential pin assignment | Supported | DATA-LINK swaps far pins 3/4 |
 | Cable and independent-wire construction | Supported | DATA-LINK / POWER-BREAKOUT |
-| Per-wire colours, including stripes | Stored and reported | Stripe abbreviations in cable specs; no multicolour wire painting |
+| Per-wire colours, including stripes | Rendered in Electrical | Ordered base/stripe colours; contrast outlines and colour-preserving tracing; System overview retains domain colours |
 | Named colour-code palettes | Partial | Existing small fixture palette; full DIN/IEC/TEL/T568 schemes still missing |
 | mm² and AWG gauge values | Supported | Both appear in the harness showcase |
 | Gauge-equivalence conversion | Missing | No automatic AWG/mm² conversion |

@@ -294,6 +294,7 @@
     const state = [...edge.segments.map(id=>mark("segments",id)), ...edge.nets.map(id=>mark("nets",id))].find(Boolean) || "";
     panel.appendChild(el("span", state ? `${{added:"+",removed:"−",changed:"~"}[state]} ${state}` : "", `diff-mark ${state}`));
     panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.conductors)}`, "detail-identity"));
+    if(activeLens()==='electrical') panel.appendChild(el('p',PF.edgeColour(merged,edge).label,'hint'));
     if (carrier?.doc) for (const paragraph of PF.paragraphs(carrier.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
     if (carrier) componentFacts(panel,carrier);
     for (const [label, socketId] of [["From", edge.a], ["To", edge.b]]) {
@@ -463,6 +464,9 @@
     $("default-lens").title = `Default: ${PF.lenses[PF.defaultLens(merged,scope)].label}`;
     $("lens-context").textContent = `${PF.identity(merged.instances.get(scope)).type} · ${domain ? domainLabel(domain) : "All domains"} connectivity view`;
     for (const d of ["electrical","fluidic"]) document.querySelector(`.legend-domain.${d}`).hidden = !!domain && domain !== d;
+    const electricalLegend=document.querySelector('.legend-domain.electrical');
+    electricalLegend.textContent=lens==='electrical'?'Wire colours · grey if unspecified':'Electrical';
+    electricalLegend.style.color=lens==='electrical'?'var(--muted)':'';
     const messages = [];
     if (projection.hidden.boxes || projection.hidden.edges) messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by this lens.`);
     const record = merged[selected.kind]?.get(selected.id);
@@ -504,6 +508,17 @@
   // long enough to notice, or one that failed. What the drawing contains is the
   // drawing's job to show, so a finished render says nothing.
   function status(text) { const line = $("layout-status"); line.textContent = text; line.hidden = !text; }
+  function paintWire(target, d, classes, colour, attrs = {}) {
+    const casing=svg('path',{d,class:`${classes} wire-casing ${colour.logical?'logical':''}`,...attrs});
+    target.appendChild(casing);
+    const group=svg('g',{'data-wire-colour':colour.label,class:`wire-paint-group ${colour.logical?'logical':''}`});
+    group.appendChild(svg('title',{},colour.label));
+    group.appendChild(svg('path',{d,class:'wire-paint',style:`stroke:${colour.colours[0] || 'var(--wire-unknown)'}`}));
+    colour.colours.slice(1).forEach((stroke,i)=>group.appendChild(svg('path',{
+      d,class:'wire-paint wire-stripe',style:`stroke:${stroke}`,
+      'stroke-dasharray':`5 ${colour.colours.length===3?19:10}`,'stroke-dashoffset':-i*8})));
+    target.appendChild(group);
+  }
   async function renderCanvas() {
     const ticket = ++generation;
     delete $("canvas").dataset.render;
@@ -625,8 +640,11 @@
           const points=[section.startPoint,...(section.bendPoints || []),section.endPoint];
           const d=points.map((p,i)=>`${i?"L":"M"}${p.x},${p.y}`).join(" ");
           const chosen=selected.kind==="connection"&&selected.id===edge.id;
-          group.append(svg("path",{d,class:`edge ${edge.domain} ${edge.bundle?"bundle":""} ${state} ${active?"highlight":""} ${chosen?"selected":""}`}));
+          const classes=`edge ${edge.domain} ${edge.bundle?"bundle":""} ${state} ${active?"highlight":""} ${chosen?"selected":""}`;
+          if(lens==='electrical' && edge.domain==='electrical') paintWire(group,d,classes,PF.edgeColour(merged,edge));
+          else group.append(svg("path",{d,class:classes}));
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`});
+          if(lens==='electrical') hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
           activate(hit,()=>selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
         }
         for(const label of route.labels || []) {
@@ -651,7 +669,11 @@
           const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("segments",segment.id)} ${highlightSegments.has(segment.id)?"highlight":""}`,"data-segment-id":segment.id});
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${segment.kind} · ${a.name} to ${b.name}`});
           activate(hit,()=>select("segments",segment.id));
-          group.append(wire,hit);
+          if(lens==='electrical' && a.domain==='electrical') {
+            paintWire(group,d,wire.getAttribute('class'),PF.edgeColour(merged,{segments:[segment.id],nets:[segment.a,segment.b],conductors:1}),{'data-segment-id':segment.id});
+            hit.appendChild(svg('title',{},PF.wireColour(segment.attrs?.colour).label));
+            group.appendChild(hit);
+          } else group.append(wire,hit);
         }
         if(symbol){
           const drawArt = (def, target, active, attrs = {}) => {
