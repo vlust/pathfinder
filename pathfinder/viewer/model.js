@@ -7,9 +7,6 @@ const PF = (() => {
     overview: {label:"System overview", domain:null},
     electrical: {label:"Electrical", domain:"electrical"},
     fluidic: {label:"Fluidic system", domain:"fluidic"},
-    harness: {label:"Harness", domain:"electrical"},
-    cabinet: {label:"Cabinet", domain:"electrical"},
-    pcb: {label:"PCB", domain:"electrical"},
   };
   const textValue = value => typeof value === "string" ? value.trim() : "";
   function humanize(value) {
@@ -153,7 +150,10 @@ const PF = (() => {
   function defaultLens(idx, path) {
     const instance = idx.instances.get(path), declared = instance?.properties?.viewer?.lens;
     if (Object.hasOwn(lenses, declared)) return declared;
-    const assembly = {Board:"pcb",Cabinet:"cabinet",Harness:"harness",Skid:"overview"}[instance?.assembly?.kind];
+    // An assembly kind says where hardware lives, not which connections a
+    // drawing shows. Enclosures and boards carry wiring, so they open
+    // electrical; a skid carries both domains and opens on the overview.
+    const assembly = {Board:"electrical",Cabinet:"electrical",Harness:"electrical",Skid:"overview"}[instance?.assembly?.kind];
     if (assembly) return assembly;
     const domains = instanceDomains(idx,path);
     return domains.length === 1 ? domains[0] : "overview";

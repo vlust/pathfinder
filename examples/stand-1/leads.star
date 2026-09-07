@@ -9,7 +9,7 @@ ITF = config("ITF", Interface)
 gauge = config("gauge", mm2, default = mm2(0.5))
 a = io("a", ITF)
 b = io("b", ITF)
-View(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields), lens = "harness", draw = "box")
+View(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields), lens = "electrical", draw = "box")
 
 [Component(f, pins = {"core": a[f], "lead": b[f]},
     segments = [segment(a[f], b[f], kind = "crimp")],

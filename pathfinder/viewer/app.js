@@ -231,7 +231,7 @@
     $("detail-title").textContent = edge.label;
     const state = [...edge.segments.map(id=>mark("segments",id)), ...edge.nets.map(id=>mark("nets",id))].find(Boolean) || "";
     panel.appendChild(el("span", state ? `${{added:"+",removed:"−",changed:"~"}[state]} ${state}` : "", `diff-mark ${state}`));
-    panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${edge.domain === "fluidic" ? "Fluidic" : "Electrical"} · ${plural(edge.conductors)}`, "detail-identity"));
+    panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.conductors)}`, "detail-identity"));
     if (carrier?.doc) for (const paragraph of PF.paragraphs(carrier.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
     for (const [label, socketId] of [["From", edge.a], ["To", edge.b]]) {
       const socket = lastProjection?.sockets.get(socketId);
@@ -266,6 +266,7 @@
     panel.appendChild(list);
   }
   const quantity = value => value && typeof value === "object" && "value" in value ? `${value.value} ${value.unit || ""}`.trim() : "";
+  const domainLabel = domain => domain === "fluidic" ? "Fluidic" : "Electrical";
   function renderDetail() {
     const panel = $("detail");
     if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(panel);
@@ -282,7 +283,7 @@
       if (placed?.grouped) {
         panel.appendChild(el("p", "Independent domain drawings of one physical component.", "hint"));
         for (const part of placed.parts) panel.appendChild(el("p",
-          `${PF.lenses[part.domain].label}: ${part.symbol?.drawn ? part.symbol.name : "labelled box"}` +
+          `${domainLabel(part.domain)}: ${part.symbol?.drawn ? part.symbol.name : "labelled box"}` +
           (part.symbol?.missing ? ` (${part.symbol.name} is missing)` : part.symbol?.unplaced?.length ? ` (unbound contacts: ${part.symbol.unplaced.join(", ")})` : ""), "hint"));
       } else if (chosen) panel.appendChild(el("p", !chosen.def
         ? `Symbol ${chosen.name} is not in this graph; drawn as a labelled box.`
@@ -293,10 +294,17 @@
         panel.appendChild(el("h3","Documentation"));
         for (const paragraph of PF.paragraphs(record.doc)) panel.appendChild(el("p",paragraph,"doc-text"));
       }
-      panel.appendChild(el("p",domains.length ? `Connections: ${domains.map(d=>d === "electrical" ? "Electrical" : "Fluidic").join(" · ")}` : "No connection ports", "hint"));
+      panel.appendChild(el("p",domains.length ? `Connections: ${domains.map(domainLabel).join(" · ")}` : "No connection ports", "hint"));
       if (record.kind === "module") panel.appendChild(button("Open module",()=>enter(id)));
       if (record.parent) panel.appendChild(link("instances",record.parent,"Parent: "+record.parent));
-      refs(panel,"Ports","ports", (merged.instancePorts.get(id)||[]).map(p=>p.id));
+      // Electrical and fluidic contacts are separate hardware on one object; a
+      // single mixed list forces the reader to sort them by name. Each domain
+      // gets its own heading, and an object in one domain sees only that one.
+      const ports = merged.instancePorts.get(id) || [];
+      for (const domain of ["electrical","fluidic"]) {
+        const inDomain = ports.filter(port=>port.domain === domain);
+        refs(panel,`${domainLabel(domain)} ports (${inDomain.length})`,"ports",inDomain.map(p=>p.id));
+      }
       for (const [name,binding] of Object.entries(record.io || {})) refs(panel,`IO · ${name}`,"nets",PF.bindingNets(merged,binding));
     } else if (kind === "ports") {
       panel.appendChild(link("instances",record.instance));
@@ -384,7 +392,7 @@
     $("lens").value = lens;
     $("default-lens").hidden = !lensByScope.has(scope);
     $("default-lens").title = `Default: ${PF.lenses[PF.defaultLens(merged,scope)].label}`;
-    $("lens-context").textContent = `${PF.identity(merged.instances.get(scope)).type} · ${domain ? (domain === "electrical" ? "Electrical" : "Fluidic") : "All domains"} connectivity view`;
+    $("lens-context").textContent = `${PF.identity(merged.instances.get(scope)).type} · ${domain ? domainLabel(domain) : "All domains"} connectivity view`;
     for (const d of ["electrical","fluidic"]) document.querySelector(`.legend-domain.${d}`).hidden = !!domain && domain !== d;
     const messages = [];
     if (projection.hidden.boxes || projection.hidden.edges) messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by this lens.`);
@@ -585,7 +593,7 @@
               drawArt({draw:part.extensions},group,active);
               drawArt(part.def,group,active,{transform:`translate(${part.x},${part.y})`,
                 "data-symbol-part":part.domain,"data-symbol-name":part.symbol?.drawn ? part.symbol.name : ""});
-              group.appendChild(svg("text",{x:part.x+part.def.width/2,y:part.y-10,"text-anchor":"middle",class:"node-subtitle"},PF.lenses[part.domain].label));
+              group.appendChild(svg("text",{x:part.x+part.def.width/2,y:part.y-10,"text-anchor":"middle",class:"node-subtitle"},domainLabel(part.domain)));
             }
           } else drawArt(symbol,group,!!count && box.sockets.length <= 2);
           const caption=captionOf(box), label=placed.labels?.find(l=>l.id==="caption");
@@ -631,11 +639,6 @@
   $("default-lens").addEventListener("click",()=>{lensByScope.delete(scope);renderDetail();renderCanvas();});
   $("show-overview").addEventListener("click",()=>{lensByScope.set(scope,"overview");renderDetail();renderCanvas();});
   $("search").addEventListener("input",renderSearch);
-  $("reveal-selection").addEventListener("click",()=>{
-    const path = selectionPath() || scope;
-    if (changesOnly && !affected.has(path)) { changesOnly = false; $("changes-only").checked = false; renderCanvas(); }
-    revealAncestors(path); renderTree(); scrollTreeTo(path);
-  });
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
   function clearHighlight() {
     const followed = selected.kind === "connection";

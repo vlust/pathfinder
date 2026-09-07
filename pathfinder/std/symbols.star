@@ -133,10 +133,10 @@ Vent = symbol(
 )
 
 Transmitter = symbol(
-    "pf.transmitter", size = (104, 80),
-    draw = ["M 0 40 L 44 40", "M 44 30 L 44 50",
-            {"d": "M 44 40 A 28 28 0 1 0 100 40 A 28 28 0 1 0 44 40", "fill": "surface"}],
-    anchors = {"process": (0, 40)},
+    "pf.transmitter", size = (104, 52),
+    draw = ["M 0 26 L 32 26", "M 18 16 L 18 36",
+            {"d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26", "fill": "surface"}],
+    anchors = {"process": (0, 26)},
     doc = """A field instrument sensing the process, seen from the process side.
 
     The balloon is the instrument itself; what it measures and reports is the
@@ -167,9 +167,9 @@ Rtd = symbol(
 )
 
 Well = symbol(
-    "pf.well", size = (84, 52),
-    draw = ["M 0 26 L 24 26", "M 24 8 L 24 44",
-            {"d": "M 24 16 L 62 16 A 10 10 0 0 1 62 36 L 24 36 Z", "fill": "surface"}],
-    anchors = {"well": (0, 26)},
+    "pf.well", size = (104, 56),
+    draw = ["M 0 28 L 30 28", "M 30 10 L 30 46",
+            {"d": "M 30 16 L 64 16 A 12 12 0 0 1 64 40 L 30 40 Z", "fill": "surface"}],
+    anchors = {"well": (0, 28)},
     doc = "A closed pocket in a vessel wall that an element reaches into.",
 )

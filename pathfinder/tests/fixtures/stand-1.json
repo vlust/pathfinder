@@ -134,7 +134,7 @@
       "properties": {
         "viewer": {
           "kind": "terminal strip",
-          "lens": "cabinet"
+          "lens": "electrical"
         }
       },
       "declarations": {},
@@ -575,7 +575,7 @@
       "properties": {
         "viewer": {
           "kind": "terminal strip",
-          "lens": "cabinet"
+          "lens": "electrical"
         }
       },
       "declarations": {},
@@ -1135,7 +1135,7 @@
         "viewer": {
           "draw": "box",
           "kind": "lead ends",
-          "lens": "harness",
+          "lens": "electrical",
           "purpose": "8 crimped cores"
         }
       },
@@ -5676,23 +5676,23 @@
     {
       "id": "pf.transmitter",
       "width": 104.0,
-      "height": 80.0,
+      "height": 52.0,
       "draw": [
         {
-          "d": "M 0 40 L 44 40"
+          "d": "M 0 26 L 32 26"
         },
         {
-          "d": "M 44 30 L 44 50"
+          "d": "M 18 16 L 18 36"
         },
         {
-          "d": "M 44 40 A 28 28 0 1 0 100 40 A 28 28 0 1 0 44 40",
+          "d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26",
           "fill": "surface"
         }
       ],
       "anchors": {
         "process": [
           0.0,
-          40.0
+          26.0
         ]
       },
       "doc": "A field instrument sensing the process, seen from the process side.\n\nThe balloon is the instrument itself; what it measures and reports is the\ninstance's identity and its signal wiring, not this shape."
@@ -5752,24 +5752,24 @@
     },
     {
       "id": "pf.well",
-      "width": 84.0,
-      "height": 52.0,
+      "width": 104.0,
+      "height": 56.0,
       "draw": [
         {
-          "d": "M 0 26 L 24 26"
+          "d": "M 0 28 L 30 28"
         },
         {
-          "d": "M 24 8 L 24 44"
+          "d": "M 30 10 L 30 46"
         },
         {
-          "d": "M 24 16 L 62 16 A 10 10 0 0 1 62 36 L 24 36 Z",
+          "d": "M 30 16 L 64 16 A 12 12 0 0 1 64 40 L 30 40 Z",
           "fill": "surface"
         }
       ],
       "anchors": {
         "well": [
           0.0,
-          26.0
+          28.0
         ]
       },
       "doc": "A closed pocket in a vessel wall that an element reaches into."

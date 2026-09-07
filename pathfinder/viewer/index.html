@@ -49,9 +49,7 @@
     input::placeholder { color:var(--muted); opacity:1; }
     label { font-size:.85rem; display:block; margin:.6rem 0 .35rem; }
     input[type=checkbox] { width:auto; accent-color:var(--ink); }
-    .tree-heading { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin:.9rem 0 .4rem; }
-    .tree-heading h2 { margin:0; }
-    #reveal-selection { font-size:.75rem; padding:.25rem .4rem; }
+    .sidebar h2 { margin:.9rem 0 .4rem; }
     .tree-hint { font-size:.7rem; margin:0 0 .65rem; color:var(--muted); }
     #tree-scroll { flex:1; min-height:0; overflow:auto; padding:3px; }
     #instances, #instances ul { list-style:none; margin:0; padding:0; }
@@ -201,14 +199,14 @@
   <div class="workspace">
     <aside class="sidebar" aria-label="Instance navigation">
       <label for="search">Find hardware or nets</label><input id="search" type="search" placeholder="Name, tag, part number, net…"><ul id="results"></ul>
-      <div class="tree-heading"><h2>Instances</h2><button id="reveal-selection" title="Reveal the selected object in the tree">Locate</button></div>
+      <h2>Instances</h2>
       <p class="tree-hint">Click name to select · → open drawing</p>
       <div id="tree-scroll"><ul id="instances"></ul></div>
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
       <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><span class="hint">Scroll to zoom · right-drag to pan</span><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button></div>
-      <div class="lens-toolbar"><label for="lens">Lens</label><select id="lens"><option value="overview">System overview</option><option value="electrical">Electrical</option><option value="fluidic">Fluidic system</option><option value="harness">Harness</option><option value="cabinet">Cabinet</option><option value="pcb">PCB</option></select><span id="lens-context"></span><button id="default-lens" hidden>Use default</button></div>
+      <div class="lens-toolbar"><label for="lens">Lens</label><select id="lens"><option value="overview">System overview</option><option value="electrical">Electrical</option><option value="fluidic">Fluidic system</option></select><span id="lens-context"></span><button id="default-lens" hidden>Use default</button></div>
       <p id="lens-notice" role="status" hidden><span id="lens-hidden"></span><button id="show-overview" class="link">Show all domains</button></p>
       <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><p id="lens-empty" hidden></p><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>

@@ -12,7 +12,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 #[test]
 fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
     let project = Project::new(&[
-        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nView(lens = \"cabinet\")"),
+        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nView(lens = \"overview\")"),
         ("part.star", "label = config(\"label\", str)\nView(kind = \"connector\", purpose = label, lens = \"electrical\", draw = \"box\")"),
     ]);
     let graph = project.build().unwrap();

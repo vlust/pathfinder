@@ -24,14 +24,7 @@ use crate::{
 };
 
 /// The drawing lenses a symbol attachment may name, alongside "default".
-pub(crate) const LENSES: [&str; 6] = [
-    "overview",
-    "electrical",
-    "fluidic",
-    "harness",
-    "cabinet",
-    "pcb",
-];
+pub(crate) const LENSES: [&str; 3] = ["overview", "electrical", "fluidic"];
 
 pub(crate) fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a Store> {
     eval.extra

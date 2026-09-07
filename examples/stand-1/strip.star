@@ -10,7 +10,7 @@ ITF = config("ITF", Interface)
 n = config("n", int, default = 0)
 a = io("a", ITF)
 b = io("b", ITF)
-View(kind = "terminal strip", lens = "cabinet")
+View(kind = "terminal strip", lens = "electrical")
 
 [terminal(f, a[f], b[f]) for f in ITF.fields]
 [Component("spare%d" % (i + 1), pins = ["a", "b"], part = Part(kind = "spare-terminal"),

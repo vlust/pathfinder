@@ -131,8 +131,8 @@ test('identity uses authored metadata and never borrows a wrapper child type',()
 
 test('lens defaults distinguish assembly context from connection domains',()=>{
   assert.equal(PF.defaultLens(idx,'plant'),'overview','a skid is not automatically fluidic');
-  assert.equal(PF.defaultLens(idx,'plant/CAB-1'),'cabinet');
-  assert.equal(PF.defaultLens(idx,'plant/W-FIELD-1'),'harness');
+  assert.equal(PF.defaultLens(idx,'plant/CAB-1'),'electrical');
+  assert.equal(PF.defaultLens(idx,'plant/W-FIELD-1'),'electrical');
   assert.equal(PF.defaultLens(idx,'plant/TT-101'),'overview','mixed modules retain both domains');
   const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
   root.properties.viewer={lens:'fluidic'};
@@ -140,7 +140,7 @@ test('lens defaults distinguish assembly context from connection domains',()=>{
   root.properties.viewer.lens='__proto__';
   assert.equal(PF.defaultLens(PF.index(data),'plant'),'overview');
   root.assembly.kind='Board';
-  assert.equal(PF.defaultLens(PF.index(data),'plant'),'pcb');
+  assert.equal(PF.defaultLens(PF.index(data),'plant'),'electrical','an enclosure carries wiring, whatever hardware it holds');
 });
 
 test('lenses filter contacts and connections without changing identity or connectivity',()=>{
@@ -189,7 +189,7 @@ test('domain symbols share identity but keep geometry, bindings, and connectivit
   assert(box.symbol.grouped);
   assert.deepEqual(box.symbol.parts.map(p=>[p.domain,p.symbol.name]),[['electrical','pf.coil'],['fluidic','pf.valve']]);
   assert.equal(box.symbol.anchors.size,4);
-  for(const lens of ['fluidic','electrical','harness','cabinet','pcb']) {
+  for(const lens of ['fluidic','electrical']) {
     const pure=PF.projectLens(idx,'plant',lens).boxes.find(b=>b.id===box.id);
     const domain=PF.lenses[lens].domain;
     assert(pure.symbol.drawn);
@@ -266,13 +266,18 @@ test('missing or incomplete symbols retain every contact with independent domain
 });
 
 test('project symbols use explicit anchors and lens overrides without new topology',()=>{
-  const data=structuredClone(design), valve=data.instances.find(i=>i.path==='plant/FV-201');
-  data.symbols.push({id:'project.actuator',width:80,height:40,draw:[{d:'M 0 20 H 80'}],anchors:{positive:[0,20],negative:[80,20]}});
-  valve.symbol.pcb={name:'project.actuator',anchors:{positive:'A1',negative:'A2'}};
-  const box=PF.projectLens(PF.index(data),'plant','pcb').boxes.find(b=>b.id===valve.path);
+  // The overview is the one lens whose name is not a connection domain, so it
+  // is where a drawing can differ from the one its own domain sheet uses.
+  const data=structuredClone(design), valve=data.instances.find(i=>i.path==='plant/HV-001');
+  data.symbols.push({id:'project.actuator',width:80,height:40,draw:[{d:'M 0 20 H 80'}],anchors:{inlet:[0,20],outlet:[80,20]}});
+  valve.symbol.overview={name:'project.actuator',anchors:{inlet:'a',outlet:'b'}};
+  const idx2=PF.index(data);
+  const box=PF.projectLens(idx2,'plant','overview').boxes.find(b=>b.id===valve.path);
   assert(box.symbol.drawn);
   assert.equal(box.symbol.name,'project.actuator');
-  assert.deepEqual([...box.symbol.anchors.values()],['positive','negative']);
+  assert.deepEqual([...box.symbol.anchors.values()],['inlet','outlet']);
+  assert.equal(PF.projectLens(idx2,'plant','fluidic').boxes.find(b=>b.id===valve.path).symbol.name,
+    'pf.hand-valve','a domain sheet keeps its own drawing');
   assert.equal(data.ports.length,design.ports.length);
 });
 

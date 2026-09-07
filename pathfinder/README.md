@@ -111,12 +111,14 @@ click a name to select the object in its containing drawing. Use the row's
 use the breadcrumb to go up. Tree controls also work with Tab and Enter/Space.
 Expanded branches persist during navigation and live updates within the open
 viewer. **Viewing** identifies the current drawing; a filled row identifies
-the selected object (or the owner of a selected port/net). **Locate** reveals
-the selection in the tree. Search results show their parent context and reveal
-the selected result; if **Hide unchanged** hid it, the filter clears to show it.
+the selected object (or the owner of a selected port/net); selecting anything,
+in the tree, the drawing, or search, reveals it and scrolls it into view.
+Search results show their parent context and reveal the selected result; if **Hide unchanged** hid it, the filter clears to show it.
 Selecting an object opens its physical type, authored purpose, its
 documentation, parent, connection domains, IO, config, ports, Part, tag, and
-properties. Documentation is shown as authored paragraphs; objects without it
+properties. Ports are listed under **Electrical ports** and **Fluidic ports**,
+so contacts in different domains are never read as one list.
+Documentation is shown as authored paragraphs; objects without it
 show no documentation section. The raw record sits behind **Technical
 details**. When a comparison shows a record whose only difference is its
 documentation, the details say so, because connectivity did not change. Ports and referenced nets are links
@@ -167,12 +169,10 @@ interface when bundled, and a row per conductor with colour, gauge, length,
 kind, and its nets. Double-click a folded connection, or use its **Open
 connection drawing** action, to open the carrier's own drawing.
 
-**Lens** selects the drawing: System overview, Electrical, Fluidic system,
-Harness, Cabinet, or PCB. The default comes from `View(lens=)`, then the
-assembly kind, then a single present connection domain; **Use default**
-returns to it, and the choice is remembered per module for the session. The
-electrical lenses currently share one connectivity renderer. A lens changes
-presentation only: objects and connections it hides are counted in a notice
+**Lens** selects the drawing: System overview, Electrical, or Fluidic system.
+The default comes from `View(lens=)`, then the assembly kind, then a single
+present connection domain; **Use default** returns to it, and the choice is
+remembered per module for the session. A lens changes presentation only: objects and connections it hides are counted in a notice
 with **Show all domains**, a selection outside the lens keeps its details, and
 graph connectivity, tracing, and comparison are unaffected.
 
@@ -215,11 +215,11 @@ create hardware or continuity. Required definitions are stored once in the graph
 and embedded in the offline viewer, without external asset requests.
 
 A single symbol is the `default` representation. A dictionary can select
-`electrical`, `fluidic`, or a particular lens (`harness`, `cabinet`, `pcb`,
-`overview`); a pure lens prefers its own entry, then its domain, then `default`.
-Mixed components' overview groups their domain representations. For example,
-`pcb` can override a coil drawing while the overview still uses `electrical`.
-Modules with explicit domain drawings can use the same grouping.
+`electrical`, `fluidic`, or `overview`; a pure lens prefers its own entry, then
+its domain, then `default`. Mixed components' overview groups their domain
+representations. For example, `overview` can override a coil drawing that
+`electrical` still uses on its own sheet. Modules with explicit domain drawings
+can use the same grouping.
 
 Malformed definitions, unknown anchor names, conflicting definitions of one
 symbol name, and explicit bindings to nonexistent component pins produce source
@@ -450,8 +450,8 @@ View(kind = "connector", purpose = gender + " mating connector", lens = "electri
 
 Each field is optional, but a call needs at least one. Blank values, an
 unknown lens or draw mode, a second `View` on the same instance, and use during
-`load()` are errors. `lens` accepts `overview`, `electrical`, `fluidic`,
-`harness`, `cabinet`, or `pcb`. `draw` accepts `box` or `connection` and
+`load()` are errors. `lens` accepts `overview`, `electrical`, or `fluidic`.
+`draw` accepts `box` or `connection` and
 overrides the folding rule below, which is how a set of crimped lead ends stays
 a place while a cable becomes a line. Because it runs during instance evaluation, `purpose`
 can be derived from config, giving each instance its own wording.

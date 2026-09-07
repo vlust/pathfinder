@@ -99,8 +99,8 @@ test('tree separates expansion, selection and opening while preserving branches 
   assert.equal(await toggle('plant/CAB-1').getAttribute('aria-expanded'),'true','canvas selection reveals its ancestors');
   await toggle('plant').click();
   assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),false);
-  await page.locator('#reveal-selection').click();
-  assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),true);
+  await page.locator('#canvas g[data-instance="plant/CAB-1/A_RTD"] rect.box').click();await ready(page);
+  assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),true,'reselecting reveals a collapsed branch again');
   assert.equal(await toggle('plant/W-FIELD-1/X1').getAttribute('aria-expanded'),'true');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-tree-light.png')});
@@ -130,11 +130,11 @@ test('search shows parent context and reveals a result inside collapsed branches
   await page.screenshot({path:join(root,'out/viewer-tree-search.png')});
   await page.setViewportSize({width:720,height:900});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.locator('#reveal-selection').click();
+  await result.click();await ready(page);
   assert(await selected.evaluate(el=>{
     const row=el.getBoundingClientRect(),viewport=document.getElementById('tree-scroll').getBoundingClientRect();
     return row.top>=viewport.top && row.bottom<=viewport.bottom;
-  }),'Locate remains usable with narrow-screen search results');
+  }),'a reveal stays correct with narrow-screen search results');
   assert.deepEqual(errors,[]);await page.close();
 });
 
