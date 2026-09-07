@@ -83,7 +83,11 @@
       "part": {
         "kind": "current-input-card"
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.CurrentInput"
+      },
       "declarations": {},
       "edge": false
     },
@@ -98,7 +102,11 @@
       "part": {
         "kind": "digital-output-card"
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.DigitalOutput"
+      },
       "declarations": {},
       "edge": false
     },
@@ -114,7 +122,11 @@
         "channels": 1,
         "kind": "rtd-input-card"
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.RtdInput1"
+      },
       "declarations": {},
       "edge": false
     },
@@ -129,14 +141,18 @@
       "part": {
         "kind": "cabinet-enclosure"
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.CabinetEnclosure"
+      },
       "declarations": {},
       "edge": false
     },
     {
       "path": "plant/CAB-1/X1",
       "parent": "plant/CAB-1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "module",
       "io": {
         "a": "bundle:plant/CAB-1:back",
@@ -173,7 +189,7 @@
     {
       "path": "plant/CAB-1/X1/1",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -191,9 +207,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "loop_p"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -201,7 +233,7 @@
     {
       "path": "plant/CAB-1/X1/2",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -219,9 +251,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "loop_n"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -229,7 +277,7 @@
     {
       "path": "plant/CAB-1/X1/3",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -247,9 +295,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "fill_out"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -257,7 +321,7 @@
     {
       "path": "plant/CAB-1/X1/4",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -275,9 +339,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "fill_ret"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -285,7 +365,7 @@
     {
       "path": "plant/CAB-1/X1/5",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -303,9 +383,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "vent_out"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -313,7 +409,7 @@
     {
       "path": "plant/CAB-1/X1/6",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -331,9 +427,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "vent_ret"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -341,7 +453,7 @@
     {
       "path": "plant/CAB-1/X1/7",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -359,9 +471,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "rtd1_p"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -369,7 +497,7 @@
     {
       "path": "plant/CAB-1/X1/8",
       "parent": "plant/CAB-1/X1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -387,9 +515,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "rtd1_n"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -505,7 +649,11 @@
       "part": {
         "kind": "stand-frame"
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.Frame"
+      },
       "declarations": {},
       "edge": false
     },
@@ -520,7 +668,7 @@
       "part": {
         "kind": "solenoid-valve"
       },
-      "doc": "Normally closed fill valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: a closed valve\ncarries no continuity, and the coil is not part of the process path.",
+      "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: a closed valve\ncarries no continuity, and the coil is not part of the process path.",
       "symbol": {
         "electrical": {
           "name": "pf.coil"
@@ -529,7 +677,11 @@
           "name": "pf.valve"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.NormallyClosedSolenoid"
+      },
       "declarations": {},
       "edge": false
     },
@@ -548,10 +700,22 @@
         }
       },
       "properties": {
-        "pressure": {
-          "unit": "bar",
-          "value": 200
-        }
+        "attribute_schema": {
+          "pressure": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "pressure": {
+            "unit": "bar",
+            "value": 200
+          }
+        },
+        "component_type": "hardware.GasSupply"
       },
       "declarations": {},
       "edge": false
@@ -572,7 +736,11 @@
           "name": "pf.hand-valve"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.IsolationValve"
+      },
       "declarations": {},
       "edge": false
     },
@@ -632,14 +800,18 @@
       "part": {
         "kind": "junction-box"
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.JunctionEnclosure"
+      },
       "declarations": {},
       "edge": false
     },
     {
       "path": "plant/JB-1/X2",
       "parent": "plant/JB-1",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "module",
       "io": {
         "a": "bundle:plant/JB-1:io.field",
@@ -676,7 +848,7 @@
     {
       "path": "plant/JB-1/X2/1",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -694,9 +866,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "loop_p"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -704,7 +892,7 @@
     {
       "path": "plant/JB-1/X2/2",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -722,9 +910,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "loop_n"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -732,7 +936,7 @@
     {
       "path": "plant/JB-1/X2/3",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -750,9 +954,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "fill_out"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -760,7 +980,7 @@
     {
       "path": "plant/JB-1/X2/4",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -778,9 +998,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "fill_ret"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -788,7 +1024,7 @@
     {
       "path": "plant/JB-1/X2/5",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -806,9 +1042,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "vent_out"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -816,7 +1068,7 @@
     {
       "path": "plant/JB-1/X2/6",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -834,9 +1086,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "vent_ret"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -844,7 +1112,7 @@
     {
       "path": "plant/JB-1/X2/7",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -862,9 +1130,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "rtd1_p"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -872,7 +1156,7 @@
     {
       "path": "plant/JB-1/X2/8",
       "parent": "plant/JB-1/X2",
-      "module": "strip.star",
+      "module": "@hardware/TerminalStrip.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -890,9 +1174,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "rtd1_n"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.SpringTerminal"
       },
       "declarations": {},
       "edge": true
@@ -917,10 +1217,47 @@
         }
       },
       "properties": {
-        "length": {
-          "unit": "mm",
-          "value": 1500
-        }
+        "attribute_schema": {
+          "dn": {
+            "allowed": null,
+            "default": {
+              "unit": "DN",
+              "value": 6
+            },
+            "doc": "",
+            "required": false,
+            "type": "DN"
+          },
+          "length": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "mm"
+          },
+          "pn": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 1500
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 250
+          }
+        },
+        "component_type": "hardware.Tube"
       },
       "declarations": {},
       "edge": true
@@ -945,10 +1282,47 @@
         }
       },
       "properties": {
-        "length": {
-          "unit": "mm",
-          "value": 400
-        }
+        "attribute_schema": {
+          "dn": {
+            "allowed": null,
+            "default": {
+              "unit": "DN",
+              "value": 6
+            },
+            "doc": "",
+            "required": false,
+            "type": "DN"
+          },
+          "length": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "mm"
+          },
+          "pn": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 400
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 250
+          }
+        },
+        "component_type": "hardware.Tube"
       },
       "declarations": {},
       "edge": true
@@ -973,10 +1347,47 @@
         }
       },
       "properties": {
-        "length": {
-          "unit": "mm",
-          "value": 600
-        }
+        "attribute_schema": {
+          "dn": {
+            "allowed": null,
+            "default": {
+              "unit": "DN",
+              "value": 6
+            },
+            "doc": "",
+            "required": false,
+            "type": "DN"
+          },
+          "length": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "mm"
+          },
+          "pn": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 600
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        },
+        "component_type": "hardware.Tube"
       },
       "declarations": {},
       "edge": true
@@ -1001,10 +1412,47 @@
         }
       },
       "properties": {
-        "length": {
-          "unit": "mm",
-          "value": 800
-        }
+        "attribute_schema": {
+          "dn": {
+            "allowed": null,
+            "default": {
+              "unit": "DN",
+              "value": 6
+            },
+            "doc": "",
+            "required": false,
+            "type": "DN"
+          },
+          "length": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "mm"
+          },
+          "pn": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 800
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        },
+        "component_type": "hardware.Tube"
       },
       "declarations": {},
       "edge": true
@@ -1029,10 +1477,47 @@
         }
       },
       "properties": {
-        "length": {
-          "unit": "mm",
-          "value": 500
-        }
+        "attribute_schema": {
+          "dn": {
+            "allowed": null,
+            "default": {
+              "unit": "DN",
+              "value": 6
+            },
+            "doc": "",
+            "required": false,
+            "type": "DN"
+          },
+          "length": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "mm"
+          },
+          "pn": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 500
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        },
+        "component_type": "hardware.Tube"
       },
       "declarations": {},
       "edge": true
@@ -1057,10 +1542,47 @@
         }
       },
       "properties": {
-        "length": {
-          "unit": "mm",
-          "value": 3000
-        }
+        "attribute_schema": {
+          "dn": {
+            "allowed": null,
+            "default": {
+              "unit": "DN",
+              "value": 6
+            },
+            "doc": "",
+            "required": false,
+            "type": "DN"
+          },
+          "length": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "mm"
+          },
+          "pn": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 10
+          },
+          "length": {
+            "unit": "mm",
+            "value": 3000
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        },
+        "component_type": "hardware.Tube"
       },
       "declarations": {},
       "edge": true
@@ -1082,10 +1604,22 @@
         }
       },
       "properties": {
-        "outlet_pressure": {
-          "unit": "bar",
-          "value": 30
-        }
+        "attribute_schema": {
+          "outlet_pressure": {
+            "allowed": null,
+            "default": null,
+            "doc": "",
+            "required": true,
+            "type": "bar"
+          }
+        },
+        "attributes": {
+          "outlet_pressure": {
+            "unit": "bar",
+            "value": 30
+          }
+        },
+        "component_type": "hardware.PressureRegulator"
       },
       "declarations": {},
       "edge": false
@@ -1109,7 +1643,11 @@
           "name": "pf.transmitter"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.PressureTransmitter"
+      },
       "declarations": {},
       "edge": false
     },
@@ -1134,7 +1672,35 @@
           "name": "pf.tank.w1"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {
+          "pn": {
+            "allowed": null,
+            "default": {
+              "unit": "bar",
+              "value": 40
+            },
+            "doc": "",
+            "required": false,
+            "type": "bar"
+          },
+          "volume_l": {
+            "allowed": null,
+            "default": 50,
+            "doc": "",
+            "required": false,
+            "type": "int"
+          }
+        },
+        "attributes": {
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          },
+          "volume_l": 50
+        },
+        "component_type": "hardware.Tank1"
+      },
       "declarations": {},
       "edge": false
     },
@@ -1158,7 +1724,11 @@
           "name": "pf.well"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.Pt100Probe"
+      },
       "declarations": {},
       "edge": false
     },
@@ -1176,7 +1746,11 @@
           "name": "pf.vent"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.VentBoundary"
+      },
       "declarations": {},
       "edge": false
     },
@@ -1191,6 +1765,7 @@
       "part": {
         "kind": "solenoid-valve"
       },
+      "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: a closed valve\ncarries no continuity, and the coil is not part of the process path.",
       "symbol": {
         "electrical": {
           "name": "pf.coil"
@@ -1199,7 +1774,11 @@
           "name": "pf.valve"
         }
       },
-      "properties": {},
+      "properties": {
+        "attribute_schema": {},
+        "attributes": {},
+        "component_type": "hardware.NormallyClosedSolenoid"
+      },
       "declarations": {},
       "edge": false
     },
@@ -1257,7 +1836,7 @@
     {
       "path": "plant/W-FIELD-1/E1",
       "parent": "plant/W-FIELD-1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "module",
       "io": {
         "a": "bundle:plant/W-FIELD-1:B",
@@ -1299,7 +1878,7 @@
     {
       "path": "plant/W-FIELD-1/E1/1",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1317,9 +1896,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "loop_p"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1327,7 +1922,7 @@
     {
       "path": "plant/W-FIELD-1/E1/2",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1345,9 +1940,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "loop_n"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1355,7 +1966,7 @@
     {
       "path": "plant/W-FIELD-1/E1/3",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1373,9 +1984,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "fill_out"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1383,7 +2010,7 @@
     {
       "path": "plant/W-FIELD-1/E1/4",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1401,9 +2028,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "fill_ret"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1411,7 +2054,7 @@
     {
       "path": "plant/W-FIELD-1/E1/5",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1429,9 +2072,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "vent_out"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1439,7 +2098,7 @@
     {
       "path": "plant/W-FIELD-1/E1/6",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1457,9 +2116,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "vent_ret"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1467,7 +2142,7 @@
     {
       "path": "plant/W-FIELD-1/E1/7",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1485,9 +2160,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "rtd1_p"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true
@@ -1495,7 +2186,7 @@
     {
       "path": "plant/W-FIELD-1/E1/8",
       "parent": "plant/W-FIELD-1/E1",
-      "module": "leads.star",
+      "module": "@hardware/LeadEnds.star",
       "kind": "component",
       "io": {},
       "config": {},
@@ -1513,9 +2204,25 @@
         }
       },
       "properties": {
-        "viewer": {
-          "purpose": "rtd1_n"
-        }
+        "attribute_schema": {
+          "gauge": {
+            "allowed": null,
+            "default": {
+              "unit": "mm2",
+              "value": 0.5
+            },
+            "doc": "",
+            "required": false,
+            "type": "mm2"
+          }
+        },
+        "attributes": {
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          }
+        },
+        "component_type": "hardware.CrimpFerrule"
       },
       "declarations": {},
       "edge": true

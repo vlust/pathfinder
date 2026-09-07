@@ -842,3 +842,109 @@ fn strip_positions_and_connector_pins_can_be_allocated_independently() {
         );
     }
 }
+
+#[test]
+fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
+    let graph = pf_eval::evaluate(&source).unwrap();
+    let cuts = pf_cli::cutlist(&graph);
+    let rows = cuts.as_array().unwrap();
+    assert_eq!(rows.len(), 6); // one cable, four loose wires, one sleeve
+    let cable = rows
+        .iter()
+        .find(|row| row["instance"] == "plant/DATA-LINK/W1")
+        .unwrap();
+    assert_eq!(
+        cable["length"],
+        serde_json::json!({"value":2500,"unit":"mm"})
+    );
+    let parts = pf_cli::bom(&graph);
+    let breakout = parts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["assembly"] == "plant/POWER-BREAKOUT")
+        .unwrap();
+    let red = breakout["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["quantity"] == 3)
+        .unwrap();
+    assert_eq!(
+        red["total_length"],
+        serde_json::json!({"value":1200.0,"unit":"mm"})
+    );
+    let connections = pf_cli::connections(&graph);
+    let kinds: Vec<_> = connections["conductors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"shield"));
+    assert!(kinds.contains(&"drain"));
+    let output = cli(&["cutlist"], &source);
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        cuts
+    );
+}
+
+#[test]
+fn watch_rebuilds_when_a_shared_library_changes() {
+    let project = Output::new();
+    fs::create_dir_all(project.0.join("shared")).unwrap();
+    fs::create_dir_all(project.0.join("assembly")).unwrap();
+    fs::write(
+        project.0.join("pathfinder.json"),
+        r#"{"libraries":{"parts":"shared"}}"#,
+    )
+    .unwrap();
+    let library = project.0.join("shared/parts.star");
+    let definition = |kind: &str| {
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", pins = {{}}, part = Part(kind = \"{kind}\"))")
+    };
+    fs::write(&library, definition("first")).unwrap();
+    let source = project.0.join("assembly/plant.star");
+    fs::write(
+        &source,
+        "load(\"@parts/parts.star\", \"Device\")\nDevice(\"D\")",
+    )
+    .unwrap();
+    let output = project.0.join("out");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("watch")
+        .arg(&source)
+        .arg("-o")
+        .arg(&output)
+        .arg("--no-serve")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let matches = |kind: &str| {
+        fs::read(output.join("design.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Design>(&bytes).ok())
+            .is_some_and(|graph| {
+                graph.instances.iter().any(|instance| {
+                    instance.part.as_ref().is_some_and(|part| {
+                        part.attrs.get("kind") == Some(&serde_json::json!(kind))
+                    })
+                })
+            })
+    };
+    let result = std::panic::catch_unwind(|| {
+        wait_until(|| matches("first"));
+        fs::write(&library, definition("second")).unwrap();
+        wait_until(|| matches("second"));
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
+}

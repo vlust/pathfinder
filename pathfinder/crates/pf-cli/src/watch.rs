@@ -56,6 +56,20 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
         for root in &roots {
             snapshot(root, &output, &mut files)?;
         }
+        if let Some(manifest) = pf_eval::library_manifest(&root) {
+            let mut hash = DefaultHasher::new();
+            fs::read(&manifest)
+                .map_err(|error| error.kind())
+                .hash(&mut hash);
+            files.insert(manifest, hash.finish());
+        }
+        // Invalid manifests still change the snapshot and trigger a build
+        // diagnostic. A repaired manifest restores library watching next scan.
+        if let Ok(libraries) = pf_eval::library_roots(&root, &Default::default()) {
+            for library in libraries.values().filter(|path| path.is_dir()) {
+                snapshot(library, &output, &mut files)?;
+            }
+        }
         Ok(files)
     };
     // Keep the comparison fixed even when --against points at output/design.json.
@@ -74,7 +88,7 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
         }
     }
     eprintln!(
-        "watching {} and {}; Ctrl-C to stop",
+        "watching {}, {}, and declared shared libraries; Ctrl-C to stop",
         project.display(),
         roots[1].display()
     );

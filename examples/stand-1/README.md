@@ -32,9 +32,9 @@ implied by these connections.
 Probes and the pressure transmitter are components with a process side and a
 signal side, drawn as one grouped symbol each; neither is wrapped in a module.
 `cabinet.star`, `junction.star`, and `harness.star` own their assemblies.
-`strip.star` is a terminal strip: one spring terminal per circuit, joining the
+`@hardware/TerminalStrip.star` is a terminal strip: one spring terminal per circuit, joining the
 wire that arrives and the wire that leaves at one potential under two names.
-`leads.star` crimps one ferrule onto each core, so the harness ends in visible
+`@hardware/LeadEnds.star` crimps one ferrule onto each core, so the harness ends in visible
 lead ends rather than stopping at the sheet edge; it declares `View(draw =
 "box")` so those terminations read as a place. The cabinet takes the harness on
 connector X10 and lands it on strip X1; the junction box has no plug, so the
@@ -104,3 +104,10 @@ including connector mating, rather than declaring a separate wire for every
 row. Nets with more than two endpoints are flagged `junction_requires_routing`;
 the graph does not specify their wire routing order. Unconnected nets remain
 visible. This is a connection schedule, not a complete manufacturing cut list.
+
+
+Hardware definitions now live in [the shared catalogue](../../libraries/hardware/README.md).
+The stand imports them through `@hardware/...`; its files describe placement,
+configuration, and connectivity. The repository `pathfinder.json` supplies the
+shared library mapping. Harness construction features have their own
+[focused example](../harnessing/README.md) to keep this stand readable.

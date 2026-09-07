@@ -1,0 +1,40 @@
+"""Reusable generic electrical hardware. These types require product selection.
+
+Pin and attribute declarations live here; assemblies only allocate instances.
+Generic numbered devices are design specifications, not verified vendor pinouts.
+"""
+load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/symbols.star", "Terminal", "Ferrule")
+
+SpringTerminal = ComponentType("hardware.SpringTerminal", pins = {"a": Net, "b": Net},
+    attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
+    part = {"kind": "spring-terminal"}, part_attributes = {"gauge": "gauge"},
+    continuity = [("a", "b", "terminal")], symbol = Terminal)
+CrimpFerrule = ComponentType("hardware.CrimpFerrule", pins = {"core": Net, "lead": Net},
+    attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
+    part = {"kind": "ferrule"}, part_attributes = {"gauge": "gauge"},
+    continuity = [("core", "lead", "crimp")], symbol = Ferrule)
+CurrentInput = ComponentType("hardware.CurrentInput", pins = {"1": Net, "2": Net},
+    part = Part(kind = "current-input-card"))
+DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {str(i): Net for i in range(1, 5)},
+    part = Part(kind = "digital-output-card"))
+def rtd_input(channels):
+    if channels < 1 or channels > 8:
+        fail("RTD input supports 1 to 8 channels")
+    return ComponentType("hardware.RtdInput%d" % channels,
+        pins = {str(i + 1): Net for i in range(channels * 2)},
+        part = Part(kind = "rtd-input-card", channels = channels))
+
+# Splices have distinct wire-entry points and a declared common potential.
+Splice3 = ComponentType("hardware.Splice3", pins = {"1": Net, "2": Net, "3": Net},
+    attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
+    part = {"kind": "three-way-splice"}, part_attributes = {"gauge": "gauge"},
+    continuity = [("1", "2", "splice"), ("1", "3", "splice")],
+    doc = "Three wire entries joined by one physical splice.")
+EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
+TestConnector4 = ComponentType("hardware.TestConnector4", pins = {str(i): Net for i in range(1, 5)},
+    part = Part(kind = "generic-4-contact-connector"),
+    doc = "Four isolated numbered contacts for the harness examples; choose a compatible product before assembly.")
+Heatshrink = ComponentType("hardware.Heatshrink", pins = {},
+    attributes = {"length": Attribute(mm, required = True), "diameter": Attribute(mm, required = True)},
+    part = {"kind": "heat-shrink-sleeve"}, part_attributes = {"diameter": "diameter"})

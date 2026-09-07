@@ -109,8 +109,8 @@ impl TypeSpec {
                 return match name {
                     "Net" => Ok(Self::Net(Domain::Electrical)),
                     "Line" => Ok(Self::Net(Domain::Fluidic)),
-                    "str" | "int" | "float" | "bool" | "list" | "dict" | "mm" | "mm2" | "bar"
-                    | "DN" | "Interface" | "Part" => Ok(Self::Scalar(name.into())),
+                    "str" | "int" | "float" | "bool" | "list" | "dict" | "mm" | "mm2" | "awg"
+                    | "bar" | "DN" | "Interface" | "Part" => Ok(Self::Scalar(name.into())),
                     _ => Err(anyhow!("{name} is not a supported declaration type")),
                 };
             }

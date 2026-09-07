@@ -4,7 +4,7 @@ A terminal joins two separate connections into one node. The wire arriving on
 side a and the wire leaving on side b keep their own identity and their own
 names; the terminal gives them the same potential.
 """
-load("//lib/interfaces.star", "terminal")
+load("@hardware/electrical.star", "SpringTerminal")
 load("@pf/allocation.star", "allocation")
 ITF = config("ITF", Interface)
 positions = config("positions", dict)
@@ -16,5 +16,5 @@ a = io("a", ITF)
 b = io("b", ITF)
 View(kind = "terminal strip", lens = "electrical")
 
-[terminal(assigned[f], a[f], b[f], circuit = f) for f in ITF.fields]
-[terminal(p, Net(), Net()) for p in available if p not in assigned.values()]
+[SpringTerminal(assigned[f], pins = {"a": a[f], "b": b[f]}) for f in ITF.fields]
+[SpringTerminal(p, purpose = "Spare") for p in available if p not in assigned.values()]

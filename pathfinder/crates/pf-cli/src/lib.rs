@@ -10,6 +10,18 @@ pub fn netlist(design: &Design, domain: pf_graph::Domain) -> Vec<&pf_graph::Node
         .collect()
 }
 
+/// Material lengths explicitly authored on component instances. Core lengths
+/// are not summed into cable cut length, and no assembly allowance is inferred.
+pub fn cutlist(design: &Design) -> serde_json::Value {
+    let rows: Vec<_> = design.instances.iter().filter(|instance| instance.kind == pf_graph::InstanceKind::Component)
+        .filter_map(|instance| {
+            let length = instance.properties.get("attributes").and_then(|attributes| attributes.get("length"))
+                .or_else(|| instance.properties.get("length"))?;
+            Some(serde_json::json!({"instance": instance.path, "part": instance.part, "length": length}))
+        }).collect();
+    serde_json::json!(rows)
+}
+
 /// Direct connection requirements, not transitive node membership or a cut list.
 /// Keep fan-outs explicit: a shared net does not specify a wire routing topology.
 pub fn connections(design: &Design) -> serde_json::Value {
@@ -30,7 +42,7 @@ pub fn connections(design: &Design) -> serde_json::Value {
     let conductors: Vec<_> = design
         .segments
         .iter()
-        .filter(|segment| matches!(segment.kind.as_str(), "core" | "wire"))
+        .filter(|segment| matches!(segment.kind.as_str(), "core" | "wire" | "shield" | "drain"))
         .filter(|segment| {
             design
                 .nets
@@ -87,11 +99,21 @@ pub fn bom(design: &Design) -> serde_json::Value {
         groups
             .into_iter()
             .map(|(assembly, parts)| {
-                let items: Vec<_> = parts.into_iter().map(|(part, mut instances)| {
-            instances.sort();
-            serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(&part).unwrap(),
-                "quantity": instances.len(), "instances": instances})
-        }).collect();
+                let items: Vec<_> = parts.into_iter().map(|(part, mut paths)| {
+                    paths.sort();
+                    let mut item = serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(&part).unwrap(),
+                        "quantity": paths.len(), "instances": paths});
+                    let lengths: Option<Vec<f64>> = paths.iter().map(|path| {
+                        let properties = &instances[path].properties;
+                        let length = properties.get("attributes").and_then(|attrs| attrs.get("length"))
+                            .or_else(|| properties.get("length"))?;
+                        (length.get("unit")?.as_str()? == "mm").then(|| length.get("value")?.as_f64()).flatten()
+                    }).collect();
+                    if let Some(lengths) = lengths {
+                        item["total_length"] = serde_json::json!({"value": lengths.iter().sum::<f64>(), "unit": "mm"});
+                    }
+                    item
+                }).collect();
                 serde_json::json!({"assembly": assembly, "items": items})
             })
             .collect(),

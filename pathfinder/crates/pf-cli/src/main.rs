@@ -79,6 +79,8 @@ enum Command {
     Bom(Source),
     /// Print physical electrical connection endpoints and conductor assignments
     Connections(Source),
+    /// Print declared material cut lengths, once per physical instance
+    Cutlist(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
 }
@@ -223,6 +225,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         Command::Connections(source) => println!(
             "{}",
             serde_json::to_string_pretty(&pf_cli::connections(&load(&source)?))?
+        ),
+        Command::Cutlist(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&pf_cli::cutlist(&load(&source)?))?
         ),
         Command::Watch(args) => watch::watch(&args)?,
     }

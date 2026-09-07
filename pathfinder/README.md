@@ -54,7 +54,10 @@ be `fluidic`. `bom` emits a JSON array of assembly groups with `items`, each
 containing `part`, `quantity`, and `instances`. Each instance Part is counted
 once under its nearest assembly, falling back to the root. Identical full
 Part metadata groups together. Quantities count instances, not cable or tube
-length; lengths remain in graph properties. Assembly attributes are metadata,
+length. For items with an authored `length` in mm, the BOM also includes
+`total_length`;
+`cutlist` exports one length per physical component without multiplying by core
+count or inventing manufacturing allowances. Assembly attributes are metadata,
 so purchased frames and enclosures in the example are explicit Components.
 
 `--config NAME=JSON` overrides root config declarations. Use
@@ -74,8 +77,9 @@ cargo run -p pf-cli -- watch ../examples/stand-1/plant.star -o ../out/stand-1
 # Open the http://127.0.0.1:8000/ it prints
 ```
 
-Watch checks `.star` contents every 250 ms under the root source directory
-and bundled `std/`, skipping `.git`, `target`, the output directory, and
+Watch checks `.star` contents every 250 ms under the root source directory,
+bundled `std/`, and declared shared-library directories. It also watches the
+nearest `pathfinder.json` manifest, skipping `.git`, `target`, the output directory, and
 symlinked directories. Output must differ from the source directory. New,
 changed, and deleted sources trigger evaluation. Source errors print while
 watch keeps running and retains the previous valid artifacts; Ctrl-C stops
@@ -379,7 +383,7 @@ the module call. Unknown argument names and duplicate declarations are errors.
 
 `io` and `config` must appear as direct top-level assignments. Declaring them
 inside functions, loops, or comprehensions is not supported. Config accepts
-`str`, `int`, `float`, `bool`, `list`, `dict`, the quantity helper types,
+`str`, `int`, `float`, `bool`, `list`, `dict`, the quantity helper types (including `awg`),
 `Part`, and `Interface` for a generic interface parameter. `allowed` is an
 optional list; `None` is accepted when the default or allowed list permits it.
 
@@ -395,6 +399,7 @@ Paths resolve as follows:
 | `parts/Probe.star` | Directory of the file declaring the load or factory |
 | `//lib/interfaces.star` | Root input file's directory |
 | `@pf/generics/Cable.star` | This checkout's `std/` directory |
+| `@hardware/electrical.star` | Named library in the nearest `pathfinder.json` |
 
 Dependency cycles and paths escaping the project/standard roots are rejected.
 There is no module evaluation cache. Embedders can override both roots using
@@ -467,6 +472,64 @@ The connector records one segment per contact and registers its face. Each
 face bundle must be used by exactly one male and one female connector.
 Registered connectors remain boxes in the graph's rendering hints even though
 their contacts declare continuity.
+
+## Shared component definitions
+
+The low-level `Component` primitive is still available, but project assemblies
+should import reusable definitions from a library. A nearby `pathfinder.json`
+can map shared names to local directories, relative to the manifest:
+
+```json
+{"libraries": {"hardware": "libraries/hardware"}}
+```
+
+The evaluator searches ancestors of the root source for the nearest manifest.
+`load("@hardware/electrical.star", "SpringTerminal")` then works from sibling
+projects. Relative imports within a library resolve there; `//` still means the
+root input project's directory. No remote fetching occurs. Embedders can set
+`EvaluateOptions.libraries` to supply or override named roots. `pf` is reserved.
+Watch includes the manifest and configured libraries; edits rebuild dependents.
+
+```python
+# In the shared library, declare the type once.
+load("@pf/components.star", "ComponentType", "Attribute")
+Terminal = ComponentType("company.Terminal", pins = {"1": Net, "2": Net},
+    attributes = {"rating": Attribute(int, required = True),
+                  "finish": Attribute(str, default = "tin", allowed = ["tin", "silver"])},
+    part = Part(kind = "terminal"),
+    datasheet = "https://example.com/terminal.pdf",
+    continuity = [("1", "2", "terminal")], doc = "A two-entry through-terminal.")
+# In an assembly, import Terminal and instantiate it.
+x = Terminal("X1", pins = {"1": supply, "2": load_net}, rating = 24)
+```
+
+The constructor rejects unknown attributes, wrong types, missing required
+values, disallowed values, unknown pins, and pin-domain mismatches. Omitted pins
+receive fresh nets in their declared domains. `Attribute` supports scalar and
+quantity types, plus lists/dictionaries; nested container contents are not
+schema-checked. Optional fields can be omitted, but explicitly passing `None`
+is rejected. Type definitions copy their schema and defaults.
+
+Common `datasheet`, part data, documentation, symbols, and continuity belong to
+the definition. `name`, `pins`, `tag`, and `purpose` are common instance inputs.
+A safe HTTP(S) datasheet link and declared attributes appear in the inspector.
+Type identity, attribute values, and the declared schema are retained in JSON
+properties. Saved JSON metadata is not revalidated against type definitions.
+
+`ComponentType` is implemented as a reusable callable Starlark factory, not a
+Python inheritance system. Library functions can define parameterized variants;
+`Module` remains the mechanism for assemblies with typed config and IO.
+`part_attributes` maps declared attributes into a part dictionary for correct
+BOM grouping. Continuity tuples may also map declared attributes to segment
+properties and supply fixed construction data; see `std/harness.star`.
+
+`CableType` and `Core` in `@pf/harness.star` define a cable's actual numbered
+conductors, colours, gauges, twist groups, shield groups, and drains. Its
+instances accept pins, length, and tag. `awg(0..40)` records AWG directly; no
+AWG/mm² conversion is performed. `mm2()` remains supported. Pair membership
+creates no continuity; screens and drains have physical pins and segments.
+See the [harness showcase](../examples/harnessing/README.md) and the
+[WireViz comparison](../docs/wireviz-coverage.md) for examples and limitations.
 
 ## Physical allocations
 

@@ -32,6 +32,15 @@ impl fmt::Display for NetValue {
 
 #[starlark_value(type = "net")]
 impl<'v> StarlarkValue<'v> for NetValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        (attribute == "domain").then(|| {
+            heap.alloc(match self.domain {
+                Domain::Electrical => "electrical",
+                Domain::Fluidic => "fluidic",
+            })
+        })
+    }
+
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
         Ok(other.downcast_ref::<Self>() == Some(self))
     }

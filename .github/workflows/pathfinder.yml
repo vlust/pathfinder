@@ -2,9 +2,9 @@ name: Pathfinder
 
 on:
   push:
-    paths: ["pathfinder/**", "examples/stand-1/**", ".github/workflows/pathfinder.yml"]
+    paths: ["pathfinder/**", "examples/**", "libraries/**", "pathfinder.json", ".github/workflows/pathfinder.yml"]
   pull_request:
-    paths: ["pathfinder/**", "examples/stand-1/**", ".github/workflows/pathfinder.yml"]
+    paths: ["pathfinder/**", "examples/**", "libraries/**", "pathfinder.json", ".github/workflows/pathfinder.yml"]
 
 jobs:
   test:
@@ -36,3 +36,4 @@ jobs:
         run: |
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/stand-1/design.json -o ../out/stand-1-two
+          cargo +stable run --locked -p pf-cli -- build ../examples/harnessing/plant.star -o ../out/harnessing

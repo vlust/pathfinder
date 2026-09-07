@@ -31,6 +31,7 @@ before(async()=>{
   temp=mkdtempSync(join(tmpdir(),'pf-browser-'));
   build('one');build('two','--config','n_probes=2','--against',artifact('one','design.json'));
   build('removed','--against',artifact('two','design.json'));
+  execFileSync(pf,['build',join(root,'examples/harnessing/plant.star'),'-o',join(temp,'harness')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
@@ -198,10 +199,10 @@ test('authored documentation reaches the inspector and documentation-only change
   await page.locator('#instances button[data-instance="plant/FV-201"]').click();
   const valve=await detail();
   assert.match(valve,/Documentation/);
-  assert.match(valve,/Normally closed fill valve, energize to open\./);
+  assert.match(valve,/Normally closed solenoid valve, energize to open\./);
   assert.match(valve,/A1 and A2 are the 24 V coil/,'component doc= prose is shown in full');
   assert.equal(await page.locator('#detail .doc-text').count(),2,'blank lines separate paragraphs');
-  assert(!(await page.evaluate(()=>document.getElementById('canvas').textContent)).includes('Normally closed fill valve'),'long prose stays off the canvas');
+  assert(!(await page.evaluate(()=>document.getElementById('canvas').textContent)).includes('Normally closed solenoid valve'),'long prose stays off the canvas');
   await page.locator('#instances button[data-instance="plant/HV-001"]').click();
   const plain=await detail();
   assert(!plain.includes('Documentation'),'objects without documentation show no empty section');
@@ -213,6 +214,7 @@ test('authored documentation reaches the inspector and documentation-only change
   // A documentation-only rebuild must not read as a connectivity change.
   const edited=join(temp,'edited');
   cpSync(join(root,'examples/stand-1'),edited,{recursive:true});
+  writeFileSync(join(edited,'pathfinder.json'),JSON.stringify({libraries:{hardware:join(root,'libraries/hardware')}}));
   const plant=join(edited,'plant.star');
   writeFileSync(plant,readFileSync(plant,'utf8').replace('Reduced GN2 stand:','Rewritten GN2 stand:'));
   execFileSync(pf,['build',plant,'-o',join(temp,'docs'),'--against',artifact('one','design.json')],{encoding:'utf8'});
@@ -525,5 +527,23 @@ test('allocated cabinet contacts show physical pins and connection details link 
   assert.equal(await page.locator('#detail .pin-group').count(),0,'a selected component needs no repeated heading');
   assert.deepEqual(await page.locator('#detail .pin-table thead th').allTextContents(),['Pin','Net']);
   assert.equal(await page.locator('#detail .pin-table tr[data-port-id]').count(),2);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+
+test('shared cable details show datasheet, declared length, pairs, and shield construction',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/DATA-LINK');
+  const cable=page.locator('#canvas g[data-instance="plant/DATA-LINK/W1"]');
+  await cable.locator('rect.box').click({position:{x:12,y:12}});await ready(page);
+  const details=await page.locator('#detail').innerText();
+  assert.match(details,/Belden/);
+  assert.match(details,/9842/);
+  assert.match(details,/2500 mm/);
+  assert.match(details,/Twisted pairs/);
+  assert.match(details,/P1/);
+  assert.match(details,/foil \+ braid.*drain D/);
+  assert.equal(await page.getByRole('link',{name:'Datasheet'}).getAttribute('href'),'https://catalog.belden.com/techdata/EN/9842_techdata.pdf');
+  await page.screenshot({path:join(root,'out/viewer-harness-spec.png')});
   assert.deepEqual(errors,[]);await page.close();
 });

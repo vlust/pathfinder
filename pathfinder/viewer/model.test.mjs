@@ -163,7 +163,7 @@ test('lenses filter contacts and connections without changing identity or connec
 
 test('authored documentation reaches the graph as plain paragraphs',()=>{
   const valve=idx.instances.get('plant/FV-201'),harness=idx.instances.get('plant/W-FIELD-1');
-  assert.match(valve.doc,/^Normally closed fill valve/);
+  assert.match(valve.doc,/^Normally closed solenoid valve/);
   assert.equal(PF.paragraphs(valve.doc).length,2);
   assert.match(PF.paragraphs(valve.doc)[1],/A1 and A2 are the 24 V coil\. The\ntwo domains/,'authored line breaks survive');
   assert.equal(PF.paragraphs(harness.doc).length,2);

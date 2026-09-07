@@ -65,6 +65,8 @@ impl EvalError {
 pub struct EvaluateOptions {
     pub project_root: Option<PathBuf>,
     pub std_root: Option<PathBuf>,
+    /// Named shared libraries, overriding the nearest pathfinder.json manifest.
+    pub libraries: BTreeMap<String, PathBuf>,
     /// JSON overrides: root config names or root-relative instance/path.config names.
     pub config: Attributes,
 }
@@ -112,6 +114,7 @@ struct Store {
     globals: Globals,
     project_root: PathBuf,
     std_root: PathBuf,
+    libraries: BTreeMap<String, PathBuf>,
     config_overrides: RefCell<Attributes>,
 }
 
@@ -141,6 +144,72 @@ pub fn evaluate(path: &Path) -> Result<Design, EvalError> {
 /// The bundled standard-library directory, also watched by CLI callers.
 pub fn standard_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std")
+}
+
+/// The nearest project manifest, shared by sibling examples in a repository.
+pub fn library_manifest(path: &Path) -> Option<PathBuf> {
+    absolute(path)
+        .parent()?
+        .ancestors()
+        .map(|parent| parent.join("pathfinder.json"))
+        .find(|candidate| candidate.is_file())
+}
+
+pub fn library_roots(
+    path: &Path,
+    options: &EvaluateOptions,
+) -> Result<BTreeMap<String, PathBuf>, EvalError> {
+    let mut libraries = BTreeMap::new();
+    if let Some(manifest) = library_manifest(path) {
+        let read = || -> anyhow::Result<()> {
+            let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(&manifest)?)?;
+            let object = value
+                .as_object()
+                .ok_or_else(|| anyhow!("manifest must be an object"))?;
+            ensure!(
+                object.keys().all(|key| key == "libraries"),
+                "unknown manifest field"
+            );
+            if let Some(entries) = object.get("libraries") {
+                for (name, directory) in entries
+                    .as_object()
+                    .ok_or_else(|| anyhow!("libraries must be an object"))?
+                {
+                    let directory = directory
+                        .as_str()
+                        .ok_or_else(|| anyhow!("library directory must be a string"))?;
+                    libraries.insert(
+                        name.clone(),
+                        absolute(&manifest.parent().unwrap().join(directory)),
+                    );
+                }
+            }
+            Ok(())
+        };
+        let mut read = read;
+        read()
+            .map_err(|error| EvalError::new(manifest.display().to_string(), error.to_string()))?;
+    }
+    libraries.extend(
+        options
+            .libraries
+            .iter()
+            .map(|(name, root)| (name.clone(), absolute(root))),
+    );
+    for name in libraries.keys() {
+        if name == "pf"
+            || name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        {
+            return Err(EvalError::new(
+                path.display().to_string(),
+                format!("invalid or reserved library name {name:?}"),
+            ));
+        }
+    }
+    Ok(libraries)
 }
 pub fn evaluate_with_options(path: &Path, options: &EvaluateOptions) -> Result<Design, EvalError> {
     let source = fs::read_to_string(path).map_err(|e| {
@@ -192,6 +261,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         globals,
         project_root,
         std_root,
+        libraries: library_roots(&path, options)?,
         config_overrides: RefCell::new(options.config.clone()),
     };
     store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
@@ -293,6 +363,12 @@ impl Store {
     fn label(&self, path: &Path) -> String {
         if let Ok(relative) = path.strip_prefix(&self.std_root) {
             format!("@pf/{}", relative.display())
+        } else if let Some((name, relative)) = self.libraries.iter().find_map(|(name, root)| {
+            path.strip_prefix(root)
+                .ok()
+                .map(|relative| (name, relative))
+        }) {
+            format!("@{name}/{}", relative.display())
         } else {
             path.strip_prefix(&self.project_root)
                 .unwrap_or(path)
@@ -303,6 +379,16 @@ impl Store {
     fn resolve(&self, requested: &str, origin: &Path) -> anyhow::Result<PathBuf> {
         let candidate = if let Some(relative) = requested.strip_prefix("@pf/") {
             self.std_root.join(relative)
+        } else if let Some(named) = requested.strip_prefix('@') {
+            let (name, relative) = named
+                .split_once('/')
+                .ok_or_else(|| anyhow!("library import needs @name/path"))?;
+            self.libraries
+                .get(name)
+                .ok_or_else(|| {
+                    anyhow!("unknown shared library {name:?}; declare it in pathfinder.json")
+                })?
+                .join(relative)
         } else if let Some(relative) = requested.strip_prefix("//") {
             self.project_root.join(relative)
         } else {
@@ -324,7 +410,11 @@ impl Store {
             .canonicalize()
             .unwrap_or_else(|_| self.std_root.clone());
         ensure!(
-            resolved.starts_with(project) || resolved.starts_with(std),
+            resolved.starts_with(project)
+                || resolved.starts_with(std)
+                || self.libraries.values().any(|root| root
+                    .canonicalize()
+                    .is_ok_and(|root| resolved.starts_with(root))),
             "module path escapes project and @pf roots: {requested}"
         );
         Ok(resolved)

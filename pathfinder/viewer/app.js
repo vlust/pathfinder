@@ -253,6 +253,38 @@
     }
     panel.appendChild(table);
   }
+  function factsTable(panel, title, entries) {
+    if (!entries.length) return;
+    const table = el("table",undefined,"pin-table attribute-table");
+    table.appendChild(el("caption",title));
+    const body = el("tbody");
+    for (const [name,value] of entries) {
+      const row=el("tr"), heading=el("th",name); heading.scope="row";
+      row.append(heading,el("td",quantity(value) || (typeof value === "string" ? value : JSON.stringify(value))));
+      body.appendChild(row);
+    }
+    table.appendChild(body);panel.appendChild(table);
+  }
+  function componentFacts(panel, record) {
+    const datasheet = record.properties?.datasheet || record.part?.datasheet;
+    if (typeof datasheet === "string") {
+      try {
+        const url = new URL(datasheet);
+        if (["http:","https:"].includes(url.protocol)) {
+          const anchor=el("a","Datasheet","datasheet-link"); anchor.href=url.href;
+          anchor.target="_blank";anchor.rel="noopener noreferrer";panel.appendChild(anchor);
+        }
+      } catch { /* Saved legacy metadata may not be a URL. */ }
+    }
+    factsTable(panel,"Part",["manufacturer","mpn","supplier","spn"].filter(key=>record.part?.[key])
+      .map(key=>[key === "mpn" ? "Part number" : key,record.part[key]]));
+    factsTable(panel,"Attributes",Object.entries(record.properties?.attributes || {}));
+    const spec=record.part?.spec;
+    if (spec?.pairs) factsTable(panel,"Twisted pairs",Object.entries(spec.pairs).map(([pair,cores])=>[pair,Array.isArray(cores) ? cores.join(" / ") : cores]));
+    if (spec?.shields) factsTable(panel,"Shields",Object.entries(spec.shields).map(([screen,value])=>[
+      screen,Array.isArray(value?.layers) && Array.isArray(value?.cores)
+        ? `${value.layers.join(" + ")} · cores ${value.cores.join(", ")}${value.drain ? ` · drain ${value.drain}` : ""}` : value]));
+  }
   function renderConnectionDetail(panel) {
     const edge = selected.edge, carrier = edge.carrier ? merged.instances.get(edge.carrier) : null;
     const unit = edge.domain === "fluidic" ? "line" : "conductor";
@@ -263,6 +295,7 @@
     panel.appendChild(el("span", state ? `${{added:"+",removed:"−",changed:"~"}[state]} ${state}` : "", `diff-mark ${state}`));
     panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.conductors)}`, "detail-identity"));
     if (carrier?.doc) for (const paragraph of PF.paragraphs(carrier.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
+    if (carrier) componentFacts(panel,carrier);
     for (const [label, socketId] of [["From", edge.a], ["To", edge.b]]) {
       const socket = lastProjection?.sockets.get(socketId);
       if (!socket) continue;
@@ -285,7 +318,8 @@
     for (const row of rows) {
       const item = el("li");
       item.appendChild(el("span", row.name, "conductor-name"));
-      const facts = [row.attrs.core ? `Core ${row.attrs.core}` : null, row.attrs.colour, quantity(row.attrs.gauge), quantity(row.attrs.length), row.kind].filter(Boolean);
+      const facts = [row.attrs.core ? `Core ${row.attrs.core}` : null, row.attrs.pair ? `Pair ${row.attrs.pair}` : null,
+        row.attrs.shield ? `Shield ${row.attrs.shield}` : null, row.attrs.layers?.join(" + "), row.attrs.colour, quantity(row.attrs.gauge), quantity(row.attrs.length), row.kind].filter(Boolean);
       if (facts.length) item.appendChild(el("span", facts.join(" · "), "conductor-meta"));
       const nets = el("span", undefined, "conductor-nets");
       for (const net of row.nets) nets.append(link("nets", net, netLabel(net)), badge("nets", net));
@@ -310,6 +344,7 @@
       const identity = PF.identity(record), domains = PF.instanceDomains(merged,id);
       panel.appendChild(el("p",identity.type,"detail-identity"));
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
+      componentFacts(panel,record);
       if (selected.boundary) panel.appendChild(el("p","These are this module’s exposed connections to its parent drawing, not an additional component.","hint"));
       const chosen = PF.symbolFor(merged,record,activeLens()), placed = drawnAs(id);
       if (placed?.grouped) {
@@ -352,6 +387,7 @@
       pinTable(panel,"Pin-to-net connections",record.ports.map(id=>snapshotFor(kind,record.id).ports.get(id)).filter(Boolean));
     } else if (kind === "segments") {
       refs(panel,"Endpoints","nets",[record.a,record.b]); refs(panel,"Owner","instances",[record.owner]);
+      factsTable(panel,"Conductor",Object.entries(record.attrs || {}));
     }
     const technical = el("details",undefined,"technical-record");
     technical.append(el("summary","Technical details"),el("pre",JSON.stringify(record,null,2))); panel.appendChild(technical);

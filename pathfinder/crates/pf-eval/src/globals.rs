@@ -314,6 +314,13 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     fn mm2<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "mm2", heap)
     }
+    fn awg<'v>(value: i32, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        ensure!(
+            (0..=40).contains(&value),
+            "awg expects an integer from 0 to 40"
+        );
+        quantity(heap.alloc(value), "AWG", heap)
+    }
     fn bar<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "bar", heap)
     }

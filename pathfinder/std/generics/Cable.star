@@ -42,7 +42,8 @@ drain = segment(shd.a, shd.b, kind = "shield", length = length) if shield else N
 
 Component(
     name = "W", prefix = "W",
-    pins = {"A." + assigned[f]: A[f] for f in ITF.fields} | {"B." + assigned[f]: B[f] for f in ITF.fields},
+    pins = {"A." + assigned[f]: A[f] for f in ITF.fields} | {"B." + assigned[f]: B[f] for f in ITF.fields} |
+        ({"A.S": shd.a, "B.S": shd.b} if shield else {}),
     part = Part(kind = "cable", spec = {"cores": len(ITF.fields), "gauge": gauge,
                 "shield": shield, "twisted": twisted, "jacket": jacket}),
     segments = cores + ([drain] if drain else []),

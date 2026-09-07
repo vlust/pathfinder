@@ -151,11 +151,12 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) if name == "Part" => {
             value.downcast_ref::<crate::values::PartValue>().is_some()
         }
-        TypeSpec::Scalar(name) if matches!(name.as_str(), "mm" | "mm2" | "bar" | "DN") => {
+        TypeSpec::Scalar(name) if matches!(name.as_str(), "mm" | "mm2" | "awg" | "bar" | "DN") => {
             let Ok(json) = globals::metadata(value, 0) else {
                 return false;
             };
-            json.get("unit").and_then(|v| v.as_str()) == Some(name.as_str())
+            json.get("unit").and_then(|v| v.as_str())
+                == Some(if name == "awg" { "AWG" } else { name.as_str() })
                 && json.get("value").is_some_and(|v| v.is_number())
         }
         TypeSpec::Scalar(name) => value.get_type() == name,
