@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, Build};
+use crate::{baseline, build_against, serve, Watch};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> std::io::Result<()> {
@@ -35,7 +35,8 @@ fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> s
     Ok(())
 }
 
-pub fn watch(args: &Build) -> Result<(), Box<dyn Error>> {
+pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
+    let args = &watch.build;
     let root = &args.source.root;
     if root.extension().is_none_or(|ext| ext != "star") {
         return Err("watch requires a .star source".into());
@@ -62,6 +63,15 @@ pub fn watch(args: &Build) -> Result<(), Box<dyn Error>> {
     let mut previous = scan()?;
     if let Err(error) = build_against(args, comparison.as_ref()) {
         eprintln!("error: {error}");
+    }
+    // The viewer polls design.json over HTTP, so watching without serving would
+    // leave the live preview to a second tool. Losing the port must not cost the
+    // rebuild loop, so a failed bind is reported and watching continues.
+    if !watch.no_serve {
+        match serve::serve(&serve::address(&watch.serve), &output) {
+            Ok(address) => eprintln!("serving http://{address}/ from {}", output.display()),
+            Err(error) => eprintln!("serve disabled: cannot bind {}: {error}", watch.serve),
+        }
     }
     eprintln!(
         "watching {} and {}; Ctrl-C to stop",

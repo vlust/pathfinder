@@ -510,6 +510,120 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     drop(watcher);
 }
 
+/// Minimal HTTP client: request one path, return the status line and the body.
+fn request(address: &str, target: &str) -> (String, Vec<u8>) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    write!(stream, "GET {target} HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let split = response
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("headers end");
+    let head = String::from_utf8_lossy(&response[..split]).into_owned();
+    (head, response[split + 4..].to_vec())
+}
+
+#[test]
+fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(&root, "Component('first')\n").unwrap();
+    let output = project.0.join("out");
+    let errors = project.0.join("errors.log");
+    // Port 0 lets the operating system choose, so the test never needs a free port.
+    let watcher = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("watch")
+            .arg(&root)
+            .arg("-o")
+            .arg(&output)
+            .arg("--serve")
+            .arg("127.0.0.1:0")
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| {
+        fs::read_to_string(&errors)
+            .unwrap()
+            .contains("serving http://")
+    });
+    let log = fs::read_to_string(&errors).unwrap();
+    let address = log
+        .split("serving http://")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+
+    let (head, body) = request(&address, "/");
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    assert!(head.contains("Content-Type: text/html"), "{head}");
+    // A live viewer must never be handed a cached graph.
+    assert!(head.contains("Cache-Control: no-store"), "{head}");
+    assert_eq!(body, fs::read(output.join("index.html")).unwrap());
+
+    let (head, body) = request(&address, "/design.json");
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    assert!(head.contains("Content-Type: application/json"), "{head}");
+    let served: Design = serde_json::from_slice(&body).unwrap();
+    assert!(served.instances.iter().any(|i| i.path == "plant/first"));
+
+    // The output directory is not a web root: nothing outside it is reachable.
+    for target in [
+        "/../Cargo.toml",
+        "/..%2fCargo.toml",
+        "/sub/dir.json",
+        "/missing.json",
+    ] {
+        let (head, _) = request(&address, target);
+        assert!(head.starts_with("HTTP/1.1 404"), "{target}: {head}");
+    }
+
+    fs::write(&root, "Component('second')\n").unwrap();
+    wait_until(|| {
+        let (_, body) = request(&address, "/design.json");
+        serde_json::from_slice::<Design>(&body)
+            .is_ok_and(|design| design.instances.iter().any(|i| i.path == "plant/second"))
+    });
+    drop(watcher);
+}
+
+#[test]
+fn watch_without_serving_still_rebuilds() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(&root, "Component('first')\n").unwrap();
+    let output = project.0.join("out");
+    let errors = project.0.join("errors.log");
+    let watcher = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("watch")
+            .arg(&root)
+            .arg("-o")
+            .arg(&output)
+            .arg("--no-serve")
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| fs::read_to_string(&errors).unwrap().contains("watching"));
+    assert!(!fs::read_to_string(&errors).unwrap().contains("serving"));
+    fs::write(&root, "Component('second')\n").unwrap();
+    wait_until(|| {
+        fs::read_to_string(output.join("design.json")).is_ok_and(|s| s.contains("plant/second"))
+    });
+    drop(watcher);
+}
+
 #[test]
 fn stand_matches_reviewed_golden_graph() {
     let actual = pf_eval::evaluate(&stand()).unwrap();

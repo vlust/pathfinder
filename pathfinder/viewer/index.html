@@ -95,8 +95,12 @@
     #comparison-legend { display:inline-flex; gap:.8rem; }
     .electrical { color:var(--electrical); }
     .fluidic { color:var(--fluidic); }
-    #components { flex:1; overflow:auto; position:relative; background:var(--paper); }
-    #canvas { display:block; min-width:100%; min-height:100%; font-family:var(--mono); }
+    #components { flex:1; overflow:auto; position:relative; background:var(--paper); overscroll-behavior:contain; }
+    #components.panning { cursor:grabbing; }
+    #components.panning * { cursor:grabbing !important; }
+    /* The canvas is exactly as large as the drawing at the current zoom, so the
+       scale on screen is the zoom factor and panning has predictable limits. */
+    #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; }
     #layout-status { padding:.5rem 1rem; margin:0; border-top:1px solid var(--line); font-size:.8rem; color:var(--muted); }
     .box { fill:var(--paper); stroke:var(--ink); stroke-width:1; }
     .box,.edge { vector-effect:non-scaling-stroke; }
@@ -134,7 +138,6 @@
        falls back to extra weight so neither meaning is lost. */
     .box.highlight,.socket.highlight,.edge.highlight { stroke:var(--highlight); }
     .edge.selected { stroke:var(--highlight); stroke-width:4.5; stroke-dasharray:none; }
-    .badge.highlight { fill:var(--highlight); }
     .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
     .box.added,.socket.added,.edge.added { stroke:var(--added); }
     .box.removed,.socket.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
@@ -142,7 +145,6 @@
     .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
     .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
-    .badge { fill:var(--ink); font-size:10px; font-weight:700; pointer-events:none; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
     .link:hover { text-decoration:underline; text-underline-offset:3px; }
@@ -196,7 +198,7 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><span class="hint">Scroll to zoom · right-drag to pan</span><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button></div>
       <div class="lens-toolbar"><label for="lens">Lens</label><select id="lens"><option value="overview">System overview</option><option value="electrical">Electrical</option><option value="fluidic">Fluidic system</option><option value="harness">Harness</option><option value="cabinet">Cabinet</option><option value="pcb">PCB</option></select><span id="lens-context"></span><button id="default-lens" hidden>Use default</button></div>
       <p id="lens-notice" role="status" hidden><span id="lens-hidden"></span><button id="show-overview" class="link">Show all domains</button></p>
       <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>

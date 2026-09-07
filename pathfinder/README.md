@@ -70,9 +70,7 @@ source-located allocation error because two probes need ten terminals.
 
 ```sh
 cargo run -p pf-cli -- watch ../examples/stand-1/plant.star -o ../out/stand-1
-# In another terminal, from pathfinder/:
-python3 -m http.server 8000 --bind 127.0.0.1 --directory ../out/stand-1
-# Open http://127.0.0.1:8000/
+# Open the http://127.0.0.1:8000/ it prints
 ```
 
 Watch checks `.star` contents every 250 ms under the root source directory
@@ -84,7 +82,17 @@ it. HTTP(S) previews poll their sibling `design.json` once per second and
 replace the displayed graph when it changes. Failed fetches retry and retain
 the previous view. Files opened directly from disk do not poll or fetch.
 Artifact replacement uses a temporary file and rename to avoid partial JSON
-reads. Watch does not start an HTTP server.
+reads.
+
+Watch serves the output over HTTP itself, so the live viewer needs no second
+tool. It binds `127.0.0.1:8000` by default; `--serve ADDR` takes an address or
+a bare port (`--serve 9000`), `--serve 127.0.0.1:0` lets the operating system
+choose one, and `--no-serve` rebuilds without serving. The bound URL is
+printed when watch starts. A port that cannot be bound disables serving and
+reports why, leaving the rebuild loop running. The server answers GET and HEAD
+for plain file names in the output directory only — no subtrees, no traversal,
+no caching — because the viewer needs `index.html` and `design.json` and a
+build directory is not a web root to explore.
 
 ## Browse, trace, and compare
 
@@ -118,8 +126,11 @@ The centre shows the current module's children using vendored ELK layered
 layout. Child modules and assemblies expose IO sockets. Cables, tubes, wires,
 and other components marked `edge` become labelled edges; bundles are thick
 edges labelled with their interface. Electrical and fluidic connections have
-different colours. Scroll to pan, use +/− to zoom, and Fit to see the whole
-sheet. Large sheets can be wide; layout is automatic and is not persisted.
+different colours. Browse the sheet as you would any drawing: scroll to zoom
+about the pointer, drag with the right button to pan, and use Fit to bring the
+whole sheet back into view. The left button stays free to select, and the +/−
+buttons zoom about the centre. Large sheets can be wide; layout is automatic
+and is not persisted.
 
 Each box shows its name, its physical type, and an authored purpose when one
 exists; the tooltip carries the full path. Types come from `View(kind=)`, then
@@ -206,8 +217,11 @@ fall back to a labelled box with an inspector explanation. Inside a group only
 the affected domain falls back. Changing shared geometry marks its users as
 changed in a comparison; removed objects retain their previous geometry.
 
-Click a port, contact, or connection to highlight its derived node. Collapsed
-boxes show the number of highlighted descendant ports. Finding the route
+Click a port, contact, or connection to highlight its derived node. Contacts
+on the potential turn colour, and a box whose descendants carry it is outlined
+in the same colour; a highlight only ever recolours, so following a potential
+never moves or resizes anything in the drawing. Escape clears the highlight
+and releases the followed connection. Finding the route
 between two ports lives under **Route between two ports**, which opens itself
 when a selection feeds it: in the detail pane, choose **Use as start** and
 **Use as end**, or enter full port IDs in its inputs. Trace
@@ -522,9 +536,11 @@ arrays, assemblies, connector pairing, and the fourteen-port acceptance fixture.
 
 Phase 4 tests cover root config typing and isolation, the one-to-two probe
 expansion with preserved existing nodes, BOM counts and assembly ownership,
-domain-filtered netlists, validation of saved JSON, and watch recovery after
-missing, invalid, and deleted dependencies. Viewer tests now run in headless Chromium against generated artifacts,
-covering offline rendering, navigation, node badges, route tracing, search,
+domain-filtered netlists, validation of saved JSON, watch recovery after
+missing, invalid, and deleted dependencies, and the watch server's responses,
+traversal refusals, and republished graph. Viewer tests now run in headless Chromium against generated artifacts,
+covering offline rendering, navigation, zoom and pan gestures, highlighting
+without reflow, route tracing, search,
 added/removed records, changes-only navigation, HTTP recovery and refresh,
 and authored HTML remaining inert text. `PF_BIN` and `PF_BROWSER` can select
 an existing CLI binary and Chromium executable for the browser tests.

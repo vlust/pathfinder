@@ -35,7 +35,7 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
 
-test('offline assembly navigation, node badges, search and physical trace',async()=>{
+test('offline assembly navigation, highlighting, search and physical trace',async()=>{
   const {page,errors}=await open('one');
   const requests=[];page.on('request',r=>requests.push(r.url()));
   assert(await page.locator('#canvas g[data-instance="plant/CAB-1"]').count());
@@ -47,10 +47,18 @@ test('offline assembly navigation, node badges, search and physical trace',async
   await page.locator('#trace-run').click();
   assert.match(await page.locator('#trace-result').innerText(),/16 ports · 7 segments/);
   await page.locator('#breadcrumb button').first().click();await ready(page);
-  assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1"] .badge').textContent(),'5 highlighted ports');
-  assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] .badge').textContent(),'6 highlighted ports');
+  const geometry=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#canvas g[data-instance]')]
+    .map(g=>[g.dataset.instance,g.getAttribute('transform')+' '+g.querySelector('rect.box')?.getAttribute('height')])));
+  const highlighted=await geometry();
+  for(const id of ['plant/CAB-1','plant/W-FIELD-1'])
+    assert.equal(await page.locator(`#canvas g[data-instance="${id}"] rect.box.highlight`).count(),1,
+      `${id} carries part of the potential`);
+  assert.equal(await page.locator('#canvas .badge').count(),0,'a highlight adds no labels to a box');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-root.png'),fullPage:true});
+  await page.keyboard.press('Escape');await ready(page);
+  assert.equal(await page.locator('#canvas rect.box.highlight').count(),0,'Escape clears the highlight');
+  assert.deepEqual(await geometry(),highlighted,'highlighting never moves or resizes a box');
   await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] rect.box').dblclick();
   await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1 ·'));
   await page.locator('#search').fill('TT-101');
@@ -253,10 +261,13 @@ test('drawings show individual conductors and a connection reports what it carri
   });
   assert.notEqual(strokes.followed.stroke,strokes.plain.stroke,'a followed potential changes colour');
   assert.equal(strokes.followed.width,strokes.plain.width,'and not weight');
+  assert.equal(await page.locator('#canvas path.edge.selected').count(),1);
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.getElementById('highlight-status').hidden);
   await ready(page);
   assert(!(await page.locator('#layout-status').textContent()).includes('highlighted'));
+  assert.equal(await page.locator('#canvas path.edge.selected').count(),0,'Escape releases the followed connection too');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1','and returns the inspector to the open drawing');
   assert.equal(await page.evaluate(()=>document.getElementById('route').open),false,'the route finder stays out of the way');
   await label('W1 · rtd1_p').dblclick();
   await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1/W1 ·'));
@@ -329,8 +340,8 @@ test('parent boundaries select and highlight independently, and cable conductors
   assert.equal(await page.locator('#canvas .box.selected').count(),1);
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] .box.selected').count(),1);
   await page.locator('circle[data-port-id="plant/TT-101/TT:1"]').click();await ready(page);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] .badge').count(),1);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] .badge').count(),0);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] rect.box.highlight').count(),1);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] rect.box.highlight').count(),0);
   await page.selectOption('#lens','fluidic');await ready(page);
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"]').count(),0);
   await page.keyboard.press('Escape');await ready(page);
@@ -359,11 +370,66 @@ test('parent boundaries select and highlight independently, and cable conductors
   await connector.locator('circle').first().click();await ready(page);
   assert.equal(await connector.locator('.symbol.highlight').count(),0,'one contact does not recolor unrelated connector rows');
   assert.equal(await connector.locator('circle.highlight').count(),2);
-  assert.equal(await connector.locator('.badge').count(),1);
+  assert.equal(await connector.locator('rect.box.highlight').count(),0,
+    'a connector shows the contacts on the potential, not a recoloured box');
   for(const theme of ['light','dark']) {
     await page.selectOption('#theme',theme);
     await connector.screenshot({path:join(root,`out/viewer-reviewed-connector-${theme}.png`)});
   }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the wheel zooms about the pointer and a right drag pans without selecting',async()=>{
+  const {page,errors}=await open('one');
+  await page.locator('#fit').click();
+  const node=page.locator('#canvas g[data-instance="plant/CAB-1"] rect.box').first();
+  const drawn=()=>page.evaluate(()=>document.getElementById('canvas').getBoundingClientRect().width);
+  const fitted=await drawn();
+  const before=await node.boundingBox();
+  await page.mouse.move(before.x+before.width/2,before.y+before.height/2);
+  await page.mouse.wheel(0,-900);
+  await page.waitForFunction(w=>document.getElementById('canvas').getBoundingClientRect().width>w*1.5,fitted);
+  const zoomed=await node.boundingBox();
+  assert(zoomed.width>before.width*1.5,'the wheel zooms the drawing in');
+  // Past the point where the drawing overflows the view, the graph coordinate
+  // under the pointer must not move while zooming.
+  const pointer={x:zoomed.x+zoomed.width/2,y:zoomed.y+zoomed.height/2};
+  await page.mouse.move(pointer.x,pointer.y);
+  const wide=await drawn();
+  await page.mouse.wheel(0,-300);
+  await page.waitForFunction(w=>document.getElementById('canvas').getBoundingClientRect().width>w,wide);
+  const held=await node.boundingBox();
+  assert(Math.abs(held.x+held.width/2-pointer.x)<2 && Math.abs(held.y+held.height/2-pointer.y)<2,
+    'the point under the pointer stays under the pointer');
+  const scroll=()=>page.evaluate(()=>{
+    const s=document.getElementById('components');
+    return {left:s.scrollLeft,top:s.scrollTop,maxLeft:s.scrollWidth-s.clientWidth,maxTop:s.scrollHeight-s.clientHeight};
+  });
+  const selection=await page.locator('#detail-title').textContent();
+  const start=await scroll();
+  await page.mouse.move(pointer.x,pointer.y);
+  await page.mouse.down({button:'right'});
+  await page.mouse.move(pointer.x-140,pointer.y-70,{steps:8});
+  await page.mouse.up({button:'right'});
+  const panned=await scroll();
+  // The drag moves the sheet by the pointer's travel, up to the edge of it.
+  assert(Math.abs(panned.left-Math.min(start.left+140,start.maxLeft))<4 && Math.abs(panned.top-Math.min(start.top+70,start.maxTop))<4,
+    `dragging pans the drawing, got ${JSON.stringify(panned)} from ${JSON.stringify(start)}`);
+  assert(panned.left>start.left && panned.top>start.top,'both axes pan');
+  assert.equal(await page.locator('#detail-title').textContent(),selection,'panning never changes the selection');
+  const held2=await scroll();
+  await page.mouse.move(pointer.x,pointer.y);
+  await page.mouse.down();
+  await page.mouse.move(pointer.x-90,pointer.y-40,{steps:6});
+  await page.mouse.up();
+  assert.deepEqual(await scroll(),held2,'the left button never pans');
+  await node.click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1','the left button selects');
+  await page.locator('#fit').click();
+  assert(await page.evaluate(()=>{
+    const stage=document.getElementById('components'),box=document.getElementById('canvas').getBoundingClientRect();
+    return box.width<=stage.clientWidth && box.height<=stage.clientHeight;
+  }),'Fit shows the whole drawing');
   assert.deepEqual(errors,[]);await page.close();
 });
 

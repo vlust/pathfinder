@@ -15,6 +15,7 @@
   const activeLens = () => lensByScope.get(scope) || PF.defaultLens(merged,scope);
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
   let traceResult = null, highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
+  const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
   const elk = new ELK();
   const short = (value, n = 42) => value.length > n ? value.slice(0, n - 1) + "…" : value;
   const mark = (kind, id) => changes[kind]?.get(id) || "";
@@ -371,6 +372,30 @@
     $("canvas").setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);
     $("canvas").style.width = `${lastLayout.width*zoom}px`; $("canvas").style.height = `${lastLayout.height*zoom}px`;
   }
+  // Zooming holds one point still — the pointer for the wheel, the centre of the
+  // view for the buttons — so whatever is being read stays where it was. The
+  // drawing is drawn at the zoom factor, so a client offset is zoom times a
+  // point in the graph's own coordinates.
+  function zoomTo(next, clientX, clientY) {
+    const stage = $("components"), canvas = $("canvas");
+    next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
+    if (!lastLayout) { zoom = next; return; }
+    if (Math.abs(next - zoom) < 1e-4) return;
+    const bounds = stage.getBoundingClientRect();
+    const x = clientX ?? bounds.left + stage.clientWidth/2, y = clientY ?? bounds.top + stage.clientHeight/2;
+    const before = canvas.getBoundingClientRect();
+    const held = {x:(x - before.left)/zoom, y:(y - before.top)/zoom};
+    zoom = next; applyZoom();
+    const after = canvas.getBoundingClientRect();
+    stage.scrollLeft += after.left + held.x*zoom - x;
+    stage.scrollTop += after.top + held.y*zoom - y;
+  }
+  function fitToView() {
+    if (!lastLayout) return;
+    const stage = $("components");
+    zoom = Math.max(MIN_ZOOM, Math.min(1,(stage.clientWidth-20)/lastLayout.width,(stage.clientHeight-20)/lastLayout.height));
+    applyZoom(); stage.scrollTo(0,0);
+  }
   function renderHighlightStatus() {
     const status = $("highlight-status");
     status.hidden = !highlightPorts.size && !highlightNets.size;
@@ -442,6 +467,8 @@
     for(const box of boxes) {
       box.identity = box.instance ? PF.identity(box.instance) : null;
       const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s=>s.nets)) : null;
+      // A box on the followed potential is recoloured, never resized or
+      // relabelled: a highlight must not move the drawing it is read against.
       box.highlightCount = box.instance ? [...highlightPorts].filter(id=>{
         const port = (highlightSnapshot === "previous" ? old : current)?.ports.get(id);
         return port && PF.within(port.instance,box.instance.path) && (!domain || port.domain === domain) && (!boundaryNets || boundaryNets.has(port.net));
@@ -480,9 +507,7 @@
           const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
           graph.children.push({id:box.id,width:symbol.width,height:symbol.height,
             layoutOptions:{"elk.portConstraints":"FIXED_POS","elk.nodeLabels.placement":placement,"elk.spacing.labelNode":"12"},
-            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map(line=>line.length))*7.8,height:caption.length*14+4},
-              ...(box.highlightCount ? [{id:"highlight",text:`${box.highlightCount} highlighted ports`,width:160,height:18,
-                layoutOptions:{"elk.nodeLabels.placement":"OUTSIDE V_BOTTOM H_CENTER"}}] : [])],
+            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map(line=>line.length))*7.8,height:caption.length*14+4}],
             ports:box.sockets.map(socket=>{
               const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
               return {id:socket.id,width:6,height:6,x:x-3,y:y-3,
@@ -498,7 +523,7 @@
         const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min(p.socket.name.length,28)*6));
         const width=box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalSegments.length?100:48),
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
-        const height=box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8)+(box.highlightCount?24:0);
+        const height=box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
         box.width=width; box.height=height;
         graph.children.push({id:box.id,width,height,
           layoutOptions:{"elk.portConstraints":sides || box.sockets.some(s=>fixedSides.has(s.id)) ? "FIXED_POS":"FREE"},
@@ -596,17 +621,12 @@
             group.appendChild(text);
           });
           group.appendChild(svg("title",{},`${path}\n${caption}\nDrawn as ${box.symbol.name}`));
-          if(count) {
-            const badge=placed.labels?.find(l=>l.id==="highlight");
-            group.appendChild(svg("text",{x:(badge?.x || 0)+(badge?.width || placed.width)/2,y:(badge?.y ?? placed.height)+13,"text-anchor":"middle",class:"badge highlight"},`${count} highlighted ${count===1?"port":"ports"}`));
-          }
         } else if(!box.junction){
           const subtitle = box.boundary ? `${localName(path)} · ${box.field}` : box.identity.type;
           group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?`${box.field} · to parent`:localName(path),28)),
             svg("text",{x:12,y:42,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),
             svg("title",{},`${path}\n${subtitle}${box.identity.purpose?"\n"+box.identity.purpose:""}`));
           box.purposeLines.forEach((line,i)=>group.appendChild(svg("text",{x:12,y:61+i*14,class:"node-subtitle"},line)));
-          if(count) group.appendChild(svg("text",{x:12,y:placed.height-12,class:"badge highlight"},`${count} highlighted ${count===1?"port":"ports"}`));
         }
         for(const [i,p] of (placed.ports || []).entries()) {
           const socket=sockets.get(p.id), active=socket.nets.some(n=>highlightNets.has(n));
@@ -642,17 +662,57 @@
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
   $("trace-run").addEventListener("click",runTrace);
   function clearHighlight() {
-    if (!highlightNets.size && !highlightPorts.size && !traceResult) return;
+    const followed = selected.kind === "connection";
+    if (!highlightNets.size && !highlightPorts.size && !traceResult && !followed) return;
     highlightNets.clear(); highlightPorts.clear(); highlightSegments.clear(); traceResult = null;
+    // The connection that was followed is part of the same gesture, so clearing
+    // returns the drawing to its unselected state instead of leaving one edge marked.
+    if (followed) { selected = {kind:"instances", id:scope}; renderDetail(); }
     $("trace-result").replaceChildren(); renderCanvas();
   }
   $("clear").addEventListener("click",clearHighlight);
   document.addEventListener("keydown",event=>{
     if (event.key === "Escape" && !event.target.matches("input,select,textarea")) clearHighlight();
   });
-  $("zoom-in").addEventListener("click",()=>{zoom=Math.min(3,zoom*1.25);applyZoom();});
-  $("zoom-out").addEventListener("click",()=>{zoom=Math.max(.1,zoom/1.25);applyZoom();});
-  $("fit").addEventListener("click",()=>{if(lastLayout){zoom=Math.min(1,($("components").clientWidth-20)/lastLayout.width);applyZoom();}});
+  $("zoom-in").addEventListener("click",()=>zoomTo(zoom*1.25));
+  $("zoom-out").addEventListener("click",()=>zoomTo(zoom/1.25));
+  $("fit").addEventListener("click",fitToView);
+  // The drawing is browsed the way any graphical canvas is: the wheel zooms
+  // about the pointer, and a right drag pans, so a large sheet never needs a
+  // scrollbar and the left button stays free to select. Scrollbars stay
+  // available for anyone who prefers them.
+  const stage = $("components");
+  stage.addEventListener("wheel",event=>{
+    if (!lastLayout || !event.deltaY) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+    zoomTo(zoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY);
+  },{passive:false});
+  // Panning starts past a small threshold, so a right click that never moves
+  // stays a click rather than a nudge of the sheet.
+  let pan = null;
+  stage.addEventListener("contextmenu",event=>event.preventDefault());
+  stage.addEventListener("pointerdown",event=>{
+    if (event.button !== 2 || event.pointerType === "touch") return;
+    pan = {id:event.pointerId,x:event.clientX,y:event.clientY,left:stage.scrollLeft,top:stage.scrollTop,moving:false};
+  });
+  stage.addEventListener("pointermove",event=>{
+    if (!pan || event.pointerId !== pan.id) return;
+    const dx = event.clientX-pan.x, dy = event.clientY-pan.y;
+    if (!pan.moving) {
+      if (Math.hypot(dx,dy) < PAN_THRESHOLD) return;
+      pan.moving = true; stage.classList.add("panning");
+      try { stage.setPointerCapture(pan.id); } catch (_) { /* The pointer may already be gone. */ }
+    }
+    stage.scrollLeft = pan.left-dx; stage.scrollTop = pan.top-dy;
+  });
+  function endPan(event) {
+    if (!pan || (event && event.pointerId !== pan.id)) return;
+    if (pan.moving) stage.classList.remove("panning");
+    pan = null;
+  }
+  stage.addEventListener("pointerup",endPan);
+  stage.addEventListener("pointercancel",endPan);
   refreshIndex();renderTree();renderDetail();renderCanvas();
   if(location.protocol === "http:" || location.protocol === "https:") {
     let content=PF.stable(design);

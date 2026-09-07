@@ -9,6 +9,7 @@ use std::{
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pf_graph::{Design, Domain, Level};
 
+mod serve;
 mod watch;
 
 #[derive(Parser)]
@@ -43,6 +44,18 @@ struct Build {
     against: Option<PathBuf>,
 }
 
+#[derive(Args)]
+struct Watch {
+    #[command(flatten)]
+    build: Build,
+    /// Address, or bare port, for the built-in viewer server
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8000")]
+    serve: String,
+    /// Rebuild only, without serving the viewer
+    #[arg(long)]
+    no_serve: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum DomainArg {
     Electrical,
@@ -64,8 +77,8 @@ enum Command {
     },
     /// Print a JSON bill of materials grouped by nearest assembly
     Bom(Source),
-    /// Rebuild on .star changes in the project and standard library (Ctrl-C to stop)
-    Watch(Build),
+    /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
+    Watch(Watch),
 }
 
 fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
