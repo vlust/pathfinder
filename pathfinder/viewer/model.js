@@ -491,7 +491,7 @@ const PF = (() => {
     // entire potential's colour or a colour across a splice/terminal.
     const adjacent=idx.design.segments.filter(s=>physical(s) && edge.nets.some(n=>s.a===n||s.b===n));
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
-      : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Logical connection — no wire colour specified',logical:!adjacent.length};
+      : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
   return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides, wireColour, edgeColour};
 })();

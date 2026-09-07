@@ -548,6 +548,32 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a connection with no authored conductor stays a quiet hairline, not a second kind of wire',async()=>{
+  const {page,errors}=await open('one');
+  await enter(page,'plant/CAB-1');
+  await page.locator('#lens').selectOption('electrical');await ready(page);
+  assert.equal(await page.locator('#legend-logical').isVisible(),true);
+  const links=page.locator('#canvas path.edge.logical-link');
+  assert(await links.count()>0);
+  // The hairline is the whole drawing of that connection: no casing to imply
+  // insulation, and no colour swatch to imply a conductor nobody authored.
+  const groups=await links.evaluateAll(paths=>paths.map(path=>{
+    const group=path.closest('g[data-edge-id]');
+    const style=getComputedStyle(path);
+    return {casing:group.querySelectorAll('.wire-casing').length,
+      paint:group.querySelectorAll('.wire-paint').length,width:style.strokeWidth,dash:style.strokeDasharray};
+  }));
+  assert(groups.every(g=>g.casing===0&&g.paint===0),'a net connection draws no conductor');
+  assert(groups.every(g=>parseFloat(g.width)<=1.5&&g.dash!=='none'),'a net connection stays a thin dashed line');
+  assert.match(await links.first().locator('title').textContent(),/no conductor authored/);
+  await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:1"]').click();await ready(page);
+  assert(await page.locator('#canvas path.edge.logical-link.highlight').count()>0,'a followed potential still reads through');
+  await page.locator('#lens').selectOption('overview');await ready(page);
+  assert.equal(await page.locator('#canvas path.edge.logical-link').count(),0);
+  assert.equal(await page.locator('#legend-logical').isVisible(),false);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('electrical wires retain physical colours and stripes across selection and themes',async()=>{
   const {page,errors}=await open('harness');
   await enter(page,'plant/DATA-LINK');

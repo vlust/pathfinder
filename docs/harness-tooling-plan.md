@@ -3,9 +3,11 @@
 Created: 2026-09-08. Status: milestone 1 rendering implemented; later milestones proposed.
 
 Quick sprint: Electrical now renders solid and ordered striped conductor colours,
-with neutral fallbacks and colour-preserving trace/comparison outlines. Both themes
-and System overview behavior are covered by browser checks. Named assignment
-schemes and stricter source colour validation remain deferred. Preview:
+with neutral fallbacks and colour-preserving trace/comparison outlines. A connection
+with no authored conductor is a thin dashed hairline with no casing, named in the
+legend and the inspector, so stating continuity never looks like drawing a wire.
+Both themes and System overview behavior are covered by browser checks. Named
+assignment schemes and stricter source colour validation remain deferred. Preview:
 `out/harnessing/index.html`; visual checks: `out/viewer-wire-colours-{light,dark}.png`.
 
 The next product focus is an interactive harness document for experimentation,
@@ -45,9 +47,13 @@ before expanding to the next; do not implement the whole roadmap in one pass.
 In the Electrical lens, paint an identified physical conductor using its declared
 colour. Keep the current electrical/fluidic colours in System overview. Use
 neutral theme-aware grey for unspecified physical colour, identified as
-"Colour unspecified" in details. Distinguish a logical net connection without
-an authored conductor using a dashed neutral line and an explanation in details.
-Neither fallback is an inferred material specification.
+"Colour unspecified" in details. A conductor keeps its casing whether or not its
+colour is known, because a casing means a wire exists. A logical net connection
+without an authored conductor drops the casing entirely for a thin dashed neutral
+hairline, named "No conductor authored" in the legend and details: most cabinet
+internals are such connections, so this fallback has to stay quiet enough that
+real conductors remain the loudest thing in the drawing. Neither fallback is an
+inferred material specification.
 
 Colour belongs to a conductor segment, never to its entire net or traced
 potential. A trace can pass through a red wire, a terminal, and a black wire.

@@ -467,6 +467,7 @@
     const electricalLegend=document.querySelector('.legend-domain.electrical');
     electricalLegend.textContent=lens==='electrical'?'Wire colours · grey if unspecified':'Electrical';
     electricalLegend.style.color=lens==='electrical'?'var(--muted)':'';
+    $("legend-logical").hidden=lens!=='electrical';
     const messages = [];
     if (projection.hidden.boxes || projection.hidden.edges) messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by this lens.`);
     const record = merged[selected.kind]?.get(selected.id);
@@ -508,10 +509,19 @@
   // long enough to notice, or one that failed. What the drawing contains is the
   // drawing's job to show, so a finished render says nothing.
   function status(text) { const line = $("layout-status"); line.textContent = text; line.hidden = !text; }
+  // A conductor is drawn as insulation inside a casing, so its colour survives
+  // selection and comparison. A net connection has no conductor to draw: it is
+  // continuity the design states without an authored wire, so it stays a quiet
+  // hairline rather than a second, heavier kind of wire.
   function paintWire(target, d, classes, colour, attrs = {}) {
-    const casing=svg('path',{d,class:`${classes} wire-casing ${colour.logical?'logical':''}`,...attrs});
-    target.appendChild(casing);
-    const group=svg('g',{'data-wire-colour':colour.label,class:`wire-paint-group ${colour.logical?'logical':''}`});
+    if(colour.logical) {
+      const link=svg('path',{d,class:`${classes} logical-link`,...attrs});
+      link.appendChild(svg('title',{},colour.label));
+      target.appendChild(link);
+      return;
+    }
+    target.appendChild(svg('path',{d,class:`${classes} wire-casing`,...attrs}));
+    const group=svg('g',{'data-wire-colour':colour.label,class:'wire-paint-group'});
     group.appendChild(svg('title',{},colour.label));
     group.appendChild(svg('path',{d,class:'wire-paint',style:`stroke:${colour.colours[0] || 'var(--wire-unknown)'}`}));
     colour.colours.slice(1).forEach((stroke,i)=>group.appendChild(svg('path',{

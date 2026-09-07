@@ -360,5 +360,10 @@ test('conductor colour follows physical segments, never transitive potentials or
   assert.deepEqual(PF.edgeColour(idx,edge(['b','c'])).colours,[]);
   assert.deepEqual(PF.edgeColour(idx,edge(['b','c'],['terminal'])).colours,[]);
   assert.deepEqual(PF.edgeColour(idx,{...edge(['a'],['red']),conductors:2}).colours,[]);
-  assert.equal(PF.edgeColour(idx,edge(['missing'])).logical,true);
+  // A connection with no conductor behind it is continuity the design states,
+  // not a wire whose colour was left out, and it says so.
+  const logical=PF.edgeColour(idx,edge(['missing']));
+  assert.equal(logical.logical,true);
+  assert.match(logical.label,/no conductor authored/);
+  assert(!PF.edgeColour(idx,edge(['b','c'])).logical,'an adjacent conductor is still a conductor');
 });
