@@ -15,7 +15,7 @@ let browser, temp;
 const build=(out,...args)=>execFileSync(pf,['build',source,'-o',join(temp,out),...args],{encoding:'utf8'});
 const artifact=(dir,file)=>join(temp,dir,file);
 async function ready(page) {
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes(' boxes ·'));
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.render);
 }
 async function open(name) {
   const page=await browser.newPage({viewport:{width:1600,height:1000}});
@@ -25,7 +25,7 @@ async function open(name) {
 }
 async function enter(page,id) {
   await page.locator(`#instances button[data-open-instance="${id}"]`).click();
-  await page.waitForFunction(id=>document.getElementById('layout-status').textContent.startsWith(id+' ·')&&document.getElementById('layout-status').textContent.includes(' boxes ·'),id);
+  await page.waitForFunction(id=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope===id;},id);
 }
 before(async()=>{
   temp=mkdtempSync(join(tmpdir(),'pf-browser-'));
@@ -41,7 +41,7 @@ test('offline assembly navigation, highlighting, and search',async()=>{
   assert(await page.locator('#canvas g[data-instance="plant/CAB-1"]').count());
   await enter(page,'plant/CAB-1');
   await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch1.p"]').click();
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('16 highlighted ports'));
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted==='16');
   assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/,
     'one click follows the whole potential, across the drawings it reaches');
   await page.locator('#breadcrumb button').first().click();await ready(page);
@@ -58,10 +58,10 @@ test('offline assembly navigation, highlighting, and search',async()=>{
   assert.equal(await page.locator('#canvas rect.box.highlight').count(),0,'Escape clears the highlight');
   assert.deepEqual(await geometry(),highlighted,'highlighting never moves or resizes a box');
   await page.locator('#canvas g[data-instance="plant/W-FIELD-1"] rect.box').dblclick();
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1 ·'));
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1');
   await page.locator('#search').fill('TT-101');
-  await page.locator('#results button[data-result-id="plant/TT-101/TT"]').click();await ready(page);
-  assert.equal(await page.locator('#detail-title').textContent(),'plant/TT-101/TT');
+  await page.locator('#results button[data-result-id="plant/TT-101"]').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/TT-101');
   await page.keyboard.press('Escape');
   await ready(page);
   assert.equal(await page.locator('#canvas .highlight').count(),0);
@@ -80,18 +80,18 @@ test('tree separates expansion, selection and opening while preserving branches 
   await page.keyboard.press('Space');
   assert.equal(await toggle('plant/W-FIELD-1').getAttribute('aria-expanded'),'true');
   assert(await toggle('plant/W-FIELD-1').evaluate(el=>el===document.activeElement));
-  assert.match(await page.locator('#layout-status').textContent(),/^plant ·/);
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant');
   assert.equal(await page.locator('#detail-title').textContent(),'plant');
   await toggle('plant/W-FIELD-1/X1').click();
   await choose('plant/W-FIELD-1/X1').focus();
   await page.keyboard.press('Enter');await ready(page);
-  assert.match(await page.locator('#layout-status').textContent(),/^plant\/W-FIELD-1 ·/);
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1/X1');
   assert.equal(await row('plant/W-FIELD-1').getAttribute('aria-current'),'location');
   assert.match(await row('plant/W-FIELD-1/X1').getAttribute('class'),/selected/);
   assert(await choose('plant/W-FIELD-1/X1').evaluate(el=>el===document.activeElement));
   await page.keyboard.press('Tab');await page.keyboard.press('Enter');await ready(page);
-  assert.match(await page.locator('#layout-status').textContent(),/^plant\/W-FIELD-1\/X1 ·/);
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1/X1');
   await enter(page,'plant/CAB-1');
   assert.equal(await toggle('plant/W-FIELD-1/X1').getAttribute('aria-expanded'),'true');
   await toggle('plant/CAB-1').click();
@@ -116,7 +116,7 @@ test('search shows parent context and reveals a result inside collapsed branches
   assert.equal(await result.locator('.result-name').textContent(),'X1');
   assert.equal(await result.locator('.result-context').textContent(),'in plant/W-FIELD-1');
   await result.click();await ready(page);
-  assert.match(await page.locator('#layout-status').textContent(),/^plant\/W-FIELD-1 ·/);
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1');
   const selected=page.locator('#instances button[data-instance="plant/W-FIELD-1/X1"]');
   assert.equal(await selected.isVisible(),true);
   assert.equal(await selected.getAttribute('aria-pressed'),'true');
@@ -174,10 +174,10 @@ test('served preview refreshes while retaining scope, retries failures, and neve
     await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').click();
     await page.locator('#instances button[data-toggle="plant/CAB-1"]').click();
     fail=true;await page.waitForFunction(()=>document.getElementById('live').textContent.includes('paused'));
-    assert.match(await page.locator('#summary').textContent(),/67 instances/);
+    assert.match(await page.locator('#summary').textContent(),/66 instances/);
     content=readFileSync(artifact('two','design.json'),'utf8');fail=false;
-    await page.waitForFunction(()=>document.getElementById('summary').textContent.includes('77 instances'));await ready(page);
-    assert.match(await page.locator('#layout-status').textContent(),/^plant\/CAB-1 ·/);
+    await page.waitForFunction(()=>document.getElementById('summary').textContent.includes('75 instances'));await ready(page);
+    assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/CAB-1');
     assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'true','live updates preserve unrelated expanded branches');
     assert.equal(await page.locator('#instances button[data-toggle="plant/CAB-1"]').getAttribute('aria-expanded'),'false','live updates preserve deliberately collapsed branches');
     assert(await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:ch2.p"]').count());
@@ -247,7 +247,7 @@ test('drawings show individual conductors and a connection reports what it carri
   assert.match(core,/rtd1_p/);
   assert.match(await page.locator('#detail .conductor-meta').first().innerText(),/0\.5 mm2 · 18000 mm · core/);
   // Following a connection follows its whole potential, and Escape clears it.
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.includes('16 highlighted ports'));
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted==='16');
   assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/);
   const strokes=await page.evaluate(()=>{
     const all=[...document.querySelectorAll('#canvas path.edge')], read=el=>{
@@ -262,15 +262,15 @@ test('drawings show individual conductors and a connection reports what it carri
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.getElementById('highlight-status').hidden);
   await ready(page);
-  assert(!(await page.locator('#layout-status').textContent()).includes('highlighted'));
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.highlighted),'0');
   assert.equal(await page.locator('#canvas path.edge.selected').count(),0,'Escape releases the followed connection too');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1','and returns the inspector to the open drawing');
   await label('W1 · rtd1_p').dblclick();
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1/W1 ·'));
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1/W1');
   await enter(page,'plant/W-FIELD-1');
   await label('W1 · rtd1_p').click();
   await page.getByRole('button',{name:'Open connection drawing'}).click();
-  await page.waitForFunction(()=>document.getElementById('layout-status').textContent.startsWith('plant/W-FIELD-1/W1 ·'));
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1/W1');
   assert.match(await page.locator('#breadcrumb').innerText(),/W1/);
   // Terminals keep two named connections at one potential.
   await enter(page,'plant/CAB-1');
@@ -325,14 +325,17 @@ test('mixed components group independent symbols and keep pure domain drawings c
 
 test('parent boundaries select and highlight independently, and cable conductors stay visible',async()=>{
   const {page,errors}=await open('one');
-  await enter(page,'plant/TT-101');
+  // The junction box leaves the sheet on four separate circuits, so each io
+  // group is its own boundary box rather than one off-page pile.
+  await enter(page,'plant/JB-1');
   assert.equal(await page.locator('#canvas .box.selected').count(),0,'opening a module does not select every parent boundary');
-  await page.locator('#canvas g[data-instance="@boundary:well"] .box').click();await ready(page);
+  await page.locator('#canvas g[data-instance="@boundary:do"] .box').click();await ready(page);
   assert.equal(await page.locator('#canvas .box.selected').count(),1);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] .box.selected').count(),1);
-  await page.locator('circle[data-port-id="plant/TT-101/TT:1"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"] .box.selected').count(),1);
+  await page.locator('#canvas circle[aria-label="plant/JB-1/X2 b.rtd1_p"]').click();await ready(page);
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] rect.box.highlight').count(),1);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:well"] rect.box.highlight').count(),0);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"] rect.box.highlight').count(),0,
+    'a potential reaches the boundaries it belongs to and no others');
   await page.selectOption('#lens','fluidic');await ready(page);
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"]').count(),0);
   await page.keyboard.press('Escape');await ready(page);
@@ -486,8 +489,8 @@ test('dense drawings keep component labels separate and every connection attache
       });
     });
     assert.deepEqual(detached,[],`${scope}: drawn connections must reach actual contacts`);
-    const drawing=await page.locator('#layout-status').textContent();
-    assert(!drawing.includes('failed'));
+    assert.equal(await page.evaluate(()=>document.getElementById('layout-status').textContent),'',
+      `${scope}: a finished drawing reports nothing`);
   }
   assert.deepEqual(errors,[]);await page.close();
 });

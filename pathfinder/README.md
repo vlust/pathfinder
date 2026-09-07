@@ -124,12 +124,19 @@ to their own details and derived nodes.
 
 The centre shows the current module's children using vendored ELK layered
 layout. Child modules and assemblies expose IO sockets. Cables, tubes, wires,
-and other components marked `edge` become labelled edges; bundles are thick
-edges labelled with their interface. Electrical and fluidic connections have
-different colours. Browse the sheet as you would any drawing: scroll to zoom
+and other components marked `edge` become labelled edges; a bundle is labelled
+with its interface and the number of conductors it carries. Electrical and
+fluidic connections have different colours and the same weight — a domain is
+not more important than the other, and weight is reserved for the followed
+potential. The drawing carries no counters or status text of its own:
+what a sheet contains is what it shows, and the bar under it stays empty unless
+a layout is slow enough to notice or fails. Browse the sheet as you would any
+drawing: scroll to zoom
 about the pointer, drag with the right button to pan, and use Fit to bring the
 whole sheet back into view. The left button stays free to select, and the +/−
-buttons zoom about the centre. Large sheets can be wide; layout is automatic
+buttons zoom about the centre. Scrollbars are hidden — the sheet still scrolls,
+so revealing a selection and panning keep working, but nothing frames the
+drawing that is not part of it. Large sheets can be wide; layout is automatic
 and is not persisted.
 
 Each box shows its name, its physical type, and an authored purpose when one
@@ -183,9 +190,13 @@ Component("FV", pins = {"a": Line(), "b": Line(), "A1": Net(), "A2": Net()},
     symbol = {"fluidic": Valve, "electrical": Coil})
 ```
 
-The bundled library also provides `Terminal`, `Ferrule`, `connector(contacts, gender)`,
-and `tank(wells)`. These are original illustrative drawings, with no claim of
-compliance with a schematic notation standard. Projects can define and load
+The bundled library also provides the process line — `HandValve`, `Regulator`,
+`Supply`, `Vent`, `Transmitter`, and `tank(wells)` — the signal side of a field
+instrument — `LoopSource`, `Rtd`, `Well` — and the wiring path: `Terminal`,
+`Ferrule`, and `connector(contacts, gender)`. Between them the stand example
+draws every connected component as a symbol rather than a labelled box. These
+are original illustrative drawings, with no claim of compliance with a
+schematic notation standard. Projects can define and load
 symbols from their own `.star` libraries:
 
 ```python
@@ -227,7 +238,7 @@ another assembly, so a potential can be read across the drawings it reaches.
 
 The node is the whole potential: every net joined by a physical segment, with
 its branches. Components never implicitly join their own ports, so a closed
-valve is two potentials, not one. The stand's `plant/TT-101/TT:1` reaches
+valve is two potentials, not one. The stand's `plant/TT-101:1` reaches
 `plant/CAB-1/A_RTD:ch1.p` over 16 ports through probe cable, junction-box
 terminal, harness cable, crimped lead end, harness connector, cabinet
 connector, and cabinet terminal.

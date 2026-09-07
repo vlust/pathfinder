@@ -9,11 +9,11 @@ cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stan
 ```
 
 Open `out/stand-1/index.html`. Enter CAB-1 and click the card's `ch1.p`
-port, then return to the plant to see node badges across the assemblies.
-Trace `plant/TT-101/TT:1` to `plant/CAB-1/A_RTD:ch1.p` for the 16-port,
-7-segment route: probe cable, junction-box terminal, harness cable, crimped
-lead end, harness connector, cabinet connector, cabinet terminal. Or click any
-wire in a drawing to follow that potential across every object it reaches. Open `out/stand-1-two/index.html` and select **Hide unchanged**
+port, then return to the plant: every object carrying that potential is
+recoloured. It is one node of 16 ports reaching `plant/TT-101:1` through the
+probe cable, junction-box terminal, harness cable, crimped lead end, harness
+connector, cabinet connector, and cabinet terminal. Clicking any wire in any
+drawing follows its potential the same way. Open `out/stand-1-two/index.html` and select **Hide unchanged**
 to see the additional hardware. The default has one Pt100 probe and four short
 field cables: W101 (temperature), W102 (pressure), W103 (fill valve), and W104
 (vent valve). Increasing `n_probes` adds TT-102, W105, two terminals in each
@@ -29,6 +29,8 @@ regulator, and tank ports remain separate. Pressure and temperature sensors
 connect to tank process ports. No flow simulation or control behaviour is
 implied by these connections.
 
+Probes and the pressure transmitter are components with a process side and a
+signal side, drawn as one grouped symbol each; neither is wrapped in a module.
 `cabinet.star`, `junction.star`, and `harness.star` own their assemblies.
 `strip.star` is a terminal strip: one spring terminal per circuit, joining the
 wire that arrives and the wire that leaves at one potential under two names.

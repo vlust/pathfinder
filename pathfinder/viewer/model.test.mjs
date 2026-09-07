@@ -12,7 +12,7 @@ const idx=PF.index(design);
 // viewer follows one by clicking, so what it highlights is exactly this set.
 test('derived potentials span cabinet, contacts, harness, terminals, and field cable',()=>{
   const node=id=>idx.netNode.get(idx.ports.get(id).net);
-  const probe=node('plant/TT-101/TT:1');
+  const probe=node('plant/TT-101:1');
   assert.equal(probe.id,node('plant/CAB-1/A_RTD:ch1.p').id,'probe wiring reaches the card');
   assert.equal(probe.ports.length,16);
   assert.equal(probe.nets.length,8);
@@ -30,8 +30,15 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   const harness=view.edges.filter(e=>e.label==='Field · 8 wires');
   assert.equal(harness.length,2,'cabinet and junction box each reach the harness as one bundled connection');
   assert.deepEqual([harness[0].conductors,harness[0].bundle],[8,'Field']);
-  const cable=view.edges.find(e=>e.carrier==='plant/W101');
-  assert.deepEqual([cable.label,cable.conductors,cable.bundle],['W101 · 2 wires',2,'Rtd2Wire']);
+  // Every field cable lands on component pins at both ends, so each is drawn
+  // wire by wire and named after the interface field it carries. A bundle is
+  // re-formed only where a connection reaches a product drawn elsewhere, as the
+  // harness above does. The probe is drawn no differently from the transmitter.
+  for(const carrier of ['plant/W101','plant/W102','plant/W103','plant/W104']) {
+    const wires=view.edges.filter(e=>e.carrier===carrier);
+    assert.equal(wires.length,2,`${carrier} draws both of its wires`);
+    assert(wires.every(e=>e.conductors===1&&e.label.startsWith(carrier.split('/')[1]+' · ')));
+  }
   const tube=view.edges.find(e=>e.carrier==='plant/L-001');
   assert.deepEqual([tube.label,tube.conductors,tube.domain],['L-001',1,'fluidic']);
 
@@ -64,8 +71,7 @@ test('drawings unfold conductors inside a product and bundle only where a connec
 
 test('a connection lists the physical conductors it carries',()=>{
   const view=PF.project(idx,'plant');
-  const cable=view.edges.find(e=>e.carrier==='plant/W101');
-  const rows=PF.conductors(idx,cable);
+  const rows=view.edges.filter(e=>e.carrier==='plant/W101').flatMap(edge=>PF.conductors(idx,edge));
   assert.deepEqual(rows.map(r=>r.name).sort(),['n','p']);
   assert.equal(rows[0].kind,'core');
   assert.equal(rows[0].attrs.gauge.unit,'mm2');
@@ -97,7 +103,7 @@ test('search finds instance names, tags, part numbers, and named nets',()=>{
   const data=structuredClone(design);
   data.instances.find(i=>i.path==='plant/FRAME').part.mpn='FRAME-123';
   assert(PF.search(PF.index(data),'frame-123').some(x=>x.id==='plant/FRAME'));
-  assert(PF.search(idx,'tt-101').some(x=>x.id==='plant/TT-101/TT'));
+  assert(PF.search(idx,'tt-101').some(x=>x.id==='plant/TT-101'));
   assert(PF.search(idx,'tank_pressure').some(x=>x.kind==='nets'));
   assert.deepEqual(PF.search(idx,'  '),[]);
 });
@@ -152,7 +158,7 @@ test('lenses filter contacts and connections without changing identity or connec
   assert(!PF.projectLens(idx,'plant','fluidic').boxes.some(box=>box.id==='plant/CAB-1'));
   assert(PF.projectLens(idx,'plant','electrical').boxes.some(box=>box.id==='plant/CAB-1'));
   assert.equal(PF.stable(design),before);
-  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101/TT:1').net).ports.length,16,'a lens never changes a potential');
+  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,16,'a lens never changes a potential');
 });
 
 test('authored documentation reaches the graph as plain paragraphs',()=>{
@@ -195,6 +201,42 @@ test('domain symbols share identity but keep geometry, bindings, and connectivit
   const node=id=>idx.netNode.get(idx.ports.get(id).net).id;
   assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:A1'),'shared geometry never joins domains');
   assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:b'));
+});
+
+// The stand is the reviewed example, so a component that still falls back to a
+// labelled box there is a gap in the symbol library rather than a design choice.
+test('every connected component in the stand is drawn as a schematic symbol',()=>{
+  const drawn=box=>box.symbol && (box.symbol.grouped
+    ? box.symbol.parts.every(part=>part.symbol?.drawn) : box.symbol.drawn);
+  for(const scope of ['plant','plant/TT-101']) {
+    for(const box of PF.projectLens(idx,scope,'overview').boxes) {
+      if(box.boundary||box.instance?.kind!=='component'||!box.sockets.length) continue;
+      assert(drawn(box),`${box.id} falls back to a labelled box`);
+    }
+  }
+  const named=new Set(idx.design.symbols.map(s=>s.id));
+  for(const id of ['pf.regulator','pf.hand-valve','pf.supply','pf.vent','pf.transmitter','pf.loop.2wire','pf.rtd','pf.well'])
+    assert(named.has(id),`${id} is missing from the library`);
+  // The two field instruments are the same kind of thing and are drawn the same
+  // way: one component, one grouped drawing, a process lane and a signal lane.
+  const boxes=PF.projectLens(idx,'plant','overview').boxes;
+  for(const [id,parts] of [['plant/TT-101',['pf.rtd','pf.well']],['plant/PT-101',['pf.loop.2wire','pf.transmitter']]]) {
+    const box=boxes.find(box=>box.id===id);
+    assert.equal(box.instance.kind,'component',`${id} is one component, not a wrapper around one`);
+    assert.deepEqual(box.symbol.parts.map(part=>part.symbol.name),parts);
+  }
+});
+
+// An anchor says where a connection reaches the drawing, so it has to sit on
+// the drawing's edge: a contact placed inside the shape would cover it.
+test('every symbol places its anchors on its own border',()=>{
+  for(const def of idx.design.symbols) {
+    assert(def.width>0&&def.height>0,`${def.id} has no size`);
+    for(const [name,[x,y]] of Object.entries(def.anchors)) {
+      assert(x===0||y===0||x===def.width||y===def.height,`${def.id} anchor ${name} is not on the border`);
+      assert(x>=0&&y>=0&&x<=def.width&&y<=def.height,`${def.id} anchor ${name} is outside the symbol`);
+    }
+  }
 });
 
 test('missing or incomplete symbols retain every contact with independent domain fallbacks',()=>{
@@ -252,11 +294,12 @@ test('symbol geometry changes mark users and removed objects retain their previo
 });
 
 test('domain filtering removes empty boundary boxes and keeps the matching parent connection',()=>{
-  for(const [lens,field] of [['fluidic','well'],['electrical','rtd']]) {
-    const view=PF.projectLens(idx,'plant/TT-101',lens);
-    assert.deepEqual(view.boxes.filter(b=>b.boundary).map(b=>b.field),[field]);
-    assert(view.boxes.filter(b=>b.boundary).every(b=>b.sockets.length));
-  }
+  // The junction box leaves its sheet on four separate electrical circuits.
+  const electrical=PF.projectLens(idx,'plant/JB-1','electrical').boxes.filter(box=>box.boundary);
+  assert.deepEqual(electrical.map(box=>box.field).sort(),['do','field','loop','rtd']);
+  assert(electrical.every(box=>box.sockets.length));
+  assert.deepEqual(PF.projectLens(idx,'plant/JB-1','fluidic').boxes.filter(box=>box.boundary),[],
+    'a lens no contact reaches draws no boundary box at all');
 });
 
 test('through-segments and anchors orient both ends without changing the projected graph',()=>{

@@ -7,21 +7,24 @@ Valves, the regulator, and tank declare ports, not unconditional continuity.
 Only tubes, wires, terminals, and connector contacts join nodes.
 """
 load("//lib/interfaces.star", "field_interface", "Rtd2Wire", "Loop420", "DigitalOut24V")
-load("@pf/symbols.star", "Valve", "Coil", "tank")
+load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent", "Transmitter",
+    "LoopSource", "Rtd", "Well")
 
 n_probes = config("n_probes", int, default = 1, allowed = [1, 2, 3, 4, 5, 6, 7, 8])
 Field = field_interface(n_probes)
 CabinetModule = Module("cabinet.star")
 JunctionBox = Module("junction.star")
 FieldHarness = Module("harness.star")
-Probe = Module("probe.star")
 Cable = Module("@pf/generics/Cable.star")
 
 # P&ID: fluidic ports and electrical pins coexist on the same equipment.
-gn2 = Component("GN2-SUPPLY", pins = {"port": Line("supply")}, properties = {"pressure": bar(200)})
-hv = Component("HV-001", pins = {"a": Line("hv_a"), "b": Line("hv_b")}, part = Part(kind = "hand-valve"))
+gn2 = Component("GN2-SUPPLY", pins = {"port": Line("supply")}, properties = {"pressure": bar(200)},
+    symbol = Supply)
+hv = Component("HV-001", pins = {"a": Line("hv_a"), "b": Line("hv_b")}, part = Part(kind = "hand-valve"),
+    symbol = HandValve)
 reg = Component("PR-100", pins = {"inlet": Line("reg_in"), "outlet": Line("reg_out")},
-    part = Part(kind = "regulator"), properties = {"outlet_pressure": bar(30)})
+    part = Part(kind = "regulator"), properties = {"outlet_pressure": bar(30)},
+    symbol = Regulator)
 fill = DigitalOut24V("fill")
 vent_coil = DigitalOut24V("vent_coil")
 fv = Component("FV-201", pins = {"a": Line("fill_a"), "b": Line("fill_b"), "A1": fill.out, "A2": fill.ret},
@@ -39,12 +42,19 @@ vv = Component("VV-202", pins = {"a": Line("vent_a"), "b": Line("vent_b"), "A1":
 tank = Component("TK-100", pins = {"N1": Line("tank_in"), "N2": Line("tank_pressure"), "N4": Line("tank_out")} |
     {"well%d" % (i + 1): Line("tank_well%d" % (i + 1)) for i in range(n_probes)},
     part = Part(kind = "tank", volume_l = 50, pn = bar(40)), symbol = tank(n_probes))
-vent = Component("VENT", pins = {"port": Line("vent_boundary")})
+vent = Component("VENT", pins = {"port": Line("vent_boundary")}, symbol = Vent)
 pressure = Loop420("pressure")
 Component("PT-101", pins = {"process": tank.N2, "1": pressure.p, "2": pressure.n},
-    part = Part(kind = "pressure-transmitter"), tag = "PT-101")
-probes = [Probe(name = "TT-%d" % (101 + i), tag = "TT-%d" % (101 + i), well = tank["well%d" % (i + 1)])
-    for i in range(n_probes)]
+    part = Part(kind = "pressure-transmitter"), tag = "PT-101",
+    symbol = {"fluidic": Transmitter, "electrical": LoopSource})
+# A probe is one component with a process side and a signal side, like the
+# pressure transmitter above it: an element in a well, and two wires out.
+rtds = [Rtd2Wire("rtd%d" % (i + 1)) for i in range(n_probes)]
+probes = [Component("TT-%d" % (101 + i), tag = "TT-%d" % (101 + i),
+    pins = {"1": rtds[i].p, "2": rtds[i].n, "well": tank["well%d" % (i + 1)]},
+    part = Part(kind = "Pt100-probe"),
+    symbol = {"electrical": Rtd, "fluidic": Well},
+    doc = "Temperature measurement at the tank well.") for i in range(n_probes)]
 
 def tube(name, a, b, length, pn, dn = DN(6)):
     Component(name, pins = {"a": a, "b": b}, segments = [segment(a, b, kind = "tube", length = length)],
@@ -62,7 +72,7 @@ cab = CabinetModule(name = "CAB-1", ITF = Field, n_probes = n_probes)
 jb = JunctionBox(name = "JB-1", ITF = Field, n_probes = n_probes)
 FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field)
 probe_cables = [Cable(name = "W101" if i == 0 else "W%d" % (104 + i), ITF = Rtd2Wire,
-    A = probes[i].rtd, B = jb.rtd[i], length = mm(2500)) for i in range(n_probes)]
+    A = rtds[i], B = jb.rtd[i], length = mm(2500)) for i in range(n_probes)]
 Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.loop, length = mm(2000))
 Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.do[0], length = mm(2000))
 Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.do[1], length = mm(3000))

@@ -86,3 +86,90 @@ Ferrule = symbol(
     anchors = {"core": (0, 20), "lead": (104, 20)},
     doc = "A crimped sleeve on one conductor, ready to land on a terminal.",
 )
+
+HandValve = symbol(
+    "pf.hand-valve", size = (120, 72),
+    draw = ["M 0 44 L 34 44", "M 86 44 L 120 44",
+            "M 34 28 L 34 60 L 60 44 Z", "M 86 28 L 86 60 L 60 44 Z",
+            "M 60 44 L 60 20", "M 44 20 L 76 20"],
+    anchors = {"a": (0, 44), "b": (120, 44)},
+    doc = """Manually operated two-port valve: the process body under a hand lever.
+
+    The lever says an operator sets this valve, not what position it is in.
+    Like every valve here the symbol declares no continuity.
+    """,
+)
+
+Regulator = symbol(
+    "pf.regulator", size = (152, 88),
+    draw = ["M 0 60 L 50 60", "M 102 60 L 152 60",
+            "M 50 44 L 50 76 L 76 60 Z", "M 102 44 L 102 76 L 76 60 Z",
+            "M 76 60 L 76 40",
+            {"d": "M 48 40 A 28 28 0 0 1 104 40 Z", "fill": "surface"},
+            "M 76 12 L 76 6", "M 64 6 L 88 6"],
+    anchors = {"inlet": (0, 60), "outlet": (152, 60)},
+    doc = """Self-operated pressure regulator: a valve body under a loaded spring.
+
+    The spring says the valve position follows pressure rather than an
+    operator or a coil. The setpoint is a property of the instance, not of
+    this drawing, and the symbol asserts no continuity between the ports.
+    """,
+)
+
+Supply = symbol(
+    "pf.supply", size = (104, 100),
+    draw = [{"d": "M 20 88 L 20 48 A 20 20 0 0 1 60 48 L 60 88 Z", "fill": "surface"},
+            "M 40 28 L 40 20", "M 28 20 L 52 20",
+            "M 60 64 L 104 64"],
+    anchors = {"port": (104, 64)},
+    doc = "A supplied medium entering the drawing: a cylinder with its outlet valve.",
+)
+
+Vent = symbol(
+    "pf.vent", size = (76, 60),
+    draw = ["M 0 30 L 36 30", "M 36 30 L 72 8", "M 36 30 L 72 52"],
+    anchors = {"port": (0, 30)},
+    doc = "A discharge leaving the drawing: an open outlet to atmosphere.",
+)
+
+Transmitter = symbol(
+    "pf.transmitter", size = (104, 80),
+    draw = ["M 0 40 L 44 40", "M 44 30 L 44 50",
+            {"d": "M 44 40 A 28 28 0 1 0 100 40 A 28 28 0 1 0 44 40", "fill": "surface"}],
+    anchors = {"process": (0, 40)},
+    doc = """A field instrument sensing the process, seen from the process side.
+
+    The balloon is the instrument itself; what it measures and reports is the
+    instance's identity and its signal wiring, not this shape.
+    """,
+)
+
+LoopSource = symbol(
+    "pf.loop.2wire", size = (104, 52),
+    draw = ["M 0 26 L 32 26", "M 72 26 L 104 26",
+            {"d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26", "fill": "surface"},
+            "M 42 34 L 62 18", "M 62 18 L 54 20", "M 62 18 L 58 25"],
+    anchors = {"1": (0, 26), "2": (104, 26)},
+    doc = "The two-wire signal side of a field instrument: a loop current source.",
+)
+
+Rtd = symbol(
+    "pf.rtd", size = (104, 56),
+    draw = ["M 0 28 L 30 28", "M 74 28 L 104 28",
+            {"d": "M 30 16 L 74 16 L 74 40 L 30 40 Z", "fill": "surface"},
+            "M 32 50 L 72 6", "M 72 6 L 63 10", "M 72 6 L 68 15"],
+    anchors = {"1": (0, 28), "2": (104, 28)},
+    doc = """A resistance sensing element: a resistor crossed by a sensing arrow.
+
+    The arrow says the resistance follows a measured quantity. Which quantity,
+    and the element's curve, belong to the instance's part data.
+    """,
+)
+
+Well = symbol(
+    "pf.well", size = (84, 52),
+    draw = ["M 0 26 L 24 26", "M 24 8 L 24 44",
+            {"d": "M 24 16 L 62 16 A 10 10 0 0 1 62 36 L 24 36 Z", "fill": "surface"}],
+    anchors = {"well": (0, 26)},
+    doc = "A closed pocket in a vessel wall that an element reaches into.",
+)

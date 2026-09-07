@@ -423,8 +423,13 @@
   const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
   // The border an anchor sits on decides which way its connection leaves.
   const anchorSide = PF.anchorSide;
+  // The status line reports only what needs attention: a layout that is taking
+  // long enough to notice, or one that failed. What the drawing contains is the
+  // drawing's job to show, so a finished render says nothing.
+  function status(text) { const line = $("layout-status"); line.textContent = text; line.hidden = !text; }
   async function renderCanvas() {
     const ticket = ++generation;
+    delete $("canvas").dataset.render;
     const lens = activeLens(), domain = PF.lenses[lens].domain;
     const projection = viewProjection();
     if (selected.kind === "connection") selected.edge = projection.edges.find(e=>e.id === selected.id) || selected.edge;
@@ -512,7 +517,7 @@
       }
       return graph;
     }
-    $("layout-status").textContent="Laying out graph…";
+    const slow = setTimeout(()=>{ if(ticket===generation) status("Laying out graph…"); },200);
     try {
       const probe=await elk.layout(build(null)).catch(()=>null);
       if(ticket !== generation) return;
@@ -617,9 +622,10 @@
         }
         canvas.appendChild(group);
       }
-      $("layout-status").textContent=`${scope} · ${boxes.length} boxes · ${edges.length} connections${highlightPorts.size?` · ${highlightPorts.size} highlighted ports (${highlightSnapshot})`:""}`;
+      clearTimeout(slow); status("");
+      Object.assign(canvas.dataset,{scope,lens,render:String(ticket),highlighted:String(highlightPorts.size),snapshot:highlightSnapshot});
       renderHighlightStatus();
-    } catch(error) { if(ticket===generation) $("layout-status").textContent=`Layout failed: ${error.message}`; }
+    } catch(error) { clearTimeout(slow); if(ticket===generation) status(`Layout failed: ${error.message}`); }
   }
   $("lens").addEventListener("change",()=>{lensByScope.set(scope,$("lens").value);renderDetail();renderCanvas();});
   $("default-lens").addEventListener("click",()=>{lensByScope.delete(scope);renderDetail();renderCanvas();});

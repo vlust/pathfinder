@@ -95,13 +95,17 @@
     #comparison-legend { display:inline-flex; gap:.8rem; }
     .electrical { color:var(--electrical); }
     .fluidic { color:var(--fluidic); }
-    #components { flex:1; overflow:auto; position:relative; background:var(--paper); overscroll-behavior:contain; }
+    /* Scrollbars are noise on a sheet that is browsed by wheel and drag; the
+       area still scrolls, so panning and reveal-on-focus keep working. */
+    #components { flex:1; overflow:auto; position:relative; background:var(--paper); overscroll-behavior:contain; scrollbar-width:none; }
+    #components::-webkit-scrollbar { display:none; }
     #components.panning { cursor:grabbing; }
     #components.panning * { cursor:grabbing !important; }
     /* The canvas is exactly as large as the drawing at the current zoom, so the
        scale on screen is the zoom factor and panning has predictable limits. */
     #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; }
     #layout-status { padding:.5rem 1rem; margin:0; border-top:1px solid var(--line); font-size:.8rem; color:var(--muted); }
+    #layout-status:empty { display:none; }
     .box { fill:var(--paper); stroke:var(--ink); stroke-width:1; }
     .box,.edge { vector-effect:non-scaling-stroke; }
     .box.assembly { fill:var(--surface); stroke-width:1.5; }
@@ -130,7 +134,9 @@
     .socket.fluidic { stroke:var(--fluidic); }
     .edge { fill:none; stroke:var(--electrical); stroke-width:1.4; cursor:pointer; }
     .edge.fluidic { stroke:var(--fluidic); }
-    .edge.bundle { stroke-width:3; }
+    /* A bundle carries more conductors, not more current: its label says how
+       many. Weight is reserved for the followed potential. */
+    .edge.bundle { stroke-width:1.4; }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
     /* A focus ring is drawn around an element's bounding box, and the bounding
        box of a wire that crosses the sheet is a rectangle enclosing unrelated
@@ -206,7 +212,7 @@
       <p id="lens-notice" role="status" hidden><span id="lens-hidden"></span><button id="show-overview" class="link">Show all domains</button></p>
       <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><p id="lens-empty" hidden></p><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
-      <p id="layout-status" role="status">Laying out graph…</p>
+      <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>
     <aside class="inspector" aria-label="Selection">
       <h2 id="detail-title">Selection</h2><div id="detail"></div>

@@ -12,7 +12,8 @@ const design=JSON.parse(readFileSync(root+'/'+input+'/design.json'));const idx=P
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
-const ready=()=>page.waitForFunction(()=>/ boxes ·|Layout failed/.test(document.getElementById('layout-status').textContent));
+const ready=()=>page.waitForFunction(()=>document.getElementById('canvas').dataset.render||
+  /failed/.test(document.getElementById('layout-status').textContent));
 const captures=[],sheets=[];
 await page.goto('file://'+root+'/'+input+'/index.html');await ready();
 const styles=await page.locator('style').allTextContents();

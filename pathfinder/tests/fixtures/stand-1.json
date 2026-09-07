@@ -470,6 +470,11 @@
       "config": {},
       "tag": null,
       "part": null,
+      "symbol": {
+        "default": {
+          "name": "pf.supply"
+        }
+      },
       "properties": {
         "pressure": {
           "unit": "bar",
@@ -489,6 +494,11 @@
       "tag": null,
       "part": {
         "kind": "hand-valve"
+      },
+      "symbol": {
+        "default": {
+          "name": "pf.hand-valve"
+        }
       },
       "properties": {},
       "declarations": {},
@@ -942,6 +952,11 @@
       "part": {
         "kind": "regulator"
       },
+      "symbol": {
+        "default": {
+          "name": "pf.regulator"
+        }
+      },
       "properties": {
         "outlet_pressure": {
           "unit": "bar",
@@ -961,6 +976,14 @@
       "tag": "PT-101",
       "part": {
         "kind": "pressure-transmitter"
+      },
+      "symbol": {
+        "electrical": {
+          "name": "pf.loop.2wire"
+        },
+        "fluidic": {
+          "name": "pf.transmitter"
+        }
       },
       "properties": {},
       "declarations": {},
@@ -994,36 +1017,22 @@
     {
       "path": "plant/TT-101",
       "parent": "plant",
-      "module": "probe.star",
-      "kind": "module",
-      "io": {
-        "rtd": "bundle:plant/TT-101:io.rtd",
-        "well": "plant/net:tank_well1"
-      },
-      "config": {
-        "tag": "TT-101"
-      },
-      "tag": null,
-      "part": null,
-      "properties": {
-        "viewer": {
-          "kind": "Pt100 probe",
-          "purpose": "Temperature measurement at the tank well"
-        }
-      },
-      "declarations": {},
-      "edge": false
-    },
-    {
-      "path": "plant/TT-101/TT",
-      "parent": "plant/TT-101",
-      "module": "probe.star",
+      "module": "plant.star",
       "kind": "component",
       "io": {},
       "config": {},
       "tag": "TT-101",
       "part": {
         "kind": "Pt100-probe"
+      },
+      "doc": "Temperature measurement at the tank well.",
+      "symbol": {
+        "electrical": {
+          "name": "pf.rtd"
+        },
+        "fluidic": {
+          "name": "pf.well"
+        }
       },
       "properties": {},
       "declarations": {},
@@ -1038,6 +1047,11 @@
       "config": {},
       "tag": null,
       "part": null,
+      "symbol": {
+        "default": {
+          "name": "pf.vent"
+        }
+      },
       "properties": {},
       "declarations": {},
       "edge": false
@@ -1496,7 +1510,7 @@
       "module": "@pf/generics/Cable.star",
       "kind": "module",
       "io": {
-        "A": "bundle:plant/TT-101:io.rtd",
+        "A": "bundle:plant:rtd1",
         "B": "bundle:plant/JB-1:io.rtd[0]",
         "shd": "bundle:plant/W101:io.shd"
       },
@@ -2377,22 +2391,22 @@
       "net": "plant/net:tank_well1"
     },
     {
-      "id": "plant/TT-101/TT:1",
-      "instance": "plant/TT-101/TT",
+      "id": "plant/TT-101:1",
+      "instance": "plant/TT-101",
       "name": "1",
       "domain": "electrical",
-      "net": "plant/TT-101/net:io.rtd.p"
+      "net": "plant/net:rtd1.p"
     },
     {
-      "id": "plant/TT-101/TT:2",
-      "instance": "plant/TT-101/TT",
+      "id": "plant/TT-101:2",
+      "instance": "plant/TT-101",
       "name": "2",
       "domain": "electrical",
-      "net": "plant/TT-101/net:io.rtd.n"
+      "net": "plant/net:rtd1.n"
     },
     {
-      "id": "plant/TT-101/TT:well",
-      "instance": "plant/TT-101/TT",
+      "id": "plant/TT-101:well",
+      "instance": "plant/TT-101",
       "name": "well",
       "domain": "fluidic",
       "net": "plant/net:tank_well1"
@@ -2773,14 +2787,14 @@
       "instance": "plant/W101/W",
       "name": "A.n",
       "domain": "electrical",
-      "net": "plant/TT-101/net:io.rtd.n"
+      "net": "plant/net:rtd1.n"
     },
     {
       "id": "plant/W101/W:A.p",
       "instance": "plant/W101/W",
       "name": "A.p",
       "domain": "electrical",
-      "net": "plant/TT-101/net:io.rtd.p"
+      "net": "plant/net:rtd1.p"
     },
     {
       "id": "plant/W101/W:B.n",
@@ -3283,26 +3297,6 @@
       ]
     },
     {
-      "id": "plant/TT-101/net:io.rtd.n",
-      "owner": "plant/TT-101",
-      "domain": "electrical",
-      "name": "io.rtd.n",
-      "ports": [
-        "plant/TT-101/TT:2",
-        "plant/W101/W:A.n"
-      ]
-    },
-    {
-      "id": "plant/TT-101/net:io.rtd.p",
-      "owner": "plant/TT-101",
-      "domain": "electrical",
-      "name": "io.rtd.p",
-      "ports": [
-        "plant/TT-101/TT:1",
-        "plant/W101/W:A.p"
-      ]
-    },
-    {
       "id": "plant/W-FIELD-1/W1/net:io.shd.a",
       "owner": "plant/W-FIELD-1/W1",
       "domain": "electrical",
@@ -3633,6 +3627,26 @@
       ]
     },
     {
+      "id": "plant/net:rtd1.n",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "rtd1.n",
+      "ports": [
+        "plant/TT-101:2",
+        "plant/W101/W:A.n"
+      ]
+    },
+    {
+      "id": "plant/net:rtd1.p",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "rtd1.p",
+      "ports": [
+        "plant/TT-101:1",
+        "plant/W101/W:A.p"
+      ]
+    },
+    {
       "id": "plant/net:supply",
       "owner": "plant",
       "domain": "fluidic",
@@ -3679,7 +3693,7 @@
       "name": "tank_well1",
       "ports": [
         "plant/TK-100:well1",
-        "plant/TT-101/TT:well"
+        "plant/TT-101:well"
       ]
     },
     {
@@ -3837,14 +3851,6 @@
       }
     },
     {
-      "id": "bundle:plant/TT-101:io.rtd",
-      "interface": "Rtd2Wire",
-      "fields": {
-        "n": "plant/TT-101/net:io.rtd.n",
-        "p": "plant/TT-101/net:io.rtd.p"
-      }
-    },
-    {
       "id": "bundle:plant/W-FIELD-1/W1:io.shd",
       "interface": "@pf/generics/Cable.star:24:17-44",
       "fields": {
@@ -3926,6 +3932,14 @@
       "fields": {
         "n": "plant/net:pressure.n",
         "p": "plant/net:pressure.p"
+      }
+    },
+    {
+      "id": "bundle:plant:rtd1",
+      "interface": "Rtd2Wire",
+      "fields": {
+        "n": "plant/net:rtd1.n",
+        "p": "plant/net:rtd1.p"
       }
     },
     {
@@ -4483,7 +4497,7 @@
     {
       "id": "plant/W101/W/seg#0",
       "owner": "plant/W101/W",
-      "a": "plant/TT-101/net:io.rtd.p",
+      "a": "plant/net:rtd1.p",
       "b": "plant/JB-1/net:io.rtd[0].p",
       "kind": "core",
       "attrs": {
@@ -4501,7 +4515,7 @@
     {
       "id": "plant/W101/W/seg#1",
       "owner": "plant/W101/W",
-      "a": "plant/TT-101/net:io.rtd.n",
+      "a": "plant/net:rtd1.n",
       "b": "plant/JB-1/net:io.rtd[0].n",
       "kind": "core",
       "attrs": {
@@ -4763,9 +4777,9 @@
         "plant/CAB-1/net:io.x10.rtd1_n",
         "plant/JB-1/net:io.field.rtd1_n",
         "plant/JB-1/net:io.rtd[0].n",
-        "plant/TT-101/net:io.rtd.n",
         "plant/W-FIELD-1/net:A.rtd1_n",
-        "plant/W-FIELD-1/net:B.rtd1_n"
+        "plant/W-FIELD-1/net:B.rtd1_n",
+        "plant/net:rtd1.n"
       ],
       "ports": [
         "plant/CAB-1/A_RTD:ch1.n",
@@ -4775,7 +4789,7 @@
         "plant/CAB-1/X10/X:face.rtd1_n",
         "plant/JB-1/X2/rtd1_n:a",
         "plant/JB-1/X2/rtd1_n:b",
-        "plant/TT-101/TT:2",
+        "plant/TT-101:2",
         "plant/W-FIELD-1/E1/rtd1_n:core",
         "plant/W-FIELD-1/E1/rtd1_n:lead",
         "plant/W-FIELD-1/W1/W:A.rtd1_n",
@@ -4795,9 +4809,9 @@
         "plant/CAB-1/net:io.x10.rtd1_p",
         "plant/JB-1/net:io.field.rtd1_p",
         "plant/JB-1/net:io.rtd[0].p",
-        "plant/TT-101/net:io.rtd.p",
         "plant/W-FIELD-1/net:A.rtd1_p",
-        "plant/W-FIELD-1/net:B.rtd1_p"
+        "plant/W-FIELD-1/net:B.rtd1_p",
+        "plant/net:rtd1.p"
       ],
       "ports": [
         "plant/CAB-1/A_RTD:ch1.p",
@@ -4807,7 +4821,7 @@
         "plant/CAB-1/X10/X:face.rtd1_p",
         "plant/JB-1/X2/rtd1_p:a",
         "plant/JB-1/X2/rtd1_p:b",
-        "plant/TT-101/TT:1",
+        "plant/TT-101:1",
         "plant/W-FIELD-1/E1/rtd1_p:core",
         "plant/W-FIELD-1/E1/rtd1_p:lead",
         "plant/W-FIELD-1/W1/W:A.rtd1_p",
@@ -5051,7 +5065,7 @@
       ],
       "ports": [
         "plant/TK-100:well1",
-        "plant/TT-101/TT:well"
+        "plant/TT-101:well"
       ]
     },
     {
@@ -5411,6 +5425,186 @@
       "doc": "A crimped sleeve on one conductor, ready to land on a terminal."
     },
     {
+      "id": "pf.hand-valve",
+      "width": 120.0,
+      "height": 72.0,
+      "draw": [
+        {
+          "d": "M 0 44 L 34 44"
+        },
+        {
+          "d": "M 86 44 L 120 44"
+        },
+        {
+          "d": "M 34 28 L 34 60 L 60 44 Z"
+        },
+        {
+          "d": "M 86 28 L 86 60 L 60 44 Z"
+        },
+        {
+          "d": "M 60 44 L 60 20"
+        },
+        {
+          "d": "M 44 20 L 76 20"
+        }
+      ],
+      "anchors": {
+        "a": [
+          0.0,
+          44.0
+        ],
+        "b": [
+          120.0,
+          44.0
+        ]
+      },
+      "doc": "Manually operated two-port valve: the process body under a hand lever.\n\nThe lever says an operator sets this valve, not what position it is in.\nLike every valve here the symbol declares no continuity."
+    },
+    {
+      "id": "pf.loop.2wire",
+      "width": 104.0,
+      "height": 52.0,
+      "draw": [
+        {
+          "d": "M 0 26 L 32 26"
+        },
+        {
+          "d": "M 72 26 L 104 26"
+        },
+        {
+          "d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26",
+          "fill": "surface"
+        },
+        {
+          "d": "M 42 34 L 62 18"
+        },
+        {
+          "d": "M 62 18 L 54 20"
+        },
+        {
+          "d": "M 62 18 L 58 25"
+        }
+      ],
+      "anchors": {
+        "1": [
+          0.0,
+          26.0
+        ],
+        "2": [
+          104.0,
+          26.0
+        ]
+      },
+      "doc": "The two-wire signal side of a field instrument: a loop current source."
+    },
+    {
+      "id": "pf.regulator",
+      "width": 152.0,
+      "height": 88.0,
+      "draw": [
+        {
+          "d": "M 0 60 L 50 60"
+        },
+        {
+          "d": "M 102 60 L 152 60"
+        },
+        {
+          "d": "M 50 44 L 50 76 L 76 60 Z"
+        },
+        {
+          "d": "M 102 44 L 102 76 L 76 60 Z"
+        },
+        {
+          "d": "M 76 60 L 76 40"
+        },
+        {
+          "d": "M 48 40 A 28 28 0 0 1 104 40 Z",
+          "fill": "surface"
+        },
+        {
+          "d": "M 76 12 L 76 6"
+        },
+        {
+          "d": "M 64 6 L 88 6"
+        }
+      ],
+      "anchors": {
+        "inlet": [
+          0.0,
+          60.0
+        ],
+        "outlet": [
+          152.0,
+          60.0
+        ]
+      },
+      "doc": "Self-operated pressure regulator: a valve body under a loaded spring.\n\nThe spring says the valve position follows pressure rather than an\noperator or a coil. The setpoint is a property of the instance, not of\nthis drawing, and the symbol asserts no continuity between the ports."
+    },
+    {
+      "id": "pf.rtd",
+      "width": 104.0,
+      "height": 56.0,
+      "draw": [
+        {
+          "d": "M 0 28 L 30 28"
+        },
+        {
+          "d": "M 74 28 L 104 28"
+        },
+        {
+          "d": "M 30 16 L 74 16 L 74 40 L 30 40 Z",
+          "fill": "surface"
+        },
+        {
+          "d": "M 32 50 L 72 6"
+        },
+        {
+          "d": "M 72 6 L 63 10"
+        },
+        {
+          "d": "M 72 6 L 68 15"
+        }
+      ],
+      "anchors": {
+        "1": [
+          0.0,
+          28.0
+        ],
+        "2": [
+          104.0,
+          28.0
+        ]
+      },
+      "doc": "A resistance sensing element: a resistor crossed by a sensing arrow.\n\nThe arrow says the resistance follows a measured quantity. Which quantity,\nand the element's curve, belong to the instance's part data."
+    },
+    {
+      "id": "pf.supply",
+      "width": 104.0,
+      "height": 100.0,
+      "draw": [
+        {
+          "d": "M 20 88 L 20 48 A 20 20 0 0 1 60 48 L 60 88 Z",
+          "fill": "surface"
+        },
+        {
+          "d": "M 40 28 L 40 20"
+        },
+        {
+          "d": "M 28 20 L 52 20"
+        },
+        {
+          "d": "M 60 64 L 104 64"
+        }
+      ],
+      "anchors": {
+        "port": [
+          104.0,
+          64.0
+        ]
+      },
+      "doc": "A supplied medium entering the drawing: a cylinder with its outlet valve."
+    },
+    {
       "id": "pf.tank.w1",
       "width": 180.0,
       "height": 170.0,
@@ -5480,6 +5674,30 @@
       "doc": "One clamping point joining two connections at the same potential."
     },
     {
+      "id": "pf.transmitter",
+      "width": 104.0,
+      "height": 80.0,
+      "draw": [
+        {
+          "d": "M 0 40 L 44 40"
+        },
+        {
+          "d": "M 44 30 L 44 50"
+        },
+        {
+          "d": "M 44 40 A 28 28 0 1 0 100 40 A 28 28 0 1 0 44 40",
+          "fill": "surface"
+        }
+      ],
+      "anchors": {
+        "process": [
+          0.0,
+          40.0
+        ]
+      },
+      "doc": "A field instrument sensing the process, seen from the process side.\n\nThe balloon is the instrument itself; what it measures and reports is the\ninstance's identity and its signal wiring, not this shape."
+    },
+    {
       "id": "pf.valve",
       "width": 120.0,
       "height": 56.0,
@@ -5508,6 +5726,53 @@
         ]
       },
       "doc": "Two-port valve, seen from the process side alone.\n\nThis symbol declares no continuity or valve state. A component can attach\na separate electrical coil drawing; the overview groups both by identity."
+    },
+    {
+      "id": "pf.vent",
+      "width": 76.0,
+      "height": 60.0,
+      "draw": [
+        {
+          "d": "M 0 30 L 36 30"
+        },
+        {
+          "d": "M 36 30 L 72 8"
+        },
+        {
+          "d": "M 36 30 L 72 52"
+        }
+      ],
+      "anchors": {
+        "port": [
+          0.0,
+          30.0
+        ]
+      },
+      "doc": "A discharge leaving the drawing: an open outlet to atmosphere."
+    },
+    {
+      "id": "pf.well",
+      "width": 84.0,
+      "height": 52.0,
+      "draw": [
+        {
+          "d": "M 0 26 L 24 26"
+        },
+        {
+          "d": "M 24 8 L 24 44"
+        },
+        {
+          "d": "M 24 16 L 62 16 A 10 10 0 0 1 62 36 L 24 36 Z",
+          "fill": "surface"
+        }
+      ],
+      "anchors": {
+        "well": [
+          0.0,
+          26.0
+        ]
+      },
+      "doc": "A closed pocket in a vessel wall that an element reaches into."
     }
   ],
   "diagnostics": []
