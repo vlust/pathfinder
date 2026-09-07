@@ -163,6 +163,13 @@
     #detail > .diff-mark:not(:empty) { display:block; margin:0 0 .5rem; }
     .record-list { padding-left:1rem; }
     .record-list li { margin:.3rem 0; }
+    .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; margin:1rem 0; font-size:.78rem; }
+    .pin-table caption { text-align:left; font-weight:700; margin-bottom:.5rem; }
+    .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:.4rem .3rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+    .pin-table th { color:var(--muted); font-weight:500; }
+    .pin-table thead th:first-child { width:24%; }
+    .pin-table .pin-group th { padding-top:.75rem; color:var(--ink); font-weight:700; }
+    .pin-table .link { font-size:inherit; }
     .conductor-name { font-weight:700; }
     .conductor-meta { color:var(--muted); margin-left:.5rem; }
     .conductor-nets { display:flex; flex-wrap:wrap; gap:.1rem .6rem; }

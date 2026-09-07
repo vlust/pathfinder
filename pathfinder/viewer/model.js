@@ -433,15 +433,15 @@ const PF = (() => {
     // never from a symbol row or from the transitive electrical potential.
     for (const socket of sockets.values()) {
       const box = byId.get(socket.box);
-      if (!box.instance || box.boundary || box.instance.assembly || socket.bundle || socket.domain !== 'electrical') continue;
-      const ports = idx.design.ports.filter(p => within(p.instance, box.id) && socket.nets.includes(p.net));
+      if (!box.instance || socket.bundle || socket.domain !== 'electrical') continue;
+      const owner = box.instance.path;
+      const ports = idx.design.ports.filter(p => within(p.instance, owner) && socket.nets.includes(p.net));
       socket.physicalPorts = ports.map(p => p.id);
       if (ports.length !== 1) continue; // A fan-out has no single physical endpoint.
       const port = ports[0];
-      const endpoint = port.instance === box.id ? port.name : `${port.instance.slice(box.id.length + 1)}:${port.name}`;
-      const circuit = (idx.nets.get(port.net)?.name || '').replace(/^io\./, '').split('.').at(-1);
+      const endpoint = port.instance === owner ? port.name : `${port.instance.slice(owner.length + 1)}:${port.name}`;
       socket.physicalName = endpoint;
-      socket.label = circuit && circuit !== endpoint ? `${endpoint} · ${circuit}` : endpoint;
+      socket.label = endpoint;
     }
     // An io group with nothing attached in this drawing, such as an unused
     // shield, would render as an empty off-page box.

@@ -473,7 +473,9 @@ their contacts declare continuity.
 `Component(pins={"A1": signal})` separates a physical pin designation from its
 connected net. Module IO continues to describe logical interfaces. The viewer
 resolves a module contact to descendant ports on the same direct net and shows
-the physical endpoint alongside the circuit, when that endpoint is unique.
+the physical pin designation when that endpoint is unique. Net names appear
+on wires. The detail view provides a linked Pin / Net table grouped by component,
+including descendant pins for modules and all direct endpoints for connections.
 It retains logical socket names internally for symbols and grouping; drawing
 anchor numbers never allocate hardware pins. Ambiguous contacts retain their
 logical label and expose all physical endpoints in connection details.

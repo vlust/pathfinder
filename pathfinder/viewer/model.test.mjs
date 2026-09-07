@@ -325,14 +325,14 @@ test('physical endpoint labels resolve through wrappers without replacing circui
   const view=PF.projectLens(idx,'plant/CAB-1','electrical');
   const strip=view.boxes.find(b=>b.id==='plant/CAB-1/X1');
   const socket=strip.sockets.find(s=>s.name==='a.fill_out');
-  assert.equal(socket.label,'3:a · fill_out');
+  assert.equal(socket.label,'3:a');
   assert.deepEqual(socket.physicalPorts,['plant/CAB-1/X1/3:a']);
   const connector=view.boxes.find(b=>b.id==='plant/CAB-1/X10');
-  assert.equal(connector.sockets.find(s=>s.name==='back.fill_out').label,'X:back.3 · fill_out');
+  assert.equal(connector.sockets.find(s=>s.name==='back.fill_out').label,'X:back.3');
   assert(connector.symbol.drawn,'logical interface names still bind the wrapper symbol');
   const leaf=PF.projectLens(idx,'plant/CAB-1/X10','electrical').boxes.find(b=>b.id==='plant/CAB-1/X10/X');
   assert(leaf.symbol.drawn,'physical pin names bind the leaf symbol');
-  assert(leaf.sockets.some(s=>s.name==='back.3'&&s.label==='back.3 · fill_out'));
+  assert(leaf.sockets.some(s=>s.name==='back.3'&&s.label==='back.3'));
   assert(view.edges.some(e=>e.label==='fill_out'),'wires retain their circuit labels');
   const ambiguous=structuredClone(design);
   ambiguous.ports.push({...idx.ports.get('plant/CAB-1/X1/3:a'),id:'plant/CAB-1/X1/3:extra',name:'extra'});

@@ -83,10 +83,14 @@ Cable colours are assigned by core ID, so circuit field order does not define
 which colour a numbered core has. Colours repeat on larger harnesses; core
 numbers provide the unique identification.
 
-In the cabinet drawing, `3:a · fill_out` identifies terminal position 3,
-clamp a, carrying the fill output. `X:back.3 · fill_out` identifies the actual
+In the cabinet drawing, `3:a` identifies terminal position 3,
+clamp a. `X:back.3` identifies the actual
 connector component X, contact 3, on its termination side. Logical interface
-names remain on assembly boundaries and in technical details.
+names remain in technical details. Net names label the wires; symbols show
+only their pin designations. The inspector lists every component, pin, and net
+in a linked table grouped by component, including descendant pins when selecting
+a module. Each component is named once; selecting a component directly shows
+only Pin and Net columns.
 
 Export the direct electrical connections and conductor details:
 

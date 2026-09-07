@@ -223,6 +223,36 @@
     }
     container.appendChild(list);
   }
+  function pinTable(panel, title, ports) {
+    if (!ports.length) return;
+    const table = el("table", undefined, "pin-table");
+    table.appendChild(el("caption", title));
+    const head = el("thead"), headings = el("tr");
+    for (const name of ["Pin", "Net"]) {
+      const cell = el("th", name); cell.scope = "col"; headings.appendChild(cell);
+    }
+    head.appendChild(headings); table.appendChild(head);
+    let body, component;
+    for (const port of [...ports].sort((a,b)=>a.instance.localeCompare(b.instance,undefined,{numeric:true}) || a.name.localeCompare(b.name,undefined,{numeric:true}))) {
+      if (port.instance !== component) {
+        component = port.instance;
+        body = el("tbody"); table.appendChild(body);
+        if (selected.kind !== "instances" || selected.id !== component) {
+          const group = el("tr", undefined, "pin-group"), heading = el("th");
+          heading.colSpan = 2; heading.scope = "rowgroup";
+          const label = selected.kind === "instances" && PF.within(component, selected.id)
+            ? component.slice(selected.id.length + 1) : component;
+          heading.appendChild(link("instances", component, label)); group.appendChild(heading); body.appendChild(group);
+        }
+      }
+      const row = el("tr"); row.dataset.portId = port.id;
+      for (const [kind,id,label] of [["ports",port.id,port.name],["nets",port.net,netLabel(port.net)]]) {
+        const cell = el("td"); cell.appendChild(link(kind,id,label)); row.appendChild(cell);
+      }
+      body.appendChild(row);
+    }
+    panel.appendChild(table);
+  }
   function renderConnectionDetail(panel) {
     const edge = selected.edge, carrier = edge.carrier ? merged.instances.get(edge.carrier) : null;
     const unit = edge.domain === "fluidic" ? "line" : "conductor";
@@ -243,7 +273,6 @@
       else row.append(document.createTextNode(localName(socket.box)));
       row.append(document.createTextNode(` · ${socket.label || socket.name}`));
       panel.appendChild(row);
-      if (socket.physicalPorts?.length) refs(panel, `${label} physical contacts`, "ports", socket.physicalPorts);
     }
     if (edge.bundle) panel.appendChild(el("p", `Interface ${edge.bundle}. The ${unit}s below stay bundled on this sheet because the connection reaches a product drawn elsewhere.`, "hint"));
     if (carrier) {
@@ -265,6 +294,8 @@
       list.appendChild(item);
     }
     panel.appendChild(list);
+    const nets = new Set(edge.nets);
+    pinTable(panel, "Pin-to-net connections", merged.design.ports.filter(port=>nets.has(port.net)));
   }
   const quantity = value => value && typeof value === "object" && "value" in value ? `${value.value} ${value.unit || ""}`.trim() : "";
   const domainLabel = domain => domain === "fluidic" ? "Fluidic" : "Electrical";
@@ -301,23 +332,24 @@
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
       // gets its own heading, and an object in one domain sees only that one.
-      const ports = merged.instancePorts.get(id) || [];
+      const exposed = selected.boundary ? new Set(Object.values(record.io || {}).flatMap(binding=>PF.bindingNets(merged,binding))) : null;
+      const ports = merged.design.ports.filter(port=>PF.within(port.instance,id) && (!exposed || exposed.has(port.net)));
       for (const domain of ["electrical","fluidic"]) {
         const inDomain = ports.filter(port=>port.domain === domain);
-        refs(panel,`${domainLabel(domain)} ports (${inDomain.length})`,"ports",inDomain.map(p=>p.id));
+        pinTable(panel,`${domainLabel(domain)} pins (${inDomain.length})`,inDomain);
       }
-      for (const [name,binding] of Object.entries(record.io || {})) refs(panel,`IO · ${name}`,"nets",PF.bindingNets(merged,binding));
     } else if (kind === "ports") {
       panel.appendChild(link("instances",record.instance));
-      refs(panel,"Net","nets",[record.net]);
+      pinTable(panel,"Pin-to-net connection",[record]);
     } else if (kind === "nets") {
       const idx = snapshotFor(kind,id), node = idx.netNode.get(id);
       if (node) {
         refs(panel,"Node","nodes",[node.id]);
-        refs(panel,`Connected ports (${node.ports.length})`,"ports",node.ports);
+        pinTable(panel,`Connected pins (${node.ports.length})`,node.ports.map(id=>idx.ports.get(id)).filter(Boolean));
       }
     } else if (kind === "nodes") {
-      refs(panel,"Member nets","nets",record.nets); refs(panel,"Member ports","ports",record.ports);
+      refs(panel,"Member nets","nets",record.nets);
+      pinTable(panel,"Pin-to-net connections",record.ports.map(id=>snapshotFor(kind,record.id).ports.get(id)).filter(Boolean));
     } else if (kind === "segments") {
       refs(panel,"Endpoints","nets",[record.a,record.b]); refs(panel,"Owner","instances",[record.owner]);
     }
@@ -458,7 +490,11 @@
         const port = (highlightSnapshot === "previous" ? old : current)?.ports.get(id);
         return port && PF.within(port.instance,box.instance.path) && (!domain || port.domain === domain) && (!boundaryNets || boundaryNets.has(port.net));
       }).length : 0;
-      box.purposeLines = !box.boundary && box.identity?.purpose ? wrapText(box.identity.purpose,38) : [];
+      // Circuit-only purposes belong in the inspector; the drawing already
+      // names those nets on its wires (not again in terminal/ferrule captions).
+      const circuitPurpose = box.identity?.purpose && box.sockets.some(socket=>socket.nets.some(net=>
+        merged.nets.get(net)?.name?.split('.').at(-1) === box.identity.purpose));
+      box.purposeLines = !box.boundary && box.identity?.purpose && !circuitPurpose ? wrapText(box.identity.purpose,38) : [];
       box.headerHeight = 56 + box.purposeLines.length * 14;
       box.internalSegments = !box.symbol?.drawn && box.instance?.kind === "component"
         ? merged.design.segments.filter(segment=>segment.owner===box.id).map(segment=>({segment,
