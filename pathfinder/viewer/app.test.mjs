@@ -548,6 +548,33 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('the inspector says what the checks concluded and what they could not',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/MATED-PAIR');
+  const detail=()=>page.locator('#detail').innerText();
+  // An assembly gathers the findings of everything inside it.
+  assert.match(await detail(),/Checks: something is wrong/);
+  assert.match(await detail(),/2 passed · 2 failed · 2 insufficient · 12 not applicable/);
+  const outcomes=()=>page.locator('#detail .finding-outcome').allTextContents();
+  // Failures first, then open questions: the reader's order, not the ID order.
+  assert.deepEqual((await outcomes()).slice(0,4),
+    ['Fail','Fail','Insufficient information','Insufficient information']);
+  const text=await detail();
+  // A wrong key is refused even though the counts and genders line up.
+  assert.match(text,/demo-4\/plug\/B does not state that it mates with demo-4\/receptacle\/A/);
+  // Gauge alone does not clear a contact, and an unspecified contact says so.
+  assert.match(text,/the conductor states no insulation diameter/);
+  assert.match(text,/no contact is stated for cavity 4/);
+  // A finding is selectable: its links reach the hardware it is about.
+  await page.locator('#detail .finding.fail .finding-where .link').first().click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/MATED-PAIR/X1');
+  assert.match(await detail(),/Checks: something is wrong/);
+  // A component in the clear reports what passed rather than nothing at all.
+  await enter(page,'plant/DATA-LINK');
+  assert.doesNotMatch(await detail(),/Checks:/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('one contact is the same contact in the mating face, the wire entry, and the schematic',async()=>{
   const {page,errors}=await open('harness');
   await enter(page,'plant/DATA-LINK');

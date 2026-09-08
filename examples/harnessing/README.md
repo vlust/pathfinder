@@ -21,6 +21,14 @@ Open `out/harnessing/index.html` and enter one of the assemblies:
   a black loopback between pins of one connector, unused contacts, and a
   separately counted heat-shrink sleeve. The red material totals 1200 mm;
   the cable in DATA-LINK is one 2500 mm cut, irrespective of core count.
+- **MATED-PAIR:** two housings of an invented `demo-4` family, stated to mate
+  and stated how their cavities correspond. Its four cavities demonstrate the
+  four things a check can conclude: cavity 1 passes, cavity 2's wire is the
+  wrong size and too thickly insulated, cavity 3's wire is an accepted size
+  whose insulation diameter nobody recorded, and cavity 4's contact was never
+  specified. X3 and X4 are the same family with the same contact count and
+  opposite genders in different keys, and do not mate. Select MATED-PAIR to
+  read the findings; `pf check` prints the same conclusions.
 - **SCHEME-CABLE:** a twelve-core generic cable with no manufacturer and no
   stated construction, so it takes its core order from DIN 47100 and records
   the scheme it borrowed. Cores 1–10 are solid; 11 (grey/pink) and 12

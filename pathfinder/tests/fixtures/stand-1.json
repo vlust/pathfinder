@@ -6761,5 +6761,17 @@
       "doc": "A closed pocket in a vessel wall that an element reaches into."
     }
   ],
+  "findings": [
+    {
+      "id": "mating-interface:bundle:plant/CAB-1:io.x10",
+      "check": "mating-interface",
+      "outcome": "insufficient",
+      "at": [
+        "plant/CAB-1/X10/X",
+        "plant/W-FIELD-1/X1/X"
+      ],
+      "message": "no mating interface is stated for plant/CAB-1/X10/X and plant/W-FIELD-1/X1/X, so whether these housings mate is unknown"
+    }
+  ],
   "diagnostics": []
 }

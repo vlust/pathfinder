@@ -203,6 +203,17 @@
     #detail > .link { display:block; margin:.3rem 0; }
     #detail > .diff-mark:not(:empty) { display:block; margin:0 0 .5rem; }
     .record-list { padding-left:1rem; }
+    /* An outcome is a word, not a colour: "insufficient" is not a warning
+       shade of "pass", and a reader must not have to decode a palette. */
+    .finding-list { list-style:none; padding:0; }
+    .finding { border-left:3px solid var(--line); padding:.1rem 0 .1rem .6rem; margin:.6rem 0; }
+    .finding.fail { border-left-color:var(--removed); }
+    .finding.insufficient { border-left-color:var(--changed); }
+    .finding.pass { border-left-color:var(--added); }
+    .finding-outcome { display:block; font-size:.7rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .finding-message { display:block; margin:.15rem 0; }
+    .finding-where { display:flex; flex-wrap:wrap; gap:.1rem .7rem; margin:.2rem 0 0; }
+    .finding-where .link { font-size:.75rem; color:var(--muted); }
     .record-list li { margin:.3rem 0; }
     .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; margin:1rem 0; font-size:.78rem; }
     .pin-table caption { text-align:left; font-weight:700; margin-bottom:.5rem; }

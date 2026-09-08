@@ -398,3 +398,28 @@ test('redrawing a face marks the components that use it, not every component',()
   // Both snapshots stay resolvable, so a removed component still has a face.
   assert.equal(PF.union(base("M 0 0 L 10 0"),base("M 0 0 L 10 10")).representations.length,1);
 });
+
+test('findings reach the hardware they are about, and an open question is never a pass',()=>{
+  const design={version:0,root:"p",instances:[
+      {path:"p",parent:null,module:"p.star",kind:"module"},
+      {path:"p/A",parent:"p",module:"p.star",kind:"module"},
+      {path:"p/A/X1",parent:"p/A",module:"p.star",kind:"component"},
+      {path:"p/B",parent:"p",module:"p.star",kind:"module"}],
+    ports:[],nets:[],bundles:[],segments:[],nodes:[],faces:[],diagnostics:[],
+    findings:[
+      {id:"c:1",check:"contact-wire",outcome:"pass",at:["p/A/X1"],message:"fine"},
+      {id:"c:2",check:"contact-wire",outcome:"insufficient",at:["p/A/X1:back.1","p/A/W1/seg#0"],message:"unknown"},
+      {id:"c:3",check:"contact-wire",outcome:"not-applicable",at:["p/B"],message:"nothing"}]};
+  const idx=PF.index(design);
+  // A port ID and a segment ID both start with the hardware they belong to.
+  assert.deepEqual(PF.findings(idx,"p/A/X1").map(f=>f.id),["c:1","c:2"]);
+  assert.deepEqual(PF.findings(idx,"p/A").map(f=>f.id),["c:1","c:2"]);
+  assert.deepEqual(PF.findings(idx,"p").map(f=>f.id),["c:1","c:2","c:3"]);
+  assert.deepEqual(PF.findings(idx,"p/B").map(f=>f.id),["c:3"]);
+  // One unresolved check outweighs any number of passes.
+  assert.equal(PF.verdict(PF.findings(idx,"p")).state,"insufficient");
+  assert.equal(PF.verdict(PF.findings(idx,"p/A/X1")).state,"insufficient");
+  assert.equal(PF.verdict([{outcome:"pass"},{outcome:"not-applicable"}]).state,"pass");
+  assert.equal(PF.verdict([{outcome:"pass"},{outcome:"fail"},{outcome:"insufficient"}]).state,"fail");
+  assert.equal(PF.verdict([]).state,"none");
+});

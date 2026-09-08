@@ -6,13 +6,18 @@ segments are real conductors with separately connectable ends.
 load("@pf/components.star", "ComponentType", "Attribute")
 load("@pf/colours.star", _colour = "colour")
 
-def Core(colour, gauge):
+def Core(colour, gauge, insulation = None):
     # A core states a code the viewer can actually paint, so an unreadable
     # colour is an authoring error rather than a grey line nobody can explain.
     checked = _colour(colour)
     if not hasattr(gauge, "unit") or gauge.unit not in ["mm2", "AWG"] or gauge.value < 0 or (gauge.unit == "mm2" and gauge.value == 0):
         fail("core gauge must be positive mm2 or a valid AWG size")
-    return {"colour": checked, "gauge": gauge}
+    # Insulation diameter is a separate limit from conductor size: a contact
+    # can accept the gauge and still not close over the insulation. It stays
+    # absent unless a datasheet supplies it.
+    if insulation != None and (not hasattr(insulation, "unit") or insulation.unit != "mm" or insulation.value <= 0):
+        fail("core insulation diameter must be a positive mm value")
+    return {"colour": checked, "gauge": gauge} | ({"insulation": insulation} if insulation != None else {})
 
 def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}, datasheet = None, doc = None):
     if not cores:
@@ -49,6 +54,7 @@ def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}
         checked = Core(spec["colour"], spec["gauge"])
         links.append(("A." + core, "B." + core, "core", {"length": "length"},
             {"core": core, "colour": checked["colour"], "gauge": spec["gauge"]} |
+            ({"insulation": spec["insulation"]} if "insulation" in spec else {}) |
             ({"pair": pair_for[core]} if core in pair_for else {})))
     for screen, spec in shields.items():
         links.append(("A." + screen, "B." + screen, "shield", {"length": "length"},

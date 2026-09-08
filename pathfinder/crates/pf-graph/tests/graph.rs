@@ -534,3 +534,218 @@ fn a_module_cannot_carry_a_physical_view() {
         .to_string()
         .contains("physical views belong to components"));
 }
+
+fn size(value: f64, unit: &str) -> Quantity {
+    Quantity {
+        value,
+        unit: unit.into(),
+    }
+}
+
+fn socket() -> ContactSpec {
+    ContactSpec {
+        role: ContactRole::Socket,
+        termination: "crimp".into(),
+        accepts: vec![size(0.5, "mm2"), size(0.75, "mm2")],
+        insulation: Some([size(1.3, "mm"), size(2.1, "mm")]),
+        source: None,
+    }
+}
+
+/// The two-core harness with a mating interface on X1, so the contact checks
+/// have a housing to talk about. Cavity "0" terminates at port "0".
+fn housed(contacts: bool, terminations: bool) -> Design {
+    let mut design = harness(2);
+    let cavities: Vec<String> = ["0", "1"].map(String::from).to_vec();
+    let instance = design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/W-FIELD-1/X1")
+        .unwrap();
+    instance.mating = Some(MatingInterface {
+        family: "demo".into(),
+        role: HousingRole::Plug,
+        key: Some("A".into()),
+        shell: None,
+        cavities: cavities.clone(),
+        mates_with: vec!["demo/receptacle/A".into()],
+        correspondence: cavities.iter().map(|c| (c.clone(), c.clone())).collect(),
+        contacts: if contacts {
+            cavities.iter().map(|c| (c.clone(), socket())).collect()
+        } else {
+            BTreeMap::new()
+        },
+        terminations: if terminations {
+            cavities.iter().map(|c| (c.clone(), c.clone())).collect()
+        } else {
+            BTreeMap::new()
+        },
+        source: None,
+    });
+    // The two housings meet on the harness's own bundle, which is what a face
+    // records: these two connectors are plugged into each other.
+    let bundle = design.bundles[0].id.clone();
+    design.faces.push(Face {
+        bundle,
+        connectors: [("X1", Gender::Male), ("X2", Gender::Female)]
+            .map(|(name, gender)| Connector {
+                instance: format!("plant/W-FIELD-1/{name}"),
+                gender,
+                pinout: BTreeMap::new(),
+            })
+            .to_vec(),
+    });
+    design.derive_nodes().unwrap();
+    design
+}
+
+fn finding<'a>(design: &'a Design, id: &str) -> &'a Finding {
+    design
+        .findings
+        .iter()
+        .find(|f| f.id == id)
+        .unwrap_or_else(|| panic!("no finding {id} in {:?}", design.findings))
+}
+
+#[test]
+fn an_unstated_specification_is_reported_rather_than_assumed() {
+    // Nothing stated: the check cannot conclude, and says which record is missing.
+    let design = housed(false, false);
+    let cavity = finding(&design, "contact-wire:plant/W-FIELD-1/X1:0");
+    assert_eq!(cavity.outcome, Outcome::Insufficient);
+    assert!(cavity.message.contains("no contact is stated"));
+
+    // A contact but no termination: the housing still says nothing about which
+    // wire end is in it, so the wire cannot be judged.
+    let design = housed(true, false);
+    let cavity = finding(&design, "contact-wire:plant/W-FIELD-1/X1:0");
+    assert_eq!(cavity.outcome, Outcome::Insufficient);
+    assert!(cavity.message.contains("not which wire end"));
+
+    // Everything stated, and the harness's 0.5 mm2 cores have no insulation
+    // diameter recorded — the gauge alone does not clear the contact.
+    let design = housed(true, true);
+    let cavity = finding(&design, "contact-wire:plant/W-FIELD-1/X1:0");
+    assert_eq!(cavity.outcome, Outcome::Insufficient);
+    assert!(cavity.message.contains("no insulation diameter"));
+    // A finding names the hardware it is about, so the reader can go there.
+    assert!(cavity.at.contains(&"plant/W-FIELD-1/X1:0".to_string()));
+
+    // An unresolved check is never counted as a passed one.
+    assert_eq!(design.tally().get(&Outcome::Pass), None);
+}
+
+#[test]
+fn a_contact_judges_conductor_size_and_insulation_separately() {
+    let mut design = housed(true, true);
+    let core = design
+        .segments
+        .iter_mut()
+        .find(|s| s.a == "plant/W-FIELD-1/net:A0")
+        .unwrap();
+    core.attrs
+        .insert("insulation".into(), json!({"value": 1.8, "unit": "mm"}));
+    design.derive_nodes().unwrap();
+    let cavity = finding(&design, "contact-wire:plant/W-FIELD-1/X1:0");
+    assert_eq!(cavity.outcome, Outcome::Pass);
+
+    // Right gauge, insulation too thick: a wire can satisfy one limit and not
+    // the other, which is why gauge-only checking is not enough.
+    let core = design
+        .segments
+        .iter_mut()
+        .find(|s| s.a == "plant/W-FIELD-1/net:A0")
+        .unwrap();
+    core.attrs
+        .insert("insulation".into(), json!({"value": 2.4, "unit": "mm"}));
+    design.derive_nodes().unwrap();
+    let cavity = finding(&design, "contact-wire:plant/W-FIELD-1/X1:0");
+    assert_eq!(cavity.outcome, Outcome::Fail);
+    assert!(cavity.message.contains("outside the accepted 1.3–2.1 mm"));
+
+    // A size in another unit system is not evidence either way: equal areas do
+    // not prove a commercial size is approved for this contact.
+    let core = design
+        .segments
+        .iter_mut()
+        .find(|s| s.a == "plant/W-FIELD-1/net:A0")
+        .unwrap();
+    core.attrs
+        .insert("gauge".into(), json!({"value": 20, "unit": "AWG"}));
+    core.attrs
+        .insert("insulation".into(), json!({"value": 1.8, "unit": "mm"}));
+    design.derive_nodes().unwrap();
+    let cavity = finding(&design, "contact-wire:plant/W-FIELD-1/X1:0");
+    assert_eq!(cavity.outcome, Outcome::Insufficient);
+    assert!(cavity.message.contains("specified in mm2"));
+}
+
+#[test]
+fn two_housings_mate_because_a_record_says_so_and_says_how() {
+    let mut design = housed(true, true);
+    // One side stated, the other not: nothing can be concluded about the pair.
+    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    assert_eq!(face.outcome, Outcome::Insufficient);
+    assert!(face.message.contains("no mating interface is stated"));
+
+    let cavities: Vec<String> = ["0", "1"].map(String::from).to_vec();
+    let mut other = MatingInterface {
+        family: "demo".into(),
+        role: HousingRole::Receptacle,
+        key: Some("A".into()),
+        shell: None,
+        cavities: cavities.clone(),
+        mates_with: vec!["demo/plug/A".into()],
+        correspondence: cavities.iter().map(|c| (c.clone(), c.clone())).collect(),
+        contacts: BTreeMap::new(),
+        terminations: BTreeMap::new(),
+        source: None,
+    };
+    let attach = |design: &mut Design, mating: MatingInterface| {
+        design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == "plant/W-FIELD-1/X2")
+            .unwrap()
+            .mating = Some(mating);
+        design.derive_nodes().unwrap();
+    };
+    attach(&mut design, other.clone());
+    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    assert_eq!(face.outcome, Outcome::Pass);
+
+    // Same family, same contact count, opposite roles — and a different key.
+    other.key = Some("B".into());
+    attach(&mut design, other.clone());
+    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    assert_eq!(face.outcome, Outcome::Fail);
+    assert!(face.message.contains("does not state that it mates with"));
+
+    // Compatible, but the two sides disagree about which cavity meets which.
+    other.key = Some("A".into());
+    other.correspondence = BTreeMap::from([("0".into(), "1".into()), ("1".into(), "0".into())]);
+    attach(&mut design, other);
+    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    assert_eq!(face.outcome, Outcome::Fail);
+    assert!(face.message.contains("does not pair"));
+}
+
+#[test]
+fn a_termination_must_name_a_port_the_component_has() {
+    let mut design = housed(true, true);
+    design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/W-FIELD-1/X1")
+        .unwrap()
+        .mating
+        .as_mut()
+        .unwrap()
+        .terminations
+        .insert("0".into(), "nowhere".into());
+    assert!(design
+        .derive_nodes()
+        .unwrap_err()
+        .to_string()
+        .contains("which this component does not have"));
+}

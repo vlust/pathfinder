@@ -12,13 +12,16 @@ replaces. Both themes and System overview behavior are covered by browser
 checks. Preview: `out/harnessing/index.html`; visual checks:
 `out/viewer-wire-colours-{light,dark}.png`. Milestone 1 is complete.
 
-Milestone 2 is under way. Typed representation descriptors, contact-bound pin
-regions, and an inspector preview are implemented and checked at both the
+Milestone 2 is complete except for assets. Typed representation descriptors,
+contact-bound pin regions, and an inspector preview are checked at both the
 source and the saved graph; the mating and wire-entry faces of one connector
-select the same contact as its schematic pin. Still open in this milestone:
-photo and 3D assets with their bundling and comparison behavior, the mating
-interface and contact specification records, and choosing a real connector
-family together with its reviewed drawings.
+select the same contact as its schematic pin. Mating interface and contact
+specification records are authored, validated, and reviewed by a check engine
+that reports pass, fail, insufficient information, or not applicable, and a
+design with anything unresolved is never reported as validated. Deferred by
+choice: photo and 3D assets with their bundling and comparison behavior, and a
+sourced connector family — `demo-4` in `libraries/hardware/connectors.star` is
+an invented demonstration and says so.
 
 The next product focus is an interactive harness document for experimentation,
 assembly understanding, and fault tracing. This plan follows the shared component
@@ -215,6 +218,14 @@ wire associations reference those instances rather than counting them again.
 An integrated connector can remain one physical component with internal contact
 specifications. Cavity designation and contact electrical identity need an
 explicit mapping; equal numbers on two mating products are not a universal rule.
+
+Done: `MatingInterface` and `ContactSpec` in `@pf/specs.star`, reviewed by
+`Design::review()` alongside `derive_nodes` so saved and source-built designs
+are judged identically. Findings carry pass/fail/insufficient/not-applicable,
+name the parts, contacts, and conductors they are about, and are selectable in
+the inspector. `pf check` refuses to call a design validated while anything is
+insufficient; `pf findings` prints them as JSON. Installation records beyond
+`terminations`, separately purchased contacts, and route/length policy remain.
 
 Start validation alongside each new model, then expand with real catalogue data:
 

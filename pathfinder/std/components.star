@@ -38,7 +38,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 
 def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, continuity = [], purpose = None, part_attributes = {},
-                  representations = []):
+                  representations = [], mating = None):
     attributes = _copy(attributes)
     part = _copy(part)
     continuity = _copy(continuity)
@@ -104,7 +104,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                 fail(type_name + ": pin " + pin + " expects " + expected)
         selected_part = Part(**(part | {key: resolved[field] for key, field in part_attributes.items()})) if type(part) == "dict" else part
         return Component(name, pins = connected, part = selected_part, tag = tag, symbol = symbol,
-            representations = representations,
+            representations = representations, mating = mating,
             properties = {"component_type": type_name, "attributes": resolved, "attribute_schema": schema} |
                 ({"datasheet": datasheet} if datasheet != None else {}) |
                 ({"viewer": {"purpose": purpose}} if purpose != None else {}),

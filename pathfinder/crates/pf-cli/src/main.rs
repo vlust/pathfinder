@@ -7,7 +7,7 @@ use std::{
 };
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use pf_graph::{Design, Domain, Level};
+use pf_graph::{Design, Domain, Level, Outcome};
 
 mod serve;
 mod watch;
@@ -75,6 +75,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "electrical")]
         domain: DomainArg,
     },
+    /// Print the engineering check findings as JSON
+    Findings(Source),
     /// Print a JSON bill of materials grouped by nearest assembly
     Bom(Source),
     /// Print physical electrical connection endpoints and conductor assignments
@@ -201,11 +203,35 @@ fn run() -> Result<(), Box<dyn Error>> {
         Command::Build(args) => build(&args)?,
         Command::Check(source) => {
             let design = load(&source)?;
+            let tally = design.tally();
+            let count = |outcome| tally.get(&outcome).copied().unwrap_or(0);
+            let (failed, unresolved) = (count(Outcome::Fail), count(Outcome::Insufficient));
+            // A rule that could not be applied has not been passed, so a design
+            // with open questions is never reported as a validated one.
+            let verdict = if failed > 0 {
+                "checks failed"
+            } else if unresolved > 0 {
+                "not validated: specifications are missing"
+            } else if design.findings.is_empty() {
+                "no engineering checks applied"
+            } else {
+                "all applicable checks passed"
+            };
             println!(
-                "checked {}: {} instances, 0 errors",
+                "checked {}: {} instances, 0 errors\n{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable",
                 design.root,
-                design.instances.len()
+                design.instances.len(),
+                verdict,
+                count(Outcome::Pass),
+                count(Outcome::NotApplicable),
             );
+            for finding in design
+                .findings
+                .iter()
+                .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
+            {
+                println!("  {:?} {} — {}", finding.outcome, finding.at.join(" "), finding.message);
+            }
         }
         Command::Netlist { source, domain } => {
             let design = load(&source)?;
@@ -218,6 +244,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                 serde_json::to_string_pretty(&pf_cli::netlist(&design, domain))?
             );
         }
+        Command::Findings(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&load(&source)?.findings)?
+        ),
         Command::Bom(source) => println!(
             "{}",
             serde_json::to_string_pretty(&pf_cli::bom(&load(&source)?))?

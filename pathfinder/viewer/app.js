@@ -388,15 +388,16 @@
         : svg("rect", {x: region.x, y: region.y, width: region.width, height: region.height});
       shape.setAttribute("class", `pin-region ${followed ? "highlight" : ""} ${picked ? "selected" : ""}`);
       shape.dataset.contact = region.contact; shape.dataset.region = region.id;
+      const named = region.label || region.id;
       shape.appendChild(svg("title", {}, port
-        ? `Contact ${region.contact} · ${netLabel(port.net)}`
-        : `Contact ${region.contact} · not a contact of this component`));
+        ? `${named} · ${region.contact} · ${netLabel(port.net)}`
+        : `${named} · ${region.contact} is not a contact of this component`));
       if (port) { activate(shape, () => select("ports", port.id)); shape.setAttribute("aria-label", `Contact ${region.contact}`); }
       canvas.appendChild(shape);
       const at = region.shape === "circle" ? [region.cx, region.cy] : [region.x + region.width / 2, region.y + region.height / 2];
       const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
       canvas.appendChild(svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
-        region.label || region.contact));
+        region.label || region.id));
     }
     // What the drawing is and where it came from stays with the drawing: a
     // face nobody can source is still useful, but must not look sourced.
@@ -408,6 +409,38 @@
       total ? `${exposed.size} of ${total} contacts shown` : null,
       (chosen.landmarks || []).length ? `landmarks: ${chosen.landmarks.map(l => l.label).join(", ")}` : null,
       chosen.source].filter(Boolean).join(" · ")));
+  }
+  // Findings are the checks' own words, not a badge on the drawing. Each one
+  // names the hardware it is about, so the reader can go straight there.
+  const OUTCOMES = {pass:"Pass", fail:"Fail", insufficient:"Insufficient information",
+    "not-applicable":"Not applicable"};
+  function renderFindings(panel, path) {
+    const list = PF.findings(merged, path);
+    if (!list.length) return;
+    const tally = PF.verdict(list);
+    const heading = {fail:"Checks: something is wrong",
+      insufficient:"Checks: not validated — specifications are missing",
+      pass:"Checks: everything applicable passed"}[tally.state];
+    panel.appendChild(el("h3", heading));
+    panel.appendChild(el("p", [`${tally.pass} passed`, `${tally.fail} failed`,
+      `${tally.insufficient} insufficient`, `${tally["not-applicable"]} not applicable`].join(" · "), "hint"));
+    const items = el("ul", undefined, "record-list finding-list");
+    const rank = {fail:0, insufficient:1, pass:2, "not-applicable":3};
+    for (const finding of [...list].sort((a,b)=>rank[a.outcome]-rank[b.outcome] || a.id.localeCompare(b.id))) {
+      const item = el("li", undefined, `finding ${finding.outcome}`);
+      item.append(el("span", OUTCOMES[finding.outcome] || finding.outcome, "finding-outcome"),
+        el("span", finding.message, "finding-message"));
+      const where = el("p", undefined, "finding-where");
+      for (const id of finding.at) {
+        const kind = merged.instances.has(id) ? "instances" : merged.ports.has(id)
+          ? "ports" : merged.segments.has(id) ? "segments" : null;
+        if (!kind) continue;
+        where.appendChild(link(kind, id, localName(id)));
+      }
+      if (where.childElementCount) item.appendChild(where);
+      items.appendChild(item);
+    }
+    panel.appendChild(items);
   }
   function renderDetail() {
     renderPreview();
@@ -439,6 +472,7 @@
         for (const paragraph of PF.paragraphs(record.doc)) panel.appendChild(el("p",paragraph,"doc-text"));
       }
       panel.appendChild(el("p",domains.length ? `Connections: ${domains.map(domainLabel).join(" · ")}` : "No connection ports", "hint"));
+      renderFindings(panel, id);
       if (record.kind === "module") panel.appendChild(button("Open module",()=>enter(id)));
       if (record.parent) panel.appendChild(link("instances",record.parent,"Parent: "+record.parent));
       // Electrical and fluidic contacts are separate hardware on one object; a

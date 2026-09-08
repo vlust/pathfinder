@@ -41,16 +41,22 @@ def contact_grid(contacts, columns, pitch = 4.2, margin = 3.2, radius = 1.5):
     return (width, height, centres)
 
 def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius = 1.5,
-                    keyed = True, source = None, doc = None):
+                    keyed = True, source = None, doc = None,
+                    mating_port = "", wire_port = ""):
     """One grid drawn twice: as its mating face, and as its wire-entry face.
 
     The two views are mirrored about the vertical axis because they are
-    opposite sides of one part. Contact 1 remains contact 1 in both; only the
+    opposite sides of one part. Cavity 1 remains cavity 1 in both; only the
     shape that means it moves. Return them in that order.
+
+    Where one cavity's contact spans two ports — a mating end and a crimp end —
+    `mating_port` and `wire_port` prefix the port each face reaches. The region
+    keeps the cavity's own name, because that is what is printed on the part.
     """
     width, height, centres = contact_grid(contacts, columns, pitch, margin, radius)
     faces = []
-    for kind, label in [("mating-face", "Mating face"), ("wire-entry", "Wire entry")]:
+    for kind, label, prefix in [("mating-face", "Mating face", mating_port),
+                                ("wire-entry", "Wire entry", wire_port)]:
         mirrored = kind == "wire-entry"
         placed = [(contact, width - x if mirrored else x, y) for contact, x, y in centres]
         # The key sits on the same physical edge in both views; it is the
@@ -61,9 +67,12 @@ def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius =
             size = (width, height),
             draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}] + key +
                    [_circle(x, y, radius) for _, x, y in placed],
-            regions = {contact: {"circle": (x, y, radius)} for contact, x, y in placed},
+            # The cavity's own designation is what is printed on the part, so
+            # that is what the region shows — not the port name behind it.
+            regions = {cavity: {"contact": prefix + cavity, "label": cavity,
+                                "circle": (x, y, radius)} for cavity, x, y in placed},
             landmarks = ({"key": {"label": "Polarising key", "at": (width / 2, 0.6)}} if keyed else {}) |
-                        {"first": {"label": "Contact %s" % contacts[0],
+                        {"first": {"label": "Cavity %s" % contacts[0],
                                    "at": (placed[0][1], placed[0][2])}},
             source = source or ("authored %s mm pitch layout; not a manufacturer drawing" % _n(pitch)),
             **({"doc": doc} if doc != None else {})

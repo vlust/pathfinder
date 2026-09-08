@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{anyhow, bail, ensure, Context};
 use pf_graph::{
     Attributes, Domain, Fill, InstanceKind, Landmark, Part, PinRegion, Representation, Shape,
-    Stroke, Symbol, SymbolRef, ViewKind,
+    MatingInterface, Stroke, Symbol, SymbolRef, ViewKind,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -571,6 +571,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] doc: Option<&str>,
         #[starlark(require = named)] symbol: Option<Value>,
         #[starlark(require = named)] representations: Option<Value>,
+        #[starlark(require = named)] mating: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
         let mut properties = attributes(properties, "properties")?;
@@ -651,6 +652,24 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map(|value| attach_representations(store, value, &contacts))
             .transpose()?
             .unwrap_or_default();
+        // A cavity is a hole in a housing, not an electrical connection. Only
+        // the termination record crosses between them, so only it is checked
+        // against this component's pins.
+        let mating = mating
+            .filter(|v| !v.is_none())
+            .map(|value| -> anyhow::Result<MatingInterface> {
+                let mating: MatingInterface = serde_json::from_value(metadata(value, 0)?)
+                    .context("mating must be a MatingInterface() record")?;
+                for (cavity, port) in &mating.terminations {
+                    ensure!(
+                        contacts.contains(port),
+                        "mating interface {} terminates cavity {cavity} at {port:?}, which is not one of this component's pins",
+                        mating.id()
+                    );
+                }
+                Ok(mating)
+            })
+            .transpose()?;
         let filename = store.contexts.borrow().last().unwrap().label.clone();
         let mut state = store.state.borrow_mut();
         for &token in &tokens {
@@ -670,6 +689,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             instance.doc = doc;
             instance.symbol = symbol;
             instance.representations = representations;
+            instance.mating = mating;
         }
         let mut pins = BTreeMap::new();
         for (pin, supplied) in pin_nets {

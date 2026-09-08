@@ -19,6 +19,17 @@ Belden9842 = CableType("hardware.Belden9842",
 RedWire = CableType("hardware.RedWire05", cores = {"1": Core("RD", mm2(0.5))}, part = {"kind": "wire"})
 BlackWire = CableType("hardware.BlackWire05", cores = {"1": Core("BK", mm2(0.5))}, part = {"kind": "wire"})
 
+# Three wires that differ only in what is known about them, for demonstrating
+# what a contact check can and cannot conclude. Their insulation diameters are
+# invented round numbers; a real wire's comes from its datasheet.
+ThinWire = CableType("hardware.DemoWire05", part = {"kind": "wire"},
+    cores = {"1": Core("BU", mm2(0.5), insulation = mm(1.6))})
+ThickWire = CableType("hardware.DemoWire25", part = {"kind": "wire"},
+    cores = {"1": Core("BN", mm2(2.5), insulation = mm(3.4))})
+UnmeasuredWire = CableType("hardware.DemoWire05U", part = {"kind": "wire"},
+    cores = {"1": Core("GN", mm2(0.5))},
+    doc = "A 0.5 mm2 wire whose insulation diameter nobody has recorded.")
+
 # Assembly adapters keep stock construction/allocation choices out of system sheets.
 _GenericCable = Module("@pf/generics/Cable.star")
 def SignalCable(name, ITF, A, B, length):

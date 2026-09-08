@@ -4,6 +4,7 @@ mod builder;
 mod derive;
 mod diff;
 mod model;
+mod review;
 
 pub use builder::Builder;
 pub use derive::GraphError;

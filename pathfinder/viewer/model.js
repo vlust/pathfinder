@@ -185,6 +185,23 @@ const PF = (() => {
     const instance = idx.instances.get(path);
     return (instance?.representations || []).map(id => idx.representations.get(id) || {id, missing: true});
   }
+  // The engineering findings that land on an instance or anything inside it.
+  // A finding's `at` holds selectable IDs — instances, ports, conductors — and
+  // each one begins with the path of the hardware it belongs to.
+  const findingOwner = id => id.split(":")[0].split("/seg#")[0];
+  function findings(idx, path) {
+    return (idx.design.findings || []).filter(finding =>
+      finding.at.some(id => within(findingOwner(id), path)));
+  }
+  // A rule that could not be applied has not been passed. A scope with any
+  // unresolved question is reported as unresolved, however many checks passed.
+  function verdict(list) {
+    const count = outcome => list.filter(finding => finding.outcome === outcome).length;
+    const counts = {pass:count("pass"), fail:count("fail"),
+      insufficient:count("insufficient"), "not-applicable":count("not-applicable")};
+    return {...counts, state: counts.fail ? "fail"
+      : counts.insufficient ? "insufficient" : list.length ? "pass" : "none"};
+  }
   function compare(before, after) {
     const changes = {};
     const oldSymbols = new Map((before?.symbols || []).map(s=>[s.id,s]));
@@ -510,6 +527,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, presentationSides, wireColour, edgeColour};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour};
 })();
 if (typeof module !== "undefined") module.exports = PF;

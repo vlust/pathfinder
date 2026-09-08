@@ -850,7 +850,7 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
     let graph = pf_eval::evaluate(&source).unwrap();
     let cuts = pf_cli::cutlist(&graph);
     let rows = cuts.as_array().unwrap();
-    assert_eq!(rows.len(), 7); // two cables, four loose wires, one sleeve
+    assert_eq!(rows.len(), 10); // two cables, seven loose wires, one sleeve
     let cable = rows
         .iter()
         .find(|row| row["instance"] == "plant/DATA-LINK/W1")
@@ -947,4 +947,33 @@ fn watch_rebuilds_when_a_shared_library_changes() {
     if let Err(error) = result {
         std::panic::resume_unwind(error);
     }
+}
+
+#[test]
+fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
+    let output = cli(&["check"], &source);
+    assert!(output.status.success(), "an incomplete design still builds");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("checks failed"), "{text}");
+    assert!(text.contains("insufficient"), "{text}");
+    // The wrong key is refused even though the contact counts and genders line up.
+    assert!(text.contains("demo-4/plug/B does not state that it mates with"), "{text}");
+    // Gauge alone does not clear a contact.
+    assert!(text.contains("the conductor states no insulation diameter"), "{text}");
+
+    // The stand states no mating interfaces at all. That is not a pass.
+    let stand = cli(&["check"], &stand());
+    let text = String::from_utf8(stand.stdout).unwrap();
+    assert!(text.contains("not validated: specifications are missing"), "{text}");
+    assert!(!text.contains("all applicable checks passed"), "{text}");
+
+    let findings = cli(&["findings"], &source);
+    let rows: serde_json::Value = serde_json::from_slice(&findings.stdout).unwrap();
+    assert!(rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["outcome"] == "not-applicable"));
 }

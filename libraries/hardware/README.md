@@ -12,6 +12,7 @@ imports are local and no package is downloaded automatically.
 | `process.star` | Valves, instruments, vessel variants, and tubes |
 | `mechanical.star` | Enclosures and frames |
 | `cables.star` | Cable catalogue and assembly adapters |
+| `connectors.star` | A demonstration connector family with mating and contact records |
 | `TerminalStrip.star`, `LeadEnds.star` | Reusable assemblies of physical components |
 
 `ComponentType` declares a leaf's pins, common metadata, attribute schema,
@@ -39,6 +40,12 @@ inspector will follow one contact through both and into the schematic. The
 layout is an authored grid on a nominal pitch, and each view says so in its
 `source`: it states no real cavity dimensions and is not a product drawing. A
 sourced connector family with reviewed drawings is a separate decision.
+
+`connectors.star` holds `demo-4`, a family invented for this repository. Its
+dimensions, accepted wire sizes, and insulation range are plausible round
+numbers rather than a product's; what is real is the shape of the records and
+what the checks conclude from them. Replace it with a sourced family and its
+reviewed drawings before anything here is used to buy or build hardware.
 
 Do not put supplier pinouts or new physical attributes into instance calls.
 Add or revise the type here, including its schema and reference documentation,

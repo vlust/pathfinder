@@ -285,6 +285,58 @@ with asset support. Clicking a contact region does exactly what clicking that
 contact's schematic pin does, because both name one port; nothing about identity
 lives in the artwork.
 
+### Specification records and engineering checks
+
+`@pf/specs.star` records what a manufacturer states, in the units it states it.
+`MatingInterface()` goes on a connector housing's `ComponentType`, and
+`ContactSpec()` describes one contact's accepted wire.
+
+```python
+MatingInterface(family = "demo-4", role = "plug", key = "A",
+    cavities = ["1", "2", "3", "4"],
+    mates_with = [interface_id("demo-4", "receptacle", "A")],
+    correspondence = {"1": "1", "2": "2", "3": "3", "4": "4"},
+    contacts = {"1": ContactSpec(role = "pin", termination = "crimp",
+        accepts = [mm2(0.5), mm2(0.75)], insulation = (mm(1.3), mm(2.1)))},
+    terminations = {"1": "back.1"})
+```
+
+An interface ID is `family/role/key`. Two housings mate because both records
+say so and say how their cavities correspond — never because they have the
+same contact count and opposite genders. A cavity is a hole in a housing and a
+port is an electrical connection; `terminations` is the only record joining
+them, naming the port whose wire is crimped into each cavity's contact.
+
+`Design::review()` runs with `derive_nodes`, so a saved graph is judged by the
+same rules as one straight out of the evaluator. Findings are rebuilt, never
+authored. Each reports one of four outcomes:
+
+| Outcome | Meaning |
+| --- | --- |
+| `pass` | The rule applied and was satisfied |
+| `fail` | The rule applied and was not satisfied |
+| `insufficient` | The rule could not be applied: a record is missing |
+| `not-applicable` | There is nothing here for the rule to judge |
+
+**A rule that could not be applied has not been passed.** `pf check` reports
+"not validated: specifications are missing" whenever anything is insufficient,
+however many checks passed, and never prints a green summary in that case.
+Nothing here fails a build: an incomplete design stays explorable, and
+`pf findings SOURCE` prints every finding as JSON.
+
+`mating-interface` checks each mated face; `contact-wire` checks each cavity.
+A contact judges conductor size and insulation diameter separately, because a
+wire can be the right gauge and still be too thickly insulated to fit. Sizes
+are compared in the unit they were supplied in: equal areas in two unit systems
+are reported as insufficient evidence rather than converted, since numerical
+equivalence does not prove a commercial size is approved for a contact. A
+conductor's `insulation` diameter comes from `Core(colour, gauge, insulation)`
+and stays absent unless a datasheet supplies it.
+
+Every finding's `at` lists the instances, ports, and conductors it is about,
+and the inspector renders those as links, so a finding is a way into the
+hardware rather than a line of text about it.
+
 The Electrical lens paints physical wire/core segments with their declared
 `colour`: BK, WH, BN, RD, OG, YE, GN, BU, VT, GY, PK, TQ, SR, or SN.
 Concatenated codes such as `WHBU` (or `WH/BU`) show base and stripe colours in

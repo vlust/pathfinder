@@ -332,6 +332,40 @@ impl Design {
                     "physical views belong to components, not modules",
                 ));
             }
+            // A cavity is housing geometry and a port is an electrical
+            // connection; the termination record is the only thing that
+            // crosses between them, so it is the only one checked against pins.
+            if let Some(mating) = &instance.mating {
+                let known = contacts.get(instance.path.as_str());
+                for (cavity, port) in &mating.terminations {
+                    if !mating.cavities.contains(cavity) {
+                        return Err(invalid(
+                            &instance.path,
+                            format!("a termination names cavity {cavity}, which this housing does not have"),
+                        ));
+                    }
+                    if !known.is_some_and(|names| names.contains(port.as_str())) {
+                        return Err(invalid(
+                            &instance.path,
+                            format!("cavity {cavity} terminates at {port:?}, which this component does not have"),
+                        ));
+                    }
+                }
+                for cavity in mating.contacts.keys().chain(mating.correspondence.keys()) {
+                    if !mating.cavities.contains(cavity) {
+                        return Err(invalid(
+                            &instance.path,
+                            format!("{} refers to cavity {cavity}, which it does not have", mating.id()),
+                        ));
+                    }
+                }
+                if mating.cavities.is_empty() {
+                    return Err(invalid(
+                        &instance.path,
+                        "a mating interface needs its cavity list",
+                    ));
+                }
+            }
             for id in &instance.representations {
                 let view = views
                     .get(id.as_str())
@@ -498,6 +532,9 @@ impl Design {
     /// The smallest member net names each node, so unrelated nodes keep IDs.
     pub fn derive_nodes(&mut self) -> Result<(), GraphError> {
         self.validate()?;
+        // Findings are rebuilt here with the nodes: a saved graph is judged by
+        // the same rules as one that has just come out of the evaluator.
+        self.review();
         self.instances.sort_by(|a, b| a.path.cmp(&b.path));
         self.ports.sort_by(|a, b| a.id.cmp(&b.id));
         self.nets.sort_by(|a, b| a.id.cmp(&b.id));

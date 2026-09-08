@@ -179,6 +179,123 @@ pub struct Representation {
     pub doc: Option<String>,
 }
 
+/// A measured value in the unit it was supplied in. Units are never converted:
+/// numerical equivalence between two units does not prove that a commercial
+/// wire size is approved for a contact specified in the other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Quantity {
+    pub value: f64,
+    pub unit: String,
+}
+
+impl Quantity {
+    pub fn same_size(&self, other: &Quantity) -> bool {
+        self.unit == other.unit && self.value == other.value
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HousingRole {
+    Plug,
+    Receptacle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContactRole {
+    Pin,
+    Socket,
+}
+
+/// What a contact accepts, as its manufacturer states it. An empty accepted
+/// size list means nobody has said, which is different from accepting nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContactSpec {
+    pub role: ContactRole,
+    pub termination: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepts: Vec<Quantity>,
+    /// Smallest and largest insulation diameter the contact will close over.
+    /// Separate from conductor size on purpose: a wire can be the right gauge
+    /// and still have insulation the contact cannot accept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insulation: Option<[Quantity; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// What one connector housing offers to the connector it mates with. Two
+/// products are compatible because someone said so and said how the cavities
+/// correspond, never because they have the same number of contacts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MatingInterface {
+    pub family: String,
+    pub role: HousingRole,
+    /// Polarisation variant. Two housings of one family in different keys do
+    /// not mate, so this is part of the identity rather than a note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    pub cavities: Vec<String>,
+    /// Interface IDs this housing is stated to mate with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mates_with: Vec<String>,
+    /// This housing's cavity to the mating housing's cavity.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub correspondence: BTreeMap<String, String>,
+    /// The contact installed in each cavity. A cavity with no entry has no
+    /// stated contact, which is different from having no contact.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contacts: BTreeMap<String, ContactSpec>,
+    /// Which of the component's ports carries the wire crimped into each
+    /// cavity's contact. A cavity is a hole in a housing and a port is an
+    /// electrical connection; only this record joins the two, and its absence
+    /// means nobody has recorded the termination.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub terminations: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl MatingInterface {
+    /// Family, role, and key together: what a compatible housing has to name.
+    pub fn id(&self) -> String {
+        format!(
+            "{}/{}/{}",
+            self.family,
+            match self.role {
+                HousingRole::Plug => "plug",
+                HousingRole::Receptacle => "receptacle",
+            },
+            self.key.as_deref().unwrap_or("-")
+        )
+    }
+}
+
+/// What a check concluded. "Insufficient" is a first-class answer: a rule that
+/// could not be applied has not been passed, and must never be counted as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Insufficient,
+    NotApplicable,
+}
+
+/// One engineering check's result. `at` holds the IDs the reader should be
+/// able to select: the parts, contacts, and conductors the finding is about.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Finding {
+    pub id: String,
+    pub check: String,
+    pub outcome: Outcome,
+    pub at: Vec<String>,
+    pub message: String,
+}
+
 /// A reference is a net ID or bundle ID; arrays and nested fields support interfaces.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -216,6 +333,10 @@ pub struct Instance {
     /// Graphs saved before representations existed omit it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub representations: Vec<String>,
+    /// What this housing mates with, when it is a connector and someone has
+    /// said. Absence means unstated, never "mates with anything".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mating: Option<MatingInterface>,
     #[serde(default)]
     pub properties: Attributes,
     #[serde(default)]
@@ -321,5 +442,9 @@ pub struct Design {
     /// Physical view definitions referenced by instances, stored once each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub representations: Vec<Representation>,
+    /// Engineering check results, rebuilt from the records rather than
+    /// authored, exactly as derived nodes are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<Finding>,
     pub diagnostics: Vec<Diagnostic>,
 }
