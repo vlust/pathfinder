@@ -198,6 +198,44 @@ on inspection without filling the full loom with twisted line art. Display cable
 IDs and explicit length labels; connector face insets remain available through
 the inspector. Show declared free/spare ends rather than omitting them.
 
+#### What milestone 2 leaves in place for this
+
+Reuse rather than reinvent:
+
+- **Findings, not a new reporting path.** `Design::review()` in
+  `pf-graph/src/review.rs` runs inside `derive_nodes`, so saved and
+  source-built designs are judged identically. Route membership, continuity,
+  and length checks are new checks in that engine. They report pass, fail,
+  insufficient information, or not applicable; a missing route dimension is
+  insufficient, never a fail and never a silent pass. `Finding.at` carries
+  selectable IDs and the inspector already renders them as links.
+- **`Quantity` and declared units.** Route dimensions use the existing
+  `{value, unit}` record and are never converted. Representations already
+  prove the pattern: `units` is required and an unsupported one is refused
+  rather than assumed. This is also how cut length, routed length, and
+  allowances stay separate quantities rather than one number.
+- **A drawn view is not a placement.** `representation()` is definition
+  geometry attached to a `ComponentType`; where an instance sits in a loom is
+  assembly data and belongs in the new layout record, not in a representation.
+  The two meet only through the existing stable port and contact identities.
+- **Weight already carries meaning in the Electrical lens.** A cased line is a
+  conductor; a hairline with no casing is continuity nobody authored a wire
+  for. A route section is neither, so it needs a third appearance rather than
+  a borrowed one — the same reason a loom split must not look like a splice.
+
+Deferred by choice in milestone 2, so do not build on them: photo and 3D
+assets with their bundling and comparison behaviour, and a sourced connector
+family. `demo-4` in `libraries/hardware/connectors.star` is invented and says
+so; connector face insets in the loom can use it, but nothing in the route
+model should assume real cavity geometry.
+
+Two practical notes. `pathfinder/tests/fixtures/stand-1.json` is a golden graph:
+regenerate it whenever the design shape changes, after reviewing the delta
+record by record. And `pathfinder/viewer/app.js` is now carrying the canvas,
+the inspector, the physical-view preview, and the findings list; the loom is
+the point to split projection and rendering into their own modules, as the
+delivery notes below already require.
+
 ### Validation requires explicit physical relationships
 
 Use small typed specification blocks attached to component types, and explicit
