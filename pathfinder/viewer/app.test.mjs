@@ -548,6 +548,21 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a cable with no stated construction paints a named scheme and credits it',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/SCHEME-CABLE');
+  // Both the solid rows and the scheme's first two striped rows reach the drawing.
+  for(const code of ['WH','VT','GY/PK','RD/BU'])
+    assert(await page.locator(`#canvas [data-wire-colour="${code}"]`).count()>0,code);
+  await enter(page,'plant/SCHEME-CABLE/W1');
+  await page.locator('#canvas g[data-instance="plant/SCHEME-CABLE/W1/W"] rect.box')
+    .click({position:{x:12,y:12}});await ready(page);
+  const details=await page.locator('#detail').innerText();
+  assert.match(details,/Core colours/);
+  assert.match(details,/DIN 47100/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a connection with no authored conductor stays a quiet hairline, not a second kind of wire',async()=>{
   const {page,errors}=await open('one');
   await enter(page,'plant/CAB-1');

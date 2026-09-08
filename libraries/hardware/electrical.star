@@ -32,9 +32,15 @@ Splice3 = ComponentType("hardware.Splice3", pins = {"1": Net, "2": Net, "3": Net
     continuity = [("1", "2", "splice"), ("1", "3", "splice")],
     doc = "Three wire entries joined by one physical splice.")
 EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
-TestConnector4 = ComponentType("hardware.TestConnector4", pins = {str(i): Net for i in range(1, 5)},
-    part = Part(kind = "generic-4-contact-connector"),
-    doc = "Four isolated numbered contacts for the harness examples; choose a compatible product before assembly.")
+def test_connector(contacts):
+    if contacts < 1 or contacts > 64:
+        fail("a test connector has 1 to 64 contacts")
+    return ComponentType("hardware.TestConnector%d" % contacts,
+        pins = {str(i + 1): Net for i in range(contacts)},
+        part = Part(kind = "generic-%d-contact-connector" % contacts),
+        doc = "%d isolated numbered contacts for the harness examples; choose a compatible product before assembly." % contacts)
+
+TestConnector4 = test_connector(4)
 Heatshrink = ComponentType("hardware.Heatshrink", pins = {},
     attributes = {"length": Attribute(mm, required = True), "diameter": Attribute(mm, required = True)},
     part = {"kind": "heat-shrink-sleeve"}, part_attributes = {"diameter": "diameter"})

@@ -4,13 +4,15 @@ Pairs describe construction, never electrical continuity. Shield and drain
 segments are real conductors with separately connectable ends.
 """
 load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/colours.star", _colour = "colour")
 
 def Core(colour, gauge):
-    if type(colour) != "string" or not colour.strip():
-        fail("core colour must be a nonempty string")
+    # A core states a code the viewer can actually paint, so an unreadable
+    # colour is an authoring error rather than a grey line nobody can explain.
+    checked = _colour(colour)
     if not hasattr(gauge, "unit") or gauge.unit not in ["mm2", "AWG"] or gauge.value < 0 or (gauge.unit == "mm2" and gauge.value == 0):
         fail("core gauge must be positive mm2 or a valid AWG size")
-    return {"colour": colour, "gauge": gauge}
+    return {"colour": checked, "gauge": gauge}
 
 def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}, datasheet = None, doc = None):
     if not cores:
@@ -44,9 +46,9 @@ def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}
         fail("cable conductor IDs must be simple nonempty strings")
     links = []
     for core, spec in cores.items():
-        Core(spec["colour"], spec["gauge"])
+        checked = Core(spec["colour"], spec["gauge"])
         links.append(("A." + core, "B." + core, "core", {"length": "length"},
-            {"core": core, "colour": spec["colour"], "gauge": spec["gauge"]} |
+            {"core": core, "colour": checked["colour"], "gauge": spec["gauge"]} |
             ({"pair": pair_for[core]} if core in pair_for else {})))
     for screen, spec in shields.items():
         links.append(("A." + screen, "B." + screen, "shield", {"length": "length"},

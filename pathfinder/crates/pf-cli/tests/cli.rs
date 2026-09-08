@@ -850,7 +850,7 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
     let graph = pf_eval::evaluate(&source).unwrap();
     let cuts = pf_cli::cutlist(&graph);
     let rows = cuts.as_array().unwrap();
-    assert_eq!(rows.len(), 6); // one cable, four loose wires, one sleeve
+    assert_eq!(rows.len(), 7); // two cables, four loose wires, one sleeve
     let cable = rows
         .iter()
         .find(|row| row["instance"] == "plant/DATA-LINK/W1")

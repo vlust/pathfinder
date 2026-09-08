@@ -2241,16 +2241,7 @@
         "ITF": {
           "type": "Field"
         },
-        "colours": [
-          "WH",
-          "BN",
-          "GN",
-          "YE",
-          "GY",
-          "PK",
-          "BU",
-          "RD"
-        ],
+        "colours": null,
         "core_colours": {
           "1": "WH",
           "2": "BN",
@@ -2441,10 +2432,7 @@
         "ITF": {
           "type": "Rtd2Wire"
         },
-        "colours": [
-          "WH",
-          "BN"
-        ],
+        "colours": null,
         "core_colours": {
           "1": "WH",
           "2": "BN"
@@ -2523,10 +2511,7 @@
         "ITF": {
           "type": "Loop420"
         },
-        "colours": [
-          "WH",
-          "BN"
-        ],
+        "colours": null,
         "core_colours": {
           "1": "WH",
           "2": "BN"
@@ -2605,10 +2590,7 @@
         "ITF": {
           "type": "DigitalOut24V"
         },
-        "colours": [
-          "WH",
-          "BN"
-        ],
+        "colours": null,
         "core_colours": {
           "1": "WH",
           "2": "BN"
@@ -2687,10 +2669,7 @@
         "ITF": {
           "type": "DigitalOut24V"
         },
-        "colours": [
-          "WH",
-          "BN"
-        ],
+        "colours": null,
         "core_colours": {
           "1": "WH",
           "2": "BN"
@@ -4807,7 +4786,7 @@
     },
     {
       "id": "bundle:plant/W-FIELD-1/W1:io.shd",
-      "interface": "@pf/generics/Cable.star:40:17-44",
+      "interface": "@pf/generics/Cable.star:51:17-44",
       "fields": {
         "a": "plant/W-FIELD-1/W1/net:io.shd.a",
         "b": "plant/W-FIELD-1/W1/net:io.shd.b"
@@ -4843,7 +4822,7 @@
     },
     {
       "id": "bundle:plant/W101:io.shd",
-      "interface": "@pf/generics/Cable.star:40:17-44",
+      "interface": "@pf/generics/Cable.star:51:17-44",
       "fields": {
         "a": "plant/W101/net:io.shd.a",
         "b": "plant/W101/net:io.shd.b"
@@ -4851,7 +4830,7 @@
     },
     {
       "id": "bundle:plant/W102:io.shd",
-      "interface": "@pf/generics/Cable.star:40:17-44",
+      "interface": "@pf/generics/Cable.star:51:17-44",
       "fields": {
         "a": "plant/W102/net:io.shd.a",
         "b": "plant/W102/net:io.shd.b"
@@ -4859,7 +4838,7 @@
     },
     {
       "id": "bundle:plant/W103:io.shd",
-      "interface": "@pf/generics/Cable.star:40:17-44",
+      "interface": "@pf/generics/Cable.star:51:17-44",
       "fields": {
         "a": "plant/W103/net:io.shd.a",
         "b": "plant/W103/net:io.shd.b"
@@ -4867,7 +4846,7 @@
     },
     {
       "id": "bundle:plant/W104:io.shd",
-      "interface": "@pf/generics/Cable.star:40:17-44",
+      "interface": "@pf/generics/Cable.star:51:17-44",
       "fields": {
         "a": "plant/W104/net:io.shd.a",
         "b": "plant/W104/net:io.shd.b"

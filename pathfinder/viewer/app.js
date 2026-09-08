@@ -280,6 +280,9 @@
       .map(key=>[key === "mpn" ? "Part number" : key,record.part[key]]));
     factsTable(panel,"Attributes",Object.entries(record.properties?.attributes || {}));
     const spec=record.part?.spec;
+    // Where a core's colour came from. A product states its own construction;
+    // a generic cable borrows an order from a named scheme, and has to say so.
+    if (spec?.colour_scheme) factsTable(panel,"Core colours",[["Scheme",spec.colour_scheme]]);
     if (spec?.pairs) factsTable(panel,"Twisted pairs",Object.entries(spec.pairs).map(([pair,cores])=>[pair,Array.isArray(cores) ? cores.join(" / ") : cores]));
     if (spec?.shields) factsTable(panel,"Shields",Object.entries(spec.shields).map(([screen,value])=>[
       screen,Array.isArray(value?.layers) && Array.isArray(value?.cores)

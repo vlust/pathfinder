@@ -989,3 +989,78 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}
         );
     }
 }
+
+#[test]
+fn conductor_colours_must_be_codes_the_drawing_can_paint() {
+    // A code nobody can draw is an authoring mistake, not a grey line on screen.
+    for (colours, message) in [
+        (r#"{"1": "ZZ", "2": "BN"}"#, "unknown colour code"),
+        (r#"{"1": "WHBUGNYE", "2": "BN"}"#, "one base code and up to two stripe codes"),
+        (r#"{"1": "WHWH", "2": "BN"}"#, "cannot repeat a code"),
+        (r#"{"1": "WHB", "2": "BN"}"#, "unknown colour code"),
+    ] {
+        let source = format!(
+            r#"
+T = interface(p = Net, n = Net)
+C = Module("@pf/generics/Cable.star")
+C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}, core_colours = {colours})
+"#
+        );
+        let error = Project::new(&[("plant.star", &source)])
+            .build()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(message), "{colours}: {error}");
+    }
+}
+
+#[test]
+fn a_cable_without_stated_colours_names_the_scheme_it_borrowed() {
+    let source = r#"
+T = interface(a = Net, b = Net, c = Net, d = Net, e = Net)
+C = Module("@pf/generics/Cable.star")
+C(name = "W", ITF = T, A = T("A"), B = T("B"))
+"#;
+    let graph = Project::new(&[("plant.star", source)]).build().unwrap();
+    let colours: Vec<_> = graph
+        .segments
+        .iter()
+        .filter(|s| s.kind == "core")
+        .map(|s| s.attrs["colour"].as_str().unwrap())
+        .collect();
+    assert_eq!(colours, ["WH", "BN", "GN", "YE", "GY"]);
+    let cable = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/W/W")
+        .unwrap();
+    assert_eq!(
+        cable.part.as_ref().unwrap().attrs["spec"]["colour_scheme"],
+        json!("DIN 47100")
+    );
+}
+
+#[test]
+fn stated_core_colours_leave_no_scheme_to_credit() {
+    let source = r#"
+T = interface(p = Net, n = Net)
+C = Module("@pf/generics/Cable.star")
+C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH/BU", "2": "BN"})
+"#;
+    let graph = Project::new(&[("plant.star", source)]).build().unwrap();
+    let core = graph
+        .segments
+        .iter()
+        .find(|s| s.attrs.get("core") == Some(&json!("1")))
+        .unwrap();
+    // A separator is a spelling, not a different product: one stored form.
+    assert_eq!(core.attrs["colour"], "WHBU");
+    let cable = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/W/W")
+        .unwrap();
+    assert!(cable.part.as_ref().unwrap().attrs["spec"]
+        .get("colour_scheme")
+        .is_none());
+}

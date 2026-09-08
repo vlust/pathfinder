@@ -1,8 +1,8 @@
 # Harness construction showcase
 
 A small companion to the process stand. Hardware definitions live in
-[`libraries/hardware`](../../libraries/hardware/README.md); the two example
-sheets only instantiate and connect them.
+[`libraries/hardware`](../../libraries/hardware/README.md); the example sheets
+only instantiate and connect them.
 
 ```sh
 cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/harnessing/plant.star -o out/harnessing
@@ -21,6 +21,11 @@ Open `out/harnessing/index.html` and enter one of the assemblies:
   a black loopback between pins of one connector, unused contacts, and a
   separately counted heat-shrink sleeve. The red material totals 1200 mm;
   the cable in DATA-LINK is one 2500 mm cut, irrespective of core count.
+- **SCHEME-CABLE:** a twelve-core generic cable with no manufacturer and no
+  stated construction, so it takes its core order from DIN 47100 and records
+  the scheme it borrowed. Cores 1–10 are solid; 11 (grey/pink) and 12
+  (red/blue) are the scheme's first striped rows. Contact numbering here is
+  this sheet's own choice — a colour scheme never decides a pinout.
 
 The cable definition is central:
 

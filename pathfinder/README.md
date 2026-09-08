@@ -245,14 +245,26 @@ another assembly, so a potential can be read across the drawings it reaches.
 The Electrical lens paints physical wire/core segments with their declared
 `colour`: BK, WH, BN, RD, OG, YE, GN, BU, VT, GY, PK, TQ, SR, or SN.
 Concatenated codes such as `WHBU` (or `WH/BU`) show base and stripe colours in
-order; up to three colours are supported. These are display swatches, not a
-standard core-assignment scheme. Unspecified/unrecognized colours and folded
-multi-conductor connections use neutral grey, with explanations in connection
-details. Logical connections without an identified wire use dashed grey.
-Termination stubs inherit colour only from one unambiguous adjacent conductor;
-colour is never propagated through a whole potential. System overview retains
+order; up to three colours are supported, and stripe order is part of a
+colour's identity. `@pf/colours.star` holds both the code table and the
+`colour(code)` check that new definitions go through, so a code the drawing
+cannot paint fails at the source instead of arriving as an unexplained grey
+line. Unspecified colours and folded multi-conductor connections use neutral
+grey, with explanations in connection details. A connection with no authored
+conductor behind it is not a wire at all: it draws as a thin dashed hairline
+with no casing, listed in the legend as "No conductor authored". Termination
+stubs inherit colour only from one unambiguous adjacent conductor; colour is
+never propagated through a whole potential. System overview retains
 electrical/fluidic domain colours. Both themes outline wires for contrast;
 selection and comparison colours stay on the outline.
+
+A code names one conductor; a *scheme* names an order. `din47100(n)` returns
+the first `n` core colours of DIN 47100, transcribed from a cited source and
+capped at the rows that were actually transcribed. `fixture_core_colours(n)`
+is the old repeating ten-colour palette for fixtures and is not a standard;
+`iec_pair_colours` remains as an alias for it, under a name it never earned.
+A scheme decides nothing about a pinout, and a manufacturer's own construction
+always takes precedence over one.
 
 The node is the whole potential: every net joined by a physical segment, with
 its branches. Components never implicitly join their own ports, so a closed
@@ -581,8 +593,10 @@ Cable(name = "W1", ITF = Signals, A = source, B = destination,
 ```
 
 Allocated core segments record `core` and `circuit` alongside colour, gauge,
-and length. Without allocation, existing `colours` lists remain in interface
-field order. Assignments are explicit design data, not manufacturer validation.
+and length. Without allocation, a `colours` list is taken in interface field
+order; with neither, the generic cable takes its core order from DIN 47100 and
+records `colour_scheme` in its part spec, so the inspector can say where the
+colours came from. A stated construction credits no scheme. Assignments are explicit design data, not manufacturer validation.
 The stand example's numbered terminal strips accept `positions` and reject
 positions outside their configured capacity. Unused positions contain spare
 through-terminals with the same continuity as allocated ones.

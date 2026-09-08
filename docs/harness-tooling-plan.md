@@ -6,9 +6,12 @@ Quick sprint: Electrical now renders solid and ordered striped conductor colours
 with neutral fallbacks and colour-preserving trace/comparison outlines. A connection
 with no authored conductor is a thin dashed hairline with no casing, named in the
 legend and the inspector, so stating continuity never looks like drawing a wire.
-Both themes and System overview behavior are covered by browser checks. Named
-assignment schemes and stricter source colour validation remain deferred. Preview:
-`out/harnessing/index.html`; visual checks: `out/viewer-wire-colours-{light,dark}.png`.
+Colour codes are now checked where they are authored, and `din47100` is a first
+named scheme with a cited source, kept separate from the fixture palette it
+replaces. Both themes and System overview behavior are covered by browser
+checks. Preview: `out/harnessing/index.html`; visual checks:
+`out/viewer-wire-colours-{light,dark}.png`. Milestone 1 is complete; milestone 2
+is next.
 
 The next product focus is an interactive harness document for experimentation,
 assembly understanding, and fault tracing. This plan follows the shared component
@@ -78,6 +81,14 @@ named core/pair assignment schemes. Add explicitly identified, source-checked
 schemes incrementally. Retain a compatibility alias for the fixture palette
 without presenting it as a verified IEC scheme. Manufacturer cable construction
 takes precedence over a generic scheme; a scheme does not define connector pinout.
+
+Done: `@pf/colours.star` holds the code table, the `colour(code)` check every
+new definition passes through, `din47100(n)` transcribed from a cited source,
+and `fixture_core_colours` with `iec_pair_colours` kept as an alias. A generic
+cable that consulted a scheme records `colour_scheme` so the inspector can say
+where its colours came from; a stated construction credits nothing.
+`examples/harnessing/scheme-cable.star` shows twelve cores including the
+scheme's first two striped rows.
 
 ### Component representations are structured attachments
 
