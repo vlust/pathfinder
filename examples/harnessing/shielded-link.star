@@ -9,8 +9,18 @@ load("@hardware/electrical.star", "TestConnector4", "EarthStud")
 a = TestConnector4("X1")
 b = TestConnector4("X2")
 earth = EarthStud("PE1")
-Belden9842("W1", length = mm(2500), pins = {
-    "A.1": a["1"], "A.2": a["2"], "A.3": a["3"], "A.4": a["4"],
-    "B.1": b["1"], "B.2": b["2"], "B.3": b["4"], "B.4": b["3"], "A.D": earth.PE})
+Belden9842(
+    "W1",
+    length = mm(2500),
+    a1 = a.p1,
+    a2 = a.p2,
+    a3 = a.p3,
+    a4 = a.p4,
+    b1 = b.p1,
+    b2 = b.p2,
+    b3 = b.p4,
+    b4 = b.p3,
+    aD = earth.PE,
+)
 Harness(name = "DATA-LINK")
 View(lens = "electrical")

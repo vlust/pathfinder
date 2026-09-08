@@ -3,7 +3,7 @@
 Pin and attribute declarations live here; assemblies only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
-load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
 load("@pf/symbols.star", "Terminal", "Ferrule")
 load("@pf/representations.star", "connector_faces")
 
@@ -15,19 +15,22 @@ CrimpFerrule = ComponentType("hardware.CrimpFerrule", pins = {"core": Net, "lead
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "ferrule"}, part_attributes = {"gauge": "gauge"},
     continuity = [("core", "lead", "crimp")], symbol = Ferrule)
-CurrentInput = ComponentType("hardware.CurrentInput", pins = {"1": Net, "2": Net},
+CurrentInput = ComponentType("hardware.CurrentInput", pins = {"p": Pin("1", Net), "n": Pin("2", Net)},
     part = Part(kind = "current-input-card"))
-DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {"1": Net, "2": Net, "3": Net, "4": Net},
+DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {
+    "out1": Pin("1", Net), "ret1": Pin("2", Net),
+    "out2": Pin("3", Net), "ret2": Pin("4", Net)},
     part = Part(kind = "digital-output-card"))
 def rtd_input(channels):
     if channels < 1 or channels > 8:
         fail("RTD input supports 1 to 8 channels")
     return ComponentType("hardware.RtdInput%d" % channels,
-        pins = {str(i + 1): Net for i in range(channels * 2)},
+        pins = {"ch%d_%s" % (i + 1, pole): Pin(str(2 * i + offset + 1), Net)
+            for i in range(channels) for offset, pole in enumerate(["p", "n"])},
         part = Part(kind = "rtd-input-card", channels = channels))
 
 # Splices have distinct wire-entry points and a declared common potential.
-Splice3 = ComponentType("hardware.Splice3", pins = {"1": Net, "2": Net, "3": Net},
+Splice3 = ComponentType("hardware.Splice3", pins = {"p1": Pin("1", Net), "p2": Pin("2", Net), "p3": Pin("3", Net)},
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "three-way-splice"}, part_attributes = {"gauge": "gauge"},
     continuity = [("1", "2", "splice"), ("1", "3", "splice")],
@@ -41,7 +44,7 @@ def test_connector(contacts, columns = 2):
     # contact in either one selects the same physical contact, because the
     # regions are bound by contact name rather than by where they sit.
     return ComponentType("hardware.TestConnector%d" % contacts,
-        pins = {name: Net for name in names},
+        pins = {"p" + name: Pin(name, Net) for name in names},
         part = Part(kind = "generic-%d-contact-connector" % contacts),
         representations = connector_faces("hardware.TestConnector%d" % contacts, names, columns),
         doc = """%d isolated numbered contacts for the harness examples; choose a compatible product before assembly.

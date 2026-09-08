@@ -50,6 +50,8 @@ impl<'v> StarlarkValue<'v> for NetValue {
 pub(crate) struct ComponentValue {
     pub path: String,
     pub pins: BTreeMap<String, NetValue>,
+    // Source-level names are views of the same physical ports, never new ports.
+    pub pin_aliases: BTreeMap<String, String>,
 }
 starlark_simple_value!(ComponentValue);
 
@@ -62,11 +64,20 @@ impl fmt::Display for ComponentValue {
 #[starlark_value(type = "component")]
 impl<'v> StarlarkValue<'v> for ComponentValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        self.pins.get(attribute).map(|net| heap.alloc(net.clone()))
+        let physical = self
+            .pin_aliases
+            .get(attribute)
+            .map(String::as_str)
+            .unwrap_or(attribute);
+        self.pins.get(physical).map(|net| heap.alloc(net.clone()))
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        self.pins.keys().cloned().collect()
+        self.pins
+            .keys()
+            .chain(self.pin_aliases.keys())
+            .cloned()
+            .collect()
     }
 
     fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {

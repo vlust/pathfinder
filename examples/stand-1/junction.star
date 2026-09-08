@@ -6,7 +6,7 @@ side of the same terminals, at the same potential under different names.
 """
 load("//lib/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/mechanical.star", "JunctionEnclosure")
-ITF = config("ITF", Interface)
+ITF = config("ITF", )
 positions = config("positions", dict)
 field = io("field", ITF)
 temperature = io("temperature", Rtd2Wire)

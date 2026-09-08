@@ -3,7 +3,7 @@
 Pairs describe construction, never electrical continuity. Shield and drain
 segments are real conductors with separately connectable ends.
 """
-load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
 load("@pf/colours.star", _colour = "colour")
 
 def Core(colour, gauge, insulation = None):
@@ -19,7 +19,7 @@ def Core(colour, gauge, insulation = None):
         fail("core insulation diameter must be a positive mm value")
     return {"colour": checked, "gauge": gauge} | ({"insulation": insulation} if insulation != None else {})
 
-def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}, datasheet = None, doc = None):
+def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}, datasheet = None, doc = None, pin_names = {}):
     if not cores:
         fail("a cable needs at least one core")
     pair_for = {}
@@ -64,12 +64,23 @@ def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}
             links.append(("A." + drain, "B." + drain, "drain", {"length": "length"},
                 {"core": drain, "shield": screen, "gauge": spec["drain_gauge"]}))
             links.append(("A." + screen, "A." + drain, "shield-bond"))
-    Constructor = ComponentType(type_name, pins = {end + "." + pin: Net for end in ["A", "B"] for pin in all_ids},
+    physical_pins = [end + "." + pin for end in ["A", "B"] for pin in all_ids]
+    names = dict(pin_names)
+    if any([physical not in physical_pins for physical in names.values()]):
+        fail("cable pin_names refers to an unknown physical pin")
+    if len(names.values()) != len({physical: True for physical in names.values()}):
+        fail("cable pin_names assigns a physical pin more than once")
+    # Leave unaliased markings available through the physical pins dictionary.
+    if any([parameter in physical_pins for parameter in names]):
+        fail("cable pin_names must not shadow physical markings")
+    declared = {physical: Net for physical in physical_pins if physical not in names.values()} | {
+        parameter: Pin(physical, Net) for parameter, physical in names.items()}
+    Constructor = ComponentType(type_name, pins = declared,
         attributes = {"length": Attribute(mm, required = True)},
         part = {"kind": "cable", "spec": {"cores": cores, "pairs": pairs, "shields": shields, "jacket": jacket}} | part,
         datasheet = datasheet, doc = doc, continuity = links)
-    def instantiate(name, pins = {}, length = None, tag = None):
+    def instantiate(name, pins = {}, length = None, tag = None, **connections):
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
-        return Constructor(name, pins = pins, length = length, tag = tag)
+        return Constructor(name, pins = pins, length = length, tag = tag, **connections)
     return instantiate

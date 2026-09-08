@@ -521,7 +521,7 @@ with the standard dialect and these additional globals:
 |---|---|
 | `Net(name=None)` | Create an electrical net |
 | `Line(name=None)` | Create a fluidic net |
-| `Component(name, *, pins=None, part=None, segments=None, properties=None, tag=None, prefix=None, doc=None)` | Declare a leaf component and return its port handles; an optional prefix is recorded in properties, and `doc` documents this component |
+| `Component(name, *, pins=None, pin_aliases=None, part=None, segments=None, properties=None, tag=None, prefix=None, doc=None)` | Declare a leaf component and return its port handles; `pin_aliases` maps source names to existing physical pins, an optional prefix is recorded in properties, and `doc` documents this component |
 | `Part(**fields)` | Capture arbitrary JSON part metadata |
 | `segment(a, b, *, kind="wire", **attrs)` | Declare unconditional continuity between two nets in the same domain |
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
@@ -727,18 +727,36 @@ Watch includes the manifest and configured libraries; edits rebuild dependents.
 
 ```python
 # In the shared library, declare the type once.
-load("@pf/components.star", "ComponentType", "Attribute")
-Terminal = ComponentType("company.Terminal", pins = {"1": Net, "2": Net},
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+Terminal = ComponentType("company.Terminal", pins = {
+    "a": Pin("1", Net),
+    "b": Pin("2", Net),
+},
     attributes = {"rating": Attribute(int, required = True),
                   "finish": Attribute(str, default = "tin", allowed = ["tin", "silver"])},
     part = Part(kind = "terminal"),
     datasheet = "https://example.com/terminal.pdf",
     continuity = [("1", "2", "terminal")], doc = "A two-entry through-terminal.")
 # In an assembly, import Terminal and instantiate it.
-x = Terminal("X1", pins = {"1": supply, "2": load_net}, rating = 24)
+x = Terminal("X1", a = supply, b = load_net, rating = 24)
 ```
 
-The constructor rejects unknown attributes, wrong types, missing required
+`Pin(physical, domain, required = False, doc = "")` binds a named parameter to
+a physical marking. Here `a=` and `x.a` refer to contact `1`; `x["1"]` still
+accesses the same net. A declaration such as `"well": Line` is shorthand when
+the parameter and physical marking are identical. Parameters must be valid
+identifiers and cannot collide with attributes or constructor metadata.
+Continuity, symbols, mating definitions, and exported graphs keep the physical
+markings; aliases do not create extra ports or change their identities.
+
+The physical form `pins = {"1": supply, "2": load_net}` remains supported.
+Supplying the same contact through both forms is an error, even if the nets
+match. Omitted optional pins receive fresh nets that can be connected through
+the returned handles. `required = True` requires a connection at construction,
+through either form. Explicit `None` is rejected for named pin parameters;
+the physical map retains its existing `None` behavior for optional pins.
+
+The constructor rejects unknown parameters, wrong types, missing required
 values, disallowed values, unknown pins, and pin-domain mismatches. Omitted pins
 receive fresh nets in their declared domains. `Attribute` supports scalar and
 quantity types, plus lists/dictionaries; nested container contents are not
@@ -759,8 +777,11 @@ BOM grouping. Continuity tuples may also map declared attributes to segment
 properties and supply fixed construction data; see `std/harness.star`.
 
 `CableType` and `Core` in `@pf/harness.star` define a cable's actual numbered
-conductors, colours, gauges, twist groups, shield groups, and drains. Its
-instances accept pins, length, and tag. `awg(0..40)` records AWG directly; no
+conductors, colours, gauges, twist groups, shield groups, and drains. A definition
+can expose named ends with `pin_names = {"a": "A.1", "b": "B.1"}`; its instances
+then accept `Wire("W1", a = source, b = sink, length = mm(250))`, and `wire.a`
+accesses the original `A.1` port. The physical `pins` map and `tag` remain
+available. `awg(0..40)` records AWG directly; no
 AWG/mm² conversion is performed. `mm2()` remains supported. Pair membership
 creates no continuity; screens and drains have physical pins and segments.
 See the [harness showcase](../examples/harnessing/README.md) and the

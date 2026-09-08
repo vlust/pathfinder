@@ -29,22 +29,30 @@ See [Zed language configuration](https://zed.dev/docs/configuring-languages) and
 ## Write the assembly as a reviewable design
 
 For small designs, write one named component or module instantiation per physical
-item. Give ordinary circuit nets and interfaces meaningful names. State physical
-pin and core assignments in literal maps, one entry per line when a map is large.
+item. Give ordinary circuit nets and interfaces meaningful names. Connect leaf
+components through their declared pin parameters. State configurable contact
+and core assignments in literal maps, one entry per line when a map is large.
 An engineer should be able to search for a contact designation and read the
 connection without calculating an index or mentally expanding a comprehension.
 
 ```python
 temperature = Rtd2Wire("tank_temperature")
-Pt100Probe("TT-101", pins = {
-    "1": temperature.p,
-    "2": temperature.n,
-    "well": tank.well1,
-})
+probe = Pt100Probe("TT-101",
+    p = temperature.p,
+    n = temperature.n,
+    well = tank.well1)
 Cable(name = "W101", ITF = Rtd2Wire,
     A = temperature, B = jb.temperature,
     core_map = {"p": "1", "n": "2"}, length = mm(2500))
 ```
+
+The shared probe definition declares `"p": Pin("1", Net)` and
+`"n": Pin("2", Net)`. Thus `p=` and `probe.p` refer to physical contact `1`.
+Typos, duplicate assignments, and wrong connection domains fail evaluation.
+Omitted optional pins remain available through named handles for later wiring;
+definitions can use `required = True` to demand a connection at construction.
+The older physical `pins` dictionaries remain supported. These parameters are
+validated by the evaluator; they do not yet provide Zed completion.
 
 Keep circuit names separate from physical markings: `temperature.p` describes
 intent; contact `7` and core `1` identify different pieces of hardware. A shared

@@ -1,5 +1,5 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
-load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
@@ -19,9 +19,9 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     carries no continuity, and the coil is not part of the process path.
     """)
 VentBoundary = ComponentType("hardware.VentBoundary", pins = {"port": Line}, symbol = Vent)
-PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"process": Line, "1": Net, "2": Net},
+PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"process": Line, "p": Pin("1", Net), "n": Pin("2", Net)},
     part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource})
-Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"1": Net, "2": Net, "well": Line},
+Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"p": Pin("1", Net), "n": Pin("2", Net), "well": Line},
     part = Part(kind = "Pt100-probe"), symbol = {"electrical": Rtd, "fluidic": Well},
     doc = "Temperature measurement at the tank well.")
 def tank_type(wells):

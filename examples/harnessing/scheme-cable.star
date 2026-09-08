@@ -26,33 +26,35 @@ Multi = interface(
 A = Multi("A")
 B = Multi("B")
 Cable(name = "W1", ITF = Multi, A = A, B = B, length = mm(1500))
-Connector12("X1", pins = {
-    "1": A.c1,
-    "2": A.c2,
-    "3": A.c3,
-    "4": A.c4,
-    "5": A.c5,
-    "6": A.c6,
-    "7": A.c7,
-    "8": A.c8,
-    "9": A.c9,
-    "10": A.c10,
-    "11": A.c11,
-    "12": A.c12,
-})
-Connector12("X2", pins = {
-    "1": B.c1,
-    "2": B.c2,
-    "3": B.c3,
-    "4": B.c4,
-    "5": B.c5,
-    "6": B.c6,
-    "7": B.c7,
-    "8": B.c8,
-    "9": B.c9,
-    "10": B.c10,
-    "11": B.c11,
-    "12": B.c12,
-})
+Connector12(
+    "X1",
+    p1 = A.c1,
+    p2 = A.c2,
+    p3 = A.c3,
+    p4 = A.c4,
+    p5 = A.c5,
+    p6 = A.c6,
+    p7 = A.c7,
+    p8 = A.c8,
+    p9 = A.c9,
+    p10 = A.c10,
+    p11 = A.c11,
+    p12 = A.c12,
+)
+Connector12(
+    "X2",
+    p1 = B.c1,
+    p2 = B.c2,
+    p3 = B.c3,
+    p4 = B.c4,
+    p5 = B.c5,
+    p6 = B.c6,
+    p7 = B.c7,
+    p8 = B.c8,
+    p9 = B.c9,
+    p10 = B.c10,
+    p11 = B.c11,
+    p12 = B.c12,
+)
 Harness(name = "SCHEME-CABLE")
 View(lens = "electrical")

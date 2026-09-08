@@ -14,4 +14,4 @@ a = io("a", ITF)
 b = io("b", ITF)
 View(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields), lens = "electrical", draw = "box")
 
-[CrimpFerrule(assigned[f], pins = {"core": a[f], "lead": b[f]}, gauge = gauge) for f in ITF.fields]
+[CrimpFerrule(assigned[f], core = a[f], lead = b[f], gauge = gauge) for f in ITF.fields]

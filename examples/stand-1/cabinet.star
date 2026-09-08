@@ -18,19 +18,14 @@ card = ITF("card")
 Connector(name = "X10", ITF = ITF, face = x10, back = back, gender = "female", pinout = pinout)
 Strip(name = "X1", ITF = ITF, a = back, b = card, n = n_terminals, positions = positions)
 RtdInput = rtd_input(1)
-RtdInput("A_RTD", pins = {
-    "1": card.rtd1_p,
-    "2": card.rtd1_n,
-})
-CurrentInput("A_AI", pins = {
-    "1": card.loop_p,
-    "2": card.loop_n,
-})
-DigitalOutput("A_DO", pins = {
-    "1": card.fill_out,
-    "2": card.fill_ret,
-    "3": card.vent_out,
-    "4": card.vent_ret,
-})
+RtdInput("A_RTD", ch1_p = card.rtd1_p, ch1_n = card.rtd1_n)
+CurrentInput("A_AI", p = card.loop_p, n = card.loop_n)
+DigitalOutput(
+    "A_DO",
+    out1 = card.fill_out,
+    ret1 = card.fill_ret,
+    out2 = card.vent_out,
+    ret2 = card.vent_ret,
+)
 CabinetEnclosure("ENCLOSURE")
 Cabinet(name = "CAB-1")

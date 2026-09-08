@@ -25,12 +25,12 @@ splice = Splice3("SP1")
 
 # Three cuts joined at the splice, two that pass the breakout unchanged, and
 # one nobody has routed.
-RedWire("W1", pins = {"A.1": x1["1"], "B.1": splice["1"]}, length = mm(700))
-RedWire("W2", pins = {"A.1": splice["2"], "B.1": x2["1"]}, length = mm(500))
-RedWire("W3", pins = {"A.1": splice["3"], "B.1": x3["1"]}, length = mm(600))
-BlackWire("W4", pins = {"A.1": x1["2"], "B.1": x2["2"]}, length = mm(1100))
-ThinWire("W5", pins = {"A.1": x1["3"], "B.1": x3["2"]}, length = mm(900))
-UnmeasuredWire("W6", pins = {"A.1": x1["4"], "B.1": x2["3"]}, length = mm(1100))
+RedWire("W1", a = x1.p1, b = splice.p1, length = mm(700))
+RedWire("W2", a = splice.p2, b = x2.p1, length = mm(500))
+RedWire("W3", a = splice.p3, b = x3.p1, length = mm(600))
+BlackWire("W4", a = x1.p2, b = x2.p2, length = mm(1100))
+ThinWire("W5", a = x1.p3, b = x3.p2, length = mm(900))
+UnmeasuredWire("W6", a = x1.p4, b = x2.p3, length = mm(1100))
 
 Harness(name = "SPLIT-HARNESS")
 View(lens = "electrical")

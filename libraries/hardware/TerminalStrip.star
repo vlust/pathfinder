@@ -16,5 +16,5 @@ a = io("a", ITF)
 b = io("b", ITF)
 View(kind = "terminal strip", lens = "electrical")
 
-[SpringTerminal(assigned[f], pins = {"a": a[f], "b": b[f]}) for f in ITF.fields]
+[SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields]
 [SpringTerminal(p, purpose = "Spare") for p in available if p not in assigned.values()]

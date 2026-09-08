@@ -10,7 +10,7 @@ insulation range say so.
 Replace this with a sourced family and its reviewed drawings before anything
 here is used to buy or build hardware.
 """
-load("@pf/components.star", "ComponentType")
+load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "connector_faces")
 load("@pf/specs.star", "ContactSpec", "MatingInterface", "interface_id")
 
@@ -40,8 +40,8 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
                  for cavity in contacts if cavity != missing_contact}
     return ComponentType("hardware.Demo4.%s.%s" % (role, key),
         pins = {
-            "face.1": Net, "face.2": Net, "face.3": Net, "face.4": Net,
-            "back.1": Net, "back.2": Net, "back.3": Net, "back.4": Net,
+            "face1": Pin("face.1", Net), "face2": Pin("face.2", Net), "face3": Pin("face.3", Net), "face4": Pin("face.4", Net),
+            "back1": Pin("back.1", Net), "back2": Pin("back.2", Net), "back3": Pin("back.3", Net), "back4": Pin("back.4", Net),
         },
         part = Part(kind = "demo-4-" + role, key = key),
         continuity = [

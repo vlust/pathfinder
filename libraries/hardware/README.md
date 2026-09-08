@@ -21,6 +21,13 @@ for declared attributes. `Module` remains the reusable assembly mechanism.
 Parametric types such as `rtd_input(channels)` define a family in this library;
 a system sheet selects a variant rather than inventing a device inline.
 
+Named pin parameters keep connections readable: `Pt100Probe("TT-101", p =
+temperature.p, n = temperature.n)` uses the type's `Pin("1", Net)` and
+`Pin("2", Net)` declarations. Connector handles such as `x1.p1` retain physical
+marking `1`, and `RedWire("W1", a = x1.p1, b = x2.p1, length = mm(250))` retains
+cable ends `A.1` and `B.1`. Physical pin maps remain supported for configurable
+assemblies. Reports and geometry always use the original physical markings.
+
 Most entries are explicitly generic design specifications carried over from the
 stand example. Centralizing them does not turn them into orderable vendor parts.
 They still need product selection or fabrication drawings and tolerances. The

@@ -43,7 +43,7 @@ fn component_types_reject_undeclared_fields_wrong_domains_and_invalid_defaults()
         ("Device(\"A\", rating = 30)", "expects bar"),
         (
             "Device(\"A\", rating = bar(30), typo = 1)",
-            "undeclared attribute typo",
+            "unknown parameter typo",
         ),
         (
             "Device(\"A\", rating = bar(30), mode = \"BAD\")",
@@ -63,11 +63,11 @@ fn component_types_reject_undeclared_fields_wrong_domains_and_invalid_defaults()
         ),
         (
             "Device(\"A\", rating = bar(30), properties = {})",
-            "undeclared attribute properties",
+            "unknown parameter properties",
         ),
         (
             "Device(\"A\", rating = bar(30), datasheet = \"https://example.com/other\")",
-            "undeclared attribute datasheet",
+            "unknown parameter datasheet",
         ),
         (
             "Attribute(int, default = \"bad\")",

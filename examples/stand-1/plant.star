@@ -18,36 +18,59 @@ JunctionBox = Module("junction.star")
 FieldHarness = Module("harness.star")
 
 # Equipment definitions live in the shared library; this sheet selects and connects instances.
-gn2 = GasSupply("GN2-SUPPLY", pins = {"port": Line("supply")}, pressure = bar(200))
-hv = IsolationValve("HV-001", pins = {"a": Line("hv_a"), "b": Line("hv_b")})
-reg = PressureRegulator("PR-100", pins = {"inlet": Line("reg_in"), "outlet": Line("reg_out")}, outlet_pressure = bar(30))
+gn2 = GasSupply("GN2-SUPPLY", port = Line("supply"), pressure = bar(200))
+hv = IsolationValve("HV-001", a = Line("hv_a"), b = Line("hv_b"))
+reg = PressureRegulator("PR-100", inlet = Line("reg_in"), outlet = Line("reg_out"), outlet_pressure = bar(30))
 fill = DigitalOut24V("fill")
 vent_coil = DigitalOut24V("vent_coil")
-fv = NormallyClosedSolenoid("FV-201", pins = {"a": Line("fill_a"), "b": Line("fill_b"), "A1": fill.out, "A2": fill.ret}, tag = "FV-201")
-vv = NormallyClosedSolenoid("VV-202", pins = {"a": Line("vent_a"), "b": Line("vent_b"), "A1": vent_coil.out, "A2": vent_coil.ret}, tag = "VV-202")
+fv = NormallyClosedSolenoid(
+    "FV-201",
+    a = Line("fill_a"),
+    b = Line("fill_b"),
+    A1 = fill.out,
+    A2 = fill.ret,
+    tag = "FV-201",
+)
+vv = NormallyClosedSolenoid(
+    "VV-202",
+    a = Line("vent_a"),
+    b = Line("vent_b"),
+    A1 = vent_coil.out,
+    A2 = vent_coil.ret,
+    tag = "VV-202",
+)
 Tank = tank_type(1)
-tank = Tank("TK-100", pins = {
-    "N1": Line("tank_in"),
-    "N2": Line("tank_pressure"),
-    "N4": Line("tank_out"),
-    "well1": Line("tank_well1"),
-})
-vent = VentBoundary("VENT", pins = {"port": Line("vent_boundary")})
+tank = Tank(
+    "TK-100",
+    N1 = Line("tank_in"),
+    N2 = Line("tank_pressure"),
+    N4 = Line("tank_out"),
+    well1 = Line("tank_well1"),
+)
+vent = VentBoundary("VENT", port = Line("vent_boundary"))
 pressure = Loop420("pressure")
-PressureTransmitter("PT-101", pins = {"process": tank.N2, "1": pressure.p, "2": pressure.n}, tag = "PT-101")
+PressureTransmitter(
+    "PT-101",
+    process = tank.N2,
+    p = pressure.p,
+    n = pressure.n,
+    tag = "PT-101",
+)
 temperature = Rtd2Wire("rtd1")
-Pt100Probe("TT-101", tag = "TT-101", pins = {
-    "1": temperature.p,
-    "2": temperature.n,
-    "well": tank.well1,
-})
+Pt100Probe(
+    "TT-101",
+    tag = "TT-101",
+    p = temperature.p,
+    n = temperature.n,
+    well = tank.well1,
+)
 
-Tube("L-001", pins = {"a": gn2.port, "b": hv.a}, length = mm(1500), pn = bar(250))
-Tube("L-002", pins = {"a": hv.b, "b": reg.inlet}, length = mm(400), pn = bar(250))
-Tube("L-003", pins = {"a": reg.outlet, "b": fv.a}, length = mm(600), pn = bar(40))
-Tube("L-004", pins = {"a": fv.b, "b": tank.N1}, length = mm(800), pn = bar(40))
-Tube("L-005", pins = {"a": tank.N4, "b": vv.a}, length = mm(500), pn = bar(40))
-Tube("L-006", pins = {"a": vv.b, "b": vent.port}, length = mm(3000), pn = bar(40), dn = DN(10))
+Tube("L-001", a = gn2.port, b = hv.a, length = mm(1500), pn = bar(250))
+Tube("L-002", a = hv.b, b = reg.inlet, length = mm(400), pn = bar(250))
+Tube("L-003", a = reg.outlet, b = fv.a, length = mm(600), pn = bar(40))
+Tube("L-004", a = fv.b, b = tank.N1, length = mm(800), pn = bar(40))
+Tube("L-005", a = tank.N4, b = vv.a, length = mm(500), pn = bar(40))
+Tube("L-006", a = vv.b, b = vent.port, length = mm(3000), pn = bar(40), dn = DN(10))
 
 # Every short cable and every circuit-to-core assignment is named here.
 cab = CabinetModule(name = "CAB-1", ITF = Field,

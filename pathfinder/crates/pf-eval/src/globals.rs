@@ -561,6 +561,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     fn Component(
         name: &str,
         #[starlark(require = named)] pins: Option<Value>,
+        #[starlark(require = named)] pin_aliases: Option<Value>,
         #[starlark(require = named)] part: Option<Value>,
         #[starlark(require = named)] segments: Option<Value>,
         #[starlark(require = named)] properties: Option<Value>,
@@ -618,6 +619,37 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 }
             } else {
                 bail!("pins must be a dictionary of nets or a list of pin names");
+            }
+        }
+        let mut aliases = BTreeMap::new();
+        if let Some(value) = pin_aliases.filter(|v| !v.is_none()) {
+            let dict = DictRef::from_value(value)
+                .ok_or_else(|| anyhow!("pin_aliases must be a dictionary"))?;
+            for (alias, physical) in dict.iter() {
+                let alias = alias
+                    .unpack_str()
+                    .ok_or_else(|| anyhow!("pin alias must be a string"))?;
+                let physical = physical
+                    .unpack_str()
+                    .ok_or_else(|| anyhow!("pin alias target must be a string"))?;
+                ensure!(
+                    !alias.is_empty()
+                        && alias.bytes().enumerate().all(|(i, c)| c == b'_'
+                            || c.is_ascii_alphabetic()
+                            || (i > 0 && c.is_ascii_digit())),
+                    "invalid pin alias {alias:?}"
+                );
+                ensure!(
+                    pin_nets.contains_key(physical),
+                    "pin alias {alias} refers to unknown physical pin {physical}"
+                );
+                ensure!(
+                    !pin_nets.contains_key(alias) || alias == physical,
+                    "pin alias shadows physical pin {alias}"
+                );
+                if alias != physical {
+                    aliases.insert(alias.to_owned(), physical.to_owned());
+                }
             }
         }
         let mut tokens = vec![];
@@ -716,6 +748,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             state.segments[token].owner = Some(path.clone());
         }
         state.builder.end_instance()?;
-        Ok(ComponentValue { path, pins })
+        Ok(ComponentValue {
+            path,
+            pins,
+            pin_aliases: aliases,
+        })
     }
 }
