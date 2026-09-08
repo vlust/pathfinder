@@ -548,6 +548,39 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('one contact is the same contact in the mating face, the wire entry, and the schematic',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/DATA-LINK');
+  const preview=page.locator('#preview');
+  assert.equal(await preview.isVisible(),false,'a module has no face of its own');
+  // Following a potential in the schematic reaches the physical face.
+  await page.locator('#canvas circle[data-port-id="plant/DATA-LINK/X1:3"]').click();await ready(page);
+  assert.equal(await preview.isVisible(),true);
+  assert.deepEqual(await page.locator('.view-choice').allTextContents(),['Mating face','Wire entry']);
+  const region=id=>page.locator(`#preview-canvas .pin-region[data-contact="${id}"]`);
+  assert.equal(await region('3').getAttribute('class'),'pin-region highlight selected');
+  assert.equal(await region('1').getAttribute('class'),'pin-region  ');
+  const at=async id=>Number(await region(id).getAttribute('cx'));
+  const mating=await at('3');
+  await page.locator('.view-choice',{hasText:'Wire entry'}).click();
+  // The other side of one part: the shape moves, the contact does not.
+  assert.notEqual(await at('3'),mating);
+  assert.equal(await region('3').getAttribute('class'),'pin-region highlight selected');
+  // Clicking the face does what clicking the schematic pin does.
+  await page.locator('#canvas circle[data-port-id="plant/DATA-LINK/X1:1"]').click();await ready(page);
+  assert.equal(await region('3').getAttribute('class'),'pin-region  ');
+  await region('3').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/DATA-LINK/X1:3');
+  assert.equal(await region('3').getAttribute('class'),'pin-region highlight selected');
+  // The reader keeps the face they chose while moving around one component.
+  assert.equal(await page.locator('.view-choice[aria-pressed=true]').textContent(),'Wire entry');
+  const note=await page.locator('#preview-note').textContent();
+  assert.match(note,/10\.6 × 10\.6 mm/);
+  assert.match(note,/4 of 4 contacts shown/);
+  assert.match(note,/not a manufacturer drawing/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a cable with no stated construction paints a named scheme and credits it',async()=>{
   const {page,errors}=await open('harness');
   await enter(page,'plant/SCHEME-CABLE');

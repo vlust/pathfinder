@@ -43,7 +43,30 @@
     .workspace { display:grid; grid-template-columns:280px minmax(320px,1fr) 340px; flex:1; min-height:0; }
     aside { padding:1rem; overflow:auto; }
     .sidebar { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-    .inspector { border-left:1px solid var(--line); }
+    .inspector { border-left:1px solid var(--line); padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    #detail-scroll { flex:1; min-height:0; overflow:auto; padding:1rem; }
+    /* The preview keeps the top of the inspector: a face is read against the
+       details beside it, so neither should push the other out of view. It is
+       resizable because how much room a face deserves is the reader's call. */
+    #preview:not([hidden]) { display:flex; flex-direction:column; gap:.5rem; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
+    #preview-choices { display:flex; flex-wrap:wrap; gap:.35rem; }
+    .view-choice { background:transparent; border:1px solid var(--control-line); color:var(--muted); border-radius:2px; padding:.25rem .5rem; font:.75rem var(--mono); cursor:pointer; }
+    .view-choice[aria-pressed=true] { color:var(--ink); border-color:var(--ink); }
+    #preview-frame { resize:vertical; overflow:hidden; height:44vh; min-height:110px; max-height:70vh; background:var(--surface); border:1px solid var(--line); }
+    #preview-canvas { display:block; width:100%; height:100%; }
+    .view-art { fill:none; stroke:var(--ink); stroke-width:1.1; vector-effect:non-scaling-stroke; }
+    .view-art.fill-surface { fill:var(--paper); }
+    .view-art.fill-ink { fill:var(--ink); }
+    .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
+    .pin-region:hover { stroke:var(--ink); }
+    .pin-region.highlight { stroke:var(--highlight); stroke-width:2.4; }
+    .pin-region.selected { fill:var(--highlight); fill-opacity:.18; stroke:var(--highlight); stroke-width:2.4; }
+    .region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+    .pin-region.highlight + .region-label,.pin-region.selected + .region-label { fill:var(--ink); }
+    .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
+    .landmark-label { fill:var(--muted); text-anchor:middle; }
+    #preview-note { margin:0; }
+    #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
     main { min-width:0; min-height:0; display:flex; flex-direction:column; }
     input,select { width:100%; background:var(--paper); border:1px solid var(--control-line); color:inherit; border-radius:2px; padding:.5rem; }
     input::placeholder { color:var(--muted); opacity:1; }
@@ -240,10 +263,17 @@
       <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>
     <aside class="inspector" aria-label="Selection">
-      <h2 id="detail-title">Selection</h2><div id="detail"></div>
-      <hr>
-      <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
-      <p class="hint">Click a wire, contact, or connection to follow its potential through every module, assembly, and component; Escape clears it. Double-click a module or a folded connection to open its own drawing.</p>
+      <section id="preview" hidden aria-label="Physical views">
+        <div id="preview-choices" role="group" aria-label="Choose a view"></div>
+        <div id="preview-frame"><svg id="preview-canvas" role="img"></svg></div>
+        <p id="preview-note" class="hint"></p>
+      </section>
+      <div id="detail-scroll">
+        <h2 id="detail-title">Selection</h2><div id="detail"></div>
+        <hr>
+        <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
+        <p class="hint">Click a wire, contact, or connection to follow its potential through every module, assembly, and component; Escape clears it. Double-click a module or a folded connection to open its own drawing.</p>
+      </div>
     </aside>
   </div>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>

@@ -367,3 +367,34 @@ test('conductor colour follows physical segments, never transitive potentials or
   assert.match(logical.label,/no conductor authored/);
   assert(!PF.edgeColour(idx,edge(['b','c'])).logical,'an adjacent conductor is still a conductor');
 });
+
+test('physical views come from the type, in authored order, and report a missing one',()=>{
+  const design={version:0,root:"p",instances:[
+      {path:"p",parent:null,module:"p.star",kind:"module"},
+      {path:"p/X1",parent:"p",module:"p.star",kind:"component",
+        representations:["face.mating","face.entry","face.gone"]}],
+    ports:[],nets:[],bundles:[],segments:[],nodes:[],faces:[],diagnostics:[],
+    representations:[
+      {id:"face.entry",kind:"wire-entry",label:"Wire entry",units:"mm",width:10,height:10,draw:[]},
+      {id:"face.mating",kind:"mating-face",label:"Mating face",units:"mm",width:10,height:10,draw:[]}]};
+  const idx=PF.index(design);
+  // Authored order, not the order the graph happens to store definitions in.
+  assert.deepEqual(PF.views(idx,"p/X1").map(v=>v.id),["face.mating","face.entry","face.gone"]);
+  assert.equal(PF.views(idx,"p/X1")[0].label,"Mating face");
+  assert.equal(PF.views(idx,"p/X1")[2].missing,true);
+  assert.deepEqual(PF.views(idx,"p"),[]);
+});
+
+test('redrawing a face marks the components that use it, not every component',()=>{
+  const base=(d)=>({version:0,root:"p",instances:[
+      {path:"p",parent:null,module:"p.star",kind:"module"},
+      {path:"p/X1",parent:"p",module:"p.star",kind:"component",representations:["face"]},
+      {path:"p/X2",parent:"p",module:"p.star",kind:"component"}],
+    ports:[],nets:[],bundles:[],segments:[],nodes:[],faces:[],diagnostics:[],
+    representations:[{id:"face",kind:"mating-face",label:"Mating face",units:"mm",width:10,height:10,draw:[{d}]}]});
+  const changes=PF.compare(base("M 0 0 L 10 0"),base("M 0 0 L 10 10"));
+  assert.equal(changes.instances.get("p/X1"),"changed");
+  assert.equal(changes.instances.get("p/X2"),undefined);
+  // Both snapshots stay resolvable, so a removed component still has a face.
+  assert.equal(PF.union(base("M 0 0 L 10 0"),base("M 0 0 L 10 10")).representations.length,1);
+});

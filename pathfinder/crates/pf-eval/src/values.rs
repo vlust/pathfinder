@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt};
 
 use allocative::Allocative;
 use anyhow::anyhow;
-use pf_graph::{Attributes, Domain, Symbol};
+use pf_graph::{Attributes, Domain, Representation, Symbol};
 use starlark::{
     eval::{Arguments, Evaluator},
     starlark_simple_value,
@@ -128,6 +128,27 @@ impl fmt::Display for SymbolValue {
         write!(f, "symbol({})", self.symbol.id)
     }
 }
+
+/// A physical view definition. Unlike a symbol it carries no per-instance
+/// binding: its regions name contacts the defining type already declares, so
+/// there is nothing left for a use site to rebind.
+#[derive(
+    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct RepresentationValue {
+    #[allocative(skip)]
+    pub view: Representation,
+}
+starlark_simple_value!(RepresentationValue);
+
+impl fmt::Display for RepresentationValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "representation({})", self.view.id)
+    }
+}
+
+#[starlark_value(type = "representation")]
+impl<'v> StarlarkValue<'v> for RepresentationValue {}
 
 #[starlark_value(type = "symbol")]
 impl<'v> StarlarkValue<'v> for SymbolValue {

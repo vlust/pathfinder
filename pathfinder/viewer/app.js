@@ -337,7 +337,80 @@
   }
   const quantity = value => value && typeof value === "object" && "value" in value ? `${value.value} ${value.unit || ""}`.trim() : "";
   const domainLabel = domain => domain === "fluidic" ? "Fluidic" : "Electrical";
+  // Which face of a component the reader last chose, kept per component so
+  // switching between two connectors does not reset either one's view.
+  const viewChoice = new Map();
+  // A physical view is the same hardware as the schematic, drawn from another
+  // side. Clicking a contact here does exactly what clicking its schematic pin
+  // does, because both name one port; nothing about identity lives in the art.
+  function renderPreview() {
+    const panel = $("preview"), path = selectionPath();
+    const available = path ? PF.views(merged, path) : [];
+    panel.hidden = !available.length;
+    if (!available.length) return;
+    const chosen = available.find(view => view.id === viewChoice.get(path)) || available[0];
+    const choices = $("preview-choices"); choices.replaceChildren();
+    for (const view of available) {
+      const name = view.missing ? view.id : view.label;
+      const choice = button(name, () => { viewChoice.set(path, view.id); renderPreview(); }, "view-choice");
+      choice.setAttribute("aria-pressed", String(view === chosen));
+      choice.title = view.missing ? `${view.id} is not in this graph` : `${view.label} · ${view.id}`;
+      choices.appendChild(choice);
+    }
+    const canvas = $("preview-canvas"); canvas.replaceChildren();
+    const note = $("preview-note");
+    $("preview-frame").replaceChildren(canvas);
+    if (chosen.missing) {
+      const message = el("p", `${chosen.id} is not in this graph, so this view cannot be drawn.`);
+      message.id = "preview-empty"; $("preview-frame").replaceChildren(message);
+      note.textContent = ""; return;
+    }
+    canvas.setAttribute("viewBox", `0 0 ${chosen.width} ${chosen.height}`);
+    canvas.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    canvas.setAttribute("aria-label", `${chosen.label} of ${path}`);
+    for (const stroke of chosen.draw)
+      canvas.appendChild(svg("path", {d: stroke.d, class: `view-art ${stroke.fill && stroke.fill !== "none" ? "fill-" + stroke.fill : ""}`}));
+    // A landmark is marked on the drawing and named beneath it. Naming it in
+    // the art would put the caption of a 10 mm part in 10 mm letters.
+    const size = Math.min(chosen.width, chosen.height);
+    for (const landmark of chosen.landmarks || []) {
+      const [x, y] = landmark.at, tick = size * 0.06;
+      const mark = svg("path", {d: `M ${x - tick} ${y} L ${x + tick} ${y} M ${x} ${y - tick} L ${x} ${y + tick}`, class: "landmark"});
+      mark.appendChild(svg("title", {}, landmark.label));
+      canvas.appendChild(mark);
+    }
+    for (const region of chosen.regions || []) {
+      const port = merged.ports.get(`${path}:${region.contact}`);
+      const followed = port && highlightPorts.has(port.id);
+      const picked = selected.kind === "ports" && selected.id === port?.id;
+      const shape = region.shape === "circle"
+        ? svg("circle", {cx: region.cx, cy: region.cy, r: region.r})
+        : svg("rect", {x: region.x, y: region.y, width: region.width, height: region.height});
+      shape.setAttribute("class", `pin-region ${followed ? "highlight" : ""} ${picked ? "selected" : ""}`);
+      shape.dataset.contact = region.contact; shape.dataset.region = region.id;
+      shape.appendChild(svg("title", {}, port
+        ? `Contact ${region.contact} · ${netLabel(port.net)}`
+        : `Contact ${region.contact} · not a contact of this component`));
+      if (port) { activate(shape, () => select("ports", port.id)); shape.setAttribute("aria-label", `Contact ${region.contact}`); }
+      canvas.appendChild(shape);
+      const at = region.shape === "circle" ? [region.cx, region.cy] : [region.x + region.width / 2, region.y + region.height / 2];
+      const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
+      canvas.appendChild(svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
+        region.label || region.contact));
+    }
+    // What the drawing is and where it came from stays with the drawing: a
+    // face nobody can source is still useful, but must not look sourced.
+    const exposed = new Set((chosen.regions || []).map(region => region.contact));
+    const total = (merged.instancePorts?.get(path) || []).length;
+    const round = value => String(Math.round(value * 100) / 100);
+    note.replaceChildren(document.createTextNode([
+      `${round(chosen.width)} × ${round(chosen.height)} ${chosen.units}`,
+      total ? `${exposed.size} of ${total} contacts shown` : null,
+      (chosen.landmarks || []).length ? `landmarks: ${chosen.landmarks.map(l => l.label).join(", ")}` : null,
+      chosen.source].filter(Boolean).join(" · ")));
+  }
   function renderDetail() {
+    renderPreview();
     const panel = $("detail");
     if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(panel);
     const {kind,id} = selected, record = merged[kind].get(id);

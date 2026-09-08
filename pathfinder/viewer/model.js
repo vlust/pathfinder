@@ -168,6 +168,7 @@ const PF = (() => {
     // Shared geometry is indexed separately; its changes mark the instances
     // that actually use it, rather than counting extra physical objects.
     result.symbols = new Map((design.symbols || []).map(symbol => [symbol.id, symbol]));
+    result.representations = new Map((design.representations || []).map(view => [view.id, view]));
     result.netNode = new Map();
     result.instancePorts = new Map();
     for (const node of design.nodes) for (const net of node.nets) result.netNode.set(net, node);
@@ -177,10 +178,19 @@ const PF = (() => {
     }
     return result;
   }
+  // The physical views an instance's type defines, in authored order. A view
+  // named by an instance but absent from the graph is reported rather than
+  // dropped: a missing drawing is a fact about the design, not a blank panel.
+  function views(idx, path) {
+    const instance = idx.instances.get(path);
+    return (instance?.representations || []).map(id => idx.representations.get(id) || {id, missing: true});
+  }
   function compare(before, after) {
     const changes = {};
     const oldSymbols = new Map((before?.symbols || []).map(s=>[s.id,s]));
     const newSymbols = new Map((after.symbols || []).map(s=>[s.id,s]));
+    const oldViews = new Map((before?.representations || []).map(v=>[v.id,v]));
+    const newViews = new Map((after.representations || []).map(v=>[v.id,v]));
     for (const kind of kinds) {
       const old = new Map((before?.[kind] || []).map(r => [key(kind, r), r]));
       const now = new Map(after[kind].map(r => [key(kind, r), r]));
@@ -188,8 +198,9 @@ const PF = (() => {
       if (!before) continue;
       for (const [id, record] of now) {
         if (!old.has(id)) changes[kind].set(id, "added");
-        else if (stable(record) !== stable(old.get(id)) || (kind === "instances" &&
-          Object.values(record.symbol || {}).some(ref=>stable(oldSymbols.get(ref.name)) !== stable(newSymbols.get(ref.name))))) changes[kind].set(id, "changed");
+        else if (stable(record) !== stable(old.get(id)) || (kind === "instances" && (
+          Object.values(record.symbol || {}).some(ref=>stable(oldSymbols.get(ref.name)) !== stable(newSymbols.get(ref.name))) ||
+          (record.representations || []).some(id=>stable(oldViews.get(id)) !== stable(newViews.get(id)))))) changes[kind].set(id, "changed");
       }
       for (const id of old.keys()) if (!now.has(id)) changes[kind].set(id, "removed");
     }
@@ -224,6 +235,12 @@ const PF = (() => {
       return {...instance,symbol:refs};
     });
     result.symbols = [...symbols.values()].sort((a, b) => a.id.localeCompare(b.id));
+    // Both snapshots' physical views stay resolvable, so a removed component
+    // still has faces to show. A view redrawn between builds marks the
+    // instances that use it as changed, which is where the reader is told.
+    const allViews = new Map((before?.representations || []).map(v => [v.id, v]));
+    for (const view of after.representations || []) allViews.set(view.id, view);
+    result.representations = [...allViews.values()].sort((a, b) => a.id.localeCompare(b.id));
     return result;
   }
   function bindingNets(idx, binding, seen = new Set()) {
@@ -493,6 +510,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, presentationSides, wireColour, edgeColour};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, presentationSides, wireColour, edgeColour};
 })();
 if (typeof module !== "undefined") module.exports = PF;

@@ -400,3 +400,137 @@ fn extra_unconnected_port_or_declaration_prevents_edge_marker() {
             .edge
     );
 }
+
+fn face(id: &str, contact: &str) -> Representation {
+    Representation {
+        id: id.into(),
+        kind: ViewKind::MatingFace,
+        label: "Mating face".into(),
+        units: "mm".into(),
+        width: 10.0,
+        height: 10.0,
+        draw: vec![Stroke {
+            d: "M 0 0 L 10 0 L 10 10 L 0 10 Z".into(),
+            fill: Fill::None,
+        }],
+        landmarks: vec![],
+        regions: vec![PinRegion {
+            id: "r1".into(),
+            contact: contact.into(),
+            shape: Shape::Circle {
+                cx: 5.0,
+                cy: 5.0,
+                r: 2.0,
+            },
+            label: None,
+        }],
+        source: None,
+        doc: None,
+    }
+}
+
+#[test]
+fn saved_physical_views_are_checked_as_geometry_and_as_contact_bindings() {
+    let attach = |design: &mut Design, view: Representation| {
+        design.representations = vec![view.clone()];
+        let instance = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == "plant/W-FIELD-1/X1")
+            .unwrap();
+        instance.representations = vec![view.id];
+    };
+    // A saved graph reaches the viewer without passing the evaluator, so the
+    // same rules apply here as at the source.
+    let mut design = harness(2);
+    attach(&mut design, face("hardware.X1.face", "0"));
+    design.validate().unwrap();
+
+    let mut wrong = harness(2);
+    attach(&mut wrong, face("hardware.X1.face", "9"));
+    assert!(wrong
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("contact \"9\", which this component does not have"));
+
+    let mut outside = harness(2);
+    let mut view = face("hardware.X1.face", "0");
+    view.regions[0].shape = Shape::Circle {
+        cx: 9.5,
+        cy: 5.0,
+        r: 2.0,
+    };
+    attach(&mut outside, view);
+    assert!(outside
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("inside the view's own"));
+
+    let mut units = harness(2);
+    let mut view = face("hardware.X1.face", "0");
+    view.units = "in".into();
+    attach(&mut units, view);
+    assert!(units
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("unsupported view units"));
+
+    // A view an instance names but the graph does not carry is a dangling
+    // reference, not a blank panel to discover at render time.
+    let mut dangling = harness(2);
+    attach(&mut dangling, face("hardware.X1.face", "0"));
+    dangling.representations.clear();
+    assert!(dangling
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("unknown representation"));
+
+    // Two regions may name one contact, and a view need not show every one.
+    let mut several = harness(2);
+    let mut view = face("hardware.X1.face", "0");
+    view.regions.push(PinRegion {
+        id: "r2".into(),
+        contact: "0".into(),
+        shape: Shape::Rect {
+            x: 1.0,
+            y: 1.0,
+            width: 2.0,
+            height: 2.0,
+        },
+        label: Some("Rear".into()),
+    });
+    attach(&mut several, view);
+    several.validate().unwrap();
+
+    let mut duplicate = harness(2);
+    let mut view = face("hardware.X1.face", "0");
+    view.regions.push(view.regions[0].clone());
+    attach(&mut duplicate, view);
+    assert!(duplicate
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate pin region"));
+}
+
+#[test]
+fn a_module_cannot_carry_a_physical_view() {
+    let mut design = harness(1);
+    let view = face("hardware.X1.face", "0");
+    design.representations = vec![view.clone()];
+    design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/W-FIELD-1")
+        .unwrap()
+        .representations = vec![view.id];
+    assert!(design
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("physical views belong to components"));
+}

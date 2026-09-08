@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
-use crate::{Binding, Design, InstanceKind, Node, Symbol};
+use crate::{Binding, Design, InstanceKind, Node, Representation, Shape, Symbol};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum GraphError {
@@ -153,6 +153,119 @@ impl Symbol {
     }
 }
 
+impl Representation {
+    /// Check a physical view as geometry and as a set of contact bindings.
+    /// Whether the contacts it names exist is the design's question, not the
+    /// view's: a definition is checked here, its use where it is attached.
+    pub fn check(&self) -> Result<(), GraphError> {
+        let at = &self.id;
+        if self.id.is_empty()
+            || self.id.len() > 64
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            return Err(invalid(
+                at,
+                "representation ID must be 1 to 64 characters of letters, digits, '.', '-', or '_'",
+            ));
+        }
+        if self.label.trim().is_empty() || self.label.len() > 64 {
+            return Err(invalid(at, "a view needs a label of 1 to 64 characters"));
+        }
+        // A drawing with no stated unit cannot be measured against a contact
+        // specified in one, so the unit is required rather than assumed.
+        if self.units != "mm" {
+            return Err(invalid(
+                at,
+                format!("unsupported view units {:?}; only \"mm\" is supported", self.units),
+            ));
+        }
+        for (label, value) in [("width", self.width), ("height", self.height)] {
+            if !value.is_finite() || value <= 0.0 || value > 2000.0 {
+                return Err(invalid(at, format!("view {label} must be 0 to 2000 mm")));
+            }
+        }
+        if self.draw.is_empty() || self.draw.len() > 256 {
+            return Err(invalid(at, "a view needs 1 to 256 drawn paths"));
+        }
+        for stroke in &self.draw {
+            path_data(&stroke.d, at)?;
+        }
+        let inside = |x: f64, y: f64| {
+            x.is_finite()
+                && y.is_finite()
+                && (0.0..=self.width).contains(&x)
+                && (0.0..=self.height).contains(&y)
+        };
+        let mut seen = BTreeSet::new();
+        if self.landmarks.len() > 32 {
+            return Err(invalid(at, "a view may name at most 32 landmarks"));
+        }
+        for landmark in &self.landmarks {
+            if landmark.id.is_empty() || landmark.label.trim().is_empty() {
+                return Err(invalid(at, "a landmark needs an ID and a label"));
+            }
+            if !seen.insert(("landmark", landmark.id.as_str())) {
+                return Err(GraphError::Duplicate {
+                    kind: "landmark",
+                    id: format!("{at}#{}", landmark.id),
+                });
+            }
+            if !inside(landmark.at[0], landmark.at[1]) {
+                return Err(invalid(
+                    at,
+                    format!("landmark {} lies outside the view", landmark.id),
+                ));
+            }
+        }
+        if self.regions.len() > 256 {
+            return Err(invalid(at, "a view may declare at most 256 pin regions"));
+        }
+        for region in &self.regions {
+            if region.id.is_empty() || region.contact.is_empty() {
+                return Err(invalid(at, "a pin region needs an ID and a contact"));
+            }
+            if !seen.insert(("region", region.id.as_str())) {
+                return Err(GraphError::Duplicate {
+                    kind: "pin region",
+                    id: format!("{at}#{}", region.id),
+                });
+            }
+            // A region reaching past the drawing is a region nobody can click.
+            let fits = match region.shape {
+                Shape::Circle { cx, cy, r } => {
+                    r.is_finite() && r > 0.0 && inside(cx - r, cy - r) && inside(cx + r, cy + r)
+                }
+                Shape::Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } => {
+                    width.is_finite()
+                        && height.is_finite()
+                        && width > 0.0
+                        && height > 0.0
+                        && inside(x, y)
+                        && inside(x + width, y + height)
+                }
+            };
+            if !fits {
+                return Err(invalid(
+                    at,
+                    format!(
+                        "pin region {} must be a positive shape inside the view's own {} by {} mm area",
+                        region.id, self.width, self.height
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Design {
     /// Validate authored records. Derived nodes, net port lists, and edge markers
     /// are rebuilt by `derive_nodes`, never treated as the source of truth.
@@ -172,6 +285,20 @@ impl Design {
         let symbols = index(&self.symbols, "symbol", |x| &x.id)?;
         for symbol in &self.symbols {
             symbol.check()?;
+        }
+        let views = index(&self.representations, "representation", |x| &x.id)?;
+        for view in &self.representations {
+            view.check()?;
+        }
+        // A contact a view points at has to be a contact the component has.
+        // Saved graphs reach the viewer without passing the evaluator, so the
+        // binding is checked again here rather than trusted.
+        let mut contacts: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for port in &self.ports {
+            contacts
+                .entry(port.instance.as_str())
+                .or_default()
+                .insert(port.name.as_str());
         }
         let root = instances
             .get(self.root.as_str())
@@ -197,6 +324,29 @@ impl Design {
                         &instance.path,
                         "path must be an immediate child of its parent module",
                     ));
+                }
+            }
+            if instance.kind == InstanceKind::Module && !instance.representations.is_empty() {
+                return Err(invalid(
+                    &instance.path,
+                    "physical views belong to components, not modules",
+                ));
+            }
+            for id in &instance.representations {
+                let view = views
+                    .get(id.as_str())
+                    .ok_or_else(|| unknown(&instance.path, "representation", id))?;
+                let known = contacts.get(instance.path.as_str());
+                for region in &view.regions {
+                    if !known.is_some_and(|names| names.contains(region.contact.as_str())) {
+                        return Err(invalid(
+                            &instance.path,
+                            format!(
+                                "{} binds pin region {} to contact {:?}, which this component does not have",
+                                view.id, region.id, region.contact
+                            ),
+                        ));
+                    }
                 }
             }
             for reference in instance.symbol.values() {

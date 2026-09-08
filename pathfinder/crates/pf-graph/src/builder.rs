@@ -40,6 +40,7 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         part: None,
         doc: None,
         symbol: BTreeMap::new(),
+        representations: vec![],
         properties: Attributes::new(),
         declarations: Attributes::new(),
         edge: false,
@@ -61,6 +62,7 @@ impl Builder {
                 nodes: vec![],
                 faces: vec![],
                 symbols: vec![],
+                representations: vec![],
                 diagnostics: vec![],
             },
             stack: vec![0],
@@ -262,6 +264,29 @@ impl Builder {
             }),
             None => {
                 self.design.symbols.push(symbol);
+                Ok(())
+            }
+        }
+    }
+
+    /// Register a physical view definition once, on the same terms as a symbol:
+    /// one ID names one drawing, so a reference on an instance is never
+    /// ambiguous about which geometry it meant.
+    pub fn representation(&mut self, view: Representation) -> Result<(), GraphError> {
+        view.check()?;
+        match self
+            .design
+            .representations
+            .iter()
+            .find(|existing| existing.id == view.id)
+        {
+            Some(existing) if *existing == view => Ok(()),
+            Some(_) => Err(GraphError::Duplicate {
+                kind: "representation",
+                id: view.id,
+            }),
+            None => {
+                self.design.representations.push(view);
                 Ok(())
             }
         }

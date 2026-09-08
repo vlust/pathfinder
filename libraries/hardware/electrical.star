@@ -5,6 +5,7 @@ Generic numbered devices are design specifications, not verified vendor pinouts.
 """
 load("@pf/components.star", "ComponentType", "Attribute")
 load("@pf/symbols.star", "Terminal", "Ferrule")
+load("@pf/representations.star", "connector_faces")
 
 SpringTerminal = ComponentType("hardware.SpringTerminal", pins = {"a": Net, "b": Net},
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
@@ -32,13 +33,23 @@ Splice3 = ComponentType("hardware.Splice3", pins = {"1": Net, "2": Net, "3": Net
     continuity = [("1", "2", "splice"), ("1", "3", "splice")],
     doc = "Three wire entries joined by one physical splice.")
 EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
-def test_connector(contacts):
+def test_connector(contacts, columns = 2):
     if contacts < 1 or contacts > 64:
         fail("a test connector has 1 to 64 contacts")
+    names = [str(i + 1) for i in range(contacts)]
+    # The two faces are the same part seen from opposite sides. Selecting a
+    # contact in either one selects the same physical contact, because the
+    # regions are bound by contact name rather than by where they sit.
     return ComponentType("hardware.TestConnector%d" % contacts,
-        pins = {str(i + 1): Net for i in range(contacts)},
+        pins = {name: Net for name in names},
         part = Part(kind = "generic-%d-contact-connector" % contacts),
-        doc = "%d isolated numbered contacts for the harness examples; choose a compatible product before assembly." % contacts)
+        representations = connector_faces("hardware.TestConnector%d" % contacts, names, columns),
+        doc = """%d isolated numbered contacts for the harness examples; choose a compatible product before assembly.
+
+        The mating and wire-entry faces are an authored %d-column layout on a
+        nominal pitch, drawn to show how the two sides relate. They are not a
+        product drawing and state no real cavity dimensions.
+        """ % (contacts, columns))
 
 TestConnector4 = test_connector(4)
 Heatshrink = ComponentType("hardware.Heatshrink", pins = {},

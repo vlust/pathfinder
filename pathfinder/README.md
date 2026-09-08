@@ -242,6 +242,49 @@ Escape clears the highlight
 and releases the followed connection. A highlight is kept when you navigate to
 another assembly, so a potential can be read across the drawings it reaches.
 
+### Physical views
+
+A schematic symbol says where a connection reaches a drawing. A *representation*
+says what one face of the real part looks like. `representation()` defines one,
+and `ComponentType(representations = [...])` attaches it to a type, beside the
+pins: every instance of a part looks the same, and only where it sits belongs
+to an assembly.
+
+```python
+face = representation("hardware.X4.mating-face", kind = "mating-face",
+    label = "Mating face", units = "mm", size = (10.6, 10.6),
+    draw = ["M 0 0 L 10.6 0 L 10.6 10.6 L 0 10.6 Z"],
+    regions = {"1": {"circle": (3.2, 3.2, 1.5)}, "2": {"circle": (7.4, 3.2, 1.5)}},
+    landmarks = {"key": {"label": "Polarising key", "at": (5.3, 0.6)}},
+    source = "authored 4.2 mm pitch layout; not a manufacturer drawing")
+```
+
+`kind` is one of `schematic`, `mating-face`, `wire-entry`, or `footprint`, and
+records which face you are looking at. `units` must be `mm`: a drawing with no
+stated unit cannot later be measured against a contact specified in one, so an
+unknown unit is refused rather than assumed. A region is a `circle` (cx, cy, r)
+or a `rect` (x, y, width, height) in those units, and its `contact` defaults to
+the region's own ID.
+
+A region binds to a **physical contact name**, never to a signal or a net. That
+is what lets `connector_faces()` in `@pf/representations.star` emit a mating
+face and a wire-entry face as mirror images of one grid: the shapes swap sides
+because you are looking at opposite sides of one part, and contact 1 stays
+contact 1 in both. Several regions may name one contact, and a view need not
+show every contact a component has — the inspector reports how many it shows.
+
+Both the evaluator and saved-graph validation reject a region bound to a contact
+the component does not have, a region reaching outside the view, a duplicate
+region or landmark ID, an unknown unit, and a view an instance names but the
+graph does not carry. `landmarks` name the orientation features you look for on
+the real part; they are marked on the drawing and named beneath it.
+
+Geometry is stored inline in the graph, so a physical view needs no external
+file and the exported viewer stays self-contained. Photo and 3D kinds arrive
+with asset support. Clicking a contact region does exactly what clicking that
+contact's schematic pin does, because both name one port; nothing about identity
+lives in the artwork.
+
 The Electrical lens paints physical wire/core segments with their declared
 `colour`: BK, WH, BN, RD, OG, YE, GN, BU, VT, GY, PK, TQ, SR, or SN.
 Concatenated codes such as `WHBU` (or `WH/BU`) show base and stripe colours in

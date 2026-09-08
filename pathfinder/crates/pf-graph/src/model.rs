@@ -92,6 +92,93 @@ pub struct SymbolRef {
     pub anchors: BTreeMap<String, String>,
 }
 
+/// What a physical view shows. A kind is a claim about which face of the real
+/// part you are looking at, so it is a closed set rather than a free label.
+/// Photo and model views arrive with asset support; every kind here is drawn
+/// geometry the graph can check on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViewKind {
+    Schematic,
+    MatingFace,
+    WireEntry,
+    Footprint,
+}
+
+impl ViewKind {
+    /// The words to use for this view in a picker, when the author gave none.
+    pub fn label(&self) -> &'static str {
+        match self {
+            ViewKind::Schematic => "Schematic",
+            ViewKind::MatingFace => "Mating face",
+            ViewKind::WireEntry => "Wire entry",
+            ViewKind::Footprint => "Footprint",
+        }
+    }
+}
+
+/// A clickable area of a view, in the view's own coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "shape", rename_all = "lowercase")]
+pub enum Shape {
+    Circle { cx: f64, cy: f64, r: f64 },
+    Rect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    },
+}
+
+/// One contact's area in a view. The binding is to a physical contact name and
+/// never to a signal or net, so mirroring artwork moves the shape without ever
+/// moving which pin it means. Several regions may name one contact, and a view
+/// need not expose every contact the component has.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PinRegion {
+    pub id: String,
+    pub contact: String,
+    #[serde(flatten)]
+    pub shape: Shape,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// A named orientation feature: the thing you look for on the real part to
+/// know which way round you are holding it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Landmark {
+    pub id: String,
+    pub label: String,
+    pub at: [f64; 2],
+}
+
+/// A drawn physical view of a component type, in its own declared units.
+/// Definition geometry belongs to the type; where an instance sits and how it
+/// is routed belongs to the assembly, and never appears here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Representation {
+    pub id: String,
+    pub kind: ViewKind,
+    pub label: String,
+    /// Declared measurement unit for width, height, and every region. Only
+    /// "mm" is supported; an unknown unit is refused rather than assumed.
+    pub units: String,
+    pub width: f64,
+    pub height: f64,
+    pub draw: Vec<Stroke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landmarks: Vec<Landmark>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<PinRegion>,
+    /// Where the geometry came from. An authored sketch says so; a drawing
+    /// taken from a datasheet cites it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
+}
+
 /// A reference is a net ID or bundle ID; arrays and nested fields support interfaces.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -125,6 +212,10 @@ pub struct Instance {
     /// domain they apply to. Graphs saved before symbols existed omit it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub symbol: BTreeMap<String, SymbolRef>,
+    /// Physical views this instance's type defines, by representation ID.
+    /// Graphs saved before representations existed omit it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub representations: Vec<String>,
     #[serde(default)]
     pub properties: Attributes,
     #[serde(default)]
@@ -227,5 +318,8 @@ pub struct Design {
     /// Symbol definitions referenced by instances, stored once per symbol.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
+    /// Physical view definitions referenced by instances, stored once each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub representations: Vec<Representation>,
     pub diagnostics: Vec<Diagnostic>,
 }

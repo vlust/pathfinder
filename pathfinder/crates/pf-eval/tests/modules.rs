@@ -856,6 +856,21 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
             "missing required config",
             "missing-config.star:1:",
         ),
+        (
+            "representation-contact.star",
+            "not one of this component's pins",
+            "representation-contact.star:6:",
+        ),
+        (
+            "representation-geometry.star",
+            "inside the view's own",
+            "representation-geometry.star:3:",
+        ),
+        (
+            "representation-units.star",
+            "unsupported view units",
+            "representation-units.star:3:",
+        ),
     ] {
         let error = evaluate(&root.join(file)).unwrap_err();
         assert!(

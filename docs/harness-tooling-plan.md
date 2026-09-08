@@ -10,8 +10,15 @@ Colour codes are now checked where they are authored, and `din47100` is a first
 named scheme with a cited source, kept separate from the fixture palette it
 replaces. Both themes and System overview behavior are covered by browser
 checks. Preview: `out/harnessing/index.html`; visual checks:
-`out/viewer-wire-colours-{light,dark}.png`. Milestone 1 is complete; milestone 2
-is next.
+`out/viewer-wire-colours-{light,dark}.png`. Milestone 1 is complete.
+
+Milestone 2 is under way. Typed representation descriptors, contact-bound pin
+regions, and an inspector preview are implemented and checked at both the
+source and the saved graph; the mating and wire-entry faces of one connector
+select the same contact as its schematic pin. Still open in this milestone:
+photo and 3D assets with their bundling and comparison behavior, the mating
+interface and contact specification records, and choosing a real connector
+family together with its reviewed drawings.
 
 The next product focus is an interactive harness document for experimentation,
 assembly understanding, and fault tracing. This plan follows the shared component
@@ -104,6 +111,13 @@ Kinds can include schematic, mating face, wire-entry face, footprint, photo, and
 3D model. A component can have several representations of the same kind.
 Supported roles should be extensible without implementing every file format now.
 
+Done: `representation()` carries ID, kind, label, declared units, size, drawn
+geometry, landmarks, contact-bound regions, and a source note; `ComponentType`
+attaches a list of them. Kinds are schematic, mating face, wire entry, and
+footprint — all inline vector geometry, so the exported viewer needs no
+external file. Photo and 3D kinds are the next entries in that set rather than
+a different mechanism.
+
 For the first physical view, use constrained 2D vector geometry with explicit
 pin hit regions. Reuse the existing vector/port-binding concepts, while keeping
 schematic anchors and physical hit regions distinct. Support local PNG/JPEG
@@ -116,8 +130,18 @@ may refer to one port; a component need not expose every port in each view.
 Validate unknown targets, duplicate region IDs, geometry, declared units, and
 asset resolution. Explicitly record mating face versus wire-entry face and
 orientation landmarks. Mirroring artwork never silently changes pin identity.
+
+Done: regions bind by contact name, and every rule above except asset
+resolution is enforced by both the evaluator and saved-graph validation.
+`connector_faces()` mirrors one grid into a mating face and a wire-entry face,
+which is exactly why the binding cannot be positional.
 Complex devices can later expose named connector groups through qualified ports
 or child instances using the existing physical hierarchy.
+
+Done: the inspector preview sits above the details, is vertically resizable,
+starts at roughly half the viewport height, and lists its view choices above
+the drawing. Clicking a contact region selects the same port as its schematic
+pin, and a followed potential highlights the regions on it.
 
 Put a resizable component preview at the top of the inspector, roughly half its
 height when useful, with representation choices above it and details below.

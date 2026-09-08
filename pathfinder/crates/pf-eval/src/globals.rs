@@ -4,7 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Context};
-use pf_graph::{Attributes, Domain, Fill, InstanceKind, Part, Stroke, Symbol, SymbolRef};
+use pf_graph::{
+    Attributes, Domain, Fill, InstanceKind, Landmark, Part, PinRegion, Representation, Shape,
+    Stroke, Symbol, SymbolRef, ViewKind,
+};
 use starlark::{
     environment::GlobalsBuilder,
     eval::Evaluator,
@@ -19,7 +22,9 @@ use starlark::{
 };
 
 use crate::{
-    values::{ComponentValue, NetValue, PartValue, SegmentValue, SymbolValue},
+    values::{
+        ComponentValue, NetValue, PartValue, RepresentationValue, SegmentValue, SymbolValue,
+    },
     PendingSegment, Store,
 };
 
@@ -218,6 +223,77 @@ pub(crate) fn attach_symbol(
     Ok(refs)
 }
 
+/// Register the physical views a component declares and record its references.
+/// A region names a contact, so the contacts are checked here: a mistyped pin
+/// is a source error rather than an unclickable shape in the viewer.
+pub(crate) fn attach_representations(
+    store: &Store,
+    value: Value,
+    contacts: &BTreeSet<String>,
+) -> anyhow::Result<Vec<String>> {
+    let list = ListRef::from_value(value)
+        .ok_or_else(|| anyhow!("representations must be a list of representation() values"))?;
+    let mut ids = vec![];
+    for value in list.iter() {
+        let used = value
+            .downcast_ref::<RepresentationValue>()
+            .ok_or_else(|| anyhow!("representations must contain representation() values"))?;
+        for region in &used.view.regions {
+            ensure!(
+                contacts.contains(&region.contact),
+                "{} binds pin region {} to {:?}, which is not one of this component's pins",
+                used.view.id,
+                region.id,
+                region.contact
+            );
+        }
+        ensure!(
+            !ids.contains(&used.view.id),
+            "{} is attached to this component twice",
+            used.view.id
+        );
+        ids.push(used.view.id.clone());
+        store
+            .state
+            .borrow_mut()
+            .builder
+            .representation(used.view.clone())?;
+    }
+    Ok(ids)
+}
+
+/// Read the drawn paths shared by symbols and physical views.
+fn strokes(value: Value, label: &str) -> anyhow::Result<Vec<Stroke>> {
+    let paths = metadata(value, 0)?;
+    let paths = paths
+        .as_array()
+        .ok_or_else(|| anyhow!("{label} must be a list of paths"))?;
+    let mut strokes = vec![];
+    for path in paths {
+        let (d, fill) = match path {
+            serde_json::Value::String(d) => (d.clone(), Fill::None),
+            serde_json::Value::Object(fields) => (
+                fields
+                    .get("d")
+                    .and_then(|d| d.as_str())
+                    .ok_or_else(|| anyhow!("a drawn path needs d = \"...\""))?
+                    .to_owned(),
+                match fields.get("fill").and_then(|f| f.as_str()) {
+                    None | Some("none") => Fill::None,
+                    Some("surface") => Fill::Surface,
+                    Some("ink") => Fill::Ink,
+                    Some(other) => {
+                        bail!("unknown fill {other:?}; expected none, surface, or ink")
+                    }
+                },
+            ),
+            _ => bail!("{label} takes path strings or {{\"d\": ..., \"fill\": ...}} dictionaries"),
+        };
+        strokes.push(Stroke { d, fill });
+    }
+    Ok(strokes)
+}
+
 #[starlark_module]
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Define a drawn representation. Geometry is presentation only: paths are
@@ -231,33 +307,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] doc: Option<&str>,
     ) -> anyhow::Result<SymbolValue> {
         let [width, height] = point(&metadata(size, 0)?, "symbol size")?;
-        let paths = metadata(draw, 0)?;
-        let paths = paths
-            .as_array()
-            .ok_or_else(|| anyhow!("draw must be a list of paths"))?;
-        let mut strokes = vec![];
-        for path in paths {
-            let (d, fill) = match path {
-                serde_json::Value::String(d) => (d.clone(), Fill::None),
-                serde_json::Value::Object(fields) => (
-                    fields
-                        .get("d")
-                        .and_then(|d| d.as_str())
-                        .ok_or_else(|| anyhow!("a drawn path needs d = \"...\""))?
-                        .to_owned(),
-                    match fields.get("fill").and_then(|f| f.as_str()) {
-                        None | Some("none") => Fill::None,
-                        Some("surface") => Fill::Surface,
-                        Some("ink") => Fill::Ink,
-                        Some(other) => {
-                            bail!("unknown fill {other:?}; expected none, surface, or ink")
-                        }
-                    },
-                ),
-                _ => bail!("draw takes path strings or {{\"d\": ..., \"fill\": ...}} dictionaries"),
-            };
-            strokes.push(Stroke { d, fill });
-        }
+        let strokes = strokes(draw, "draw")?;
         let mut points = BTreeMap::new();
         let anchors = metadata(anchors, 0)?;
         for (anchor, value) in anchors
@@ -284,6 +334,150 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             symbol,
             anchors: BTreeMap::new(),
         })
+    }
+
+    /// Define a physical view of a component type: what one face of the real
+    /// part looks like, in declared units, with an explicit clickable area per
+    /// contact. Geometry is presentation; the contact names are the identity.
+    fn representation(
+        name: &str,
+        #[starlark(require = named)] kind: &str,
+        #[starlark(require = named)] size: Value,
+        #[starlark(require = named)] draw: Value,
+        #[starlark(require = named)] label: Option<&str>,
+        #[starlark(require = named)] units: Option<&str>,
+        #[starlark(require = named)] regions: Option<Value>,
+        #[starlark(require = named)] landmarks: Option<Value>,
+        #[starlark(require = named)] source: Option<&str>,
+        #[starlark(require = named)] doc: Option<&str>,
+    ) -> anyhow::Result<RepresentationValue> {
+        let kind = match kind {
+            "schematic" => ViewKind::Schematic,
+            "mating-face" => ViewKind::MatingFace,
+            "wire-entry" => ViewKind::WireEntry,
+            "footprint" => ViewKind::Footprint,
+            other => bail!(
+                "unknown view kind {other:?}; expected schematic, mating-face, wire-entry, or footprint"
+            ),
+        };
+        let [width, height] = point(&metadata(size, 0)?, "representation size")?;
+        let mut declared = vec![];
+        if let Some(regions) = regions.filter(|v| !v.is_none()) {
+            let regions = metadata(regions, 0)?;
+            let regions = regions
+                .as_object()
+                .ok_or_else(|| anyhow!("regions must be a dictionary keyed by region ID"))?;
+            for (id, spec) in regions {
+                let spec = spec
+                    .as_object()
+                    .ok_or_else(|| anyhow!("region {id} must be a dictionary"))?;
+                for key in spec.keys() {
+                    ensure!(
+                        matches!(key.as_str(), "contact" | "label" | "circle" | "rect"),
+                        "region {id}: undeclared field {key:?}"
+                    );
+                }
+                // A region's contact defaults to its own ID, so the common case
+                // of one area per contact needs saying only once.
+                let contact = match spec.get("contact") {
+                    None => id.clone(),
+                    Some(value) => value
+                        .as_str()
+                        .ok_or_else(|| anyhow!("region {id}: contact must be a string"))?
+                        .to_owned(),
+                };
+                let shape = match (spec.get("circle"), spec.get("rect")) {
+                    (Some(circle), None) => {
+                        let values = circle
+                            .as_array()
+                            .filter(|v| v.len() == 3)
+                            .ok_or_else(|| anyhow!("region {id}: circle is (cx, cy, r)"))?;
+                        Shape::Circle {
+                            cx: number(&values[0], "circle cx")?,
+                            cy: number(&values[1], "circle cy")?,
+                            r: number(&values[2], "circle r")?,
+                        }
+                    }
+                    (None, Some(rect)) => {
+                        let values = rect
+                            .as_array()
+                            .filter(|v| v.len() == 4)
+                            .ok_or_else(|| anyhow!("region {id}: rect is (x, y, width, height)"))?;
+                        Shape::Rect {
+                            x: number(&values[0], "rect x")?,
+                            y: number(&values[1], "rect y")?,
+                            width: number(&values[2], "rect width")?,
+                            height: number(&values[3], "rect height")?,
+                        }
+                    }
+                    _ => bail!("region {id} needs exactly one of circle or rect"),
+                };
+                declared.push(PinRegion {
+                    id: id.clone(),
+                    contact,
+                    shape,
+                    label: spec
+                        .get("label")
+                        .map(|v| {
+                            v.as_str()
+                                .map(str::to_owned)
+                                .ok_or_else(|| anyhow!("region {id}: label must be a string"))
+                        })
+                        .transpose()?,
+                });
+            }
+        }
+        let mut named = vec![];
+        if let Some(landmarks) = landmarks.filter(|v| !v.is_none()) {
+            let landmarks = metadata(landmarks, 0)?;
+            let landmarks = landmarks
+                .as_object()
+                .ok_or_else(|| anyhow!("landmarks must be a dictionary keyed by landmark ID"))?;
+            for (id, spec) in landmarks {
+                let spec = spec
+                    .as_object()
+                    .ok_or_else(|| anyhow!("landmark {id} must be a dictionary"))?;
+                for key in spec.keys() {
+                    ensure!(
+                        matches!(key.as_str(), "label" | "at"),
+                        "landmark {id}: undeclared field {key:?}"
+                    );
+                }
+                named.push(Landmark {
+                    id: id.clone(),
+                    label: spec
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| anyhow!("landmark {id} needs a label"))?
+                        .to_owned(),
+                    at: point(
+                        spec.get("at")
+                            .ok_or_else(|| anyhow!("landmark {id} needs a point"))?,
+                        &format!("landmark {id}"),
+                    )?,
+                });
+            }
+        }
+        let view = Representation {
+            id: name.to_owned(),
+            kind,
+            label: label.unwrap_or_else(|| kind.label()).to_owned(),
+            units: units.unwrap_or("mm").to_owned(),
+            width,
+            height,
+            draw: strokes(draw, "draw")?,
+            landmarks: named,
+            regions: declared,
+            source: source.map(str::to_owned),
+            doc: doc
+                .map(|text| {
+                    crate::clean_doc(text)
+                        .ok_or_else(|| anyhow!("representation doc must not be empty"))
+                })
+                .transpose()?,
+        };
+        view.check()?;
+        Ok(RepresentationValue { view })
     }
 
     fn Net(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
@@ -376,6 +570,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] prefix: Option<&str>,
         #[starlark(require = named)] doc: Option<&str>,
         #[starlark(require = named)] symbol: Option<Value>,
+        #[starlark(require = named)] representations: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
         let mut properties = attributes(properties, "properties")?;
@@ -445,9 +640,15 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         }
         let store = store(eval)?;
         store.require_instance()?;
+        let contacts: BTreeSet<String> = pin_nets.keys().cloned().collect();
         let symbol = symbol
             .filter(|v| !v.is_none())
-            .map(|value| attach_symbol(store, value, Some(&pin_nets.keys().cloned().collect())))
+            .map(|value| attach_symbol(store, value, Some(&contacts)))
+            .transpose()?
+            .unwrap_or_default();
+        let representations = representations
+            .filter(|v| !v.is_none())
+            .map(|value| attach_representations(store, value, &contacts))
             .transpose()?
             .unwrap_or_default();
         let filename = store.contexts.borrow().last().unwrap().label.clone();
@@ -468,6 +669,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             instance.tag = tag;
             instance.doc = doc;
             instance.symbol = symbol;
+            instance.representations = representations;
         }
         let mut pins = BTreeMap::new();
         for (pin, supplied) in pin_nets {

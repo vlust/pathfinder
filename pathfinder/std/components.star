@@ -37,7 +37,8 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
     return {"type": ty, "default": default, "required": required, "allowed": allowed, "doc": doc}
 
 def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
-                  symbol = None, doc = None, continuity = [], purpose = None, part_attributes = {}):
+                  symbol = None, doc = None, continuity = [], purpose = None, part_attributes = {},
+                  representations = []):
     attributes = _copy(attributes)
     part = _copy(part)
     continuity = _copy(continuity)
@@ -48,6 +49,10 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         fail("datasheet must be an HTTP(S) URL")
     if not all([domain in [Net, Line] for domain in pins.values()]):
         fail("component pin declarations must be Net or Line")
+    # Physical views belong to the type, beside its pins: every instance of a
+    # part looks the same, and only where it sits belongs to an assembly.
+    if type(representations) != "list":
+        fail("representations must be a list of representation() values")
     for key in attributes:
         if key in ["name", "pins", "tag", "purpose", "datasheet", "part", "properties", "symbol", "segments"]:
             fail("reserved component attribute: " + key)
@@ -99,6 +104,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                 fail(type_name + ": pin " + pin + " expects " + expected)
         selected_part = Part(**(part | {key: resolved[field] for key, field in part_attributes.items()})) if type(part) == "dict" else part
         return Component(name, pins = connected, part = selected_part, tag = tag, symbol = symbol,
+            representations = representations,
             properties = {"component_type": type_name, "attributes": resolved, "attribute_schema": schema} |
                 ({"datasheet": datasheet} if datasheet != None else {}) |
                 ({"viewer": {"purpose": purpose}} if purpose != None else {}),
