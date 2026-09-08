@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
-use crate::{Binding, Design, InstanceKind, Node, Representation, Shape, Symbol};
+use crate::{Binding, Design, InstanceKind, Layout, Node, Representation, Shape, Symbol};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum GraphError {
@@ -179,7 +179,10 @@ impl Representation {
         if self.units != "mm" {
             return Err(invalid(
                 at,
-                format!("unsupported view units {:?}; only \"mm\" is supported", self.units),
+                format!(
+                    "unsupported view units {:?}; only \"mm\" is supported",
+                    self.units
+                ),
             ));
         }
         for (label, value) in [("width", self.width), ("height", self.height)] {
@@ -266,6 +269,130 @@ impl Representation {
     }
 }
 
+impl Layout {
+    /// Check a layout as a drawing and as a route graph. Whether the instances
+    /// it places belong to this assembly is the design's question, checked
+    /// where the layout is attached; everything self-contained is checked here.
+    pub fn check(&self, at: &str) -> Result<(), GraphError> {
+        // A route dimension with no stated unit cannot be compared with a cut
+        // length stated in one, so the unit is required rather than assumed.
+        if self.units != "mm" {
+            return Err(invalid(
+                at,
+                format!(
+                    "unsupported route units {:?}; only \"mm\" is supported",
+                    self.units
+                ),
+            ));
+        }
+        let finite = |[x, y]: [f64; 2]| {
+            x.is_finite() && y.is_finite() && x.abs() <= 100_000.0 && y.abs() <= 100_000.0
+        };
+        let mut points: BTreeSet<&str> = BTreeSet::new();
+        for placement in &self.placements {
+            if placement.instance.is_empty() {
+                return Err(invalid(at, "a placement needs the instance it places"));
+            }
+            if !points.insert(placement.instance.as_str()) {
+                return Err(GraphError::Duplicate {
+                    kind: "placement",
+                    id: format!("{at}#{}", placement.instance),
+                });
+            }
+            if !finite(placement.at) {
+                return Err(invalid(
+                    at,
+                    format!("{} is placed outside the drawing", placement.instance),
+                ));
+            }
+            if !placement.rotation.is_finite()
+                || placement.rotation < 0.0
+                || placement.rotation >= 360.0
+            {
+                return Err(invalid(
+                    at,
+                    format!(
+                        "{} is rotated {} degrees; a rotation is 0 up to 360",
+                        placement.instance, placement.rotation
+                    ),
+                ));
+            }
+        }
+        for branch in &self.branches {
+            if branch.id.is_empty() {
+                return Err(invalid(at, "a branch point needs an ID"));
+            }
+            // A branch ID and an instance path share one namespace because a
+            // route section names either at each end.
+            if !points.insert(branch.id.as_str()) {
+                return Err(GraphError::Duplicate {
+                    kind: "route point",
+                    id: format!("{at}#{}", branch.id),
+                });
+            }
+            if !finite(branch.at) {
+                return Err(invalid(
+                    at,
+                    format!("branch {} lies outside the drawing", branch.id),
+                ));
+            }
+        }
+        let mut ids = BTreeSet::new();
+        for section in &self.sections {
+            if section.id.is_empty() {
+                return Err(invalid(at, "a route section needs an ID"));
+            }
+            if !ids.insert(section.id.as_str()) {
+                return Err(GraphError::Duplicate {
+                    kind: "route section",
+                    id: format!("{at}#{}", section.id),
+                });
+            }
+            if section.a == section.b {
+                return Err(invalid(
+                    at,
+                    format!(
+                        "route section {} starts and ends at {}",
+                        section.id, section.a
+                    ),
+                ));
+            }
+            for end in [&section.a, &section.b] {
+                if !points.contains(end.as_str()) {
+                    return Err(unknown(at, "route point", end));
+                }
+            }
+            if let Some(length) = &section.length {
+                if length.unit != self.units {
+                    return Err(invalid(
+                        at,
+                        format!(
+                            "route section {} is {} {} in a layout declared in {}",
+                            section.id, length.value, length.unit, self.units
+                        ),
+                    ));
+                }
+                if !length.value.is_finite() || length.value <= 0.0 {
+                    return Err(invalid(
+                        at,
+                        format!("route section {} needs a positive length", section.id),
+                    ));
+                }
+            }
+            let mut carried = BTreeSet::new();
+            for instance in &section.carries {
+                if !carried.insert(instance.as_str()) {
+                    return Err(invalid(
+                        at,
+                        format!("route section {} carries {instance} twice", section.id),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Design {
     /// Validate authored records. Derived nodes, net port lists, and edge markers
     /// are rebuilt by `derive_nodes`, never treated as the source of truth.
@@ -326,6 +453,44 @@ impl Design {
                     ));
                 }
             }
+            // Where hardware sits and how it is routed is assembly data: a
+            // component is placed in a loom, it does not contain one.
+            if let Some(layout) = &instance.layout {
+                if instance.assembly.is_none() {
+                    return Err(invalid(
+                        &instance.path,
+                        "a physical layout belongs to an assembly",
+                    ));
+                }
+                layout.check(&instance.path)?;
+                let inside = |path: &str| {
+                    path.starts_with(&format!("{}/", instance.path)) && instances.contains_key(path)
+                };
+                for placement in &layout.placements {
+                    if !inside(&placement.instance) {
+                        return Err(invalid(
+                            &instance.path,
+                            format!(
+                                "{} places {}, which is not hardware inside it",
+                                instance.path, placement.instance
+                            ),
+                        ));
+                    }
+                }
+                for section in &layout.sections {
+                    for carried in &section.carries {
+                        if !inside(carried) {
+                            return Err(invalid(
+                                &instance.path,
+                                format!(
+                                    "route section {} carries {carried}, which is not hardware inside {}",
+                                    section.id, instance.path
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
             if instance.kind == InstanceKind::Module && !instance.representations.is_empty() {
                 return Err(invalid(
                     &instance.path,
@@ -355,7 +520,10 @@ impl Design {
                     if !mating.cavities.contains(cavity) {
                         return Err(invalid(
                             &instance.path,
-                            format!("{} refers to cavity {cavity}, which it does not have", mating.id()),
+                            format!(
+                                "{} refers to cavity {cavity}, which it does not have",
+                                mating.id()
+                            ),
                         ));
                     }
                 }

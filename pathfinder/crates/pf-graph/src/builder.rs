@@ -42,6 +42,7 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         symbol: BTreeMap::new(),
         representations: vec![],
         mating: None,
+        layout: None,
         properties: Attributes::new(),
         declarations: Attributes::new(),
         edge: false,

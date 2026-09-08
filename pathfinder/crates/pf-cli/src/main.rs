@@ -230,7 +230,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 .iter()
                 .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
             {
-                println!("  {:?} {} — {}", finding.outcome, finding.at.join(" "), finding.message);
+                println!(
+                    "  {:?} {} — {}",
+                    finding.outcome,
+                    finding.at.join(" "),
+                    finding.message
+                );
             }
         }
         Command::Netlist { source, domain } => {

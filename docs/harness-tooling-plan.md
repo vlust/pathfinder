@@ -1,6 +1,6 @@
 # Harness tooling plan
 
-Created: 2026-09-08. Status: milestone 1 rendering implemented; later milestones proposed.
+Created: 2026-09-08. Status: milestones 1–3 implemented; later milestones proposed.
 
 Quick sprint: Electrical now renders solid and ordered striped conductor colours,
 with neutral fallbacks and colour-preserving trace/comparison outlines. A connection
@@ -22,6 +22,19 @@ design with anything unresolved is never reported as validated. Deferred by
 choice: photo and 3D assets with their bundling and comparison behavior, and a
 sourced connector family — `demo-4` in `libraries/hardware/connectors.star` is
 an invented demonstration and says so.
+
+Milestone 3 is complete. An assembly carries an authored `Layout`: placements
+in drawing coordinates, breakout points, and route sections with their own
+dimensions and their cable membership. The viewer offers Schematic and Loom as
+two drawings of one design — a pin followed in either is the same pin in the
+other — and a run of harness is drawn as an envelope rather than as a wire or a
+hairline. Route membership, continuity, and length are three checks in the same
+engine, so a breakout that divides a conductor fails and a cut shorter than its
+route fails, while an unmeasured section and unrouted hardware are reported as
+unrecorded. `pathfinder/viewer/` is now `model.js`, `ui.js`, `schematic.js`,
+`loom.js`, `inspector.js`, and a shell. Deferred by choice: interactive drag
+editing with source writeback, and the BOM and Connections assembly views,
+which are milestone 4.
 
 The next product focus is an interactive harness document for experimentation,
 assembly understanding, and fault tracing. This plan follows the shared component
@@ -198,6 +211,18 @@ on inspection without filling the full loom with twisted line art. Display cable
 IDs and explicit length labels; connector face insets remain available through
 the inspector. Show declared free/spare ends rather than omitting them.
 
+Done: `Layout()` attaches placements, branch points, and route sections to an
+assembly, authored with `place`, `branch`, and `section` from
+`@pf/routing.star`. `PF.loom()` projects it onto the instances, ports, and
+conductors the schematic already uses. A run of harness is an envelope, a
+breakout a dashed ring, and a conductor appears inside a run only while it is
+being followed — in its own colour, through the sections it actually takes.
+Placement coordinates are drawing coordinates and no length is read out of
+them; `route-membership`, `route-continuity`, and `route-length` say what the
+records do and do not settle, and `pf cutlist` reports the cut and the route as
+two quantities. `examples/harnessing/split-harness.star` is the branched
+demonstration. Interactive editing and its source writeback remain ahead.
+
 #### What milestone 2 leaves in place for this
 
 Reuse rather than reinvent:
@@ -317,9 +342,9 @@ control and an instruction-authoring engine are deferred.
 
 | Milestone | Deliverable | Acceptance exercise |
 | --- | --- | --- |
-| 1. Read real wire colours | Shared code/stripe handling, Electrical rendering, clear fallback, trace/diff styling; initial verified scheme helpers | Trace the red wires and black loop in POWER-BREAKOUT and both ordered stripe colours in DATA-LINK, light/dark themes; System overview keeps domain colours |
-| 2. Inspect a physical connector | Typed representation descriptors, offline assets, inspector preview and port hit regions; initial connector/contact specification and binding checks | Use one documented connector family, select the same pin in mating-face and wire-entry views, trace it in the schematic; demonstrate an invalid binding and missing specification |
-| 3. Explore a physical loom | Assembly representation switch, explicit route/layout model, connector placement, breakouts, route-aware coloured tracing and dimensions | Follow one pin through a split harness, preserve selection when switching views, distinguish a mechanical split from a splice, show cut and route lengths correctly |
+| 1. Read real wire colours ✓ | Shared code/stripe handling, Electrical rendering, clear fallback, trace/diff styling; initial verified scheme helpers | Trace the red wires and black loop in POWER-BREAKOUT and both ordered stripe colours in DATA-LINK, light/dark themes; System overview keeps domain colours |
+| 2. Inspect a physical connector ✓ | Typed representation descriptors, offline assets, inspector preview and port hit regions; initial connector/contact specification and binding checks | Use one documented connector family, select the same pin in mating-face and wire-entry views, trace it in the schematic; demonstrate an invalid binding and missing specification |
+| 3. Explore a physical loom ✓ | Assembly representation switch, explicit route/layout model, connector placement, breakouts, route-aware coloured tracing and dimensions | Follow one pin through a split harness, preserve selection when switching views, distinguish a mechanical split from a splice, show cut and route lengths correctly |
 | 4. Use the harness at the bench | Integrated BOM/cuts/termination tables and selectable validation findings | Find an endpoint from its physical connector marking, follow its opposite end, locate required contact and material, and identify an unresolved termination |
 | 5. Catch assembly mistakes | Mating/contact/wire compatibility rules, completeness reporting and length policy using sourced component data | Reject a wrong key, wrong contact, unsuitable wire/insulation, and unsupported double termination; report missing data honestly |
 

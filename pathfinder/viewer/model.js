@@ -482,6 +482,47 @@ const PF = (() => {
     return {boxes: boxes.filter(box => !box.boundary || box.sockets.length), sockets, edges: [...edges.values()]};
   }
 
+  // The runs of harness an assembly's own layout describes: where its hardware
+  // sits, where the bundle divides, and which run carries what. Every identity
+  // here comes from the records the schematic already uses — a loom is another
+  // drawing of the same instances, ports, and conductors, never a second set.
+  const routedKinds = ["core","wire","drain","shield"];
+  function loom(idx, scope) {
+    const layout = idx.instances.get(scope)?.layout;
+    if (!layout) return null;
+    const points = new Map();
+    for (const placement of layout.placements || [])
+      points.set(placement.instance, {id: placement.instance, kind: "placement", at: placement.at,
+        rotation: placement.rotation || 0, label: placement.label || null, instance: placement.instance});
+    for (const branch of layout.branches || [])
+      points.set(branch.id, {id: branch.id, kind: "branch", at: branch.at, label: branch.label || null});
+    const conductorsOf = path => idx.design.segments
+      .filter(segment => segment.owner === path && routedKinds.includes(segment.kind))
+      .map(segment => ({owner: path, segment}));
+    const carried = new Map();
+    const sections = (layout.sections || []).map(section => {
+      for (const path of section.carries || []) {
+        if (!carried.has(path)) carried.set(path, []);
+        carried.get(path).push(section.id);
+      }
+      return {...section, from: points.get(section.a) || null, to: points.get(section.b) || null,
+        conductors: (section.carries || []).flatMap(conductorsOf)};
+    });
+    // Hardware inside the assembly that carries conductors. What no section
+    // carries is named rather than left out: a wire nobody routed is a fact
+    // about the design, not an absence in the drawing.
+    const inside = [...new Set(idx.design.segments
+      .filter(segment => routedKinds.includes(segment.kind) && segment.owner !== scope && within(segment.owner, scope))
+      .map(segment => segment.owner))].sort();
+    const at = axis => [...points.values()].map(point => point.at[axis]);
+    const bounds = points.size
+      ? {minX: Math.min(...at(0)), maxX: Math.max(...at(0)), minY: Math.min(...at(1)), maxY: Math.max(...at(1))}
+      : {minX: 0, maxX: 0, minY: 0, maxY: 0};
+    return {layout, units: layout.units, points: [...points.values()], sections, carried, bounds,
+      routed: inside.filter(path => carried.has(path)),
+      unrouted: inside.filter(path => !carried.has(path)),
+      conductorsOf};
+  }
   // A lens changes presentation only. The original graph and trace index stay intact.
   function projectLens(idx, scope, lens) {
     const full = project(idx,scope), domain = lenses[lens]?.domain;
@@ -527,6 +568,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

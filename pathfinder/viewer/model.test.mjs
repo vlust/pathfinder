@@ -423,3 +423,45 @@ test('findings reach the hardware they are about, and an open question is never 
   assert.equal(PF.verdict([{outcome:"pass"},{outcome:"fail"},{outcome:"insufficient"}]).state,"fail");
   assert.equal(PF.verdict([]).state,"none");
 });
+
+// A loom is a projection of the layout an assembly already carries. It adds no
+// instances, ports, or conductors of its own: every one it names comes from
+// the same records the schematic is drawn from.
+test('a loom projects the authored layout onto the hardware the schematic already has',()=>{
+  const wire=(id,owner,a,b)=>({id:`${owner}/seg#${id}`,owner,a,b,kind:"core",attrs:{colour:"RD"}});
+  const design={version:0,root:"p",instances:[
+      {path:"p",parent:null,module:"p.star",kind:"module"},
+      {path:"p/H",parent:"p",module:"h.star",kind:"module",assembly:{kind:"Harness"},layout:{
+        units:"mm",
+        placements:[{instance:"p/H/X1",at:[0,100]},{instance:"p/H/X2",at:[600,100],rotation:180}],
+        branches:[{id:"B1",at:[300,100],label:"Breakout"}],
+        sections:[
+          {id:"S1",a:"p/H/X1",b:"B1",length:{value:300,unit:"mm"},carries:["p/H/W1"]},
+          {id:"S2",a:"B1",b:"p/H/X2",length:{value:300,unit:"mm"},carries:["p/H/W1"]},
+          {id:"S3",a:"B1",b:"p/H/X2",carries:[]}]}},
+      {path:"p/H/X1",parent:"p/H",module:"c.star",kind:"component"},
+      {path:"p/H/X2",parent:"p/H",module:"c.star",kind:"component"},
+      {path:"p/H/W1",parent:"p/H",module:"w.star",kind:"component"},
+      {path:"p/H/W2",parent:"p/H",module:"w.star",kind:"component"}],
+    ports:[],nets:[],bundles:[],nodes:[],faces:[],diagnostics:[],
+    segments:[wire(0,"p/H/W1","n1","n2"),wire(0,"p/H/W2","n3","n4")]};
+  const idx=PF.index(design);
+  assert.equal(PF.loom(idx,"p"),null,"an assembly with no layout has no loom");
+  const loom=PF.loom(idx,"p/H");
+  assert.deepEqual(loom.points.map(p=>p.id),["p/H/X1","p/H/X2","B1"]);
+  assert.equal(loom.points.find(p=>p.kind==="branch").label,"Breakout");
+  assert.equal(loom.points.find(p=>p.id==="p/H/X2").rotation,180,"orientation is drawing data");
+  // A section reaches its endpoints and the conductors of what it carries; the
+  // conductors are the cable's own segments, never new ones.
+  const trunk=loom.sections.find(s=>s.id==="S1");
+  assert.equal(trunk.from.id,"p/H/X1");
+  assert.equal(trunk.to.id,"B1");
+  assert.deepEqual(trunk.conductors.map(c=>c.segment.id),["p/H/W1/seg#0"]);
+  assert.deepEqual(loom.carried.get("p/H/W1"),["S1","S2"]);
+  // A run nobody measured states no length rather than borrowing one from the
+  // drawing, and hardware nobody routed is named rather than left out.
+  assert.equal(loom.sections.find(s=>s.id==="S3").length,undefined);
+  assert.deepEqual(loom.routed,["p/H/W1"]);
+  assert.deepEqual(loom.unrouted,["p/H/W2"]);
+  assert.deepEqual(loom.bounds,{minX:0,maxX:600,minY:100,maxY:100});
+});

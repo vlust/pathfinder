@@ -28,6 +28,7 @@ on documenting individual cables and harnesses.
 | Rendered notes | Supported | Class documentation and per-instance purpose |
 | Embedded product images | Missing | Vector symbols exist; raster product photos are not implemented |
 | Print/export pipeline | Partial | Offline interactive HTML and existing SVG capture utility; no integrated PNG/SVG/PDF/TSV export suite |
+| Harness layout drawing | Partial | Authored 2D route model with breakouts, envelopes, and route-aware tracing; no interactive editing or automatic placement |
 | Layout/style customization | Partial | Lenses, symbols and drawing hints; no GraphViz tweak API or print templates |
 | YAML ranges and automatic anonymous items | Different authoring | Starlark comprehensions and explicit stable names |
 
@@ -52,11 +53,13 @@ assignments. Its shield option now also exposes physical `A.S`/`B.S` ports.
 ## Remaining engineering gaps
 
 The generic catalogue still needs actual products or complete fabrication
-specifications. Product mating compatibility is checked by circuit/pin allocation
-and gender, not mechanical family/keying. Electrical ratings, bend radii,
-strip lengths, crimp/tool selection, connector orientation, tolerance/allowance
-rules, and test procedures are not validated. Net fan-outs without explicit
-splice/wire topology remain flagged rather than silently routed.
+specifications. Product mating compatibility is now checked against authored
+mating-interface and contact records, and route membership, continuity, and cut
+length against an authored layout; each reports pass, fail, insufficient
+information, or not applicable. Electrical ratings, bend radii, strip lengths,
+crimp/tool selection, tolerance/allowance rules, and test procedures are not
+validated. Net fan-outs without explicit splice/wire topology remain flagged
+rather than silently routed.
 
 ComponentType supplies declared types, defaults, required values, allowed values,
 fixed pins, documentation, and fixed continuity. It is a callable Starlark type

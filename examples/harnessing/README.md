@@ -9,6 +9,7 @@ cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build exam
 pathfinder/target/debug/pf connections out/harnessing/design.json > out/harnessing/connections.json
 pathfinder/target/debug/pf cutlist out/harnessing/design.json > out/harnessing/cutlist.json
 pathfinder/target/debug/pf bom out/harnessing/design.json > out/harnessing/bom.json
+pathfinder/target/debug/pf check out/harnessing/design.json
 ```
 
 Open `out/harnessing/index.html` and enter one of the assemblies:
@@ -29,6 +30,17 @@ Open `out/harnessing/index.html` and enter one of the assemblies:
   specified. X3 and X4 are the same family with the same contact count and
   opposite genders in different keys, and do not mate. Select MATED-PAIR to
   read the findings; `pf check` prints the same conclusions.
+- **SPLIT-HARNESS:** a trunk from X1 to a breakout, two legs to X2 and X3, and
+  a three-way splice on a short stub. Open its **Loom** to read the layout:
+  each run of harness is an envelope carrying its own authored dimension, and
+  the breakout is the one thing on the sheet that is not a component. Follow
+  contact 2 of X1 in the schematic, then switch drawings — W4 is exposed
+  through the trunk and the leg it actually takes, past the breakout, as the
+  same wire. W1, W2, and W3 do divide, at SP1, which is a component with ports
+  of its own. The cut lengths and the route dimensions are separate quantities:
+  W5 is cut 900 mm with 1100 mm of harness to cross, and the check says so;
+  W6 is real hardware nobody routed, which is reported as unrecorded rather
+  than as routed nowhere.
 - **SCHEME-CABLE:** a twelve-core generic cable with no manufacturer and no
   stated construction, so it takes its core order from DIN 47100 and records
   the scheme it borrowed. Cores 1–10 are solid; 11 (grey/pink) and 12

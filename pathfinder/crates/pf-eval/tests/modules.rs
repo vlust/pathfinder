@@ -871,6 +871,16 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
             "unsupported view units",
             "representation-units.star:3:",
         ),
+        (
+            "layout-point.star",
+            "neither places nor declares as a branch point",
+            "layout-point.star:6:",
+        ),
+        (
+            "layout-scope.star",
+            "belongs to an assembly",
+            "layout-scope.star:5:",
+        ),
     ] {
         let error = evaluate(&root.join(file)).unwrap_err();
         assert!(
@@ -1010,7 +1020,10 @@ fn conductor_colours_must_be_codes_the_drawing_can_paint() {
     // A code nobody can draw is an authoring mistake, not a grey line on screen.
     for (colours, message) in [
         (r#"{"1": "ZZ", "2": "BN"}"#, "unknown colour code"),
-        (r#"{"1": "WHBUGNYE", "2": "BN"}"#, "one base code and up to two stripe codes"),
+        (
+            r#"{"1": "WHBUGNYE", "2": "BN"}"#,
+            "one base code and up to two stripe codes",
+        ),
         (r#"{"1": "WHWH", "2": "BN"}"#, "cannot repeat a code"),
         (r#"{"1": "WHB", "2": "BN"}"#, "unknown colour code"),
     ] {
@@ -1078,4 +1091,91 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {"p": "1", "n": "2"}, 
     assert!(cable.part.as_ref().unwrap().attrs["spec"]
         .get("colour_scheme")
         .is_none());
+}
+
+const LOOM: &str = r#"
+core = Net("core")
+x1 = Component("X1", pins = {"1": core})
+x2 = Component("X2", pins = {"1": core})
+Component("W1", pins = {"A.1": core, "B.1": core},
+    segments = [segment(core, core, kind = "wire")], properties = {"length": mm(700)})
+Harness(name = "LOOM")
+Layout(
+    placements = {"X1": {"at": (0, 100)}, "X2": {"at": (600, 100), "rotation": 180}},
+    branches = {"B1": {"at": (300, 100), "label": "Breakout"}},
+    sections = {
+        "S1": {"a": "X1", "b": "B1", "length": mm(300), "carries": ["W1"]},
+        "S2": {"a": "B1", "b": "X2", "length": mm(300), "carries": ["W1"]},
+    },
+    source = "authored flattened layout; not to scale")
+"#;
+
+#[test]
+fn a_layout_places_the_hardware_its_own_assembly_contains() {
+    let graph = evaluate_source("plant.star", LOOM).unwrap();
+    let layout = graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant")
+        .unwrap()
+        .layout
+        .as_ref()
+        .expect("the assembly carries its layout");
+    // Names are written the way the assembly's own sheet writes them, and are
+    // resolved against it, so a layout and a schematic name one set of parts.
+    assert_eq!(layout.placements[0].instance, "plant/X1");
+    assert_eq!(layout.placements[1].rotation, 180.0);
+    assert_eq!(layout.branches[0].label.as_deref(), Some("Breakout"));
+    assert_eq!(layout.sections[0].a, "plant/X1");
+    assert_eq!(layout.sections[0].b, "B1", "a branch is named as itself");
+    assert_eq!(layout.sections[1].carries, ["plant/W1"]);
+    assert_eq!(layout.units, "mm");
+    let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
+    assert_eq!(graph, roundtrip);
+
+    // The route dimension and the cut length stay separate quantities: the
+    // drawing's own coordinates are never read as a measurement.
+    let routed = graph
+        .findings
+        .iter()
+        .find(|f| f.id == "route-length:plant/W1")
+        .unwrap();
+    assert_eq!(routed.outcome, pf_graph::Outcome::Pass);
+    assert!(
+        routed.message.contains("600 mm route"),
+        "{}",
+        routed.message
+    );
+
+    let base = "placements = {\"X1\": {\"at\": (0, 0)}}, branches = {\"B1\": (10, 0)}";
+    for (arguments, message) in [
+        (
+            format!("{base}, sections = {{\"S1\": {{\"a\": \"X1\", \"b\": \"X1\"}}}}"),
+            "starts and ends at",
+        ),
+        (
+            format!("{base}, sections = {{\"S1\": {{\"a\": \"X1\", \"b\": \"B1\", \"carries\": [\"W9\"]}}}}"),
+            "not hardware inside",
+        ),
+        (
+            "placements = {\"X1\": {\"at\": (0, 0), \"side\": \"left\"}}".to_owned(),
+            "undeclared field",
+        ),
+        (
+            format!("{base}, sections = {{\"S1\": {{\"a\": \"X1\", \"b\": \"B1\", \"length\": mm2(3)}}}}"),
+            "in a layout declared in mm",
+        ),
+        (
+            format!("{base}, sections = {{\"S1\": {{\"a\": \"X1\", \"b\": \"B9\"}}}}"),
+            "neither places nor declares as a branch point",
+        ),
+    ] {
+        let source = format!(
+            "Component(\"X1\", pins = {{\"1\": Net()}})\nHarness(name = \"L\")\nLayout({arguments})"
+        );
+        let error = evaluate_source("plant.star", &source)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(message), "{error}");
+    }
 }

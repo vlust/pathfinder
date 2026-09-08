@@ -850,14 +850,34 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
     let graph = pf_eval::evaluate(&source).unwrap();
     let cuts = pf_cli::cutlist(&graph);
     let rows = cuts.as_array().unwrap();
-    assert_eq!(rows.len(), 10); // two cables, seven loose wires, one sleeve
-    let cable = rows
-        .iter()
-        .find(|row| row["instance"] == "plant/DATA-LINK/W1")
-        .unwrap();
+    assert_eq!(rows.len(), 16); // two cables, thirteen loose wires, one sleeve
+    let row = |path: &str| {
+        rows.iter()
+            .find(|row| row["instance"] == path)
+            .unwrap_or_else(|| panic!("no cut for {path}"))
+    };
+    let cable = row("plant/DATA-LINK/W1");
     assert_eq!(
         cable["length"],
         serde_json::json!({"value":2500,"unit":"mm"})
+    );
+    assert!(cable["route"].is_null(), "nobody routed DATA-LINK");
+    // A cut is what someone orders and a route is what the harness has to
+    // cross. Both are reported, and neither is derived from the other: W5 is
+    // cut short of its own run, and the cut list says both numbers plainly.
+    let short = row("plant/SPLIT-HARNESS/W5");
+    assert_eq!(
+        short["length"],
+        serde_json::json!({"value":900,"unit":"mm"})
+    );
+    assert_eq!(
+        short["route"],
+        serde_json::json!({"assembly": "plant/SPLIT-HARNESS", "sections": ["S1", "S3"],
+            "length": {"value": 1100.0, "unit": "mm"}})
+    );
+    assert!(
+        row("plant/SPLIT-HARNESS/W6")["route"].is_null(),
+        "hardware no section carries has no route to report"
     );
     let parts = pf_cli::bom(&graph);
     let breakout = parts
@@ -959,14 +979,23 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     assert!(text.contains("checks failed"), "{text}");
     assert!(text.contains("insufficient"), "{text}");
     // The wrong key is refused even though the contact counts and genders line up.
-    assert!(text.contains("demo-4/plug/B does not state that it mates with"), "{text}");
+    assert!(
+        text.contains("demo-4/plug/B does not state that it mates with"),
+        "{text}"
+    );
     // Gauge alone does not clear a contact.
-    assert!(text.contains("the conductor states no insulation diameter"), "{text}");
+    assert!(
+        text.contains("the conductor states no insulation diameter"),
+        "{text}"
+    );
 
     // The stand states no mating interfaces at all. That is not a pass.
     let stand = cli(&["check"], &stand());
     let text = String::from_utf8(stand.stdout).unwrap();
-    assert!(text.contains("not validated: specifications are missing"), "{text}");
+    assert!(
+        text.contains("not validated: specifications are missing"),
+        "{text}"
+    );
     assert!(!text.contains("all applicable checks passed"), "{text}");
 
     let findings = cli(&["findings"], &source);

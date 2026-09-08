@@ -121,7 +121,11 @@ impl ViewKind {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "shape", rename_all = "lowercase")]
 pub enum Shape {
-    Circle { cx: f64, cy: f64, r: f64 },
+    Circle {
+        cx: f64,
+        cy: f64,
+        r: f64,
+    },
     Rect {
         x: f64,
         y: f64,
@@ -192,6 +196,80 @@ impl Quantity {
     pub fn same_size(&self, other: &Quantity) -> bool {
         self.unit == other.unit && self.value == other.value
     }
+}
+
+/// Where a component sits in a flattened loom drawing, and which way round it
+/// faces. These are drawing coordinates, not measured dimensions: the sheet is
+/// a diagram of the harness, and a route's real length is stated on the route.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub instance: String,
+    pub at: [f64; 2],
+    /// Degrees clockwise. Turning the drawing never renames a contact.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// A point where the bundle divides. A breakout is mechanical: the conductors
+/// that leave through it are the same conductors that arrived, and none of
+/// them is joined to another. A conductor that actually divides is a splice,
+/// and a splice is a component with ports of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Branch {
+    pub id: String,
+    pub at: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// One run of bundled harness between two points of the route. `carries` names
+/// the cable and wire instances inside it; the conductors come from those
+/// instances, so a route never invents a conductor of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteSection {
+    pub id: String,
+    /// A placed instance path or a branch ID, at each end.
+    pub a: String,
+    pub b: String,
+    /// The authored dimension of this run. Absent means nobody measured it,
+    /// which the checks report rather than deriving from the drawing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<Quantity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// An assembly's authored physical layout: where its hardware sits, where the
+/// bundle divides, and which run of harness carries what.
+///
+/// This is separate from the schematic on purpose. The schematic says what is
+/// connected; the layout says what is routed where, and the two share instance,
+/// port, and conductor identities rather than a second set of objects. Nothing
+/// here is derived from the drawing: a diagram is not manufacturing geometry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Layout {
+    /// Declared measurement unit for route dimensions. Only "mm" is supported;
+    /// an unknown unit is refused rather than assumed. Placement coordinates
+    /// are not in this unit — they are not measured at all.
+    pub units: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placements: Vec<Placement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<Branch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<RouteSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +415,11 @@ pub struct Instance {
     /// said. Absence means unstated, never "mates with anything".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mating: Option<MatingInterface>,
+    /// This assembly's authored physical layout: where its hardware sits and
+    /// which run of harness carries what. Absence means nobody has drawn one,
+    /// which is different from a harness that is routed nowhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
     #[serde(default)]
     pub properties: Attributes,
     #[serde(default)]

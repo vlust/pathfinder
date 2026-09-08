@@ -673,3 +673,73 @@ test('electrical wires retain physical colours and stripes across selection and 
   assert(await page.locator('#canvas [data-wire-colour="BK"]').count()>0);
   assert.deepEqual(errors,[]);await page.close();
 });
+
+// Milestone 3's acceptance exercise: follow one pin through a split harness,
+// keep the selection when the drawing changes, tell a mechanical split from a
+// splice, and read the cut and the route as two numbers.
+test('a loom is another drawing of the same harness, not a second set of objects',async()=>{
+  const page=(await browser.newPage({viewport:{width:1600,height:1000}}));
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(pathToFileURL(artifact('harness','index.html')).href);await ready(page);
+  const drawing=name=>page.locator(`button[data-assembly-view="${name}"]`);
+  const open=async name=>{await drawing(name).click();
+    await page.waitForFunction(n=>document.getElementById('canvas').dataset.view===n,name);};
+  await enter(page,'plant/SPLIT-HARNESS');
+  assert.equal(await drawing('loom').count(),1,'a harness offers its loom');
+  await open('loom');
+  assert.equal(await page.locator('#canvas g[data-section]').count(),4,'four runs of harness');
+  assert.equal(await page.locator('#canvas g[data-branch="B1"]').count(),1,'one breakout');
+  assert.equal(await page.locator('#canvas g[data-placed="plant/SPLIT-HARNESS/SP1"]').count(),1,
+    'a splice is placed hardware, not a point in the route');
+  assert.match(await page.locator('#lens-notice').innerText(),/W6/,
+    'a wire nobody routed is named rather than left out');
+
+  // One pin, followed in the schematic, is the same conductor in the loom.
+  await open('schematic');
+  await page.locator('#canvas circle[data-port-id="plant/SPLIT-HARNESS/X1:2"]').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted!=='0');
+  await open('loom');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/SPLIT-HARNESS/X1:2',
+    'switching drawings never changes what is selected');
+  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-segment-id="plant/SPLIT-HARNESS/W4/seg#0"]`).count();
+  assert.equal(await exposed('S1'),1,'the followed wire is exposed through the trunk');
+  assert.equal(await exposed('S2'),1,'and through the leg it actually takes');
+  assert.equal(await exposed('S3'),0,'and nowhere it does not go');
+  for (const placed of ['X1','X2'])
+    assert.equal(await page.locator(`#canvas g[data-placed="plant/SPLIT-HARNESS/${placed}"] rect.highlight`).count(),1,
+      `${placed} is on the followed potential`);
+  assert.equal(await page.locator('#canvas g[data-placed="plant/SPLIT-HARNESS/X3"] rect.highlight').count(),0);
+
+  // A breakout divides the bundle; a splice divides a conductor.
+  await page.locator('#canvas g[data-branch="B1"] circle').click();
+  assert.equal(await page.locator('#detail-title').textContent(),'Breakout');
+  const breakout=await page.locator('#detail').innerText();
+  assert.match(breakout,/The bundle divides here and the conductors do not/);
+  assert.match(breakout,/a splice, which is a component with ports of its own/);
+  assert.match(breakout,/S1[\s\S]*S2[\s\S]*S3[\s\S]*S4/,'every run meeting here is listed');
+
+  // A run of harness states its own dimension, and says so as a route.
+  await page.locator('#canvas g[data-section="S1"] path.route-hit').click();
+  assert.equal(await page.locator('#detail-title').textContent(),'Route S1');
+  const trunk=await page.locator('#detail').innerText();
+  assert.match(trunk,/600 mm of harness. This is the run itself, not the cut length/);
+  assert.match(trunk,/W1[\s\S]*W4[\s\S]*W5/,'the trunk names what it carries');
+
+  // The cut and the route are two quantities, and the check says which is wrong.
+  await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/W5"]').click();
+  const wire=await page.locator('#detail').innerText();
+  assert.match(wire,/Routed 1100 mm · cut 900 mm/);
+  assert.match(wire,/is cut to 900 mm and has to run 1100 mm through S1, S3/);
+  const passing=await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/W4"]');
+  await passing.click();
+  assert.match(await page.locator('#detail').innerText(),/Routed 1000 mm · cut 1100 mm/);
+
+  // A harness nobody has drawn a layout for keeps its schematic and says so.
+  await enter(page,'plant/DATA-LINK');
+  await open('loom');
+  assert.match(await page.locator('#lens-empty').innerText(),
+    /No physical layout has been authored for DATA-LINK[\s\S]*schematic remains available/);
+  assert.deepEqual(errors,[]);
+  await page.screenshot({path:join(root,'out/viewer-loom.png'),fullPage:true});
+  await page.close();
+});

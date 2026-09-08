@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Context};
 use pf_graph::{
-    Attributes, Domain, Fill, InstanceKind, Landmark, Part, PinRegion, Representation, Shape,
-    MatingInterface, Stroke, Symbol, SymbolRef, ViewKind,
+    Attributes, Domain, Fill, InstanceKind, Landmark, MatingInterface, Part, PinRegion,
+    Representation, Shape, Stroke, Symbol, SymbolRef, ViewKind,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -22,9 +22,7 @@ use starlark::{
 };
 
 use crate::{
-    values::{
-        ComponentValue, NetValue, PartValue, RepresentationValue, SegmentValue, SymbolValue,
-    },
+    values::{ComponentValue, NetValue, PartValue, RepresentationValue, SegmentValue, SymbolValue},
     PendingSegment, Store,
 };
 
@@ -147,13 +145,13 @@ pub(crate) fn implicit_name(value: &str) -> String {
     value.replace('%', "%25").replace('.', "%2E")
 }
 
-fn number(value: &serde_json::Value, label: &str) -> anyhow::Result<f64> {
+pub(crate) fn number(value: &serde_json::Value, label: &str) -> anyhow::Result<f64> {
     value
         .as_f64()
         .ok_or_else(|| anyhow!("{label} must be a number"))
 }
 
-fn point(value: &serde_json::Value, label: &str) -> anyhow::Result<[f64; 2]> {
+pub(crate) fn point(value: &serde_json::Value, label: &str) -> anyhow::Result<[f64; 2]> {
     let pair = value
         .as_array()
         .filter(|values| values.len() == 2)

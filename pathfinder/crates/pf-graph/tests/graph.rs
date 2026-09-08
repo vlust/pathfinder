@@ -749,3 +749,282 @@ fn a_termination_must_name_a_port_the_component_has() {
         .to_string()
         .contains("which this component does not have"));
 }
+
+/// The two-core harness with a flattened layout: X1 and X2 placed, a breakout
+/// between them, and the cable carried through both runs.
+fn routed(sections: Vec<RouteSection>, cut: Option<f64>, branches: &[&str]) -> Design {
+    let mut design = harness(2);
+    let assembly = design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/W-FIELD-1")
+        .unwrap();
+    assembly.layout = Some(Layout {
+        units: "mm".into(),
+        placements: ["X1", "X2"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Placement {
+                instance: format!("plant/W-FIELD-1/{name}"),
+                at: [i as f64 * 400.0, 0.0],
+                rotation: 0.0,
+                label: None,
+            })
+            .collect(),
+        branches: std::iter::once("B1")
+            .chain(branches.iter().copied())
+            .enumerate()
+            .map(|(i, id)| Branch {
+                id: id.into(),
+                at: [200.0 + i as f64 * 50.0, 0.0],
+                label: Some("Breakout".into()),
+            })
+            .collect(),
+        sections,
+        source: None,
+        doc: None,
+    });
+    if let Some(cut) = cut {
+        let cable = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == "plant/W-FIELD-1/W1")
+            .unwrap();
+        cable
+            .properties
+            .insert("length".into(), json!({"value": cut, "unit": "mm"}));
+    }
+    design.derive_nodes().unwrap();
+    design
+}
+
+fn run(id: &str, a: &str, b: &str, length: Option<f64>) -> RouteSection {
+    RouteSection {
+        id: id.into(),
+        a: a.into(),
+        b: b.into(),
+        length: length.map(|value| size(value, "mm")),
+        carries: vec!["plant/W-FIELD-1/W1".into()],
+        label: None,
+    }
+}
+
+const X1: &str = "plant/W-FIELD-1/X1";
+const X2: &str = "plant/W-FIELD-1/X2";
+
+#[test]
+fn a_layout_is_checked_as_a_drawing_and_as_a_route_graph() {
+    let design = routed(
+        vec![
+            run("S1", X1, "B1", Some(250.0)),
+            run("S2", "B1", X2, Some(250.0)),
+        ],
+        Some(600.0),
+        &[],
+    );
+    let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&design).unwrap()).unwrap();
+    assert_eq!(design, roundtrip, "a layout survives being saved and read");
+    roundtrip.validate().unwrap();
+
+    let refuse = |mutate: &dyn Fn(&mut Layout), expected: &str| {
+        let mut design = routed(
+            vec![
+                run("S1", X1, "B1", Some(250.0)),
+                run("S2", "B1", X2, Some(250.0)),
+            ],
+            Some(600.0),
+            &[],
+        );
+        let layout = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == "plant/W-FIELD-1")
+            .unwrap()
+            .layout
+            .as_mut()
+            .unwrap();
+        mutate(layout);
+        let error = design.validate().expect_err("expected a rejection");
+        assert!(
+            error.to_string().contains(expected),
+            "{error} should mention {expected}"
+        );
+    };
+    // A route dimension with no stated unit could not be compared with a cut
+    // length stated in one, so an unknown unit is refused rather than assumed.
+    refuse(
+        &|layout| layout.units = "in".into(),
+        "unsupported route units",
+    );
+    refuse(
+        &|layout| layout.sections[0].length = Some(size(9.0, "in")),
+        "in a layout declared in mm",
+    );
+    refuse(
+        &|layout| layout.sections[0].b = "B2".into(),
+        "unknown route point B2",
+    );
+    refuse(
+        &|layout| layout.sections[0].a = layout.sections[0].b.clone(),
+        "starts and ends at",
+    );
+    refuse(
+        &|layout| layout.branches[0].id = X1.into(),
+        "duplicate route point",
+    );
+    // A layout places the hardware its own assembly contains: a placement
+    // reaching outside it is not a drawing of this harness.
+    refuse(
+        &|layout| {
+            layout.placements.push(Placement {
+                instance: "plant/CAB-1".into(),
+                at: [0.0, 0.0],
+                rotation: 0.0,
+                label: None,
+            })
+        },
+        "not hardware inside it",
+    );
+    refuse(
+        &|layout| layout.sections[0].carries = vec!["plant/CAB-1".into()],
+        "not hardware inside",
+    );
+    refuse(
+        &|layout| layout.placements[0].rotation = 400.0,
+        "a rotation is 0 up to 360",
+    );
+
+    // Placement and routing are assembly data. A component sits in a loom; it
+    // does not contain one.
+    let mut design = routed(vec![], None, &[]);
+    let layout = design
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/W-FIELD-1")
+        .unwrap()
+        .layout
+        .clone();
+    design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == X1)
+        .unwrap()
+        .layout = layout;
+    assert!(design
+        .validate()
+        .expect_err("a component cannot carry a layout")
+        .to_string()
+        .contains("belongs to an assembly"));
+}
+
+#[test]
+fn a_breakout_divides_a_bundle_and_a_splice_divides_a_conductor() {
+    // One conductor leaving a breakout in three directions is not a breakout at
+    // all: it is a joint, and a joint is a component with ports of its own.
+    let design = routed(
+        vec![
+            run("S1", X1, "B1", Some(200.0)),
+            run("S2", "B1", X2, Some(200.0)),
+            run("S3", "B1", "plant/W-FIELD-1/X1", Some(200.0)),
+        ],
+        None,
+        &[],
+    );
+    let split = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
+    assert_eq!(split.outcome, Outcome::Fail);
+    assert!(
+        split
+            .message
+            .contains("a breakout divides a bundle, not a conductor"),
+        "{}",
+        split.message
+    );
+
+    // Two runs that never meet are two pieces of harness, however many
+    // sections name the same cable.
+    let design = routed(
+        vec![
+            run("S1", X1, "B1", Some(200.0)),
+            run("S2", "B2", X2, Some(200.0)),
+        ],
+        None,
+        &["B2"],
+    );
+    let apart = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
+    assert_eq!(apart.outcome, Outcome::Fail);
+    assert!(apart.message.contains("do not meet"), "{}", apart.message);
+}
+
+#[test]
+fn a_route_reaches_what_its_conductor_is_terminated_at() {
+    // Everything the cable lands on has to be somewhere the route goes.
+    let design = routed(vec![run("S1", X1, "B1", Some(200.0))], None, &[]);
+    let stops = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
+    assert_eq!(stops.outcome, Outcome::Fail);
+    assert!(stops.message.contains("X2"), "{}", stops.message);
+
+    // A component the layout does not place cannot be reported as unreached:
+    // nobody has said where it is, which is a different answer.
+    let mut design = routed(vec![run("S1", X1, "B1", Some(200.0))], None, &[]);
+    let layout = design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/W-FIELD-1")
+        .unwrap()
+        .layout
+        .as_mut()
+        .unwrap();
+    layout.placements.retain(|p| p.instance != X2);
+    design.derive_nodes().unwrap();
+    let unplaced = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
+    assert_eq!(unplaced.outcome, Outcome::Insufficient);
+    assert!(
+        unplaced.message.contains("does not place"),
+        "{}",
+        unplaced.message
+    );
+
+    // Hardware nobody routed is reported as unrouted, not as routed nowhere.
+    let design = routed(vec![], None, &[]);
+    let membership = finding(&design, "route-membership:plant/W-FIELD-1/W1");
+    assert_eq!(membership.outcome, Outcome::Insufficient);
+    assert_eq!(
+        finding(&design, "route-length:plant/W-FIELD-1/W1").outcome,
+        Outcome::NotApplicable
+    );
+}
+
+#[test]
+fn a_cut_length_and_a_route_dimension_stay_separate_quantities() {
+    let both = |cut: Option<f64>, lengths: [Option<f64>; 2]| {
+        let design = routed(
+            vec![
+                run("S1", X1, "B1", lengths[0]),
+                run("S2", "B1", X2, lengths[1]),
+            ],
+            cut,
+            &[],
+        );
+        let finding = finding(&design, "route-length:plant/W-FIELD-1/W1");
+        (finding.outcome, finding.message.clone())
+    };
+    // A cut that covers the run passes, and says the difference is spare
+    // material rather than an allowance nobody authored.
+    let (outcome, message) = both(Some(600.0), [Some(250.0), Some(250.0)]);
+    assert_eq!(outcome, Outcome::Pass);
+    assert!(message.contains("not an authored"), "{message}");
+    // A cut shorter than the run it has to make is wrong.
+    let (outcome, message) = both(Some(400.0), [Some(250.0), Some(250.0)]);
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(message.contains("has to run 500 mm"), "{message}");
+    // A section nobody measured leaves the question open; the route sum is
+    // never completed from the drawing.
+    assert_eq!(
+        both(Some(600.0), [Some(250.0), None]).0,
+        Outcome::Insufficient
+    );
+    assert_eq!(
+        both(None, [Some(250.0), Some(250.0)]).0,
+        Outcome::Insufficient
+    );
+}

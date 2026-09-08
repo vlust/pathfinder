@@ -8,7 +8,10 @@ use crate::{
 };
 use allocative::Allocative;
 use anyhow::{anyhow, bail, ensure};
-use pf_graph::{Assembly, AssemblyKind, Attributes, Connector, Gender, InstanceKind};
+use pf_graph::{
+    Assembly, AssemblyKind, Attributes, Branch, Connector, Gender, InstanceKind, Layout, Placement,
+    Quantity, RouteSection,
+};
 use starlark::{
     environment::GlobalsBuilder,
     eval::{Arguments, Evaluator},
@@ -178,6 +181,64 @@ fn assembly(kind: AssemblyKind, kwargs: Value, eval: &Evaluator) -> anyhow::Resu
     );
     instance.assembly = Some(Assembly { kind, attrs });
     Ok(NoneType)
+}
+
+/// One route point's drawn position, written either as a bare point or as a
+/// record with an orientation and a label.
+fn placed(
+    id: &str,
+    value: &serde_json::Value,
+    fields: &[&str],
+) -> anyhow::Result<serde_json::Map<String, serde_json::Value>> {
+    if value.is_array() {
+        let mut record = serde_json::Map::new();
+        record.insert("at".into(), value.clone());
+        return Ok(record);
+    }
+    let record = value
+        .as_object()
+        .ok_or_else(|| anyhow!("{id} must be a point or a dictionary"))?;
+    for key in record.keys() {
+        ensure!(
+            fields.contains(&key.as_str()),
+            "{id}: undeclared field {key:?}"
+        );
+    }
+    Ok(record.clone())
+}
+
+fn label(
+    record: &serde_json::Map<String, serde_json::Value>,
+    id: &str,
+) -> anyhow::Result<Option<String>> {
+    record
+        .get("label")
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| anyhow!("{id}: label must be a string"))
+        })
+        .transpose()
+}
+
+fn route_length(value: &serde_json::Value, id: &str) -> anyhow::Result<Quantity> {
+    let record = value
+        .as_object()
+        .ok_or_else(|| anyhow!("{id}: length must be a quantity such as mm(600)"))?;
+    let unit = record
+        .get("unit")
+        .and_then(|unit| unit.as_str())
+        .ok_or_else(|| anyhow!("{id}: length must be a quantity such as mm(600)"))?;
+    Ok(Quantity {
+        value: globals::number(
+            record
+                .get("value")
+                .ok_or_else(|| anyhow!("{id}: length must be a quantity such as mm(600)"))?,
+            "length",
+        )?,
+        unit: unit.to_owned(),
+    })
 }
 
 #[starlark_module]
@@ -421,6 +482,166 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             instance.properties.insert("viewer".into(), view.into());
         }
         instance.symbol = symbol;
+        Ok(NoneType)
+    }
+
+    /// Declare this assembly's physical layout: where its hardware sits, where
+    /// the bundle divides, and which run of harness carries what.
+    ///
+    /// Placement coordinates are drawing coordinates. They order the sheet;
+    /// they are not measured, and no length is ever read back out of them. A
+    /// route's real dimension is stated on the section that has it, and stays
+    /// a separate quantity from any cable's cut length.
+    fn Layout(
+        #[starlark(require = named)] placements: Option<Value>,
+        #[starlark(require = named)] branches: Option<Value>,
+        #[starlark(require = named)] sections: Option<Value>,
+        #[starlark(require = named)] units: Option<&str>,
+        #[starlark(require = named)] source: Option<&str>,
+        #[starlark(require = named)] doc: Option<&str>,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        let owner = store.state.borrow().builder.current_instance().path.clone();
+        // Names are written the way the assembly's own sheet writes them, and
+        // resolved against it: a layout places the hardware it contains.
+        let within = |name: &str| format!("{owner}/{name}");
+        let entries = |value: Option<Value>,
+                       label: &'static str|
+         -> anyhow::Result<Vec<(String, serde_json::Value)>> {
+            let Some(value) = value.filter(|v| !v.is_none()) else {
+                return Ok(vec![]);
+            };
+            let value = globals::metadata(value, 0)?;
+            let record = value
+                .as_object()
+                .ok_or_else(|| anyhow!("{label} must be a dictionary keyed by name"))?;
+            Ok(record
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect())
+        };
+        let mut placed_hardware = vec![];
+        for (name, value) in entries(placements, "placements")? {
+            let record = placed(&name, &value, &["at", "rotation", "label"])?;
+            placed_hardware.push(Placement {
+                instance: within(&name),
+                at: globals::point(
+                    record
+                        .get("at")
+                        .ok_or_else(|| anyhow!("{name} needs the point it is placed at"))?,
+                    &format!("placement {name}"),
+                )?,
+                rotation: record
+                    .get("rotation")
+                    .map(|value| globals::number(value, "rotation"))
+                    .transpose()?
+                    .unwrap_or_default(),
+                label: label(&record, &name)?,
+            });
+        }
+        let mut branch_points = vec![];
+        for (id, value) in entries(branches, "branches")? {
+            let record = placed(&id, &value, &["at", "label"])?;
+            branch_points.push(Branch {
+                at: globals::point(
+                    record
+                        .get("at")
+                        .ok_or_else(|| anyhow!("branch {id} needs the point it is drawn at"))?,
+                    &format!("branch {id}"),
+                )?,
+                label: label(&record, &id)?,
+                id,
+            });
+        }
+        let mut runs = vec![];
+        for (id, value) in entries(sections, "sections")? {
+            let record = value
+                .as_object()
+                .ok_or_else(|| anyhow!("route section {id} must be a dictionary"))?;
+            for key in record.keys() {
+                ensure!(
+                    matches!(key.as_str(), "a" | "b" | "length" | "carries" | "label"),
+                    "route section {id}: undeclared field {key:?}"
+                );
+            }
+            let end = |key: &str| -> anyhow::Result<String> {
+                let name = record
+                    .get(key)
+                    .and_then(|value| value.as_str())
+                    .ok_or_else(|| anyhow!("route section {id} needs the point it runs from and the point it runs to"))?;
+                // A section ends at a branch point or at placed hardware, and
+                // the two share one namespace so either can be named directly.
+                if branch_points.iter().any(|branch| branch.id == name) {
+                    return Ok(name.to_owned());
+                }
+                let placed = within(name);
+                ensure!(
+                    placed_hardware
+                        .iter()
+                        .any(|placement| placement.instance == placed),
+                    "route section {id} runs to {name:?}, which this layout neither places nor declares as a branch point"
+                );
+                Ok(placed)
+            };
+            let carries = record
+                .get("carries")
+                .map(|value| -> anyhow::Result<Vec<String>> {
+                    let list = value.as_array().ok_or_else(|| {
+                        anyhow!("route section {id}: carries must be a list of instance names")
+                    })?;
+                    list.iter()
+                        .map(|value| {
+                            value.as_str().map(&within).ok_or_else(|| {
+                                anyhow!("route section {id}: carries names instances")
+                            })
+                        })
+                        .collect()
+                })
+                .transpose()?
+                .unwrap_or_default();
+            runs.push(RouteSection {
+                a: end("a")?,
+                b: end("b")?,
+                length: record
+                    .get("length")
+                    .filter(|value| !value.is_null())
+                    .map(|value| route_length(value, &id))
+                    .transpose()?,
+                carries,
+                label: label(record, &id)?,
+                id,
+            });
+        }
+        let layout = Layout {
+            units: units.unwrap_or("mm").to_owned(),
+            placements: placed_hardware,
+            branches: branch_points,
+            sections: runs,
+            source: source.map(str::to_owned),
+            doc: doc
+                .map(|text| {
+                    crate::clean_doc(text).ok_or_else(|| anyhow!("Layout doc must not be empty"))
+                })
+                .transpose()?,
+        };
+        layout.check(&owner)?;
+        let mut state = store.state.borrow_mut();
+        let instance = state.builder.current_instance_mut();
+        ensure!(
+            instance.layout.is_none(),
+            "{} already declares a physical layout",
+            instance.path
+        );
+        // Where hardware sits and how it is routed is assembly data, so the
+        // module has to have said which assembly it is before it draws one.
+        ensure!(
+            instance.assembly.is_some(),
+            "a physical layout belongs to an assembly; declare {}'s assembly before its layout",
+            instance.path
+        );
+        instance.layout = Some(layout);
         Ok(NoneType)
     }
 

@@ -30,7 +30,10 @@ graph, and writes `../out/stand-1/design.json` and `../out/stand-1/index.html`.
 Open the generated HTML directly in a browser. It contains both its data and
 JavaScript, the vendored layout engine, and its license text. It needs no
 server, network access, or viewer build step.
-`viewer/index.html` is an embedding template, not the generated page.
+`viewer/index.html` is an embedding template, not the generated page. The
+viewer is `model.js` (graph operations), `ui.js` (DOM helpers), `schematic.js`
+and `loom.js` (the two drawings), `inspector.js` (the selection panel), and
+`app.js` (the shell that owns the state they all read).
 
 ## Stand example, reports, and watch
 
@@ -57,7 +60,9 @@ Part metadata groups together. Quantities count instances, not cable or tube
 length. For items with an authored `length` in mm, the BOM also includes
 `total_length`;
 `cutlist` exports one length per physical component without multiplying by core
-count or inventing manufacturing allowances. Assembly attributes are metadata,
+count or inventing manufacturing allowances. Where an assembly's layout routes
+that component, the row also carries a `route`: the sections it runs through and
+their total, as a quantity separate from the cut. Assembly attributes are metadata,
 so purchased frames and enclosures in the example are explicit Components.
 
 `--config NAME=JSON` overrides root config declarations. Use
@@ -174,7 +179,33 @@ interface when bundled, and a row per conductor with colour, gauge, length,
 kind, and its nets. Double-click a folded connection, or use its **Open
 connection drawing** action, to open the carrier's own drawing.
 
-**Lens** selects the drawing: System overview, Electrical, or Fluidic system.
+An assembly that has an authored physical layout — and any harness, authored or
+not — offers a second drawing above the lens: **Schematic** and **Loom**. The
+two are drawings of one design and share every identity, so switching between
+them changes which renderer runs and never what is selected or which potential
+is being followed. Follow a pin in the schematic, switch to the loom, and the
+wire is exposed through the runs of harness it actually takes, in its own
+colour. A harness with no authored layout keeps its schematic and says plainly
+that nobody has drawn one.
+
+A run of harness is neither a wire nor a net, so it is drawn as neither: an
+envelope, hollow and heavy, is the bundle itself. It carries its own ID, any
+label, and its authored dimension — or "length not authored", never a number
+taken from the drawing. Conductors appear inside one only while one is being
+followed, so the loom stays a picture of the harness rather than of every wire
+at once. A breakout is a dashed ring, and it is the one thing on the sheet that
+is not a component: the bundle divides there and the conductors do not.
+Selecting it says so. A splice is a component with ports of its own and is
+drawn as placed hardware, even when it sits inside the same breakout.
+
+Selecting a run lists the cables in it, its conductors with their colours, and
+its dimension. Selecting a cable, a wire, or a conductor anywhere gives a
+**Route** section: the sections it runs through, the routed total, and the cut
+length, named as two quantities. Neither is derived from the other.
+
+**Lens** selects the schematic drawing: System overview, Electrical, or Fluidic
+system. A lens is a projection of the connections, not another name for a
+physical layout, so it applies to the schematic alone.
 The default comes from `View(lens=)`, then the assembly kind, then a single
 present connection domain; **Use default** returns to it, and the choice is
 remembered per module for the session. A lens changes presentation only: objects and connections it hides are counted in a notice
@@ -284,6 +315,67 @@ file and the exported viewer stays self-contained. Photo and 3D kinds arrive
 with asset support. Clicking a contact region does exactly what clicking that
 contact's schematic pin does, because both name one port; nothing about identity
 lives in the artwork.
+
+### Physical layout and the loom
+
+A schematic says what is connected. A *layout* says where the hardware sits and
+which run of harness carries what. `Layout()` declares one on the assembly it
+belongs to — a component sits in a loom, it does not contain one — and
+`@pf/routing.star` supplies the helpers that author it.
+
+```python
+load("@pf/routing.star", "place", "branch", "section")
+Harness(name = "SPLIT-HARNESS")
+Layout(
+    placements = {"X1": place(at = (0, 150)), "X2": place(at = (760, 60), rotation = 180)},
+    branches = {"B1": branch(at = (420, 150), label = "Breakout")},
+    sections = {
+        "S1": section("X1", "B1", length = mm(600), carries = ["W1", "W4"]),
+        "S2": section("B1", "X2", length = mm(400), carries = ["W4"]),
+    },
+    source = "authored flattened layout; the sheet is not to scale")
+```
+
+Names are written the way the assembly's own sheet writes them and resolved
+against it, so a layout and a schematic name one set of parts. A section ends at
+placed hardware or at a branch point; the two share one namespace, and a name
+that is neither is refused at the source.
+
+**Placement coordinates are drawing coordinates.** They order the sheet, they
+are not measured, and nothing reads a length back out of them. Every dimension
+is the authored `length` of a section, in the layout's declared `units` — `mm`,
+because a route dimension with no stated unit could not be compared with a cut
+length stated in one. A section nobody measured states no length, and the checks
+report that rather than completing the sum from the drawing.
+
+A **breakout** is mechanical. The conductors leaving it are the conductors that
+arrived, and none of them is joined to another; a conductor that actually
+divides is a splice, which is a component with ports of its own. `carries` names
+cable and wire instances, and their conductors come from those instances — a
+route never invents a conductor.
+
+Three checks join the engine described below:
+
+| Check | What it asks |
+| --- | --- |
+| `route-membership` | Is this cable on a route section at all? |
+| `route-continuity` | Do the sections carrying it meet, and do they reach everything it is terminated at? |
+| `route-length` | Does its cut length cover the run it has to make? |
+
+A conductor carried into three sections at one point fails `route-continuity`
+with that reason: a breakout divides a bundle, not a conductor. Sections that
+never meet fail as two pieces of harness. Hardware the layout does not place is
+reported as insufficient rather than unreached, because nobody has said where it
+is. `route-length` fails a cut shorter than its route, and where the cut is
+longer it says the difference is spare material, not an allowance anybody
+authored. `pf cutlist` reports the same two quantities side by side: `length` is
+the cut, `route` names the sections and their total.
+
+Both the evaluator and saved-graph validation reject a layout on something that
+is not an assembly, a placement or a carried instance outside it, a section that
+starts and ends at the same point, a duplicate route point, a rotation outside
+0–360, an unknown unit, and a section length in a unit the layout did not
+declare.
 
 ### Specification records and engineering checks
 
@@ -796,7 +888,9 @@ traversal refusals, and republished graph. Viewer tests now run in headless Chro
 covering offline rendering, navigation, zoom and pan gestures, highlighting
 without reflow, search,
 added/removed records, changes-only navigation, HTTP recovery and refresh,
-and authored HTML remaining inert text. `PF_BIN` and `PF_BROWSER` can select
+authored HTML remaining inert text, and the loom: one pin followed through a
+split harness, a selection surviving the change of drawing, a breakout told
+apart from a splice, and the cut and route lengths read as two numbers. `PF_BIN` and `PF_BROWSER` can select
 an existing CLI binary and Chromium executable for the browser tests.
 
 For a component-by-component visual review, build a viewer and run from the
@@ -816,7 +910,8 @@ If an intentional graph change breaks the golden test, build to a temporary
 output, review the graph delta, and then replace the golden JSON explicitly.
 CI never regenerates it. Rejection fixtures under `tests/fixtures/reject/`
 cover incompatible interfaces, unresolved conductors, cross-domain segments,
-connector gender/interface failures, unknown arguments, and missing config;
+connector gender/interface failures, unknown arguments, missing config,
+representation bindings, and a layout on something that is not an assembly;
 the other evaluator tests cover the remaining v0 declaration and resolver
 errors. Software/channel, current/gauge, fluid pressure/medium, and device
 address rules from the design notes remain outside this implementation.

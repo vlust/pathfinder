@@ -12,14 +12,53 @@ pub fn netlist(design: &Design, domain: pf_graph::Domain) -> Vec<&pf_graph::Node
 
 /// Material lengths explicitly authored on component instances. Core lengths
 /// are not summed into cable cut length, and no assembly allowance is inferred.
+///
+/// Where an assembly's layout routes an instance, the run it has to make is
+/// reported beside the cut as a separate quantity. A cut is what someone
+/// orders and a route is what the harness has to cross; neither is derived
+/// from the other, and a route with an unmeasured section states its sections
+/// without a total rather than completing the sum from the drawing.
 pub fn cutlist(design: &Design) -> serde_json::Value {
     let rows: Vec<_> = design.instances.iter().filter(|instance| instance.kind == pf_graph::InstanceKind::Component)
         .filter_map(|instance| {
             let length = instance.properties.get("attributes").and_then(|attributes| attributes.get("length"))
                 .or_else(|| instance.properties.get("length"))?;
-            Some(serde_json::json!({"instance": instance.path, "part": instance.part, "length": length}))
+            let mut row = serde_json::json!({"instance": instance.path, "part": instance.part, "length": length});
+            if let Some(route) = route(design, &instance.path) {
+                row["route"] = route;
+            }
+            Some(row)
         }).collect();
     serde_json::json!(rows)
+}
+
+/// The run one instance makes through the layout of whichever assembly routes
+/// it, named section by section.
+fn route(design: &Design, path: &str) -> Option<serde_json::Value> {
+    for assembly in &design.instances {
+        let Some(layout) = &assembly.layout else {
+            continue;
+        };
+        let sections: Vec<&pf_graph::RouteSection> = layout
+            .sections
+            .iter()
+            .filter(|section| section.carries.iter().any(|id| id == path))
+            .collect();
+        if sections.is_empty() {
+            continue;
+        }
+        let ids: Vec<&str> = sections.iter().map(|section| section.id.as_str()).collect();
+        let measured: Option<f64> = sections
+            .iter()
+            .map(|section| section.length.as_ref().map(|length| length.value))
+            .sum();
+        return Some(serde_json::json!({
+            "assembly": assembly.path,
+            "sections": ids,
+            "length": measured.map(|value| serde_json::json!({"value": value, "unit": layout.units})),
+        }));
+    }
+    None
 }
 
 /// Direct connection requirements, not transitive node membership or a cut list.
@@ -123,6 +162,10 @@ pub fn bom(design: &Design) -> serde_json::Value {
 const TEMPLATE: &str = include_str!("../../../viewer/index.html");
 const APP: &str = include_str!("../../../viewer/app.js");
 const MODEL: &str = include_str!("../../../viewer/model.js");
+const UI: &str = include_str!("../../../viewer/ui.js");
+const INSPECTOR: &str = include_str!("../../../viewer/inspector.js");
+const SCHEMATIC: &str = include_str!("../../../viewer/schematic.js");
+const LOOM: &str = include_str!("../../../viewer/loom.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 
@@ -155,6 +198,10 @@ pub fn render_html_against(
         ("__PF_ELK_JS__", ELK),
         ("__PF_ELK_LICENSE__", ELK_LICENSE),
         ("__PF_MODEL_JS__", MODEL),
+        ("__PF_UI_JS__", UI),
+        ("__PF_INSPECTOR_JS__", INSPECTOR),
+        ("__PF_SCHEMATIC_JS__", SCHEMATIC),
+        ("__PF_LOOM_JS__", LOOM),
         ("__PF_APP_JS__", APP),
     ];
     Ok(TEMPLATE
