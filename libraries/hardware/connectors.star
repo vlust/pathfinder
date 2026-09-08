@@ -21,7 +21,7 @@ _SOURCE = "demonstration record; no product selected"
 # The two housings meet cavity for cavity. Written once so neither side can
 # drift from the other, but stated on both, because a pairing only one side
 # agrees with is not a pairing.
-_STRAIGHT = {cavity: cavity for cavity in CAVITIES}
+_STRAIGHT = {"1": "1", "2": "2", "3": "3", "4": "4"}
 
 def _contact(role, insulation):
     return ContactSpec(role = role, termination = "crimp",
@@ -39,9 +39,17 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
     installed = {cavity: _contact("pin" if role == "plug" else "socket", insulation)
                  for cavity in contacts if cavity != missing_contact}
     return ComponentType("hardware.Demo4.%s.%s" % (role, key),
-        pins = {end + "." + cavity: Net for end in ["face", "back"] for cavity in CAVITIES},
+        pins = {
+            "face.1": Net, "face.2": Net, "face.3": Net, "face.4": Net,
+            "back.1": Net, "back.2": Net, "back.3": Net, "back.4": Net,
+        },
         part = Part(kind = "demo-4-" + role, key = key),
-        continuity = [("face." + cavity, "back." + cavity, "contact") for cavity in CAVITIES],
+        continuity = [
+            ("face.1", "back.1", "contact"),
+            ("face.2", "back.2", "contact"),
+            ("face.3", "back.3", "contact"),
+            ("face.4", "back.4", "contact"),
+        ],
         representations = connector_faces("hardware.Demo4.%s" % role, CAVITIES, 2,
             source = _SOURCE, mating_port = "face.", wire_port = "back."),
         mating = MatingInterface(

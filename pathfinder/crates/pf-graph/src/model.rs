@@ -122,16 +122,35 @@ impl ViewKind {
 #[serde(tag = "shape", rename_all = "lowercase")]
 pub enum Shape {
     Circle {
+        #[serde(deserialize_with = "coordinate")]
         cx: f64,
+        #[serde(deserialize_with = "coordinate")]
         cy: f64,
+        #[serde(deserialize_with = "coordinate")]
         r: f64,
     },
     Rect {
+        #[serde(deserialize_with = "coordinate")]
         x: f64,
+        #[serde(deserialize_with = "coordinate")]
         y: f64,
+        #[serde(deserialize_with = "coordinate")]
         width: f64,
+        #[serde(deserialize_with = "coordinate")]
         height: f64,
     },
+}
+
+// The evaluator enables serde_json's arbitrary_precision feature. Serde buffers
+// internally tagged/flattened enum fields with deserialize_any, which represents
+// fractional JSON numbers as a private map in that mode. Number understands both
+// that representation and ordinary numeric visitors; f64 alone does not.
+fn coordinate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    let number = serde_json::Number::deserialize(deserializer)?;
+    number
+        .as_f64()
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| serde::de::Error::custom("shape coordinate must be a finite number"))
 }
 
 /// One contact's area in a view. The binding is to a physical contact name and
@@ -525,8 +544,8 @@ pub struct Design {
     /// Physical view definitions referenced by instances, stored once each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub representations: Vec<Representation>,
-    /// Engineering check results, rebuilt from the records rather than
-    /// authored, exactly as derived nodes are.
+    /// Engineering check results rebuilt from records rather than authored.
+    /// The graph supplies generic checks; domain engines may add their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<Finding>,
     pub diagnostics: Vec<Diagnostic>,

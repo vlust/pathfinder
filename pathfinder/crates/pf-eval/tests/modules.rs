@@ -1133,19 +1133,23 @@ fn a_layout_places_the_hardware_its_own_assembly_contains() {
     let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
     assert_eq!(graph, roundtrip);
 
-    // The route dimension and the cut length stay separate quantities: the
-    // drawing's own coordinates are never read as a measurement.
-    let routed = graph
+    // Evaluation preserves both authored quantities. Engineering analysis is
+    // an opt-in application pass, independent of source evaluation.
+    assert_eq!(layout.sections[0].length.as_ref().unwrap().value, 300.0);
+    assert_eq!(layout.sections[1].length.as_ref().unwrap().value, 300.0);
+    let wire = graph
+        .instances
+        .iter()
+        .find(|instance| instance.path == "plant/W1")
+        .unwrap();
+    assert_eq!(
+        wire.properties["length"],
+        json!({"value": 700, "unit": "mm"})
+    );
+    assert!(graph
         .findings
         .iter()
-        .find(|f| f.id == "route-length:plant/W1")
-        .unwrap();
-    assert_eq!(routed.outcome, pf_graph::Outcome::Pass);
-    assert!(
-        routed.message.contains("600 mm route"),
-        "{}",
-        routed.message
-    );
+        .all(|f| !f.check.starts_with("route-")));
 
     let base = "placements = {\"X1\": {\"at\": (0, 0)}}, branches = {\"B1\": (10, 0)}";
     for (arguments, message) in [

@@ -700,8 +700,9 @@ impl Design {
     /// The smallest member net names each node, so unrelated nodes keep IDs.
     pub fn derive_nodes(&mut self) -> Result<(), GraphError> {
         self.validate()?;
-        // Findings are rebuilt here with the nodes: a saved graph is judged by
-        // the same rules as one that has just come out of the evaluator.
+        // Generic connector findings are rebuilt here with the nodes. Domain
+        // engines such as pf-harness add their findings in application
+        // orchestration after the canonical graph has been derived.
         self.review();
         self.instances.sort_by(|a, b| a.path.cmp(&b.path));
         self.ports.sort_by(|a, b| a.id.cmp(&b.id));

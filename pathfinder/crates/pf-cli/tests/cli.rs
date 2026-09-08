@@ -222,7 +222,8 @@ fn failed_evaluation_preserves_existing_build_artifacts() {
 }
 
 fn stand() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../examples/stand-1-configurable/plant.star")
 }
 
 fn cli(args: &[&str], source: &std::path::Path) -> std::process::Output {
@@ -231,6 +232,69 @@ fn cli(args: &[&str], source: &std::path::Path) -> std::process::Output {
         .arg(source)
         .output()
         .unwrap()
+}
+
+#[test]
+fn explicit_and_configurable_stands_preserve_physical_connectivity() {
+    let explicit =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star");
+    let explicit = pf_eval::evaluate(&explicit).unwrap();
+    let configurable = pf_eval::evaluate(&stand()).unwrap();
+
+    let port_ids = |design: &Design| {
+        let mut ids: Vec<_> = design.ports.iter().map(|port| port.id.clone()).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(port_ids(&explicit), port_ids(&configurable));
+
+    // Authored interface names may change net IDs. Connected physical port
+    // membership is the stable electrical behavior consumers rely on.
+    let groups = |design: &Design| {
+        let mut groups: Vec<_> = design
+            .nodes
+            .iter()
+            .map(|node| {
+                let mut ports = node.ports.clone();
+                ports.sort();
+                ports
+            })
+            .collect();
+        groups.sort();
+        groups
+    };
+    assert_eq!(groups(&explicit), groups(&configurable));
+    assert_eq!(pf_cli::bom(&explicit), pf_cli::bom(&configurable));
+}
+
+#[test]
+fn harness_findings_match_for_source_and_saved_graph_inputs() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
+    let out = Output::new();
+    let built = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["build", source.to_str().unwrap(), "-o"])
+        .arg(&out.0)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+
+    let from_source = cli(&["findings"], &source);
+    let from_json = cli(&["findings"], &out.0.join("design.json"));
+    assert!(from_source.status.success());
+    assert!(
+        from_json.status.success(),
+        "{}",
+        String::from_utf8_lossy(&from_json.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&from_source.stdout).unwrap(),
+        serde_json::from_slice::<serde_json::Value>(&from_json.stdout).unwrap()
+    );
 }
 
 #[test]
@@ -1005,4 +1069,47 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         .unwrap()
         .iter()
         .any(|row| row["outcome"] == "not-applicable"));
+}
+
+#[test]
+fn source_and_saved_graph_rebuild_the_same_harness_findings() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
+    let mut design = pf_eval::evaluate(&source).unwrap();
+    assert!(
+        design
+            .findings
+            .iter()
+            .all(|f| !f.check.starts_with("route-")),
+        "the standalone evaluator does not depend on harness analysis"
+    );
+    let expected = cli(&["findings"], &source);
+    assert!(expected.status.success());
+    let expected: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
+    assert!(expected
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["check"] == "route-length"));
+
+    // Serialized derived findings are untrusted; stale records must be replaced.
+    design.findings = vec![pf_graph::Finding {
+        id: "route-length:stale".into(),
+        check: "route-length".into(),
+        outcome: pf_graph::Outcome::Pass,
+        at: vec![],
+        message: "stale finding".into(),
+    }];
+    let temp = Output::new();
+    fs::create_dir_all(&temp.0).unwrap();
+    let saved = temp.0.join("design.json");
+    fs::write(&saved, serde_json::to_vec(&design).unwrap()).unwrap();
+    let actual = cli(&["findings"], &saved);
+    assert!(
+        actual.status.success(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    let actual: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
+    assert_eq!(actual, expected);
 }

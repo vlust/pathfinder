@@ -17,7 +17,7 @@ CrimpFerrule = ComponentType("hardware.CrimpFerrule", pins = {"core": Net, "lead
     continuity = [("core", "lead", "crimp")], symbol = Ferrule)
 CurrentInput = ComponentType("hardware.CurrentInput", pins = {"1": Net, "2": Net},
     part = Part(kind = "current-input-card"))
-DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {str(i): Net for i in range(1, 5)},
+DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {"1": Net, "2": Net, "3": Net, "4": Net},
     part = Part(kind = "digital-output-card"))
 def rtd_input(channels):
     if channels < 1 or channels > 8:

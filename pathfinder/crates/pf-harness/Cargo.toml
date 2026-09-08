@@ -1,0 +1,8 @@
+[package]
+name = "pf-harness"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pf-graph.workspace = true
+serde_json.workspace = true

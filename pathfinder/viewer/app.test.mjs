@@ -10,7 +10,7 @@ import {createServer} from 'node:http';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
-const source=join(root,'examples/stand-1/plant.star');
+const source=join(root,'examples/stand-1-configurable/plant.star');
 let browser, temp;
 const build=(out,...args)=>execFileSync(pf,['build',source,'-o',join(temp,out),...args],{encoding:'utf8'});
 const artifact=(dir,file)=>join(temp,dir,file);
@@ -32,9 +32,21 @@ before(async()=>{
   build('one');build('two','--config','n_probes=2','--against',artifact('one','design.json'));
   build('removed','--against',artifact('two','design.json'));
   execFileSync(pf,['build',join(root,'examples/harnessing/plant.star'),'-o',join(temp,'harness')]);
+  execFileSync(pf,['build',join(root,'examples/stand-1/plant.star'),'-o',join(temp,'explicit')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
+
+test('explicit stand traces the named temperature circuit across assemblies',async()=>{
+  const {page,errors}=await open('explicit');
+  await enter(page,'plant/CAB-1');
+  await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:1"]').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted==='16');
+  await enter(page,'plant/JB-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'16');
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
 
 test('offline assembly navigation, highlighting, and search',async()=>{
   const {page,errors}=await open('one');
@@ -213,7 +225,7 @@ test('authored documentation reaches the inspector and documentation-only change
   assert.deepEqual(errors,[]);
   // A documentation-only rebuild must not read as a connectivity change.
   const edited=join(temp,'edited');
-  cpSync(join(root,'examples/stand-1'),edited,{recursive:true});
+  cpSync(join(root,'examples/stand-1-configurable'),edited,{recursive:true});
   writeFileSync(join(edited,'pathfinder.json'),JSON.stringify({libraries:{hardware:join(root,'libraries/hardware')}}));
   const plant=join(edited,'plant.star');
   writeFileSync(plant,readFileSync(plant,'utf8').replace('Reduced GN2 stand:','Rewritten GN2 stand:'));

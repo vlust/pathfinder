@@ -119,6 +119,9 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
         )?
     };
     design.derive_nodes()?;
+    // Harness checks are an optional consumer of the canonical graph. Apply
+    // them here so .star and saved design.json inputs take the same path.
+    pf_harness::review(&mut design);
     for diagnostic in &design.diagnostics {
         eprintln!(
             "{:?} {}: {}",

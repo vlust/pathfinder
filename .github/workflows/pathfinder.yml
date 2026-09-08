@@ -35,5 +35,6 @@ jobs:
       - name: Build stand-1
         run: |
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
-          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/stand-1/design.json -o ../out/stand-1-two
+          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1-configurable/plant.star -o ../out/stand-1-configurable
+          cargo +stable run --locked -p pf-cli -- build ../examples/stand-1-configurable/plant.star --config n_probes=2 --against ../out/stand-1-configurable/design.json -o ../out/stand-1-two
           cargo +stable run --locked -p pf-cli -- build ../examples/harnessing/plant.star -o ../out/harnessing

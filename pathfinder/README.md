@@ -9,6 +9,9 @@ The broader [design notes](../docs/pathfinder.md) cover future directions.
 Software channels, behaviour simulation, CAD, overlays, dimensional units,
 and authoring in the viewer are outside v0.
 
+See [editing in Zed and authoring conventions](../docs/authoring.md) for the
+project tasks, current editor limitations, and explicit pin-map style.
+
 ## Run
 
 Install stable Rust using rustup, then run from this directory:
@@ -17,7 +20,8 @@ Install stable Rust using rustup, then run from this directory:
 cargo test --workspace
 cargo run -p pf-cli -- build --help
 cargo run -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1
-cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/stand-1/design.json -o ../out/stand-1-two
+cargo run -p pf-cli -- build ../examples/stand-1-configurable/plant.star -o ../out/stand-1-configurable
+cargo run -p pf-cli -- build ../examples/stand-1-configurable/plant.star --config n_probes=2 --against ../out/stand-1-configurable/design.json -o ../out/stand-1-two
 cargo run -p pf-cli -- check ../examples/stand-1/plant.star
 cargo run -p pf-cli -- netlist ../out/stand-1/design.json --domain electrical
 cargo run -p pf-cli -- bom ../out/stand-1/design.json
@@ -43,7 +47,9 @@ a junction box, a field harness, and four short field cables. Both enclosures
 land their wiring on terminal strips; the harness plugs into the cabinet and
 arrives at the junction box as crimped lead ends. The default build has 66
 instances, 156 ports, 62 segments, and 26 nodes.
-Change the root config default or pass `--config n_probes=2` to add a probe,
+The main design uses named circuits and literal pin maps. In the separate
+[`stand-1-configurable`](../examples/stand-1-configurable/README.md) variant,
+pass `--config n_probes=2` to add a probe,
 its cable, two terminals in each strip, two crimped lead ends in the harness,
 and two pins on the RTD card.
 Those card channels are ordinary physical pins, without software bindings.
@@ -74,7 +80,7 @@ input. Config overrides take precedence over module call arguments and
 are checked by the original declaration. Instance names with dots remain
 literal; use slashes between nested instance names.
 Embedders pass the same JSON keys and values through `EvaluateOptions.config`.
-For example, `--config n_probes=2 --config CAB-1.n_terminals=8` reports a
+In the configurable variant, `--config n_probes=2 --config CAB-1.n_terminals=8` reports a
 source-located allocation error because two probes need ten terminals.
 
 ```sh
@@ -399,9 +405,26 @@ same contact count and opposite genders. A cavity is a hole in a housing and a
 port is an electrical connection; `terminations` is the only record joining
 them, naming the port whose wire is crimped into each cavity's contact.
 
-`Design::review()` runs with `derive_nodes`, so a saved graph is judged by the
-same rules as one straight out of the evaluator. Findings are rebuilt, never
-authored. Each reports one of four outcomes:
+`pf-graph` owns the shared records, structural validation, connectivity, and
+generic connector mating/contact checks. `Design::review()` rebuilds those
+generic checks with `derive_nodes`; they apply in cabinets and other assemblies
+as well as harnesses.
+
+`pf-harness` depends on `pf-graph` and adds harness route membership, continuity,
+and length checks. The CLI explicitly runs `pf_harness::review()` after graph
+derivation for both source evaluation and saved JSON, including watch builds and
+comparison baselines. Harness processing is not a dependency of `pf-graph` or
+`pf-eval`. Embedders that need harness findings call it after evaluation too.
+`analyze_assembly()` reviews one harness; `analyze()` reviews all harnesses without
+mutating the design. Each carrier belongs to its nearest assembly, so nested
+assemblies do not produce duplicate route findings. Route checks require an
+authored layout and apply to `Harness` assemblies; the graph still permits
+layouts on other assembly kinds.
+
+Generic BOM, connection, and material-length reports remain in the CLI library;
+`pf_harness::route_summary()` enriches cut-list rows with their harness routes.
+The graph JSON schema and viewer's shared hardware identities are unchanged.
+Findings are rebuilt, never authored. Each reports one of four outcomes:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -480,8 +503,8 @@ the same root instance as the comparison baseline.
 The baseline is read before either output artifact is replaced, so this works:
 
 ```sh
-cargo run -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/demo
-cargo run -p pf-cli -- build ../examples/stand-1/plant.star --config n_probes=2 --against ../out/demo/design.json -o ../out/demo
+cargo run -p pf-cli -- build ../examples/stand-1-configurable/plant.star -o ../out/demo
+cargo run -p pf-cli -- build ../examples/stand-1-configurable/plant.star --config n_probes=2 --against ../out/demo/design.json -o ../out/demo
 ```
 
 `watch --against` keeps the baseline fixed for the watch session, including

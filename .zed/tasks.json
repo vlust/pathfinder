@@ -1,0 +1,98 @@
+[
+  {
+    "label": "Pathfinder: check stand",
+    "command": "bash",
+    "args": [
+      "pathfinder/run",
+      "check",
+      "examples/stand-1/plant.star"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all",
+    "allow_concurrent_runs": false,
+    "use_new_terminal": false,
+    "reveal": "always"
+  },
+  {
+    "label": "Pathfinder: build stand",
+    "command": "bash",
+    "args": [
+      "pathfinder/run",
+      "build",
+      "examples/stand-1/plant.star",
+      "-o",
+      "out/stand-1"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all",
+    "allow_concurrent_runs": false,
+    "use_new_terminal": false,
+    "reveal": "always"
+  },
+  {
+    "label": "Pathfinder: watch stand",
+    "command": "bash",
+    "args": [
+      "pathfinder/run",
+      "watch",
+      "examples/stand-1/plant.star",
+      "-o",
+      "out/stand-1",
+      "--serve",
+      "127.0.0.1:0"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all",
+    "allow_concurrent_runs": false,
+    "use_new_terminal": true,
+    "reveal": "always"
+  },
+  {
+    "label": "Pathfinder: check harness examples",
+    "command": "bash",
+    "args": [
+      "pathfinder/run",
+      "check",
+      "examples/harnessing/plant.star"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all",
+    "allow_concurrent_runs": false,
+    "use_new_terminal": false,
+    "reveal": "always"
+  },
+  {
+    "label": "Pathfinder: build harness examples",
+    "command": "bash",
+    "args": [
+      "pathfinder/run",
+      "build",
+      "examples/harnessing/plant.star",
+      "-o",
+      "out/harnessing"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all",
+    "allow_concurrent_runs": false,
+    "use_new_terminal": false,
+    "reveal": "always"
+  },
+  {
+    "label": "Pathfinder: watch harness examples",
+    "command": "bash",
+    "args": [
+      "pathfinder/run",
+      "watch",
+      "examples/harnessing/plant.star",
+      "-o",
+      "out/harnessing",
+      "--serve",
+      "127.0.0.1:0"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all",
+    "allow_concurrent_runs": false,
+    "use_new_terminal": true,
+    "reveal": "always"
+  }
+]

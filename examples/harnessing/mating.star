@@ -16,10 +16,20 @@ cannot report itself validated while these questions are open.
 load("@hardware/connectors.star", "DemoPlug", "DemoReceptacle", "DemoPlugKeyB")
 load("@hardware/cables.star", "ThinWire", "ThickWire", "UnmeasuredWire")
 
-Mated = interface(**{"c" + str(i + 1): Net for i in range(4)})
+Mated = interface(c1 = Net, c2 = Net, c3 = Net, c4 = Net)
 M = Mated("M")
-plug = DemoPlug("X1", pins = {"face." + str(i + 1): M["c" + str(i + 1)] for i in range(4)})
-socket = DemoReceptacle("X2", pins = {"face." + str(i + 1): M["c" + str(i + 1)] for i in range(4)})
+plug = DemoPlug("X1", pins = {
+    "face.1": M.c1,
+    "face.2": M.c2,
+    "face.3": M.c3,
+    "face.4": M.c4,
+})
+socket = DemoReceptacle("X2", pins = {
+    "face.1": M.c1,
+    "face.2": M.c2,
+    "face.3": M.c3,
+    "face.4": M.c4,
+})
 _connector_face(M, "male", plug)
 _connector_face(M, "female", socket)
 
@@ -29,8 +39,18 @@ UnmeasuredWire("W3", length = mm(400), pins = {"A.1": plug["back.3"]})
 # A second pair of the same family in different keys. They have the same
 # contact count and opposite genders, and they still do not mate.
 Wrong = Mated("W")
-keyed = DemoPlugKeyB("X3", pins = {"face." + str(i + 1): Wrong["c" + str(i + 1)] for i in range(4)})
-other = DemoReceptacle("X4", pins = {"face." + str(i + 1): Wrong["c" + str(i + 1)] for i in range(4)})
+keyed = DemoPlugKeyB("X3", pins = {
+    "face.1": Wrong.c1,
+    "face.2": Wrong.c2,
+    "face.3": Wrong.c3,
+    "face.4": Wrong.c4,
+})
+other = DemoReceptacle("X4", pins = {
+    "face.1": Wrong.c1,
+    "face.2": Wrong.c2,
+    "face.3": Wrong.c3,
+    "face.4": Wrong.c4,
+})
 _connector_face(Wrong, "male", keyed)
 _connector_face(Wrong, "female", other)
 

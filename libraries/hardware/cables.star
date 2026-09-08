@@ -32,9 +32,13 @@ UnmeasuredWire = CableType("hardware.DemoWire05U", part = {"kind": "wire"},
 
 # Assembly adapters keep stock construction/allocation choices out of system sheets.
 _GenericCable = Module("@pf/generics/Cable.star")
-def SignalCable(name, ITF, A, B, length):
+def SignalCable(name, ITF, A, B, length, core_map = None):
+    """Two-core cable; assemblies should state their circuit-to-core map.
+
+    The field-order default is retained for older configurable examples.
+    """
     if len(ITF.fields) != 2:
         fail("SignalCable requires a two-conductor interface")
     return _GenericCable(name = name, ITF = ITF, A = A, B = B, length = length,
-        core_map = {field: str(i + 1) for i, field in enumerate(ITF.fields)},
+        core_map = core_map if core_map != None else {field: str(i + 1) for i, field in enumerate(ITF.fields)},
         core_colours = {"1": "WH", "2": "BN"})

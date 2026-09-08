@@ -1064,6 +1064,7 @@ dependencies = [
  "clap",
  "pf-eval",
  "pf-graph",
+ "pf-harness",
  "serde",
  "serde_json",
 ]
@@ -1087,6 +1088,14 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "pf-harness"
+version = "0.1.0"
+dependencies = [
+ "pf-graph",
+ "serde_json",
 ]
 
 [[package]]

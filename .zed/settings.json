@@ -1,0 +1,16 @@
+{
+  // Pathfinder embeds Starlark, with its own globals and load() resolver.
+  // Bazel/Buck/Tilt servers report false errors on otherwise valid designs.
+  // Syntax highlighting and the outline still come from the Starlark extension.
+  // Run the Pathfinder tasks for real evaluation and engineering checks.
+  "languages": {
+    "Starlark": {
+      "language_servers": [],
+      "tab_size": 4,
+      "auto_indent": true,
+      "auto_indent_on_paste": true,
+      "ensure_final_newline_on_save": true,
+      "remove_trailing_whitespace_on_save": true
+    }
+  }
+}

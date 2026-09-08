@@ -8,6 +8,7 @@ and compare design changes.
 ## Start here
 
 - [Pathfinder development and language reference](pathfinder/README.md)
+- [Editing in Zed and authoring conventions](docs/authoring.md)
 - [Runnable GN2 stand](examples/stand-1/README.md)
 - [Shared hardware catalogue](libraries/hardware/README.md)
 - [Harness construction showcase](examples/harnessing/README.md)
@@ -25,11 +26,15 @@ From the repository root, with stable Rust installed:
 cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star -o out/stand-1
 ```
 
-Open `out/stand-1/index.html` in a browser. Change the design by adding a probe
-and compare it with the first build:
+Open `out/stand-1/index.html` in a browser. This is the explicit, one-probe
+design: edit its named components and pin maps directly.
+
+The separate configurable variant demonstrates adding a probe and comparing
+the result with its own baseline:
 
 ```sh
-cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star --config n_probes=2 --against out/stand-1/design.json -o out/stand-1-two
+cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1-configurable/plant.star -o out/stand-1-configurable
+cargo run --locked --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1-configurable/plant.star --config n_probes=2 --against out/stand-1-configurable/design.json -o out/stand-1-two
 ```
 
 Open `out/stand-1-two/index.html` and enable **Hide unchanged**.
@@ -38,13 +43,14 @@ Open `out/stand-1-two/index.html` and enable **Hide unchanged**.
 
 | Path | Purpose |
 | --- | --- |
-| `pathfinder/crates/` | Graph model, Starlark evaluator, and CLI |
+| `pathfinder/crates/` | Graph model, Starlark evaluator, harness analysis, and CLI |
 | `pathfinder/std/` | Reusable Starlark modules |
 | `pathfinder/viewer/` | Offline viewer and browser tests |
 | `pathfinder/tests/fixtures/` | Regression inputs, rejection cases, and golden graph |
 | `libraries/hardware/` | Shared component definitions and cable catalogue |
 | `examples/harnessing/` | Focused pair, shield, splice, and wire examples |
-| `examples/stand-1/` | Main example, exercised in CI |
+| `examples/stand-1/` | Explicit main design, exercised in CI |
+| `examples/stand-1-configurable/` | Probe-count configuration and comparison example |
 | `docs/` | Vision, design, and v0 scope |
 
 Run the Rust checks with `cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace`.

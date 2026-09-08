@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run the workspace CLI from any working directory, including Zed's terminal.
+set -euo pipefail
+
+if ! command -v cargo >/dev/null 2>&1 && [[ -r "$HOME/.cargo/env" ]]; then
+    source "$HOME/.cargo/env"
+fi
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "Pathfinder needs Rust/Cargo. Install Rust or add cargo to your PATH." >&2
+    exit 127
+fi
+
+pathfinder_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec cargo run --quiet --locked --manifest-path "$pathfinder_dir/Cargo.toml" -p pf-cli -- "$@"

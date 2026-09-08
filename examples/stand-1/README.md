@@ -5,7 +5,6 @@ The runnable GN2 pressurisation stand, using the v0 language implemented in
 
 ```sh
 cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star -o out/stand-1
-cargo run --manifest-path pathfinder/Cargo.toml -p pf-cli -- build examples/stand-1/plant.star --config n_probes=2 --against out/stand-1/design.json -o out/stand-1-two
 ```
 
 Open `out/stand-1/index.html`. Enter CAB-1 and click the card's `1`
@@ -13,14 +12,18 @@ port, then return to the plant: every object carrying that potential is
 recoloured. It is one node of 16 ports reaching `plant/TT-101:1` through the
 probe cable, junction-box terminal, harness cable, crimped lead end, harness
 connector, cabinet connector, and cabinet terminal. Clicking any wire in any
-drawing follows its potential the same way. Open `out/stand-1-two/index.html` and select **Hide unchanged**
-to see the additional hardware. The default has one Pt100 probe and four short
+drawing follows its potential the same way.
+
+This is a fixed, explicitly authored design with one Pt100 probe and four short
 field cables: W101 (temperature), W102 (pressure), W103 (fill valve), and W104
-(vent valve). Increasing `n_probes` adds TT-102, W105, two terminals in each
-strip, two harness lead ends, another tank well, and RTD card pins `3` and
-`4`. Values from
-1 to 8 are supported. Existing probe nodes retain their IDs and membership.
-The configurable connector and RTD card are generic parts, not fixed-capacity
+(vent valve). Edit the named equipment and pin maps directly. The assembly sheets
+contain no loops or comprehensions. Reusable library modules implement cable
+cores, connector contacts, and terminal strips from those authored maps.
+
+The original [configurable variant](../stand-1-configurable/README.md) retains
+`n_probes=1..8`, configuration overrides, and probe-addition comparisons. It is
+separate so the normal design does not hide its physical allocations in index
+arithmetic. The connector and RTD card remain generic parts, not selected
 manufacturer products.
 
 The P&ID is GN2 supply → hand valve → regulator → fill valve → tank → vent
@@ -39,8 +42,8 @@ lead ends rather than stopping at the sheet edge; it declares `View(draw =
 "box")` so those terminations read as a place. The cabinet takes the harness on
 connector X10 and lands it on strip X1; the junction box has no plug, so the
 harness arrives as lead ends on strip X2.
-`lib/interfaces.star` defines shared nominal types and a contact allocation
-that grows with the probe count. Generic standard connectors and cables
+`lib/interfaces.star` defines the nominal field interface and separate literal
+maps for cabinet contacts, cabinet terminals, junction terminals, and harness cores. Generic standard connectors and cables
 supply contacts and cores. Frame and enclosures are Components with Parts so
 the BOM counts them. Generic cable modules retain unused optional shield
 nets, which appear as isolated nodes in exports.
@@ -48,9 +51,9 @@ nets, which appear as isolated nodes in exports.
 See [the Pathfinder README](../../pathfinder/README.md) for `check`, `netlist`,
 `bom`, `watch`, configuration syntax, and the implemented language subset.
 
-The cabinet also exposes `n_terminals`: `--config n_probes=2 --config
-CAB-1.n_terminals=8` reports the shortage at the cabinet source location.
-`CAB-1.n_terminals=12` supplies the ten allocated and two spare terminals.
+The cabinet also exposes `n_terminals`: `--config CAB-1.n_terminals=6` reports
+the shortage at the cabinet source location. `CAB-1.n_terminals=10` supplies the
+eight allocated and two spare terminals.
 
 ## Physical assignments
 
@@ -63,7 +66,7 @@ Select real products and map their actual markings before releasing assembly
 instructions. Connector orientation, product compatibility, and individual
 cabinet wire lengths are still unspecified.
 
-`lib/interfaces.star:field_allocation()` declares the default allocation:
+`lib/interfaces.star` states each of these assignments separately:
 
 | Circuit | Strip position / connector contact / harness core |
 | --- | --- |
@@ -71,17 +74,16 @@ cabinet wire lengths are still unspecified.
 | `fill_out`, `fill_ret` | `3`, `4` |
 | `vent_out`, `vent_ret` | `5`, `6` |
 | `rtd1_p`, `rtd1_n` | `7`, `8` |
-| Additional probe pairs | `9`/`10`, then subsequent pairs |
 
 The example uses the same numbers along the harness route, but the assignments
 are independent: cabinet `positions` and `pinout`, junction-box `positions`,
 and harness `pinout` and `core_map` can differ. Both mating connector halves
 must assign each circuit to the same contact. The generic RTD card uses pins
-`1`/`2` for the first probe, `3`/`4` for the second; the digital output card
+`1`/`2` for the temperature probe; the digital output card
 uses `1`/`2` for fill and `3`/`4` for vent. Short field cables use cores `1`/`2`.
 Cable colours are assigned by core ID, so circuit field order does not define
-which colour a numbered core has. Colours repeat on larger harnesses; core
-numbers provide the unique identification.
+which colour a numbered core has. The eight harness core colours are stated
+explicitly in `harness.star`; core numbers provide their physical identification.
 
 In the cabinet drawing, `3:a` identifies terminal position 3,
 clamp a. `X:back.3` identifies the actual
@@ -111,3 +113,6 @@ The stand imports them through `@hardware/...`; its files describe placement,
 configuration, and connectivity. The repository `pathfinder.json` supplies the
 shared library mapping. Harness construction features have their own
 [focused example](../harnessing/README.md) to keep this stand readable.
+
+See [editing in Zed and authoring conventions](../../docs/authoring.md) for the
+project tasks and the naming/module conventions used here.

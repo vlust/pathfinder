@@ -5,7 +5,6 @@ disturbing the cabinet wiring. The junction-box end is flying leads: every core
 is crimped into a ferrule and lands on its own terminal. Continuity belongs to
 the cable cores and those crimps; the connector only mates its face to its back.
 """
-load("@pf/colours.star", "din47100")
 ITF = config("ITF", Interface)
 pinout = config("pinout", dict)
 core_map = config("core_map", dict)
@@ -21,6 +20,9 @@ Connector(name = "X1", ITF = ITF, face = cab, back = A, gender = "male", pinout 
 # The cores are allocated, so their colours are stated here rather than left to
 # the module default: this harness is built to the DIN 47100 core order.
 Cable(name = "W1", ITF = ITF, A = A, B = B, length = length, core_map = core_map,
-    core_colours = {str(i + 1): c for i, c in enumerate(din47100(len(ITF.fields)))})
+    core_colours = {
+        "1": "WH", "2": "BN", "3": "GN", "4": "YE",
+        "5": "GY", "6": "PK", "7": "BU", "8": "RD",
+    })
 Leads(name = "E1", ITF = ITF, a = B, b = jb, core_map = core_map)
 Harness(name = "W-FIELD-1")

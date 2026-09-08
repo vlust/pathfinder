@@ -3,6 +3,28 @@ use std::collections::BTreeMap;
 use pf_graph::*;
 use serde_json::json;
 
+#[test]
+fn physical_pin_regions_roundtrip_fractional_coordinates() {
+    // This also runs with the evaluator's arbitrary_precision serde_json
+    // feature when testing the workspace, as in the actual CLI binary.
+    for source in [
+        r#"{"id":"1","contact":"1","shape":"circle","cx":3.2,"cy":4.1,"r":1.5}"#,
+        r#"{"id":"2","contact":"2","shape":"rect","x":1.2,"y":2.3,"width":3.4,"height":4.5}"#,
+    ] {
+        let region: PinRegion = serde_json::from_str(source).unwrap();
+        let encoded = serde_json::to_string(&region).unwrap();
+        assert_eq!(serde_json::from_str::<PinRegion>(&encoded).unwrap(), region);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&encoded).unwrap(),
+            serde_json::from_str::<serde_json::Value>(source).unwrap()
+        );
+    }
+    assert!(serde_json::from_str::<PinRegion>(
+        r#"{"id":"1","contact":"1","shape":"circle","cx":"3.2","cy":4.1,"r":1.5}"#
+    )
+    .is_err());
+}
+
 /// Two connector faces, with one physical cable core per pair of nets.
 fn harness(cores: usize) -> Design {
     let mut b = Builder::new("plant", "plant.star").unwrap();
@@ -915,116 +937,4 @@ fn a_layout_is_checked_as_a_drawing_and_as_a_route_graph() {
         .expect_err("a component cannot carry a layout")
         .to_string()
         .contains("belongs to an assembly"));
-}
-
-#[test]
-fn a_breakout_divides_a_bundle_and_a_splice_divides_a_conductor() {
-    // One conductor leaving a breakout in three directions is not a breakout at
-    // all: it is a joint, and a joint is a component with ports of its own.
-    let design = routed(
-        vec![
-            run("S1", X1, "B1", Some(200.0)),
-            run("S2", "B1", X2, Some(200.0)),
-            run("S3", "B1", "plant/W-FIELD-1/X1", Some(200.0)),
-        ],
-        None,
-        &[],
-    );
-    let split = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
-    assert_eq!(split.outcome, Outcome::Fail);
-    assert!(
-        split
-            .message
-            .contains("a breakout divides a bundle, not a conductor"),
-        "{}",
-        split.message
-    );
-
-    // Two runs that never meet are two pieces of harness, however many
-    // sections name the same cable.
-    let design = routed(
-        vec![
-            run("S1", X1, "B1", Some(200.0)),
-            run("S2", "B2", X2, Some(200.0)),
-        ],
-        None,
-        &["B2"],
-    );
-    let apart = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
-    assert_eq!(apart.outcome, Outcome::Fail);
-    assert!(apart.message.contains("do not meet"), "{}", apart.message);
-}
-
-#[test]
-fn a_route_reaches_what_its_conductor_is_terminated_at() {
-    // Everything the cable lands on has to be somewhere the route goes.
-    let design = routed(vec![run("S1", X1, "B1", Some(200.0))], None, &[]);
-    let stops = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
-    assert_eq!(stops.outcome, Outcome::Fail);
-    assert!(stops.message.contains("X2"), "{}", stops.message);
-
-    // A component the layout does not place cannot be reported as unreached:
-    // nobody has said where it is, which is a different answer.
-    let mut design = routed(vec![run("S1", X1, "B1", Some(200.0))], None, &[]);
-    let layout = design
-        .instances
-        .iter_mut()
-        .find(|i| i.path == "plant/W-FIELD-1")
-        .unwrap()
-        .layout
-        .as_mut()
-        .unwrap();
-    layout.placements.retain(|p| p.instance != X2);
-    design.derive_nodes().unwrap();
-    let unplaced = finding(&design, "route-continuity:plant/W-FIELD-1/W1");
-    assert_eq!(unplaced.outcome, Outcome::Insufficient);
-    assert!(
-        unplaced.message.contains("does not place"),
-        "{}",
-        unplaced.message
-    );
-
-    // Hardware nobody routed is reported as unrouted, not as routed nowhere.
-    let design = routed(vec![], None, &[]);
-    let membership = finding(&design, "route-membership:plant/W-FIELD-1/W1");
-    assert_eq!(membership.outcome, Outcome::Insufficient);
-    assert_eq!(
-        finding(&design, "route-length:plant/W-FIELD-1/W1").outcome,
-        Outcome::NotApplicable
-    );
-}
-
-#[test]
-fn a_cut_length_and_a_route_dimension_stay_separate_quantities() {
-    let both = |cut: Option<f64>, lengths: [Option<f64>; 2]| {
-        let design = routed(
-            vec![
-                run("S1", X1, "B1", lengths[0]),
-                run("S2", "B1", X2, lengths[1]),
-            ],
-            cut,
-            &[],
-        );
-        let finding = finding(&design, "route-length:plant/W-FIELD-1/W1");
-        (finding.outcome, finding.message.clone())
-    };
-    // A cut that covers the run passes, and says the difference is spare
-    // material rather than an allowance nobody authored.
-    let (outcome, message) = both(Some(600.0), [Some(250.0), Some(250.0)]);
-    assert_eq!(outcome, Outcome::Pass);
-    assert!(message.contains("not an authored"), "{message}");
-    // A cut shorter than the run it has to make is wrong.
-    let (outcome, message) = both(Some(400.0), [Some(250.0), Some(250.0)]);
-    assert_eq!(outcome, Outcome::Fail);
-    assert!(message.contains("has to run 500 mm"), "{message}");
-    // A section nobody measured leaves the question open; the route sum is
-    // never completed from the drawing.
-    assert_eq!(
-        both(Some(600.0), [Some(250.0), None]).0,
-        Outcome::Insufficient
-    );
-    assert_eq!(
-        both(None, [Some(250.0), Some(250.0)]).0,
-        Outcome::Insufficient
-    );
 }

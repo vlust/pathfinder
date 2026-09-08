@@ -1,0 +1,88 @@
+# Editing Pathfinder designs
+
+Open the repository root in Zed, with the Starlark extension installed. The
+repository's `.zed/settings.json` keeps Starlark highlighting and outline support,
+uses four-space automatic indentation, and disables the Bazel/Buck/Tilt language
+servers for this project. These servers do not understand Pathfinder's `config`,
+`Cabinet`, and other builtins, or the `@hardware`, `@pf`, and `//` import resolver.
+Their unknown-name and unresolved-import messages are not Pathfinder diagnostics.
+
+Use **task: spawn** and select **Pathfinder: check stand** or **Pathfinder: check
+harness examples** to run the real evaluator and engineering checks. The tasks
+save all edited buffers before checking, so changes in imported hardware files
+are included. Build tasks write the offline viewer; watch tasks rebuild on saved
+changes and print a local preview URL. **task: rerun** repeats the last task.
+The shared `pathfinder/run` launcher also loads the usual `~/.cargo/env` when
+Cargo is missing from Zed's PATH; Rust still needs to be installed.
+
+These tasks deliberately check an entry project, rather than evaluate the current
+file independently: an assembly can require configuration and IO supplied by its
+parent. A valid `cabinet.star` is not necessarily a runnable root design.
+
+This is an interim editor setup. Diagnostics appear in the task terminal, not as
+inline squiggles. There is currently no Pathfinder-aware pin completion, hover,
+rename, or go-to-definition. Disabling the incompatible servers removes those
+servers' navigation and semantic completion too; it does not add language support.
+See [Zed language configuration](https://zed.dev/docs/configuring-languages) and
+[project tasks](https://zed.dev/docs/tasks) for the editor mechanisms used here.
+
+## Write the assembly as a reviewable design
+
+For small designs, write one named component or module instantiation per physical
+item. Give ordinary circuit nets and interfaces meaningful names. State physical
+pin and core assignments in literal maps, one entry per line when a map is large.
+An engineer should be able to search for a contact designation and read the
+connection without calculating an index or mentally expanding a comprehension.
+
+```python
+temperature = Rtd2Wire("tank_temperature")
+Pt100Probe("TT-101", pins = {
+    "1": temperature.p,
+    "2": temperature.n,
+    "well": tank.well1,
+})
+Cable(name = "W101", ITF = Rtd2Wire,
+    A = temperature, B = jb.temperature,
+    core_map = {"p": "1", "n": "2"}, length = mm(2500))
+```
+
+Keep circuit names separate from physical markings: `temperature.p` describes
+intent; contact `7` and core `1` identify different pieces of hardware. A shared
+logical interface does not mean the two pieces use the same numbering. State
+connector contacts, terminal positions, and harness cores as separate maps. The
+two halves of one mating interface should share the agreed contact map.
+
+Use modules to package a useful assembly with named IO, then instantiate each
+occurrence explicitly. Library implementations may iterate over an authored map
+to construct terminals, connector contacts, cable cores, or drawing geometry.
+The design decisions belong in the map; iteration should not silently choose
+their allocations. Configurable product families can still use loops where that
+is their purpose. This is an authoring convention, not a new language restriction.
+
+The main [stand](../examples/stand-1/README.md) follows this style. Its original
+[configurable variant](../examples/stand-1-configurable/README.md) remains available
+to demonstrate probe-count overrides and stable identities as hardware is added.
+They are separate examples; apply intended shared hardware changes to both.
+
+## What to take from Zener
+
+Diode's [Zener specification](https://github.com/diodeinc/pcb/blob/main/docs/pages/spec.mdx)
+requires ordinary nets to have a name, either explicitly supplied or inferred from
+an assignment, and identifies modules as its primary hierarchical design mechanism.
+Its component examples use explicit pin-to-net maps. These support a similar
+direction here: named connections, visible allocations, and module composition.
+The specification does not establish a blanket ban on loops. Pathfinder also
+does not currently adopt Zener's assignment-based net naming or unnamed-net rule.
+
+## The next editor boundary
+
+A Pathfinder language server should reuse the evaluator's dialect, builtin
+definitions, and import resolver. It should parse unsaved buffers without needing
+module inputs, resolve `load()` and `Module()` to source, and expose component
+pins plus module `io()`/`config()` signatures for completion and hover. Full design
+evaluation needs an explicit entrypoint and configuration, so assembly diagnostics
+must retain that context and point back to the authored pin allocation.
+
+This belongs alongside the evaluator. Harness engineering findings should remain
+a separate analysis result, with their assembly scope and pass/fail/insufficient
+status preserved, rather than become generic syntax errors.
