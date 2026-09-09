@@ -23,6 +23,16 @@ _WIRE_PINS = {"a": "A.1", "b": "B.1"}
 RedWire = CableType("hardware.RedWire05", pin_names = _WIRE_PINS, cores = {"1": Core("RD", mm2(0.5))}, part = {"kind": "wire"})
 BlackWire = CableType("hardware.BlackWire05", pin_names = _WIRE_PINS, cores = {"1": Core("BK", mm2(0.5))}, part = {"kind": "wire"})
 
+def hookup_wire(colour, gauge = mm2(0.5)):
+    """One generic hook-up wire in a stated colour, for wiring inside an enclosure.
+
+    A colour is a wiring convention, not a property of the product: what a
+    drawing uses a colour for is the drawing's own claim. Product selection
+    remains an engineering step.
+    """
+    return CableType("hardware.HookupWire%s%s" % (colour, str(gauge.value).replace(".", "")),
+        pin_names = _WIRE_PINS, cores = {"1": Core(colour, gauge)}, part = {"kind": "wire"})
+
 # Three wires that differ only in what is known about them, for demonstrating
 # what a contact check can and cannot conclude. Their insulation diameters are
 # invented round numbers; a real wire's comes from its datasheet.

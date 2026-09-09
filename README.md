@@ -12,6 +12,7 @@ and compare design changes.
 - [Runnable GN2 stand](examples/stand-1/README.md)
 - [Shared hardware catalogue](libraries/hardware/README.md)
 - [Harness construction showcase](examples/harnessing/README.md)
+- [Cabinet I/O on sourced Beckhoff and WAGO hardware](examples/cabinet-io/README.md)
 - [WireViz feature comparison and gaps](docs/wireviz-coverage.md)
 - [Viewer experience plan and feedback checkpoints](docs/viewer-experience-plan.md)
 - [Connectivity engine design and open questions](docs/pathfinder.md)
@@ -49,6 +50,7 @@ Open `out/stand-1-two/index.html` and enable **Hide unchanged**.
 | `pathfinder/tests/fixtures/` | Regression inputs, rejection cases, and golden graph |
 | `libraries/hardware/` | Shared component definitions and cable catalogue |
 | `examples/harnessing/` | Focused pair, shield, splice, and wire examples |
+| `examples/cabinet-io/` | Field circuits on sourced Beckhoff terminals and WAGO blocks |
 | `examples/stand-1/` | Explicit main design, exercised in CI |
 | `examples/stand-1-configurable/` | Probe-count configuration and comparison example |
 | `docs/` | Vision, design, and v0 scope |

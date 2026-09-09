@@ -406,11 +406,17 @@ test('parent net tags highlight independently, and cable conductors stay visible
   });
   assert.equal(clicked,'none','no ring on a wire focused by pointer either');
   assert.notEqual(focused.stroke,'rgba(0, 0, 0, 0)','focus is shown along the wire itself');
+  // A box is shown as focused too, but by a stroke rather than by an outline:
+  // an outline is measured in pixels and then drawn through the drawing's own
+  // transform, so its width follows the scale instead of the reader.
   const boxRing=await page.evaluate(()=>{
     document.querySelector('#canvas rect.box').focus();
-    return getComputedStyle(document.activeElement).outlineStyle;
+    const style=getComputedStyle(document.activeElement);
+    return {outline:style.outlineStyle,stroke:style.stroke,width:style.strokeWidth,effect:style.vectorEffect};
   });
-  assert.equal(boxRing,'solid','a box, whose bounding box is the box, keeps its ring');
+  assert.equal(boxRing.outline,'none','no bounding-box ring in a drawing');
+  assert.equal(boxRing.effect,'non-scaling-stroke','a focus ring keeps its width at any scale');
+  assert.notEqual(boxRing.stroke,'rgba(0, 0, 0, 0)','a focused box is still marked');
   for(const theme of ['light','dark']) {
     await page.selectOption('#theme',theme);
     await connector.screenshot({path:join(root,`out/viewer-reviewed-connector-${theme}.png`)});
@@ -689,6 +695,26 @@ test('one contact is the same contact in the mating face, the wire entry, and th
   assert.match(note,/10\.6 × 10\.6 mm/);
   assert.match(note,/4 of 4 contacts shown/);
   assert.match(note,/not a manufacturer drawing/);
+  // A face is drawn in millimetres and shown a few hundred pixels wide, so a
+  // mark stated in pixels and drawn through that transform arrives tens of
+  // pixels thick. Whatever marks the focused contact stays thin beside it.
+  await page.keyboard.press('Tab');
+  const ring=await page.evaluate(()=>{
+    const contact=document.querySelector('#preview-canvas .pin-region[data-contact="3"]');
+    contact.focus();
+    const style=getComputedStyle(contact),canvas=document.getElementById('preview-canvas');
+    const scale=canvas.getBoundingClientRect().width/canvas.viewBox.baseVal.width;
+    return {visible:contact.matches(':focus-visible'),across:contact.getBoundingClientRect().width,
+      outline:style.outlineStyle==='none' ? 0 : parseFloat(style.outlineWidth)*scale,
+      stroke:parseFloat(style.strokeWidth)*(style.vectorEffect==='non-scaling-stroke' ? 1 : scale)};
+  });
+  assert.equal(ring.visible,true,'a contact is reachable by keyboard');
+  assert.equal(ring.outline,0,'no ring measured in pixels and then scaled with the drawing');
+  assert(ring.stroke>0 && ring.stroke<ring.across/4,
+    `a focused contact is marked, not swallowed: ${ring.stroke} px on a ${ring.across} px contact`);
+  // Selecting redraws the face, and the reader is put back where they stood.
+  await page.keyboard.press('Enter');await ready(page);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.contact),'3');
   assert.deepEqual(errors,[]);await page.close();
 });
 

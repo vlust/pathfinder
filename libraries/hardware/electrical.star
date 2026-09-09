@@ -36,6 +36,15 @@ Splice3 = ComponentType("hardware.Splice3", pins = {"p1": Pin("1", Net), "p2": P
     continuity = [("1", "2", "splice"), ("1", "3", "splice")],
     doc = "Three wire entries joined by one physical splice.")
 EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
+ControlSupply = ComponentType("hardware.ControlSupply",
+    pins = {"p": Pin("+", Net), "n": Pin("-", Net), "pe": Pin("PE", Net)},
+    doc = """Where DC control power enters the drawing, as a boundary rather than a product.
+
+    Like a gas supply, this is the edge of what is drawn: something feeds it,
+    and that something is somewhere else. It is not a BOM item, and it states
+    no voltage or rating — a boundary that claimed one would be claiming to
+    have selected the supply.
+    """)
 def test_connector(contacts, columns = 2):
     if contacts < 1 or contacts > 64:
         fail("a test connector has 1 to 64 contacts")

@@ -19,6 +19,14 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     carries no continuity, and the coil is not part of the process path.
     """)
 VentBoundary = ComponentType("hardware.VentBoundary", pins = {"port": Line}, symbol = Vent)
+LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": Pin("1", Net), "b": Pin("2", Net)},
+    part = Part(kind = "limit-switch"),
+    doc = """Two-wire position switch reporting that a valve has reached an end position.
+
+    It declares no continuity. An open switch joins nothing, so a drawing may
+    not read a path through it; that it closes at all is what the switch is
+    for, not something the graph can assume.
+    """)
 PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"process": Line, "p": Pin("1", Net), "n": Pin("2", Net)},
     part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource})
 Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"p": Pin("1", Net), "n": Pin("2", Net), "well": Line},

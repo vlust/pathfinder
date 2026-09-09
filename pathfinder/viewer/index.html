@@ -178,13 +178,21 @@
     .junction-dot.fluidic { fill:var(--fluidic); }
     .junction-dot.highlight,.junction-dot.selected { fill:var(--highlight); }
     .junction-dot.added { fill:var(--added); } .junction-dot.removed { fill:var(--removed); } .junction-dot.changed { fill:var(--changed); }
-    /* A focus ring is drawn around an element's bounding box, and the bounding
-       box of a wire that crosses the sheet is a rectangle enclosing unrelated
-       hardware. No ring on a wire, from this stylesheet or from the browser's
-       own default; it shows focus along its own path instead. Boxes and
-       contacts, whose bounding box is the thing itself, keep the ring. */
-    #canvas path:focus { outline:none; }
+    /* An outline is stated in pixels but drawn through the drawing's own
+       transform, so its width follows the scale rather than the reader. A
+       connector face is drawn in millimetres and shown a few hundred pixels
+       wide: there a 2 px ring lands tens of pixels thick and closes over the
+       contact it was meant to mark. A zoomed-out schematic has the opposite
+       problem and thins the same ring away. So inside a drawing focus is a
+       stroke, which non-scaling-stroke holds at the width it states. */
+    svg :focus { outline:none; }
+    svg :focus-visible { outline:none; }
+    svg circle:focus-visible,svg rect:focus-visible { stroke:var(--ink); stroke-width:3; stroke-dasharray:none; vector-effect:non-scaling-stroke; }
+    /* A wire's bounding box is a rectangle enclosing unrelated hardware, so a
+       wire shows focus along its own path. A tag is a group whose stroke would
+       reach its lettering, so it shows focus the way it shows hover. */
     #canvas path:focus-visible { stroke:var(--ink); stroke-opacity:.4; }
+    .parent-net:focus-visible .net-tag-label { fill:var(--ink); text-decoration:underline; }
     .edge-label { fill:var(--ink); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
     /* A followed potential changes colour rather than weight, so it reads at a
        glance. During a comparison the change colours win, and the highlight

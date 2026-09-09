@@ -1,0 +1,151 @@
+"""WAGO TOPJOB S rail-mounted terminal blocks, from their own data sheets.
+
+A block of this family is one potential with several clamping points on it, so
+that is what these types declare: a numbered point per conductor, joined by the
+block that is what puts them at one potential. What a point accepts is the
+manufacturer's own table, kept in the unit it was published in.
+
+Colour is a real distinction in this family and it is part of the item number
+rather than an attribute of one type: 2002-1201 is grey, 2002-1204 is blue,
+2002-1207 is green-yellow. It carries no electrical meaning — what a colour is
+used for is a convention a drawing has to state, not something the block
+enforces.
+
+Nothing here selects the end and intermediate plates, marking strips, or end
+stops a built strip needs. A strip that is going to be assembled is not
+complete as a list of blocks.
+"""
+load("@pf/components.star", "ComponentType", "Pin")
+
+def _conductors(push_in_solid):
+    """The family's clamping range. Only the push-in minimum varies by block."""
+    return """Solid and fine-stranded copper from 0.25 to 4 mm² (22 to 12 AWG),
+    stripped 10 to 12 mm. Pushed straight in without the operating tool, a
+    solid conductor has to be at least %s mm²; anything thinner, and any
+    fine-stranded conductor without a ferrule, needs the tool.""" % push_in_solid
+
+def _block(mpn, kind, points, colour, doc, datasheet, joined = True):
+    """A through block: its points, and the block that joins them.
+
+    The points are numbered here in the order a strip is read. The part itself
+    carries no numbering — that is what the marking strip is for — so this is
+    the drawing's designation for a clamping point, not a marking on the plastic.
+    """
+    return ComponentType("wago.TopJobS_%s" % mpn.replace("-", "_"),
+        pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(points)},
+        part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
+            series = "TOPJOB S", colour = colour),
+        datasheet = datasheet,
+        continuity = [(str(i + 2), "1", "terminal") for i in range(points - 1)] if joined else [],
+        doc = doc)
+
+# Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201
+TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray",
+    datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201",
+    doc = """2-conductor through terminal block, 2.5 mm² nominal, 5.2 mm wide, gray.
+
+    Two clamping points, one potential. A wire arriving on one side and a wire
+    leaving on the other keep their own names and their own identity; what the
+    block gives them is the same potential.
+
+    Rated 800 V and 24 A at overvoltage category III / pollution degree 3, and
+    32 A where the current is shared rather than carried through one point.
+    Under UL 1059 and CSA C22.2 No 158 it is 600 V and 20 A. In an Ex e II
+    installation it derates to 550 V and 22 A, or 20 A once a jumper is fitted.
+
+    %s A fine-stranded conductor with an insulated ferrule is accepted from
+    0.25 to 2.5 mm², and from 1 mm² if it is to be pushed in.
+
+    It is 48.5 mm tall, reaches 32.9 mm in front of the DIN-35 rail, and has
+    two jumper slots. Housing is polyamide PA66.
+    """ % _conductors("1"))
+
+# Source: https://pim.galco.com/Manufacturer/Wago/TechDocument/Data%20Sheet/2002-1204_dat.pdf
+TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue",
+    datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1204",
+    doc = """2-conductor through terminal block, 2.5 mm², 5.2 mm wide, blue.
+
+    Two clamping points on one potential, in the colour a neutral or a 0 V
+    return is conventionally given. Its data sheet states the same ratings as
+    the grey block: 24 A, 32 A where the current is shared, 20 A under UL and
+    CSA, and 22 A in an Ex e II installation falling to 20 A with a jumper.
+
+    %s
+    """ % _conductors("0.75"))
+
+# Source: https://s3.us-east-2.amazonaws.com/buildingcontrolsgroup.media/downloads_1/2002-1207Datasheet.pdf
+TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yellow",
+    datasheet = "https://www.wago.com/us/rail-chassis-terminal-blocks/topjobs-ground-terminal-block/p/2002-1207",
+    doc = """2-conductor ground terminal block, 2.5 mm², 5.2 mm wide, green-yellow.
+
+    A ground block is bonded to the DIN-35 rail it snaps onto, so the rail is a
+    third connection. It is not a pin here: the bond is mechanical, and how the
+    rail itself reaches the enclosure's earth is a separate decision this type
+    does not make.
+
+    It is rated to IEC/EN 60947-7-2, the standard for protective conductor
+    blocks rather than the one the through blocks are rated to, and states no
+    current of its own — a protective conductor is sized by what it protects.
+
+    %s A fine-stranded conductor with an insulated ferrule is accepted from
+    1 to 2.5 mm² (18 to 14 AWG).
+
+    It stands 32.9 mm above the rail, is 50.8 mm deep, and has two jumper slots.
+    """ % _conductors("0.75"))
+
+# Source: https://pim.galco.com/Manufacturer/Wago/TechDocument/Data%20Sheet/2002-1401_dat.pdf
+TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
+    datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/4-conductor-through-terminal-block/p/2002-1401",
+    doc = """4-conductor through terminal block, 2.5 mm², 5.2 mm wide, gray.
+
+    Four clamping points on one potential, in the width of a two-point block:
+    this is how a supply reaches two loads without a jumper. All four are one
+    node, so which pair faces the field is a layout decision and not an
+    electrical one.
+
+    Rated 800 V and 24 A, or 32 A where the current is shared across the
+    points rather than passing through one. It is 69.9 mm deep — noticeably
+    deeper than the two-point block — and stands 32.9 mm above the rail.
+
+    %s
+    """ % _conductors("0.75"))
+
+# Source: https://www.jprelec.co.uk/pdffiles/Data_Sheet2002-1611_30.01.2020%20(1).pdf
+TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", joined = False,
+    datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
+    doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
+
+    Its two points are not one node, and this type declares no continuity
+    between them. The fuse and the holder sit in between, so the block is
+    closed only while the holder is down and the fuse is intact — which is the
+    entire reason to fit one. A holder that can be swung open is not a
+    connection a drawing may assume.
+
+    The block itself is rated 250 V and 6.3 A and comes with its end plate;
+    what the circuit behind it is actually rated for is decided by the fuse
+    that goes in, which this type does not name. It is 6.2 mm wide — wider than
+    a plain block, which matters when a strip is laid out — 57.2 mm tall and
+    66.1 mm deep.
+
+    %s A fine-stranded conductor with a collared ferrule is accepted from
+    1 to 2.5 mm².
+    """ % _conductors("0.75"))
+
+# Source: https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405
+TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
+    pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(5)},
+    part = Part(kind = "jumper-bar", manufacturer = "WAGO", mpn = "2002-405",
+        series = "TOPJOB S", colour = "light gray", ways = 5),
+    datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405",
+    continuity = [(str(i + 2), "1", "jumper") for i in range(4)],
+    doc = """5-way insulated jumper bar, commoning five adjacent 2002-series blocks.
+
+    Pushed into the jumper slot of five blocks standing side by side, it makes
+    them one potential in the assignment 1-2-3-4-5. It is hardware in the
+    cabinet and a connection in the drawing at the same time: without it the
+    blocks it spans are separate, and a drawing that shows them commoned
+    without showing the bar has left out the part that does the commoning.
+
+    Rated 800 V and 25 A, and 20 A in an Ex e II installation — it is the
+    jumper's presence that derates a 2002-1201 there from 22 A to 20 A.
+    """)
