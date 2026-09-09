@@ -454,6 +454,33 @@ const PF = (() => {
         item.carrier = instance?.parent && folded.has(instance.parent) ? instance.parent : item.owner;
       }
     }
+    // An interface is one drawing pin only while it stays bundled. If its
+    // conductors are drawn separately, give each net its own endpoint; sharing
+    // a pin would let the router draw different potentials as a joined trunk.
+    for (const socket of [...sockets.values()]) {
+      if (!socket.bundle) continue;
+      const incident = [...edges.values()].filter(edge=>edge.a===socket.id || edge.b===socket.id);
+      if (!incident.length || incident.some(edge=>edge.conductors!==1)) continue;
+      const endpoints = incident.map(edge=>({edge,nets:socket.nets.filter(net=>edge.nets.includes(net))}));
+      if (endpoints.some(end=>end.nets.length!==1)) continue;
+      const nets = [...new Set(endpoints.flatMap(end=>end.nets))];
+      if (nets.length < 2) continue;
+      const box = byId.get(socket.box), replacements = new Map();
+      for (const net of nets) {
+        const lead = leads.find(lead=>lead.box===socket.box && lead.net===net);
+        const name = lead?.name || idx.nets.get(net)?.name || net;
+        const pin = {...socket,id:`${socket.id}:net:${net}`,name,label:name,nets:[net],bundle:null,
+          ports:socket.ports.filter(id=>idx.ports.get(id)?.net===net)};
+        replacements.set(net,pin); sockets.set(pin.id,pin);
+      }
+      box.sockets.splice(box.sockets.indexOf(socket),1,...replacements.values());
+      sockets.delete(socket.id);
+      for (const {edge,nets:[net]} of endpoints) {
+        if (edge.a===socket.id) edge.a=replacements.get(net).id;
+        if (edge.b===socket.id) edge.b=replacements.get(net).id;
+      }
+    }
+    for (const edge of edges.values()) if (edge.conductors===1) edge.bundle=null;
     const carried = new Map();
     for (const item of edges.values()) if (item.carrier) carried.set(item.carrier, (carried.get(item.carrier) || 0) + 1);
     for (const item of edges.values()) {
@@ -467,7 +494,7 @@ const PF = (() => {
     // never from a symbol row or from the transitive electrical potential.
     for (const socket of sockets.values()) {
       const box = byId.get(socket.box);
-      if (!box.instance || socket.bundle || socket.domain !== 'electrical') continue;
+      if (!box.instance || socket.bundle || socket.domain !== 'electrical' || box.boundary) continue;
       const owner = box.instance.path;
       const ports = idx.design.ports.filter(p => within(p.instance, owner) && socket.nets.includes(p.net));
       socket.physicalPorts = ports.map(p => p.id);

@@ -166,6 +166,18 @@
        many. Weight is reserved for the followed potential. */
     .edge.bundle { stroke-width:1.4; }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
+    .crossing-cut { fill:none; stroke:black; stroke-linecap:butt; vector-effect:non-scaling-stroke; }
+    .parent-net { cursor:pointer; }
+    .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; }
+    .net-tag-label { fill:var(--muted); font-size:10px; }
+    .parent-net:hover .net-tag-label { text-decoration:underline; }
+    .parent-net.highlight .net-tag-tip { stroke:var(--highlight); }
+    .parent-net.highlight .net-tag-label { fill:var(--highlight); }
+    .parent-net.added .net-tag-label { fill:var(--added); } .parent-net.removed .net-tag-label { fill:var(--removed); } .parent-net.changed .net-tag-label { fill:var(--changed); }
+    .junction-dot { fill:var(--electrical); stroke:none; }
+    .junction-dot.fluidic { fill:var(--fluidic); }
+    .junction-dot.highlight,.junction-dot.selected { fill:var(--highlight); }
+    .junction-dot.added { fill:var(--added); } .junction-dot.removed { fill:var(--removed); } .junction-dot.changed { fill:var(--changed); }
     /* A focus ring is drawn around an element's bounding box, and the bounding
        box of a wire that crosses the sheet is a rectangle enclosing unrelated
        hardware. No ring on a wire, from this stylesheet or from the browser's
@@ -246,6 +258,19 @@
     .pin-table thead th:first-child { width:24%; }
     .pin-table .pin-group th { padding-top:.75rem; color:var(--ink); font-weight:700; }
     .pin-table .link { font-size:inherit; }
+    .pin-table thead { background:var(--surface); }
+    .pin-table .net-row { cursor:pointer; }
+    .pin-table .net-row:hover { background:var(--hover); }
+    .pin-table .net-row.highlight { background:color-mix(in srgb,var(--highlight) 13%,var(--paper)); }
+    .pin-table .net-row.highlight td:first-child { box-shadow:inset 3px 0 var(--highlight); }
+    .pin-table .net-row td { vertical-align:middle; padding:.5rem .6rem; }
+    .net-select { display:block; width:100%; border:0; background:transparent; padding:.2rem 0; text-align:left; font:inherit; }
+    .net-select[aria-pressed=true] { color:var(--highlight); font-weight:700; }
+    .pin-table .net-link { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--control-line); }
+    .pin-table .net-link:hover { text-decoration-color:var(--ink); }
+    .viewer-help { position:relative; }
+    .viewer-help summary { border:1px solid var(--control-line); border-radius:2px; padding:.4rem .65rem; list-style:none; }
+    .help-content { position:absolute; z-index:10; right:0; top:100%; width:min(360px,85vw); padding:.8rem 1rem; background:var(--paper); border:1px solid var(--control-line); box-shadow:0 4px 16px #0002; font-size:.8rem; }
     .datasheet-link { display:inline-block; color:var(--ink); margin:.4rem 0; text-underline-offset:3px; }
     .attribute-table th { width:35%; }
     .conductor-name { font-weight:700; }
@@ -290,7 +315,7 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><span class="hint">Scroll to zoom · right-drag to pan</span><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a wire or contact to follow its potential. Escape clears the highlight.</p><p>Select a pin or row in the table to highlight its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
       <div class="view-toolbar"><span id="view-choices" role="group" aria-label="Choose a drawing" hidden></span></div>
       <div class="lens-toolbar" id="lens-toolbar"><label for="lens">Lens</label><select id="lens"><option value="overview">System overview</option><option value="electrical">Electrical</option><option value="fluidic">Fluidic system</option></select><span id="lens-context"></span><button id="default-lens" hidden>Use default</button></div>
       <p id="lens-notice" role="status" hidden><span id="lens-hidden"></span><button id="show-overview" class="link">Show all domains</button></p>
@@ -306,9 +331,7 @@
       </section>
       <div id="detail-scroll">
         <h2 id="detail-title">Selection</h2><div id="detail"></div>
-        <hr>
         <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
-        <p class="hint">Click a wire, contact, or connection to follow its potential through every module, assembly, and component; Escape clears it. Double-click a module or a folded connection to open its own drawing.</p>
       </div>
     </aside>
   </div>

@@ -60,6 +60,68 @@ const PFSchematic = (() => {
       'stroke-dasharray':`5 ${colour.colours.length===3?19:10}`,'stroke-dashoffset':-i*8})));
     target.appendChild(group);
   }
+  // ELK routes orthogonal polylines. Mark their intersections using authored
+  // nets, not the transitive potential (two wires joined elsewhere still cross).
+  function crossings(routes, edgeMap) {
+    const sections = new Map(), segments = [], marks = new Map();
+    for (const route of routes) for (const section of route.sections || []) {
+      const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
+      const spans = points.slice(1).map((b, i) => {
+        const a = points[i], horizontal = a.y === b.y;
+        return {a, b, horizontal, edge:edgeMap.get(route.id), jumps:[],
+          length:Math.hypot(b.x-a.x, b.y-a.y)};
+      });
+      sections.set(section, spans); segments.push(...spans.filter(s=>s.length));
+    }
+    const inside = (n, a, b) => n >= Math.min(a,b) && n <= Math.max(a,b);
+    const room = (s, p) => Math.min(Math.hypot(p.x-s.a.x,p.y-s.a.y), Math.hypot(p.x-s.b.x,p.y-s.b.y));
+    for (let i=0; i<segments.length; i++) for (const b of segments.slice(i+1)) {
+      const a = segments[i];
+      if (a.edge === b.edge || a.horizontal === b.horizontal) continue;
+      const h = a.horizontal ? a : b, v = a.horizontal ? b : a;
+      const p = {x:v.a.x, y:h.a.y};
+      if (!inside(p.x,h.a.x,h.b.x) || !inside(p.y,v.a.y,v.b.y)) continue;
+      // A meeting of two corners alone has no through wire to mark.
+      if (!room(h,p) && !room(v,p)) continue;
+      const connected = a.edge.domain === b.edge.domain && !a.edge.bundle && !b.edge.bundle &&
+        a.edge.conductors === 1 && b.edge.conductors === 1 && a.edge.nets.some(n=>b.edge.nets.includes(n));
+      const span = room(h,p) >= Math.min(5,room(v,p)) ? h : v;
+      const under = span === h ? v : h;
+      const key = `${p.x},${p.y}:${connected ? "join" : span.edge.id}`, existing = marks.get(key);
+      if (existing) {
+        if (!connected) existing.under.add(under.edge);
+        continue;
+      }
+      marks.set(key, {...p, connected, span, edge:span.edge, under:new Set([under.edge])});
+    }
+    const bridges = [], junctions = [];
+    for (const mark of marks.values()) {
+      if (mark.connected) { junctions.push(mark); continue; }
+      const span = mark.span;
+      let radius = Math.min(5, room(span,mark));
+      for (const other of marks.values()) if (other !== mark && other.span === span)
+        radius = Math.min(radius, Math.hypot(other.x-mark.x,other.y-mark.y)/2);
+      if (radius <= 0) continue;
+      const direction = span.horizontal ? Math.sign(span.b.x-span.a.x) : Math.sign(span.b.y-span.a.y);
+      const start = span.horizontal ? {x:mark.x-direction*radius,y:mark.y} : {x:mark.x,y:mark.y-direction*radius};
+      const end = span.horizontal ? {x:mark.x+direction*radius,y:mark.y} : {x:mark.x,y:mark.y+direction*radius};
+      const control = span.horizontal ? {x:mark.x,y:mark.y-2*radius} : {x:mark.x+2*radius,y:mark.y};
+      const curve = `Q${control.x},${control.y} ${end.x},${end.y}`;
+      const jump = {...mark, start, curve, d:`M${start.x},${start.y} ${curve}`};
+      span.jumps.push(jump); bridges.push(jump);
+    }
+    const paths = new Map();
+    for (const [section, spans] of sections) {
+      let d = `M${section.startPoint.x},${section.startPoint.y}`;
+      for (const span of spans) {
+        span.jumps.sort((a,b)=>Math.hypot(a.x-span.a.x,a.y-span.a.y)-Math.hypot(b.x-span.a.x,b.y-span.a.y));
+        for (const jump of span.jumps) d += ` L${jump.start.x},${jump.start.y} ${jump.curve}`;
+        d += ` L${span.b.x},${span.b.y}`;
+      }
+      paths.set(section,d);
+    }
+    return {paths, bridges, junctions};
+  }
   async function render(ctx, ticket) {
     const lens = ctx.lens, merged = ctx.merged;
     const projection = ctx.projection();
@@ -134,14 +196,14 @@ const PFSchematic = (() => {
           .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
         const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min((p.socket.label || p.socket.name).length,28)*6));
-        const width=box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalSegments.length?100:48),
+        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalSegments.length?100:48),
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
-        const height=box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
+        const height=box.boundary ? Math.max(24,rows*24) : box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
         box.width=width; box.height=height;
         graph.children.push({id:box.id,width,height,
           layoutOptions:{"elk.portConstraints":sides || box.sockets.some(s=>fixedSides.has(s.id)) ? "FIXED_POS":"FREE"},
           ports:placed.map(({socket,side,row})=>({id:socket.id,width:6,height:6,
-            x:box.junction?5:(side==="EAST" ? width-3 : -3),y:box.junction?5:box.headerHeight+row*24,
+            x:box.junction?5:(side==="EAST" ? width-3 : -3),y:box.junction?5:(box.boundary?9:box.headerHeight)+row*24,
             layoutOptions:{"elk.port.side":side}}))});
       }
       // The probe pass only needs the order of the boxes; labels are left out
@@ -170,20 +232,39 @@ const PFSchematic = (() => {
       const canvas=PFUI.$("canvas"); canvas.replaceChildren();
       ctx.setLayout({width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)});
       const edgeMap=new Map(edges.map(e=>[e.id,e]));
+      const crossing = crossings(layout.edges || [], edgeMap);
+      const edgeClasses = edge => `edge ${edge.domain} ${edge.bundle?"bundle":""} ${edgeState(edge)} ${
+        edge.segments.some(id=>ctx.highlight.segments.has(id)) || edge.nets.some(id=>ctx.highlight.nets.has(id)) ? "highlight" : ""} ${
+        ctx.selected.kind==="connection" && ctx.selected.id===edge.id ? "selected" : ""}`;
       const openable=(node,edge)=>{
         if(merged.instances.get(edge.carrier)?.kind === "module") node.addEventListener("dblclick",()=>ctx.enter(edge.carrier));
       };
+      // Clearance belongs only to the wire underneath a bridge. Painting a
+      // paper halo over the sheet also erased neighbouring wires, the ends of
+      // adjacent jumps, and even the bridge's own continuation at bends.
+      const defs=svg("defs"), masks=new Map();
+      for (const bridge of crossing.bridges) for (const under of bridge.under) {
+        if (!masks.has(under.id)) {
+          const id=`crossing-mask-${masks.size}`;
+          const mask=svg("mask",{id,maskUnits:"userSpaceOnUse",x:0,y:0,width:layout.width,height:layout.height,style:"mask-type:luminance"});
+          mask.appendChild(svg("rect",{width:layout.width,height:layout.height,fill:"white"}));
+          masks.set(under.id,mask); defs.appendChild(mask);
+        }
+        const classes=edgeClasses(bridge.edge), highlighted=/\b(highlight|selected)\b/.test(classes);
+        const physical=lens==='electrical' && bridge.edge.domain==='electrical' && !PF.edgeColour(merged,bridge.edge).logical;
+        const stroke=physical ? (highlighted?7:4.5) : classes.includes('selected')?4.5:2.4;
+        masks.get(under.id).appendChild(svg("path",{d:bridge.d,class:"crossing-cut",style:`stroke-width:${stroke+3}px`}));
+      }
+      canvas.appendChild(defs);
       for(const route of layout.edges || []) {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
-        const active=edge.segments.some(id=>ctx.highlight.segments.has(id)) || edge.nets.some(id=>ctx.highlight.nets.has(id));
         const group=svg("g",{"data-edge-id":edge.id,"data-segments":edge.segments.join(" ")});
+        const ink=svg("g", masks.has(edge.id)?{mask:`url(#${masks.get(edge.id).id})`}:{});
+        group.appendChild(ink);
         for(const section of route.sections || []) {
-          const points=[section.startPoint,...(section.bendPoints || []),section.endPoint];
-          const d=points.map((p,i)=>`${i?"L":"M"}${p.x},${p.y}`).join(" ");
-          const chosen=ctx.selected.kind==="connection"&&ctx.selected.id===edge.id;
-          const classes=`edge ${edge.domain} ${edge.bundle?"bundle":""} ${state} ${active?"highlight":""} ${chosen?"selected":""}`;
-          if(lens==='electrical' && edge.domain==='electrical') paintWire(group,d,classes,PF.edgeColour(merged,edge));
-          else group.append(svg("path",{d,class:classes}));
+          const d=crossing.paths.get(section), classes=edgeClasses(edge);
+          if(lens==='electrical' && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge));
+          else ink.append(svg("path",{d,class:classes}));
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`});
           if(lens==='electrical') hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
           activate(hit,()=>ctx.selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
@@ -196,12 +277,39 @@ const PFSchematic = (() => {
           `${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
         group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`)); canvas.appendChild(group);
       }
+      const marks = svg("g", {class:"crossing-marks"});
+      for (const bridge of crossing.bridges) {
+        const group = svg("g", {class:"wire-jump", "data-crossing-edge":bridge.edge.id});
+        const hit = svg("path", {d:bridge.d, class:"edge-hit"});
+        hit.addEventListener("click",()=>ctx.selectConnection(bridge.edge)); openable(hit,bridge.edge);
+        group.appendChild(hit); marks.appendChild(group);
+      }
+      for (const junction of crossing.junctions) {
+        const dot = svg("circle", {cx:junction.x,cy:junction.y,r:4,class:`junction-dot ${edgeClasses(junction.edge)}`});
+        dot.appendChild(svg("title", {}, "Connected junction"));
+        dot.addEventListener("click",()=>ctx.selectConnection(junction.edge)); marks.appendChild(dot);
+      }
+      canvas.appendChild(marks);
       const boxMap=new Map(boxes.map(box=>[box.id,box]));
       for(const placed of layout.children || []) {
         const box=boxMap.get(placed.id), path=box.instance?.path;
         const count=box.highlightCount, symbol=box.symbol?.drawn ? box.symbol.def : null;
         const selected=ctx.selected;
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,"data-symbol":symbol?box.symbol.name:""});
+        if (box.boundary) {
+          for (const p of placed.ports || []) {
+            const socket=sockets.get(p.id), x=p.x+3, y=p.y+3, east=x>placed.width/2, sign=east?-1:1;
+            const active=socket.nets.some(net=>ctx.highlight.nets.has(net));
+            const tag=svg("g",{class:`parent-net ${socket.domain} ${stateOf("nets",socket.nets)} ${active?"highlight":""}`,
+              "data-parent-net":socket.id,"aria-label":`${socket.name} · connection to parent drawing`});
+            tag.appendChild(svg("path",{d:`M${x+sign*6},${y-4} L${x},${y} L${x+sign*6},${y+4}`,class:"net-tag-tip"}));
+            tag.appendChild(svg("text",{x:x+sign*11,y:y+3.5,"text-anchor":east?"end":"start",class:"net-tag-label"},socket.name));
+            tag.appendChild(svg("circle",{cx:x,cy:y,r:0,class:"socket boundary-anchor"}));
+            tag.appendChild(svg("title",{},`${socket.name}\nContinues in the parent drawing\n${socket.nets.map(ctx.netLabel).join("\n")}`));
+            activate(tag,()=>ctx.selectNet(socket.nets)); group.appendChild(tag);
+          }
+          canvas.appendChild(group); continue;
+        }
         const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>ctx.enter(path)); }
         group.appendChild(rect);
@@ -272,6 +380,6 @@ const PFSchematic = (() => {
       ctx.finish(ticket, {view:"schematic", lens});
     } catch(error) { clearTimeout(slow); if(!ctx.stale(ticket)) ctx.status(`Layout failed: ${error.message}`); }
   }
-  return {render, paintWire};
+  return {render, paintWire, crossings};
 })();
 if (typeof module !== "undefined") module.exports = PFSchematic;

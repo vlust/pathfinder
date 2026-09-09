@@ -45,10 +45,20 @@ const PFInspector = (() => {
           heading.appendChild(ctx.link("instances", component, label)); group.appendChild(heading); body.appendChild(group);
         }
       }
-      const row = el("tr"); row.dataset.portId = port.id;
-      for (const [kind,id,label] of [["ports",port.id,port.name],["nets",port.net,ctx.netLabel(port.net)]]) {
-        const cell = el("td"); cell.appendChild(ctx.link(kind,id,label)); row.appendChild(cell);
-      }
+      const row = el("tr", undefined, "net-row");
+      row.dataset.portId = port.id; row.dataset.netId = port.net;
+      const pin = el("td"), net = el("td");
+      const follow = button(port.name, () => ctx.followNet(port.net), "net-select");
+      follow.setAttribute("aria-label", `Highlight ${ctx.netLabel(port.net)} from pin ${port.name}`);
+      follow.setAttribute("aria-pressed", String(ctx.highlight.nets.has(port.net)));
+      pin.appendChild(follow);
+      const link = ctx.link("nets", port.net, ctx.netLabel(port.net));
+      link.classList.add("net-link"); link.title = `Open net details: ${ctx.netLabel(port.net)}`;
+      net.appendChild(link); row.append(pin, net);
+      row.classList.toggle("highlight", ctx.highlight.nets.has(port.net));
+      row.addEventListener("click", event => {
+        if (!event.target.closest("button,a")) ctx.followNet(port.net);
+      });
       body.appendChild(row);
     }
     panel.appendChild(table);
@@ -149,11 +159,8 @@ const PFInspector = (() => {
     if (!owner) return;
     const loom = PF.loom(ctx.merged, owner);
     const sections = loom.carried.get(path);
+    if (!sections?.length) return;
     panel.appendChild(el("h3", "Route"));
-    if (!sections) {
-      panel.appendChild(el("p", `No route section of ${localName(owner)} carries ${localName(path)}, so where it runs is not recorded.`, "hint"));
-      return;
-    }
     const carried = loom.sections.filter(section => sections.includes(section.id));
     const measured = carried.every(section => section.length);
     const list = el("ul", undefined, "record-list");
@@ -371,7 +378,6 @@ const PFInspector = (() => {
       else routeOf(ctx, panel, id);
       renderFindings(ctx, panel, id);
       if (record.kind === "module") panel.appendChild(button("Open module",()=>ctx.enter(id)));
-      if (record.parent) panel.appendChild(ctx.link("instances",record.parent,"Parent: "+record.parent));
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
       // gets its own heading, and an object in one domain sees only that one.
@@ -419,6 +425,14 @@ const PFInspector = (() => {
     if (loom.layout.doc) for (const paragraph of PF.paragraphs(loom.layout.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
     panel.appendChild(button("Open the loom", () => ctx.setView("loom")));
   }
-  return {render, renderPreview, renderFindings};
+  function refreshHighlight(ctx) {
+    for (const row of document.querySelectorAll(".net-row")) {
+      const active = ctx.highlight.nets.has(row.dataset.netId);
+      row.classList.toggle("highlight", active);
+      row.querySelector(".net-select").setAttribute("aria-pressed", String(active));
+    }
+    renderPreview(ctx);
+  }
+  return {render, renderPreview, renderFindings, refreshHighlight};
 })();
 if (typeof module !== "undefined") module.exports = PFInspector;

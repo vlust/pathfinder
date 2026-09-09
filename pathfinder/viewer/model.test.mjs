@@ -2,11 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 const require=createRequire(import.meta.url);
 const PF=require('./model.js');
 const ELK=require('./elk.bundled.js');
 const design=JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url)));
 const idx=PF.index(design);
+
+test('crossings distinguish authored joins, separate nets, corners, and bundled conductors',()=>{
+  const context = {PFUI:{}, PF, ELK, module:{exports:{}}};
+  runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);
+  const {crossings} = context.module.exports;
+  const edge = (id,nets) => ({id,nets,domain:'electrical',conductors:1});
+  const a = edge('a',['shared']), b = edge('b',['other']);
+  const route = (id,points) => ({id,sections:[{startPoint:points[0],bendPoints:points.slice(1,-1),endPoint:points.at(-1)}]});
+  const horizontal = route('a',[{x:0,y:20},{x:80,y:20}]);
+  const vertical = route('b',[{x:40,y:0},{x:40,y:40}]);
+  const map = new Map([['a',a],['b',b]]);
+  let result = crossings([horizontal,vertical],map);
+  assert.equal(result.bridges.length,1);
+  assert.equal(result.junctions.length,0);
+  assert.match(result.paths.get(horizontal.sections[0]),/Q40,10 45,20/);
+  assert(result.bridges[0].under.has(b),'clearance applies only to the crossed wire');
+  assert(!result.bridges[0].under.has(a),'a jump never erases its own wire');
+  b.nets = ['shared'];
+  result = crossings([horizontal,vertical],map);
+  assert.equal(result.junctions.length,1);
+  assert.equal(result.bridges.length,0);
+  const branch = route('b',[{x:0,y:20},{x:40,y:20},{x:40,y:40}]);
+  assert.equal(crossings([horizontal,branch],map).junctions.length,1,'shared trunk gets a dot at the branch');
+  b.bundle = 'multi';
+  assert.equal(crossings([horizontal,vertical],map).bridges.length,1,'a bundle is not one joined conductor');
+  b.bundle = null; b.nets = ['other'];
+  const bend = route('a',[{x:0,y:20},{x:40,y:20},{x:40,y:60}]);
+  result = crossings([bend,vertical],map);
+  assert.equal(result.bridges.length,1,'a crossing at a bend jumps on the through wire');
+  assert.equal(result.bridges[0].edge.id,'b');
+  const backwards = route('a',[{x:80,y:20},{x:0,y:20}]);
+  assert.match(crossings([backwards,vertical],map).paths.get(backwards.sections[0]),/L45,20 Q40,10 35,20/);
+  const close = route('c',[{x:46,y:0},{x:46,y:40}]);map.set('c',edge('c',['third']));
+  result = crossings([horizontal,vertical,close],map);
+  assert.equal(result.bridges.length,2);
+  assert.match(result.paths.get(horizontal.sections[0]),/L37,20 Q40,14 43,20 L43,20 Q46,14 49,20/,'nearby hops do not overlap');
+});
 
 // A potential is the derived node: every net a physical segment joins. The
 // viewer follows one by clicking, so what it highlights is exactly this set.
@@ -38,6 +76,9 @@ test('drawings unfold conductors inside a product and bundle only where a connec
     const wires=view.edges.filter(e=>e.carrier===carrier);
     assert.equal(wires.length,2,`${carrier} draws both of its wires`);
     assert(wires.every(e=>e.conductors===1&&e.label.startsWith(carrier.split('/')[1]+' · ')));
+    for (const wire of wires) for (const id of [wire.a,wire.b])
+      assert.equal(view.sockets.get(id).nets.length,1,`${carrier}: separate conductors never share a bundled pin`);
+    assert.equal(new Set(wires.flatMap(wire=>[wire.a,wire.b])).size,4,`${carrier}: each of the two wires has its own endpoints`);
   }
   const tube=view.edges.find(e=>e.carrier==='plant/L-001');
   assert.deepEqual([tube.label,tube.conductors,tube.domain],['L-001',1,'fluidic']);

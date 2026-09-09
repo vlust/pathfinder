@@ -33,6 +33,9 @@ before(async()=>{
   build('removed','--against',artifact('two','design.json'));
   execFileSync(pf,['build',join(root,'examples/harnessing/plant.star'),'-o',join(temp,'harness')]);
   execFileSync(pf,['build',join(root,'examples/stand-1/plant.star'),'-o',join(temp,'explicit')]);
+  writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
+    ['X1','X2','X3','X4'].map(name=>`Component("${name}", pins = {"1": signal})`).join('\n'));
+  execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
@@ -337,19 +340,23 @@ test('mixed components group independent symbols and keep pure domain drawings c
   assert.deepEqual(errors,[]); await page.close();
 });
 
-test('parent boundaries select and highlight independently, and cable conductors stay visible',async()=>{
+test('parent net tags highlight independently, and cable conductors stay visible',async()=>{
   const {page,errors}=await open('one');
-  // The junction box leaves the sheet on four separate circuits, so each io
-  // group is its own boundary box rather than one off-page pile.
   await enter(page,'plant/JB-1');
-  assert.equal(await page.locator('#canvas .box.selected').count(),0,'opening a module does not select every parent boundary');
-  await page.locator('#canvas g[data-instance="@boundary:do"] .box').click();await ready(page);
-  assert.equal(await page.locator('#canvas .box.selected').count(),1);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"] .box.selected').count(),1);
+  assert.equal(await page.locator('#canvas [data-instance^="@boundary:"] rect').count(),0,'parent connections have no hardware frame');
+  const parent=page.locator('#canvas g[data-instance="@boundary:do"] .parent-net').first();
+  await parent.click();await ready(page);
+  assert.equal(await parent.getAttribute('class').then(value=>value.includes('highlight')),true);
+  assert.equal(await page.locator('#canvas .box.selected').count(),0,'a parent net is not an instance selection');
   await page.locator('#canvas circle[aria-label="plant/JB-1/X2 b.rtd1_p"]').click();await ready(page);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] rect.box.highlight').count(),1);
-  assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"] rect.box.highlight').count(),0,
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"] .parent-net.highlight').count(),1);
+  assert.equal(await page.locator('#canvas g[data-instance="@boundary:do"] .parent-net.highlight').count(),0,
     'a potential reaches the boundaries it belongs to and no others');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-parent-nets-light.png')});
+  await page.selectOption('#theme','dark');
+  await page.screenshot({path:join(root,'out/viewer-parent-nets-dark.png')});
+  await page.selectOption('#theme','light');
   await page.selectOption('#lens','fluidic');await ready(page);
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"]').count(),0);
   await page.keyboard.press('Escape');await ready(page);
@@ -497,7 +504,7 @@ test('dense drawings keep component labels separate and every connection attache
       const canvas=document.getElementById('canvas');
       const dots=[...canvas.querySelectorAll('circle.socket')].map(dot=>
         new DOMPoint(Number(dot.getAttribute('cx')),Number(dot.getAttribute('cy'))).matrixTransform(dot.getCTM()));
-      return [...canvas.querySelectorAll('path.edge')].flatMap(path=>{
+      return [...canvas.querySelectorAll('path.edge')].filter(path=>!path.closest('.crossing-marks')).flatMap(path=>{
         const ends=[path.getPointAtLength(0),path.getPointAtLength(path.getTotalLength())].map(p=>p.matrixTransform(path.getCTM()));
         return ends.filter(end=>!dots.some(dot=>Math.hypot(dot.x-end.x,dot.y-end.y)<=7)).map(()=>path.getAttribute('d'));
       });
@@ -530,7 +537,22 @@ test('allocated cabinet contacts show physical pins and connection details link 
   const row=page.locator('#detail tr[data-port-id="plant/CAB-1/X1/3:a"]');
   assert.match(await row.innerText(),/back.fill_out/);
   await row.locator('td').first().locator('button').click();await ready(page);
-  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/X1/3:a');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/X1','selecting a row keeps component details open');
+  assert.equal(await row.locator('.net-select').getAttribute('aria-pressed'),'true');
+  assert(await page.locator('#canvas .edge.highlight').count());
+  await page.keyboard.press('Escape');await ready(page);
+  assert.equal(await row.locator('.net-select').getAttribute('aria-pressed'),'false');
+  await row.locator('td').last().click({position:{x:2,y:2}});await ready(page);
+  assert.equal(await row.locator('.net-select').getAttribute('aria-pressed'),'true','cell space selects the net');
+  await page.screenshot({path:join(root,'out/viewer-net-selection-light.png')});
+  await page.locator('#theme').selectOption('dark');
+  await page.screenshot({path:join(root,'out/viewer-net-selection-dark.png')});
+  await page.locator('#theme').selectOption('light');
+  await row.locator('.net-select').focus();await page.keyboard.press('Space');await ready(page);
+  assert(await row.locator('.net-select').evaluate(el=>el===document.activeElement),'highlighting preserves table focus');
+  const net = await row.getAttribute('data-net-id');
+  await row.locator('.net-link').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),net,'the net link opens details');
   await enter(page,'plant/CAB-1/X1');
   const terminal=page.locator('#canvas g[data-instance="plant/CAB-1/X1/3"]');
   assert(!(await terminal.locator('text').allTextContents()).includes('fill_out'),'circuit names do not repeat in symbol captions');
@@ -539,6 +561,56 @@ test('allocated cabinet contacts show physical pins and connection details link 
   assert.equal(await page.locator('#detail .pin-group').count(),0,'a selected component needs no repeated heading');
   assert.deepEqual(await page.locator('#detail .pin-table thead th').allTextContents(),['Pin','Net']);
   assert.equal(await page.locator('#detail .pin-table tr[data-port-id]').count(),2);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('crossings stay visible and interaction help is tucked away',async()=>{
+  const {page,errors}=await open('harness');
+  await enter(page,'plant/SPLIT-HARNESS');
+  assert(await page.locator('#canvas .wire-jump').count(),'unconnected crossings have jumps');
+  const jump=page.locator('#canvas .wire-jump').first();
+  await jump.scrollIntoViewIfNeeded();
+  await page.screenshot({path:join(root,'out/viewer-crossings-light.png')});
+  await page.locator('#theme').selectOption('dark');
+  await page.screenshot({path:join(root,'out/viewer-crossings-dark.png')});
+  await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/X3"]').click();await ready(page);
+  assert.equal(await page.locator('#detail > .link').filter({hasText:/^Parent:/}).count(),0);
+  assert.equal(await page.locator('#detail h3').filter({hasText:/^Route$/}).count(),0);
+  assert.equal(await page.locator('.help-content').isVisible(),false);
+  await page.locator('.viewer-help summary').click();
+  assert.equal(await page.locator('.help-content').isVisible(),true);
+  assert.match(await page.locator('.help-content').innerText(),/Select a pin or row/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('individual field wires leave separate pins and crossing clearance stays off the jumping wire',async()=>{
+  const {page,errors}=await open('explicit');
+  const box=page.locator('#canvas g[data-instance="plant/JB-1"]');
+  for (const field of ['pressure','vent']) {
+    const pins=box.locator(`circle[aria-label^="plant/JB-1 ${field}."]`);
+    assert.equal(await pins.count(),2,`${field} exposes its two separate nets`);
+    const positions=await pins.evaluateAll(pins=>pins.map(pin=>pin.getAttribute('cy')));
+    assert.notEqual(positions[0],positions[1],'separate nets cannot leave one overlapping trunk');
+  }
+  await box.scrollIntoViewIfNeeded();
+  await box.locator('circle[aria-label="plant/JB-1 vent.out"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas .jump-clearance').count(),0,'no paper overlays erase neighbouring wires');
+  assert(await page.locator('#canvas mask .crossing-cut').count());
+  assert.equal(await page.locator('#canvas .wire-jump .edge').count(),0,'the jump is painted once as part of its complete wire');
+  await page.screenshot({path:join(root,'out/viewer-field-crossings-light.png')});
+  await page.selectOption('#theme','dark');
+  await page.screenshot({path:join(root,'out/viewer-field-crossings-dark.png')});
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('an authored shared net paints filled dots where its routes branch',async()=>{
+  const {page,errors}=await open('junction');
+  const dot=page.locator('#canvas .junction-dot').first();
+  assert(await dot.count(),'shared net branches have junction dots');
+  assert.notEqual(await dot.evaluate(el=>getComputedStyle(el).fill),'none');
+  await page.screenshot({path:join(root,'out/viewer-junctions.png')});
+  await dot.click();await ready(page);
+  assert(await page.locator('#canvas .junction-dot.highlight').count());
   assert.deepEqual(errors,[]);await page.close();
 });
 

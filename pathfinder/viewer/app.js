@@ -89,7 +89,7 @@
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, drawnAs, snapshotFor, status,
-    select, selectConnection, selectAspect, selectNet, enter, setView,
+    select, selectConnection, selectAspect, selectNet, followNet, enter, setView,
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; applyZoom(); },
     finish(ticket, data) {
@@ -281,6 +281,10 @@
     selected = {kind:"nets",id:nets[0]};
     renderDetail(); renderCanvas();
   }
+  function followNet(id) {
+    nodeHighlight(snapshotFor("nets", id), [id]);
+    PFInspector.refreshHighlight(ctx); renderCanvas();
+  }
   function select(kind,id,boundary = false) {
     selected = {kind,id,boundary}; const idx = snapshotFor(kind,id);
     const record = idx?.[kind].get(id);
@@ -372,6 +376,7 @@
     // The connection that was followed is part of the same gesture, so clearing
     // returns the drawing to its unselected state instead of leaving one edge marked.
     if (followed) { selected = {kind:"instances", id:scope}; renderDetail(); }
+    PFInspector.refreshHighlight(ctx);
     renderCanvas();
   }
   $("clear").addEventListener("click",clearHighlight);
