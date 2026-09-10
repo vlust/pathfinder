@@ -20,3 +20,4 @@ No route section of SPLIT-HARNESS carries X2, so where it runs is not recorded.
 - missing feature of labels on harness
 - less strings in star designs, more real objects for pins and ports
 - the scheme cable makes little sense as the cable is only visible in the tree but not in the grafic, why is that
+-  Electrical connectivity view should not be doubled with the lens dorp down
