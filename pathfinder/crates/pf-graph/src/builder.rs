@@ -62,6 +62,8 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         kind,
         assembly: None,
         io: BTreeMap::new(),
+        endpoints: BTreeMap::new(),
+        exposures: vec![],
         config: Attributes::new(),
         tag: None,
         part: None,

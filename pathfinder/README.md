@@ -11,6 +11,9 @@ and authoring in the viewer are outside v0.
 
 See [editing in Zed and authoring conventions](../docs/authoring.md) for the
 project tasks, current editor limitations, and explicit pin-map style.
+The [module boundary interface guide](../docs/module-boundaries.md) describes
+`endpoint(...)` and `expose(...)` for reusable physical access to module IO.
+These declarations are validated graph metadata; viewer integration is pending.
 
 ## Run
 

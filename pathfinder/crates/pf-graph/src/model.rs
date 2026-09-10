@@ -402,6 +402,65 @@ pub enum Binding {
     Fields(BTreeMap<String, Binding>),
 }
 
+/// Physical access at a module boundary; independent of assembly and lens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EndpointKind {
+    Interface,
+    Connector,
+    Terminals,
+    Leads,
+    Entry,
+    Pads,
+    Port,
+}
+
+/// A reusable group of actual contacts. Keys are contact designations, values
+/// are port IDs, not nets: two contacts can carry the same potential.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndpointGroup {
+    pub kind: EndpointKind,
+    pub contacts: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndpointRef {
+    pub instance: String,
+    pub name: String,
+}
+
+/// Associates existing module IO with physical access. `pins`, when supplied,
+/// maps relative IO field names to endpoint contact designations and may expose
+/// a subset. An empty map requests unambiguous exact-net matching.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exposure {
+    pub io: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<EndpointRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<EndpointKind>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pins: BTreeMap<String, String>,
+}
+
+/// Resolved boundary access for consumers; contains no new electrical objects.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExternalInterface {
+    pub io: String,
+    pub kind: EndpointKind,
+    pub endpoint: Option<EndpointRef>,
+    pub contacts: BTreeMap<String, ExternalContact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExternalContact {
+    pub net: String,
+    pub port: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
     pub path: String,
@@ -412,6 +471,10 @@ pub struct Instance {
     pub assembly: Option<Assembly>,
     #[serde(default)]
     pub io: BTreeMap<String, Binding>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub endpoints: BTreeMap<String, EndpointGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exposures: Vec<Exposure>,
     #[serde(default)]
     pub config: Attributes,
     #[serde(default)]

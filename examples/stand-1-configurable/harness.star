@@ -24,3 +24,5 @@ Cable(name = "W1", ITF = ITF, A = A, B = B, length = length, core_map = core_map
     core_colours = {str(i + 1): c for i, c in enumerate(din47100(len(ITF.fields)))})
 Leads(name = "E1", ITF = ITF, a = B, b = jb, core_map = core_map)
 Harness(name = "W-FIELD-1")
+expose("cab", at = "X1.face")
+expose("jb", at = "E1.b")

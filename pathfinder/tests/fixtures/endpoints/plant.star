@@ -1,0 +1,5 @@
+Field = interface(p = Net, n = Net)
+external = io("external", Field, optional = True)
+CabinetModule = Module("cabinet.star")
+CabinetModule(name = "CAB", ITF = Field, field = external)
+expose("external", at = "CAB.field")

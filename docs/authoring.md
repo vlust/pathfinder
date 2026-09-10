@@ -72,6 +72,10 @@ The main [stand](../examples/stand-1/README.md) follows this style. Its original
 to demonstrate probe-count overrides and stable identities as hardware is added.
 They are separate examples; apply intended shared hardware changes to both.
 
+See [module boundary interfaces](module-boundaries.md) for `endpoint(...)` and
+`expose(...)`: reusable physical contact groups and concise external access
+declarations for modules. These add graph metadata; viewer integration is pending.
+
 ## What to take from Zener
 
 Diode's [Zener specification](https://github.com/diodeinc/pcb/blob/main/docs/pages/spec.mdx)

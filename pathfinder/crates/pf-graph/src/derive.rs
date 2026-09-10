@@ -693,6 +693,7 @@ impl Design {
                 }
             }
         }
+        self.validate_endpoints()?;
         Ok(())
     }
 

@@ -18,3 +18,6 @@ View(kind = "terminal strip", lens = "electrical")
 
 [SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields]
 [SpringTerminal(p, purpose = "Spare") for p in available if p not in assigned.values()]
+
+endpoint("a", kind = "terminals", contacts = {p: p + ":a" for p in available})
+endpoint("b", kind = "terminals", contacts = {p: p + ":b" for p in available})

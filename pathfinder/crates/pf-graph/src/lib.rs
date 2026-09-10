@@ -3,6 +3,7 @@
 mod builder;
 mod derive;
 mod diff;
+mod endpoints;
 mod model;
 mod review;
 

@@ -27,3 +27,4 @@ internal = ITF("internal",
 Strip(name = "X2", ITF = ITF, a = field, b = internal, positions = positions)
 JunctionEnclosure("ENCLOSURE")
 Cabinet(name = "JB-1")
+expose("field", at = "X2.a", kind = "entry")

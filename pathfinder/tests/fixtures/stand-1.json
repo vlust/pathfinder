@@ -38,6 +38,15 @@
       "io": {
         "x10": "bundle:plant/CAB-1:io.x10"
       },
+      "exposures": [
+        {
+          "io": "x10",
+          "at": {
+            "instance": "plant/CAB-1/X10",
+            "name": "face"
+          }
+        }
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -157,6 +166,34 @@
       "io": {
         "a": "bundle:plant/CAB-1:back",
         "b": "bundle:plant/CAB-1:card"
+      },
+      "endpoints": {
+        "a": {
+          "kind": "terminals",
+          "contacts": {
+            "1": "plant/CAB-1/X1/1:a",
+            "2": "plant/CAB-1/X1/2:a",
+            "3": "plant/CAB-1/X1/3:a",
+            "4": "plant/CAB-1/X1/4:a",
+            "5": "plant/CAB-1/X1/5:a",
+            "6": "plant/CAB-1/X1/6:a",
+            "7": "plant/CAB-1/X1/7:a",
+            "8": "plant/CAB-1/X1/8:a"
+          }
+        },
+        "b": {
+          "kind": "terminals",
+          "contacts": {
+            "1": "plant/CAB-1/X1/1:b",
+            "2": "plant/CAB-1/X1/2:b",
+            "3": "plant/CAB-1/X1/3:b",
+            "4": "plant/CAB-1/X1/4:b",
+            "5": "plant/CAB-1/X1/5:b",
+            "6": "plant/CAB-1/X1/6:b",
+            "7": "plant/CAB-1/X1/7:b",
+            "8": "plant/CAB-1/X1/8:b"
+          }
+        }
       },
       "config": {
         "ITF": {
@@ -547,6 +584,34 @@
         "back": "bundle:plant/CAB-1:back",
         "face": "bundle:plant/CAB-1:io.x10"
       },
+      "endpoints": {
+        "back": {
+          "kind": "connector",
+          "contacts": {
+            "1": "plant/CAB-1/X10/X:back.1",
+            "2": "plant/CAB-1/X10/X:back.2",
+            "3": "plant/CAB-1/X10/X:back.3",
+            "4": "plant/CAB-1/X10/X:back.4",
+            "5": "plant/CAB-1/X10/X:back.5",
+            "6": "plant/CAB-1/X10/X:back.6",
+            "7": "plant/CAB-1/X10/X:back.7",
+            "8": "plant/CAB-1/X10/X:back.8"
+          }
+        },
+        "face": {
+          "kind": "connector",
+          "contacts": {
+            "1": "plant/CAB-1/X10/X:face.1",
+            "2": "plant/CAB-1/X10/X:face.2",
+            "3": "plant/CAB-1/X10/X:face.3",
+            "4": "plant/CAB-1/X10/X:face.4",
+            "5": "plant/CAB-1/X10/X:face.5",
+            "6": "plant/CAB-1/X10/X:face.6",
+            "7": "plant/CAB-1/X10/X:face.7",
+            "8": "plant/CAB-1/X10/X:face.8"
+          }
+        }
+      },
       "config": {
         "ITF": {
           "type": "Field"
@@ -766,6 +831,16 @@
           "bundle:plant/JB-1:io.rtd[0]"
         ]
       },
+      "exposures": [
+        {
+          "io": "field",
+          "at": {
+            "instance": "plant/JB-1/X2",
+            "name": "a"
+          },
+          "kind": "entry"
+        }
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -816,6 +891,34 @@
       "io": {
         "a": "bundle:plant/JB-1:io.field",
         "b": "bundle:plant/JB-1:internal"
+      },
+      "endpoints": {
+        "a": {
+          "kind": "terminals",
+          "contacts": {
+            "1": "plant/JB-1/X2/1:a",
+            "2": "plant/JB-1/X2/2:a",
+            "3": "plant/JB-1/X2/3:a",
+            "4": "plant/JB-1/X2/4:a",
+            "5": "plant/JB-1/X2/5:a",
+            "6": "plant/JB-1/X2/6:a",
+            "7": "plant/JB-1/X2/7:a",
+            "8": "plant/JB-1/X2/8:a"
+          }
+        },
+        "b": {
+          "kind": "terminals",
+          "contacts": {
+            "1": "plant/JB-1/X2/1:b",
+            "2": "plant/JB-1/X2/2:b",
+            "3": "plant/JB-1/X2/3:b",
+            "4": "plant/JB-1/X2/4:b",
+            "5": "plant/JB-1/X2/5:b",
+            "6": "plant/JB-1/X2/6:b",
+            "7": "plant/JB-1/X2/7:b",
+            "8": "plant/JB-1/X2/8:b"
+          }
+        }
       },
       "config": {
         "ITF": {
@@ -1797,6 +1900,22 @@
         "cab": "bundle:plant/CAB-1:io.x10",
         "jb": "bundle:plant/JB-1:io.field"
       },
+      "exposures": [
+        {
+          "io": "cab",
+          "at": {
+            "instance": "plant/W-FIELD-1/X1",
+            "name": "face"
+          }
+        },
+        {
+          "io": "jb",
+          "at": {
+            "instance": "plant/W-FIELD-1/E1",
+            "name": "b"
+          }
+        }
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -1841,6 +1960,21 @@
       "io": {
         "a": "bundle:plant/W-FIELD-1:B",
         "b": "bundle:plant/JB-1:io.field"
+      },
+      "endpoints": {
+        "b": {
+          "kind": "leads",
+          "contacts": {
+            "1": "plant/W-FIELD-1/E1/1:lead",
+            "2": "plant/W-FIELD-1/E1/2:lead",
+            "3": "plant/W-FIELD-1/E1/3:lead",
+            "4": "plant/W-FIELD-1/E1/4:lead",
+            "5": "plant/W-FIELD-1/E1/5:lead",
+            "6": "plant/W-FIELD-1/E1/6:lead",
+            "7": "plant/W-FIELD-1/E1/7:lead",
+            "8": "plant/W-FIELD-1/E1/8:lead"
+          }
+        }
       },
       "config": {
         "ITF": {
@@ -2326,6 +2460,34 @@
       "io": {
         "back": "bundle:plant/W-FIELD-1:A",
         "face": "bundle:plant/CAB-1:io.x10"
+      },
+      "endpoints": {
+        "back": {
+          "kind": "connector",
+          "contacts": {
+            "1": "plant/W-FIELD-1/X1/X:back.1",
+            "2": "plant/W-FIELD-1/X1/X:back.2",
+            "3": "plant/W-FIELD-1/X1/X:back.3",
+            "4": "plant/W-FIELD-1/X1/X:back.4",
+            "5": "plant/W-FIELD-1/X1/X:back.5",
+            "6": "plant/W-FIELD-1/X1/X:back.6",
+            "7": "plant/W-FIELD-1/X1/X:back.7",
+            "8": "plant/W-FIELD-1/X1/X:back.8"
+          }
+        },
+        "face": {
+          "kind": "connector",
+          "contacts": {
+            "1": "plant/W-FIELD-1/X1/X:face.1",
+            "2": "plant/W-FIELD-1/X1/X:face.2",
+            "3": "plant/W-FIELD-1/X1/X:face.3",
+            "4": "plant/W-FIELD-1/X1/X:face.4",
+            "5": "plant/W-FIELD-1/X1/X:face.5",
+            "6": "plant/W-FIELD-1/X1/X:face.6",
+            "7": "plant/W-FIELD-1/X1/X:face.7",
+            "8": "plant/W-FIELD-1/X1/X:face.8"
+          }
+        }
       },
       "config": {
         "ITF": {

@@ -1,6 +1,7 @@
 //! Starlark modules and graph evaluation. Each hardware instantiation has a
 //! fresh heap; owned arguments and IO handles cross instance boundaries.
 
+mod endpoints;
 mod globals;
 mod interfaces;
 mod modules;
@@ -247,6 +248,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
     let globals = GlobalsBuilder::standard()
         .with(globals::definitions)
         .with(modules::definitions)
+        .with(endpoints::definitions)
         .build();
     let store = Store {
         state: RefCell::new(State {
