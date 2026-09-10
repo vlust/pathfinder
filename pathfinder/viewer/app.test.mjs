@@ -254,7 +254,8 @@ test('drawings show individual conductors and a connection reports what it carri
   assert.match(bundle,/Interface Field/);
   assert.equal(await page.locator('#detail .conductor-name').count(),8);
   await enter(page,'plant/W-FIELD-1');
-  assert.equal(await page.locator('#canvas text.edge-label').count(),24,'leads in, cores, and crimped ends are all drawn');
+  assert.equal(await page.locator('#canvas g[data-edge-id]').count(),24,'leads in, cores, and crimped ends are all drawn');
+  assert.equal(await page.locator('#canvas text.edge-label').count(),8,'parent net tags replace repeated labels on the leads');
   assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1/X1"] circle.socket').count(),16);
   await label('W1 · rtd1_p').click();
   const core=await detail();
@@ -267,10 +268,10 @@ test('drawings show individual conductors and a connection reports what it carri
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted==='16');
   assert.match(await page.locator('#highlight-status').innerText(),/16 ports across \d+ objects/);
   const strokes=await page.evaluate(()=>{
-    const all=[...document.querySelectorAll('#canvas path.edge')], read=el=>{
+    const all=[...document.querySelectorAll('#canvas path.edge.wire-casing')], read=el=>{
       const style=getComputedStyle(el); return {stroke:style.stroke,width:style.strokeWidth};
     };
-    return {followed:read(all.find(e=>e.classList.contains('highlight')&&!e.classList.contains('selected'))),
+    return {followed:read(all.find(e=>e.classList.contains('highlight'))),
       plain:read(all.find(e=>!e.classList.contains('highlight')))};
   });
   assert.notEqual(strokes.followed.stroke,strokes.plain.stroke,'a followed potential changes colour');
@@ -344,6 +345,22 @@ test('parent net tags highlight independently, and cable conductors stay visible
   const {page,errors}=await open('one');
   await enter(page,'plant/JB-1');
   assert.equal(await page.locator('#canvas [data-instance^="@boundary:"] rect').count(),0,'parent connections have no hardware frame');
+  assert.equal(await page.locator('#canvas .wire-jump').count(),0,'parent labels follow pin order without crossings');
+  const associations=await page.locator('#canvas g[data-edge-id] path.edge').evaluateAll(paths=>paths.map(path=>{
+    const a=path.getPointAtLength(0), b=path.getPointAtLength(path.getTotalLength());
+    return {horizontal:Math.abs(a.y-b.y)<.01,straight:Math.abs(path.getTotalLength()-Math.abs(a.x-b.x))<.01};
+  }));
+  assert(associations.length>0 && associations.every(edge=>edge.horizontal&&edge.straight),'each association runs straight from its actual pin');
+  assert.equal(await page.locator('#canvas .edge-label').count(),0,'the parent net is named once at the tag');
+  assert(await page.evaluate(()=>{
+    const canvas=document.getElementById('canvas').getBoundingClientRect();
+    const hardware=[...document.querySelectorAll('#canvas rect.box')].map(box=>box.getBoundingClientRect());
+    return [...document.querySelectorAll('#canvas .parent-net')].every(tag=>{
+      const r=tag.getBoundingClientRect();
+      return r.left>=canvas.left && r.right<=canvas.right && r.top>=canvas.top && r.bottom<=canvas.bottom &&
+        hardware.every(box=>r.right<=box.left || r.left>=box.right || r.bottom<=box.top || r.top>=box.bottom);
+    });
+  }),'space for parent labels is reserved inside the drawing and outside the hardware');
   const parent=page.locator('#canvas g[data-instance="@boundary:do"] .parent-net').first();
   await parent.click();await ready(page);
   assert.equal(await parent.getAttribute('class').then(value=>value.includes('highlight')),true);

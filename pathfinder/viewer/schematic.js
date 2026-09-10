@@ -166,9 +166,24 @@ const PFSchematic = (() => {
       partners.get(own).push(sockets.get(other).box);
     }
     const fixedSides = PF.presentationSides(merged,boxes,edges,sockets);
+    // A parent net with one destination belongs beside that pin. Reserve its
+    // label space on the hardware node, then draw a straight lead after layout.
+    // Shared parent nets keep their routed branches and junctions.
+    const boundaryIds=new Set(boxes.filter(box=>box.boundary).map(box=>box.id));
+    const attached=new Map(), attachedSockets=new Set();
+    for (const edge of edges) {
+      const a=sockets.get(edge.a), b=sockets.get(edge.b);
+      if (boundaryIds.has(a.box)===boundaryIds.has(b.box)) continue;
+      const [parent,pin]=boundaryIds.has(a.box)?[a,b]:[b,a], side=fixedSides.get(pin.id);
+      if (!['WEST','EAST'].includes(side) || edges.filter(e=>e.a===parent.id || e.b===parent.id).length!==1) continue;
+      const label=parent.name===edge.label || parent.name.endsWith('.'+edge.label) ? null : short(edge.label);
+      const length=Math.max(44,label?label.length*6+20:0);
+      attached.set(edge.id,{edge,parent,pin,side,label,length}); attachedSockets.add(parent.id);
+    }
     function build(sides) {
       const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":"RIGHT","elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
       for(const box of boxes) {
+        if (box.boundary && box.sockets.every(socket=>attachedSockets.has(socket.id))) continue;
         // A symbol places its own contacts: the author fixed them, and the
         // drawing must not move a connection away from the shape it belongs to.
         const symbol=box.symbol?.drawn ? box.symbol.def : null;
@@ -192,7 +207,7 @@ const PFSchematic = (() => {
         }
         const side=socket=>fixedSides.get(socket.id) || sides?.get(socket.id) || "WEST";
         const counts={WEST:0,EAST:0};
-        const placed=[...box.sockets].sort((a,b)=>(a.physicalName || a.name).localeCompare(b.physicalName || b.name,undefined,{numeric:true}))
+        const placed=box.sockets.filter(socket=>!attachedSockets.has(socket.id)).sort((a,b)=>(a.physicalName || a.name).localeCompare(b.physicalName || b.name,undefined,{numeric:true}))
           .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
         const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min((p.socket.label || p.socket.name).length,28)*6));
@@ -206,9 +221,19 @@ const PFSchematic = (() => {
             x:box.junction?5:(side==="EAST" ? width-3 : -3),y:box.junction?5:(box.boundary?9:box.headerHeight)+row*24,
             layoutOptions:{"elk.port.side":side}}))});
       }
+      for (const child of graph.children) for (const side of ['WEST','EAST']) {
+        const pins=[...attached.values()].filter(item=>item.pin.box===child.id && item.side===side);
+        if (!pins.length) continue;
+        const width=Math.max(...pins.map(item=>item.length+item.parent.name.length*6.5+18));
+        // ELK ignores empty labels, even with explicit dimensions. This label
+        // only reserves space; the individual net tags are painted below.
+        (child.labels ||= []).push({id:`parent-space-${side}`,text:pins.map(item=>item.parent.name).join('\n'),width,height:child.height,
+          layoutOptions:{'elk.nodeLabels.placement':`OUTSIDE V_CENTER H_${side==='WEST'?'LEFT':'RIGHT'}`}});
+      }
       // The probe pass only needs the order of the boxes; labels are left out
       // because free port placement with tiny junction nodes trips the layouter.
       for(const edge of edges) {
+        if (attached.has(edge.id)) continue;
         const rank = id => ({EAST:1,WEST:-1}[fixedSides.get(id)] || 0);
         const [source,target] = rank(edge.a) < rank(edge.b) ? [edge.b,edge.a] : [edge.a,edge.b];
         graph.edges.push({id:edge.id,sources:[source],targets:[target],
@@ -229,6 +254,18 @@ const PFSchematic = (() => {
       }
       const layout=await elk.layout(build(sides));
       if(ctx.stale(ticket)) return;
+      for (const {edge,parent,pin,side,label,length} of attached.values()) {
+        const node=layout.children.find(node=>node.id===pin.box), port=node.ports.find(port=>port.id===pin.id);
+        const start={x:node.x+port.x+3,y:node.y+port.y+3};
+        const end={x:start.x+(side==='WEST'?-length:length),y:start.y};
+        let boundary=layout.children.find(node=>node.id===parent.box);
+        if (!boundary) {
+          boundary={id:parent.box,x:0,y:0,width:0,height:0,ports:[]}; layout.children.push(boundary);
+        }
+        boundary.ports.push({id:parent.id,x:end.x-boundary.x-3,y:end.y-boundary.y-3,parentSide:side});
+        (layout.edges ||= []).push({id:edge.id,sections:[{startPoint:start,endPoint:end}],
+          labels:label?[{x:Math.min(start.x,end.x)+10,y:start.y-18,text:label}]:[]});
+      }
       const canvas=PFUI.$("canvas"); canvas.replaceChildren();
       ctx.setLayout({width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)});
       const edgeMap=new Map(edges.map(e=>[e.id,e]));
@@ -298,7 +335,7 @@ const PFSchematic = (() => {
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,"data-symbol":symbol?box.symbol.name:""});
         if (box.boundary) {
           for (const p of placed.ports || []) {
-            const socket=sockets.get(p.id), x=p.x+3, y=p.y+3, east=x>placed.width/2, sign=east?-1:1;
+            const socket=sockets.get(p.id), x=p.x+3, y=p.y+3, east=p.parentSide?p.parentSide==='WEST':x>placed.width/2, sign=east?-1:1;
             const active=socket.nets.some(net=>ctx.highlight.nets.has(net));
             const tag=svg("g",{class:`parent-net ${socket.domain} ${stateOf("nets",socket.nets)} ${active?"highlight":""}`,
               "data-parent-net":socket.id,"aria-label":`${socket.name} · connection to parent drawing`});
