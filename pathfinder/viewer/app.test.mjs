@@ -1125,13 +1125,21 @@ test('a harness is drawn as the connection it is, and opens where it is drawn',a
 test('a branched harness keeps one identity and highlights only the leg that carries',async()=>{
   const {page,errors}=await open('branched');
   await view(page,'assembly');
-  // Three ends is more than a two-ended route can show, so the carrier keeps a
-  // body — one body, not one cable per leg.
-  assert.equal(await page.locator('#canvas [data-carrier-body]').count(),1);
+  // More ends than a route can show gives the carrier a branch point to meet
+  // at, not a body: it is the connection, so it is described once.
+  assert.equal(await page.locator('#canvas [data-carrier-branch]').count(),1);
+  assert.equal(await page.locator('#canvas [data-carrier-body]').count(),0,
+    'a harness is not also a box');
+  assert.deepEqual(await page.locator('#canvas .carrier-label').allTextContents(),
+    ['W-TRUNK-1 · Harness · 6 conductors'],'one carrier, one description');
   const routes=page.locator('#canvas [data-carrier="plant/W-TRUNK-1"]');
-  assert.equal(await routes.count(),3,'one carrier, three ends');
+  assert.equal(await routes.count(),3,'one route per end that lands somewhere');
   assert.equal(await page.locator('#canvas [data-boundary]').count(),3,
-    'each end lands on the connector its declaration names');
+    'each of those lands on the connector its declaration names');
+  // The leg that is built and landed on nothing is drawn as what it is.
+  assert.equal(await page.locator('#canvas .carrier-free-end').count(),1);
+  assert.match(await page.locator('#view-notice').innerText(),
+    /1 declared end reaches nothing this drawing shows/);
 
   // Following one node's circuit lights the legs that carry it and no others.
   await page.locator('#canvas [data-boundary*="NODE-A"]').click();await ready(page);
@@ -1146,7 +1154,7 @@ test('a branched harness keeps one identity and highlights only the leg that car
 
   // The trace survives going into the harness and back out again.
   const followed=await page.locator('#canvas').getAttribute('data-highlighted');
-  await page.locator('#canvas [data-carrier-body] rect').dblclick();
+  await page.locator('#canvas [data-carrier-branch] .carrier-branch').dblclick();
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-TRUNK-1');
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
   await page.locator('#breadcrumb button').first().click();await ready(page);

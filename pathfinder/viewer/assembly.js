@@ -14,7 +14,7 @@
 const PFAssembly = (() => {
   const {svg, activate, short, localName} = PFUI;
   const elk = new ELK();
-  const HEADER = 46, ROW = 22, TAB = 13;
+  const HEADER = 46, ROW = 22, TAB = 13, BRANCH = 9;
 
   // What this scope can show physically, and what it cannot. `unavailable` is a
   // statement about the recorded data, never about the reader's right to ask:
@@ -112,13 +112,16 @@ const PFAssembly = (() => {
           sources: [endpointId(carrier.ends[0])], targets: [endpointId(carrier.ends[1])]});
         continue;
       }
-      const height = Math.max(48, 24 + carrier.ends.length * 18);
-      const width = Math.max(150, localName(carrier.id).length * 8 + 28,
-        routeLabel(carrier).length * 6.4 + 24);
-      carrier.width = width;
-      graph.children.push({id: carrier.id, width, height,
-        layoutOptions: {"elk.portConstraints": "FREE"},
-        ports: carrier.ends.map(end => ({id: `hub:${end.id}`, width: 8, height: 8}))});
+      // The carrier is the connection, so a third end does not earn it a body.
+      // It gets a branch point: somewhere for the routes to meet, named once.
+      graph.children.push({id: carrier.id, width: BRANCH * 2, height: BRANCH * 2,
+        // The name belongs beside the point, and the layouter has to keep that
+        // room clear: a caption wider than its mark would otherwise be cut off
+        // the sheet or land on a neighbour.
+        layoutOptions: {"elk.portConstraints": "FREE",
+          "elk.nodeLabels.placement": "OUTSIDE V_TOP H_CENTER", "elk.spacing.labelNode": "10"},
+        labels: [caption(carrier)],
+        ports: carrier.ends.map(end => ({id: `hub:${end.id}`, width: 6, height: 6}))});
       carrier.hub = true;
       for (const end of carrier.ends) {
         if (!end.at) continue;
@@ -175,29 +178,40 @@ const PFAssembly = (() => {
       canvas.appendChild(group);
     }
 
+    let loose = 0;
     for (const carrier of plan.carriers.filter(one => one.hub)) {
       const node = placed.get(carrier.id);
       if (!node) continue;
       const identity = PF.identity(carrier.instance);
       const selected = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
-      const group = svg("g", {"data-carrier-body": carrier.id, transform: `translate(${node.x},${node.y})`});
-      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 6,
-        class: `box carrier-body ${ctx.mark("instances", carrier.id)} ${selected ? "selected" : ""}`});
-      activate(shape, () => ctx.select("instances", carrier.id));
-      shape.addEventListener("dblclick", () => ctx.enter(carrier.id));
-      shape.setAttribute("aria-label", `${carrier.id} · ${identity.type} · ${routeLabel(carrier)}`);
-      group.append(shape,
-        svg("text", {x: node.width / 2, y: 20, "text-anchor": "middle", class: "node-title"},
-          short(localName(carrier.id), 22)),
-        svg("text", {x: node.width / 2, y: 35, "text-anchor": "middle", class: "node-subtitle"},
-          short(routeLabel(carrier), 32)),
-        svg("title", {}, `${carrier.id}\n${identity.type}\nDouble-click to open it`));
+      const x = node.x + node.width / 2, y = node.y + node.height / 2;
+      const group = svg("g", {"data-carrier-branch": carrier.id,
+        class: `carrier-branch-point ${ctx.mark("instances", carrier.id)} ${selected ? "selected" : ""}`});
+      // A ring, not a filled dot: the bundle divides here and the conductors do
+      // not. Where it actually branches is the harness's own subject, inside it.
+      const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
+      activate(ring, () => ctx.select("instances", carrier.id));
+      ring.addEventListener("dblclick", () => ctx.enter(carrier.id));
+      ring.setAttribute("aria-label", `${carrier.id} · ${identity.type} · ${routeLabel(carrier)}`);
+      group.append(ring, svg("title", {},
+        `${carrier.id}\n${routeLabel(carrier)}\nThe drawing divides the bundle here; nothing is joined.\nDouble-click to open it`));
       // A free end is a fact about the harness, not an omission from the sheet.
       for (const end of carrier.ends.filter(one => !one.at)) {
-        const port = (node.ports || []).find(one => one.id === `hub:${end.id}`);
-        if (!port) continue;
-        group.appendChild(svg("circle", {cx: port.x + 4, cy: port.y + 4, r: 5, class: "carrier-free-end"}));
-        group.appendChild(svg("title", {}, `${end.io || "end"} reaches nothing this drawing shows`));
+        loose += 1;
+        const stub = svg("path", {d: `M ${x} ${y + BRANCH} L ${x} ${y + BRANCH + 20}`, class: "carrier-free-stub"});
+        group.append(stub, svg("circle", {cx: x, cy: y + BRANCH + 24, r: 4, class: "carrier-free-end"}),
+          svg("title", {}, `${end.io || "end"} reaches nothing this drawing shows`));
+      }
+      // A node's label is placed relative to the node it belongs to, unlike an
+      // edge's, which the layouter reports where it put it on the sheet.
+      const caption = (node.labels || [])[0];
+      if (caption) {
+        const text = svg("text", {x: node.x + caption.x + caption.width / 2,
+          y: node.y + caption.y + caption.height - 2,
+          "text-anchor": "middle", class: "carrier-label"}, caption.text);
+        text.addEventListener("click", () => ctx.select("instances", carrier.id));
+        text.addEventListener("dblclick", () => ctx.enter(carrier.id));
+        group.appendChild(text);
       }
       canvas.appendChild(group);
     }
@@ -260,6 +274,8 @@ const PFAssembly = (() => {
     const undeclared = plan.carriers.filter(carrier => carrier.ends.some(end => !end.access)).length;
     if (undeclared) notices.unshift(
       `${undeclared} carriers reach equipment without a declaration saying through what`);
+    if (loose) notices.push(
+      `${loose} declared ${loose === 1 ? "end reaches" : "ends reach"} nothing this drawing shows`);
     if (quietened) notices.push(`${quietened} access points are in a hidden domain`);
     ctx.notice(notices.join(" · "));
     ctx.status("");
