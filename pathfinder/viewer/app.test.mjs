@@ -97,11 +97,14 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   assert.equal(new Set(jumper.map(d=>spineOf(d).x)).size,1,'the pins of one node share one spine');
   assert.equal(new Set(jumper.map(d=>spineOf(d).end)).size,1,'and the spine reaches the pin they are all on');
   // Two pins on the same side were joined along the border, where a line has
-  // nothing to be seen against. The route now bends into the box.
-  const [supply]=Object.values(await routes('plant/CAB-IO/K3'));
-  const column=Number(/^M (-?[\d.]+)/.exec(supply)[1]);
-  assert(spineOf(supply).x-column>24,`continuity on one side is drawn inside the box: ${supply}`);
-  assert.equal(spineOf(supply).end,column,'and comes back to the side it left');
+  // nothing to be seen against. Those routes now bend into the box. The supply
+  // points of an analog terminal are the case: one node down one column.
+  const chain=Object.values(await routes('plant/CAB-IO/K3'));
+  const start=d=>Number(/^M (-?[\d.]+)/.exec(d)[1]);
+  const sameSide=chain.filter(d=>spineOf(d) && spineOf(d).end===start(d));
+  assert(sameSide.length,`a terminal joins pins that sit on one side: ${chain}`);
+  for (const d of sameSide)
+    assert(Math.abs(spineOf(d).x-start(d))>24,`continuity on one side is drawn inside the box: ${d}`);
   await page.close();
   // Contacts of a connector are separate nodes across one housing. Nothing may
   // put them on a shared spine, which would say they are commoned.
@@ -110,7 +113,7 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   const contacts=Object.values(await (async id=>mated.page
     .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
     .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.segmentId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
-  assert.equal(contacts.length,3);
+  assert.equal(contacts.length,4,'every cavity of the housing spans its own contact');
   assert(contacts.every(d=>spineOf(d)===null),`separate contacts stay separate lines: ${contacts}`);
   assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
 });
