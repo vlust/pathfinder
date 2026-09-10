@@ -22,3 +22,4 @@ No route section of SPLIT-HARNESS carries X2, so where it runs is not recorded.
 - the scheme cable makes little sense as the cable is only visible in the tree but not in the grafic, why is that
 -  Electrical connectivity view should not be doubled with the lens dorp down
 - highlighting still feels chunky, should be smaller if sommmed out, but feels like it gets chunkier when zooming out
+- what about open framing, so instead of closed modules for better organizations its just a fram around some components, which are in a module but they are rendered inside the drawing, not having to go a level deeper
