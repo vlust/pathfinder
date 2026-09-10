@@ -8,6 +8,8 @@ imports are local and no package is downloaded automatically.
 | File | Responsibility |
 | --- | --- |
 | `interfaces.star` | Shared signal bundles, independent of pin numbers |
+| `beckhoff.star` | Beckhoff EtherCAT Terminals, with the manufacturer's terminal point maps |
+| `wago.star` | WAGO TOPJOB S rail-mounted terminal blocks and a jumper bar |
 | `electrical.star` | Terminals, ferrules, cards, splices, earth studs, sleeves, test connectors |
 | `process.star` | Valves, instruments, vessel variants, and tubes |
 | `mechanical.star` | Enclosures and frames |
@@ -28,8 +30,46 @@ marking `1`, and `RedWire("W1", a = x1.p1, b = x2.p1, length = mm(250))` retains
 cable ends `A.1` and `B.1`. Physical pin maps remain supported for configurable
 assemblies. Reports and geometry always use the original physical markings.
 
-Most entries are explicitly generic design specifications carried over from the
-stand example. Centralizing them does not turn them into orderable vendor parts.
+## Sourced products
+
+`beckhoff.star` and `wago.star` are the entries that name a product. Everything
+in them is quoted from the manufacturer's own documentation, and the page it
+came from is in a comment above the type and in its `datasheet` link.
+
+A Beckhoff terminal's pins are the terminal points printed on its housing,
+numbered 1 to 4 down the left column and 5 to 8 down the right. What each point
+carries does not follow that order — the EL1008 puts input 2 on point 5, and
+the EL3204 puts channel 2 on points 5 and 6 — so the pin parameters name the
+channel and the physical marking stays what the housing says. The three power
+contacts that run through a terminal block are pins as well, on the terminals
+that use them: a sensor supply crossing the block is a connection, and a design
+that never says where a load returns has not said how it is wired. The EL3204
+declares none, because it runs from the E-bus and takes nothing from them.
+
+Deliberately absent from the coupler: its two RJ45 ports. An EtherCAT port is
+eight conductors and a screen rather than one potential, and nothing here
+states their pinout, so the coupler records only the potentials that leave it
+on wire. The E-bus behind the terminals is internal to the block and is not a
+wired connection either.
+
+A WAGO TOPJOB S block is one potential with several clamping points on it, and
+that is what these types declare — with one exception. `2002-1611` is a fuse
+block and its two points are separate, because a pivoting fuse holder is not a
+connection a drawing may assume. `2002-405` is the five-way jumper bar: it is
+hardware in the cabinet and a connection in the drawing at once, so a strip
+whose blocks are commoned has the part that commons them in its parts list.
+
+Colour is part of the item number in that family rather than an attribute of
+one type — `2002-1201` is grey, `2002-1204` blue, `2002-1207` green-yellow —
+and it carries no electrical meaning. What a colour is used for is a convention
+a drawing states.
+
+`examples/cabinet-io` wires both families to four field circuits.
+
+## Generic specifications
+
+Most other entries are explicitly generic design specifications carried over
+from the stand example. Centralizing them does not turn them into orderable vendor parts.
 They still need product selection or fabrication drawings and tolerances. The
 supply and vent types are system boundaries, not purchased BOM items.
 

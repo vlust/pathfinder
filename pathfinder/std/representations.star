@@ -40,6 +40,40 @@ def contact_grid(contacts, columns, pitch = 4.2, margin = 3.2, radius = 1.5):
                for i, contact in enumerate(contacts)]
     return (width, height, centres)
 
+def terminal_face(name, contacts, size, columns = 2, label = "Connection level",
+                  radius = None, source = None, doc = None, prefix = ""):
+    """The one face of a terminal block: the points a wire lands on, as numbered.
+
+    A terminal has no mating face to mirror, so this is drawn as it is read.
+    `contacts` is in reading order — left to right, top to bottom — because how
+    a part numbers its points is the part's claim, not the grid's. `size` is
+    the part's own outline; where the points sit inside it is authored, and the
+    view says so.
+    """
+    if type(contacts) != "list" or not contacts:
+        fail("a terminal face needs a list of terminal point names")
+    if type(columns) != "int" or columns < 1:
+        fail("a terminal face needs at least one column")
+    if type(size) not in ["list", "tuple"] or len(size) != 2:
+        fail("a terminal face needs the part's (width, height) outline")
+    width, height = size[0], size[1]
+    rows = (len(contacts) + columns - 1) // columns
+    r = radius if radius != None else min(width / columns, height / rows) * 0.3
+    placed = [(point, width * (i % columns + 0.5) / columns, height * (i // columns + 0.5) / rows)
+              for i, point in enumerate(contacts)]
+    return representation(
+        "%s.connection" % name, kind = "wire-entry", label = label, units = "mm",
+        size = (width, height),
+        draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}] +
+               [_circle(x, y, r) for _, x, y in placed],
+        regions = {point: {"contact": prefix + point, "label": point, "circle": (x, y, r)}
+                   for point, x, y in placed},
+        landmarks = {"first": {"label": "Terminal point %s" % contacts[0],
+                               "at": (placed[0][1], placed[0][2])}},
+        source = source or "points spread evenly inside the stated outline; not a manufacturer drawing",
+        **({"doc": doc} if doc != None else {})
+    )
+
 def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius = 1.5,
                     keyed = True, source = None, doc = None,
                     mating_port = "", wire_port = ""):

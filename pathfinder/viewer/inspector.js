@@ -260,7 +260,12 @@ const PFInspector = (() => {
       choice.title = view.missing ? `${view.id} is not in this graph` : `${view.label} · ${view.id}`;
       choices.appendChild(choice);
     }
-    const canvas = PFUI.$("preview-canvas"); canvas.replaceChildren();
+    // Selecting a contact redraws the face it was selected on, which throws
+    // away the shape the reader was standing on. Whoever arrived by keyboard
+    // gets put back on the same contact rather than at the top of the page.
+    const canvas = PFUI.$("preview-canvas");
+    const held = canvas.contains(document.activeElement) ? document.activeElement.dataset.region : null;
+    canvas.replaceChildren();
     const note = PFUI.$("preview-note");
     PFUI.$("preview-frame").replaceChildren(canvas);
     if (chosen.missing) {
@@ -302,6 +307,7 @@ const PFInspector = (() => {
       canvas.appendChild(svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
         region.label || region.id));
     }
+    if (held) canvas.querySelector(`.pin-region[data-region="${CSS.escape(held)}"]`)?.focus();
     // What the drawing is and where it came from stays with the drawing: a
     // face nobody can source is still useful, but must not look sourced.
     const exposed = new Set((chosen.regions || []).map(region => region.contact));

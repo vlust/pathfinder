@@ -310,6 +310,14 @@ because you are looking at opposite sides of one part, and contact 1 stays
 contact 1 in both. Several regions may name one contact, and a view need not
 show every contact a component has — the inspector reports how many it shows.
 
+`terminal_face()` in the same module is the single-face case: a terminal block
+has no mating side to mirror, so it is drawn as it is read. It takes the points
+in reading order, because how a part numbers them is the part's claim and not
+the grid's — a Beckhoff terminal numbers 1 to 4 down the left column and 5 to 8
+down the right — and it takes the part's own outline, spreading the points
+evenly inside it. The outline can be sourced when the layout is not, so the
+view's `source` says which half of it came from a datasheet.
+
 Both the evaluator and saved-graph validation reject a region bound to a contact
 the component does not have, a region reaching outside the view, a duplicate
 region or landmark ID, an unknown unit, and a view an instance names but the
