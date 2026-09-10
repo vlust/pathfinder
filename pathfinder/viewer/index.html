@@ -123,6 +123,27 @@
        to look like the thing that answers the question a different way. */
     #view-empty-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
     .empty-action { color:var(--ink); min-height:34px; }
+    /* A boundary access is where a module is reached from outside. Each kind
+       gets its own mark so a connector is not read as a row of terminals; a
+       mark says what was recorded and never that two halves mate. */
+    .boundary-mark { fill:var(--paper); stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
+    .boundary-detail { fill:none; stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
+    .boundary-label { fill:var(--muted); font-size:11px; pointer-events:none; }
+    .boundary-access { cursor:pointer; }
+    .boundary-hit { fill:transparent; stroke:none; }
+    .boundary-access:hover .boundary-mark { fill:var(--hover); }
+    .boundary-access:hover .boundary-label { fill:var(--ink); }
+    /* A quiet access is one whose domain is switched off. The housing keeps
+       its place on the drawing: a filter hides connections, not hardware. */
+    .boundary-access.quiet .boundary-mark,.boundary-access.quiet .boundary-detail { stroke:var(--line); }
+    .boundary-access.quiet .boundary-label { fill:var(--line); }
+    .boundary-access.carrying .boundary-mark,.boundary-access.carrying .boundary-detail { stroke:var(--highlight); stroke-width:2.2; }
+    .boundary-access.carrying .boundary-label { fill:var(--highlight); }
+    .boundary-access.selected .boundary-mark { fill:var(--selection); stroke-width:2.4; }
+    .boundary-access.selected .boundary-label { fill:var(--ink); font-weight:700; }
+    .boundary-access:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
+    .legend-domain.boundary::before { content:"\25A0"; border:0; width:auto; }
+    .contact-table td:nth-child(2) { color:var(--ink); }
     .legend { color:var(--muted); font-size:.8rem; padding:.6rem 1rem; display:flex; gap:1rem; flex-wrap:wrap; }
     .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
     .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; }
@@ -337,7 +358,7 @@
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-domain boundary" id="legend-boundary" hidden>Access point · connector, terminals, entry, leads</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>

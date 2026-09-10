@@ -1,7 +1,8 @@
 # Module boundary interfaces
 
-Status: declaration and graph foundation implemented. Viewer integration and
-harness drawing changes are deliberately deferred for the next design discussion.
+Status: declarations, graph foundation, and the viewer's boundary read model are
+implemented. Assembly draws each module's access points and the inspector reads
+their contacts. Harness bundle rendering is the next increment.
 
 `io(...)` defines a module's logical connections. `endpoint(...)` identifies a
 reusable group of physical contacts. `expose(...)` associates existing IO with
@@ -142,5 +143,25 @@ connector and lead ends, and junction-box entry. Tests cover these real examples
 nested PCB/cabinet re-export, split interfaces, shared endpoint identities, spare
 contacts, fluidic access, ambiguity, legacy graphs, and malformed saved metadata.
 
-The next step is to discuss boundary rendering and inspector interaction before
-making viewer changes. Harness bundle rendering follows that discussion.
+## The viewer read model
+
+The browser cannot call `external_interfaces`, so each build resolves every
+module's access into `Design::boundaries` and serializes it with the graph. It is
+derived, never authored: `derive_boundaries()` recomputes it on every build and
+loading a saved graph ignores whatever the file says, so the resolved answer can
+never contradict the declarations it came from. `BOUNDARY_MODEL_VERSION` names
+its shape; a viewer that does not know a version reads no boundaries rather than
+half of an unknown one.
+
+Each access carries a stable scoped identity, the module whose boundary it is,
+the access kind at that boundary, the physical group behind it, what that group
+physically is, the components owning the contacts, and every contact of the
+group — exposed here or not — with its original port, net, and whether anything
+outside its own component is on it. An access with no declared hardware has its
+own identity and no invented ports.
+
+Both sides of a comparison are resolved separately and never against each other,
+so a removed connector still resolves to its own old ports.
+
+Harness bundle rendering is the next increment. What runs between two access
+points is the carrier's own subject, and the overview draws none of it yet.

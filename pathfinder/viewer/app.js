@@ -90,7 +90,7 @@
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, drawnAs, snapshotFor, status,
-    select, selectConnection, selectAspect, selectNet, followNet, enter, setView,
+    select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, enter, setView,
     selectionPath, stale: ticket => ticket !== generation,
     empty: showEmpty, notice: showNotice,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -117,6 +117,9 @@
     if (!merged.instances.has(scope)) scope = design.root;
     if (selected.kind === "connection") {
       if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
+    } else if (selected.kind === "boundary") {
+      // A boundary access survives a rebuild when the design still resolves it.
+      if (!merged.boundaries.has(selected.id)) selected = {kind:"instances", id:scope};
     } else if (selected.kind === "section" || selected.kind === "branch") {
       // A run of harness survives a rebuild when the layout still declares it.
       const loom = PF.loom(merged, scope);
@@ -134,6 +137,9 @@
     $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
   }
   function selectionPath() {
+    // A boundary belongs to the module whose boundary it is, wherever it is
+    // drawn: selecting CAB-1's connector from the stand root selects CAB-1.
+    if (selected.kind === "boundary") return merged.boundaries.get(selected.id)?.scope || scope;
     if (selected.kind === "section" || selected.kind === "branch") return scope;
     if (selected.kind === "connection") {
       const socket = lastProjection?.sockets.get(selected.edge?.a);
@@ -277,6 +283,15 @@
     selected = selection;
     renderDetail(); renderTree(); renderCanvas();
   }
+  // Selecting a boundary opens its contacts. It follows nothing: a connector
+  // is not one potential, and choosing which of its contacts to follow is the
+  // reader's next move rather than a consequence of clicking the housing.
+  function selectBoundary(id) {
+    if (!merged.boundaries.has(id)) return;
+    selected = {kind:"boundary", id};
+    revealAncestors(selectionPath());
+    renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
+  }
   function selectNet(nets) {
     nodeHighlight(snapshotFor("nets",nets[0]),nets);
     selected = {kind:"nets",id:nets[0]};
@@ -405,17 +420,17 @@
     // has to be put back on it or the keyboard loses its place mid-gesture.
     if (restore) document.querySelector(
       `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
-    renderViewContext();
-    renderLegend();
+    const capability = view === "assembly" ? PFAssembly.capability(ctx, scope) : null;
+    renderViewContext(capability);
+    renderLegend(capability);
   }
   // The scope's own name for what is being shown. The renderers describe their
   // content; naming the view and the scope is the shell's job.
-  function renderViewContext() {
+  function renderViewContext(capability) {
     const identity = PF.identity(merged.instances.get(scope));
-    const capability = view === "assembly" ? PFAssembly.capability(ctx, scope) : null;
     $("view-context").textContent = [identity.type, VIEWS[view], capability?.label].filter(Boolean).join(" · ");
   }
-  function renderLegend() {
+  function renderLegend(capability) {
     for (const domain of PF.DOMAINS)
       document.querySelector(`.legend-domain.${domain}`).hidden = !domains.has(domain);
     // Wire colours are authored material, so the connectivity drawing paints
@@ -424,7 +439,10 @@
     document.querySelector(".legend-domain.electrical").textContent =
       wired ? "Wire colours · grey if unspecified" : "Electrical";
     $("legend-logical").hidden = !wired;
-    $("legend-route").hidden = view !== "assembly";
+    // A legend names what is actually on the sheet, so which representation
+    // Assembly chose decides which physical keys are worth showing.
+    $("legend-route").hidden = capability?.provider !== "loom";
+    $("legend-boundary").hidden = capability?.provider !== "interconnections";
   }
   // A message about what this drawing is not showing, and the toggles that
   // would show it. It is a status line, never a replacement for the drawing.

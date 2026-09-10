@@ -985,6 +985,84 @@ test('both views are selectable at every scope, and the four domain states all h
   assert.deepEqual(errors,[]);await page.close();
 });
 
+// Increment B's acceptance exercise: reach a cabinet's connector from the stand
+// root, follow one contact without entering the cabinet, and read an entry that
+// terminates on terminals inside without claiming they are mounted on the wall.
+test('equipment shows where it is reached from outside, and a contact traces from there',async()=>{
+  const {page,errors}=await open('explicit');
+  await view(page,'assembly');
+  const canvas=()=>page.locator('#canvas');
+  assert.equal(await canvas().getAttribute('data-provider'),'interconnections');
+  assert.equal(await canvas().getAttribute('data-availability'),'partial',
+    'equipment that declares no external access is counted, not hidden');
+  assert.match(await page.locator('#view-notice').innerText(),
+    /declare no external access[\s\S]*no distance here is a length/);
+
+  // Every declared access is on the sheet, told apart by what it physically is.
+  const points=page.locator('#canvas [data-boundary]');
+  assert.equal(await points.count(),4);
+  assert.deepEqual((await points.evaluateAll(ns=>ns.map(n=>n.dataset.accessKind))).sort(),
+    ['connector','connector','entry','leads']);
+
+  // The cabinet's connector, from the stand root.
+  const connector=page.locator('#canvas [data-boundary$="X10:face~connector"]');
+  await connector.click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'X10.face');
+  assert.equal(await canvas().getAttribute('data-scope'),'plant',
+    'reading a boundary never moves the reader into the cabinet');
+  const detail=await page.locator('#detail').innerText();
+  assert.match(detail,/Connector · x10/);
+  assert.match(detail,/not a mating claim/,'being on one net is not evidence of a mated pair');
+  const rows=page.locator('#detail .contact-table tbody tr');
+  assert.equal(await rows.count(),8,'the whole connector, not only the exposed subset');
+
+  // Following a contact follows its potential and leaves the table open.
+  await rows.first().click();await ready(page);
+  const followed=Number(await canvas().getAttribute('data-highlighted'));
+  assert(followed>0);
+  assert.equal(await page.locator('#detail-title').textContent(),'X10.face',
+    'a followed contact is a way in, not a new subject');
+  assert.equal(await canvas().getAttribute('data-scope'),'plant');
+  assert(await page.locator('#canvas .boundary-access.carrying').count()>0,
+    'the boundaries carrying that potential say so');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-boundaries.png')});
+
+  // Contact identity is the graph's, not the drawing's: the ports the table
+  // names are the same ports the schematic highlighted.
+  const graph=JSON.parse(readFileSync(artifact('explicit','design.json'),'utf8'));
+  const access=graph.boundaries.access.find(a=>a.scope==='plant/CAB-1');
+  const ports=await rows.evaluateAll(ns=>ns.map(n=>n.dataset.portId));
+  assert.deepEqual(ports,access.contacts.map(c=>c.port),
+    'the browser reads the resolver answer rather than recomputing one');
+  for (const port of ports) assert(graph.ports.some(p=>p.id===port),'and every one is a real port');
+
+  // An entry is how the box is reached; terminals are what is behind it.
+  await page.locator('#canvas [data-boundary$="X2:a~entry"]').click();await ready(page);
+  const entry=await page.locator('#detail').innerText();
+  assert.match(entry,/Entry · field/);
+  assert.match(entry,/the contacts behind it are terminals inside JB-1/);
+  assert.match(entry,/Contacts owned by 8 components/,'a strip is a row of blocks, not one object');
+  assert.equal(await page.locator('#detail .contact-table tbody tr').count(),8);
+  assert.equal(await page.locator('#detail-title').textContent(),'X2.a');
+
+  // Switching to Connectivity keeps the boundary selected and the trace.
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#detail-title').textContent(),'X2.a');
+  await view(page,'assembly');
+  assert.equal(await page.locator('#canvas [data-boundary].selected').count(),1);
+
+  // A hidden domain quietens an access; the equipment keeps its place.
+  const bodies=await page.locator('#canvas [data-equipment]').count();
+  await domains(page);
+  assert.equal(await page.locator('#canvas [data-equipment]').count(),bodies,
+    'filtering connections never removes hardware from a physical drawing');
+  assert.equal(await page.locator('#canvas .boundary-access.quiet').count(),4);
+  assert.match(await page.locator('#view-notice').innerText(),/access points are in a hidden domain/);
+  await domains(page,'electrical','fluidic');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 // Milestone 3's acceptance exercise: follow one pin through a split harness,
 // keep the selection when the drawing changes, tell a mechanical split from a
 // splice, and read the cut and the route as two numbers.

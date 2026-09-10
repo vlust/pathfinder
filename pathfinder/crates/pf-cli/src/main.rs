@@ -119,6 +119,10 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
         )?
     };
     design.derive_nodes()?;
+    // The offline viewer cannot run the boundary resolver, so each snapshot
+    // carries its own resolved answer. Both sides of a comparison come through
+    // here, and neither is resolved against the other's hardware.
+    design.derive_boundaries()?;
     // Harness checks are an optional consumer of the canonical graph. Apply
     // them here so .star and saved design.json inputs take the same path.
     pf_harness::review(&mut design);

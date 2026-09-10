@@ -63,6 +63,91 @@ const PFInspector = (() => {
     }
     panel.appendChild(table);
   }
+  // A boundary access is where a module is reached from outside. It is not a
+  // component: the contacts belong to hardware that already exists, and this
+  // table links back to that hardware rather than restating it.
+  function renderBoundaryDetail(ctx, panel) {
+    const merged = ctx.merged, access = merged.boundaries.get(ctx.selected.id);
+    panel.replaceChildren();
+    PFUI.$("detail-title").textContent = access ? PF.boundaryName(access) : ctx.selected.id;
+    if (!access) return;
+    const owner = merged.instances.get(access.scope);
+    panel.appendChild(el("p", `${PF.accessKind(access.kind)} · ${access.io}`, "detail-identity"));
+    // The way in and what is behind it are two facts. An entry backed by
+    // terminals is still an entry, and the strip is not mounted on the wall.
+    if (access.termination && access.termination !== access.kind)
+      panel.appendChild(el("p", `Reached as ${PF.accessKind(access.kind).toLowerCase()}; the contacts behind it are ${PF.accessKind(access.termination).toLowerCase()} inside ${localName(access.scope)}.`, "hint"));
+    if (!access.endpoint)
+      panel.appendChild(el("p", "No physical termination is recorded for this access, so the rows below are the interface and the nets it names — not contacts on a connector nobody declared.", "hint"));
+    panel.appendChild(el("p", "An access point says where this module is reached. It is not a mating claim: two halves are shown as mated only where the design says so.", "hint"));
+    panel.appendChild(el("h3", "Boundary of"));
+    const of = el("ul", undefined, "record-list"), item = el("li");
+    item.append(ctx.link("instances", access.scope, localName(access.scope)), ctx.badge("instances", access.scope));
+    of.appendChild(item); panel.appendChild(of);
+    if (owner?.kind === "module") panel.appendChild(button(`Open ${localName(access.scope)}`, () => ctx.enter(access.scope)));
+    // A group can span components — a terminal strip is a row of blocks — so
+    // its owners are named individually rather than as one invented object.
+    if (access.owners.length) {
+      panel.appendChild(el("h3", access.owners.length > 1
+        ? `Contacts owned by ${access.owners.length} components` : "Contact hardware"));
+      const owners = el("ul", undefined, "record-list");
+      for (const path of access.owners) {
+        const row = el("li");
+        row.append(ctx.link("instances", path, path.startsWith(access.scope + "/")
+          ? path.slice(access.scope.length + 1) : path), ctx.badge("instances", path));
+        owners.appendChild(row);
+      }
+      panel.appendChild(owners);
+    }
+    contactTable(ctx, panel, access);
+  }
+  // Every contact of the group, whether this access exposes it or not. Hiding
+  // the spares would describe an eight-way strip as a four-way one.
+  function contactTable(ctx, panel, access) {
+    const exposed = PF.exposedContacts(access).length;
+    const table = el("table", undefined, "pin-table contact-table");
+    table.appendChild(el("caption", `Contacts (${exposed} of ${access.contacts.length} carry ${access.io})`));
+    const head = el("thead"), headings = el("tr");
+    for (const name of ["Contact", "Carries", "Net"]) {
+      const cell = el("th", name); cell.scope = "col"; headings.appendChild(cell);
+    }
+    head.appendChild(headings); table.appendChild(head);
+    const body = el("tbody");
+    for (const contact of access.contacts) {
+      const row = el("tr", undefined, "net-row");
+      if (contact.net) row.dataset.netId = contact.net;
+      if (contact.port) row.dataset.portId = contact.port;
+      row.dataset.boundaryContact = contact.label;
+      const designation = el("td"), carries = el("td"), net = el("td");
+      // Following a contact follows its potential and leaves this table open,
+      // exactly as a pin table does: the row is a way in, not a new subject.
+      if (contact.net) {
+        const follow = button(contact.label, () => ctx.followNet(contact.net), "net-select");
+        follow.setAttribute("aria-label", `Highlight ${ctx.netLabel(contact.net)} from contact ${contact.label}`);
+        follow.setAttribute("aria-pressed", String(ctx.highlight.nets.has(contact.net)));
+        designation.appendChild(follow);
+      } else designation.appendChild(el("span", contact.label));
+      // Three different silences: this access does not use the contact, the
+      // contact reaches nothing, or no hardware was recorded at all.
+      carries.appendChild(el("span", contact.field !== undefined && contact.field !== null
+        ? (contact.field || access.io)
+        : contact.wired ? "not on this interface" : "spare", contact.field ? "" : "hint"));
+      if (contact.net) {
+        const link = ctx.link("nets", contact.net, ctx.netLabel(contact.net));
+        link.classList.add("net-link"); net.appendChild(link);
+      } else net.appendChild(el("span", "no net", "hint"));
+      row.append(designation, carries, net);
+      row.classList.toggle("highlight", !!contact.net && ctx.highlight.nets.has(contact.net));
+      if (contact.net) row.addEventListener("click", event => {
+        if (!event.target.closest("button,a")) ctx.followNet(contact.net);
+      });
+      body.appendChild(row);
+    }
+    table.appendChild(body); panel.appendChild(table);
+    if (!access.endpoint) return;
+    const ports = access.contacts.filter(contact => contact.port);
+    panel.appendChild(el("p", `${ports.length} contacts resolve to physical ports on hardware this design already contains.`, "hint"));
+  }
   function factsTable(panel, title, entries) {
     if (!entries.length) return;
     const table = el("table",undefined,"pin-table attribute-table");
@@ -352,6 +437,7 @@ const PFInspector = (() => {
     renderPreview(ctx);
     const panel = PFUI.$("detail"), merged = ctx.merged, selected = ctx.selected;
     if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(ctx, panel);
+    if (selected.kind === "boundary") return renderBoundaryDetail(ctx, panel);
     if (selected.kind === "section") return renderSectionDetail(ctx, panel);
     if (selected.kind === "branch") return renderBranchDetail(ctx, panel);
     const {kind,id} = selected, record = merged[kind]?.get(id);
@@ -429,13 +515,13 @@ const PFInspector = (() => {
     panel.appendChild(el("p", `${loom.sections.length} route sections · ${loom.points.filter(p=>p.kind==="branch").length} breakouts · ${loom.routed.length} routed of ${loom.routed.length + loom.unrouted.length} cables and wires`, "hint"));
     if (loom.layout.source) panel.appendChild(el("p", loom.layout.source, "hint"));
     if (loom.layout.doc) for (const paragraph of PF.paragraphs(loom.layout.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
-    panel.appendChild(button("Open the loom", () => ctx.setView("loom")));
+    panel.appendChild(button("Open the loom", () => ctx.setView("assembly")));
   }
   function refreshHighlight(ctx) {
     for (const row of document.querySelectorAll(".net-row")) {
       const active = ctx.highlight.nets.has(row.dataset.netId);
       row.classList.toggle("highlight", active);
-      row.querySelector(".net-select").setAttribute("aria-pressed", String(active));
+      row.querySelector(".net-select")?.setAttribute("aria-pressed", String(active));
     }
     renderPreview(ctx);
   }

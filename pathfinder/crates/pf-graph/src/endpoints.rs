@@ -21,7 +21,7 @@ fn group_name(name: &str, at: &str) -> Result<(), GraphError> {
     Ok(())
 }
 
-struct Resolver<'a> {
+pub(crate) struct Resolver<'a> {
     instances: BTreeMap<&'a str, &'a Instance>,
     ports: BTreeMap<&'a str, &'a Port>,
     nets: BTreeSet<&'a str>,
@@ -30,7 +30,7 @@ struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    fn new(design: &'a Design) -> Self {
+    pub(crate) fn new(design: &'a Design) -> Self {
         Self {
             instances: design
                 .instances
@@ -44,7 +44,7 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn groups(&self) -> Result<(), GraphError> {
+    pub(crate) fn groups(&self) -> Result<(), GraphError> {
         for instance in self.instances.values() {
             if (!instance.endpoints.is_empty() || !instance.exposures.is_empty())
                 && instance.kind != InstanceKind::Module
@@ -180,7 +180,7 @@ impl<'a> Resolver<'a> {
         }])
     }
 
-    fn resolve(&mut self, scope: &str) -> Result<Vec<ExternalInterface>, GraphError> {
+    pub(crate) fn resolve(&mut self, scope: &str) -> Result<Vec<ExternalInterface>, GraphError> {
         if let Some(result) = self.cache.get(scope) {
             return Ok(result.clone());
         }

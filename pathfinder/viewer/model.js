@@ -180,6 +180,12 @@ const PF = (() => {
     return item && !Array.isArray(item) && typeof item === "object"
       ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item;
   });
+  // The read model version this viewer understands. A graph carrying a version
+  // it was not written for contributes no boundaries at all: reading half of an
+  // unknown shape would be worse than saying nothing is declared.
+  const BOUNDARY_VERSION = 1;
+  const boundaryAccess = design =>
+    design?.boundaries?.version === BOUNDARY_VERSION ? design.boundaries.access || [] : [];
   function index(design) {
     const result = {design};
     for (const kind of kinds) result[kind] = new Map(design[kind].map(record => [key(kind, record), record]));
@@ -194,8 +200,29 @@ const PF = (() => {
       if (!result.instancePorts.has(port.instance)) result.instancePorts.set(port.instance, []);
       result.instancePorts.get(port.instance).push(port);
     }
+    // Boundary access, resolved by the graph because the browser cannot run
+    // the resolver. It is indexed by its own identity and by the module whose
+    // boundary it is, which is the module a parent drawing shows it on.
+    result.boundaries = new Map();
+    result.boundaryScopes = new Map();
+    for (const access of boundaryAccess(design)) {
+      result.boundaries.set(access.id, access);
+      if (!result.boundaryScopes.has(access.scope)) result.boundaryScopes.set(access.scope, []);
+      result.boundaryScopes.get(access.scope).push(access);
+    }
     return result;
   }
+  // What a boundary access is called on a drawing: the physical group where one
+  // is declared, and the interface itself where none is.
+  const boundaryName = access => access.endpoint
+    ? `${localName(access.endpoint.instance)}.${access.endpoint.name}` : access.io;
+  const ACCESS_KINDS = {interface: "Interface", connector: "Connector", terminals: "Terminals",
+    leads: "Leads", entry: "Entry", pads: "Pads", port: "Port"};
+  const accessKind = kind => ACCESS_KINDS[kind] || "Interface";
+  const boundariesOf = (idx, scope) => idx.boundaryScopes.get(scope) || [];
+  // The contacts an access actually exposes, in the group's own order. The
+  // others stay in `contacts`: a connector does not lose a pin by not using it.
+  const exposedContacts = access => access.contacts.filter(contact => contact.field !== undefined && contact.field !== null);
   // The physical views an instance's type defines, in authored order. A view
   // named by an instance but absent from the graph is reported rather than
   // dropped: a missing drawing is a fact about the design, not a blank panel.
@@ -243,6 +270,15 @@ const PF = (() => {
   }
   function union(before, after) {
     const result = {...after};
+    // Boundary access is resolved within one snapshot and never across two, so
+    // the union keeps whole resolved answers rather than merging their parts.
+    // A removed connector keeps its own old contacts instead of borrowing the
+    // ports of whatever now stands in its place.
+    const access = new Map();
+    if (before?.boundaries?.version === after.boundaries?.version)
+      for (const one of boundaryAccess(before)) access.set(one.id, one);
+    for (const one of boundaryAccess(after)) access.set(one.id, one);
+    result.boundaries = {version: after.boundaries?.version ?? 0, access: [...access.values()]};
     const symbols = new Map((before?.symbols || []).map(s => [s.id, s]));
     for (const symbol of after.symbols || []) symbols.set(symbol.id, symbol);
     for (const kind of kinds) {
@@ -644,6 +680,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, domainsForLens, lensForDomains, initialDomains, projectConnectivity, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, domainsForLens, lensForDomains, initialDomains, projectConnectivity, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

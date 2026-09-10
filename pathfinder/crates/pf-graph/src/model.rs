@@ -461,6 +461,65 @@ pub struct ExternalContact {
     pub port: Option<String>,
 }
 
+/// Derived boundary access for consumers that cannot run the resolver. Every
+/// field points back at existing records: `port` and `net` are the design's own
+/// IDs, and `instance` is the component that actually owns the contact.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Boundaries {
+    pub version: u32,
+    pub access: Vec<BoundaryAccess>,
+}
+
+impl Boundaries {
+    pub fn is_empty(&self) -> bool {
+        self.access.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoundaryAccess {
+    /// Stable scoped identity. Not a list position and not a DOM id.
+    pub id: String,
+    /// The module whose boundary this is; its parent's drawing shows it.
+    pub scope: String,
+    /// The exposed IO, relative to that module.
+    pub io: String,
+    /// How this access is reached from outside. An entry stays an entry even
+    /// when the contacts behind it are terminals.
+    pub kind: EndpointKind,
+    /// The physical group behind it, when one was declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<EndpointRef>,
+    /// What that group physically is, independent of `kind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination: Option<EndpointKind>,
+    /// The components owning these contacts. A terminal strip spans several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owners: Vec<String>,
+    /// Every contact of the group, whether this access exposes it or not.
+    pub contacts: Vec<BoundaryContact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoundaryContact {
+    /// The designation on the physical group, or the IO field when generic.
+    pub label: String,
+    /// The relative IO field this access exposes here. Absent means the
+    /// contact belongs to the group but is not exposed by this access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
+    /// The actual physical port. Absent where no hardware was declared; a
+    /// generic access never invents one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
+    /// Something outside this contact's own component is on its net.
+    pub wired: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
     pub path: String,
@@ -612,4 +671,13 @@ pub struct Design {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<Finding>,
     pub diagnostics: Vec<Diagnostic>,
+    /// Resolved boundary access, derived rather than authored: recomputed on
+    /// every build and ignored when a saved graph is loaded, so it can never
+    /// become input that contradicts the declarations it came from.
+    #[serde(
+        default,
+        skip_deserializing,
+        skip_serializing_if = "Boundaries::is_empty"
+    )]
+    pub boundaries: Boundaries,
 }

@@ -245,6 +245,71 @@ test('a design opens on both domains unless its author named one',()=>{
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
 });
 
+// The boundary read model is resolved by the graph, because the browser cannot
+// run the resolver. These tests are about reading it honestly: an unknown
+// shape is not half-read, and two snapshots are never resolved against each
+// other.
+const boundaryDesign = (version, access, extra = {}) => ({
+  version: 1, root: 'plant',
+  instances: [{path:'plant',parent:null,module:'m',kind:'module',io:{}},
+    {path:'plant/CAB-1',parent:'plant',module:'m',kind:'module',io:{}}],
+  ports: [], nets: [], bundles: [], segments: [], nodes: [], faces: [], diagnostics: [],
+  boundaries: {version, access}, ...extra,
+});
+const access = (id, over = {}) => ({id, scope:'plant/CAB-1', io:'x10', kind:'connector',
+  endpoint:{instance:'plant/CAB-1/X10', name:'face'}, termination:'connector',
+  owners:['plant/CAB-1/X10/X'],
+  contacts:[{label:'1',field:'p',net:'n1',port:'p1',instance:'plant/CAB-1/X10/X',wired:true},
+    {label:'2',net:'n2',port:'p2',instance:'plant/CAB-1/X10/X',wired:false}], ...over});
+
+test('boundary access is indexed by its own identity and by the module it belongs to',()=>{
+  const idx = PF.index(boundaryDesign(PF.BOUNDARY_VERSION,[access('a'),access('b',{io:'other'})]));
+  assert.equal(idx.boundaries.size,2);
+  assert.deepEqual(PF.boundariesOf(idx,'plant/CAB-1').map(a=>a.id),['a','b']);
+  assert.deepEqual(PF.boundariesOf(idx,'plant'),[],'a boundary belongs to one module only');
+  assert.equal(PF.boundaryName(idx.boundaries.get('a')),'X10.face');
+  assert.equal(PF.accessKind('entry'),'Entry');
+  // The contact this access does not carry stays in the group and out of the
+  // exposed set: a two-way connector is not a one-way one.
+  assert.deepEqual(PF.exposedContacts(idx.boundaries.get('a')).map(c=>c.label),['1']);
+  assert.equal(idx.boundaries.get('a').contacts.length,2);
+  // A generic access is named by its interface, never by a connector nobody
+  // declared.
+  const generic = PF.index(boundaryDesign(PF.BOUNDARY_VERSION,
+    [access('g',{endpoint:undefined,termination:undefined,owners:[]})]));
+  assert.equal(PF.boundaryName(generic.boundaries.get('g')),'x10');
+});
+
+test('a read model the viewer does not know is read as no boundaries at all',()=>{
+  for (const version of [0, PF.BOUNDARY_VERSION + 1, undefined]) {
+    const idx = PF.index(boundaryDesign(version,[access('a')]));
+    assert.equal(idx.boundaries.size,0,`version ${version} is not read in halves`);
+  }
+  const legacy = PF.index(boundaryDesign(PF.BOUNDARY_VERSION,[],{boundaries:undefined}));
+  assert.equal(legacy.boundaries.size,0,'a graph saved before boundaries existed still loads');
+});
+
+test('comparison keeps each snapshot resolved on its own instead of merging them',()=>{
+  const before = boundaryDesign(PF.BOUNDARY_VERSION,
+    [access('kept',{contacts:[{label:'1',field:'p',net:'old',port:'old-port',wired:true}]}),
+     access('removed')]);
+  const after = boundaryDesign(PF.BOUNDARY_VERSION,
+    [access('kept',{contacts:[{label:'1',field:'p',net:'new',port:'new-port',wired:true}]}),
+     access('added')]);
+  const merged = PF.index(PF.union(before,after));
+  assert.deepEqual([...merged.boundaries.keys()].sort(),['added','kept','removed']);
+  // A removed connector resolves to its own old ports rather than borrowing
+  // the ports of whatever now stands in its place.
+  assert.equal(merged.boundaries.get('removed').contacts[0].port,'p1');
+  assert.equal(merged.boundaries.get('kept').contacts[0].port,'new-port',
+    'where both snapshots resolve it, the current answer is the one shown');
+  assert.equal(PF.index(before).boundaries.get('kept').contacts[0].port,'old-port',
+    'and each snapshot keeps its own membership independently');
+  // Two shapes that were never comparable are not spliced together.
+  const stale = PF.union(boundaryDesign(PF.BOUNDARY_VERSION - 1,[access('gone')]),after);
+  assert.deepEqual([...PF.index(stale).boundaries.keys()].sort(),['added','kept']);
+});
+
 test('authored documentation reaches the graph as plain paragraphs',()=>{
   const valve=idx.instances.get('plant/FV-201'),harness=idx.instances.get('plant/W-FIELD-1');
   assert.match(valve.doc,/^Normally closed solenoid valve/);

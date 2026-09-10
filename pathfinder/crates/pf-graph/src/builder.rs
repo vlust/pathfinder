@@ -96,6 +96,7 @@ impl Builder {
                 representations: vec![],
                 findings: vec![],
                 diagnostics: vec![],
+                boundaries: Boundaries::default(),
             },
             stack: vec![0],
             net_ordinals: BTreeMap::new(),
