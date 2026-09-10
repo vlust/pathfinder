@@ -33,12 +33,44 @@ before(async()=>{
   build('removed','--against',artifact('two','design.json'));
   execFileSync(pf,['build',join(root,'examples/harnessing/plant.star'),'-o',join(temp,'harness')]);
   execFileSync(pf,['build',join(root,'examples/stand-1/plant.star'),'-o',join(temp,'explicit')]);
+  execFileSync(pf,['build',join(root,'examples/cabinet-io/plant.star'),'-o',join(temp,'cabinet-io')]);
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
     ['X1','X2','X3','X4'].map(name=>`Component("${name}", pins = {"1": signal})`).join('\n'));
   execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
+
+test('cabinet I/O example exposes every sourced library product and traces a terminal face to the field',async()=>{
+  const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
+  const expected=['EK1100','EL1008','EL2008','EL3054','EL3204','EL9187','EL9011',
+    '2002-1201','2002-1204','2002-1207','2002-1401','2002-1611','2002-405'];
+  const products=new Map(graph.instances.filter(instance=>['Beckhoff','WAGO'].includes(instance.part?.manufacturer))
+    .map(instance=>[instance.part.mpn,instance]));
+  assert.deepEqual([...products.keys()].sort(),expected.sort(),'the example includes the whole added product catalogue');
+  const {page,errors}=await open('cabinet-io');
+  await enter(page,'plant/CAB-IO');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-cabinet-io.png')});
+  for (const [mpn,instance] of products) {
+    await page.locator('#search').fill(instance.path);
+    await page.locator(`#results button[data-result-id="${instance.path}"]`).click();await ready(page);
+    assert.equal(await page.locator('#detail-title').textContent(),instance.path);
+    assert.match(await page.locator('#detail').innerText(),new RegExp(mpn));
+    assert.equal(await page.locator('#detail .datasheet-link').count(),1);
+  }
+  const rtd=products.get('EL3204');
+  await page.locator('#search').fill(rtd.path);
+  await page.locator(`#results button[data-result-id="${rtd.path}"]`).click();await ready(page);
+  await page.locator('#search').fill('');
+  assert.equal(await page.locator('#preview-canvas .pin-region').count(),8);
+  await page.locator('#preview-canvas .pin-region[data-contact="1"]').click();await ready(page);
+  const circuit=graph.nodes.find(node=>node.ports.includes(`${rtd.path}:1`));
+  assert(circuit.ports.includes('plant/TT-101:1'),'the contact reaches the field probe through its wires and terminal block');
+  assert.equal(Number(await page.locator('#canvas').getAttribute('data-highlighted')),circuit.ports.length);
+  await page.screenshot({path:join(root,'out/viewer-cabinet-io-contact.png')});
+  assert.deepEqual(errors,[]);await page.close();
+});
 
 test('explicit stand traces the named temperature circuit across assemblies',async()=>{
   const {page,errors}=await open('explicit');
