@@ -333,9 +333,9 @@ const PF = (() => {
     const named = idx.nets.get(nets[0])?.name;
     return named ? named.replace(/^io\./, "") : nets[0];
   }
-  // Project one module onto immediate children. Edge-only hardware that links
-  // exactly two things folds into a connection; anything else stays a box, so a
-  // terminal strip remains a place while a cable becomes a line.
+  // Project one module onto immediate children. Wires, cables and tubes can
+  // fold into connections. Internal continuity alone does not make hardware a
+  // wire: terminal blocks, contacts and splices keep their bodies and pins.
   function project(idx, scope) {
     const children = idx.design.instances.filter(i => i.parent === scope);
     const scopeInstance = idx.instances.get(scope);
@@ -359,6 +359,9 @@ const PF = (() => {
       // two things is a connection and everything else is a place.
       const declared = child.properties?.viewer?.draw;
       if (declared === "box") continue;
+      const segments = idx.design.segments.filter(segment=>within(segment.owner,child.path));
+      if (declared !== "connection" && (!segments.length ||
+          !segments.every(segment=>["wire","core","shield","drain","tube","hose"].includes(segment.kind)))) continue;
       const linked = new Set();
       for (const boxes of touching.values()) if (boxes.has(child.path)) for (const box of boxes) if (box !== child.path) linked.add(box);
       if (declared === "connection" || linked.size === 2) folded.add(child.path);
@@ -444,6 +447,15 @@ const PF = (() => {
       const edge = edges.get(key);
       edge.nets.push(...link.nets);
       if (link.segment) edge.segments.push(link.segment.id);
+    }
+    // A component that stays a place keeps every pin it has. A spare terminal
+    // on a strip is somewhere a wire can land, and a block drawn with one of
+    // its two clamping points missing says the part is something it is not.
+    // A module is left alone: an io lead nothing is attached to is an empty
+    // off-page box rather than a contact you could use.
+    for (const lead of leads) {
+      const box = byId.get(lead.box);
+      if (box && !box.boundary && box.instance?.kind === "component") contact(lead);
     }
     for (const item of edges.values()) {
       item.nets = [...new Set(item.nets)];

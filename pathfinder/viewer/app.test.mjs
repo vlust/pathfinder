@@ -50,6 +50,12 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
   assert.deepEqual([...products.keys()].sort(),expected.sort(),'the example includes the whole added product catalogue');
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');
+  for (const instance of graph.instances.filter(instance=>instance.part?.manufacturer==='WAGO')) {
+    const body=page.locator(`#canvas g[data-instance="${instance.path}"]`);
+    assert.equal(await body.count(),1,`${instance.path}: terminal hardware keeps its own visible body`);
+    assert.equal(await body.locator('circle.socket').count(),graph.ports.filter(port=>port.instance===instance.path).length);
+  }
+  assert.equal(await page.locator('#canvas g[data-instance^="junction:"]').count(),0,'folded terminal blocks do not leave anonymous endpoints');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-cabinet-io.png')});
   for (const [mpn,instance] of products) {
