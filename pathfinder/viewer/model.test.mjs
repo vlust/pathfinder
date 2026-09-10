@@ -728,3 +728,165 @@ test('a loom projects the authored layout onto the hardware the schematic alread
   assert.deepEqual(loom.unrouted,["p/H/W2"]);
   assert.deepEqual(loom.bounds,{minX:0,maxX:600,minY:100,maxY:100});
 });
+
+const PFBom=require('./bom.js');
+// A bill of materials answers what hardware a scope contains. It counts the
+// Part records actually written into the graph and nothing else: no endpoint
+// proxy, no logical bundle, and no purchased item invented for an assembly
+// nobody gave a part number to.
+const bomGraph=()=>({version:0,root:"p",
+  instances:[
+    {path:"p",parent:null,module:"p.star",kind:"module",assembly:{kind:"Skid"}},
+    {path:"p/FRAME",parent:"p",module:"f.star",kind:"component",part:{kind:"frame"}},
+    {path:"p/SPARE",parent:"p",module:"f.star",kind:"component"},
+    // An assembly may carry its own recorded part. It is grouped under itself
+    // rather than under its parent, exactly as `pf bom` groups it.
+    {path:"p/CAB",parent:"p",module:"c.star",kind:"module",assembly:{kind:"Cabinet"},part:{kind:"enclosure"}},
+    {path:"p/CAB/X1",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"},tag:"X1"},
+    {path:"p/CAB/X2",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"},tag:"FIELD"},
+    {path:"p/CAB/V1",parent:"p/CAB",module:"v.star",kind:"component",part:{kind:"valve",specification:"dual"}},
+    {path:"p/CAB/FT",parent:"p/CAB",module:"t.star",kind:"component",part:{kind:"transmitter"}},
+    {path:"p/CAB/BOLT",parent:"p/CAB",module:"b.star",kind:"component",part:{kind:"bolt"}},
+    {path:"p/CAB/W",parent:"p/CAB",module:"w.star",kind:"module",assembly:{kind:"Harness"}},
+    {path:"p/CAB/W/W1",parent:"p/CAB/W",module:"s.star",kind:"component",
+      part:{kind:"wire",specification:"0.5"},properties:{attributes:{length:{value:100,unit:"mm"}}}},
+    {path:"p/CAB/W/W2",parent:"p/CAB/W",module:"s.star",kind:"component",part:{kind:"wire",specification:"0.5"}},
+    {path:"p/CAB/W/W3",parent:"p/CAB/W",module:"s.star",kind:"component",part:{kind:"wire",specification:"1.0"}},
+    {path:"p/CAB/W/SLEEVE",parent:"p/CAB/W",module:"s.star",kind:"component",
+      part:{kind:"sleeve"},properties:{length:{value:30,unit:"mm"}}}],
+  ports:[{id:"p/CAB/X1:1",instance:"p/CAB/X1",net:"n1",domain:"electrical"},
+    {id:"p/CAB/X2:1",instance:"p/CAB/X2",net:"n1",domain:"electrical"},
+    {id:"p/CAB/V1:E",instance:"p/CAB/V1",net:"n1",domain:"electrical"},
+    {id:"p/CAB/V1:F",instance:"p/CAB/V1",net:"n2",domain:"fluidic"},
+    {id:"p/CAB/FT:F",instance:"p/CAB/FT",net:"n2",domain:"fluidic"}],
+  nets:[{id:"n1",domain:"electrical"},{id:"n2",domain:"fluidic"},{id:"n3",domain:"electrical"}],
+  // W1 owns a conductor but has no port of its own; that segment is the only
+  // evidence this cut of stock belongs to the electrical domain.
+  segments:[{id:"p/CAB/W/W1/seg#0",owner:"p/CAB/W/W1",a:"n3",b:"n3",kind:"core"}],
+  nodes:[],bundles:[],faces:[],diagnostics:[]});
+const bomRow=(data,assembly,kind)=>data.rows.find(row=>row.assembly===assembly&&row.part.kind===kind);
+const bomNames=data=>data.rows.flatMap(row=>row.items.map(item=>item.path.split("/").at(-1))).sort();
+
+test('a scoped BOM counts recorded parts once, groups by full metadata, and keeps unknown lengths unknown',()=>{
+  const graph=bomGraph(), before=PF.stable(graph), idx=PF.index(graph);
+  const all=PFBom.snapshot(idx,"p");
+  assert.equal(all.fullCount,11,"eleven instances carry a Part; SPARE and the harness itself do not");
+  assert.equal(all.count,all.fullCount,"nothing is filtered out with both domains enabled");
+  assert.deepEqual(all.rows.map(row=>`${row.assembly}:${row.part.kind}=${row.quantity}`).sort(),
+    ["p/CAB/W:sleeve=1","p/CAB/W:wire=1","p/CAB/W:wire=2","p/CAB:bolt=1","p/CAB:connector=2",
+     "p/CAB:enclosure=1","p/CAB:transmitter=1","p/CAB:valve=1","p:frame=1"]);
+  // Two cuts of the same stock are one row; a different specification is not.
+  const stock=all.rows.filter(row=>row.part.kind==="wire");
+  assert.deepEqual(stock.map(row=>row.part.specification).sort(),["0.5","1.0"]);
+  const cuts=stock.find(row=>row.part.specification==="0.5");
+  assert.deepEqual(cuts.instances,["p/CAB/W/W1","p/CAB/W/W2"]);
+  assert.equal(cuts.total_length,null,"one unmeasured cut leaves the total unknown rather than short");
+  assert.deepEqual(cuts.known_length,{value:100,unit:"mm"});
+  assert.equal(cuts.missing_lengths,1);
+  assert.deepEqual(bomRow(all,"p/CAB/W","sleeve").total_length,{value:30,unit:"mm"},
+    "a length recorded as a plain property counts like a declared attribute");
+  // Identity is the scope, the owning assembly and the part, so it survives
+  // filtering and rebuilding rather than naming a position in a list.
+  const ids=new Set(all.rows.map(row=>row.id));
+  assert.equal(ids.size,all.rows.length);
+  const shuffled=bomGraph();shuffled.instances.reverse();
+  assert.deepEqual(new Set(PFBom.snapshot(PF.index(shuffled),"p").rows.map(row=>row.id)),ids,
+    "reordering the graph records does not change any row identity");
+  assert.equal(PF.stable(graph),before,"reading a BOM never touches the graph");
+});
+
+test('BOM scope is inclusive of nested assemblies and still answers for a single leaf',()=>{
+  const idx=PF.index(bomGraph());
+  assert.equal(PFBom.snapshot(idx,"p/CAB").fullCount,10,"a cabinet counts its own part and everything nested in it");
+  assert.deepEqual([...new Set(PFBom.snapshot(idx,"p/CAB/W").rows.map(row=>row.assembly))],["p/CAB/W"],
+    "entering the harness keeps all of its own material under it");
+  assert.equal(PFBom.snapshot(idx,"p/CAB/W").fullCount,4);
+  assert.deepEqual(PFBom.snapshot(idx,"p/CAB/X1").rows.map(row=>`${row.assembly}:${row.part.kind}=${row.quantity}`),
+    ["p/CAB:connector=1"],
+    "a leaf answers with its own part rather than disappearing, still owned by the assembly it is installed in");
+  assert.equal(PFBom.snapshot(idx,"p/SPARE").fullCount,0,"a component with no Part records nothing, which is not an error");
+  // A row identity belongs to the scope that asked for it, so the same hardware
+  // read from the root and from the cabinet are never confused for each other.
+  assert.notEqual(bomRow(PFBom.snapshot(idx,"p"),"p/CAB","bolt").id,
+    bomRow(PFBom.snapshot(idx,"p/CAB"),"p/CAB","bolt").id);
+});
+
+test('BOM domain relevance is per instance, keeps unclassified material, and never changes quantities',()=>{
+  const idx=PF.index(bomGraph());
+  const shown=domains=>bomNames(PFBom.snapshot(idx,"p",domains));
+  // W2 is an uncut length of stock with no port and no conductor. Nothing in
+  // the graph classifies it, so it is unclassified material and stays visible,
+  // even though the row it shares with W1 is otherwise electrical. Relevance is
+  // decided per instance before grouping, never inferred from a name or a row.
+  const unclassified=["BOLT","FRAME","SLEEVE","W2","W3"];
+  assert.deepEqual(shown([]),unclassified,"with no domain selected only unclassified material remains");
+  assert.deepEqual(shown(["electrical"]),[...unclassified,"CAB","V1","W1","X1","X2"].sort());
+  assert.deepEqual(shown(["fluidic"]),[...unclassified,"CAB","FT","V1"].sort(),
+    "a dual-domain valve appears once under either of its domains, never twice");
+  assert.deepEqual(shown(["electrical","fluidic"]),[...unclassified,"CAB","FT","V1","W1","X1","X2"].sort());
+  // A containing assembly's own part takes the domains of what it contains, so
+  // an enclosure full of electrical and fluidic hardware answers to both.
+  assert.deepEqual(bomRow(PFBom.snapshot(idx,"p"),"p/CAB","enclosure").items[0].domains,["electrical","fluidic"]);
+  const fluidic=PFBom.snapshot(idx,"p",["fluidic"]);
+  assert.equal(fluidic.fullCount,11,"the full-scope total is reported beside the filtered rows");
+  assert.equal(fluidic.count,8);
+  assert.equal(fluidic.neutralCount,5);
+  assert.equal(bomRow(fluidic,"p/CAB/W","wire").quantity,1,"the electrical cut is filtered out; its unclassified twin is not");
+  const before=PF.stable(idx.design);
+  for (const set of [[],["electrical"],["fluidic"],["electrical","fluidic"]]) PFBom.snapshot(idx,"p",set);
+  assert.equal(PF.stable(idx.design),before,"filtering is presentation and mutates no record");
+});
+
+test('a BOM comparison keeps each snapshot to its own membership, quantities and lengths',()=>{
+  const previous=bomGraph(), current=bomGraph();
+  current.instances=current.instances.filter(one=>!["p/CAB/X2","p/CAB/BOLT"].includes(one.path));
+  current.instances.find(one=>one.path==="p/CAB/W/W2").properties={attributes:{length:{value:70,unit:"mm"}}};
+  current.instances.push({path:"p/CAB/SPARE-X",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"}});
+  const data=PFBom.report(PF.index(current),PF.index(previous),"p");
+  assert.equal(data.comparison,true);
+  const row=kind=>data.rows.find(one=>one.assembly==="p/CAB"&&one.part.kind===kind);
+  assert.deepEqual(row("connector").current.instances,["p/CAB/SPARE-X","p/CAB/X1"]);
+  assert.deepEqual(row("connector").previous.instances,["p/CAB/X1","p/CAB/X2"],
+    "the previous quantity is the previous snapshot's own membership, never a union");
+  assert.equal(row("connector").delta,0);
+  assert.equal(row("connector").changed,true,"the same count of different hardware is still a change");
+  // Removed hardware keeps its own row instead of being summed into the current
+  // build, so the current quantity stays the truth about what exists now.
+  assert.equal(row("bolt").current.quantity,0);
+  assert.equal(row("bolt").previous.quantity,1);
+  assert.equal(row("bolt").delta,-1);
+  const cuts=data.rows.find(one=>one.assembly==="p/CAB/W"&&one.part.specification==="0.5");
+  assert.deepEqual(cuts.current.total_length,{value:170,unit:"mm"},"measuring the last cut completes the total");
+  assert.equal(cuts.previous.total_length,null);
+  assert.equal(cuts.lengthDelta,null,"no delta is invented against an unknown previous total");
+  assert.equal(row("valve").changed,false);
+  assert.deepEqual(PFBom.ordered(data,{},true).map(one=>`${one.assembly}:${one.part.kind}`),
+    ["p/CAB:bolt","p/CAB:connector","p/CAB/W:wire"],"hiding unchanged rows leaves exactly the rows that differ");
+  assert.equal(PFBom.report(PF.index(previous),PF.index(previous),"p").rows.every(one=>!one.changed&&!one.delta),true,
+    "a build compared with itself reports no change at all");
+});
+
+test('BOM ordering and CSV export describe exactly the rows the table shows',()=>{
+  const idx=PF.index(bomGraph()), data=PFBom.report(idx,null,"p");
+  assert.equal(data.comparison,false);
+  const names=state=>PFBom.ordered(data,state).map(one=>`${one.assembly}:${one.part.kind}`);
+  assert.deepEqual(names({sort:"part"}),
+    ["p:frame","p/CAB:bolt","p/CAB:connector","p/CAB:enclosure","p/CAB:transmitter","p/CAB:valve",
+     "p/CAB/W:sleeve","p/CAB/W:wire","p/CAB/W:wire"],
+    "rows stay grouped by their assembly whatever the sort within it is");
+  const cabinet=state=>PFBom.ordered(data,state).filter(one=>one.assembly==="p/CAB").map(one=>one.part.kind);
+  assert.equal(cabinet({sort:"quantity",descending:true})[0],"connector");
+  assert.equal(cabinet({sort:"quantity"}).at(-1),"connector");
+  assert.deepEqual(PFBom.ordered(data,{sort:"length"}).filter(one=>one.assembly==="p/CAB/W")
+    .map(one=>one.current.total_length?.value??null),[30,null,null],
+    "an unknown total sorts last instead of counting as zero");
+  const rows=PFBom.ordered(data,{sort:"part"}), csv=PFBom.csv(data,rows).split("\r\n");
+  assert.equal(csv.length,rows.length+2,"one header, one row each, and a trailing newline");
+  assert.match(csv[0],/^"Assembly","Part","Specification","Quantity"/);
+  assert(!csv[0].includes("Previous quantity"),"a single build exports no comparison columns");
+  const wire=csv.find(line=>line.includes('""specification"":""0.5""'));
+  assert.match(wire,/"2","","100","1","electrical; unclassified","p\/CAB\/W\/W1; p\/CAB\/W\/W2","W1; W2"/,
+    "quantity, unknown total, known subtotal, missing count, both domains and the source instances");
+  assert.equal(csv.filter(line=>line.startsWith('"p/CAB","connector"')).length,1);
+  assert(csv.every(line=>!/^[=+\-@]/.test(line)),"every exported cell is quoted, so no cell can become a formula");
+});

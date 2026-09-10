@@ -115,6 +115,25 @@
     .toolbar-choice { background:transparent; color:var(--muted); min-height:34px; padding:.4rem .7rem; font-size:.8rem; }
     .toolbar-choice[aria-pressed=true] { color:var(--ink); border-color:var(--ink); font-weight:700; box-shadow:inset 0 -3px var(--ink); }
     #view-context { color:var(--muted); font-size:.75rem; }
+    #bom-choice { margin-left:.5rem; }
+    #report { flex:1; min-height:0; overflow:auto; padding:1rem; }
+    #report h2 { margin:0 0 .8rem; }
+    .report-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.5rem; }
+    .report-controls label { margin:0; }
+    .report-controls select { width:auto; display:block; }
+    .report-controls .report-action { min-height:36px; font-size:.8rem; }
+    .report-summary { font-weight:700; }
+    .bom-assembly { margin:1rem 0; }
+    .bom-assembly > summary { padding:.7rem; background:var(--surface); font-weight:700; }
+    .bom-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+    .bom-table th,.bom-table td { padding:.65rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    .bom-table th { white-space:nowrap; }
+    .bom-table td:not(:first-child) { min-width:85px; }
+    .bom-table td:first-child { min-width:230px; max-width:440px; overflow-wrap:anywhere; }
+    .bom-table tr.selected { background:var(--selection); box-shadow:inset 3px 0 var(--highlight); }
+    .bom-table .link { text-align:left; font-weight:700; min-height:32px; }
+    .bom-spec,.bom-sources { margin-top:.4rem; color:var(--muted); font-size:.7rem; overflow-wrap:anywhere; }
+    .bom-sources { max-height:4rem; overflow:auto; }
     #view-notice { margin:0; padding:.6rem 1rem; background:var(--surface); font-size:.75rem; line-height:1.6; }
     #show-all-domains { margin-left:.5rem; text-decoration:underline; }
     #view-empty { position:absolute; top:1rem; left:1rem; right:1rem; color:var(--muted); }
@@ -388,15 +407,16 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a wire or contact to follow its potential. Escape clears the highlight.</p><p>Select a pin or row in the table to highlight its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a wire or contact to follow its potential. Escape clears the highlight.</p><p>Select a pin or row in the table to highlight its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
       <div class="view-toolbar">
-        <span class="control-group"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-labelledby="view-label"></span></span>
+        <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-domain boundary" id="legend-boundary" hidden>Access point · connector, terminals, entry, leads</span><span class="legend-domain open-end" id="legend-open-end" hidden>Open end · nothing landed on it</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-domain boundary" id="legend-boundary" hidden>Access point · connector, terminals, entry, leads</span><span class="legend-domain open-end" id="legend-open-end" hidden>Open end · nothing landed on it</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
+      <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>
     <aside class="inspector" aria-label="Selection">
@@ -423,6 +443,7 @@ __PF_ELK_LICENSE__
   <script>__PF_SCHEMATIC_JS__</script>
   <script>__PF_LOOM_JS__</script>
   <script>__PF_ASSEMBLY_JS__</script>
+  <script>__PF_BOM_JS__</script>
   <script>__PF_APP_JS__</script>
 </body>
 </html>

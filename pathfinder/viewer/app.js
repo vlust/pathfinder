@@ -21,11 +21,28 @@
   // The view is the question being asked and the domains are which connection
   // domains answer it. Both belong to the reader rather than to a scope: moving
   // into a cabinet changes the object under study, never the question.
-  const VIEWS = {connectivity: "Connectivity", assembly: "Assembly"};
-  let view = "connectivity", domains = new Set(PF.DOMAINS);
+  const VIEWS = {connectivity: "Connectivity", assembly: "Assembly", bom: "BOM"};
+  let view = "connectivity", lastDrawing = "connectivity", domains = new Set(PF.DOMAINS);
   // One viewport per drawing of one scope in one domain set. A table's scroll
   // and a sheet's pan answer to different gestures, so they never share a slot.
   const viewports = new Map();
+  const reports = new Map();
+  function reportState(path = scope) {
+    if (!reports.has(path)) reports.set(path, {sort:"part", descending:false, collapsed:new Set(), top:0, left:0});
+    return reports.get(path);
+  }
+  function updateReport(next) {
+    rememberViewport(); Object.assign(reportState(), next); renderCanvas();
+  }
+  function selectBom(row) {
+    selected = {kind:"bom", id:row.id, scope};
+    renderDetail(); renderTree(); renderCanvas();
+  }
+  function locateInstance(path) {
+    const instance = merged.instances.get(path);
+    if (!instance) return;
+    enter(instance.parent || path); setView(lastDrawing); select("instances",path);
+  }
   const domainMask = () => PF.DOMAINS.filter(d => domains.has(d)).join("+") || "none";
   const viewportKey = () => `${scope}|${view}|${domainMask()}`;
   let shownViewport = null;
@@ -95,11 +112,13 @@
     get selected() { return selected; },
     get domains() { return domains; },
     get view() { return view; },
+    get lastDrawing() { return lastDrawing; },
     get changesOnly() { return changesOnly; },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor, status,
     select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, enter, setView,
+    reportState, updateReport, selectBom, locateInstance,
     selectionPath, stale: ticket => ticket !== generation,
     empty: showEmpty, notice: showNotice,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -126,6 +145,8 @@
     if (!merged.instances.has(scope)) scope = design.root;
     if (selected.kind === "connection") {
       if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
+    } else if (selected.kind === "bom") {
+      if (!merged.instances.has(selected.scope)) selected = {kind:"instances",id:scope};
     } else if (selected.kind === "boundary") {
       // A boundary access survives a rebuild when the design still resolves it.
       if (!merged.boundaries.has(selected.id)) selected = {kind:"instances", id:scope};
@@ -146,6 +167,7 @@
     $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
   }
   function selectionPath() {
+    if (selected.kind === "bom") return selected.scope;
     // A boundary belongs to the module whose boundary it is, wherever it is
     // drawn: selecting CAB-1's connector from the stand root selects CAB-1.
     if (selected.kind === "boundary") return merged.boundaries.get(selected.id)?.scope || scope;
@@ -172,6 +194,7 @@
     else if (target.bottom > bounds.bottom) viewport.scrollTop += target.bottom - bounds.bottom;
   }
   function inspectInDrawing(kind, id) {
+    rememberViewport();
     const record = merged[kind].get(id);
     scope = kind === "instances" ? record.parent || id : record.owner || scope;
     // A search result must be locatable even when the comparison filter hid it.
@@ -331,6 +354,7 @@
     if (!Object.hasOwn(VIEWS, name) || name === view) return;
     rememberViewport();
     view = name;
+    if (name !== "bom") lastDrawing = name;
     renderViewChoice(); renderDetail(); renderCanvas();
   }
   // Each domain is its own switch. Turning one off never turns the other on,
@@ -377,6 +401,10 @@
   // back to a drawing should return to the part of it that was being read, and
   // two drawings of one scope have no reason to share a corner of the paper.
   function rememberViewport() {
+    if (view === "bom") {
+      const host = $("report"); Object.assign(reportState(), {top:host.scrollTop, left:host.scrollLeft});
+      return;
+    }
     if (!shownViewport || !lastLayout) return;
     const stage = $("components");
     viewports.set(shownViewport, {zoom, left: stage.scrollLeft, top: stage.scrollTop});
@@ -413,12 +441,13 @@
   function renderViewChoice() {
     const focused = document.activeElement;
     const restore = focused?.dataset?.viewChoice || focused?.dataset?.domainChoice;
-    $("view-choices").replaceChildren(...Object.entries(VIEWS).map(([name,label]) => {
+    $("view-choices").replaceChildren(...Object.entries(VIEWS).filter(([name]) => name !== "bom").map(([name,label]) => {
       const choice = button(label, () => setView(name), "toolbar-choice");
       choice.dataset.viewChoice = name;
       choice.setAttribute("aria-pressed", String(view === name));
       return choice;
     }));
+    $("bom-choice").setAttribute("aria-pressed", String(view === "bom"));
     $("domain-choices").replaceChildren(...PF.DOMAINS.map(domain => {
       const choice = button(domainLabel(domain), () => toggleDomain(domain), "toolbar-choice");
       choice.dataset.domainChoice = domain;
@@ -440,6 +469,7 @@
     $("view-context").textContent = [identity.type, VIEWS[view], capability?.label].filter(Boolean).join(" · ");
   }
   function renderLegend(capability) {
+    $("drawing-legend").hidden = view === "bom";
     for (const domain of PF.DOMAINS)
       document.querySelector(`.legend-domain.${domain}`).hidden = !domains.has(domain);
     // Wire colours are authored material, so the connectivity drawing paints
@@ -473,10 +503,23 @@
     const ticket = ++generation;
     delete $("canvas").dataset.render;
     renderViewChoice();
+    const isReport = view === "bom";
+    $("components").hidden = isReport; $("report").hidden = !isReport;
+    for (const id of ["zoom-in", "zoom-out", "fit"]) $(id).hidden = isReport;
+    if (isReport) {
+      // Hide the canvas and invalidate its active viewport slot, so returning
+      // restores the saved drawing even if no other drawing ran in between.
+      shownViewport = null;
+      return PFBom.render(ctx, ticket);
+    }
     if (view === "assembly") return PFAssembly.render(ctx, ticket);
     await PFSchematic.render(ctx, ticket);
   }
   $("show-all-domains").addEventListener("click",()=>setDomains(PF.DOMAINS));
+  $("bom-choice").addEventListener("click",()=>setView("bom"));
+  $("report").addEventListener("scroll",()=>{
+    if (view === "bom") Object.assign(reportState(), {top:$("report").scrollTop,left:$("report").scrollLeft});
+  });
   $("search").addEventListener("input",renderSearch);
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
   function clearHighlight() {

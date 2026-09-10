@@ -7,7 +7,11 @@ import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
+import {createRequire} from 'node:module';
 
+const require=createRequire(import.meta.url);
+const PF=require('./model.js');
+const PFBom=require('./bom.js');
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pf=process.env.PF_BIN || join(root,'pathfinder/target/debug/pf');
 const source=join(root,'examples/stand-1-configurable/plant.star');
@@ -68,6 +72,12 @@ before(async()=>{
     '--against',artifact('placements','design.json')]);
   execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'complete-placements'),
     '--config','complete_layout=true','--against',artifact('placements','design.json')]);
+  const bom=join(root,'examples/bom-review/plant.star');
+  execFileSync(pf,['build',bom,'-o',join(temp,'bom')]);
+  execFileSync(pf,['build',bom,'-o',join(temp,'bom-added'),'--config','count=3','--against',artifact('bom','design.json')]);
+  execFileSync(pf,['build',bom,'-o',join(temp,'bom-removed'),'--config','count=1','--against',artifact('bom','design.json')]);
+  execFileSync(pf,['build',bom,'-o',join(temp,'bom-respec'),'--config','CAB-1/W-1.spec="0.75 mm2 copper"',
+    '--against',artifact('bom','design.json')]);
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
     ['X1','X2','X3','X4'].map(name=>`Component("${name}", pins = {"1": signal})`).join('\n'));
   execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
@@ -1370,6 +1380,301 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
   await page.getByRole('button',{name:'Open Connectivity'}).click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'connectivity');
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
+// The CLI's `pf bom` and the viewer's table are two readings of one inventory.
+// If they ever disagree about a quantity or a length, one of them is lying
+// about the hardware, so the same graph is put through both.
+test('the viewer BOM and `pf bom` count the same hardware on the same graph',async()=>{
+  for (const name of ['bom','harness','placements','branched']) {
+    const file=artifact(name,'design.json'), graph=JSON.parse(readFileSync(file,'utf8'));
+    const cli=JSON.parse(execFileSync(pf,['bom',file],{encoding:'utf8'}));
+    const rows=PFBom.snapshot(PF.index(graph),graph.root).rows;
+    // The CLI lists every assembly, including ones holding no recorded part.
+    const expected=cli.flatMap(group=>group.items.map(item=>
+      [group.assembly,PF.stable(item.part),item.quantity,item.instances.join(','),PF.stable(item.total_length??null)]));
+    const actual=rows.map(row=>
+      [row.assembly,PF.stable(row.part),row.quantity,row.instances.join(','),PF.stable(row.total_length)]);
+    assert.deepEqual(actual.map(String).sort(),expected.map(String).sort(),`${name} parity`);
+    // Nothing but a real Part instance is counted: no endpoint proxy, no
+    // logical bundle, and no extra copy of a cable per core it carries.
+    const parts=graph.instances.filter(one=>one.part);
+    assert.equal(rows.reduce((sum,row)=>sum+row.quantity,0),parts.length,`${name} counts each Part instance once`);
+    assert.equal(new Set(rows.flatMap(row=>row.instances)).size,parts.length);
+  }
+  // A twelve-core cable is one length of cable, not twelve.
+  const cable=PFBom.snapshot(PF.index(JSON.parse(readFileSync(artifact('harness','design.json'),'utf8'))),
+    'plant/SCHEME-CABLE').rows.find(row=>row.part.kind==='cable');
+  assert.equal(cable.quantity,1);
+  assert.deepEqual(cable.total_length,{value:1500,unit:'mm'});
+});
+
+async function bom(page) {
+  await page.locator('#bom-choice').click();
+  await page.waitForFunction(()=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.view==='bom';});
+}
+const bomRows=page=>page.locator('.bom-table tbody tr td:first-child .link').allTextContents();
+
+test('the BOM is a peer destination that reports the whole scope and keeps its drawing waiting',async()=>{
+  const {page,errors}=await open('bom');
+  await view(page,'assembly');
+  await bom(page);
+  // Exactly one view is active, and the report never claims to be a drawing.
+  assert.equal(await page.locator('#bom-choice').getAttribute('aria-pressed'),'true');
+  for (const name of ['connectivity','assembly'])
+    assert.equal(await page.locator(`#view-choices button[data-view-choice="${name}"]`).getAttribute('aria-pressed'),'false');
+  assert.equal(await page.locator('#components').isHidden(),true);
+  assert.equal(await page.locator('#drawing-legend').isHidden(),true);
+  assert.equal(await page.locator('#zoom-in').isHidden(),true);
+  assert.match(await page.locator('#view-context').textContent(),/Skid · BOM/);
+  assert.match(await page.locator('.report-summary').textContent(),/^9 of 9 recorded part instances shown · 7 rows/);
+  assert.deepEqual(await page.locator('.bom-assembly > summary').allTextContents(),
+    ['. · 1 current part','CAB-1 · 5 current parts','CAB-1/W-1 · 3 current parts'],
+    'the root rolls up its nested cabinet and the harness inside it');
+  const wire=page.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'});
+  assert.match(await wire.textContent(),/200 mm known; 1 unrecorded/,
+    'a partly measured stock reports what is known instead of a short total');
+  assert.match(await page.locator('.bom-table tbody tr').filter({hasText:'bolt'}).textContent(),/Unclassified material/);
+  // The report returns to whichever drawing was last being read.
+  await page.locator('.report-controls button').filter({hasText:'Return to Assembly'}).click();
+  await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'assembly');
+  assert.equal(await page.locator('#components').isHidden(),false);
+  // Entering a scope keeps the question being asked; only the object changes.
+  await bom(page);
+  await enter(page,'plant/CAB-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom','entering a cabinet does not change the question');
+  assert.match(await page.locator('.report-summary').textContent(),/^8 of 8 recorded part instances shown/);
+  await enter(page,'plant/CAB-1/W-1');
+  assert.match(await page.locator('.report-summary').textContent(),/^3 of 3 recorded part instances shown/);
+  assert.deepEqual(await page.locator('.bom-assembly > summary').allTextContents(),['. · 3 current parts']);
+  await enter(page,'plant/CAB-1');await enter(page,'plant/CAB-1/BOLT');
+  assert.deepEqual(await bomRows(page),['bolt'],'a leaf answers with its own part rather than an empty view');
+  await enter(page,'plant/NO-PART');
+  assert.equal(await page.locator('.report-empty').textContent(),'No parts recorded in this scope.');
+  assert.equal(await page.locator('#bom-choice').getAttribute('aria-pressed'),'true','an empty scope never drops the view');
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
+test('BOM domain filters narrow the table without changing the scope totals',async()=>{
+  const {page,errors}=await open('bom');
+  await bom(page);
+  await domains(page,'electrical');
+  assert.deepEqual(await bomRows(page),
+    ['stand-frame','bolt','generic-4-contact-connector','solenoid-valve','bulk-wire','heat-shrink-sleeve']);
+  assert.match(await page.locator('.report-summary').textContent(),/^8 of 9 recorded part instances shown/,
+    'the full-scope total stays beside the filtered rows');
+  assert.match(await page.locator('#view-notice').textContent(),/Domain filters hide some recorded parts/);
+  await domains(page,'fluidic');
+  assert.deepEqual(await bomRows(page),['stand-frame','bolt','flow-sensor','solenoid-valve','heat-shrink-sleeve'],
+    'the dual-domain valve appears once under either domain, never twice');
+  await domains(page);
+  assert.deepEqual(await bomRows(page),['stand-frame','bolt','heat-shrink-sleeve'],
+    'with both domains off the unclassified material is still material');
+  assert.match(await page.locator('#view-notice').textContent(),/No connection domains selected/);
+  // A selected group hidden by a filter is explained rather than forgotten.
+  await page.locator('#show-all-domains').click();await ready(page);
+  await page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'}).locator('.link').click();
+  assert.equal(await page.locator('#detail-title').textContent(),'BOM constituents');
+  await domains(page,'fluidic');
+  assert.equal(await page.locator('.bom-table tbody tr.selected').count(),0);
+  assert.match(await page.locator('#detail').textContent(),/hidden by the domain filters/);
+  assert.match(await page.locator('#detail').textContent(),/2 current/,'its real quantity is still reported');
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
+test('a BOM row selects and locates without tracing, navigating, or disturbing the drawing',async()=>{
+  const {page,errors}=await open('bom');
+  // Follow a potential in the drawing first: reading a table must not lose it.
+  await page.locator('#canvas g[data-instance="plant/CAB-1"]').click();
+  await enter(page,'plant/CAB-1');
+  await page.locator('#canvas circle[data-port-id]').first().click();await ready(page);
+  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  assert.notEqual(followed,'0');
+  await bom(page);
+  const row=page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'});
+  await row.locator('.link').click();
+  assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/CAB-1','selecting a row never changes scope');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom');
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed,'a row is not a contact and traces nothing');
+  assert.equal(await row.getAttribute('class'),'selected');
+  assert.equal(await page.locator('#preview').isHidden(),true,'an aggregate has no single physical body to preview');
+  assert.deepEqual(await page.locator('#detail [data-bom-instance]').allTextContents(),['X1','X2']);
+  // Inspecting a constituent updates the shared inspector in place; only the
+  // explicit Locate action moves the reader to the hardware in a drawing.
+  await page.locator('#detail [data-bom-instance="plant/CAB-1/X2"]').click();
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/X2');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom','inspecting a constituent stays in the report');
+  await bom(page);
+  await page.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'}).locator('.link').click();
+  await page.locator('#detail [data-locate-instance="plant/CAB-1/W-1/W2"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'connectivity','Locate returns to the last drawing');
+  assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/CAB-1/W-1');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/W-1/W2');
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
+test('report sorting, expansion and scroll are the report"s own state, kept apart from a drawing"s viewport',async()=>{
+  const page=(await browser.newPage({viewport:{width:1000,height:420},acceptDownloads:true}));
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(pathToFileURL(artifact('bom','index.html')).href);await ready(page);
+  await bom(page);
+  await page.locator('.report-controls select').selectOption('quantity');await ready(page);
+  await page.locator('button[data-report-focus="direction"]').click();await ready(page);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.reportFocus),'direction',
+    're-rendering the table puts the keyboard back where it was');
+  assert.deepEqual((await bomRows(page)).slice(0,3),['stand-frame','generic-4-contact-connector','bolt'],
+    'sorting orders rows within each assembly rather than across the whole scope');
+  await page.locator('.bom-assembly[data-assembly="plant/CAB-1"] > summary').click();
+  await page.locator('#report').evaluate(node=>node.scrollTop=80);
+  await page.waitForFunction(()=>document.getElementById('report').scrollTop===80);
+  await view(page,'connectivity');
+  await page.locator('#components').evaluate(node=>node.scrollTop=40);
+  await bom(page);
+  assert.equal(await page.locator('#report').evaluate(node=>node.scrollTop),80,'the table returns to the row being read');
+  assert.equal(await page.locator('.report-controls select').inputValue(),'quantity');
+  assert.equal(await page.locator('.bom-assembly[data-assembly="plant/CAB-1"]').evaluate(node=>node.open),false);
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#components').evaluate(node=>node.scrollTop),40,'the drawing keeps its own corner of the paper');
+  // The export is the rows on screen, in the order they are on screen.
+  await bom(page);
+  const [file]=await Promise.all([page.waitForEvent('download'),
+    page.locator('button[data-report-focus="export"]').click()]);
+  assert.equal(file.suggestedFilename(),'plant-bom.csv');
+  const stream=await file.createReadStream();let csv='';for await (const chunk of stream) csv+=chunk;
+  const lines=csv.split('\r\n').filter(Boolean);
+  assert.equal(lines.length,8,'a header and one line for each of the seven rows');
+  assert.match(lines[1],/^"plant","stand-frame"/);
+  assert.match(lines.find(line=>line.includes('bulk-wire')),/"2","","200","1","electrical"/);
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
+test('a BOM comparison reports each build separately and hides unchanged rows on request',async()=>{
+  const {page,errors}=await open('bom-removed');
+  await bom(page);
+  assert.match(await page.locator('.report-summary').textContent(),
+    /^8 of 8 recorded part instances shown · 7 rows · Previous scope: 9 recorded part instances/);
+  const connectors=page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'});
+  assert.deepEqual((await connectors.locator('td').allTextContents()).slice(1),
+    ['1','Not recorded','2','-1','Not recorded','Not recorded'],
+    'the removed connector leaves the current quantity at one and the previous at two');
+  const wire=page.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'});
+  assert.deepEqual((await wire.locator('td').allTextContents()).slice(1),
+    ['2','100 mm known; 1 unrecorded','2','0','200 mm known; 1 unrecorded','Not recorded'],
+    'a shorter cut is reported without inventing a delta against an unknown total');
+  await page.locator('#changes-only').check();await ready(page);
+  assert.deepEqual(await bomRows(page),['generic-4-contact-connector','bulk-wire']);
+  assert.match(await page.locator('#view-notice').textContent(),/Unchanged BOM rows are hidden/);
+  assert.match(await page.locator('.report-summary').textContent(),/Previous scope: 9 recorded part instances/,
+    'the filters narrow the table, never the scope it describes');
+  // A row that exists only in the previous build keeps its own constituents.
+  await page.locator('#changes-only').uncheck();await ready(page);
+  await connectors.locator('.link').click();
+  await page.screenshot({path:join(root,'out/viewer-bom.png')});
+  assert.deepEqual(await page.locator('#detail [data-bom-instance]').allTextContents(),['CAB-1/X1','CAB-1/X2']);
+  assert.match(await page.locator('#detail').textContent(),/Previous only in this group/);
+  const added=(await open('bom-added')).page;
+  await bom(added);
+  assert.deepEqual((await added.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'})
+    .locator('td').allTextContents()).slice(1),['3','Not recorded','2','+1','Not recorded','Not recorded']);
+  assert.match(await added.locator('.bom-table tbody tr').filter({hasText:'bulk-wire'}).textContent(),
+    /300 mm known; 1 unrecorded/);
+  assert.deepEqual(errors,[]);
+  await added.close();await page.close();
+});
+
+test('a rebuilt design updates the BOM in place, keeps the report"s state, and says when a group is gone',async()=>{
+  let content=readFileSync(artifact('bom','design.json'),'utf8');
+  const server=createServer((req,res)=>{
+    if(req.url==='/design.json') {res.setHeader('Content-Type','application/json');res.end(content);}
+    else {res.setHeader('Content-Type','text/html');res.end(readFileSync(artifact('bom','index.html')));}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const page=await browser.newPage({viewport:{width:1000,height:420}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);
+    await bom(page);
+    await page.locator('.report-controls select').selectOption('quantity');await ready(page);
+    await page.locator('.bom-assembly[data-assembly="plant/CAB-1/W-1"] > summary').click();
+    const connectors=page.locator('.bom-table tbody tr').filter({hasText:'generic-4-contact-connector'});
+    await connectors.locator('.link').click();
+    assert.deepEqual(await page.locator('#detail [data-bom-instance]').allTextContents(),['CAB-1/X1','CAB-1/X2']);
+    // A rebuild that removes one of the two connectors keeps the group, its
+    // selection, and the reader's sort and collapsed section.
+    content=readFileSync(artifact('bom-removed','design.json'),'utf8');
+    await page.waitForFunction(()=>document.getElementById('summary').textContent.includes('12 instances'));await ready(page);
+    assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom');
+    assert.equal(await page.locator('.report-controls select').inputValue(),'quantity');
+    assert.equal(await page.locator('.bom-assembly[data-assembly="plant/CAB-1/W-1"]').evaluate(node=>node.open),false);
+    assert.equal(await connectors.locator('td').nth(1).textContent(),'1');
+    assert.deepEqual(await page.locator('#detail [data-bom-instance]').allTextContents(),['CAB-1/X1'],
+      'the surviving group keeps the selection and reports what is left in it');
+    // Re-specifying the part makes it a different part, so the old group is
+    // reported as gone rather than quietly re-pointed at the new one.
+    const revised=JSON.parse(content);
+    for (const one of revised.instances) if (one.part?.kind==='generic-4-contact-connector') one.part.specification='revised';
+    content=JSON.stringify(revised);
+    await page.waitForFunction(()=>[...document.querySelectorAll('.bom-table tbody tr')]
+      .some(row=>row.textContent.includes('revised')));
+    assert.match(await page.locator('#detail').textContent(),/no longer recorded/);
+    assert.equal(await page.locator('#preview').isHidden(),true);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('switching to the BOM cannot be overwritten by the drawing that was still being laid out',async()=>{
+  const {page,errors}=await open('one');
+  await bom(page);
+  // Ask for a large schematic and change the question before it can finish.
+  await page.locator('#view-choices button[data-view-choice="connectivity"]').click();
+  await page.locator('#bom-choice').click();
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'bom');
+  assert.equal(await page.locator('#report').isVisible(),true);
+  assert.equal(await page.locator('#components').isHidden(),true);
+  assert.equal(await page.locator('#layout-status').isHidden(),true,'a stale layout never writes over the report"s status');
+  assert.equal(await page.locator('#bom-choice').getAttribute('aria-pressed'),'true');
+  assert(await page.locator('.bom-table tbody tr').count()>0);
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#components').isHidden(),false,'the drawing still lays out after the detour');
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
+test('re-specifying a part moves it to another group and neither group speaks for the other',async()=>{
+  const {page,errors}=await open('bom-respec');
+  await bom(page);
+  assert.match(await page.locator('.report-summary').textContent(),
+    /^9 of 9 recorded part instances shown · 8 rows · Previous scope: 9 recorded part instances/,
+    'the same nine parts, now in eight groups rather than seven');
+  const spec=text=>page.locator('.bom-table tbody tr').filter({hasText:text});
+  assert.deepEqual((await spec('0.5 mm2').locator('td').allTextContents()).slice(1,5),
+    ['0','Not recorded','2','-2'],'the old specification is emptied rather than quietly renamed');
+  assert.deepEqual((await spec('0.75 mm2').locator('td').allTextContents()).slice(1,5),
+    ['2','200 mm known; 1 unrecorded','0','+2']);
+  // The cuts themselves never moved, so the group they left points at the
+  // hardware as it is now instead of claiming it lost its specification.
+  await spec('0.5 mm2').locator('.link').click();
+  assert.deepEqual(await page.locator('#detail [data-bom-instance]').allTextContents(),
+    ['CAB-1/W-1/W1','CAB-1/W-1/W2']);
+  const departed=await page.locator('#detail li').first().textContent();
+  assert.match(departed,/Previous only in this group/);
+  assert.match(departed,/Previous length: 200 mm/);
+  assert(!departed.includes('Current length'),'a part that left the group reports no length in it');
+  assert.match(departed,/Inspection opens this instance's current specification/);
+  await page.locator('#detail [data-locate-instance="plant/CAB-1/W-1/W1"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/CAB-1/W-1');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/W-1/W1');
+  await bom(page);
+  await page.locator('#changes-only').check();await ready(page);
+  assert.deepEqual(await bomRows(page),['bulk-wire','bulk-wire'],'only the two groups the change moved material between');
   assert.deepEqual(errors,[]);
   await page.close();
 });

@@ -363,6 +363,7 @@ const PFInspector = (() => {
   // side. Clicking a contact here does exactly what clicking its schematic pin
   // does, because both name one port; nothing about identity lives in the art.
   function renderPreview(ctx) {
+    if (ctx.selected.kind === "bom") { PFUI.$("preview").hidden = true; return; }
     const panel = PFUI.$("preview"), path = ctx.selectionPath();
     const idx = path ? ctx.snapshotFor("instances", path) : null;
     const available = path ? PF.views(idx, path) : [];
@@ -473,6 +474,7 @@ const PFInspector = (() => {
     panel.appendChild(items);
   }
   function render(ctx) {
+    if (ctx.selected.kind === "bom") return PFBom.inspect(ctx);
     renderPreview(ctx);
     const panel = PFUI.$("detail"), merged = ctx.merged, selected = ctx.selected;
     if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(ctx, panel);
