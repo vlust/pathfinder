@@ -390,6 +390,132 @@ const PF = (() => {
   // Project one module onto immediate children. Wires, cables and tubes can
   // fold into connections. Internal continuity alone does not make hardware a
   // wire: terminal blocks, contacts and splices keep their bodies and pins.
+  const CONDUCTOR_KINDS = ["wire", "core", "shield", "drain", "tube", "hose"];
+  // Hardware that links exactly two things is a connection; everything else is
+  // a place. An author can say which it is. An assembly is never folded away by
+  // this rule: a harness is a body in the drawing that answers connectivity.
+  function foldsIntoConnection(idx, child, touching) {
+    const descendants = idx.design.instances.filter(i => within(i.path, child.path));
+    const leaves = descendants.filter(i => i.kind === "component");
+    if (descendants.some(i => i.assembly) || !leaves.length || !leaves.every(i => i.edge)) return false;
+    const declared = child.properties?.viewer?.draw;
+    if (declared === "box") return false;
+    const segments = idx.design.segments.filter(segment => within(segment.owner, child.path));
+    if (declared !== "connection" && (!segments.length ||
+        !segments.every(segment => CONDUCTOR_KINDS.includes(segment.kind)))) return false;
+    const linked = new Set();
+    for (const boxes of touching.values()) if (boxes.has(child.path)) for (const box of boxes) if (box !== child.path) linked.add(box);
+    return declared === "connection" || linked.size === 2;
+  }
+  // Which of this scope's children each net reaches, and the scope's own io
+  // leaving the sheet. Exact net identity only: a potential that runs on
+  // through a terminal strip says nothing about what a carrier contains.
+  function touchingChildren(idx, scope, children) {
+    const owner = new Map();
+    for (const child of children) for (const i of idx.design.instances)
+      if (within(i.path, child.path)) owner.set(i.path, child.path);
+    const touching = new Map();
+    const touch = (net, box) => {
+      if (!touching.has(net)) touching.set(net, new Set());
+      touching.get(net).add(box);
+    };
+    for (const port of idx.design.ports) if (owner.has(port.instance)) touch(port.net, owner.get(port.instance));
+    for (const lead of ioLeads(idx, idx.instances.get(scope))) touch(lead.net, `@boundary:${lead.field}`);
+    return touching;
+  }
+  // The physical projection of a scope: what is here, and what runs between.
+  //
+  // A harness is a body in Connectivity and a bundle here, and that difference
+  // is the whole difference between the two questions. What a carrier reaches
+  // comes from its own declared access and its own subtree — never from
+  // following a potential across the rest of the system, where a shared return
+  // or a terminal strip would pull unrelated branches into it.
+  function interconnect(idx, scope) {
+    const children = idx.design.instances.filter(i => i.parent === scope);
+    const touching = touchingChildren(idx, scope, children);
+    const carriers = [], bodies = [];
+    for (const child of children) {
+      // A harness carries things wherever it goes, however many ends it has.
+      // Anything else has to earn the same treatment the schematic gives it.
+      const kind = child.assembly?.kind === "Harness" ? "harness"
+        : foldsIntoConnection(idx, child, touching) ? "cable" : null;
+      if (kind) carriers.push({id: child.path, instance: child, kind, ends: carrierEnds(idx, child)});
+      else bodies.push({id: child.path, instance: child, access: boundariesOf(idx, child.path)});
+    }
+    const carrying = new Set(carriers.map(carrier => carrier.id));
+    const byPath = new Map(bodies.map(body => [body.id, body]));
+    const landing = (path, nets) => byPath.get(path)?.access
+      .find(one => one.contacts.some(contact => contact.net && nets.has(contact.net)))?.id || null;
+    for (const carrier of carriers) {
+      carrier.members = members(idx, carrier.instance.path);
+      // Which equipment this carrier's own conductors actually reach. Only the
+      // nets its own ports sit on: a potential continuing beyond a terminal
+      // strip is not evidence that this carrier goes there.
+      const reach = new Map();
+      for (const net of carrier.members.nets) for (const box of touching.get(net) || []) {
+        if (box === carrier.id || carrying.has(box)) continue;
+        if (!reach.has(box)) reach.set(box, new Set());
+        reach.get(box).add(net);
+      }
+      for (const end of carrier.ends) {
+        // Two declarations naming the same nets is the strongest evidence the
+        // graph offers about where a carrier lands. Sharing a potential is not
+        // being declared to mate, and nothing drawn here says that it is.
+        const candidates = [...reach].filter(([, nets]) => [...nets].some(net => end.nets.has(net)));
+        end.candidates = candidates.map(([path]) => path);
+        if (candidates.length !== 1) continue;
+        end.at = candidates[0][0];
+        end.atAccess = landing(end.at, end.nets);
+        reach.delete(end.at);
+      }
+      // Equipment a carrier reaches without a declaration saying how. Drawing
+      // it is honest; calling it a connector would not be.
+      for (const [path, nets] of reach) carrier.ends.push({
+        id: `end:${carrier.id}@${path}`, access: null, io: null, undeclared: true,
+        at: path, atAccess: landing(path, nets), nets, ports: new Set(), candidates: [path]});
+      // An interface group nobody declared, reaching nothing this sheet shows,
+      // is not drawn as an end: a shield returning inside its own cable is not
+      // a place the cable goes.
+      carrier.ends = carrier.ends.filter(end => end.access || end.at);
+    }
+    // Which carrier lands on each declared access, and through which of its own
+    // ends. Two declarations naming the same nets is what this records; whether
+    // the two housings mate is a separate statement, and not one made here.
+    const facing = new Map();
+    for (const carrier of carriers) for (const end of carrier.ends) {
+      if (!end.atAccess) continue;
+      if (!facing.has(end.atAccess)) facing.set(end.atAccess, []);
+      facing.get(end.atAccess).push({carrier: carrier.instance.path, end});
+      if (end.access) {
+        if (!facing.has(end.access.id)) facing.set(end.access.id, []);
+        facing.get(end.access.id).push({carrier: carrier.instance.path, end, own: true, at: end.atAccess});
+      }
+    }
+    return {scope, bodies, carriers, facing};
+  }
+  // Where a carrier can be reached. A declared access is the answer when there
+  // is one; otherwise its interface groups are all that is known.
+  function carrierEnds(idx, child) {
+    const access = boundariesOf(idx, child.path);
+    if (access.length) return access.map(one => ({
+      id: one.id, access: one, io: one.io, at: null, atAccess: null,
+      nets: new Set(one.contacts.map(c => c.net).filter(Boolean)),
+      ports: new Set(one.contacts.map(c => c.port).filter(Boolean)),
+    }));
+    return Object.entries(child.io || {}).map(([field, binding]) => ({
+      id: `end:${child.path}#${field}`, access: null, io: field, at: null, atAccess: null,
+      nets: new Set(bindingNets(idx, binding)), ports: new Set(),
+    }));
+  }
+  // Exactly what a carrier contains, from its own subtree. These are the graph's
+  // own IDs, so following one of them is following the conductor itself.
+  function members(idx, path) {
+    const ports = new Set(), nets = new Set(), segments = new Set();
+    for (const port of idx.design.ports) if (within(port.instance, path)) { ports.add(port.id); nets.add(port.net); }
+    for (const segment of idx.design.segments) if (within(segment.owner, path)) segments.add(segment.id);
+    return {ports, nets, segments,
+      conductors: idx.design.segments.filter(s => within(s.owner, path) && CONDUCTOR_KINDS.includes(s.kind)).length};
+  }
   function project(idx, scope) {
     const children = idx.design.instances.filter(i => i.parent === scope);
     const scopeInstance = idx.instances.get(scope);
@@ -405,21 +531,7 @@ const PF = (() => {
     for (const port of idx.design.ports) if (owner.has(port.instance)) touch(port.net, owner.get(port.instance));
     for (const lead of boundaryLeads) touch(lead.net, lead.box);
     const folded = new Set();
-    for (const child of children) {
-      const descendants = idx.design.instances.filter(i => within(i.path, child.path));
-      const leaves = descendants.filter(i => i.kind === "component");
-      if (descendants.some(i => i.assembly) || !leaves.length || !leaves.every(i => i.edge)) continue;
-      // An author can say which one it is; otherwise hardware that links exactly
-      // two things is a connection and everything else is a place.
-      const declared = child.properties?.viewer?.draw;
-      if (declared === "box") continue;
-      const segments = idx.design.segments.filter(segment=>within(segment.owner,child.path));
-      if (declared !== "connection" && (!segments.length ||
-          !segments.every(segment=>["wire","core","shield","drain","tube","hose"].includes(segment.kind)))) continue;
-      const linked = new Set();
-      for (const boxes of touching.values()) if (boxes.has(child.path)) for (const box of boxes) if (box !== child.path) linked.add(box);
-      if (declared === "connection" || linked.size === 2) folded.add(child.path);
-    }
+    for (const child of children) if (foldsIntoConnection(idx, child, touching)) folded.add(child.path);
     // A drawing that folded everything would show only its own edges, so the
     // contents of a cable stay boxes when nothing else would remain.
     if (children.length && children.every(child => folded.has(child.path))) folded.clear();
@@ -680,6 +792,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, domainsForLens, lensForDomains, initialDomains, projectConnectivity, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, interconnect, domainsForLens, lensForDomains, initialDomains, projectConnectivity, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

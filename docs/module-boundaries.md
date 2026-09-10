@@ -163,5 +163,8 @@ own identity and no invented ports.
 Both sides of a comparison are resolved separately and never against each other,
 so a removed connector still resolves to its own old ports.
 
-Harness bundle rendering is the next increment. What runs between two access
-points is the carrier's own subject, and the overview draws none of it yet.
+A carrier that lands on an access is recorded from both sides: the equipment's
+access names the harness that reaches it, and the harness's own connector or
+lead end is named alongside. That is two declarations sharing exact nets, and
+nothing more — whether the two housings mate is a separate statement, and the
+graph reports its absence as a finding rather than assuming either way.

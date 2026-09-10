@@ -13,12 +13,8 @@
  */
 const PFAssembly = (() => {
   const {svg, activate, short, localName} = PFUI;
-  const MARGIN = 60, BODY = 210, HEADER = 46, ROW = 26, GAP = 46, TAB = 13;
-
-  // The equipment an interconnection drawing of this scope is about: the
-  // assemblies and modules it contains, not the components inside them.
-  const equipment = (ctx, scope) => ctx.merged.design.instances
-    .filter(instance => instance.parent === scope && instance.kind === "module");
+  const elk = new ELK();
+  const HEADER = 46, ROW = 22, TAB = 13;
 
   // What this scope can show physically, and what it cannot. `unavailable` is a
   // statement about the recorded data, never about the reader's right to ask:
@@ -28,16 +24,19 @@ const PFAssembly = (() => {
     // arrangement the viewer invented to make the boundaries readable.
     const loom = PF.loom(ctx.merged, scope);
     if (loom) return {provider: "loom", availability: "ready", label: "Loom layout", loom};
-    const bodies = equipment(ctx, scope);
-    const declared = bodies.filter(instance => PF.boundariesOf(ctx.merged, instance.path).length);
-    if (declared.length) return {provider: "interconnections",
-      // Equipment whose external access nobody declared is still drawn and
-      // counted, rather than left out to make the drawing look complete.
-      availability: declared.length === bodies.length ? "ready" : "partial",
-      label: "System interconnections", bodies, declared};
+    // What physically stands here and what runs between it. A scope with
+    // nothing to connect has no interconnections to show.
+    const plan = PF.interconnect(ctx.merged, scope);
+    if (plan.carriers.length || plan.bodies.some(body => body.access.length)) {
+      // A boundary nobody declared is a gap in the record, not a reason to
+      // leave the equipment out: it is drawn, and the gap is counted.
+      const undeclared = plan.carriers.some(carrier => carrier.ends.some(end => !end.access));
+      return {provider: "interconnections", availability: undeclared ? "partial" : "ready",
+        label: "System interconnections", plan};
+    }
     return {provider: "none", availability: "unavailable", label: "No layout recorded",
-      reason: bodies.length
-        ? `No physical layout has been authored for ${localName(scope)}, and none of its equipment declares where it is reached from outside.`
+      reason: plan.bodies.length
+        ? `No physical layout has been authored for ${localName(scope)}, and nothing here declares how it is connected or reached from outside.`
         : `No physical layout has been authored for ${localName(scope)}, so where its hardware sits and which run of harness carries what is not recorded.`};
   }
 
@@ -67,88 +66,242 @@ const PFAssembly = (() => {
     ctx.finish(ticket, {view: "assembly", provider: chosen.provider, availability: chosen.availability});
   }
 
-  // Equipment and the points where it is reached from outside. What runs
-  // between those points belongs to the harness that carries it and is not
-  // drawn here, so nothing on this sheet claims two boundaries are connected.
-  function interconnections(ctx, ticket, chosen) {
-    const canvas = PFUI.$("canvas"), merged = ctx.merged;
+  // Equipment, and the carriers that run between it. A harness is drawn as the
+  // connection it physically is, thick enough to read as a bundle and openable
+  // in place; what it contains stays inside it until you go in.
+  //
+  // The layouter arranges this the way it arranges a schematic. That makes the
+  // sheet readable and nothing more: no distance on it is a length, and two
+  // routes crossing join nothing.
+  async function interconnections(ctx, ticket, chosen) {
+    const canvas = PFUI.$("canvas"), merged = ctx.merged, plan = chosen.plan;
+    ctx.empty("");
+    // Routes carry their own label and their ends carry access marks, so the
+    // arrangement needs room between bodies rather than the tight packing a
+    // schematic wants.
+    const graph = {id: "assembly", layoutOptions: {"elk.algorithm": "layered",
+      "elk.direction": "RIGHT", "elk.spacing.nodeNode": "80",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "190", "elk.edgeRouting": "ORTHOGONAL",
+      "elk.spacing.edgeNode": "34", "elk.spacing.edgeEdge": "22",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "44",
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "22",
+      "elk.edgeLabels.placement": "CENTER", "elk.spacing.edgeLabel": "10",
+      "elk.padding": "[top=48,left=48,bottom=48,right=48]"},
+      children: [], edges: []};
+    const bodyOf = new Map(plan.bodies.map(body => [body.id, body]));
+    for (const body of plan.bodies) {
+      const identity = PF.identity(body.instance);
+      const lines = [localName(body.id), identity.type];
+      const width = Math.max(190, ...lines.map(line => line.length * 8 + 28),
+        ...body.access.map(one => label(one).length * 6.2 + 40));
+      const height = Math.max(74, HEADER + body.access.length * ROW + 10);
+      body.width = width; body.height = height;
+      graph.children.push({id: body.id, width, height,
+        layoutOptions: {"elk.portConstraints": "FREE"},
+        ports: body.access.map(one => ({id: `access:${one.id}`, width: TAB, height: TAB}))});
+    }
+    // A carrier with exactly two ends is one route. Anything else — a branched
+    // harness, a free end, a cable returning to its own equipment — keeps its
+    // own body on the sheet so every end it has can be drawn and reached.
+    for (const carrier of plan.carriers) {
+      const simple = carrier.ends.length === 2 && carrier.ends.every(end => end.at);
+      carrier.simple = simple;
+      if (simple) {
+        graph.edges.push({id: `route:${carrier.id}`, carrier, end: null,
+          labels: [caption(carrier)],
+          sources: [endpointId(carrier.ends[0])], targets: [endpointId(carrier.ends[1])]});
+        continue;
+      }
+      const height = Math.max(48, 24 + carrier.ends.length * 18);
+      const width = Math.max(150, localName(carrier.id).length * 8 + 28,
+        routeLabel(carrier).length * 6.4 + 24);
+      carrier.width = width;
+      graph.children.push({id: carrier.id, width, height,
+        layoutOptions: {"elk.portConstraints": "FREE"},
+        ports: carrier.ends.map(end => ({id: `hub:${end.id}`, width: 8, height: 8}))});
+      carrier.hub = true;
+      for (const end of carrier.ends) {
+        if (!end.at) continue;
+        graph.edges.push({id: `route:${end.id}`, carrier, end,
+          sources: [`hub:${end.id}`], targets: [endpointId(end)]});
+      }
+    }
+    const laid = await elk.layout(graph).catch(error => ({error}));
+    if (ctx.stale(ticket)) return;
+    if (laid.error) {
+      ctx.status(`Assembly layout failed: ${laid.error.message || laid.error}`);
+      ctx.finish(ticket, {view: "assembly", provider: "interconnections", availability: "error"});
+      return;
+    }
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `System interconnections of ${ctx.scope}`);
-    ctx.empty("");
-    let y = MARGIN, quietened = 0, undeclared = 0;
-    for (const instance of chosen.bodies) {
-      const access = PF.boundariesOf(merged, instance.path);
-      if (!access.length) undeclared += 1;
-      const height = Math.max(HEADER + 24, HEADER + access.length * ROW + 12);
-      const identity = PF.identity(instance);
-      const selected = ctx.selected.kind === "instances" && ctx.selected.id === instance.path;
+    const placed = new Map(laid.children.map(node => [node.id, node]));
+    let quietened = 0;
+
+    // Routes first, so the hardware they run between sits on top of them.
+    for (const edge of laid.edges || []) {
+      const {carrier, end} = graph.edges.find(one => one.id === edge.id);
+      const d = (edge.sections || []).map(section =>
+        [`M ${section.startPoint.x} ${section.startPoint.y}`,
+          ...(section.bendPoints || []).map(point => `L ${point.x} ${point.y}`),
+          `L ${section.endPoint.x} ${section.endPoint.y}`].join(" ")).join(" ");
+      if (!d) continue;
+      const domains = carrierDomains(ctx, carrier);
+      const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
+      // Only the members this end actually carries count as followed. A trunk
+      // that carries none of them is not on the potential being traced.
+      const followed = !quiet && carries(ctx, carrier, end);
+      const state = ctx.mark("instances", carrier.id);
+      const group = svg("g", {"data-carrier": carrier.id, "data-route": edge.id,
+        class: `carrier ${carrier.kind} ${state} ${quiet ? "quiet" : ""} ${followed ? "carrying" : ""}` +
+          (ctx.selected.kind === "instances" && ctx.selected.id === carrier.id ? " selected" : "")});
+      group.append(svg("path", {d, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
+      const hit = svg("path", {d, class: "carrier-hit"});
+      // Safe as the first click of a double-click: selecting a carrier says
+      // which assembly it is and never touches the potential being followed.
+      activate(hit, () => ctx.select("instances", carrier.id));
+      hit.addEventListener("dblclick", () => ctx.enter(carrier.id));
+      hit.setAttribute("aria-label", `${carrier.id} · ${routeLabel(carrier)}`);
+      group.append(hit, svg("title", {}, `${carrier.id}\n${routeLabel(carrier)}\nDouble-click to open it`));
+      const placedLabel = (edge.labels || [])[0];
+      if (placedLabel) {
+        const text = svg("text", {x: placedLabel.x + placedLabel.width / 2,
+          y: placedLabel.y + placedLabel.height - 3, "text-anchor": "middle",
+          class: "carrier-label"}, placedLabel.text);
+        text.addEventListener("click", () => ctx.select("instances", carrier.id));
+        text.addEventListener("dblclick", () => ctx.enter(carrier.id));
+        group.appendChild(text);
+      }
+      canvas.appendChild(group);
+    }
+
+    for (const carrier of plan.carriers.filter(one => one.hub)) {
+      const node = placed.get(carrier.id);
+      if (!node) continue;
+      const identity = PF.identity(carrier.instance);
+      const selected = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
+      const group = svg("g", {"data-carrier-body": carrier.id, transform: `translate(${node.x},${node.y})`});
+      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 6,
+        class: `box carrier-body ${ctx.mark("instances", carrier.id)} ${selected ? "selected" : ""}`});
+      activate(shape, () => ctx.select("instances", carrier.id));
+      shape.addEventListener("dblclick", () => ctx.enter(carrier.id));
+      shape.setAttribute("aria-label", `${carrier.id} · ${identity.type} · ${routeLabel(carrier)}`);
+      group.append(shape,
+        svg("text", {x: node.width / 2, y: 20, "text-anchor": "middle", class: "node-title"},
+          short(localName(carrier.id), 22)),
+        svg("text", {x: node.width / 2, y: 35, "text-anchor": "middle", class: "node-subtitle"},
+          short(routeLabel(carrier), 32)),
+        svg("title", {}, `${carrier.id}\n${identity.type}\nDouble-click to open it`));
+      // A free end is a fact about the harness, not an omission from the sheet.
+      for (const end of carrier.ends.filter(one => !one.at)) {
+        const port = (node.ports || []).find(one => one.id === `hub:${end.id}`);
+        if (!port) continue;
+        group.appendChild(svg("circle", {cx: port.x + 4, cy: port.y + 4, r: 5, class: "carrier-free-end"}));
+        group.appendChild(svg("title", {}, `${end.io || "end"} reaches nothing this drawing shows`));
+      }
+      canvas.appendChild(group);
+    }
+
+    for (const body of plan.bodies) {
+      const node = placed.get(body.id);
+      if (!node) continue;
+      const identity = PF.identity(body.instance);
+      const selected = ctx.selected.kind === "instances" && ctx.selected.id === body.id;
       const followed = [...ctx.highlight.ports].some(id => {
         const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-        return port && PF.within(port.instance, instance.path);
+        return port && PF.within(port.instance, body.id);
       });
-      const group = svg("g", {"data-equipment": instance.path, transform: `translate(${MARGIN},${y})`});
-      const body = svg("rect", {x: 0, y: 0, width: BODY, height,
-        class: `box assembly ${ctx.mark("instances", instance.path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
-      // Safe as the first click of a double-click: selecting equipment says
-      // what it is, and never replaces the potential being followed.
-      activate(body, () => ctx.select("instances", instance.path));
-      body.setAttribute("aria-label", `${instance.path} · ${identity.type}`);
-      body.addEventListener("dblclick", () => ctx.enter(instance.path));
-      group.append(body,
-        svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(instance.path), 22)),
+      const group = svg("g", {"data-equipment": body.id, transform: `translate(${node.x},${node.y})`});
+      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height,
+        class: `box ${body.instance.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
+          ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
+      activate(shape, () => ctx.select("instances", body.id));
+      shape.setAttribute("aria-label", `${body.id} · ${identity.type}`);
+      if (body.instance.kind === "module") shape.addEventListener("dblclick", () => ctx.enter(body.id));
+      group.append(shape,
+        svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(body.id), 22)),
         svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)));
-      if (!access.length)
-        group.appendChild(svg("text", {x: 14, y: HEADER + 16, class: "node-subtitle"},
-          "no external access declared"));
-      access.forEach((one, n) => {
-        const cy = HEADER + 6 + n * ROW + TAB / 2;
+      for (const one of body.access) {
+        const port = (node.ports || []).find(item => item.id === `access:${one.id}`);
+        if (!port) continue;
         const domains = accessDomains(ctx, one);
-        // A disabled domain quietens its access; the housing keeps its place.
         const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
         if (quiet) quietened += 1;
-        const carrying = one.contacts.some(contact =>
-          contact.port && ctx.highlight.ports.has(contact.port));
+        const carrying = one.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
+        const east = port.x > node.width / 2;
         const point = svg("g", {"data-boundary": one.id, "data-access-kind": one.kind,
           class: `boundary-access ${quiet ? "quiet" : ""} ${carrying ? "carrying" : ""}` +
             (ctx.selected.kind === "boundary" && ctx.selected.id === one.id ? " selected" : "")});
-        // The mark and its label are one target. A contact is a small thing to
-        // aim at, and a name beside it is part of the same access.
-        point.append(svg("rect", {x: BODY - TAB, y: cy - ROW / 2, width: 290, height: ROW,
+        const x = port.x + TAB / 2, y = port.y + TAB / 2;
+        // The mark and its name are one target, and the route ends on the same
+        // spot: without a hit area over both, the bundle takes the click meant
+        // for the connector it lands on.
+        const text = short(label(one), 34), reach = text.length * 6.2 + TAB * 2;
+        point.append(svg("rect", {x: east ? x - TAB : x - reach, y: y - ROW, width: reach, height: ROW * 1.5,
             class: "boundary-hit"}),
-          ...shape(one.kind, BODY - TAB / 2, cy),
-          svg("text", {x: BODY + TAB + 6, y: cy + 4, class: "boundary-label"},
-            short(`${PF.boundaryName(one)} · ${PF.accessKind(one.kind).toLowerCase()}`, 40)));
-        const exposed = PF.exposedContacts(one);
+          ...mark(one.kind, x - TAB / 2, y),
+          svg("text", {x: east ? x + TAB : x - TAB, y: y - 10,
+            "text-anchor": east ? "start" : "end", class: "boundary-label"}, text));
         activate(point, () => ctx.selectBoundary(one.id));
         point.setAttribute("aria-label", `${PF.boundaryName(one)} · ${PF.accessKind(one.kind)}` +
-          ` · ${exposed.length} of ${one.contacts.length} contacts carry ${one.io}`);
-        point.appendChild(svg("title", {}, [`${instance.path} · ${PF.boundaryName(one)}`,
+          ` · ${PF.exposedContacts(one).length} of ${one.contacts.length} contacts carry ${one.io}`);
+        point.appendChild(svg("title", {}, [`${body.id} · ${PF.boundaryName(one)}`,
           `${PF.accessKind(one.kind)} carrying ${one.io}`,
           one.termination && one.termination !== one.kind
             ? `Terminating on ${PF.accessKind(one.termination).toLowerCase()} inside`
             : null].filter(Boolean).join("\n")));
         group.appendChild(point);
-      });
+      }
       canvas.appendChild(group);
-      y += height + GAP;
     }
-    ctx.setLayout({width: MARGIN * 2 + BODY + 300, height: Math.max(y - GAP + MARGIN, 250)});
+    ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
 
-    const notices = ["arranged so the boundaries can be read; no distance here is a length"];
+    const notices = ["arranged so the connections can be read; no distance here is a length"];
+    const undeclared = plan.carriers.filter(carrier => carrier.ends.some(end => !end.access)).length;
     if (undeclared) notices.unshift(
-      `${undeclared} of ${chosen.bodies.length} pieces of equipment declare no external access`);
+      `${undeclared} carriers reach equipment without a declaration saying through what`);
     if (quietened) notices.push(`${quietened} access points are in a hidden domain`);
     ctx.notice(notices.join(" · "));
     ctx.status("");
     ctx.finish(ticket, {view: "assembly", provider: "interconnections",
-      availability: chosen.availability,
+      availability: chosen.availability, carriers: String(plan.carriers.length),
       boundaries: String(canvas.querySelectorAll("[data-boundary]").length)});
+  }
+  const endpointId = end => end.atAccess ? `access:${end.atAccess}` : end.at;
+  // A route says what it is and how much it carries. The layouter is told the
+  // caption's size so it keeps that room clear instead of printing over a box.
+  function caption(carrier) {
+    const text = short(`${localName(carrier.id)} · ${routeLabel(carrier)}`, 44);
+    return {id: `caption:${carrier.id}`, text, width: text.length * 5.9, height: 13};
+  }
+  const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;
+  const routeLabel = carrier => {
+    const cores = carrier.members.conductors;
+    return `${PF.identity(carrier.instance).type} · ${cores} ${cores === 1 ? "conductor" : "conductors"}`;
+  };
+  const carrierDomains = (ctx, carrier) => {
+    const domains = new Set();
+    for (const net of carrier.members.nets) {
+      const domain = ctx.merged.nets.get(net)?.domain;
+      if (domain) domains.add(domain);
+    }
+    return domains;
+  };
+  // Whether the followed potential runs through this route. For a branched
+  // carrier each end answers for itself, so returning to a parent highlights
+  // only the branches that actually carry what is being followed.
+  function carries(ctx, carrier, end) {
+    const {ports, segments} = ctx.highlight;
+    const members = end ? {ports: end.ports, nets: end.nets} : carrier.members;
+    if (!end && [...segments].some(id => carrier.members.segments.has(id))) return true;
+    if ([...ports].some(id => members.ports.has(id))) return true;
+    return [...ctx.highlight.nets].some(id => members.nets.has(id));
   }
 
   // Each kind of access gets its own mark, so a connector is not read as a set
   // of terminals. These distinguish what was recorded; none of them claims that
   // two halves mate.
-  function shape(kind, x, y) {
+  function mark(kind, x, y) {
     const half = TAB / 2;
     if (kind === "connector" || kind === "pads")
       return [svg("rect", {x, y: y - half, width: TAB, height: TAB, class: "boundary-mark"})];

@@ -33,6 +33,18 @@ async function view(page,name) {
   await page.locator(`button[data-view-choice="${name}"]`).click();
   await page.waitForFunction(n=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.view===n;},name);
 }
+// An orthogonal route bends, so the centre of its bounding box is usually off
+// the line. Aim at a point on the path itself, the way a reader does.
+async function clickRoute(page,selector,{count=1}={}) {
+  const target=page.locator(selector).first();
+  await target.evaluate(node=>node.scrollIntoView({block:'center',inline:'center'}));
+  const at=await target.evaluate(node=>{
+    const svg=node.ownerSVGElement, box=svg.getBoundingClientRect(), view=svg.viewBox.baseVal;
+    const point=node.getPointAtLength(node.getTotalLength()/2);
+    return {x:box.left+point.x*(box.width/view.width),y:box.top+point.y*(box.height/view.height)};
+  });
+  await page.mouse.click(at.x,at.y,{clickCount:count});
+}
 async function domains(page,...active) {
   for (const domain of ['electrical','fluidic']) {
     const toggle=page.locator(`button[data-domain-choice="${domain}"]`);
@@ -49,6 +61,7 @@ before(async()=>{
   execFileSync(pf,['build',join(root,'examples/harnessing/plant.star'),'-o',join(temp,'harness')]);
   execFileSync(pf,['build',join(root,'examples/stand-1/plant.star'),'-o',join(temp,'explicit')]);
   execFileSync(pf,['build',join(root,'examples/cabinet-io/plant.star'),'-o',join(temp,'cabinet-io')]);
+  execFileSync(pf,['build',join(root,'examples/branched-harness/plant.star'),'-o',join(temp,'branched')]);
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
     ['X1','X2','X3','X4'].map(name=>`Component("${name}", pins = {"1": signal})`).join('\n'));
   execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
@@ -994,15 +1007,15 @@ test('equipment shows where it is reached from outside, and a contact traces fro
   const canvas=()=>page.locator('#canvas');
   assert.equal(await canvas().getAttribute('data-provider'),'interconnections');
   assert.equal(await canvas().getAttribute('data-availability'),'partial',
-    'equipment that declares no external access is counted, not hidden');
+    'a carrier reaching equipment through nothing declared is counted, not hidden');
   assert.match(await page.locator('#view-notice').innerText(),
-    /declare no external access[\s\S]*no distance here is a length/);
+    /without a declaration saying through what[\s\S]*no distance here is a length/);
 
-  // Every declared access is on the sheet, told apart by what it physically is.
+  // Equipment carries the access marks. A harness is a carrier here, so its own
+  // ends are the ends of its route rather than points on a body.
   const points=page.locator('#canvas [data-boundary]');
-  assert.equal(await points.count(),4);
   assert.deepEqual((await points.evaluateAll(ns=>ns.map(n=>n.dataset.accessKind))).sort(),
-    ['connector','connector','entry','leads']);
+    ['connector','entry']);
 
   // The cabinet's connector, from the stand root.
   const connector=page.locator('#canvas [data-boundary$="X10:face~connector"]');
@@ -1013,6 +1026,8 @@ test('equipment shows where it is reached from outside, and a contact traces fro
   const detail=await page.locator('#detail').innerText();
   assert.match(detail,/Connector · x10/);
   assert.match(detail,/not a mating claim/,'being on one net is not evidence of a mated pair');
+  // The harness that lands here is named, and so is the end it lands through.
+  assert.match(detail,/Reached by[\s\S]*W-FIELD-1[\s\S]*through its X1.face connector/);
   const rows=page.locator('#detail .contact-table tbody tr');
   assert.equal(await rows.count(),8,'the whole connector, not only the exposed subset');
 
@@ -1057,9 +1072,87 @@ test('equipment shows where it is reached from outside, and a contact traces fro
   await domains(page);
   assert.equal(await page.locator('#canvas [data-equipment]').count(),bodies,
     'filtering connections never removes hardware from a physical drawing');
-  assert.equal(await page.locator('#canvas .boundary-access.quiet').count(),4);
+  assert.equal(await page.locator('#canvas .boundary-access.quiet').count(),2);
+  assert(await page.locator('#canvas .carrier').count()>0,'and the carriers keep their place too');
   assert.match(await page.locator('#view-notice').innerText(),/access points are in a hidden domain/);
   await domains(page,'electrical','fluidic');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// Increment C's acceptance exercise: a harness is a connection in the drawing
+// above it — thick, openable in place, and carrying exactly what it carries.
+test('a harness is drawn as the connection it is, and opens where it is drawn',async()=>{
+  const {page,errors}=await open('explicit');
+  await view(page,'assembly');
+  const route=page.locator('#canvas [data-carrier="plant/W-FIELD-1"]');
+  assert(await route.count()>0,'the stand shows CAB-1 connected to JB-1 by W-FIELD-1');
+  assert.match(await route.first().locator('.carrier-label').textContent(),/W-FIELD-1 · Harness · 8 conductors/);
+  // A bundle is heavier than a single cable, because that is what it is.
+  const weight=selector=>page.locator(selector).first().evaluate(n=>
+    parseFloat(getComputedStyle(n.querySelector('.carrier-casing')).strokeWidth));
+  assert(await weight('#canvas [data-carrier="plant/W-FIELD-1"]')>await weight('#canvas [data-carrier="plant/W101"]'),
+    'a harness reads as a bundle beside an ordinary cable');
+
+  // Clicking says which assembly it is and leaves the trace alone; the second
+  // click of a double-click opens it.
+  await page.locator('#canvas [data-boundary$="X10:face~connector"]').click();await ready(page);
+  await page.locator('#detail .contact-table tbody tr').first().click();await ready(page);
+  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  await clickRoute(page,'#canvas [data-carrier="plant/W-FIELD-1"] .carrier-hit');await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed,
+    'selecting a carrier never replaces the potential being followed');
+  assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant');
+  assert(await page.locator('#canvas .carrier.carrying').count()>0,'and the routes carrying it say so');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-interconnections.png')});
+
+  await clickRoute(page,'#canvas [data-carrier="plant/W-FIELD-1"] .carrier-hit',{count:2});
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'assembly',
+    'opening a harness keeps the question being asked');
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed,
+    'and the potential being followed');
+
+  // Parent connectivity is unchanged: a harness is still a body there.
+  await page.locator('#breadcrumb button').first().click();await ready(page);
+  await view(page,'connectivity');
+  assert(await page.locator('#canvas g[data-instance="plant/W-FIELD-1"]').count()>0,
+    'the drawing that answers connectivity still draws the harness as the object it is');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a branched harness keeps one identity and highlights only the leg that carries',async()=>{
+  const {page,errors}=await open('branched');
+  await view(page,'assembly');
+  // Three ends is more than a two-ended route can show, so the carrier keeps a
+  // body — one body, not one cable per leg.
+  assert.equal(await page.locator('#canvas [data-carrier-body]').count(),1);
+  const routes=page.locator('#canvas [data-carrier="plant/W-TRUNK-1"]');
+  assert.equal(await routes.count(),3,'one carrier, three ends');
+  assert.equal(await page.locator('#canvas [data-boundary]').count(),3,
+    'each end lands on the connector its declaration names');
+
+  // Following one node's circuit lights the legs that carry it and no others.
+  await page.locator('#canvas [data-boundary*="NODE-A"]').click();await ready(page);
+  await page.locator('#detail .contact-table tbody tr').first().click();await ready(page);
+  const carrying=await routes.evaluateAll(ns=>ns.map(n=>
+    [n.dataset.route.includes('X3:face')?'leg-b':n.dataset.route.includes('X2:face')?'leg-a':'ctrl',
+      n.classList.contains('carrying')]));
+  assert.deepEqual(carrying.sort(),[['ctrl',true],['leg-a',true],['leg-b',false]],
+    'nothing joins the legs inside the harness, so one circuit does not reach both');
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-branched-harness.png')});
+
+  // The trace survives going into the harness and back out again.
+  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  await page.locator('#canvas [data-carrier-body] rect').dblclick();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-TRUNK-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
+  await page.locator('#breadcrumb button').first().click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
+  assert.equal(await routes.evaluateAll(ns=>ns.filter(n=>n.classList.contains('carrying')).length),2,
+    'and comes back to the same legs');
   assert.deepEqual(errors,[]);await page.close();
 });
 

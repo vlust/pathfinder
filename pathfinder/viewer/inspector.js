@@ -80,6 +80,7 @@ const PFInspector = (() => {
     if (!access.endpoint)
       panel.appendChild(el("p", "No physical termination is recorded for this access, so the rows below are the interface and the nets it names — not contacts on a connector nobody declared.", "hint"));
     panel.appendChild(el("p", "An access point says where this module is reached. It is not a mating claim: two halves are shown as mated only where the design says so.", "hint"));
+    landings(ctx, panel, access);
     panel.appendChild(el("h3", "Boundary of"));
     const of = el("ul", undefined, "record-list"), item = el("li");
     item.append(ctx.link("instances", access.scope, localName(access.scope)), ctx.badge("instances", access.scope));
@@ -100,6 +101,35 @@ const PFInspector = (() => {
       panel.appendChild(owners);
     }
     contactTable(ctx, panel, access);
+  }
+  // What lands on this access, from the drawing one level up. Both sides
+  // declared the same nets; neither declared that the housings fit together,
+  // so this says what reaches here and stops there.
+  function landings(ctx, panel, access) {
+    const parent = ctx.merged.instances.get(access.scope)?.parent;
+    const facing = ctx.plan(parent)?.facing.get(access.id) || [];
+    if (!facing.length) return;
+    panel.appendChild(el("h3", "Reached by"));
+    const list = el("ul", undefined, "record-list");
+    for (const {carrier, end, own, at} of facing) {
+      const item = el("li");
+      const other = own ? ctx.merged.boundaries.get(at) : null;
+      item.appendChild(ctx.link("instances", carrier, localName(carrier)));
+      item.appendChild(el("span", own
+        ? `this is its own ${PF.accessKind(end.access.kind).toLowerCase()} end`
+        : end.access
+          ? `through its ${PF.boundaryName(end.access)} ${PF.accessKind(end.access.kind).toLowerCase()}`
+          : "through an end no declaration describes", "conductor-meta"));
+      if (other) {
+        const link = button(`Open ${PF.boundaryName(other)} on ${localName(other.scope)}`,
+          () => ctx.selectBoundary(other.id));
+        item.appendChild(link);
+      } else if (end.access && !own) {
+        item.appendChild(button(`Open ${PF.boundaryName(end.access)}`, () => ctx.selectBoundary(end.access.id)));
+      }
+      list.appendChild(item);
+    }
+    panel.appendChild(list);
   }
   // Every contact of the group, whether this access exposes it or not. Hiding
   // the spares would describe an eight-way strip as a four-way one.

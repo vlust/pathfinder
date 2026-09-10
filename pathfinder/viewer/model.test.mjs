@@ -312,6 +312,44 @@ test('the stand resolves its real boundaries into the identities the drawing use
   assert.deepEqual(PF.boundariesOf(idx,'plant/TT-101'),[]);
 });
 
+test('the physical projection makes carriers connections and keeps their membership',()=>{
+  const plan = PF.interconnect(idx,'plant');
+  const carrier = name => plan.carriers.find(one=>one.id === `plant/${name}`);
+  const body = name => plan.bodies.find(one=>one.id === `plant/${name}`);
+  // A harness is a body in the drawing that answers connectivity and a bundle
+  // in the one that answers assembly. That difference is the whole point.
+  assert(carrier('W-FIELD-1'),'the harness is a carrier here');
+  assert(!body('W-FIELD-1'));
+  assert(PF.project(idx,'plant').boxes.some(box=>box.id === 'plant/W-FIELD-1'),
+    'and connectivity still draws it as the object it is');
+  assert(body('CAB-1') && body('JB-1'),'the cabinets are places, not connections');
+  assert.equal(carrier('W-FIELD-1').kind,'harness');
+  assert.equal(carrier('W101').kind,'cable');
+  assert.equal(carrier('L-001').kind,'cable','a tube is a connection too');
+
+  // Each end lands where a declaration on both sides names the same nets.
+  const ends = carrier('W-FIELD-1').ends;
+  assert.equal(ends.length,2);
+  assert.deepEqual(ends.map(end=>end.at),['plant/CAB-1','plant/JB-1']);
+  assert.deepEqual(ends.map(end=>PF.boundaryName(idx.boundaries.get(end.atAccess))),['X10.face','X2.a']);
+  assert.deepEqual(ends.map(end=>PF.boundaryName(end.access)),['X1.face','E1.b'],
+    'and the carrier keeps its own end as well as the one it reaches');
+  // What lands on a boundary is recorded from both sides, and says nothing
+  // about whether the two housings mate.
+  const facing = plan.facing.get(idx.boundaries.get(ends[0].atAccess).id);
+  assert.deepEqual(facing.map(one=>one.carrier),['plant/W-FIELD-1']);
+
+  // Membership is the carrier's own subtree, not everything on its potentials.
+  const members = carrier('W-FIELD-1').members;
+  assert.equal(members.conductors,8);
+  assert([...members.ports].every(id=>PF.within(idx.ports.get(id).instance,'plant/W-FIELD-1')));
+  const cabinetPort = idx.design.ports.find(port=>PF.within(port.instance,'plant/CAB-1'));
+  assert(!members.ports.has(cabinetPort.id),
+    'a shared potential does not pull the cabinet into the harness');
+  // A cable's shield returns inside itself and is not a place the cable goes.
+  assert.deepEqual(carrier('W101').ends.map(end=>end.at),['plant/TT-101','plant/JB-1']);
+});
+
 test('a read model the viewer does not know is read as no boundaries at all',()=>{
   for (const version of [0, PF.BOUNDARY_VERSION + 1, undefined]) {
     const idx = PF.index(boundaryDesign(version,[access('a')]));

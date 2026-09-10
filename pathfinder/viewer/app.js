@@ -68,6 +68,15 @@
     return lastProjection;
   }
   const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
+  // The physical projection of a scope, kept beside the logical one. The
+  // inspector reads it to say what lands on a boundary without the drawing
+  // having to be the one on screen.
+  const plans = new Map();
+  function assemblyPlan(path) {
+    if (!path) return null;
+    if (!plans.has(path)) plans.set(path, PF.interconnect(merged, path));
+    return plans.get(path);
+  }
   // The status line reports only what needs attention: a layout that is taking
   // long enough to notice, or one that failed. What the drawing contains is the
   // drawing's job to show, so a finished render says nothing.
@@ -89,7 +98,7 @@
     get changesOnly() { return changesOnly; },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
-    projection: viewProjection, drawnAs, snapshotFor, status,
+    projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor, status,
     select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, enter, setView,
     selectionPath, stale: ticket => ticket !== generation,
     empty: showEmpty, notice: showNotice,
@@ -113,7 +122,7 @@
         affected.add(path); path = merged.instances.get(path)?.parent;
       }
     }
-    lastProjection = null;
+    lastProjection = null; plans.clear();
     if (!merged.instances.has(scope)) scope = design.root;
     if (selected.kind === "connection") {
       if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
