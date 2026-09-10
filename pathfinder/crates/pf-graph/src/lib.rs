@@ -6,7 +6,7 @@ mod diff;
 mod model;
 mod review;
 
-pub use builder::Builder;
+pub use builder::{escape, unescape, Builder};
 pub use derive::GraphError;
 pub use diff::{diff, Changes, DesignDiff};
 pub use model::*;

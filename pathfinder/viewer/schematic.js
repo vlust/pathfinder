@@ -60,6 +60,37 @@ const PFSchematic = (() => {
       'stroke-dasharray':`5 ${colour.colours.length===3?19:10}`,'stroke-dashoffset':-i*8})));
     target.appendChild(group);
   }
+  // Continuity inside a component says which of its pins are one node, and a
+  // straight line between each pair says that badly twice over: five pins on a
+  // jumper bar become a fan of separate wires converging on one, and two pins
+  // on the same side of the box are joined along the border, where there is
+  // nothing to see. So each node gets a spine inside the box and every pin on
+  // it takes a stub out to that spine, which is what a bar inside a terminal
+  // is. Nodes never share a spine, because sharing one would say they are one.
+  function internalRoutes(box, placed) {
+    const at = new Map((placed.ports || []).map(port => [port.id, {x: port.x + 3, y: port.y + 3}]));
+    const root = new Map(), find = id => { while (root.get(id) !== id) id = root.get(id); return id; };
+    for (const {a, b} of box.internalSegments) {
+      for (const id of [a.id, b.id]) if (!root.has(id)) root.set(id, id);
+      root.set(find(a.id), find(b.id));
+    }
+    const nodes = new Map();
+    for (const id of root.keys()) {
+      if (!nodes.has(find(id))) nodes.set(find(id), []);
+      if (at.has(id)) nodes.get(find(id)).push(at.get(id));
+    }
+    // A node whose pins share one row needs no spine: the stub is already the
+    // whole connection, and bending it would only add a corner to a straight line.
+    const spread = [...nodes].filter(([, pins]) => pins.some(pin => pin.y !== pins[0].y))
+      .sort((a, b) => Math.min(...a[1].map(p => p.y)) - Math.min(...b[1].map(p => p.y)));
+    const spine = new Map(spread.map(([node], i) => [node, placed.width * (i + 1) / (spread.length + 1)]));
+    return new Map(box.internalSegments.map(({segment, a, b}) => {
+      const from = at.get(a.id), to = at.get(b.id), x = spine.get(find(a.id));
+      return [segment.id, x === undefined
+        ? `M ${from.x} ${from.y} L ${to.x} ${to.y}`
+        : `M ${from.x} ${from.y} H ${x} V ${to.y} H ${to.x}`];
+    }));
+  }
   // ELK routes orthogonal polylines. Mark their intersections using authored
   // nets, not the transitive potential (two wires joined elsewhere still cross).
   function crossings(routes, edgeMap) {
@@ -350,9 +381,12 @@ const PFSchematic = (() => {
         const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>ctx.enter(path)); }
         group.appendChild(rect);
-        for (const {segment,a,b} of box.internalSegments) {
-          const from=placed.ports.find(p=>p.id===a.id),to=placed.ports.find(p=>p.id===b.id);
-          const d=`M ${from.x+3} ${from.y+3} L ${to.x+3} ${to.y+3}`;
+        // Pins of one node share their spine, so a followed or changed segment
+        // is drawn over the quiet ones rather than under them.
+        const routes=internalRoutes(box,placed);
+        const attention=({segment})=>(mark("segments",segment.id)?1:0)+(ctx.highlight.segments.has(segment.id)?2:0);
+        for (const {segment,a,b} of [...box.internalSegments].sort((x,y)=>attention(x)-attention(y))) {
+          const d=routes.get(segment.id);
           const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("segments",segment.id)} ${ctx.highlight.segments.has(segment.id)?"highlight":""}`,"data-segment-id":segment.id});
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${segment.kind} · ${a.name} to ${b.name}`});
           activate(hit,()=>ctx.select("segments",segment.id));

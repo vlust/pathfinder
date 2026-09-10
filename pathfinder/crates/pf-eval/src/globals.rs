@@ -35,10 +35,54 @@ pub(crate) fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a S
         .ok_or_else(|| anyhow!("Pathfinder evaluator context is missing"))
 }
 
-fn net(domain: Domain, name: Option<&str>, eval: &Evaluator) -> anyhow::Result<NetValue> {
+/// A net is named either by the author, in their own words, or by the parts
+/// Pathfinder joins itself — an instance and its pin, an io lead and its field.
+/// Joining is where the separator escaping belongs, so a composed name reads
+/// back the way it was written while its ID keeps what makes it unique.
+enum NetName {
+    Authored(String),
+    Composed(String),
+}
+
+fn net_name(value: Option<Value>, label: &str) -> anyhow::Result<Option<NetName>> {
+    let Some(value) = value.filter(|v| !v.is_none()) else {
+        return Ok(None);
+    };
+    if let Some(text) = value.unpack_str() {
+        return Ok(Some(NetName::Authored(text.to_owned())));
+    }
+    let parts = ListRef::from_value(value)
+        .ok_or_else(|| anyhow!("{label} must be a string, a list of name parts, or None"))?;
+    ensure!(!parts.is_empty(), "{label} needs at least one part");
+    let joined = parts
+        .iter()
+        .map(|part| {
+            part.unpack_str()
+                .map(implicit_name)
+                .ok_or_else(|| anyhow!("{label} parts must be strings"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .join(".");
+    Ok(Some(NetName::Composed(joined)))
+}
+
+fn net(domain: Domain, name: Option<Value>, eval: &Evaluator) -> anyhow::Result<NetValue> {
     let store = store(eval)?;
     store.require_instance()?;
-    let id = store.state.borrow_mut().builder.net(domain, name)?;
+    let label = net_name(
+        name,
+        if domain == Domain::Electrical {
+            "net name"
+        } else {
+            "line name"
+        },
+    )?;
+    let mut state = store.state.borrow_mut();
+    let id = match label {
+        None => state.builder.net(domain, None)?,
+        Some(NetName::Authored(value)) => state.builder.net(domain, Some(&value))?,
+        Some(NetName::Composed(value)) => state.builder.composed_net(domain, &value)?,
+    };
     Ok(NetValue { id, domain })
 }
 
@@ -141,8 +185,10 @@ fn quantity<'v>(value: Value<'v>, unit: &str, heap: Heap<'v>) -> anyhow::Result<
 
 /// Dots separate the component and pin in implicit net names; escape authored
 /// dots and percent signs so `a.b:c` and `a:b.c` cannot produce the same net ID.
+/// The graph reads the escaping back off the composed name, so it stays an
+/// identity mechanism and never reaches a drawing or a report.
 pub(crate) fn implicit_name(value: &str) -> String {
-    value.replace('%', "%25").replace('.', "%2E")
+    pf_graph::escape(value)
 }
 
 pub(crate) fn number(value: &serde_json::Value, label: &str) -> anyhow::Result<f64> {
@@ -479,19 +525,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     }
 
     fn Net(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
-        net(
-            Domain::Electrical,
-            optional_string(name, "net name")?.as_deref(),
-            eval,
-        )
+        net(Domain::Electrical, name, eval)
     }
 
     fn Line(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
-        net(
-            Domain::Fluidic,
-            optional_string(name, "line name")?.as_deref(),
-            eval,
-        )
+        net(Domain::Fluidic, name, eval)
     }
 
     fn Part(#[starlark(kwargs)] kwargs: Value) -> anyhow::Result<PartValue> {
@@ -726,9 +764,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let net = match supplied {
                 Some(net) => net,
                 None => NetValue {
-                    id: state.builder.net(
+                    id: state.builder.composed_net(
                         Domain::Electrical,
-                        Some(&format!("{}.{}", implicit_name(name), implicit_name(&pin))),
+                        &format!("{}.{}", implicit_name(name), implicit_name(&pin)),
                     )?,
                     domain: Domain::Electrical,
                 },

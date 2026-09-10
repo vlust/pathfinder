@@ -153,8 +153,11 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                 fail(type_name + ": attribute " + key + " is not allowed")
             if value != None:
                 resolved[key] = value
-        connected = {pin: supplied.get(pin) if supplied.get(pin) != None else domain(
-            name.replace("%", "%25").replace(".", "%2E") + "." + pin.replace("%", "%25").replace(".", "%2E"))
+        # An unconnected pin still has a potential, named after the component and
+        # the pin. Net() and Line() are given the parts rather than a joined
+        # string: joining is where a dot in a name has to be kept apart from the
+        # dot that separates the parts, and that is Pathfinder's business.
+        connected = {pin: supplied.get(pin) if supplied.get(pin) != None else domain([name, pin])
             for pin, domain in declared_pins.items()}
         # A pin's domain is checked even when the type has no continuity segments.
         for pin, value in connected.items():
