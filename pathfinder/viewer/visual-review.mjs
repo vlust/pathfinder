@@ -1,4 +1,4 @@
-// Capture every module and domain at native symbol size for visual review.
+// Capture every module in every domain set at native symbol size for review.
 // node viewer/visual-review.mjs out/stand-1 out/component-review
 import {chromium} from 'playwright';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -14,6 +14,15 @@ const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const ready=()=>page.waitForFunction(()=>document.getElementById('canvas').dataset.render||
   /failed/.test(document.getElementById('layout-status').textContent));
+// The domains are two independent toggles rather than one selector, so a
+// capture names the set it wants and presses whichever buttons disagree.
+async function setDomains(active){
+  for(const domain of PF.DOMAINS){
+    const toggle=page.locator(`button[data-domain-choice="${domain}"]`);
+    if(await toggle.getAttribute('aria-pressed')===String(active.includes(domain))) continue;
+    await toggle.click(); await ready();
+  }
+}
 const captures=[],sheets=[];
 await page.goto('file://'+root+'/'+input+'/index.html');await ready();
 const styles=await page.locator('style').allTextContents();
@@ -22,10 +31,11 @@ for(const module of design.instances.filter(i=>i.kind==='module')) {
   await page.locator(`#results button[data-result-id="${module.path}"]`).click();await ready();
   await page.getByRole('button',{name:'Open module',exact:true}).click();await ready();
   await page.locator('#search').fill('');
-  const domains=PF.instanceDomains(idx,module.path);
-  const lenses=domains.length>1?['overview','fluidic','electrical']:[PF.defaultLens(idx,module.path)];
-  for(const lens of lenses) {
-    await page.selectOption('#lens',lens);await ready();
+  const present=PF.instanceDomains(idx,module.path);
+  const masks=present.length>1?[PF.DOMAINS,['fluidic'],['electrical']]:[present.length?present:PF.DOMAINS];
+  for(const mask of masks) {
+    const label=mask.length===PF.DOMAINS.length?'both-domains':mask.join('+');
+    await setDomains(mask);await ready();
     const status=await page.locator('#layout-status').textContent();
     if(status.includes('failed')) {errors.push(status);continue;}
     const capture=await page.evaluate(()=>{
@@ -38,8 +48,8 @@ for(const module of design.instances.filter(i=>i.kind==='module')) {
       const clone=canvas.cloneNode(true);clone.removeAttribute('id');clone.removeAttribute('style');
       return {cards,sheet:clone.outerHTML};
     });
-    captures.push(...capture.cards.map(c=>({...c,scope:module.path,lens})));
-    sheets.push({scope:module.path,lens,svg:capture.sheet});
+    captures.push(...capture.cards.map(c=>({...c,scope:module.path,label})));
+    sheets.push({scope:module.path,label,svg:capture.sheet});
   }
 }
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
@@ -47,19 +57,19 @@ const css=styles.join('\n')+'\nbody{display:block;padding:16px;background:var(--
 const gallery=await browser.newPage({viewport:{width:1300,height:1000}});
 for(let i=0;i<captures.length;i+=12) {
  const cards=captures.slice(i,i+12);
- const html=`<!doctype html><html data-theme="light"><style>${css}</style><body><div class="review">${cards.map(c=>`<div class="card"><p>${esc(c.id)} · ${esc(c.lens)}</p>${c.svg}</div>`).join('')}</div></body></html>`;
+ const html=`<!doctype html><html data-theme="light"><style>${css}</style><body><div class="review">${cards.map(c=>`<div class="card"><p>${esc(c.id)} · ${esc(c.label)}</p>${c.svg}</div>`).join('')}</div></body></html>`;
  const file=`${root}/${output}/gallery-${String(i/12).padStart(2,'0')}`;
  writeFileSync(file+'.html',html);await gallery.setContent(html);await gallery.screenshot({path:file+'.png',fullPage:true});
 }
 for(const sheet of sheets) {
- const file=`${root}/${output}/${sheet.scope.replaceAll('/','_')}-${sheet.lens}`;
+ const file=`${root}/${output}/${sheet.scope.replaceAll('/','_')}-${sheet.label}`;
  writeFileSync(file+'.svg',sheet.svg.replace('>','><style>'+styles.join('\n')+'</style>'));
  await gallery.setContent(`<html data-theme="light"><style>${styles.join('\n')} body{display:block;padding:24px} svg{width:100%;height:auto}</style><body>${sheet.svg}</body></html>`);
  await gallery.screenshot({path:file+'.png',fullPage:true});
 }
-const links = sheets.map(sheet=>{const file=sheet.scope.replaceAll('/','_')+'-'+sheet.lens;return `<li><a href="${esc(file)}.svg">${esc(sheet.scope)} · ${esc(sheet.lens)}</a> · <a href="${esc(file)}.png">image</a></li>`;}).join('');
+const links = sheets.map(sheet=>{const file=sheet.scope.replaceAll('/','_')+'-'+sheet.label;return `<li><a href="${esc(file)}.svg">${esc(sheet.scope)} · ${esc(sheet.label)}</a> · <a href="${esc(file)}.png">image</a></li>`;}).join('');
 const galleries=Array.from({length:Math.ceil(captures.length/12)},(_,i)=>`<li><a href="gallery-${String(i).padStart(2,'0')}.html">Components ${i*12+1}–${Math.min(captures.length,i*12+12)}</a></li>`).join('');
 writeFileSync(`${root}/${output}/index.html`,`<!doctype html><html data-theme="light"><meta charset="utf-8"><title>Component visual review</title><style>${css} body{max-width:1100px;margin:auto} h1{margin:20px 0}</style><body><h1>Component visual review</h1><p>${design.instances.length} instances · ${sheets.length} drawings · ${captures.length} component presentations · ${errors.length} rendering errors</p><h2>Component gallery</h2><ul>${galleries}</ul><h2>Complete drawings</h2><ul>${links}</ul></body></html>`);
-writeFileSync(`${root}/${output}/inventory.json`,JSON.stringify({errors,sheets:sheets.map(({scope,lens})=>({scope,lens})),components:captures.map(({svg,...rest})=>rest)},null,2));
+writeFileSync(`${root}/${output}/inventory.json`,JSON.stringify({errors,sheets:sheets.map(({scope,label})=>({scope,label})),components:captures.map(({svg,...rest})=>rest)},null,2));
 console.log(JSON.stringify({errors,sheets:sheets.length,components:captures.length,galleries:Math.ceil(captures.length/12),output}));
 await browser.close();

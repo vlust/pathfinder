@@ -202,6 +202,49 @@ test('lenses filter contacts and connections without changing identity or connec
   assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,16,'a lens never changes a potential');
 });
 
+test('a domain set filters presentation only, and all four states are meaningful',()=>{
+  const before=PF.stable(design);
+  const both=PF.projectConnectivity(idx,'plant',PF.DOMAINS);
+  assert.deepEqual(both.hidden,{boxes:0,edges:0},'both domains hide nothing');
+  assert.deepEqual(PF.stable(PF.projectLens(idx,'plant','overview').boxes.map(b=>b.id)),
+    PF.stable(both.boxes.map(b=>b.id)),'an authored lens is read as the domain set it meant');
+  for(const domain of PF.DOMAINS) {
+    const one=PF.projectConnectivity(idx,'plant',[domain]);
+    assert.deepEqual(PF.stable(one.boxes.map(b=>b.id)),PF.stable(PF.projectLens(idx,'plant',domain).boxes.map(b=>b.id)));
+    assert(one.edges.every(edge=>edge.domain===domain));
+    assert(one.boxes.length<both.boxes.length || one.edges.length<both.edges.length);
+  }
+  // Neither domain is a state of its own: the connections go and the objects
+  // the graph classifies in neither domain stay, so the sheet is not a lie.
+  const neither=PF.projectConnectivity(idx,'plant',[]);
+  assert.deepEqual(neither.edges,[],'no domain, no connections');
+  assert.equal(neither.sockets.size,0,'and no contacts to click');
+  assert(neither.boxes.some(box=>box.id==='plant/FRAME'),'physical context with no connections remains');
+  assert(neither.boxes.every(box=>!PF.instanceDomains(idx,box.instance.path).length),
+    'everything left is classified in neither domain');
+  assert.equal(neither.hidden.boxes,both.boxes.length-neither.boxes.length,'what is hidden is counted, not forgotten');
+  assert.equal(PF.stable(design),before,'no filter writes to the graph');
+  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,16,
+    'and no filter changes a potential');
+  // Unknown or hostile domain names are not a third domain.
+  assert.deepEqual([...PF.domainSet(['electrical','__proto__','plumbing'])],['electrical']);
+  assert.deepEqual([...PF.domainSet(undefined)],[]);
+});
+
+test('a design opens on both domains unless its author named one',()=>{
+  assert.deepEqual([...PF.initialDomains(idx,'plant')],PF.DOMAINS,'no declaration is not a preference');
+  const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
+  root.properties.viewer={lens:'fluidic'};
+  assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],['fluidic']);
+  root.properties.viewer.lens='__proto__';
+  assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
+  // An assembly kind says where hardware lives. It seeded a lens once; it is
+  // not a standing instruction about which domains a reader may see.
+  root.properties.viewer={};
+  root.assembly.kind='Cabinet';
+  assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
+});
+
 test('authored documentation reaches the graph as plain paragraphs',()=>{
   const valve=idx.instances.get('plant/FV-201'),harness=idx.instances.get('plant/W-FIELD-1');
   assert.match(valve.doc,/^Normally closed solenoid valve/);

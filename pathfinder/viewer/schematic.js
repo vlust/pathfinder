@@ -10,35 +10,38 @@ const PFSchematic = (() => {
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
 
-  function renderLens(ctx, projection) {
-    const lens = ctx.lens, domain = PF.lenses[lens].domain, merged = ctx.merged;
-    PFUI.$("lens").value = lens;
-    PFUI.$("default-lens").hidden = !ctx.lensChosen;
-    PFUI.$("default-lens").title = `Default: ${PF.lenses[PF.defaultLens(merged,ctx.scope)].label}`;
-    PFUI.$("lens-context").textContent = `${PF.identity(merged.instances.get(ctx.scope)).type} · ${domain ? domainLabel(domain) : "All domains"} connectivity view`;
-    for (const d of ["electrical","fluidic"]) document.querySelector(`.legend-domain.${d}`).hidden = !!domain && domain !== d;
-    const electricalLegend=document.querySelector('.legend-domain.electrical');
-    electricalLegend.textContent=lens==='electrical'?'Wire colours · grey if unspecified':'Electrical';
-    electricalLegend.style.color=lens==='electrical'?'var(--muted)':'';
-    PFUI.$("legend-logical").hidden=lens!=='electrical';
-    PFUI.$("legend-route").hidden = true;
-    PFUI.$("show-overview").hidden = false;
+  // What this drawing is not showing, and why. Filtering never removes a fact
+  // from the design, so everything hidden is counted rather than forgotten.
+  function renderDomainState(ctx, projection) {
+    const active = ctx.domains, merged = ctx.merged;
     const messages = [];
-    if (projection.hidden.boxes || projection.hidden.edges) messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by this lens.`);
+    if (projection.hidden.boxes || projection.hidden.edges)
+      messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by the domain filter.`);
     const selected = ctx.selected, record = merged[selected.kind]?.get(selected.id);
     const domains = selected.kind === "instances" ? PF.instanceDomains(merged,selected.id) :
       selected.kind === "connection" ? [selected.edge?.domain].filter(Boolean) :
       [record?.domain || merged.nets.get(record?.a)?.domain].filter(Boolean);
-    if (domain && domains.length && !domains.includes(domain)) messages.push("Selection is outside this lens; its details remain available.");
-    if (domain) {
+    if (domains.length && !domains.some(domain=>active.has(domain)))
+      messages.push("Selection is outside the shown domains; its details remain available.");
+    // A followed potential survives a domain being switched off. Saying how much
+    // of it is out of sight is the difference between a filter and a loss.
+    if (active.size < PF.DOMAINS.length) {
       const idx = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
-      const hiddenPorts = [...ctx.highlight.ports].filter(id=>{const p=idx?.ports.get(id); return p && PF.within(p.instance,ctx.scope) && p.domain !== domain;}).length;
-      if (hiddenPorts) messages.push(`${hiddenPorts} highlighted ports in this module are in the other domain.`);
+      const hiddenPorts = [...ctx.highlight.ports].filter(id=>{
+        const port = idx?.ports.get(id);
+        return port && PF.within(port.instance,ctx.scope) && !active.has(port.domain);
+      }).length;
+      if (hiddenPorts) messages.push(`${hiddenPorts} highlighted ports in this module are in a hidden domain.`);
     }
-    PFUI.$("lens-hidden").textContent = messages.join(" "); PFUI.$("lens-notice").hidden = !messages.length;
-    PFUI.$("lens-empty").hidden = !!projection.boxes.length;
-    PFUI.$("lens-empty").textContent = `No objects to show in the ${PF.lenses[lens].label.toLowerCase()} lens. Try System overview or another module.`;
-    PFUI.$("canvas").setAttribute("aria-label",`${PF.lenses[lens].label} of ${ctx.scope}`);
+    // Both domains off is a state the reader chose, not a broken drawing: the
+    // connections go, the objects the graph classifies in neither stay.
+    if (!active.size) messages.unshift("No connection domains are selected, so no connections are drawn.");
+    ctx.notice(messages);
+    const label = active.size ? `${[...active].map(domainLabel).join(" and ")} connectivity` : "Connectivity";
+    ctx.empty(projection.boxes.length ? "" :
+      active.size ? `Nothing in this scope is connected in the ${[...active].map(domainLabel).join(" or ").toLowerCase()} domain. Try another domain or another module.`
+        : "No connection domains are selected, and nothing in this scope is drawn without them.");
+    PFUI.$("canvas").setAttribute("aria-label",`${label} of ${ctx.scope}`);
   }
   // A conductor is drawn as insulation inside a casing, so its colour survives
   // selection and comparison. A net connection has no conductor to draw: it is
@@ -154,10 +157,10 @@ const PFSchematic = (() => {
     return {paths, bridges, junctions};
   }
   async function render(ctx, ticket) {
-    const lens = ctx.lens, merged = ctx.merged;
+    const merged = ctx.merged, active = ctx.domains, electrical = active.has("electrical");
     const projection = ctx.projection();
     if (ctx.selected.kind === "connection") ctx.selected.edge = projection.edges.find(e=>e.id === ctx.selected.id) || ctx.selected.edge;
-    renderLens(ctx, projection);
+    renderDomainState(ctx, projection);
     let {boxes,edges,sockets} = projection;
     const {mark, stateOf, edgeState} = ctx;
     if (ctx.changesOnly) {
@@ -165,7 +168,6 @@ const PFSchematic = (() => {
       const connected=new Set(edges.flatMap(edge=>[sockets.get(edge.a).box,sockets.get(edge.b).box]));
       boxes=boxes.filter(box=>ctx.affected.has(box.id) || connected.has(box.id));
     }
-    const domain = PF.lenses[lens].domain;
     for(const box of boxes) {
       box.identity = box.instance ? PF.identity(box.instance) : null;
       const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s=>s.nets)) : null;
@@ -173,7 +175,7 @@ const PFSchematic = (() => {
       // relabelled: a highlight must not move the drawing it is read against.
       box.highlightCount = box.instance ? [...ctx.highlight.ports].filter(id=>{
         const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-        return port && PF.within(port.instance,box.instance.path) && (!domain || port.domain === domain) && (!boundaryNets || boundaryNets.has(port.net));
+        return port && PF.within(port.instance,box.instance.path) && active.has(port.domain) && (!boundaryNets || boundaryNets.has(port.net));
       }).length : 0;
       // Circuit-only purposes belong in the inspector; the drawing already
       // names those nets on its wires (not again in terminal/ferrule captions).
@@ -319,7 +321,7 @@ const PFSchematic = (() => {
           masks.set(under.id,mask); defs.appendChild(mask);
         }
         const classes=edgeClasses(bridge.edge), highlighted=/\b(highlight|selected)\b/.test(classes);
-        const physical=lens==='electrical' && bridge.edge.domain==='electrical' && !PF.edgeColour(merged,bridge.edge).logical;
+        const physical=electrical && bridge.edge.domain==='electrical' && !PF.edgeColour(merged,bridge.edge).logical;
         const stroke=physical ? (highlighted?7:4.5) : classes.includes('selected')?4.5:2.4;
         masks.get(under.id).appendChild(svg("path",{d:bridge.d,class:"crossing-cut",style:`stroke-width:${stroke+3}px`}));
       }
@@ -331,10 +333,10 @@ const PFSchematic = (() => {
         group.appendChild(ink);
         for(const section of route.sections || []) {
           const d=crossing.paths.get(section), classes=edgeClasses(edge);
-          if(lens==='electrical' && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge));
+          if(electrical && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge));
           else ink.append(svg("path",{d,class:classes}));
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`});
-          if(lens==='electrical') hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
+          if(electrical) hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
           activate(hit,()=>ctx.selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
         }
         for(const label of route.labels || []) {
@@ -390,7 +392,7 @@ const PFSchematic = (() => {
           const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("segments",segment.id)} ${ctx.highlight.segments.has(segment.id)?"highlight":""}`,"data-segment-id":segment.id});
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${segment.kind} · ${a.name} to ${b.name}`});
           activate(hit,()=>ctx.select("segments",segment.id));
-          if(lens==='electrical' && a.domain==='electrical') {
+          if(electrical && a.domain==='electrical') {
             paintWire(group,d,wire.getAttribute('class'),PF.edgeColour(merged,{segments:[segment.id],nets:[segment.a,segment.b],conductors:1}),{'data-segment-id':segment.id});
             hit.appendChild(svg('title',{},PF.wireColour(segment.attrs?.colour).label));
             group.appendChild(hit);
@@ -448,7 +450,7 @@ const PFSchematic = (() => {
         canvas.appendChild(group);
       }
       clearTimeout(slow); ctx.status("");
-      ctx.finish(ticket, {view:"schematic", lens});
+      ctx.finish(ticket, {view:"connectivity"});
     } catch(error) { clearTimeout(slow); if(!ctx.stale(ticket)) ctx.status(`Layout failed: ${error.message}`); }
   }
   return {render, paintWire, crossings};

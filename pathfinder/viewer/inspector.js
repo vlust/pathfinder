@@ -122,7 +122,7 @@ const PFInspector = (() => {
     const state = [...edge.segments.map(id=>ctx.mark("segments",id)), ...edge.nets.map(id=>ctx.mark("nets",id))].find(Boolean) || "";
     panel.appendChild(el("span", state ? `${STATES[state]} ${state}` : "", `diff-mark ${state}`));
     panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.conductors)}`, "detail-identity"));
-    if(ctx.lens==='electrical') panel.appendChild(el('p',PF.edgeColour(merged,edge).label,'hint'));
+    if(ctx.domains.has('electrical')) panel.appendChild(el('p',PF.edgeColour(merged,edge).label,'hint'));
     if (carrier?.doc) for (const paragraph of PF.paragraphs(carrier.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
     if (carrier) componentFacts(panel,carrier);
     for (const [label, socketId] of [["From", edge.a], ["To", edge.b]]) {
@@ -364,7 +364,7 @@ const PFInspector = (() => {
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
       componentFacts(panel,record);
       if (selected.boundary) panel.appendChild(el("p","These are this module’s exposed connections to its parent drawing, not an additional component.","hint"));
-      const chosen = PF.symbolFor(merged,record,ctx.lens), placed = ctx.drawnAs(id);
+      const chosen = PF.symbolFor(merged,record,PF.lensForDomains(ctx.domains)), placed = ctx.drawnAs(id);
       if (placed?.grouped) {
         panel.appendChild(el("p", "Independent domain drawings of one physical component.", "hint"));
         for (const part of placed.parts) panel.appendChild(el("p",

@@ -143,6 +143,7 @@ const UI: &str = include_str!("../../../viewer/ui.js");
 const INSPECTOR: &str = include_str!("../../../viewer/inspector.js");
 const SCHEMATIC: &str = include_str!("../../../viewer/schematic.js");
 const LOOM: &str = include_str!("../../../viewer/loom.js");
+const ASSEMBLY: &str = include_str!("../../../viewer/assembly.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 
@@ -179,6 +180,7 @@ pub fn render_html_against(
         ("__PF_INSPECTOR_JS__", INSPECTOR),
         ("__PF_SCHEMATIC_JS__", SCHEMATIC),
         ("__PF_LOOM_JS__", LOOM),
+        ("__PF_ASSEMBLY_JS__", ASSEMBLY),
         ("__PF_APP_JS__", APP),
     ];
     Ok(TEMPLATE

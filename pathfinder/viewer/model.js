@@ -3,10 +3,28 @@ const PF = (() => {
   const kinds = ["instances", "ports", "nets", "bundles", "segments", "nodes", "faces"];
   const key = (kind, record) => kind === "instances" ? record.path : kind === "faces" ? record.bundle : record.id;
   const within = (path, parent) => path === parent || path.startsWith(parent + "/");
+  // The two connection domains a design can be read in. They are independent:
+  // a drawing shows both, one, or neither, and neither is a mode the other
+  // falls back to.
+  const DOMAINS = ["electrical", "fluidic"];
+  // Authored graphs still carry a lens, which was one choice where there are
+  // now two toggles. It is read as a domain set and never written back.
   const lenses = {
     overview: {label:"System overview", domain:null},
     electrical: {label:"Electrical", domain:"electrical"},
     fluidic: {label:"Fluidic system", domain:"fluidic"},
+  };
+  const domainSet = value => {
+    const active = value instanceof Set ? value : new Set(Array.isArray(value) ? value : []);
+    return new Set(DOMAINS.filter(domain => active.has(domain)));
+  };
+  const domainsForLens = lens => new Set(lenses[lens]?.domain ? [lenses[lens].domain] : DOMAINS);
+  // Symbol overrides are authored per lens, so a domain set has to name the
+  // drawing it asks for. One domain asks for that domain's art; every other
+  // set asks for the shared frame the overview named.
+  const lensForDomains = domains => {
+    const active = domainSet(domains);
+    return active.size === 1 ? [...active][0] : "overview";
   };
   const textValue = value => typeof value === "string" ? value.trim() : "";
   function humanize(value) {
@@ -562,25 +580,44 @@ const PF = (() => {
       unrouted: inside.filter(path => !carried.has(path)),
       conductorsOf};
   }
-  // A lens changes presentation only. The original graph and trace index stay intact.
-  function projectLens(idx, scope, lens) {
-    const full = project(idx,scope), domain = lenses[lens]?.domain;
-    if (!domain) return {...full, boxes:attachSymbols(idx,full.boxes,lens), hidden:{boxes:0,edges:0}};
+  // Domain filtering changes presentation only. The original graph and trace
+  // index stay intact, so what is hidden is still connected and still counted.
+  //
+  // With no domain enabled the drawing keeps the objects the graph classifies
+  // in neither domain: a design with its connections turned off is a design
+  // whose hardware is still there, not an empty sheet.
+  function projectConnectivity(idx, scope, domains) {
+    const active = domainSet(domains), lens = lensForDomains(active);
+    const full = project(idx,scope);
+    if (active.size === DOMAINS.length)
+      return {...full, domains:active, boxes:attachSymbols(idx,full.boxes,lens), hidden:{boxes:0,edges:0}};
     const sockets = new Map();
     for (const [id,s] of full.sockets) {
-      const nets = s.nets.filter(net=>idx.nets.get(net)?.domain === domain);
-      if (nets.length) sockets.set(id,{...s,nets,domain,ports:s.ports.filter(port=>idx.ports.get(port)?.domain === domain)});
+      const nets = s.nets.filter(net=>active.has(idx.nets.get(net)?.domain));
+      if (!nets.length) continue;
+      sockets.set(id,{...s, nets, domain:idx.nets.get(nets[0])?.domain || s.domain,
+        ports:s.ports.filter(port=>active.has(idx.ports.get(port)?.domain))});
     }
     const boxes = full.boxes.map(box=>({...box,sockets:box.sockets.map(s=>sockets.get(s.id)).filter(Boolean)})).filter(box=>{
       if (box.sockets.length) return true;
       if (box.boundary) return false;
       if (!box.instance) return false;
       const domains = instanceDomains(idx,box.instance.path);
-      return !domains.length || domains.includes(domain);
+      return !domains.length || domains.some(domain=>active.has(domain));
     });
-    const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
+    const edges = full.edges.filter(edge=>active.has(edge.domain) && sockets.has(edge.a) && sockets.has(edge.b));
     attachSymbols(idx,boxes,lens);
-    return {boxes,sockets,edges,hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
+    return {boxes,sockets,edges,domains:active,
+      hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
+  }
+  // Reads an authored lens as the domain set it always meant.
+  const projectLens = (idx, scope, lens) => projectConnectivity(idx, scope, domainsForLens(lens));
+  // What a design opens on. Only an authored lens seeds the domains, and only
+  // once: after that the toggles are the reader's, and entering a cabinet is
+  // not an occasion to change what they asked to see.
+  function initialDomains(idx, path) {
+    const declared = idx.instances.get(path)?.properties?.viewer?.lens;
+    return Object.hasOwn(lenses, declared) ? domainsForLens(declared) : new Set(DOMAINS);
   }
   // Display swatches, not a core-assignment standard or inferred wire material.
   const wireSwatches = {BK:'#171717',WH:'#ffffff',BN:'#87502d',RD:'#d52b28',
@@ -607,6 +644,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, domainsForLens, lensForDomains, initialDomains, projectConnectivity, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

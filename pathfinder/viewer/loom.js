@@ -14,36 +14,21 @@ const PFLoom = (() => {
   const {svg, activate, short, localName, quantity} = PFUI;
   const MARGIN = 120, BAND = 11;
 
-  function render(ctx, ticket) {
+  // Called by the Assembly dispatch with the capability it already resolved, so
+  // the sheet never has to decide whether it is the right drawing for a scope.
+  function render(ctx, ticket, capability) {
     const canvas = PFUI.$("canvas"), merged = ctx.merged, scope = ctx.scope;
-    const loom = PF.loom(merged, scope);
-    const instance = merged.instances.get(scope);
+    const loom = capability?.loom || PF.loom(merged, scope);
     canvas.replaceChildren();
-    PFUI.$("lens-notice").hidden = true;
-    // The lens buttons belong to the schematic; a loom is not a lens on one.
-    PFUI.$("show-overview").hidden = true;
-    PFUI.$("legend-route").hidden = false;
-    PFUI.$("legend-logical").hidden = true;
-    for (const d of ["electrical","fluidic"]) document.querySelector(`.legend-domain.${d}`).hidden = true;
     canvas.setAttribute("aria-label", `Loom of ${scope}`);
-    if (!loom) {
-      // A harness with no authored layout is not a harness routed nowhere.
-      // The schematic is still the drawing that answers connectivity.
-      PFUI.$("lens-empty").hidden = false;
-      PFUI.$("lens-empty").textContent =
-        `No physical layout has been authored for ${localName(scope)}, so where its hardware sits and which run of harness carries what is not recorded. Its schematic remains available.`;
-      ctx.setLayout({width: 400, height: 250});
-      ctx.status("");
-      ctx.finish(ticket, {view: "loom"});
-      return;
-    }
-    PFUI.$("lens-empty").hidden = true;
+    ctx.empty("");
     const {bounds} = loom;
     const width = bounds.maxX - bounds.minX + 2 * MARGIN, height = bounds.maxY - bounds.minY + 2 * MARGIN;
     const at = point => [point.at[0] - bounds.minX + MARGIN, point.at[1] - bounds.minY + MARGIN];
     ctx.setLayout({width: Math.max(width, 400), height: Math.max(height, 250)});
 
     // Sections first, so the hardware they run between sits on top of them.
+    let hiddenConductors = 0;
     for (const section of loom.sections) {
       if (!section.from || !section.to) continue;
       const [x1, y1] = at(section.from), [x2, y2] = at(section.to);
@@ -51,7 +36,11 @@ const PFLoom = (() => {
       const length = Math.hypot(x2 - x1, y2 - y1) || 1;
       const normal = [-(y2 - y1) / length, (x2 - x1) / length];
       const chosen = ctx.selected.kind === "section" && ctx.selected.id === section.id;
-      const followed = section.conductors.filter(({segment}) => ctx.highlight.segments.has(segment.id));
+      // A disabled domain quietens its overlay; the bundle it runs inside is
+      // physical and stays exactly where it is drawn.
+      const carried = section.conductors.filter(({segment}) => ctx.highlight.segments.has(segment.id));
+      const followed = carried.filter(({segment}) => ctx.domains.has(merged.nets.get(segment.a)?.domain));
+      hiddenConductors += carried.length - followed.length;
       const group = svg("g", {"data-section": section.id, "data-carries": (section.carries || []).join(" ")});
       group.append(svg("path", {d, class: `route-casing ${chosen ? "selected" : ""} ${followed.length ? "carrying" : ""}`}),
         svg("path", {d, class: "route-fill"}));
@@ -135,14 +124,14 @@ const PFLoom = (() => {
     const notices = [];
     if (loom.unrouted.length) notices.push(
       `${loom.unrouted.length} of ${loom.routed.length + loom.unrouted.length} cables and wires are on no route section: ${loom.unrouted.map(localName).join(", ")}`);
+    if (hiddenConductors) notices.push(
+      `${hiddenConductors} followed conductors run through this loom in a hidden domain`);
     if (!ctx.highlight.segments.size) notices.push("follow a conductor to see it exposed through its own route");
     if (loom.layout.source) notices.push(loom.layout.source);
-    PFUI.$("lens-hidden").textContent = notices.join(" · ");
-    PFUI.$("lens-notice").hidden = !notices.length;
-    PFUI.$("lens-context").textContent =
-      `${PF.identity(instance).type} · physical layout · ${loom.sections.length} route sections`;
+    ctx.notice(notices.join(" · "));
     ctx.status("");
-    ctx.finish(ticket, {view: "loom"});
+    ctx.finish(ticket, {view: "assembly", provider: "loom", availability: "ready",
+      sections: String(loom.sections.length)});
   }
   return {render};
 })();

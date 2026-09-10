@@ -27,6 +27,21 @@ async function enter(page,id) {
   await page.locator(`#instances button[data-open-instance="${id}"]`).click();
   await page.waitForFunction(id=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.scope===id;},id);
 }
+// The view and the domains are two independent controls, and both are always
+// on screen: a test asks for a state rather than for a control to appear.
+async function view(page,name) {
+  await page.locator(`button[data-view-choice="${name}"]`).click();
+  await page.waitForFunction(n=>{const c=document.getElementById('canvas');return c.dataset.render&&c.dataset.view===n;},name);
+}
+async function domains(page,...active) {
+  for (const domain of ['electrical','fluidic']) {
+    const toggle=page.locator(`button[data-domain-choice="${domain}"]`);
+    if (await toggle.getAttribute('aria-pressed')===String(active.includes(domain))) continue;
+    await toggle.click();await ready(page);
+  }
+  assert.equal(await page.locator('#canvas').getAttribute('data-domains'),
+    ['electrical','fluidic'].filter(d=>active.includes(d)).join('+') || 'none');
+}
 before(async()=>{
   temp=mkdtempSync(join(tmpdir(),'pf-browser-'));
   build('one');build('two','--config','n_probes=2','--against',artifact('one','design.json'));
@@ -416,7 +431,7 @@ test('mixed components group independent symbols and keep pure domain drawings c
   await page.keyboard.press('Escape'); await ready(page);
   await valve().locator('.box').click(); await ready(page);
   for (const [lens,name,ports] of [['fluidic','pf.valve',['a','b']],['electrical','pf.coil',['A1','A2']]]) {
-    await page.selectOption('#lens',lens); await ready(page);
+    await domains(page,lens);
     assert.equal(await valve().getAttribute('data-symbol'),name);
     assert.equal(await valve().locator('[data-symbol-part],.symbol-group').count(),0);
     assert.deepEqual((await valve().locator('circle').evaluateAll(nodes=>nodes.map(n=>n.dataset.portId.split(':').at(-1)))).sort(),ports);
@@ -429,7 +444,7 @@ test('mixed components group independent symbols and keep pure domain drawings c
     await page.locator('#fit').click();
     await page.screenshot({path:join(root,`out/viewer-symbol-sheet-${lens}.png`)});
   }
-  await page.selectOption('#lens','overview'); await ready(page);
+  await domains(page,'electrical','fluidic');
   assert.equal(await valve().locator('[data-symbol-part]').count(),2);
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-symbol-overview.png')});
@@ -469,8 +484,11 @@ test('parent net tags highlight independently, and cable conductors stay visible
   await page.selectOption('#theme','dark');
   await page.screenshot({path:join(root,'out/viewer-parent-nets-dark.png')});
   await page.selectOption('#theme','light');
-  await page.selectOption('#lens','fluidic');await ready(page);
+  await domains(page,'fluidic');
   assert.equal(await page.locator('#canvas g[data-instance="@boundary:rtd"]').count(),0);
+  // The domain set now follows the reader rather than the scope, so the cable
+  // below is read with the domain that carries it turned back on.
+  await domains(page,'electrical','fluidic');
   await page.keyboard.press('Escape');await ready(page);
   await page.locator('#search').fill('plant/W101');
   await page.locator('#results button[data-result-id="plant/W101"]').click();await ready(page);
@@ -848,7 +866,7 @@ test('a cable with no stated construction paints a named scheme and credits it',
 test('a connection with no authored conductor stays a quiet hairline, not a second kind of wire',async()=>{
   const {page,errors}=await open('one');
   await enter(page,'plant/CAB-1');
-  await page.locator('#lens').selectOption('electrical');await ready(page);
+  await domains(page,'electrical');
   assert.equal(await page.locator('#legend-logical').isVisible(),true);
   const links=page.locator('#canvas path.edge.logical-link');
   assert(await links.count()>0);
@@ -865,8 +883,15 @@ test('a connection with no authored conductor stays a quiet hairline, not a seco
   assert.match(await links.first().locator('title').textContent(),/no conductor authored/);
   await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:1"]').click();await ready(page);
   assert(await page.locator('#canvas path.edge.logical-link.highlight').count()>0,'a followed potential still reads through');
-  await page.locator('#lens').selectOption('overview');await ready(page);
-  assert.equal(await page.locator('#canvas path.edge.logical-link').count(),0);
+  // Wire colour belongs to the electrical domain rather than to one drawing,
+  // so the combined view keeps both the conductors and this hairline.
+  await domains(page,'electrical','fluidic');
+  assert(await page.locator('#canvas path.edge.logical-link').count()>0,
+    'the combined view still distinguishes a connection nobody wired');
+  assert.equal(await page.locator('#legend-logical').isVisible(),true);
+  await domains(page,'fluidic');
+  assert.equal(await page.locator('#canvas path.edge.logical-link').count(),0,
+    'with electrical off there are no electrical connections to draw');
   assert.equal(await page.locator('#legend-logical').isVisible(),false);
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -888,11 +913,75 @@ test('electrical wires retain physical colours and stripes across selection and 
     assert.deepEqual(await read(),['rgb(255, 255, 255)','rgb(36, 105, 216)']);
     await page.screenshot({path:join(root,`out/viewer-wire-colours-${theme}.png`)});
   }
-  await page.locator('#lens').selectOption('overview');await ready(page);
-  assert.equal(await page.locator('#canvas .wire-paint').count(),0);
+  await domains(page,'electrical','fluidic');
+  assert(await page.locator('#canvas .wire-paint').count()>0,
+    'authored colours survive the combined view; a second domain hides no material');
+  await domains(page,'fluidic');
+  assert.equal(await page.locator('#canvas .wire-paint').count(),0,'with electrical off no conductor is drawn');
+  await domains(page,'electrical','fluidic');
   await enter(page,'plant/POWER-BREAKOUT');
   assert(await page.locator('#canvas [data-wire-colour="RD"]').count()>0);
   assert(await page.locator('#canvas [data-wire-colour="BK"]').count()>0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// The view and the domains are the reader's, not the scope's: every scope can
+// be asked either question, in any combination of domains, and the answer never
+// silently becomes a different question or loses the potential being followed.
+test('both views are selectable at every scope, and the four domain states all hold',async()=>{
+  const {page,errors}=await open('one');
+  const state=async()=>page.locator('#canvas').evaluate(canvas=>({...canvas.dataset}));
+  const pressed=name=>page.locator(`button[data-view-choice="${name}"]`).getAttribute('aria-pressed');
+  assert.deepEqual([(await state()).view,(await state()).domains],['connectivity','electrical+fluidic'],
+    'a design opens on connectivity with both domains');
+
+  // Both views are offered at the root and inside a cabinet that has no
+  // authored layout at all: missing data is a state inside the view, never a
+  // reason to take the control away or answer a different question.
+  for (const scope of ['plant','plant/CAB-1']) {
+    if (scope !== 'plant') await enter(page,scope);
+    for (const name of ['assembly','connectivity']) {
+      assert.equal(await page.locator(`button[data-view-choice="${name}"]`).isEnabled(),true,
+        `${scope} can still be asked for ${name}`);
+      await view(page,name);
+      assert.equal(await pressed(name),'true');
+      assert.equal((await state()).scope,scope,'asking a different question never moves the reader');
+    }
+  }
+  await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable',
+    'a cabinet with no recorded layout says so rather than showing its schematic');
+
+  // A followed potential is not a casualty of a filter. It survives the domain
+  // that carries it being switched off, and comes back when it is switched on.
+  await view(page,'connectivity');
+  await page.locator('#breadcrumb button').first().click();await ready(page);
+  await page.locator('#canvas circle[data-port-id]').first().click();await ready(page);
+  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  assert(Number(followed)>0);
+  const selection=await page.locator('#detail-title').textContent();
+  for (const set of [['electrical'],['fluidic'],[],['electrical','fluidic']]) {
+    await domains(page,...set);
+    assert.equal(await page.locator('#detail-title').textContent(),selection,
+      'a domain filter never changes what is selected');
+    assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed,
+      'nor how much of the design is on the followed potential');
+  }
+  await domains(page);
+  assert.equal(await page.locator('#canvas path.edge').count(),0,'no domain, no connections');
+  assert.match(await page.locator('#view-notice').innerText(),/No connection domains are selected/);
+  assert.equal(await page.locator('#canvas g[data-instance]').count()>0,true,
+    'the hardware the design classifies in neither domain stays on the sheet');
+  await page.screenshot({path:join(root,'out/viewer-domains-none.png')});
+  await page.getByRole('button',{name:'Show all domains'}).click();await ready(page);
+  assert.equal((await state()).domains,'electrical+fluidic');
+
+  // The domains are the reader's choice, so navigation does not revise them.
+  await domains(page,'fluidic');
+  await view(page,'assembly');
+  await enter(page,'plant/CAB-1');
+  assert.deepEqual([(await state()).view,(await state()).domains],['assembly','fluidic'],
+    'entering a cabinet keeps both the question and the domains');
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -903,24 +992,22 @@ test('a loom is another drawing of the same harness, not a second set of objects
   const page=(await browser.newPage({viewport:{width:1600,height:1000}}));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(artifact('harness','index.html')).href);await ready(page);
-  const drawing=name=>page.locator(`button[data-assembly-view="${name}"]`);
-  const open=async name=>{await drawing(name).click();
-    await page.waitForFunction(n=>document.getElementById('canvas').dataset.view===n,name);};
   await enter(page,'plant/SPLIT-HARNESS');
-  assert.equal(await drawing('loom').count(),1,'a harness offers its loom');
-  await open('loom');
+  await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'loom',
+    'an authored layout is the assembly of this harness');
   assert.equal(await page.locator('#canvas g[data-section]').count(),4,'four runs of harness');
   assert.equal(await page.locator('#canvas g[data-branch="B1"]').count(),1,'one breakout');
   assert.equal(await page.locator('#canvas g[data-placed="plant/SPLIT-HARNESS/SP1"]').count(),1,
     'a splice is placed hardware, not a point in the route');
-  assert.match(await page.locator('#lens-notice').innerText(),/W6/,
+  assert.match(await page.locator('#view-notice').innerText(),/W6/,
     'a wire nobody routed is named rather than left out');
 
   // One pin, followed in the schematic, is the same conductor in the loom.
-  await open('schematic');
+  await view(page,'connectivity');
   await page.locator('#canvas circle[data-port-id="plant/SPLIT-HARNESS/X1:2"]').click();
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.highlighted!=='0');
-  await open('loom');
+  await view(page,'assembly');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/SPLIT-HARNESS/X1:2',
     'switching drawings never changes what is selected');
   const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-segment-id="plant/SPLIT-HARNESS/W4/seg#0"]`).count();
@@ -956,12 +1043,18 @@ test('a loom is another drawing of the same harness, not a second set of objects
   await passing.click();
   assert.match(await page.locator('#detail').innerText(),/Routed 1000 mm · cut 1100 mm/);
 
-  // A harness nobody has drawn a layout for keeps its schematic and says so.
-  await enter(page,'plant/DATA-LINK');
-  await open('loom');
-  assert.match(await page.locator('#lens-empty').innerText(),
-    /No physical layout has been authored for DATA-LINK[\s\S]*schematic remains available/);
-  assert.deepEqual(errors,[]);
   await page.screenshot({path:join(root,'out/viewer-loom.png'),fullPage:true});
+
+  // A harness nobody has drawn a layout for keeps the view and says what is
+  // missing; Connectivity is offered rather than substituted.
+  await enter(page,'plant/DATA-LINK');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'assembly',
+    'entering a scope never changes the question being asked');
+  assert.match(await page.locator('#view-empty').innerText(),
+    /No physical layout has been authored for DATA-LINK/);
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  await page.getByRole('button',{name:'Open Connectivity'}).click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'connectivity');
+  assert.deepEqual(errors,[]);
   await page.close();
 });

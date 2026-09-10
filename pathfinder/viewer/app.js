@@ -7,7 +7,7 @@
  */
 "use strict";
 (() => {
-  const {$, el, button, localName, STATES} = PFUI;
+  const {$, el, button, localName, domainLabel, STATES} = PFUI;
   $("theme").value = document.documentElement.dataset.theme;
   $("theme").addEventListener("change", () => {
     document.documentElement.dataset.theme = $("theme").value;
@@ -18,15 +18,17 @@
   let current, old, merged, changes, affected;
   let scope = design.root, selected = {kind: "instances", id: design.root};
   const expanded = new Set([design.root]);
-  const lensByScope = new Map(), viewByScope = new Map();
-  const activeLens = () => lensByScope.get(scope) || PF.defaultLens(merged,scope);
-  // A drawing choice belongs to the assembly being drawn: a loom is a claim
-  // about one harness, not a mode the whole viewer is in.
-  const looms = path => {
-    const instance = merged.instances.get(path);
-    return !!instance?.layout || instance?.assembly?.kind === "Harness";
-  };
-  const activeView = () => looms(scope) && viewByScope.get(scope) === "loom" ? "loom" : "schematic";
+  // The view is the question being asked and the domains are which connection
+  // domains answer it. Both belong to the reader rather than to a scope: moving
+  // into a cabinet changes the object under study, never the question.
+  const VIEWS = {connectivity: "Connectivity", assembly: "Assembly"};
+  let view = "connectivity", domains = new Set(PF.DOMAINS);
+  // One viewport per drawing of one scope in one domain set. A table's scroll
+  // and a sheet's pan answer to different gestures, so they never share a slot.
+  const viewports = new Map();
+  const domainMask = () => PF.DOMAINS.filter(d => domains.has(d)).join("+") || "none";
+  const viewportKey = () => `${scope}|${view}|${domainMask()}`;
+  let shownViewport = null;
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
   let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
@@ -57,12 +59,12 @@
     }
     return null;
   }
-  // One projection per drawing and lens, so the inspector can say how an object
-  // is drawn without repeating the work the canvas already did.
+  // One projection per scope and domain set, so the inspector can say how an
+  // object is drawn without repeating the work the canvas already did.
   function viewProjection() {
-    const lens = activeLens();
-    if (!lastProjection || lastProjection.scope !== scope || lastProjection.lens !== lens)
-      lastProjection = Object.assign(PF.projectLens(merged,scope,lens),{scope,lens});
+    const mask = domainMask();
+    if (!lastProjection || lastProjection.scope !== scope || lastProjection.mask !== mask)
+      lastProjection = Object.assign(PF.projectConnectivity(merged,scope,domains),{scope,mask});
     return lastProjection;
   }
   const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
@@ -82,19 +84,19 @@
     get affected() { return affected; },
     get scope() { return scope; },
     get selected() { return selected; },
-    get lens() { return activeLens(); },
-    get lensChosen() { return lensByScope.has(scope); },
-    get view() { return activeView(); },
+    get domains() { return domains; },
+    get view() { return view; },
     get changesOnly() { return changesOnly; },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, drawnAs, snapshotFor, status,
     select, selectConnection, selectAspect, selectNet, followNet, enter, setView,
     selectionPath, stale: ticket => ticket !== generation,
-    setLayout(size) { lastLayout = size; applyZoom(); },
+    empty: showEmpty, notice: showNotice,
+    setLayout(size) { lastLayout = size; restoreViewport(); },
     finish(ticket, data) {
       if (ticket !== generation) return;
-      Object.assign($("canvas").dataset, {scope, lens: activeLens(), render: String(ticket),
+      Object.assign($("canvas").dataset, {scope, view, domains: domainMask(), render: String(ticket),
         highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, ...data});
       renderHighlightStatus();
     },
@@ -123,8 +125,7 @@
       if (!kept) selected = {kind:"instances", id:scope};
     } else if (!merged[selected.kind]?.has(selected.id)) selected = {kind:"instances", id:scope};
     for (const path of expanded) if (!merged.instances.has(path)) expanded.delete(path);
-    for (const path of lensByScope.keys()) if (!merged.instances.has(path)) lensByScope.delete(path);
-    for (const path of viewByScope.keys()) if (!merged.instances.has(path)) viewByScope.delete(path);
+    for (const key of viewports.keys()) if (!merged.instances.has(key.split("|")[0])) viewports.delete(key);
     $("summary").textContent = `${design.root} · ${design.instances.length} instances · ${design.ports.length} ports · ${design.nodes.length} nodes`;
     document.title = `${design.root} — Pathfinder`;
     $("comparison").hidden = !previous;
@@ -296,11 +297,32 @@
     renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
   }
   function enter(path) {
+    rememberViewport();
     scope = path; selected = {kind:"instances",id:path}; revealAncestors(path, true);
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas(); scrollTreeTo(path);
   }
+  // Changing the view changes the question, never the answer already found: the
+  // selection and the followed potential are the reader's place in the design.
   function setView(name) {
-    viewByScope.set(scope, name);
+    if (!Object.hasOwn(VIEWS, name) || name === view) return;
+    rememberViewport();
+    view = name;
+    renderViewChoice(); renderDetail(); renderCanvas();
+  }
+  // Each domain is its own switch. Turning one off never turns the other on,
+  // and turning both off is a state the viewer has to answer for rather than
+  // a state it refuses to enter.
+  function toggleDomain(domain) {
+    if (!PF.DOMAINS.includes(domain)) return;
+    rememberViewport();
+    if (domains.has(domain)) domains.delete(domain); else domains.add(domain);
+    lastProjection = null;
+    renderViewChoice(); renderDetail(); renderCanvas();
+  }
+  function setDomains(next) {
+    rememberViewport();
+    domains = PF.domainSet(next);
+    lastProjection = null;
     renderViewChoice(); renderDetail(); renderCanvas();
   }
   const renderDetail = () => PFInspector.render(ctx);
@@ -327,6 +349,23 @@
     stage.scrollLeft += after.left + held.x*zoom - x;
     stage.scrollTop += after.top + held.y*zoom - y;
   }
+  // A sheet keeps where it was left, per scope, drawing, and domain set: coming
+  // back to a drawing should return to the part of it that was being read, and
+  // two drawings of one scope have no reason to share a corner of the paper.
+  function rememberViewport() {
+    if (!shownViewport || !lastLayout) return;
+    const stage = $("components");
+    viewports.set(shownViewport, {zoom, left: stage.scrollLeft, top: stage.scrollTop});
+  }
+  function restoreViewport() {
+    const key = viewportKey();
+    if (key === shownViewport) { applyZoom(); return; }
+    shownViewport = key;
+    const saved = viewports.get(key);
+    if (saved) zoom = saved.zoom;
+    applyZoom();
+    if (saved) $("components").scrollTo(saved.left, saved.top);
+  }
   function fitToView() {
     if (!lastLayout) return;
     const stage = $("components");
@@ -344,29 +383,72 @@
     $("highlight-summary").textContent =
       `${circuit}${highlightPorts.size} ports across ${owners.size} objects${highlightSnapshot === "previous" ? " (previous build)" : ""}`;
   }
-  // Which drawings this assembly has. A lens chooses what a schematic shows and
-  // says nothing about a physical layout, so it belongs to the schematic alone.
+  // Both views are offered at every scope. Whether this scope has the data to
+  // answer either is the view's own business to report: a control that vanished
+  // when the answer was "nothing recorded" would hide the question as well.
   function renderViewChoice() {
-    const choices = $("view-choices"), available = looms(scope) ? ["schematic","loom"] : ["schematic"];
-    choices.hidden = available.length < 2;
-    choices.replaceChildren(...available.map(name => {
-      const choice = button({schematic:"Schematic", loom:"Loom"}[name], () => setView(name), "drawing-choice");
-      choice.dataset.assemblyView = name;
-      choice.setAttribute("aria-pressed", String(activeView() === name));
+    const focused = document.activeElement;
+    const restore = focused?.dataset?.viewChoice || focused?.dataset?.domainChoice;
+    $("view-choices").replaceChildren(...Object.entries(VIEWS).map(([name,label]) => {
+      const choice = button(label, () => setView(name), "toolbar-choice");
+      choice.dataset.viewChoice = name;
+      choice.setAttribute("aria-pressed", String(view === name));
       return choice;
     }));
-    $("lens-toolbar").hidden = activeView() !== "schematic";
+    $("domain-choices").replaceChildren(...PF.DOMAINS.map(domain => {
+      const choice = button(domainLabel(domain), () => toggleDomain(domain), "toolbar-choice");
+      choice.dataset.domainChoice = domain;
+      choice.setAttribute("aria-pressed", String(domains.has(domain)));
+      return choice;
+    }));
+    // Toggling a domain re-renders the control that was pressed, so the focus
+    // has to be put back on it or the keyboard loses its place mid-gesture.
+    if (restore) document.querySelector(
+      `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
+    renderViewContext();
+    renderLegend();
+  }
+  // The scope's own name for what is being shown. The renderers describe their
+  // content; naming the view and the scope is the shell's job.
+  function renderViewContext() {
+    const identity = PF.identity(merged.instances.get(scope));
+    const capability = view === "assembly" ? PFAssembly.capability(ctx, scope) : null;
+    $("view-context").textContent = [identity.type, VIEWS[view], capability?.label].filter(Boolean).join(" · ");
+  }
+  function renderLegend() {
+    for (const domain of PF.DOMAINS)
+      document.querySelector(`.legend-domain.${domain}`).hidden = !domains.has(domain);
+    // Wire colours are authored material, so the connectivity drawing paints
+    // them whenever the electrical domain is on — the combined view included.
+    const wired = domains.has("electrical") && view === "connectivity";
+    document.querySelector(".legend-domain.electrical").textContent =
+      wired ? "Wire colours · grey if unspecified" : "Electrical";
+    $("legend-logical").hidden = !wired;
+    $("legend-route").hidden = view !== "assembly";
+  }
+  // A message about what this drawing is not showing, and the toggles that
+  // would show it. It is a status line, never a replacement for the drawing.
+  function showNotice(messages) {
+    const lines = (Array.isArray(messages) ? messages : [messages]).filter(Boolean);
+    $("view-hidden").textContent = lines.join(" ");
+    $("view-notice").hidden = !lines.length;
+    $("show-all-domains").hidden = domains.size === PF.DOMAINS.length;
+  }
+  // What the drawing cannot show, said in the drawing's own place, with the
+  // actions that would answer the question a different way.
+  function showEmpty(text, actions = []) {
+    $("view-empty").hidden = !text;
+    $("view-empty-text").textContent = text || "";
+    $("view-empty-actions").replaceChildren(...actions.map(item => button(item.label, item.action, "empty-action")));
   }
   async function renderCanvas() {
     const ticket = ++generation;
     delete $("canvas").dataset.render;
     renderViewChoice();
-    if (activeView() === "loom") return PFLoom.render(ctx, ticket);
+    if (view === "assembly") return PFAssembly.render(ctx, ticket);
     await PFSchematic.render(ctx, ticket);
   }
-  $("lens").addEventListener("change",()=>{lensByScope.set(scope,$("lens").value);renderDetail();renderCanvas();});
-  $("default-lens").addEventListener("click",()=>{lensByScope.delete(scope);renderDetail();renderCanvas();});
-  $("show-overview").addEventListener("click",()=>{lensByScope.set(scope,"overview");renderDetail();renderCanvas();});
+  $("show-all-domains").addEventListener("click",()=>setDomains(PF.DOMAINS));
   $("search").addEventListener("input",renderSearch);
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
   function clearHighlight() {
@@ -422,7 +504,12 @@
   }
   stage.addEventListener("pointerup",endPan);
   stage.addEventListener("pointercancel",endPan);
-  refreshIndex();renderTree();renderViewChoice();renderDetail();renderCanvas();
+  refreshIndex();
+  // A design may still declare the lens it was written for. That seeds the
+  // domains once, at the door; from then on the toggles say what is shown, and
+  // no later rebuild or navigation quietly re-applies the author's choice.
+  domains = PF.initialDomains(merged, design.root);
+  renderTree();renderViewChoice();renderDetail();renderCanvas();
   if(location.protocol === "http:" || location.protocol === "https:") {
     let content=PF.stable(design);
     async function poll() {
