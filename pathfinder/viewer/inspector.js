@@ -73,13 +73,17 @@ const PFInspector = (() => {
     if (!access) return;
     const owner = merged.instances.get(access.scope);
     panel.appendChild(el("p", `${PF.accessKind(access.kind)} · ${access.io}`, "detail-identity"));
-    // The way in and what is behind it are two facts. An entry backed by
-    // terminals is still an entry, and the strip is not mounted on the wall.
-    if (access.termination && access.termination !== access.kind)
-      panel.appendChild(el("p", `Reached as ${PF.accessKind(access.kind).toLowerCase()}; the contacts behind it are ${PF.accessKind(access.termination).toLowerCase()} inside ${localName(access.scope)}.`, "hint"));
-    if (!access.endpoint)
-      panel.appendChild(el("p", "No physical termination is recorded for this access, so the rows below are the interface and the nets it names — not contacts on a connector nobody declared.", "hint"));
-    panel.appendChild(el("p", "An access point says where this module is reached. It is not a mating claim: two halves are shown as mated only where the design says so.", "hint"));
+    // The way in and what is behind it are two separate fields, so they are
+    // shown as two: an entry backed by terminals is still an entry, and saying
+    // so takes a row each rather than a sentence explaining the difference.
+    // Whether the two housings mate is a check the review engine answers, and
+    // its finding is below; nothing here asserts it either way.
+    factsTable(panel, "Declared", [
+      ["Reached as", PF.accessKind(access.kind)],
+      ["Terminates on", access.endpoint ? PF.accessKind(access.termination) : "not declared"],
+      ["Endpoint", access.endpoint
+        ? `${localName(access.endpoint.instance)}.${access.endpoint.name}` : "not declared"],
+    ]);
     landings(ctx, panel, access);
     panel.appendChild(el("h3", "Boundary of"));
     const of = el("ul", undefined, "record-list"), item = el("li");
@@ -174,9 +178,6 @@ const PFInspector = (() => {
       body.appendChild(row);
     }
     table.appendChild(body); panel.appendChild(table);
-    if (!access.endpoint) return;
-    const ports = access.contacts.filter(contact => contact.port);
-    panel.appendChild(el("p", `${ports.length} contacts resolve to physical ports on hardware this design already contains.`, "hint"));
   }
   function factsTable(panel, title, entries) {
     if (!entries.length) return;

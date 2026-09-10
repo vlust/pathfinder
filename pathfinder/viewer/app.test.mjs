@@ -1009,7 +1009,10 @@ test('equipment shows where it is reached from outside, and a contact traces fro
   assert.equal(await canvas().getAttribute('data-availability'),'partial',
     'a carrier reaching equipment through nothing declared is counted, not hidden');
   assert.match(await page.locator('#view-notice').innerText(),
-    /without a declaration saying through what[\s\S]*no distance here is a length/);
+    /carriers land where no endpoint is declared/,
+    'the notice counts what the design does not say and adds nothing of its own');
+  assert.match(await page.locator('#view-context').innerText(),/schematic arrangement/,
+    'the representation names itself rather than captioning every drawing');
 
   // Equipment carries the access marks. A harness is a carrier here, so its own
   // ends are the ends of its route rather than points on a body.
@@ -1025,7 +1028,11 @@ test('equipment shows where it is reached from outside, and a contact traces fro
     'reading a boundary never moves the reader into the cabinet');
   const detail=await page.locator('#detail').innerText();
   assert.match(detail,/Connector · x10/);
-  assert.match(detail,/not a mating claim/,'being on one net is not evidence of a mated pair');
+  // Being on one net is not evidence of a mated pair, and the panel does not
+  // claim it either way: whether these housings mate is a check, and the
+  // engine's finding about it is what the reader is shown.
+  assert.doesNotMatch(detail,/mate/i,'the panel asserts nothing about mating');
+  assert.match(await page.locator('#detail').innerText(),/Reached as[\s\S]*Connector/);
   // The harness that lands here is named, and so is the end it lands through.
   assert.match(detail,/Reached by[\s\S]*W-FIELD-1[\s\S]*through its X1.face connector/);
   const rows=page.locator('#detail .contact-table tbody tr');
@@ -1056,7 +1063,8 @@ test('equipment shows where it is reached from outside, and a contact traces fro
   await page.locator('#canvas [data-boundary$="X2:a~entry"]').click();await ready(page);
   const entry=await page.locator('#detail').innerText();
   assert.match(entry,/Entry · field/);
-  assert.match(entry,/the contacts behind it are terminals inside JB-1/);
+  // The way in and what is behind it are two declared fields, shown as two.
+  assert.match(entry,/Reached as[\s\S]*Entry[\s\S]*Terminates on[\s\S]*Terminals/);
   assert.match(entry,/Contacts owned by 8 components/,'a strip is a row of blocks, not one object');
   assert.equal(await page.locator('#detail .contact-table tbody tr').count(),8);
   assert.equal(await page.locator('#detail-title').textContent(),'X2.a');
@@ -1139,12 +1147,17 @@ test('a branched harness keeps one identity and highlights only the leg that car
     'each leg says which harness it is and what it carries');
   assert.equal(await page.locator('#canvas [data-boundary]').count(),3,
     'each landed leg reaches the connector its declaration names');
-  // The leg that is built and landed on nothing is drawn as what it is.
+  // The leg that is built and landed on nothing is drawn as what it is. Its
+  // label names the endpoint the design declares and says nothing more; the
+  // open mark carries the rest, and the key says what the mark means.
   assert.equal(await page.locator('#canvas [data-open-end]').count(),1);
-  assert.match(await page.locator('#canvas [data-open-end] .carrier-free-end').getAttribute('aria-label'),
-    /E4.b · landed on nothing/);
-  assert.match(await page.locator('#view-notice').innerText(),
-    /1 declared end reaches nothing this drawing shows/);
+  const loose=page.locator('#canvas [data-open-end]');
+  assert.equal(await loose.locator('.boundary-label').textContent(),'E4.b · leads');
+  assert.equal(await page.locator('#legend-open-end').isVisible(),true);
+  assert.match(await loose.locator('.carrier-free-end').getAttribute('aria-label'),
+    /E4.b · landed on nothing/,'what the mark shows, a reader who cannot see it is told');
+  assert.equal(await page.locator('#view-notice').isVisible(),false,
+    'every end here is declared, so there is nothing to report');
 
   // Following one node's circuit lights the legs that carry it and no others.
   await page.locator('#canvas [data-boundary*="NODE-A"]').click();await ready(page);
@@ -1232,7 +1245,7 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'assembly',
     'entering a scope never changes the question being asked');
   assert.match(await page.locator('#view-empty').innerText(),
-    /No physical layout has been authored for DATA-LINK/);
+    /No layout is authored for DATA-LINK/);
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
   await page.getByRole('button',{name:'Open Connectivity'}).click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'connectivity');

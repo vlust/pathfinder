@@ -32,12 +32,14 @@ const PFAssembly = (() => {
       // leave the equipment out: it is drawn, and the gap is counted.
       const undeclared = plan.carriers.some(carrier => carrier.ends.some(end => !end.access));
       return {provider: "interconnections", availability: undeclared ? "partial" : "ready",
-        label: "System interconnections", plan};
+        label: "System interconnections · schematic arrangement", plan};
     }
+    // With nothing to draw, words are the only channel left. They say what is
+    // missing and stop there.
     return {provider: "none", availability: "unavailable", label: "No layout recorded",
       reason: plan.bodies.length
-        ? `No physical layout has been authored for ${localName(scope)}, and nothing here declares how it is connected or reached from outside.`
-        : `No physical layout has been authored for ${localName(scope)}, so where its hardware sits and which run of harness carries what is not recorded.`};
+        ? `No layout is authored for ${localName(scope)}, and nothing it contains declares how it is connected or reached from outside.`
+        : `No layout is authored for ${localName(scope)}.`};
   }
 
   // The connection domains an access reaches, read from the nets its contacts
@@ -168,7 +170,7 @@ const PFAssembly = (() => {
       activate(hit, () => ctx.select("instances", carrier.id));
       hit.addEventListener("dblclick", () => ctx.enter(carrier.id));
       hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier, link)}`);
-      group.append(hit, svg("title", {}, `${carrier.id}\n${runLabel(carrier, link)}\nDouble-click to open it`));
+      group.append(hit, svg("title", {}, `${carrier.id}\n${runLabel(carrier, link)}`));
       const placedLabel = (edge.labels || [])[0];
       if (placedLabel) {
         const text = svg("text", {x: placedLabel.x + placedLabel.width / 2,
@@ -194,7 +196,8 @@ const PFAssembly = (() => {
       activate(ring, () => ctx.select("instances", carrier.id));
       ring.addEventListener("dblclick", () => ctx.enter(carrier.id));
       ring.setAttribute("aria-label", `${carrier.id} · ${PF.identity(carrier.instance).type}`);
-      group.append(ring, svg("title", {}, `${carrier.id}\nThe design leaves these ends common, so they are drawn meeting rather than run between in an order nobody stated.\nDouble-click to open it`));
+      group.append(ring, svg("title", {},
+        `${carrier.id}\n${carrier.ends.length} ends left common by this carrier`));
       canvas.appendChild(group);
     }
     // An end landed on nothing: the carrier has it, so the drawing shows it
@@ -210,8 +213,7 @@ const PFAssembly = (() => {
       const ring = svg("circle", {cx: x, cy: y, r: 6, class: "carrier-free-end"});
       activate(ring, () => end.access ? ctx.selectBoundary(end.access.id) : ctx.select("instances", carrier.id));
       ring.setAttribute("aria-label", `${carrier.id} · ${name} · landed on nothing`);
-      group.append(ring, svg("title", {},
-        `${carrier.id} · ${name}\nThis end is declared, and nothing this drawing shows is landed on it.`));
+      group.append(ring, svg("title", {}, `${carrier.id} · ${name}`));
       const caption = (node.labels || [])[0];
       if (caption) group.appendChild(svg("text", {x: node.x + caption.x + caption.width / 2,
         y: node.y + caption.y + caption.height - 2, "text-anchor": "middle", class: "boundary-label"},
@@ -273,12 +275,10 @@ const PFAssembly = (() => {
     }
     ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
 
-    const notices = ["arranged so the connections can be read; no distance here is a length"];
+    const notices = [];
     const undeclared = plan.carriers.filter(carrier => carrier.ends.some(end => !end.access)).length;
-    if (undeclared) notices.unshift(
-      `${undeclared} carriers reach equipment without a declaration saying through what`);
-    if (loose) notices.push(
-      `${loose} declared ${loose === 1 ? "end reaches" : "ends reach"} nothing this drawing shows`);
+    if (undeclared) notices.push(
+      `${undeclared} ${undeclared === 1 ? "carrier lands" : "carriers land"} where no endpoint is declared`);
     if (quietened) notices.push(`${quietened} access points are in a hidden domain`);
     ctx.notice(notices.join(" · "));
     ctx.status("");
@@ -294,10 +294,10 @@ const PFAssembly = (() => {
     const text = short(`${localName(carrier.id)} · ${runLabel(carrier, link)}`, 46);
     return {id: `caption:${carrier.id}`, text, width: text.length * 5.9, height: 13};
   }
+  // An end is named the way every other access is named. That nothing is landed
+  // on it is drawn — an open mark rather than a contact — and read from the key.
   function openCaption(end) {
-    const text = short(end.access
-      ? `${PF.boundaryName(end.access)} · ${PF.accessKind(end.access.kind).toLowerCase()}, landed on nothing`
-      : `${end.io} · landed on nothing`, 46);
+    const text = short(end.access ? label(end.access) : end.io, 46);
     return {id: `caption:${end.id}`, text, width: text.length * 5.9, height: 13};
   }
   const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;

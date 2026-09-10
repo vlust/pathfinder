@@ -452,6 +452,7 @@
     // Assembly chose decides which physical keys are worth showing.
     $("legend-route").hidden = capability?.provider !== "loom";
     $("legend-boundary").hidden = capability?.provider !== "interconnections";
+    $("legend-open-end").hidden = capability?.provider !== "interconnections";
   }
   // A message about what this drawing is not showing, and the toggles that
   // would show it. It is a status line, never a replacement for the drawing.

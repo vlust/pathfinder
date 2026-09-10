@@ -179,6 +179,7 @@
     .boundary-access.selected .boundary-label { fill:var(--ink); font-weight:700; }
     .boundary-access:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
     .legend-domain.boundary::before { content:"\25A0"; border:0; width:auto; }
+    .legend-domain.open-end::before { content:"\25CB"; border:0; width:auto; }
     .contact-table td:nth-child(2) { color:var(--ink); }
     .legend { color:var(--muted); font-size:.8rem; padding:.6rem 1rem; display:flex; gap:1rem; flex-wrap:wrap; }
     .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
@@ -394,7 +395,7 @@
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-domain boundary" id="legend-boundary" hidden>Access point · connector, terminals, entry, leads</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-domain boundary" id="legend-boundary" hidden>Access point · connector, terminals, entry, leads</span><span class="legend-domain open-end" id="legend-open-end" hidden>Open end · nothing landed on it</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>
