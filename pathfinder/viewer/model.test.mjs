@@ -280,6 +280,38 @@ test('boundary access is indexed by its own identity and by the module it belong
   assert.equal(PF.boundaryName(generic.boundaries.get('g')),'x10');
 });
 
+test('the stand resolves its real boundaries into the identities the drawing uses',()=>{
+  // The reviewed graph carries the resolver's own answer, so these are the
+  // contacts the viewer shows rather than ones it worked out for itself.
+  const cabinet = PF.boundariesOf(idx,'plant/CAB-1');
+  assert.equal(cabinet.length,1);
+  assert.equal(PF.boundaryName(cabinet[0]),'X10.face');
+  assert.equal(PF.accessKind(cabinet[0].kind),'Connector');
+  assert.equal(cabinet[0].contacts.length,8);
+  for (const contact of cabinet[0].contacts) {
+    const port = idx.ports.get(contact.port);
+    assert(port,`${contact.port} is one of the design's own ports`);
+    assert.equal(contact.net,port.net,'and carries the net that port is actually on');
+    assert.equal(contact.instance,port.instance);
+  }
+  // An entry is how the box is reached; the terminals are what is behind it,
+  // and they belong to eight separate blocks rather than one invented object.
+  const junction = PF.boundariesOf(idx,'plant/JB-1')[0];
+  assert.equal(junction.kind,'entry');
+  assert.equal(junction.termination,'terminals');
+  assert.equal(junction.owners.length,8);
+  assert(junction.owners.every(path=>idx.instances.has(path)));
+  // The harness reaches the cabinet and the box by different physical means,
+  // and neither access claims the two halves mate.
+  assert.deepEqual(PF.boundariesOf(idx,'plant/W-FIELD-1').map(a=>a.kind),['connector','leads']);
+  const shared = new Set(PF.boundariesOf(idx,'plant/W-FIELD-1')[0].contacts.map(c=>c.port));
+  assert(!cabinet[0].contacts.some(c=>shared.has(c.port)),
+    'two halves on one net are still two pieces of hardware');
+  // Nothing is a boundary that was not declared one.
+  assert.deepEqual(PF.boundariesOf(idx,'plant'),[]);
+  assert.deepEqual(PF.boundariesOf(idx,'plant/TT-101'),[]);
+});
+
 test('a read model the viewer does not know is read as no boundaries at all',()=>{
   for (const version of [0, PF.BOUNDARY_VERSION + 1, undefined]) {
     const idx = PF.index(boundaryDesign(version,[access('a')]));
