@@ -6,6 +6,7 @@
  * sections it actually runs through — the drawing exposes a wire rather than
  * filling the loom with every wire at once.
  *
+ * Placement-only assemblies use the same sheet without harness sections.
  * The coordinates come from the authored layout and are not measured. Every
  * dimension shown is the authored length of a section, and no length is ever
  * read back out of the drawing.
@@ -17,10 +18,15 @@ const PFLoom = (() => {
   // Called by the Assembly dispatch with the capability it already resolved, so
   // the sheet never has to decide whether it is the right drawing for a scope.
   function render(ctx, ticket, capability) {
-    const canvas = PFUI.$("canvas"), merged = ctx.merged, scope = ctx.scope;
-    const loom = capability?.loom || PF.loom(merged, scope);
+    const canvas = PFUI.$("canvas"), merged = capability.idx, scope = ctx.scope;
+    const provider = capability.provider;
+    const loom = capability.loom || {points: [{kind: "placement", instance: scope, at: [0, 0]}],
+      bounds: {minX: 0, maxX: 0, minY: 0, maxY: 0}, sections: [], routed: [], unrouted: [], layout: {}};
+    const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
+    const sameSnapshot = traced === merged;
+    const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
     canvas.replaceChildren();
-    canvas.setAttribute("aria-label", `Loom of ${scope}`);
+    canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
     ctx.empty("");
     const {bounds} = loom;
     const width = bounds.maxX - bounds.minX + 2 * MARGIN, height = bounds.maxY - bounds.minY + 2 * MARGIN;
@@ -38,7 +44,7 @@ const PFLoom = (() => {
       const chosen = ctx.selected.kind === "section" && ctx.selected.id === section.id;
       // A disabled domain quietens its overlay; the bundle it runs inside is
       // physical and stays exactly where it is drawn.
-      const carried = section.conductors.filter(({segment}) => ctx.highlight.segments.has(segment.id));
+      const carried = section.conductors.filter(({segment}) => sameSnapshot && ctx.highlight.segments.has(segment.id));
       const followed = carried.filter(({segment}) => ctx.domains.has(merged.nets.get(segment.a)?.domain));
       hiddenConductors += carried.length - followed.length;
       const group = svg("g", {"data-section": section.id, "data-carries": (section.carries || []).join(" ")});
@@ -102,36 +108,65 @@ const PFLoom = (() => {
       const identity = placed ? PF.identity(placed) : {type: "Missing"};
       const followed = [...ctx.highlight.ports].filter(id => {
         const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-        return port && PF.within(port.instance, point.instance);
+        return sameSnapshot && port && ctx.domains.has(port.domain) && PF.within(port.instance, point.instance);
       }).length;
       const selected = ctx.selected.kind === "instances" && ctx.selected.id === point.instance;
-      const [w, h] = [124, 40];
+      const representation = PF.views(merged, point.instance).find(one => !one.missing);
+      const [w, h] = [124, representation ? 146 : 40];
       const group = svg("g", {"data-placed": point.instance,
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`});
       const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h,
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.select("instances", point.instance));
       rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);
+      rect.addEventListener("dblclick", () => ctx.enter(point.instance));
       group.append(rect,
-        svg("text", {x: 0, y: -3, "text-anchor": "middle", class: "node-title"}, short(localName(point.instance), 16)),
-        svg("text", {x: 0, y: 13, "text-anchor": "middle", class: "node-subtitle"},
+        svg("text", {x: 0, y: -h / 2 + 17, "text-anchor": "middle", class: "node-title"}, short(localName(point.instance), 16)),
+        svg("text", {x: 0, y: -h / 2 + 33, "text-anchor": "middle", class: "node-subtitle"},
           short(point.label || identity.type, 20)),
         svg("title", {}, `${point.instance}\n${identity.type}${point.rotation ? `\nRotated ${point.rotation}°` : ""}`));
+      if (representation) {
+        const face = svg("svg", {x: -w / 2 + 12, y: -h / 2 + 44, width: w - 24, height: h - 56,
+          viewBox: `0 0 ${representation.width} ${representation.height}`,
+          "aria-label": `${representation.label} of ${point.instance}`, "data-representation": representation.id});
+        PFInspector.drawPhysical(ctx, face, representation, point.instance, {idx: merged, filterDomains: true});
+        face.appendChild(svg("title", {}, representation.source || "Authored component representation"));
+        group.appendChild(face);
+      }
       canvas.appendChild(group);
     }
 
     // What the layout does not say is said here rather than left out.
     const notices = [];
-    if (loom.unrouted.length) notices.push(
+    if (!ctx.domains.size) notices.push("No connection domains selected; physical hardware remains visible.");
+    const hiddenPorts = [...ctx.highlight.ports].filter(id => {
+      const port = traced?.ports.get(id);
+      return port && PF.within(port.instance, scope) && !ctx.domains.has(port.domain);
+    }).length;
+    if (provider !== "loom" && hiddenPorts)
+      notices.push(`${hiddenPorts} followed contacts are in a hidden domain`);
+    if (provider === "loom" && loom.unrouted.length) notices.push(
       `${loom.unrouted.length} of ${loom.routed.length + loom.unrouted.length} cables and wires are on no route section: ${loom.unrouted.map(localName).join(", ")}`);
     if (hiddenConductors) notices.push(
       `${hiddenConductors} followed conductors run through this loom in a hidden domain`);
-    if (!ctx.highlight.segments.size) notices.push("follow a conductor to see it exposed through its own route");
-    if (loom.layout.source) notices.push(loom.layout.source);
+    if (!sameSnapshot && ctx.highlight.ports.size)
+      notices.push("The followed potential belongs to another snapshot; its overlay is not shown on this layout.");
+    if (provider === "loom" && loom.sections.length && !ctx.highlight.segments.size)
+      notices.push("follow a conductor to see it exposed through its own route");
+    if (capability.unplaced?.length) notices.push(
+      `No placement recorded for: ${capability.unplaced.map(one => localName(one.path)).join(", ")}`);
+    if (provider !== "component") notices.push("Drawing coordinates: origin (0, 0), right/down; rotation clockwise. Placement distances are not measured.");
+    if (provider === "placements" && merged.instances.get(scope)?.assembly?.kind === "Board")
+      notices.push("Component placements only; board pads, tracks and layers are not available.");
+    if (capability.provenance) notices.push(capability.provenance);
+    if (!loom.points.length) ctx.empty(capability.unplaced?.length
+      ? "No component placements recorded in this layout."
+      : "This authored layout contains no placements or routes.");
     ctx.notice(notices.join(" · "));
     ctx.status("");
-    ctx.finish(ticket, {view: "assembly", provider: "loom", availability: "ready",
+    ctx.finish(ticket, {view: "assembly", provider, availability: capability.availability,
       sections: String(loom.sections.length)});
+    if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll:true});
   }
   return {render};
 })();

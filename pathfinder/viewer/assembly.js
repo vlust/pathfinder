@@ -22,8 +22,37 @@ const PFAssembly = (() => {
   function capability(ctx, scope) {
     // An authored layout is a claim about where hardware sits. It outranks an
     // arrangement the viewer invented to make the boundaries readable.
-    const loom = PF.loom(ctx.merged, scope);
-    if (loom) return {provider: "loom", availability: "ready", label: "Loom layout", loom};
+    const idx = ctx.snapshotFor("instances", scope), instance = idx.instances.get(scope);
+    const loom = PF.loom(idx, scope);
+    if (loom) {
+      const routed = loom.sections.length || loom.points.some(point => point.kind === "branch") ||
+        instance.assembly?.kind === "Harness";
+      const placed = loom.points.filter(point => point.kind === "placement");
+      const unplaced = [];
+      const omitted = parent => {
+        for (const child of idx.design.instances.filter(one => one.parent === parent)) {
+          if (placed.some(point => PF.within(child.path, point.instance)) ||
+              loom.routed.includes(child.path) || loom.unrouted.includes(child.path)) continue;
+          // Placing one descendant does not place all its siblings. A placed
+          // module, however, is one body whose contents stay inside it.
+          if (placed.some(point => PF.within(point.instance, child.path))) omitted(child.path);
+          else unplaced.push(child);
+        }
+      };
+      omitted(scope);
+      const partial = unplaced.length > 0 || (routed && loom.unrouted.length > 0);
+      return {provider: routed ? "loom" : "placements", availability: partial ? "partial" : "ready",
+        label: routed ? "Loom layout" : instance.assembly?.kind === "Cabinet" ? "Cabinet layout · component placements"
+          : "Component placements", provenance: loom.layout.source || "Authored Layout", loom, unplaced, idx};
+    }
+    const representation = PF.views(idx, scope).find(one => !one.missing);
+    if (instance.kind === "component" && representation)
+      return {provider: "component", availability: "ready", label: representation.label,
+        provenance: representation.source || "Authored component representation", representation, idx};
+    // Component faces and electrical edges do not establish board geometry.
+    if (instance.assembly?.kind === "Board")
+      return {provider: "none", availability: "unavailable", label: "Board layout not available",
+        reason: "Board layout not available. No board placement, pad, track, or layer mapping has been imported."};
     // What physically stands here and what runs between it. A scope with
     // nothing to connect has no interconnections to show.
     const plan = PF.interconnect(ctx.merged, scope);
@@ -55,7 +84,7 @@ const PFAssembly = (() => {
 
   function render(ctx, ticket) {
     const chosen = capability(ctx, ctx.scope);
-    if (chosen.provider === "loom") return PFLoom.render(ctx, ticket, chosen);
+    if (["loom", "placements", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
     if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
     // An absent layout is one fact about this scope, not a reason to send the
     // reader somewhere else: Connectivity is offered, never substituted.

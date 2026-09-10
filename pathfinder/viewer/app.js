@@ -223,10 +223,10 @@
         const viewing = el("span", "Viewing", "tree-viewing");
         row.setAttribute("aria-current", "location"); row.appendChild(viewing);
       }
-      if (instance.kind === "module") {
+      {
         const open = control("→", () => enter(instance.path), "tree-open", "open", `Open drawing ${instance.path}`);
         open.dataset.openInstance = instance.path; row.appendChild(open);
-      } else row.appendChild(el("span", undefined, "tree-spacer"));
+      }
       return item;
     }
     $("instances").replaceChildren(...(children.get(null) || []).map(branch).filter(Boolean));

@@ -9,6 +9,50 @@ const ELK=require('./elk.bundled.js');
 const design=JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url)));
 const idx=PF.index(design);
 
+test('opening a leaf preserves its own component and ports through domain filtering',()=>{
+  const leaf = design.instances.find(one => one.kind === 'component' && idx.instancePorts.get(one.path)?.length);
+  const before = PF.stable(design);
+  const projected = PF.projectConnectivity(idx, leaf.path, PF.DOMAINS);
+  assert.deepEqual(projected.boxes.map(one => one.id), [leaf.path]);
+  assert.deepEqual([...projected.sockets.values()].flatMap(one => one.ports).sort(),
+    idx.instancePorts.get(leaf.path).map(one => one.id).sort());
+  assert.equal(PF.projectConnectivity(idx, leaf.path, []).boxes.length, 0);
+  assert.equal(PF.stable(design), before);
+});
+
+test('Assembly distinguishes placement data, route data, an empty layout and missing board geometry',()=>{
+  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
+  runInNewContext(readFileSync(new URL('./assembly.js',import.meta.url),'utf8'),context);
+  const {capability} = context.module.exports;
+  const graph = {root:'p', instances:[{path:'p',kind:'module',assembly:{kind:'Cabinet'},
+    layout:{units:'mm',placements:[{instance:'p/X',at:[-20,30],rotation:90}]}},
+    {path:'p/X',parent:'p',kind:'component'}, {path:'p/M',parent:'p',kind:'component'}],
+    ports:[],nets:[],segments:[],nodes:[],bundles:[],faces:[]};
+  const choose = () => {
+    const current = PF.index(graph);
+    return capability({merged:idx,snapshotFor:()=>current},'p');
+  };
+  let result = choose();
+  assert.equal(result.provider,'placements');
+  assert.equal(result.availability,'partial');
+  assert.deepEqual(Array.from(result.unplaced,one=>one.path),['p/M']);
+  assert.equal(result.loom.points[0].rotation,90);
+  graph.instances.push({path:'p/M/A',parent:'p/M',kind:'component'},
+    {path:'p/M/B',parent:'p/M',kind:'component'});
+  graph.instances[0].layout.placements.push({instance:'p/M/A',at:[80,0]});
+  assert.deepEqual(Array.from(choose().unplaced,one=>one.path),['p/M/B'],
+    'placing one child of a module does not silently place its siblings');
+  graph.instances[0].assembly.kind='Harness';
+  assert.equal(choose().provider,'loom');
+  graph.instances[0].assembly.kind='Cabinet';
+  graph.instances.splice(1);graph.instances[0].layout.placements=[];
+  assert.equal(choose().availability,'ready','explicit empty data is still available');
+  graph.instances[0].assembly.kind='Board';delete graph.instances[0].layout;
+  result=choose();
+  assert.equal(result.availability,'unavailable');
+  assert.match(result.reason,/Board layout not available/);
+});
+
 test('crossings distinguish authored joins, separate nets, corners, and bundled conductors',()=>{
   const context = {PFUI:{}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);

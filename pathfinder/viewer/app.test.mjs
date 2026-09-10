@@ -62,12 +62,125 @@ before(async()=>{
   execFileSync(pf,['build',join(root,'examples/stand-1/plant.star'),'-o',join(temp,'explicit')]);
   execFileSync(pf,['build',join(root,'examples/cabinet-io/plant.star'),'-o',join(temp,'cabinet-io')]);
   execFileSync(pf,['build',join(root,'examples/branched-harness/plant.star'),'-o',join(temp,'branched')]);
+  execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'placements')]);
+  execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'removed-placements'),
+    '--config','include_cabinet=false',
+    '--against',artifact('placements','design.json')]);
+  execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'complete-placements'),
+    '--config','complete_layout=true','--against',artifact('placements','design.json')]);
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
     ['X1','X2','X3','X4'].map(name=>`Component("${name}", pins = {"1": signal})`).join('\n'));
   execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
+
+test('authored cabinet placements retain hardware, contact identities, and partial data across domains and scopes',async()=>{
+  const graph=JSON.parse(readFileSync(artifact('placements','design.json'),'utf8'));
+  assert(!(graph.findings || []).some(one=>one.check.startsWith('route-')),
+    'a placement-only cabinet never triggers harness route checks');
+  const {page,errors}=await open('placements');
+  await enter(page,'plant/CAB-1');await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
+  assert.match(await page.locator('#view-context').textContent(),/Cabinet layout/);
+  assert.match(await page.locator('#view-notice').textContent(),/UNPLACED/);
+  assert.equal(await page.locator('#canvas [data-section]').count(),0);
+  const geometry=()=>page.locator('#canvas [data-placed]').evaluateAll(nodes=>nodes.map(one=>
+    [one.dataset.placed,one.getAttribute('transform'),one.querySelector('rect.box').getAttribute('height')]));
+  const placed=await geometry();
+  assert.equal(placed.length,4);
+  const contact=page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/X1:1"]');
+  await contact.focus();await page.keyboard.press('Enter');await ready(page);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.portId),'plant/CAB-1/X1:1');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/X1:1');
+  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  assert.equal(followed,'2');
+  for (const set of [['electrical'],['fluidic'],[],['electrical','fluidic']]) {
+    await domains(page,...set);
+    assert.deepEqual(await geometry(),placed,'domains never move or remove placed hardware');
+    assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
+    assert.equal(await page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/V1:E"]').count(),Number(set.includes('electrical')));
+    assert.equal(await page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/V1:F"]').count(),Number(set.includes('fluidic')));
+    if (!set.includes('electrical')) {
+      assert.equal(await page.locator('#canvas .highlight').count(),0);
+      assert.match(await page.locator('#view-notice').textContent(),/2 followed contacts are in a hidden domain/);
+    }
+    if (!set.length) assert.match(await page.locator('#view-notice').textContent(),/No connection domains selected/);
+  }
+  await page.locator('#fit').click();
+  await page.screenshot({path:join(root,'out/viewer-placements.png')});
+  await enter(page,'plant/CAB-1/X1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'component');
+  assert.equal(await page.locator('#canvas .pin-region').count(),4);
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1/X1"]').count(),1);
+  assert.equal(await page.locator('#canvas circle[data-port-id]').count(),4);
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
+  await view(page,'assembly');await enter(page,'plant/CAB-1/PCB-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  assert.match(await page.locator('#view-empty').textContent(),/Board layout not available/);
+  assert.equal(await page.locator('#canvas path').count(),0,'circuit edges cannot stand in for board tracks');
+  await enter(page,'plant/CAB-1/PCB-1/P1');
+  const pad=page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/PCB-1/P1:1"]');
+  await pad.click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/PCB-1/P1:1');
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#canvas circle[data-port-id="plant/CAB-1/PCB-1/P1:1"].highlight').count(),1);
+  await view(page,'assembly');await enter(page,'plant/CAB-1/FRAME');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1/FRAME"]').count(),1);
+  await enter(page,'plant/EMPTY');await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
+  assert.match(await page.locator('#view-empty').textContent(),/contains no placements or routes/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('removed placement scopes use their previous contacts and never overlay them on a current layout',async()=>{
+  const {page,errors}=await open('removed-placements');
+  await view(page,'assembly');await enter(page,'plant/CAB-1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  await page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/X1:1"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-snapshot'),'previous');
+  assert.equal(await page.locator('#canvas .pin-region.highlight').count(),2);
+  await enter(page,'plant');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
+  assert.equal(await page.locator('#canvas [data-placed]').count(),3);
+  assert.equal(await page.locator('#canvas .highlight').count(),0);
+  assert.match(await page.locator('#view-notice').textContent(),/another snapshot/);
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'2');
+  await enter(page,'plant/CAB-1');
+  assert.equal(await page.locator('#canvas .pin-region.highlight').count(),2);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('review examples distinguish completed placements, partial nested modules, and placed board components',async()=>{
+  const {page,errors}=await open('complete-placements');
+  await enter(page,'plant/CAB-1');await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
+  assert.equal(await page.locator('#canvas [data-placed]').count(),5);
+  assert.doesNotMatch(await page.locator('#view-notice').textContent(),/No placement recorded/);
+  assert.equal(await page.locator('#canvas [data-placed="plant/CAB-1/UNPLACED"]').count(),1);
+  await enter(page,'plant/NESTED');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
+  assert.match(await page.locator('#view-notice').textContent(),/No placement recorded for: X2/);
+  assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"]').count(),1);
+  assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X2"]').count(),0);
+  await page.locator('#canvas .pin-region[data-port-id="plant/NESTED/BANK/X1:1"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'2');
+  await enter(page,'plant/NESTED/BANK');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  await view(page,'connectivity');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/NESTED/BANK/X2"] rect.highlight').count(),1);
+  await enter(page,'plant/PCB-PLACED');await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  assert.match(await page.locator('#view-notice').textContent(),/board pads, tracks and layers are not available/);
+  assert.equal(await page.locator('#canvas [data-placed="plant/PCB-PLACED/P1"]').count(),1);
+  await page.locator('#canvas .pin-region[data-port-id="plant/PCB-PLACED/P1:1"]').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/PCB-PLACED/P1:1');
+  assert.deepEqual(errors,[]);await page.close();
+});
 
 test('cabinet I/O example exposes every sourced library product and traces a terminal face to the field',async()=>{
   const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
@@ -1212,6 +1325,14 @@ test('a loom is another drawing of the same harness, not a second set of objects
     assert.equal(await page.locator(`#canvas g[data-placed="plant/SPLIT-HARNESS/${placed}"] rect.highlight`).count(),1,
       `${placed} is on the followed potential`);
   assert.equal(await page.locator('#canvas g[data-placed="plant/SPLIT-HARNESS/X3"] rect.highlight').count(),0);
+  const placements=()=>page.locator('#canvas [data-placed]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('transform')));
+  const geometry=await placements();
+  await domains(page);
+  assert.equal(await page.locator('#canvas .route-conductor, #canvas .highlight, #canvas .pin-region').count(),0);
+  assert.equal(await page.locator('#canvas [data-section]').count(),4,'neutral bundle bodies remain');
+  assert.deepEqual(await placements(),geometry);
+  await domains(page,'electrical','fluidic');
+  assert.equal(await exposed('S1'),1,'restoring the domain restores the same conductor');
 
   // A breakout divides the bundle; a splice divides a conductor.
   await page.locator('#canvas g[data-branch="B1"] circle').click();

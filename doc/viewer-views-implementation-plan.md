@@ -2,9 +2,9 @@
 
 Date: 2026-09-10
 
-Status: proposed implementation sequence. This document chanpges no application
-behavior. Review the controls and boundary interaction before implementing harness
-bundle rendering. The endpoint/exposure foundation is committed as `69e1005`.
+Status: stages A–C are committed; stage D's placement and component-view increment
+is implemented in the working tree. Scoped BOM (E), Validation (F), and migration
+cleanup (G) remain. The endpoint/exposure foundation is committed as `69e1005`.
 
 This plan is saved in the requested repository `doc/` directory. Existing project
 documentation remains in `docs/`; links below refer to those existing documents.
@@ -607,6 +607,29 @@ fixture splits by physical connectors; a traced contact highlights only its
 known carried branches and survives cabinet/harness/parent navigation.
 
 ### D. Detailed Assembly consistency
+
+Implemented: authored placement-only cabinet provider, shared component-face
+rendering and bound-contact selection in detailed Assembly, domain-filtered Loom
+and placement overlays, leaf Connectivity/Assembly navigation, snapshot-specific
+layout membership, and explicit empty/partial/missing states. The
+[`assembly-placements` proof](../examples/assembly-placements/README.md) records
+the existing coordinate semantics and the deferred PCB import contract. No graph
+schema, hardware records, or engineering rules changed.
+
+Review artifacts: `out/viewer-placements.png` and `out/viewer-loom.png`, generated
+by the browser acceptance suite. Real board geometry/import remains deferred as
+specified below; BOM and Validation are the next separate increments.
+
+Verification: all 68 viewer checks (36 model, 32 browser) and the Rust workspace
+suite pass. Browser checks include all Domain masks, retained hardware positions,
+contact identity across views, keyboard focus, partial/empty/missing layouts,
+Loom overlays, and removed scopes using their previous contacts. Cabinet and
+Loom screenshots were inspected; the existing golden graph is unchanged.
+
+Review follow-up: the example now includes a partial nested module, a board with
+component placements, and source-configured complete/removed-cabinet variants.
+The linked README gives a click-by-click walkthrough and rebuild commands for
+all review artifacts. Four focused browser scenarios pass against these examples.
 
 Files: Loom/provider integration, Layout/representation validation only as needed,
 cabinet and PCB fixtures, renderer tests.

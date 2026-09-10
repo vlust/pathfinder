@@ -363,8 +363,9 @@ const PFInspector = (() => {
   // side. Clicking a contact here does exactly what clicking its schematic pin
   // does, because both name one port; nothing about identity lives in the art.
   function renderPreview(ctx) {
-    const panel = PFUI.$("preview"), path = ctx.selectionPath(), merged = ctx.merged;
-    const available = path ? PF.views(merged, path) : [];
+    const panel = PFUI.$("preview"), path = ctx.selectionPath();
+    const idx = path ? ctx.snapshotFor("instances", path) : null;
+    const available = path ? PF.views(idx, path) : [];
     panel.hidden = !available.length;
     if (!available.length) return;
     const chosen = available.find(view => view.id === viewChoice.get(path)) || available[0];
@@ -392,6 +393,20 @@ const PFInspector = (() => {
     canvas.setAttribute("viewBox", `0 0 ${chosen.width} ${chosen.height}`);
     canvas.setAttribute("preserveAspectRatio", "xMidYMid meet");
     canvas.setAttribute("aria-label", `${chosen.label} of ${path}`);
+    drawPhysical(ctx, canvas, chosen, path);
+    if (held) canvas.querySelector(`.pin-region[data-region="${CSS.escape(held)}"]`)?.focus();
+    // Dimensions describe this component face, never its placement on a sheet.
+    const exposed = new Set((chosen.regions || []).map(region => region.contact));
+    const total = (idx.instancePorts?.get(path) || []).length;
+    note.replaceChildren(document.createTextNode([
+      `${round(chosen.width)} × ${round(chosen.height)} ${chosen.units}`,
+      total ? `${exposed.size} of ${total} contacts shown` : null,
+      (chosen.landmarks || []).length ? `landmarks: ${chosen.landmarks.map(l => l.label).join(", ")}` : null,
+      chosen.source].filter(Boolean).join(" · ")));
+  }
+  // Shared by the inspector and authored placement sheets. A region always
+  // resolves its recorded contact; rotating or scaling art changes no port ID.
+  function drawPhysical(ctx, canvas, chosen, path, {idx = ctx.snapshotFor("instances", path), filterDomains = false} = {}) {
     for (const stroke of chosen.draw)
       canvas.appendChild(svg("path", {d: stroke.d, class: `view-art ${stroke.fill && stroke.fill !== "none" ? "fill-" + stroke.fill : ""}`}));
     // A landmark is marked on the drawing and named beneath it. Naming it in
@@ -404,14 +419,17 @@ const PFInspector = (() => {
       canvas.appendChild(mark);
     }
     for (const region of chosen.regions || []) {
-      const port = merged.ports.get(`${path}:${region.contact}`);
-      const followed = port && ctx.highlight.ports.has(port.id);
+      const port = idx.ports.get(`${path}:${region.contact}`);
+      if (filterDomains && port && !ctx.domains.has(port.domain)) continue;
+      const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
+      const followed = port && traced === idx && ctx.highlight.ports.has(port.id);
       const picked = ctx.selected.kind === "ports" && ctx.selected.id === port?.id;
       const shape = region.shape === "circle"
         ? svg("circle", {cx: region.cx, cy: region.cy, r: region.r})
         : svg("rect", {x: region.x, y: region.y, width: region.width, height: region.height});
       shape.setAttribute("class", `pin-region ${followed ? "highlight" : ""} ${picked ? "selected" : ""}`);
       shape.dataset.contact = region.contact; shape.dataset.region = region.id;
+      if (port) shape.dataset.portId = port.id;
       const named = region.label || region.id;
       shape.appendChild(svg("title", {}, port
         ? `${named} · ${region.contact} · ${ctx.netLabel(port.net)}`
@@ -423,16 +441,6 @@ const PFInspector = (() => {
       canvas.appendChild(svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
         region.label || region.id));
     }
-    if (held) canvas.querySelector(`.pin-region[data-region="${CSS.escape(held)}"]`)?.focus();
-    // What the drawing is and where it came from stays with the drawing: a
-    // face nobody can source is still useful, but must not look sourced.
-    const exposed = new Set((chosen.regions || []).map(region => region.contact));
-    const total = (merged.instancePorts?.get(path) || []).length;
-    note.replaceChildren(document.createTextNode([
-      `${round(chosen.width)} × ${round(chosen.height)} ${chosen.units}`,
-      total ? `${exposed.size} of ${total} contacts shown` : null,
-      (chosen.landmarks || []).length ? `landmarks: ${chosen.landmarks.map(l => l.label).join(", ")}` : null,
-      chosen.source].filter(Boolean).join(" · ")));
   }
   // Findings are the checks' own words, not a badge on the drawing. Each one
   // names the hardware it is about, so the reader can go straight there.
@@ -500,7 +508,7 @@ const PFInspector = (() => {
       if (record.layout) layoutSummary(ctx, panel, record);
       else routeOf(ctx, panel, id);
       renderFindings(ctx, panel, id);
-      if (record.kind === "module") panel.appendChild(button("Open module",()=>ctx.enter(id)));
+      panel.appendChild(button(record.kind === "module" ? "Open module" : "Open component",()=>ctx.enter(id)));
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
       // gets its own heading, and an object in one domain sees only that one.
@@ -541,12 +549,14 @@ const PFInspector = (() => {
   }
   // What an assembly's own layout says, from the assembly's own details.
   function layoutSummary(ctx, panel, record) {
-    const loom = PF.loom(ctx.merged, record.path);
+    const loom = PF.loom(ctx.snapshotFor("instances", record.path), record.path);
     panel.appendChild(el("h3", "Physical layout"));
-    panel.appendChild(el("p", `${loom.sections.length} route sections · ${loom.points.filter(p=>p.kind==="branch").length} breakouts · ${loom.routed.length} routed of ${loom.routed.length + loom.unrouted.length} cables and wires`, "hint"));
+    panel.appendChild(el("p", `${loom.points.filter(p=>p.kind==="placement").length} placed objects` +
+      (loom.sections.length || record.assembly?.kind === "Harness"
+        ? ` · ${loom.sections.length} route sections · ${loom.points.filter(p=>p.kind==="branch").length} breakouts · ${loom.routed.length} routed of ${loom.routed.length + loom.unrouted.length} cables and wires` : ""), "hint"));
     if (loom.layout.source) panel.appendChild(el("p", loom.layout.source, "hint"));
     if (loom.layout.doc) for (const paragraph of PF.paragraphs(loom.layout.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
-    panel.appendChild(button("Open the loom", () => ctx.setView("assembly")));
+    panel.appendChild(button("Open Assembly", () => { ctx.enter(record.path); ctx.setView("assembly"); }));
   }
   function refreshHighlight(ctx) {
     for (const row of document.querySelectorAll(".net-row")) {
@@ -556,6 +566,6 @@ const PFInspector = (() => {
     }
     renderPreview(ctx);
   }
-  return {render, renderPreview, renderFindings, refreshHighlight};
+  return {render, renderPreview, drawPhysical, renderFindings, refreshHighlight};
 })();
 if (typeof module !== "undefined") module.exports = PFInspector;

@@ -31,10 +31,10 @@ Open `out/harnessing/index.html` and enter one of the assemblies:
   opposite genders in different keys, and do not mate. Select MATED-PAIR to
   read the findings; `pf check` prints the same conclusions.
 - **SPLIT-HARNESS:** a trunk from X1 to a breakout, two legs to X2 and X3, and
-  a three-way splice on a short stub. Open its **Loom** to read the layout:
+  a three-way splice on a short stub. Choose **Assembly** to read its Loom layout:
   each run of harness is an envelope carrying its own authored dimension, and
   the breakout is the one thing on the sheet that is not a component. Follow
-  contact 2 of X1 in the schematic, then switch drawings — W4 is exposed
+  contact 2 of X1 on its face or in Connectivity, then switch drawings — W4 is exposed
   through the trunk and the leg it actually takes, past the breakout, as the
   same wire. W1, W2, and W3 do divide, at SP1, which is a component with ports
   of its own. The cut lengths and the route dimensions are separate quantities:

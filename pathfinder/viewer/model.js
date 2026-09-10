@@ -572,9 +572,13 @@ const PF = (() => {
   function project(idx, scope) {
     const children = idx.design.instances.filter(i => i.parent === scope);
     const scopeInstance = idx.instances.get(scope);
+    // Opening a component shows that component, including its own ports and
+    // continuity. An empty child list does not mean the hardware is absent.
+    if (!children.length && scopeInstance?.kind === "component") children.push(scopeInstance);
     // One boundary box per io group, so a harness can leave the sheet at both
     // ends instead of folding every lead back into a single off-page box.
-    const boundaryLeads = ioLeads(idx, scopeInstance).map(lead => ({...lead, box: `@boundary:${lead.field}`}));
+    const boundaryLeads = (scopeInstance?.kind === "component" ? [] : ioLeads(idx, scopeInstance))
+      .map(lead => ({...lead, box: `@boundary:${lead.field}`}));
     const boundaries = [...new Set(boundaryLeads.map(lead => lead.box))]
       .map(id => ({id, instance: scopeInstance, boundary: true, field: id.slice("@boundary:".length), sockets: []}));
     const owner = new Map();
