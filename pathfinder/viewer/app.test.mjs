@@ -1125,42 +1125,44 @@ test('a harness is drawn as the connection it is, and opens where it is drawn',a
 test('a branched harness keeps one identity and highlights only the leg that carries',async()=>{
   const {page,errors}=await open('branched');
   await view(page,'assembly');
-  // More ends than a route can show gives the carrier a branch point to meet
-  // at, not a body: it is the connection, so it is described once.
-  assert.equal(await page.locator('#canvas [data-carrier-branch]').count(),1);
+  // The harness is the connection, so it is drawn as one: no body and no hub.
+  // Its own conductors say which ends they run between, so each leg is a run
+  // between two of them rather than a spoke off an invented centre.
   assert.equal(await page.locator('#canvas [data-carrier-body]').count(),0,
     'a harness is not also a box');
-  assert.deepEqual(await page.locator('#canvas .carrier-label').allTextContents(),
-    ['W-TRUNK-1 · Harness · 6 conductors'],'one carrier, one description');
+  assert.equal(await page.locator('#canvas [data-carrier-branch]').count(),0,
+    'nothing here leaves three ends common, so nothing needs a meeting point');
   const routes=page.locator('#canvas [data-carrier="plant/W-TRUNK-1"]');
-  assert.equal(await routes.count(),3,'one route per end that lands somewhere');
+  assert.equal(await routes.count(),3,'three legs of one harness');
+  assert.deepEqual(await page.locator('#canvas .carrier-label').allTextContents(),
+    Array(3).fill('W-TRUNK-1 · Harness · 2 conductors'),
+    'each leg says which harness it is and what it carries');
   assert.equal(await page.locator('#canvas [data-boundary]').count(),3,
-    'each of those lands on the connector its declaration names');
+    'each landed leg reaches the connector its declaration names');
   // The leg that is built and landed on nothing is drawn as what it is.
-  assert.equal(await page.locator('#canvas .carrier-free-end').count(),1);
+  assert.equal(await page.locator('#canvas [data-open-end]').count(),1);
+  assert.match(await page.locator('#canvas [data-open-end] .carrier-free-end').getAttribute('aria-label'),
+    /E4.b · landed on nothing/);
   assert.match(await page.locator('#view-notice').innerText(),
     /1 declared end reaches nothing this drawing shows/);
 
   // Following one node's circuit lights the legs that carry it and no others.
   await page.locator('#canvas [data-boundary*="NODE-A"]').click();await ready(page);
   await page.locator('#detail .contact-table tbody tr').first().click();await ready(page);
-  const carrying=await routes.evaluateAll(ns=>ns.map(n=>
-    [n.dataset.route.includes('X3:face')?'leg-b':n.dataset.route.includes('X2:face')?'leg-a':'ctrl',
-      n.classList.contains('carrying')]));
-  assert.deepEqual(carrying.sort(),[['ctrl',true],['leg-a',true],['leg-b',false]],
-    'nothing joins the legs inside the harness, so one circuit does not reach both');
+  assert.equal(await page.locator('#canvas .carrier.carrying').count(),1,
+    'nothing joins the legs inside the harness, so one circuit runs down one leg');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-branched-harness.png')});
 
   // The trace survives going into the harness and back out again.
   const followed=await page.locator('#canvas').getAttribute('data-highlighted');
-  await page.locator('#canvas [data-carrier-branch] .carrier-branch').dblclick();
+  await clickRoute(page,'#canvas .carrier.carrying .carrier-hit',{count:2});
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-TRUNK-1');
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
   await page.locator('#breadcrumb button').first().click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
-  assert.equal(await routes.evaluateAll(ns=>ns.filter(n=>n.classList.contains('carrying')).length),2,
-    'and comes back to the same legs');
+  assert.equal(await routes.evaluateAll(ns=>ns.filter(n=>n.classList.contains('carrying')).length),1,
+    'and comes back to the same leg');
   assert.deepEqual(errors,[]);await page.close();
 });
 

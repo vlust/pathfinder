@@ -477,6 +477,11 @@ const PF = (() => {
       // is not drawn as an end: a shield returning inside its own cable is not
       // a place the cable goes.
       carrier.ends = carrier.ends.filter(end => end.access || end.at);
+      carrier.links = linksWithin(idx, carrier.instance.path, carrier.ends);
+      // Ends the carrier's own conductors leave common are drawn meeting at a
+      // point, because choosing which pair to run between them would assert a
+      // route the design does not state. Everything else is a plain run.
+      carrier.common = carrier.links.some(link => link.ends.length > 2);
     }
     // Which carrier lands on each declared access, and through which of its own
     // ends. Two declarations naming the same nets is what this records; whether
@@ -506,6 +511,54 @@ const PF = (() => {
       id: `end:${child.path}#${field}`, access: null, io: field, at: null, atAccess: null,
       nets: new Set(bindingNets(idx, binding)), ports: new Set(),
     }));
+  }
+  // Which of a carrier's ends its own conductors actually join, and what runs
+  // between them. Continuity is followed only through segments the carrier owns:
+  // a potential that carries on past a terminal strip outside says nothing about
+  // what this carrier contains, and two ends common outside it are not joined
+  // inside it.
+  function linksWithin(idx, path, ends) {
+    const parent = new Map();
+    const add = net => { if (!parent.has(net)) parent.set(net, net); };
+    const find = net => {
+      while (parent.get(net) !== net) { parent.set(net, parent.get(parent.get(net))); net = parent.get(net); }
+      return net;
+    };
+    const join = (a, b) => { add(a); add(b); const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+    for (const port of idx.design.ports) if (within(port.instance, path)) add(port.net);
+    const owned = idx.design.segments.filter(segment => within(segment.owner, path));
+    for (const segment of owned) join(segment.a, segment.b);
+    const groups = new Map();
+    const group = net => {
+      const root = find(net);
+      if (!groups.has(root)) groups.set(root, {ends: new Set(), nets: new Set(), ports: new Set(), conductors: 0});
+      return groups.get(root);
+    };
+    for (const segment of owned) {
+      if (!parent.has(segment.a)) continue;
+      const found = group(segment.a);
+      found.nets.add(segment.a); found.nets.add(segment.b);
+      if (CONDUCTOR_KINDS.includes(segment.kind)) found.conductors += 1;
+    }
+    for (const port of idx.design.ports) if (parent.has(port.net) && within(port.instance, path)) {
+      const found = group(port.net);
+      found.nets.add(port.net); found.ports.add(port.id);
+    }
+    for (const end of ends) for (const net of end.nets) if (parent.has(net)) group(net).ends.add(end.id);
+    // Runs joining the same pair of ends are one link: a two-core cable between
+    // two connectors is one route on the drawing, not two.
+    const links = new Map();
+    for (const found of groups.values()) {
+      if (found.ends.size < 2) continue;
+      const key = [...found.ends].sort().join("|");
+      const link = links.get(key) ||
+        {ends: [...found.ends].sort(), nets: new Set(), ports: new Set(), conductors: 0};
+      for (const net of found.nets) link.nets.add(net);
+      for (const port of found.ports) link.ports.add(port);
+      link.conductors += found.conductors;
+      links.set(key, link);
+    }
+    return [...links.values()];
   }
   // Exactly what a carrier contains, from its own subtree. These are the graph's
   // own IDs, so following one of them is following the conductor itself.

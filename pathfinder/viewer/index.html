@@ -144,9 +144,9 @@
     .carrier.removed .carrier-casing { stroke:var(--removed); stroke-dasharray:7 5; }
     .carrier.changed .carrier-casing { stroke:var(--changed); }
     .carrier-hit:focus-visible { stroke:var(--ink); stroke-opacity:.35; }
-    /* A carrier with more ends than a route can show meets at a branch point.
-       A ring, never a filled dot: the bundle divides and the conductors do not,
-       and nothing about this place joins one conductor to another. */
+    /* Where a carrier leaves three or more ends common, they are drawn meeting
+       at a point. A ring, never a filled dot: nothing about their meeting joins
+       one conductor to another, and no route between them is being claimed. */
     .carrier-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2.4; vector-effect:non-scaling-stroke; cursor:pointer; }
     .carrier-branch-point:hover .carrier-branch { fill:var(--hover); }
     .carrier-branch-point.selected .carrier-branch { fill:var(--selection); stroke-width:3.4; }
@@ -154,8 +154,11 @@
     .carrier-branch-point.removed .carrier-branch { stroke:var(--removed); stroke-dasharray:4 3; }
     .carrier-branch-point.changed .carrier-branch { stroke:var(--changed); }
     .carrier-branch:focus-visible { stroke:var(--ink); stroke-width:3.4; }
-    .carrier-free-stub { fill:none; stroke:var(--muted); stroke-width:1.6; stroke-dasharray:4 3; vector-effect:non-scaling-stroke; }
-    .carrier-free-end { fill:var(--paper); stroke:var(--muted); stroke-width:1.4; vector-effect:non-scaling-stroke; }
+    /* A declared end with nothing landed on it. Open, so it reads as a run that
+       stops rather than a connection to something the drawing left out. */
+    .carrier-free-end { fill:var(--paper); stroke:var(--muted); stroke-width:1.8; vector-effect:non-scaling-stroke; cursor:pointer; }
+    .carrier-open-end:hover .carrier-free-end { stroke:var(--ink); }
+    .carrier-free-end:focus-visible { stroke:var(--ink); stroke-width:3; }
     /* A boundary access is where a module is reached from outside. Each kind
        gets its own mark so a connector is not read as a row of terminals; a
        mark says what was recorded and never that two halves mate. */
