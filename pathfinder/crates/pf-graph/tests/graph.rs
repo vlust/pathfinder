@@ -203,6 +203,34 @@ fn unrelated_earlier_net_does_not_renumber_existing_nodes() {
 }
 
 #[test]
+fn a_composed_name_keeps_its_escaping_in_the_id_and_loses_it_in_the_name() {
+    // The escaping exists so two different compositions cannot land on one ID.
+    // It is not part of the name, so it never reaches a report or a drawing.
+    for authored in ["plain", "a.b", "100%", "%2E", "%25", "a%2Eb.c", "%", "%2"] {
+        assert_eq!(unescape(&escape(authored)), authored, "{authored}");
+    }
+    let mut b = Builder::new("plant", "plant.star").unwrap();
+    let composed = format!("{}.{}", escape("X1.N5"), escape("1"));
+    let id = b.composed_net(Domain::Electrical, &composed).unwrap();
+    assert_eq!(id, "plant/net:X1%2EN5.1");
+    // The neighbouring composition, which would collide without the escaping.
+    let other = format!("{}.{}", escape("X1"), escape("N5.1"));
+    assert_eq!(
+        b.composed_net(Domain::Electrical, &other).unwrap(),
+        "plant/net:X1.N5%2E1"
+    );
+    // An authored name is the author's own words, and is not decoded.
+    b.net(Domain::Electrical, Some("a%2Eb")).unwrap();
+    let design = b.finish().unwrap();
+    let names: Vec<&str> = design
+        .nets
+        .iter()
+        .filter_map(|net| net.name.as_deref())
+        .collect();
+    assert_eq!(names, ["X1.N5.1", "X1.N5.1", "a%2Eb"]);
+}
+
+#[test]
 fn anonymous_ids_are_owner_local_and_bundle_ids_are_unambiguous() {
     let mut b = Builder::new("plant", "plant.star").unwrap();
     assert_eq!(b.net(Domain::Electrical, None).unwrap(), "plant/net#0");

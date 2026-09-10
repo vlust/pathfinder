@@ -11,6 +11,33 @@ pub struct Builder {
     segment_ordinals: BTreeMap<String, usize>,
 }
 
+/// Dots separate the parts of a name Pathfinder composed, so an authored dot
+/// or percent sign is escaped before the parts are joined. `escape` is applied
+/// per part and `unescape` reads a whole composed name back: because `%` is
+/// escaped first, no `%` survives that is not the start of an escape, and one
+/// left-to-right pass is exact.
+pub fn escape(value: &str) -> String {
+    value.replace('%', "%25").replace('.', "%2E")
+}
+
+pub fn unescape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let (decoded, width) = match rest.get(at..at + 3) {
+            Some("%25") => ('%', 3),
+            Some("%2E") => ('.', 3),
+            // A percent sign this escaping did not write is left as it is.
+            _ => ('%', 1),
+        };
+        out.push(decoded);
+        rest = &rest[at + width..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn name(value: &str) -> Result<(), GraphError> {
     if value.is_empty()
         || value == "."
@@ -123,6 +150,24 @@ impl Builder {
     /// Nets created while inside a component belong to its nearest module.
     /// Named nets have stable IDs; anonymous ordinals are local to the module.
     pub fn net(&mut self, domain: Domain, net_name: Option<&str>) -> Result<String, GraphError> {
+        self.build_net(domain, net_name, None)
+    }
+
+    /// A net whose name Pathfinder composed itself, from an instance and a pin
+    /// or from an io lead and a field. The parts are escaped before they are
+    /// joined so that `a.b:c` and `a:b.c` cannot land on one ID — that escaping
+    /// is identity, not language. The ID keeps it; the name reads back the way
+    /// the author wrote it, because that is the name anyone is shown.
+    pub fn composed_net(&mut self, domain: Domain, composed: &str) -> Result<String, GraphError> {
+        self.build_net(domain, Some(composed), Some(&unescape(composed)))
+    }
+
+    fn build_net(
+        &mut self,
+        domain: Domain,
+        net_name: Option<&str>,
+        label: Option<&str>,
+    ) -> Result<String, GraphError> {
         if let Some(value) = net_name {
             name(value)?;
         }
@@ -150,7 +195,7 @@ impl Builder {
             id: id.clone(),
             owner,
             domain,
-            name: net_name.map(str::to_owned),
+            name: label.or(net_name).map(str::to_owned),
             ports: vec![],
         });
         Ok(id)

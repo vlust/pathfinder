@@ -546,7 +546,7 @@ names. A dictionary entry with `None` also declares an unbound electrical pin.
 Use `Line()` for fluidic pins. Declared unbound pins receive a fresh net when
 the component is created, including pins that are never accessed; every IR
 port must reference a net. Their net names derive from component and pin
-names, with dots and percent signs escaped to keep the IDs unambiguous.
+names, with dots and percent signs escaped in the ID to keep it unambiguous.
 
 ```python
 source = Component("X1", pins=["positive", "return"])
@@ -571,6 +571,13 @@ io `rtd` becomes `io.rtd`, an array element `io.rtd[0]`, and an interface field
 escaped — a dot or percent sign inside a name the author wrote becomes `%2E` or
 `%25`, so `a.b:c` and `a:b.c` cannot collide — and Pathfinder's own separators
 stay readable.
+
+That escaping is identity, not language. The **ID** keeps it, which is what
+makes it unique; the net's **name** reads back the way the author wrote it, so
+a component called `X1.N5` is reported as `X1.N5.1` and never as `X1%2EN5.1`.
+Joining is where the two dots have to be told apart, so `Net()` and `Line()`
+take the parts as a list — `Net(["X1.N5", "1"])` — and escape and join them
+themselves. A single string is a name the author chose and is left alone.
 
 Quantities serialize as `{"value": 2500, "unit": "mm"}`. They support equality
 and field access, without dimensional arithmetic or conversion. Part fields,

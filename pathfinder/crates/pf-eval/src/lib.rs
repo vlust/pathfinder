@@ -582,7 +582,11 @@ impl Store {
     fn fresh_io(&self, ty: &TypeSpec, name: &str) -> anyhow::Result<IoValue> {
         match ty {
             TypeSpec::Net(domain) => {
-                let id = self.state.borrow_mut().builder.net(*domain, Some(name))?;
+                let id = self
+                    .state
+                    .borrow_mut()
+                    .builder
+                    .composed_net(*domain, name)?;
                 Ok(IoValue::Net(NetValue {
                     id,
                     domain: *domain,

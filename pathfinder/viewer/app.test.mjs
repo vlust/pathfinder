@@ -78,6 +78,60 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('continuity inside a component is drawn as the node it is, not as a fan of wires',async()=>{
+  const {page,errors}=await open('cabinet-io');
+  await enter(page,'plant/CAB-IO');
+  // One entry per segment: the electrical lens paints a casing and a colour
+  // over the same route, and both carry the segment they belong to.
+  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.segmentId,node.getAttribute('d')])));
+  const spineOf=d=>{
+    const bend=/H (-?[\d.]+) V (-?[\d.]+) H (-?[\d.]+)$/.exec(d);
+    return bend && {x:Number(bend[1]),y:Number(bend[2]),end:Number(bend[3])};
+  };
+  // A jumper bar is one node. Its pins reach one spine rather than converging
+  // on whichever of them the segments happen to name.
+  const jumper=Object.values(await routes('plant/CAB-IO/X1.J'));
+  assert.equal(jumper.length,4);
+  assert(jumper.every(d=>!d.includes(' L ')),`a node is drawn orthogonally: ${jumper}`);
+  assert.equal(new Set(jumper.map(d=>spineOf(d).x)).size,1,'the pins of one node share one spine');
+  assert.equal(new Set(jumper.map(d=>spineOf(d).end)).size,1,'and the spine reaches the pin they are all on');
+  // Two pins on the same side were joined along the border, where a line has
+  // nothing to be seen against. The route now bends into the box.
+  const [supply]=Object.values(await routes('plant/CAB-IO/K3'));
+  const column=Number(/^M (-?[\d.]+)/.exec(supply)[1]);
+  assert(spineOf(supply).x-column>24,`continuity on one side is drawn inside the box: ${supply}`);
+  assert.equal(spineOf(supply).end,column,'and comes back to the side it left');
+  await page.close();
+  // Contacts of a connector are separate nodes across one housing. Nothing may
+  // put them on a shared spine, which would say they are commoned.
+  const mated=await open('harness');
+  await enter(mated.page,'plant/MATED-PAIR');
+  const contacts=Object.values(await (async id=>mated.page
+    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.segmentId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
+  assert.equal(contacts.length,3);
+  assert(contacts.every(d=>spineOf(d)===null),`separate contacts stay separate lines: ${contacts}`);
+  assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
+});
+
+test('a name Pathfinder composed reads back the way it was written',async()=>{
+  const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
+  // X1.N5 has a dot in its own name, so the separator between the instance and
+  // the pin is escaped to keep the ID unique. That escaping is identity, not
+  // language, and it must not reach anything anyone reads.
+  const net=graph.nets.find(net=>net.id.endsWith('net:X1%2EN5.1'));
+  assert(net,'the composed ID keeps the escaping that makes it unique');
+  assert.equal(net.name,'X1.N5.1');
+  assert(!graph.nets.some(net=>net.name?.includes('%2E')),'no name carries Pathfinder’s own escaping');
+  const {page,errors}=await open('cabinet-io');
+  await enter(page,'plant/CAB-IO');
+  await page.locator(`#canvas circle[data-port-id="plant/CAB-IO/X1.N5:1"]`).click();await ready(page);
+  assert.match(await page.locator('#detail').innerText(),/X1\.N5\.1/);
+  assert.doesNotMatch(await page.locator('#detail').innerText(),/%2E/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('explicit stand traces the named temperature circuit across assemblies',async()=>{
   const {page,errors}=await open('explicit');
   await enter(page,'plant/CAB-1');
