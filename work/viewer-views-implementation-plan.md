@@ -2,13 +2,16 @@
 
 Date: 2026-09-10
 
-Status: stages A–D are committed; stage E's scoped BOM is implemented in the
-working tree. Validation (F) and migration cleanup (G) remain. The
-endpoint/exposure foundation is committed as `69e1005`; the detailed Assembly
-increment as `76062c6`.
+Status audited 2026-09-14 at `adddf8a`: stages A–E are committed, including
+scoped BOM in `adddf8a`. Scoped Validation (F) remains unimplemented. Migration
+cleanup (G) is partly done: domain-toggle capture tooling already exists; this
+documentation audit updates the roadmap and main viewer instructions. Broader
+capture coverage and remaining compatibility-alias cleanup still need review.
+The endpoint/exposure foundation is `69e1005`; detailed Assembly is `76062c6`.
 
-This plan is saved in the requested repository `doc/` directory. Existing project
-documentation remains in `docs/`; links below refer to those existing documents.
+See the [roadmap decision inventory](README.md) for consolidated remaining work.
+This is a working proposal, not an instruction to implement every later stage.
+Stage descriptions below retain their original implementation/review history.
 
 ## 1. Product decisions and scope
 

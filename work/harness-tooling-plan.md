@@ -1,5 +1,15 @@
 # Harness tooling plan
 
+Audit 2026-09-14: milestones 1 and 3 and the vector/specification portion of 2
+are implemented. The sourced connector family and asset pipeline remain open.
+Milestone 4 is partially implemented: scoped BOM shipped in `adddf8a`; cut and
+termination tables and scoped Validation remain. Milestone 5 already has mating,
+wire-size/insulation and route checks, but needs fuller installation records,
+real catalogue data and length policy. The [views plan](viewer-views-implementation-plan.md)
+supersedes the old Schematic/Loom/Lens controls described below. See the
+[decision inventory](README.md); the original foundation and milestone narrative
+below records earlier states, not a current missing-feature checklist.
+
 Created: 2026-09-08. Status: milestones 1–3 implemented; later milestones proposed.
 
 Quick sprint: Electrical now renders solid and ordered striped conductor colours,

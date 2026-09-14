@@ -1,11 +1,18 @@
 # Pathfinder viewer experience plan
 
+Audit 2026-09-14: steps 1–6 and the component correction pass are implemented;
+missing feedback records do not mean missing implementation. The later
+[views plan](viewer-views-implementation-plan.md) supersedes the Lens taxonomy
+and parts of steps 7–8. Inspector/tracing polish and specialized notation remain
+candidates, not an instruction to restart the old sequence. See the
+[decision inventory](README.md). Status and feedback entries below are historical.
+
 Created: 2026-09-06. Status: step 1 accepted; steps 2 to 6 implemented,
 awaiting feedback.
 
 This is the working plan for improving design exploration after v0. It records
 the user's direction and feedback checkpoints so work can continue across
-sessions. The [completed v0 plan](plan.md) remains a historical record;
+sessions. The [completed v0 plan](archive/plan.md) remains a historical record;
 the [implementation reference](../pathfinder/README.md) describes current behavior.
 
 ## Intent and agreed direction
@@ -612,7 +619,7 @@ unusual components without forcing a new hardware taxonomy?
 Status: implemented; feedback pending.
 
 The user reported that many components looked visually buggy and requested a
-review of all of them. The [component review](viewer-component-review.md) records
+review of all of them. The [component review](archive/viewer-component-review.md) records
 the complete inventory, findings by component family, previews, and reproduction
 commands. Reviewed the default stand (67 instances, 19 drawings) and the
 maximum eight-probe stand (137 instances, 47 drawings).

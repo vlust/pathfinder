@@ -1,6 +1,13 @@
 # Viewer views handover — 2026-09-10
 
-Continue [viewer-views-implementation-plan.md](viewer-views-implementation-plan.md),
+Archived 2026-09-14: superseded handover. Stage E was committed as `adddf8a`;
+there is no pending BOM commit. `visual-review.mjs` already drives the Domain
+toggles, although it still captures component drawings rather than every view.
+The instructions and test results below describe the 2026-09-10 handover only.
+Resume from the [current views plan](../viewer-views-implementation-plan.md) and
+[decision inventory](../README.md), not the old commit instruction below.
+
+Continue [viewer-views-implementation-plan.md](../viewer-views-implementation-plan.md),
 stage F (scoped Validation). Stage E is finished but **not yet committed**; the
 plan calls for separate reviewable increments, so commit E before starting F.
 

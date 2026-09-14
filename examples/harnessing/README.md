@@ -71,5 +71,5 @@ manufacturer parts have not been selected. The example demonstrates connectivity
 and construction records, not a completed RS-485 circuit or released harness.
 Cut lengths have no inferred stripping, service-loop, or manufacturing allowance.
 
-See the [WireViz comparison](../../docs/wireviz-coverage.md) for supported features
+See the [WireViz comparison](../../work/wireviz-coverage.md) for supported features
 and the remaining gaps.

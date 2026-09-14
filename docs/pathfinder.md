@@ -10,7 +10,9 @@ Starting point: Diode's Zener language.
 
 The runnable [stand-1 example](../examples/stand-1/README.md) exercises the
 implemented subset on a small plant. Software bindings, behaviours, and
-overlays below remain design proposals.
+overlays below remain design proposals. This is a lasting conceptual reference,
+not a committed delivery roadmap. The [decision inventory](../work/README.md)
+separates those research directions from unfinished implementation.
 
 ## 0. What we take from Zener, and what we add
 

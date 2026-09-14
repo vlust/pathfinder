@@ -1,5 +1,10 @@
 # Component visual review
 
+Archived 2026-09-14: completed visual correction report from 2026-09-07.
+Capture counts, test totals and generated artifacts below are historical, not a
+fresh verification run. Remaining viewer candidates are in the
+[decision inventory](../README.md).
+
 Reviewed 2026-09-07 after the first symbol-library preview. The review covers
 all 67 instances in the default stand, including folded connections and every
 nested drawing, and repeats the drawing audit with eight probes (137 instances).
@@ -29,11 +34,11 @@ default context. Repeated terminals, ferrules, and probes are included.
 
 ## Artifacts and reproduction
 
-- [Default viewer](../out/stand-1/index.html)
-- [Default component gallery and complete drawings](../out/component-review/index.html)
-- [Eight-probe viewer](../out/stand-1-eight/index.html)
-- [Eight-probe gallery and drawings](../out/component-review-eight/index.html)
-- [Two-probe comparison](../out/stand-1-two/index.html)
+- [Default viewer](../../out/stand-1/index.html)
+- [Default component gallery and complete drawings](../../out/component-review/index.html)
+- [Eight-probe viewer](../../out/stand-1-eight/index.html)
+- [Eight-probe gallery and drawings](../../out/component-review-eight/index.html)
+- [Two-probe comparison](../../out/stand-1-two/index.html)
 
 These are generated artifacts. Rebuild the viewer, then capture it from the
 repository root with:

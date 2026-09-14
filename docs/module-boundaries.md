@@ -1,8 +1,10 @@
 # Module boundary interfaces
 
 Status: declarations, graph foundation, and the viewer's boundary read model are
-implemented. Assembly draws each module's access points and the inspector reads
-their contacts. Harness bundle rendering is the next increment.
+implemented. Assembly draws each module's access points and physical harness
+bundles; the inspector reads their contacts. Detailed authored layouts and scoped
+BOM are also available. Remaining viewer work is tracked in the
+[decision inventory](../work/README.md).
 
 `io(...)` defines a module's logical connections. `endpoint(...)` identifies a
 reusable group of physical contacts. `expose(...)` associates existing IO with
@@ -38,7 +40,8 @@ repeat their pin assignments.
 An entry remains an entry even when its contact table resolves to internal
 terminals. Missing physical metadata stays unspecified; it does not imply leads
 or a connector. IO without `expose` remains valid and available to the existing
-viewer. The new metadata does not change rendering yet.
+viewer through logical Connectivity. Assembly uses explicit exposures to draw
+physical access without inventing hardware for undeclared interfaces.
 
 `kind` defaults to the target's kind, or `interface` without a target. Supported
 kinds are `interface`, `connector`, `terminals`, `leads`, `entry`, `pads`, and

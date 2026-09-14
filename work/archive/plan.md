@@ -1,8 +1,13 @@
 # Pathfinder v0: completed plan
 
+Archived 2026-09-14: completed v0 history, with no remaining v0 implementation.
+Examples, counts and future exclusions below describe the earlier milestone.
+Use the [implementation reference](../../pathfinder/README.md) for current behavior
+and the [decision inventory](../README.md) for remaining proposals.
+
 This records the completed v0 scope and implementation milestones. Paths
 and commands below are relative to the repository root. Use the
-[implementation reference](../pathfinder/README.md) for current development
+[implementation reference](../../pathfinder/README.md) for current development
 commands and the supported language.
 
 Goal, in one sentence: **a system defined in `.star` files evaluates to a
@@ -37,7 +42,7 @@ checks the fourteen-port, six-segment connection without those terminals.
 CI runs Rust checks, the reviewed `stand-1` golden graph, v0 rejection
 fixtures, JavaScript graph tests, and Chromium acceptance tests covering file
 previews, navigation, tracing, diff, and live HTTP refresh. See the
-[implementation reference](../pathfinder/README.md) for runnable commands,
+[implementation reference](../../pathfinder/README.md) for runnable commands,
 the implemented language subset, and remaining v1 exclusions.
 
 Phase 3 semantic clarification: omitted required IO creates fresh nets so

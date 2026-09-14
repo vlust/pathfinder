@@ -1,5 +1,12 @@
 # Harness feature coverage against WireViz
 
+Local audit 2026-09-14: this is a dated comparison and backlog input; upstream
+WireViz has not been re-reviewed. Pathfinder now has `din47100(1..44)` in
+`pathfinder/std/colours.star` and scoped BOM CSV export in `pathfinder/viewer/bom.js`.
+The old palette row and export summary below predate those changes. Broader
+schemes, gauge conversion, image assets, integrated drawing/print exports and
+manufacturing records remain candidates in the [decision inventory](README.md).
+
 Reviewed 2026-09-07 against WireViz's published
 [feature overview](https://github.com/wireviz/WireViz),
 [syntax](https://github.com/wireviz/WireViz/blob/master/docs/syntax.md), and

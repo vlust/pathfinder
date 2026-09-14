@@ -13,11 +13,9 @@ and compare design changes.
 - [Shared hardware catalogue](libraries/hardware/README.md)
 - [Harness construction showcase](examples/harnessing/README.md)
 - [Cabinet I/O on sourced Beckhoff and WAGO hardware](examples/cabinet-io/README.md)
-- [WireViz feature comparison and gaps](docs/wireviz-coverage.md)
-- [Viewer experience plan and feedback checkpoints](docs/viewer-experience-plan.md)
+- [Open work and roadmap decisions](work/README.md)
 - [Connectivity engine design and open questions](docs/pathfinder.md)
 - [End-to-end engineering vision](docs/vision.md)
-- [Completed v0 scope and implementation plan](docs/plan.md)
 
 ## Build the example
 
@@ -53,7 +51,9 @@ Open `out/stand-1-two/index.html` and enable **Hide unchanged**.
 | `examples/cabinet-io/` | Field circuits on sourced Beckhoff terminals and WAGO blocks |
 | `examples/stand-1/` | Explicit main design, exercised in CI |
 | `examples/stand-1-configurable/` | Probe-count configuration and comparison example |
-| `docs/` | Vision, design, and v0 scope |
+| `docs/` | Lasting vision, architecture, and authoring references |
+| `work/` | Roadmap decisions, temporary plans, and comparison notes |
+| `work/archive/` | Completed plans and superseded reviews, pending deletion decisions |
 
 Run the Rust checks with `cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace`.
 Viewer test setup and development commands are in the implementation reference.

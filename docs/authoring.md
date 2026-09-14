@@ -74,7 +74,8 @@ They are separate examples; apply intended shared hardware changes to both.
 
 See [module boundary interfaces](module-boundaries.md) for `endpoint(...)` and
 `expose(...)`: reusable physical contact groups and concise external access
-declarations for modules. These add graph metadata; viewer integration is pending.
+declarations for modules. The viewer resolves them into Assembly access points,
+contact tables and harness interconnections.
 
 ## What to take from Zener
 

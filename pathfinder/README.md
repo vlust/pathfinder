@@ -1,6 +1,6 @@
 # Pathfinder
 
-Implementation of [the v0 plan](../docs/plan.md). Phases 0–6 are complete:
+Implementation of [the v0 plan](../work/archive/plan.md). Phases 0–6 are complete:
 the Rust evaluator and graph IR, CLI reports and watch, the executable
 `stand-1` example, and a self-contained interactive viewer with assembly
 navigation, connection tracing, search, and visual comparison.
@@ -13,7 +13,8 @@ See [editing in Zed and authoring conventions](../docs/authoring.md) for the
 project tasks, current editor limitations, and explicit pin-map style.
 The [module boundary interface guide](../docs/module-boundaries.md) describes
 `endpoint(...)` and `expose(...)` for reusable physical access to module IO.
-These declarations are validated graph metadata; viewer integration is pending.
+These declarations feed the Assembly boundary/contact view and physical harness
+bundles. See the [roadmap decision inventory](../work/README.md) for unfinished work.
 
 ## Run
 
@@ -188,14 +189,20 @@ interface when bundled, and a row per conductor with colour, gauge, length,
 kind, and its nets. Double-click a folded connection, or use its **Open
 connection drawing** action, to open the carrier's own drawing.
 
-An assembly that has an authored physical layout — and any harness, authored or
-not — offers a second drawing above the lens: **Schematic** and **Loom**. The
-two are drawings of one design and share every identity, so switching between
-them changes which renderer runs and never what is selected or which potential
-is being followed. Follow a pin in the schematic, switch to the loom, and the
-wire is exposed through the runs of harness it actually takes, in its own
-colour. A harness with no authored layout keeps its schematic and says plainly
-that nobody has drawn one.
+**Connectivity**, **Assembly**, and **BOM** are available at every scope.
+Connectivity shows logical IO and connections. Assembly shows physical access
+points and harness bundles in the parent scope, or authored Loom/component
+placements inside an assembly. Missing or partial layout data is explained in
+the selected view. Switching views preserves physical selection and the followed
+potential. Follow a pin in Connectivity, then open the harness in Assembly to
+see its conductor through the authored route sections.
+
+BOM rolls up recorded parts in the selected subtree, groups them under their
+owning assemblies, and supports sorting, constituent inspection, comparison and
+CSV export. Missing lengths remain unknown. See the
+[BOM walkthrough](../examples/bom-review/README.md) for counting and filtering
+rules. Scoped Validation is planned; findings are currently available through
+the inspector and CLI.
 
 A run of harness is neither a wire nor a net, so it is drawn as neither: an
 envelope, hollow and heavy, is the bundle itself. It carries its own ID, any
@@ -212,19 +219,18 @@ its dimension. Selecting a cable, a wire, or a conductor anywhere gives a
 **Route** section: the sections it runs through, the routed total, and the cut
 length, named as two quantities. Neither is derived from the other.
 
-**Lens** selects the schematic drawing: System overview, Electrical, or Fluidic
-system. A lens is a projection of the connections, not another name for a
-physical layout, so it applies to the schematic alone.
-The default comes from `View(lens=)`, then the assembly kind, then a single
-present connection domain; **Use default** returns to it, and the choice is
-remembered per module for the session. A lens changes presentation only: objects and connections it hides are counted in a notice
-with **Show all domains**, a selection outside the lens keeps its details, and
-graph connectivity, tracing, and comparison are unaffected.
+Independent **Electrical** and **Fluidic** Domain toggles filter presentation.
+Both may be on or off; physical context and unclassified BOM material remain
+available with both off. The explicit Domain set persists across navigation and
+view changes. Legacy `View(lens=)` metadata seeds the initial selection only;
+new documents without that hint start with both domains. Filtering preserves
+graph connectivity, the followed potential, selection and comparison.
 
 Components can attach vector drawings with `symbol=`, and modules with
 `View(symbol=)`. A mixed electrical/fluidic component has independent domain
-representations inside one physical identity box in System overview. Each pure
-domain lens shows only its own representation, without the enclosing group.
+representations inside one physical identity box when both domains are enabled
+in Connectivity. Enabling only one domain shows its representation without the
+enclosing group.
 Selecting either representation selects the same instance; following a potential
 highlights only the domain it reaches. Domains without a usable drawing retain
 labelled contacts, including inside a mixed component's group.
@@ -803,7 +809,7 @@ available. `awg(0..40)` records AWG directly; no
 AWG/mm² conversion is performed. `mm2()` remains supported. Pair membership
 creates no continuity; screens and drains have physical pins and segments.
 See the [harness showcase](../examples/harnessing/README.md) and the
-[WireViz comparison](../docs/wireviz-coverage.md) for examples and limitations.
+[WireViz comparison](../work/wireviz-coverage.md) for examples and limitations.
 
 ## Physical allocations
 
@@ -965,7 +971,8 @@ node pathfinder/viewer/visual-review.mjs out/stand-1 out/component-review
 Open `out/component-review/index.html` for native-size component galleries and
 complete drawings from every module and applicable domain. The capture script
 requires the same Playwright/Chromium setup as the browser tests. See the
-[component review](../docs/viewer-component-review.md) for the current findings.
+[archived component review](../work/archive/viewer-component-review.md) for the
+2026-09-07 findings and corrections.
 
 The canonical default graph is checked against `tests/fixtures/stand-1.json`.
 If an intentional graph change breaks the golden test, build to a temporary
