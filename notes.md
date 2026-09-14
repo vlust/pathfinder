@@ -26,3 +26,5 @@ No route section of SPLIT-HARNESS carries X2, so where it runs is not recorded.
 - Harness overview should be a bundle, more looking like the ecad view in the overview. So instead of the nets i see the harness between cabinet and cabinet or whatever, with connectors split up and connections bundled into connectors, when crossing into a cabinet, i double click the harness to get inside and if i highlight a trace in a cabinet it also gets highlighted inside the harness when going back to overview.
 - should the harness ovewrview bundle stuff above be just in the ECAD view? io would be bunled logical io in the native netlist pf view, which ECAD overview actually uses the harnesses, might be a more or less clean distinction, though it might get tough mixing different ECAD views like pcbs, cabinets, harnesses in the same visualizer, should ECAD vew be only used for individual assemblies?
 - maybe have a kicad to pf symbol converter? Easy to create symbols then and convert existing symbols...
+- expose("link", at = "X1.face") should not use strings
+- object creation, name should come from object name if possible, like in zener
