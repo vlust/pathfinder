@@ -172,6 +172,7 @@ fn build_against(build: &Build, previous: Option<&Design>) -> Result<(), Box<dyn
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
     publish(&build.output.join("design.json"), &json)?;
+    publish_status(&build.output, "ready", None)?;
     println!(
         "built {} instances, {} ports, {} nets, {} segments, {} nodes, 0 errors",
         design.instances.len(),
@@ -193,6 +194,23 @@ fn build_against(build: &Build, previous: Option<&Design>) -> Result<(), Box<dyn
             delta.ports.changed.len()
         );
     }
+    Ok(())
+}
+
+/// Published separately from the last good graph so a failed source build can
+/// never leave its old engineering results looking current.
+fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(), Box<dyn Error>> {
+    fs::create_dir_all(output)?;
+    let revision = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos()
+        .to_string();
+    let status =
+        serde_json::json!({"version":1, "state":state, "revision":revision, "error":error});
+    publish(
+        &output.join("build-status.json"),
+        &serde_json::to_string(&status)?,
+    )?;
     Ok(())
 }
 
@@ -219,7 +237,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 "checks failed"
             } else if unresolved > 0 {
                 "not validated: specifications are missing"
-            } else if design.findings.is_empty() {
+            } else if count(Outcome::Pass) == 0 {
                 "no engineering checks applied"
             } else {
                 "all applicable checks passed"

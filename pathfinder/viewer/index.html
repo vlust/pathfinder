@@ -382,6 +382,12 @@
     #comparison { border-bottom:1px solid var(--line); padding:.7rem 1rem; font-size:.85rem; }
     .hint { color:var(--muted); font-size:.8rem; }
     @media(max-width:1100px) { .workspace { grid-template-columns:220px minmax(300px,1fr) 280px; } }
+    #build-freshness { margin:0; padding:.65rem 1rem; border-bottom:1px solid var(--line); background:var(--surface); }
+    .validation-summary { border-bottom:1px solid var(--line); margin-bottom:1rem; }
+    .validation-hidden, .finding-stale { border-left:3px solid currentColor; padding-left:.6rem; }
+    .finding-subject-line { display:flex; flex-wrap:wrap; gap:.4rem; margin:.4rem 0; overflow-wrap:anywhere; }
+    .finding-subject > rect, .pin-region.finding-subject { stroke-dasharray:4 3; stroke-width:3px; }
+    .validation-table td { max-width:38rem; overflow-wrap:anywhere; }
     @media(max-width:800px) {
       body { height:auto; min-height:100vh; }
       header { gap:.7rem; } #live { margin-left:0; } .appearance { margin-left:auto; }
@@ -398,6 +404,7 @@
 </head>
 <body>
   <header><h1>PATHFINDER</h1><p id="summary" role="status">Loading design…</p><span id="live">Offline viewer</span><div class="appearance"><label for="theme">Appearance</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div></header>
+  <p id="build-freshness" role="status" hidden></p>
   <div class="workspace">
     <aside class="sidebar" aria-label="Instance navigation">
       <label for="search">Find hardware or nets</label><input id="search" type="search" placeholder="Name, tag, part number, net…"><ul id="results"></ul>
@@ -407,9 +414,9 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a wire or contact to follow its potential. Escape clears the highlight.</p><p>Select a pin or row in the table to highlight its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a wire or contact to follow its potential. Escape clears the highlight.</p><p>Select a pin or row in a contact table to highlight its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
       <div class="view-toolbar">
-        <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button></span>
+        <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
         <span id="view-context"></span>
       </div>
@@ -444,6 +451,7 @@ __PF_ELK_LICENSE__
   <script>__PF_LOOM_JS__</script>
   <script>__PF_ASSEMBLY_JS__</script>
   <script>__PF_BOM_JS__</script>
+  <script>__PF_VALIDATION_JS__</script>
   <script>__PF_APP_JS__</script>
 </body>
 </html>

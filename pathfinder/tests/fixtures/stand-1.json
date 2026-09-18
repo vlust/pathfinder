@@ -6932,7 +6932,24 @@
         "plant/CAB-1/X10/X",
         "plant/W-FIELD-1/X1/X"
       ],
-      "message": "no mating interface is stated for plant/CAB-1/X10/X and plant/W-FIELD-1/X1/X, so whether these housings mate is unknown"
+      "message": "no mating interface is stated for plant/CAB-1/X10/X and plant/W-FIELD-1/X1/X, so whether these housings mate is unknown",
+      "subjects": [
+        {
+          "kind": "instances",
+          "id": "plant/CAB-1/X10/X"
+        },
+        {
+          "kind": "instances",
+          "id": "plant/W-FIELD-1/X1/X"
+        }
+      ],
+      "coverage": [
+        "plant/CAB-1/X10/X",
+        "plant/W-FIELD-1/X1/X"
+      ],
+      "domains": [
+        "electrical"
+      ]
     }
   ],
   "diagnostics": [],

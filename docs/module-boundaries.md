@@ -3,7 +3,7 @@
 Status: declarations, graph foundation, and the viewer's boundary read model are
 implemented. Assembly draws each module's access points and physical harness
 bundles; the inspector reads their contacts. Detailed authored layouts and scoped
-BOM are also available. Remaining viewer work is tracked in the
+BOM and Validation are also available. Remaining viewer work is tracked in the
 [decision inventory](../work/README.md).
 
 `io(...)` defines a module's logical connections. `endpoint(...)` identifies a

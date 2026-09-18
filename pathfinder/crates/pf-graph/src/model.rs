@@ -382,6 +382,28 @@ pub enum Outcome {
     NotApplicable,
 }
 
+/// A selectable subject resolved by the engine, never by parsing its ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubjectKind {
+    Instances,
+    Ports,
+    Nets,
+    Bundles,
+    Segments,
+    Sections,
+    Branches,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindingSubject {
+    pub kind: SubjectKind,
+    pub id: String,
+    /// Layout references use local IDs and an explicit assembly scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
 /// One engineering check's result. `at` holds the IDs the reader should be
 /// able to select: the parts, contacts, and conductors the finding is about.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -391,6 +413,13 @@ pub struct Finding {
     pub outcome: Outcome,
     pub at: Vec<String>,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subjects: Vec<FindingSubject>,
+    /// Exact affected instances, not blanket coverage of each owner's children.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub coverage: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub domains: Vec<Domain>,
 }
 
 /// A reference is a net ID or bundle ID; arrays and nested fields support interfaces.

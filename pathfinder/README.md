@@ -99,8 +99,11 @@ symlinked directories. Output must differ from the source directory. New,
 changed, and deleted sources trigger evaluation. Source errors print while
 watch keeps running and retains the previous valid artifacts; Ctrl-C stops
 it. HTTP(S) previews poll their sibling `design.json` once per second and
-replace the displayed graph when it changes. Failed fetches retry and retain
-the previous view. Files opened directly from disk do not poll or fetch.
+replace the displayed graph when it changes. They also read `build-status.json`:
+while a build is running or failed, the last good graph remains visible with a
+stale-build banner and its original check results. A successful rebuild clears
+the banner. Unavailable build status is reported as unknown freshness; legacy
+servers can still refresh the graph. Failed fetches retry and retain the previous view. Files opened directly from disk do not poll or fetch.
 Artifact replacement uses a temporary file and rename to avoid partial JSON
 reads.
 
@@ -111,7 +114,7 @@ choose one, and `--no-serve` rebuilds without serving. The bound URL is
 printed when watch starts. A port that cannot be bound disables serving and
 reports why, leaving the rebuild loop running. The server answers GET and HEAD
 for plain file names in the output directory only — no subtrees, no traversal,
-no caching — because the viewer needs `index.html` and `design.json` and a
+no caching — because the viewer needs `index.html`, `design.json`, and `build-status.json` and a
 build directory is not a web root to explore.
 
 ## Browse and compare
@@ -189,7 +192,7 @@ interface when bundled, and a row per conductor with colour, gauge, length,
 kind, and its nets. Double-click a folded connection, or use its **Open
 connection drawing** action, to open the carrier's own drawing.
 
-**Connectivity**, **Assembly**, and **BOM** are available at every scope.
+**Connectivity**, **Assembly**, **BOM**, and **Validation** are available at every scope.
 Connectivity shows logical IO and connections. Assembly shows physical access
 points and harness bundles in the parent scope, or authored Loom/component
 placements inside an assembly. Missing or partial layout data is explained in
@@ -201,8 +204,22 @@ BOM rolls up recorded parts in the selected subtree, groups them under their
 owning assemblies, and supports sorting, constituent inspection, comparison and
 CSV export. Missing lengths remain unknown. See the
 [BOM walkthrough](../examples/bom-review/README.md) for counting and filtering
-rules. Scoped Validation is planned; findings are currently available through
-the inspector and CLI.
+rules.
+
+**Validation** shows engineering findings for the selected scope and its subtree.
+A check spanning two assemblies appears in each affected scope, once in their
+common ancestor. The full-scope summary distinguishes failed, insufficient,
+passed, not-applicable and no-recorded-coverage states. Domain, outcome and
+Hide unchanged filters narrow the table, never the verdict; hidden unresolved
+checks have a reveal action. Source/graph diagnostics are listed separately.
+
+Selecting a finding opens its evidence and source in the inspector without
+following a potential or changing scope. Locate/Open navigate explicitly;
+previous-build subjects use the previous snapshot. Report sort/filter/scroll
+state is stored separately for each report and scope. JSON export contains the
+visible finding rows, full verdicts, diagnostics and freshness state. Comparisons
+show new, changed, resolved and no-longer-recorded results: removal is not proof
+that a check passed. See the [Validation walkthrough](../examples/validation-review/README.md).
 
 A run of harness is neither a wire nor a net, so it is drawn as neither: an
 envelope, hollow and heavy, is the bundle itself. It carries its own ID, any
@@ -434,14 +451,20 @@ comparison baselines. Harness processing is not a dependency of `pf-graph` or
 `pf-eval`. Embedders that need harness findings call it after evaluation too.
 `analyze_assembly()` reviews one harness; `analyze()` reviews all harnesses without
 mutating the design. Each carrier belongs to its nearest assembly, so nested
-assemblies do not produce duplicate route findings. Route checks require an
-authored layout and apply to `Harness` assemblies; the graph still permits
-layouts on other assembly kinds.
+assemblies do not produce duplicate route findings. Without a layout, each
+routable carrier has an insufficient `route-membership` finding. Continuity and
+length checks need authored sections. These rules apply to `Harness` assemblies;
+placement-only cabinets and boards do not acquire harness checks.
 
 Generic BOM, connection, and material-length reports remain in the CLI library;
 `pf_harness::route_summary()` enriches cut-list rows with their harness routes.
-The graph JSON schema and viewer's shared hardware identities are unchanged.
-Findings are rebuilt, never authored. Each reports one of four outcomes:
+Hardware identities are shared across reports and drawings. Findings retain
+`at` for older consumers and add typed `subjects`, exact affected-instance
+`coverage`, and `domains`. Layout references carry their assembly scope explicitly.
+Coverage does not imply every descendant of a named assembly was checked.
+Old graphs without this metadata remain readable; the browser resolves legacy
+subjects through actual record indexes, while loading through the CLI recomputes
+the findings. Findings are rebuilt, never authored. Each reports one of four outcomes:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -481,8 +504,8 @@ grey, with explanations in connection details. A connection with no authored
 conductor behind it is not a wire at all: it draws as a thin dashed hairline
 with no casing, listed in the legend as "No conductor authored". Termination
 stubs inherit colour only from one unambiguous adjacent conductor; colour is
-never propagated through a whole potential. System overview retains
-electrical/fluidic domain colours. Both themes outline wires for contrast;
+never propagated through a whole potential. Connectivity uses wire colours
+whenever Electrical is enabled, including the combined-domain display. Both themes outline wires for contrast;
 selection and comparison colours stay on the outline.
 
 A code names one conductor; a *scheme* names an order. `din47100(n)` returns
@@ -969,8 +992,12 @@ node pathfinder/viewer/visual-review.mjs out/stand-1 out/component-review
 ```
 
 Open `out/component-review/index.html` for native-size component galleries and
-complete drawings from every module and applicable domain. The capture script
-requires the same Playwright/Chromium setup as the browser tests. See the
+complete drawings from every module and applicable domain, plus captures of
+Connectivity, Assembly, BOM and Validation at every module scope in light and
+dark themes. Empty/unavailable views remain in the gallery. The capture script
+requires the same Playwright/Chromium setup as the browser tests and accepts
+`PF_BROWSER` for the Chromium executable. Its inventory records each view,
+scope, theme and provider; rendering errors produce a failing exit status. See the
 [archived component review](../work/archive/viewer-component-review.md) for the
 2026-09-07 findings and corrections.
 

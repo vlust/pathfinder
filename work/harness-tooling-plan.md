@@ -3,7 +3,8 @@
 Audit 2026-09-14: milestones 1 and 3 and the vector/specification portion of 2
 are implemented. The sourced connector family and asset pipeline remain open.
 Milestone 4 is partially implemented: scoped BOM shipped in `adddf8a`; cut and
-termination tables and scoped Validation remain. Milestone 5 already has mating,
+termination tables remain. Scoped Validation shipped in the 2026-09-18 R1/R2
+implementation; see the [decision inventory](README.md). Milestone 5 already has mating,
 wire-size/insulation and route checks, but needs fuller installation records,
 real catalogue data and length policy. The [views plan](viewer-views-implementation-plan.md)
 supersedes the old Schematic/Loom/Lens controls described below. See the

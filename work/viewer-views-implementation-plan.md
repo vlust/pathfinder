@@ -2,16 +2,13 @@
 
 Date: 2026-09-10
 
-Status audited 2026-09-14 at `adddf8a`: stages A–E are committed, including
-scoped BOM in `adddf8a`. Scoped Validation (F) remains unimplemented. Migration
-cleanup (G) is partly done: domain-toggle capture tooling already exists; this
-documentation audit updates the roadmap and main viewer instructions. Broader
-capture coverage and remaining compatibility-alias cleanup still need review.
-The endpoint/exposure foundation is `69e1005`; detailed Assembly is `76062c6`.
+Status updated 2026-09-18: stages A–E are committed; F (scoped Validation) and
+G (migration cleanup) are implemented in the working tree and verified. Product
+feedback is still welcome; implementation completion does not record acceptance.
+The original stage contracts and implementation history remain below.
 
-See the [roadmap decision inventory](README.md) for consolidated remaining work.
-This is a working proposal, not an instruction to implement every later stage.
-Stage descriptions below retain their original implementation/review history.
+See the [Validation walkthrough](../examples/validation-review/README.md) for the
+working proof and the [decision inventory](README.md) for other candidates.
 
 ## 1. Product decisions and scope
 
@@ -25,8 +22,7 @@ The user should be able to ask four questions at any level of the design:
 | Validation | What was checked here, and what remains unresolved? | Scoped findings, coverage, and diagnostics |
 
 Connectivity and Assembly are always selectable, including when Assembly has
-insufficient data. BOM and Validation will also be available at every scope once
-implemented. Absence of information produces an informative state inside the
+insufficient data. BOM and Validation are also available at every scope. Absence of information produces an informative state inside the
 chosen view; it never hides a view control or silently selects another view.
 
 Replace the Lens selector with two independent Domain toggles: **Electrical**
@@ -177,9 +173,12 @@ Capability and content are separate: filtering all applicable content produces a
 filter state, not "layout missing." A failed layout operation produces a render
 error with retry/fallback actions, not an absence-of-data claim.
 
-## 3. Current implementation and required migration
+## 3. Original implementation and required migration
 
-The relevant existing code is:
+The following records the 2026-09-10 baseline and migration contract. Stages
+A–G now implement it; this table is not a list of remaining tasks.
+
+The relevant code was:
 
 | File | Current responsibility | Planned change |
 | --- | --- | --- |
@@ -194,7 +193,7 @@ The relevant existing code is:
 | `pathfinder/crates/pf-graph/src/review.rs` | Generic engineering findings | Structured finding subjects/domain/coverage where needed |
 | `pathfinder/crates/pf-harness/src/lib.rs` | Harness route/length checks | Keep findings authoritative and consistently scoped |
 
-Current pitfalls to remove explicitly:
+Original pitfalls addressed by the migration:
 
 1. `activeView()` only accepts Loom for eligible scopes and otherwise falls back
    to Schematic. This conflicts with the always-selectable Assembly requirement.
@@ -692,6 +691,40 @@ dual-domain quantities, mechanical materials, and baseline comparison.
 
 ### F. Scoped Validation
 
+Implemented 2026-09-18. `validation.js` scopes each snapshot's authoritative
+findings, exposes separate verdicts and diagnostics, and renders a sortable,
+filterable table with matching JSON export. Hidden unresolved findings have an
+explicit reveal action. A row opens shared inspector cards and never follows a
+potential; Locate/Open resolve typed subjects in the relevant snapshot, including
+previous hardware still present in the current design. Missing findings after a
+rebuild are reported as gone, not silently replaced by another result.
+
+`Finding` now carries typed subjects, exact affected-instance coverage and domains
+while retaining legacy `at`. Generic producers resolve references by actual
+records; harness route subjects include local section IDs and explicit scope.
+A routable carrier without an authored harness layout reports insufficient route
+membership. Placement-only cabinets remain outside harness analysis. The viewer
+resolves older references through indexes without parsing IDs; absent references
+remain visible at root without guessed child coverage. An all-not-applicable
+set has its own verdict, and an empty set means no recorded coverage.
+
+Watch publishes `build-status.json` separately from the last good design. The
+viewer checks publication revisions around graph fetches, shows building/failed
+or unknown freshness, preserves report state and recovers on successful rebuild.
+Source/graph diagnostics and engineering outcomes remain separate.
+
+The [review example](../examples/validation-review/README.md) demonstrates a
+cross-cabinet mismatch, its repair, its removal, unrelated hardware with no
+coverage and an all-not-applicable scope. The default, fixed and removed exports
+are under `out/validation-review*`; browser screenshots include light, dark,
+narrow and failed-build states.
+
+Verification: 133 Rust tests, 45 model checks and 47 Chromium checks pass;
+formatting and Clippy with warnings denied pass. The golden graph delta only
+adds structured metadata to the existing generic finding. No topology changed.
+
+Original deliverable:
+
 Files: finding subject/coverage metadata, shared ownership/domain indexes, new
 Validation model/table module, shell, watch/error integration and tests.
 
@@ -700,6 +733,24 @@ coverage states, cross-boundary relevance, current/previous comparison, and stal
 build reporting. Share presentation with the inspector's existing finding cards.
 
 ### G. Migration cleanup and documentation
+
+Implemented 2026-09-18. The shell uses a report-provider registry and per-scope,
+per-report state so BOM and Validation cannot overwrite each other's controls or
+scroll positions. Both share drawing lifecycle invalidation and the remembered
+last drawing. Inspector cards use the same findings/verdict presentation as
+Validation; old `findingOwner`, `projectLens` and `defaultLens` helpers and their
+callers are removed. Serialized `View(lens=)` and symbol-view keys remain
+supported as compatibility metadata.
+
+Help and current authoring/viewer references describe the four destinations,
+Domain behavior, finding selection, coverage and live freshness. The capture
+script retains its component galleries and adds every destination at every module
+scope, in both themes, including empty and unavailable states. `PF_BROWSER`
+selects Chromium; inventory entries include view/scope/theme/provider, and
+rendering errors fail the command. The review example generated 32 such captures
+with no rendering errors. Product review remains separate from these checks.
+
+Original deliverable:
 
 Update the authoring/viewer plans, legends, help, screenshot tooling, and exported
 HTML assets. Remove obsolete UI Lens/overview controls and legacy-only internal

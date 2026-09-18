@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, serve, Watch};
+use crate::{baseline, build_against, publish_status, serve, Watch};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> std::io::Result<()> {
@@ -75,9 +75,15 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     // Keep the comparison fixed even when --against points at output/design.json.
     let comparison = baseline(args)?;
     let mut previous = scan()?;
-    if let Err(error) = build_against(args, comparison.as_ref()) {
-        eprintln!("error: {error}");
-    }
+    let rebuild = || -> Result<(), Box<dyn Error>> {
+        publish_status(&output, "building", None)?;
+        if let Err(error) = build_against(args, comparison.as_ref()) {
+            publish_status(&output, "failed", Some(&error.to_string()))?;
+            eprintln!("error: {error}");
+        }
+        Ok(())
+    };
+    rebuild()?;
     // The viewer polls design.json over HTTP, so watching without serving would
     // leave the live preview to a second tool. Losing the port must not cost the
     // rebuild loop, so a failed bind is reported and watching continues.
@@ -92,17 +98,25 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
         project.display(),
         roots[1].display()
     );
+    let mut scan_failed = false;
     loop {
         thread::sleep(Duration::from_millis(250));
         match scan() {
-            Ok(current) if current != previous => {
+            Ok(current) if current != previous || scan_failed => {
                 previous = current;
-                if let Err(error) = build_against(args, comparison.as_ref()) {
-                    eprintln!("error: {error}");
-                }
+                rebuild()?;
+                scan_failed = false;
             }
             Ok(_) => {}
-            Err(error) => eprintln!("watch scan failed: {error}"),
+            Err(error) => {
+                scan_failed = true;
+                publish_status(
+                    &output,
+                    "failed",
+                    Some(&format!("watch scan failed: {error}")),
+                )?;
+                eprintln!("watch scan failed: {error}");
+            }
         }
     }
 }

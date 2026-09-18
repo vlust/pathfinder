@@ -37,19 +37,34 @@ impl Review<'_> {
         at: Vec<String>,
         message: impl Into<String>,
     ) {
-        self.findings.push(Finding {
-            id: format!("{check}:{id}"),
-            check: check.into(),
-            outcome,
-            at,
-            message: message.into(),
-        });
+        let mut finding = self.design.finding(check, id, outcome, at, message);
+        // Route references are local to a layout. Record that scope explicitly;
+        // the owning assembly is context, not coverage of unrelated siblings.
+        if let Some(carrier) = finding.coverage.first().cloned() {
+            if let Some(owner) = owning_assembly(self.design, &carrier) {
+                if let Some(layout) = self
+                    .design
+                    .instances
+                    .iter()
+                    .find(|i| i.path == owner)
+                    .and_then(|i| i.layout.as_ref())
+                {
+                    for section in &layout.sections {
+                        if section.carries.contains(&carrier) {
+                            finding.subjects.push(pf_graph::FindingSubject {
+                                kind: pf_graph::SubjectKind::Sections,
+                                id: section.id.clone(),
+                                scope: Some(owner.to_owned()),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        self.findings.push(finding);
     }
 
     fn routes(&mut self, assembly: &pf_graph::Instance) {
-        let Some(layout) = &assembly.layout else {
-            return;
-        };
         let prefix = format!("{}/", assembly.path);
         let inside = |path: &str| path.starts_with(&prefix);
         let named = |path: &str| path.strip_prefix(&prefix).unwrap_or(path).to_owned();
@@ -67,6 +82,19 @@ impl Review<'_> {
         carriers.sort_unstable();
         carriers.dedup();
         for carrier in carriers {
+            let Some(layout) = &assembly.layout else {
+                self.report(
+                    "route-membership",
+                    carrier.to_owned(),
+                    Outcome::Insufficient,
+                    vec![carrier.to_owned()],
+                    format!(
+                        "{} has no authored layout; routing of {} is not recorded",
+                        assembly.path, carrier
+                    ),
+                );
+                continue;
+            };
             let sections: Vec<&RouteSection> = layout
                 .sections
                 .iter()

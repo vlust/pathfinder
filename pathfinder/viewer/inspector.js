@@ -7,7 +7,7 @@
  * with which drawing the reader happens to be looking at.
  */
 const PFInspector = (() => {
-  const {el, button, svg, activate, localName, quantity, domainLabel, round, OUTCOMES, STATES} = PFUI;
+  const {el, button, svg, activate, localName, quantity, domainLabel, round, STATES} = PFUI;
   // Which face of a component the reader last chose, kept per component so
   // switching between two connectors does not reset either one's view.
   const viewChoice = new Map();
@@ -363,7 +363,7 @@ const PFInspector = (() => {
   // side. Clicking a contact here does exactly what clicking its schematic pin
   // does, because both name one port; nothing about identity lives in the art.
   function renderPreview(ctx) {
-    if (ctx.selected.kind === "bom") { PFUI.$("preview").hidden = true; return; }
+    if (["bom","finding"].includes(ctx.selected.kind)) { PFUI.$("preview").hidden = true; return; }
     const panel = PFUI.$("preview"), path = ctx.selectionPath();
     const idx = path ? ctx.snapshotFor("instances", path) : null;
     const available = path ? PF.views(idx, path) : [];
@@ -445,36 +445,10 @@ const PFInspector = (() => {
   }
   // Findings are the checks' own words, not a badge on the drawing. Each one
   // names the hardware it is about, so the reader can go straight there.
-  function renderFindings(ctx, panel, path) {
-    const list = PF.findings(ctx.merged, path);
-    if (!list.length) return;
-    const tally = PF.verdict(list);
-    const heading = {fail:"Checks: something is wrong",
-      insufficient:"Checks: not validated — specifications are missing",
-      pass:"Checks: everything applicable passed"}[tally.state];
-    panel.appendChild(el("h3", heading));
-    panel.appendChild(el("p", [`${tally.pass} passed`, `${tally.fail} failed`,
-      `${tally.insufficient} insufficient`, `${tally["not-applicable"]} not applicable`].join(" · "), "hint"));
-    const items = el("ul", undefined, "record-list finding-list");
-    const rank = {fail:0, insufficient:1, pass:2, "not-applicable":3};
-    for (const finding of [...list].sort((a,b)=>rank[a.outcome]-rank[b.outcome] || a.id.localeCompare(b.id))) {
-      const item = el("li", undefined, `finding ${finding.outcome}`);
-      item.append(el("span", OUTCOMES[finding.outcome] || finding.outcome, "finding-outcome"),
-        el("span", finding.message, "finding-message"));
-      const where = el("p", undefined, "finding-where");
-      for (const id of finding.at) {
-        const kind = ctx.merged.instances.has(id) ? "instances" : ctx.merged.ports.has(id)
-          ? "ports" : ctx.merged.segments.has(id) ? "segments" : null;
-        if (!kind) continue;
-        where.appendChild(ctx.link(kind, id, localName(id)));
-      }
-      if (where.childElementCount) item.appendChild(where);
-      items.appendChild(item);
-    }
-    panel.appendChild(items);
-  }
+  const renderFindings = (ctx,panel,path) => PFValidation.cards(ctx,panel,path);
   function render(ctx) {
     if (ctx.selected.kind === "bom") return PFBom.inspect(ctx);
+    if (ctx.selected.kind === "finding") return PFValidation.inspect(ctx);
     renderPreview(ctx);
     const panel = PFUI.$("detail"), merged = ctx.merged, selected = ctx.selected;
     if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(ctx, panel);
@@ -491,7 +465,7 @@ const PFInspector = (() => {
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
       componentFacts(panel,record);
       if (selected.boundary) panel.appendChild(el("p","These are this module’s exposed connections to its parent drawing, not an additional component.","hint"));
-      const chosen = PF.symbolFor(merged,record,PF.lensForDomains(ctx.domains)), placed = ctx.drawnAs(id);
+      const chosen = PF.symbolFor(merged,record,PF.symbolViewForDomains(ctx.domains)), placed = ctx.drawnAs(id);
       if (placed?.grouped) {
         panel.appendChild(el("p", "Independent domain drawings of one physical component.", "hint"));
         for (const part of placed.parts) panel.appendChild(el("p",

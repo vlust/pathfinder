@@ -1,22 +1,34 @@
 # Open work and roadmap decisions
 
-Audited 2026-09-14 against repository HEAD `adddf8a`, source, examples and test
-definitions. This inventory covers all eleven documents formerly in `docs/` and
-`doc/`. Status means implementation found in this checkout; historical test
-results and feedback acceptance have not been re-certified. No product code was
-changed and no documentation was discarded. Upstream comparisons were not refreshed.
+Initial audit: 2026-09-14 at `adddf8a`. Implementation update: 2026-09-18.
+R1 and R2 are implemented in the working tree and ready for product review.
+The original folder cleanup covered all eleven documents from `docs/` and `doc/`;
+no archived documentation has been discarded and upstream comparisons were not refreshed.
 
-The strongest continuation is **scoped Validation**, followed by **bench tables**
-and **one real connector/harness pilot** if the harness workbench remains the
-product focus. Those are recommendations, not approved roadmap commitments.
-Use the IDs below to keep, defer or drop items; all decisions are currently open.
+R1 adds scoped Validation, structured finding coverage, independent snapshot
+verdicts, filtering/export, explicit subject navigation and stale-build reporting.
+R2 generalizes report dispatch/state, removes obsolete viewer projection/default
+aliases while retaining authored metadata compatibility, updates help/references,
+and captures all four destinations in both themes. See the
+[review walkthrough](../examples/validation-review/README.md) and
+[implementation record](viewer-views-implementation-plan.md#f-scoped-validation).
+
+Validation: 133 Rust tests and 92 viewer checks (45 model, 47 Chromium) pass;
+formatting and Clippy with warnings denied pass. The capture tool produced
+32 view/theme captures across four module scopes with no rendering errors.
+Light, dark, narrow and stale-build screenshots were reviewed.
+
+R3 (bench tables) and R4 (one real connector/harness pilot) are the next suggested
+candidates if the harness workbench remains the focus. They are not authorized
+by the R1/R2 implementation request. Use the remaining IDs to keep, defer or drop
+items; completed implementation is distinct from product feedback acceptance.
 
 ## Remaining implementation candidates
 
 | ID | Work | What exists / what remains | Recommendation and useful finish line |
 | --- | --- | --- | --- |
-| R1 | Scoped Validation — views stage F | Rust findings and inspector cards exist. There is no Validation destination or table. Findings lack structured subject/coverage metadata; viewer ownership is parsed from strings and all-not-applicable results currently summarize as pass. | **Keep first.** Show findings at any scope, resolve cross-boundary relevance, distinguish failed/insufficient/passed/not-applicable/no coverage, retain full-scope verdict under filters, compare snapshots, export rows, and show stale-build status. |
-| R2 | Viewer migration cleanup — stage G | Connectivity/Assembly/Domain controls and domain-toggle capture tooling already shipped. This audit updates primary navigation docs and plan status. Capture tooling still visits component drawings rather than exercising all destinations; legacy projection aliases remain. | **Keep as bounded cleanup.** Review remaining callers, help/legends and capture coverage for Assembly/BOM/Validation; retain support for old graph metadata. Do not rebuild the controls. |
+| R1 | Scoped Validation — views stage F | **Implemented 2026-09-18.** Scoped findings/diagnostics, structured subjects and coverage, correct verdict states, filters with full-scope summary, snapshots, JSON export, explicit Locate/Open and stale-build reporting. | Ready for review using the [Validation example](../examples/validation-review/README.md). |
+| R2 | Viewer migration cleanup — stage G | **Implemented 2026-09-18.** Independent report state/dispatch, shared finding cards, obsolete projection/default aliases removed, help and documentation updated, four-view capture tooling in both themes. Legacy authored metadata remains readable. | Ready for review; screenshot inventory and existing compatibility/browser checks pass. |
 | R3 | Bench cut and termination tables — harness milestone 4 remainder | Scoped BOM, CSV export, CLI `connections`/`cutlist`, and inspector connection details exist. Dedicated assembly-scoped cut/termination tables do not. | **Keep if bench use matters.** Identify connector/cavity/contact, conductor, colour/gauge, opposite end, cut/route lengths and findings in selectable rows. Reuse R1's scope semantics and existing CLI reports. |
 | R4 | Sourced connector family and fuller assembly validation — milestone 2 remainder / milestone 5 | `demo-4` is explicitly invented. Mating correspondence, accepted wire-size/insulation checks and route checks already exist. Installation identity, separately purchased contacts/accessories, permitted multiple-wire termination, explicit spare/completeness rules and length/allowance policy remain incomplete. | **Keep one real pilot.** Model one reviewed product family and a small branched harness, then demonstrate wrong key/contact/wire/double-termination and missing-data cases. Defer broad ratings, bend/fill/thermal rules and tooling instructions until the pilot supplies the required data. |
 | R5 | Inspector and trace readability — experience step 7 | Identity, source docs, port tables, potential following and physical previews already exist; later Assembly/BOM work covers some original requests. There is no recorded completion of the dedicated polish pass. | **Keep only concrete defects after a short review.** Inspect a valve, connector and cable, then trace probe to card across scopes and a previous snapshot. Decide labels, endpoint context and detail hierarchy from that exercise. |

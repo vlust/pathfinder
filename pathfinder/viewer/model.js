@@ -22,7 +22,7 @@ const PF = (() => {
   // Symbol overrides are authored per lens, so a domain set has to name the
   // drawing it asks for. One domain asks for that domain's art; every other
   // set asks for the shared frame the overview named.
-  const lensForDomains = domains => {
+  const symbolViewForDomains = domains => {
     const active = domainSet(domains);
     return active.size === 1 ? [...active][0] : "overview";
   };
@@ -165,17 +165,6 @@ const PF = (() => {
     const domains = new Set([...idx.design.ports.filter(p=>within(p.instance,path)).map(p=>p.domain), ...nets.map(n=>idx.nets.get(n)?.domain)]);
     return ["electrical","fluidic"].filter(domain=>domains.has(domain));
   }
-  function defaultLens(idx, path) {
-    const instance = idx.instances.get(path), declared = instance?.properties?.viewer?.lens;
-    if (Object.hasOwn(lenses, declared)) return declared;
-    // An assembly kind says where hardware lives, not which connections a
-    // drawing shows. Enclosures and boards carry wiring, so they open
-    // electrical; a skid carries both domains and opens on the overview.
-    const assembly = {Board:"electrical",Cabinet:"electrical",Harness:"electrical",Skid:"overview"}[instance?.assembly?.kind];
-    if (assembly) return assembly;
-    const domains = instanceDomains(idx,path);
-    return domains.length === 1 ? domains[0] : "overview";
-  }
   const stable = value => JSON.stringify(value, function (_, item) {
     return item && !Array.isArray(item) && typeof item === "object"
       ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item;
@@ -230,22 +219,58 @@ const PF = (() => {
     const instance = idx.instances.get(path);
     return (instance?.representations || []).map(id => idx.representations.get(id) || {id, missing: true});
   }
-  // The engineering findings that land on an instance or anything inside it.
-  // A finding's `at` holds selectable IDs — instances, ports, conductors — and
-  // each one begins with the path of the hardware it belongs to.
-  const findingOwner = id => id.split(":")[0].split("/seg#")[0];
-  function findings(idx, path) {
-    return (idx.design.findings || []).filter(finding =>
-      finding.at.some(id => within(findingOwner(id), path)));
+  // Resolve references by their indexes. Encoded IDs are opaque, including
+  // bundle names, segment ordinals, and local layout IDs.
+  function subject(idx, ref) {
+    if (typeof ref === "string") {
+      const kind = kinds.find(kind => idx[kind].has(ref));
+      ref = {kind, id:ref};
+    }
+    const {kind, id, scope} = ref;
+    let record = idx[kind]?.get(id), owners = [], nets = [];
+    if (kind === "instances" && record) {
+      owners = [id];
+      nets = idx.design.ports.filter(p => within(p.instance,id)).map(p => p.net);
+      nets.push(...idx.design.segments.filter(s=>within(s.owner,id)).flatMap(s=>[s.a,s.b]));
+    } else if (kind === "ports" && record) { owners=[record.instance]; nets=[record.net]; }
+    else if (kind === "segments" && record) { owners=[record.owner]; nets=[record.a,record.b]; }
+    else if (["nets","bundles","nodes"].includes(kind) && record) {
+      nets = kind === "nodes" ? record.nets : bindingNets(idx,id);
+      owners = nets.flatMap(net => [idx.nets.get(net)?.owner,
+        ...idx.design.ports.filter(p=>p.net===net).map(p=>p.instance)]).filter(Boolean);
+    } else if (["sections","branches"].includes(kind) && scope) {
+      record = idx.instances.get(scope)?.layout?.[kind]?.find(one=>one.id===id);
+      if (record) {
+        owners = kind === "sections" ? record.carries || [] : [];
+        nets = owners.flatMap(owner=>idx.design.ports.filter(p=>within(p.instance,owner)).map(p=>p.net));
+      }
+    }
+    return {...ref, resolved:!!record, owners:[...new Set(owners)].sort(),
+      domains:[...new Set(nets.map(net=>idx.nets.get(net)?.domain).filter(Boolean))].sort()};
   }
-  // A rule that could not be applied has not been passed. A scope with any
-  // unresolved question is reported as unresolved, however many checks passed.
+  function findingInfo(idx, finding) {
+    const subjects = (finding.subjects?.length ? finding.subjects : finding.at || []).map(ref=>subject(idx,ref));
+    const coverage = [...new Set(finding.coverage?.length ? finding.coverage
+      : subjects.flatMap(one=>one.owners))].filter(path=>idx.instances.has(path)).sort();
+    const domains = Array.isArray(finding.domains) ? finding.domains
+      : [...new Set(subjects.flatMap(one=>one.domains))].sort();
+    return {subjects, coverage, domains};
+  }
+  function findings(idx, path) {
+    if (!idx) return [];
+    return (idx.design.findings || []).filter(finding => {
+      const info = findingInfo(idx,finding);
+      // Unresolved legacy references remain visible at root; no guessed owner
+      // silently distributes a check to unrelated child hardware.
+      return path === idx.design.root || info.coverage.some(owner=>within(owner,path));
+    });
+  }
   function verdict(list) {
     const count = outcome => list.filter(finding => finding.outcome === outcome).length;
     const counts = {pass:count("pass"), fail:count("fail"),
       insufficient:count("insufficient"), "not-applicable":count("not-applicable")};
-    return {...counts, state: counts.fail ? "fail"
-      : counts.insufficient ? "insufficient" : list.length ? "pass" : "none"};
+    return {...counts, state: counts.fail ? "fail" : counts.insufficient ? "insufficient"
+      : counts.pass ? "pass" : counts["not-applicable"] ? "not-applicable" : "none"};
   }
   function compare(before, after) {
     const changes = {};
@@ -792,7 +817,7 @@ const PF = (() => {
   // in neither domain: a design with its connections turned off is a design
   // whose hardware is still there, not an empty sheet.
   function projectConnectivity(idx, scope, domains) {
-    const active = domainSet(domains), lens = lensForDomains(active);
+    const active = domainSet(domains), lens = symbolViewForDomains(active);
     const full = project(idx,scope);
     if (active.size === DOMAINS.length)
       return {...full, domains:active, boxes:attachSymbols(idx,full.boxes,lens), hidden:{boxes:0,edges:0}};
@@ -815,8 +840,6 @@ const PF = (() => {
     return {boxes,sockets,edges,domains:active,
       hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
-  // Reads an authored lens as the domain set it always meant.
-  const projectLens = (idx, scope, lens) => projectConnectivity(idx, scope, domainsForLens(lens));
   // What a design opens on. Only an authored lens seeds the domains, and only
   // once: after that the toggles are the reader's, and entering a cabinet is
   // not an occasion to change what they asked to see.
@@ -849,6 +872,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, interconnect, domainsForLens, lensForDomains, initialDomains, projectConnectivity, lenses, identity, instanceDomains, defaultLens, projectLens, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

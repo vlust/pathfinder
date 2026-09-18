@@ -332,6 +332,9 @@ fn reviewing_removed_layout_clears_only_harness_findings() {
         outcome: Outcome::Insufficient,
         at: vec![HARNESS.into()],
         message: "A finding from another analysis engine".into(),
+        subjects: vec![],
+        coverage: vec![],
+        domains: vec![],
     };
     graph.findings.push(external.clone());
     pf_harness::review(&mut graph);
@@ -343,5 +346,25 @@ fn reviewing_removed_layout_clears_only_harness_findings() {
         .unwrap()
         .layout = None;
     pf_harness::review(&mut graph);
-    assert_eq!(graph.findings, vec![external]);
+    assert!(graph.findings.contains(&external));
+    let missing = finding(&graph.findings, "route-membership");
+    assert_eq!(missing.outcome, Outcome::Insufficient);
+    assert_eq!(missing.coverage, vec![WIRE.to_owned()]);
+    assert!(!graph.findings.iter().any(|f| f.check == "route-length"));
+}
+
+#[test]
+fn route_findings_record_exact_carrier_coverage_and_scoped_sections() {
+    let graph = design(vec![section("run", X1, X2, Some(100.0))], Some(200.0));
+    let results = pf_harness::analyze(&graph);
+    for result in results {
+        assert_eq!(result.coverage, vec![WIRE.to_owned()]);
+        assert_eq!(result.domains, vec![Domain::Electrical]);
+        assert!(result
+            .subjects
+            .iter()
+            .any(|subject| subject.kind == pf_graph::SubjectKind::Sections
+                && subject.id == "run"
+                && subject.scope.as_deref() == Some(HARNESS)));
+    }
 }

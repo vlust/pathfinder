@@ -647,11 +647,24 @@ fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
         assert!(head.starts_with("HTTP/1.1 404"), "{target}: {head}");
     }
 
+    let status = || -> serde_json::Value {
+        let (_, body) = request(&address, "/build-status.json");
+        serde_json::from_slice(&body).unwrap()
+    };
+    assert_eq!(status()["state"], "ready");
+    fs::write(&root, "not valid Starlark !!!").unwrap();
+    wait_until(|| status()["state"] == "failed");
+    assert!(status()["error"].as_str().is_some_and(|s| !s.is_empty()));
+    let (_, body) = request(&address, "/design.json");
+    let stale: Design = serde_json::from_slice(&body).unwrap();
+    assert!(stale.instances.iter().any(|i| i.path == "plant/first"));
+
     fs::write(&root, "Component('second')\n").unwrap();
     wait_until(|| {
         let (_, body) = request(&address, "/design.json");
         serde_json::from_slice::<Design>(&body)
             .is_ok_and(|design| design.instances.iter().any(|i| i.path == "plant/second"))
+            && status()["state"] == "ready"
     });
     drop(watcher);
 }
@@ -1099,6 +1112,9 @@ fn source_and_saved_graph_rebuild_the_same_harness_findings() {
         outcome: pf_graph::Outcome::Pass,
         at: vec![],
         message: "stale finding".into(),
+        subjects: vec![],
+        coverage: vec![],
+        domains: vec![],
     }];
     let temp = Output::new();
     fs::create_dir_all(&temp.0).unwrap();

@@ -72,6 +72,10 @@ before(async()=>{
     '--against',artifact('placements','design.json')]);
   execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'complete-placements'),
     '--config','complete_layout=true','--against',artifact('placements','design.json')]);
+  const validation=join(root,'examples/validation-review/plant.star');
+  execFileSync(pf,['build',validation,'-o',join(temp,'validation')]);
+  execFileSync(pf,['build',validation,'-o',join(temp,'validation-fixed'),'--config','wrong_key=false','--against',artifact('validation','design.json')]);
+  execFileSync(pf,['build',validation,'-o',join(temp,'validation-removed'),'--config','include_pair=false','--against',artifact('validation','design.json')]);
   const bom=join(root,'examples/bom-review/plant.star');
   execFileSync(pf,['build',bom,'-o',join(temp,'bom')]);
   execFileSync(pf,['build',bom,'-o',join(temp,'bom-added'),'--config','count=3','--against',artifact('bom','design.json')]);
@@ -909,8 +913,8 @@ test('the inspector says what the checks concluded and what they could not',asyn
   await enter(page,'plant/MATED-PAIR');
   const detail=()=>page.locator('#detail').innerText();
   // An assembly gathers the findings of everything inside it.
-  assert.match(await detail(),/Checks: something is wrong/);
-  assert.match(await detail(),/2 passed · 2 failed · 2 insufficient · 12 not applicable/);
+  assert.match(await detail(),/Checks: Recorded checks failed/);
+  assert.match(await detail(),/2 failed · 5 insufficient · 2 passed · 12 not applicable/);
   const outcomes=()=>page.locator('#detail .finding-outcome').allTextContents();
   // Failures first, then open questions: the reader's order, not the ID order.
   assert.deepEqual((await outcomes()).slice(0,4),
@@ -922,12 +926,13 @@ test('the inspector says what the checks concluded and what they could not',asyn
   assert.match(text,/the conductor states no insulation diameter/);
   assert.match(text,/no contact is stated for cavity 4/);
   // A finding is selectable: its links reach the hardware it is about.
-  await page.locator('#detail .finding.fail .finding-where .link').first().click();await ready(page);
+  await page.locator('#detail .finding.fail [data-locate-subject]').first().click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/MATED-PAIR/X1');
-  assert.match(await detail(),/Checks: something is wrong/);
-  // A component in the clear reports what passed rather than nothing at all.
+  assert.match(await detail(),/Checks: Recorded checks failed/);
+  // A harness without layout reports unrecorded routing, rather than looking cleared.
   await enter(page,'plant/DATA-LINK');
-  assert.doesNotMatch(await detail(),/Checks:/);
+  assert.match(await detail(),/Insufficient information/);
+  assert.match(await detail(),/no authored layout/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -1677,4 +1682,148 @@ test('re-specifying a part moves it to another group and neither group speaks fo
   assert.deepEqual(await bomRows(page),['bulk-wire','bulk-wire'],'only the two groups the change moved material between');
   assert.deepEqual(errors,[]);
   await page.close();
+});
+
+test('Validation retains full-scope verdict under filters, exports displayed rows, and scopes cross-boundary checks once',async()=>{
+  const {page,errors}=await open('validation');
+  await view(page,'validation');
+  const cross=()=>page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
+  assert.equal(await cross().count(),1);
+  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'fail');
+  await page.getByLabel('Outcome',{exact:true}).selectOption('pass');await ready(page);
+  await domains(page,'fluidic');
+  assert.equal(await page.locator('[data-finding-row]').count(),0);
+  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'fail');
+  assert.match(await page.locator('.validation-hidden').textContent(),/1 failed or insufficient/);
+  await page.getByRole('button',{name:'Reveal unresolved checks'}).click();await ready(page);
+  assert.equal(await cross().count(),1);
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export JSON'}).click();
+  const file=await download, data=JSON.parse(readFileSync(await file.path(),'utf8'));
+  assert.equal(data.current.state,'fail');
+  assert.equal(data.findings.length,await page.locator('[data-finding-row]').count());
+  assert.equal(data.freshness.state,'offline');
+  await enter(page,'plant/A');
+  assert.equal(await cross().count(),1);assert.match(await cross().textContent(),/outside this scope/);
+  await enter(page,'plant/A/UNRELATED');
+  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'none');
+  await page.locator('#breadcrumb button').first().click();await ready(page);await enter(page,'plant/B');
+  assert.equal(await cross().count(),1);
+  await page.locator('#breadcrumb button').first().click();await ready(page);await enter(page,'plant/UNUSED');
+  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'not-applicable');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('Validation selection and Locate preserve the potential and domains, and report state is independent from BOM',async()=>{
+  const {page,errors}=await open('validation');
+  await enter(page,'plant/A');
+  await page.locator('#canvas [data-port-id]').first().click();await ready(page);
+  const highlight=await page.locator('#canvas').getAttribute('data-highlighted');
+  assert(Number(highlight)>0);
+  await view(page,'validation');
+  await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),highlight);
+  assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/A');
+  assert.equal(await page.locator('#preview').isHidden(),true);
+  await domains(page,'fluidic');
+  assert.match(await page.locator('#detail').textContent(),/hidden by the current filters/);
+  await page.locator('#detail [data-locate-subject="plant/B/X"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'connectivity');
+  assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/B');
+  assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'fluidic');
+  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),highlight);
+  await view(page,'validation');
+  await page.getByLabel('Outcome',{exact:true}).selectOption('not-applicable');await ready(page);
+  await page.getByLabel('Sort',{exact:true}).selectOption('check');await ready(page);
+  await view(page,'bom');
+  await page.locator('.report-controls select').selectOption('quantity');await ready(page);
+  await view(page,'validation');
+  assert.equal(await page.getByLabel('Sort',{exact:true}).inputValue(),'check');
+  assert.equal(await page.getByLabel('Outcome',{exact:true}).inputValue(),'not-applicable');
+  await view(page,'bom');assert.equal(await page.locator('.report-controls select').inputValue(),'quantity');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('Validation comparisons distinguish resolved checks from removed coverage and retain old subjects',async()=>{
+  const {page,errors}=await open('validation-fixed');await view(page,'validation');
+  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'pass');
+  assert.match(await page.locator('.validation-summary').textContent(),/Previous scope: Recorded checks failed/);
+  await page.locator('#changes-only').check();await ready(page);
+  const cross=page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
+  assert.match(await cross.textContent(),/Resolved/);
+  await cross.locator('button').click();await ready(page);
+  assert.match(await page.locator('#detail').textContent(),/Wrong|does not state/);
+  assert.match(await page.locator('#detail').textContent(),/Previous build/);
+  await page.locator('#detail [data-locate-subject="plant/A/X"]').last().click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-design-snapshot'),'previous');
+  assert.match(await page.locator('#view-context').textContent(),/Previous build/);
+  assert(await page.locator('#canvas .finding-subject').count()>0);
+  assert.deepEqual(errors,[]);await page.close();
+  const removed=await open('validation-removed');await view(removed.page,'validation');
+  assert.equal(await removed.page.locator('.validation-summary').getAttribute('data-verdict'),'not-applicable');
+  const oldCross=removed.page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
+  assert.match(await oldCross.textContent(),/No longer recorded/);
+  await oldCross.locator('button').click();await ready(removed.page);
+  assert.match(await removed.page.locator('#detail').textContent(),/does not establish/);
+  await removed.page.locator('#detail [data-locate-subject="plant/A/X"]').click();await ready(removed.page);
+  assert.equal(await removed.page.locator('#canvas').getAttribute('data-scope'),'plant/A');
+  assert.deepEqual(removed.errors,[]);await removed.page.close();
+});
+
+test('Validation shows stale results on build failure and refreshes on recovery without losing report state',async()=>{
+  let content=readFileSync(artifact('validation','design.json'),'utf8');
+  let state={version:1,state:'ready',revision:'1',error:null};
+  const server=createServer((req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    if(req.url==='/build-status.json'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(state));}
+    else if(req.url==='/design.json'){res.setHeader('Content-Type','application/json');res.end(content);}
+    else {res.setHeader('Content-Type','text/html');res.end(readFileSync(artifact('validation','index.html')));}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await view(page,'validation');
+    await page.waitForFunction(()=>document.getElementById('live').textContent.includes('checking every second'));
+    await page.getByLabel('Sort',{exact:true}).selectOption('check');await ready(page);
+    state={version:1,state:'failed',revision:'2',error:'plant.star:12: invalid source <img src=x>'};
+    await page.waitForFunction(()=>document.getElementById('build-freshness').dataset.state==='failed');
+    assert.match(await page.locator('.validation-summary').textContent(),/Last good build/);
+    assert.match(await page.locator('#build-freshness').textContent(),/plant.star:12/);
+    assert.equal(await page.locator('#build-freshness img').count(),0);
+    assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'fail');
+    await page.screenshot({path:join(root,'out/viewer-validation-stale.png')});
+    content=readFileSync(artifact('validation-fixed','design.json'),'utf8');
+    state={version:1,state:'ready',revision:'3',error:null};
+    await page.waitForFunction(()=>document.querySelector('.validation-summary')?.dataset.verdict==='pass');
+    assert.equal(await page.locator('#build-freshness').isHidden(),true);
+    assert.equal(await page.getByLabel('Sort',{exact:true}).inputValue(),'check');
+    await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);
+    content=readFileSync(artifact('validation-removed','design.json'),'utf8');
+    state={version:1,state:'ready',revision:'4',error:null};
+    await page.waitForFunction(()=>document.getElementById('detail').textContent.includes('no longer recorded'));
+    assert.equal(await page.locator('#preview').isHidden(),true);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('Validation is usable in light, dark and narrow layouts and cannot be overwritten by a pending drawing',async()=>{
+  const {page,errors}=await open('validation');
+  await view(page,'validation');
+  for(const theme of ['light','dark']) {
+    await page.locator('#theme').selectOption(theme);
+    await page.screenshot({path:join(root,`out/viewer-validation-${theme}.png`)});
+    assert.equal(await page.locator('#zoom-in').isHidden(),true);
+    assert.equal(await page.locator('#drawing-legend').isHidden(),true);
+  }
+  await page.setViewportSize({width:720,height:1000});
+  await page.screenshot({path:join(root,'out/viewer-validation-narrow.png'),fullPage:true});
+  assert.equal(await page.locator('#validation-choice').isVisible(),true);
+  await page.locator('[data-view-choice="connectivity"]').click();
+  await page.locator('#validation-choice').click();await ready(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'validation');
+  assert.equal(await page.locator('#report').isVisible(),true);
+  assert.equal(await page.locator('#layout-status').isHidden(),true);
+  assert.deepEqual(errors,[]);await page.close();
 });

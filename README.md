@@ -13,6 +13,7 @@ and compare design changes.
 - [Shared hardware catalogue](libraries/hardware/README.md)
 - [Harness construction showcase](examples/harnessing/README.md)
 - [Cabinet I/O on sourced Beckhoff and WAGO hardware](examples/cabinet-io/README.md)
+- [Scoped Validation review example](examples/validation-review/README.md)
 - [Open work and roadmap decisions](work/README.md)
 - [Connectivity engine design and open questions](docs/pathfinder.md)
 - [End-to-end engineering vision](docs/vision.md)

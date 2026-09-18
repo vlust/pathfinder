@@ -34,13 +34,8 @@ impl<'a> Review<'a> {
         at: Vec<String>,
         message: impl Into<String>,
     ) {
-        self.findings.push(Finding {
-            id: format!("{check}:{id}"),
-            check: check.into(),
-            outcome,
-            at,
-            message: message.into(),
-        });
+        self.findings
+            .push(self.design.finding(check, id, outcome, at, message));
     }
 
     /// Two mated housings have to be stated compatible, and have to agree

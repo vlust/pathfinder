@@ -17,34 +17,66 @@
   const previous = JSON.parse($("previous").textContent);
   let current, old, merged, changes, affected;
   let scope = design.root, selected = {kind: "instances", id: design.root};
+  let drawingSnapshot = null;
+  const drawingIndex = () => drawingSnapshot === "previous" && old ? old : merged;
   const expanded = new Set([design.root]);
   // The view is the question being asked and the domains are which connection
   // domains answer it. Both belong to the reader rather than to a scope: moving
   // into a cabinet changes the object under study, never the question.
-  const VIEWS = {connectivity: "Connectivity", assembly: "Assembly", bom: "BOM"};
+  const VIEWS = {connectivity: "Connectivity", assembly: "Assembly", bom: "BOM", validation:"Validation"};
+  const reportProviders = {bom:PFBom, validation:PFValidation};
+  const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
+  let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
   let view = "connectivity", lastDrawing = "connectivity", domains = new Set(PF.DOMAINS);
   // One viewport per drawing of one scope in one domain set. A table's scroll
   // and a sheet's pan answer to different gestures, so they never share a slot.
   const viewports = new Map();
   const reports = new Map();
-  function reportState(path = scope) {
-    if (!reports.has(path)) reports.set(path, {sort:"part", descending:false, collapsed:new Set(), top:0, left:0});
-    return reports.get(path);
+  function reportState(path = scope, name = view) {
+    const key=JSON.stringify([path,name]);
+    if (!reports.has(key)) reports.set(key, name==="validation"
+      ? {sort:"outcome",outcome:"all",descending:false,top:0,left:0}
+      : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
+    return reports.get(key);
+  }
+  function selectFinding(row) {
+    drawingSnapshot=null;lastProjection=null;
+    selected={kind:"finding",id:row.id,scope};
+    renderDetail();renderTree();renderCanvas();
+  }
+  function revealFindings() {
+    reportState(scope,"validation").outcome="all";
+    changesOnly=false;$("changes-only").checked=false;setDomains(PF.DOMAINS);
+  }
+  function locateSubject(ref,snapshotName,open=false) {
+    const idx=snapshotName==="previous" ? old : current;
+    if(!idx)return;
+    const resolved=PF.subject(idx,ref),owner=resolved.owners[0] || ref.scope;
+    if(!owner)return;
+    rememberViewport();
+    drawingSnapshot=snapshotName;lastProjection=null;
+    scope=ref.scope || (open ? owner : idx.instances.get(owner)?.parent || owner);
+    view=lastDrawing;
+    // Keep the finding selected. Locating evidence never follows its potential.
+    if(selected.kind!=="finding") selected={kind:"instances",id:owner};
+    revealAncestors(scope,true);renderTree();renderDetail();renderCanvas();scrollTreeTo(owner);
   }
   function updateReport(next) {
     rememberViewport(); Object.assign(reportState(), next); renderCanvas();
   }
   function selectBom(row) {
+    drawingSnapshot=null;lastProjection=null;
     selected = {kind:"bom", id:row.id, scope};
     renderDetail(); renderTree(); renderCanvas();
   }
   function locateInstance(path) {
+    drawingSnapshot=null;lastProjection=null;
     const instance = merged.instances.get(path);
     if (!instance) return;
     enter(instance.parent || path); setView(lastDrawing); select("instances",path);
   }
   const domainMask = () => PF.DOMAINS.filter(d => domains.has(d)).join("+") || "none";
-  const viewportKey = () => `${scope}|${view}|${domainMask()}`;
+  const viewportKey = () => `${scope}|${view}|${domainMask()}|${drawingSnapshot || "current"}`;
   let shownViewport = null;
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
   let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
@@ -81,7 +113,7 @@
   function viewProjection() {
     const mask = domainMask();
     if (!lastProjection || lastProjection.scope !== scope || lastProjection.mask !== mask)
-      lastProjection = Object.assign(PF.projectConnectivity(merged,scope,domains),{scope,mask});
+      lastProjection = Object.assign(PF.projectConnectivity(drawingIndex(),scope,domains),{scope,mask});
     return lastProjection;
   }
   const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
@@ -91,8 +123,9 @@
   const plans = new Map();
   function assemblyPlan(path) {
     if (!path) return null;
-    if (!plans.has(path)) plans.set(path, PF.interconnect(merged, path));
-    return plans.get(path);
+    const key=JSON.stringify([path,drawingSnapshot]);
+    if (!plans.has(key)) plans.set(key, PF.interconnect(drawingIndex(), path));
+    return plans.get(key);
   }
   // The status line reports only what needs attention: a layout that is taking
   // long enough to notice, or one that failed. What the drawing contains is the
@@ -105,28 +138,36 @@
     get design() { return design; },
     get current() { return current; },
     get old() { return old; },
-    get merged() { return merged; },
+    get merged() { return drawingIndex(); },
     get changes() { return changes; },
     get affected() { return affected; },
     get scope() { return scope; },
     get selected() { return selected; },
     get domains() { return domains; },
     get view() { return view; },
+    get freshness() { return freshness; },
     get lastDrawing() { return lastDrawing; },
     get changesOnly() { return changesOnly; },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor, status,
     select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, enter, setView,
-    reportState, updateReport, selectBom, locateInstance,
+    reportState, updateReport, selectBom, locateInstance, selectFinding, locateSubject, revealFindings,
     selectionPath, stale: ticket => ticket !== generation,
     empty: showEmpty, notice: showNotice,
     setLayout(size) { lastLayout = size; restoreViewport(); },
     finish(ticket, data) {
       if (ticket !== generation) return;
       Object.assign($("canvas").dataset, {scope, view, domains: domainMask(), render: String(ticket),
-        highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, ...data});
+        highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, designSnapshot:drawingSnapshot || "current", ...data});
       renderHighlightStatus();
+      const row=selected.kind==="finding" ? PFValidation.report(current,old,selected.scope).rows.find(row=>row.id===selected.id) : null;
+      const evidence=drawingSnapshot==="previous" ? row?.previous : row?.finding;
+      const owners=evidence?.coverage || [];
+      for(const node of $("canvas").querySelectorAll("[data-instance],[data-placed],[data-port-id]")) {
+        const owner=node.dataset.instance || node.dataset.placed || drawingIndex().ports.get(node.dataset.portId)?.instance;
+        node.classList.toggle("finding-subject",!!owner && owners.some(path=>PF.within(path,owner)));
+      }
     },
   };
   function refreshIndex() {
@@ -145,7 +186,7 @@
     if (!merged.instances.has(scope)) scope = design.root;
     if (selected.kind === "connection") {
       if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
-    } else if (selected.kind === "bom") {
+    } else if (["bom","finding"].includes(selected.kind)) {
       if (!merged.instances.has(selected.scope)) selected = {kind:"instances",id:scope};
     } else if (selected.kind === "boundary") {
       // A boundary access survives a rebuild when the design still resolves it.
@@ -167,7 +208,7 @@
     $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
   }
   function selectionPath() {
-    if (selected.kind === "bom") return selected.scope;
+    if (["bom","finding"].includes(selected.kind)) return selected.scope;
     // A boundary belongs to the module whose boundary it is, wherever it is
     // drawn: selecting CAB-1's connector from the stand root selects CAB-1.
     if (selected.kind === "boundary") return merged.boundaries.get(selected.id)?.scope || scope;
@@ -194,7 +235,7 @@
     else if (target.bottom > bounds.bottom) viewport.scrollTop += target.bottom - bounds.bottom;
   }
   function inspectInDrawing(kind, id) {
-    rememberViewport();
+    rememberViewport();drawingSnapshot=null;lastProjection=null;
     const record = merged[kind].get(id);
     scope = kind === "instances" ? record.parent || id : record.owner || scope;
     // A search result must be locatable even when the comparison filter hid it.
@@ -287,7 +328,7 @@
     }));
     if (matches.length > 100) $("results").appendChild(el("li",`${matches.length} matches; refine your search to see more.`));
   }
-  function snapshotFor(kind, id) { return mark(kind,id) === "removed" ? old : current; }
+  function snapshotFor(kind, id) { return drawingSnapshot==="previous" && old?.[kind]?.has(id) ? old : mark(kind,id) === "removed" ? old : current; }
   function nodeHighlight(idx, nets) {
     highlightSnapshot = idx === old ? "previous" : "current";
     highlightNets = new Set(); highlightPorts = new Set(); highlightSegments = new Set();
@@ -344,7 +385,7 @@
     renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
   }
   function enter(path) {
-    rememberViewport();
+    rememberViewport();drawingSnapshot=null;lastProjection=null;
     scope = path; selected = {kind:"instances",id:path}; revealAncestors(path, true);
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas(); scrollTreeTo(path);
   }
@@ -354,7 +395,7 @@
     if (!Object.hasOwn(VIEWS, name) || name === view) return;
     rememberViewport();
     view = name;
-    if (name !== "bom") lastDrawing = name;
+    if (!isReportView(name)) lastDrawing = name;
     renderViewChoice(); renderDetail(); renderCanvas();
   }
   // Each domain is its own switch. Turning one off never turns the other on,
@@ -401,7 +442,7 @@
   // back to a drawing should return to the part of it that was being read, and
   // two drawings of one scope have no reason to share a corner of the paper.
   function rememberViewport() {
-    if (view === "bom") {
+    if (isReportView()) {
       const host = $("report"); Object.assign(reportState(), {top:host.scrollTop, left:host.scrollLeft});
       return;
     }
@@ -441,13 +482,14 @@
   function renderViewChoice() {
     const focused = document.activeElement;
     const restore = focused?.dataset?.viewChoice || focused?.dataset?.domainChoice;
-    $("view-choices").replaceChildren(...Object.entries(VIEWS).filter(([name]) => name !== "bom").map(([name,label]) => {
+    $("view-choices").replaceChildren(...Object.entries(VIEWS).filter(([name]) => !isReportView(name)).map(([name,label]) => {
       const choice = button(label, () => setView(name), "toolbar-choice");
       choice.dataset.viewChoice = name;
       choice.setAttribute("aria-pressed", String(view === name));
       return choice;
     }));
-    $("bom-choice").setAttribute("aria-pressed", String(view === "bom"));
+    for(const name of Object.keys(reportProviders))
+      $(`${name}-choice`).setAttribute("aria-pressed",String(view===name));
     $("domain-choices").replaceChildren(...PF.DOMAINS.map(domain => {
       const choice = button(domainLabel(domain), () => toggleDomain(domain), "toolbar-choice");
       choice.dataset.domainChoice = domain;
@@ -466,10 +508,10 @@
   // content; naming the view and the scope is the shell's job.
   function renderViewContext(capability) {
     const identity = PF.identity(merged.instances.get(scope));
-    $("view-context").textContent = [identity.type, VIEWS[view], capability?.label].filter(Boolean).join(" · ");
+    $("view-context").textContent = [identity.type, VIEWS[view], capability?.label, !isReportView() && drawingSnapshot==="previous" ? "Previous build" : null].filter(Boolean).join(" · ");
   }
   function renderLegend(capability) {
-    $("drawing-legend").hidden = view === "bom";
+    $("drawing-legend").hidden = isReportView();
     for (const domain of PF.DOMAINS)
       document.querySelector(`.legend-domain.${domain}`).hidden = !domains.has(domain);
     // Wire colours are authored material, so the connectivity drawing paints
@@ -503,22 +545,23 @@
     const ticket = ++generation;
     delete $("canvas").dataset.render;
     renderViewChoice();
-    const isReport = view === "bom";
+    const isReport = isReportView();
     $("components").hidden = isReport; $("report").hidden = !isReport;
     for (const id of ["zoom-in", "zoom-out", "fit"]) $(id).hidden = isReport;
     if (isReport) {
       // Hide the canvas and invalidate its active viewport slot, so returning
       // restores the saved drawing even if no other drawing ran in between.
       shownViewport = null;
-      return PFBom.render(ctx, ticket);
+      return reportProviders[view].render(ctx, ticket);
     }
     if (view === "assembly") return PFAssembly.render(ctx, ticket);
     await PFSchematic.render(ctx, ticket);
   }
   $("show-all-domains").addEventListener("click",()=>setDomains(PF.DOMAINS));
-  $("bom-choice").addEventListener("click",()=>setView("bom"));
+  for(const name of Object.keys(reportProviders))
+    $(`${name}-choice`).addEventListener("click",()=>setView(name));
   $("report").addEventListener("scroll",()=>{
-    if (view === "bom") Object.assign(reportState(), {top:$("report").scrollTop,left:$("report").scrollLeft});
+    if (isReportView()) Object.assign(reportState(), {top:$("report").scrollTop,left:$("report").scrollLeft});
   });
   $("search").addEventListener("input",renderSearch);
   $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
@@ -575,6 +618,16 @@
   }
   stage.addEventListener("pointerup",endPan);
   stage.addEventListener("pointercancel",endPan);
+  function setFreshness(next) {
+    if(PF.stable(next)===PF.stable(freshness))return;
+    freshness=next;
+    const banner=$("build-freshness");banner.hidden=["ready","offline"].includes(next.state);
+    banner.dataset.state=next.state;
+    banner.textContent=next.state==="failed" ? `Build failed — showing the last good design. ${next.error || ""}`
+      : next.state==="building" ? "Building — showing the last good design and its checks."
+      : "Build freshness unavailable — displayed checks may be stale.";
+    renderDetail();if(view==="validation")renderCanvas();
+  }
   refreshIndex();
   // A design may still declare the lens it was written for. That seeds the
   // domains once, at the door; from then on the toggles say what is shown, and
@@ -583,19 +636,37 @@
   renderTree();renderViewChoice();renderDetail();renderCanvas();
   if(location.protocol === "http:" || location.protocol === "https:") {
     let content=PF.stable(design);
+    async function readStatus() {
+      const response=await fetch(new URL("build-status.json",location.href),{cache:"no-store"});
+      if(response.status===404)return null; // Static servers and older exporters.
+      if(!response.ok)throw new Error(`Build status HTTP ${response.status}`);
+      if(!response.headers.get("content-type")?.includes("application/json"))return null;
+      const value=await response.json();
+      if(value.version!==1 || !["ready","building","failed"].includes(value.state) || typeof value.revision!=="string")
+        throw new Error("Invalid build status");
+      return value;
+    }
     async function poll() {
       try {
+        const before=await readStatus();
         const response=await fetch(new URL("design.json",location.href),{cache:"no-store"});
-        if(!response.ok) throw new Error(`HTTP ${response.status}`);
+        if(!response.ok)throw new Error(`HTTP ${response.status}`);
         const next=await response.json();
-        if(next.root!==design.root || !PF.kinds.every(kind=>Array.isArray(next[kind]))) throw new Error("Invalid design graph");
-        const fingerprint=PF.stable(next);
-        if(fingerprint!==content){
-          design=next;content=fingerprint;refreshIndex();renderTree();renderSearch();renderDetail();
-          highlightNets.clear();highlightPorts.clear();highlightSegments.clear();renderCanvas();
+        if(next.root!==design.root || !PF.kinds.every(kind=>Array.isArray(next[kind])))throw new Error("Invalid design graph");
+        const after=before ? await readStatus() : null;
+        if(before && (!after || before.revision!==after.revision)) {
+          setFreshness({state:"building"});return;
         }
-        $("live").textContent="Live · checking every second";
-      } catch(error){$("live").textContent="Live paused · retrying";} finally {setTimeout(poll,1000);}
+        const fingerprint=PF.stable(next);
+        if(fingerprint!==content && (!after || after.state==="ready")) {
+          design=next;content=fingerprint;rememberViewport();refreshIndex();renderTree();renderSearch();
+          highlightNets.clear();highlightPorts.clear();highlightSegments.clear();renderDetail();renderCanvas();
+        }
+        setFreshness(after || {state:"unknown"});
+        $("live").textContent=after?.state==="failed" ? "Live · build failed" : "Live · checking every second";
+      } catch(error) {
+        setFreshness({state:"unavailable",error:String(error)});$("live").textContent="Live paused · retrying";
+      } finally {setTimeout(poll,1000);}
     }
     setTimeout(poll,1000);
   }
