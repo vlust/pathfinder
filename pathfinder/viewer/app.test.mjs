@@ -908,31 +908,38 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('the inspector says what the checks concluded and what they could not',async()=>{
+test('Validation owns check results and keeps component details focused on the component',async()=>{
   const {page,errors}=await open('harness');
   await enter(page,'plant/MATED-PAIR');
   const detail=()=>page.locator('#detail').innerText();
-  // An assembly gathers the findings of everything inside it.
-  assert.match(await detail(),/Checks: Recorded checks failed/);
-  assert.match(await detail(),/2 failed · 5 insufficient · 2 passed · 12 not applicable/);
-  const outcomes=()=>page.locator('#detail .finding-outcome').allTextContents();
+  assert.doesNotMatch(await detail(),/Checks:/,'component details leave validation to its dedicated view');
+  await view(page,'validation');
+  assert.equal(await page.locator('.inspector').isHidden(),true);
+  assert.equal(await page.locator('.workspace').evaluate(node=>node.classList.contains('validation-focus')),true);
+  assert.equal(await page.locator('.validation-counts').getAttribute('aria-label'),
+    '2 failed · 5 insufficient · 2 passed · 12 not applicable');
+  const outcomes=()=>page.locator('#report .validation-outcome').allTextContents();
   // Failures first, then open questions: the reader's order, not the ID order.
   assert.deepEqual((await outcomes()).slice(0,4),
     ['Fail','Fail','Insufficient information','Insufficient information']);
-  const text=await detail();
+  const text=await page.locator('#report').innerText();
   // A wrong key is refused even though the counts and genders line up.
   assert.match(text,/demo-4\/plug\/B does not state that it mates with demo-4\/receptacle\/A/);
   // Gauge alone does not clear a contact, and an unspecified contact says so.
   assert.match(text,/the conductor states no insulation diameter/);
   assert.match(text,/no contact is stated for cavity 4/);
-  // A finding is selectable: its links reach the hardware it is about.
-  await page.locator('#detail .finding.fail [data-locate-subject]').first().click();await ready(page);
+  // A finding expands in the report, where its links reach the hardware it is about.
+  await page.locator('[data-finding-row][data-outcome="fail"] button').first().click();await ready(page);
+  assert.equal(await page.locator('.validation-detail-row').count(),1);
+  await page.locator('#report .finding.fail [data-locate-subject]').first().click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/MATED-PAIR/X1');
-  assert.match(await detail(),/Checks: Recorded checks failed/);
+  assert.doesNotMatch(await detail(),/Checks:/);
   // A harness without layout reports unrecorded routing, rather than looking cleared.
   await enter(page,'plant/DATA-LINK');
-  assert.match(await detail(),/Insufficient information/);
-  assert.match(await detail(),/no authored layout/);
+  assert.doesNotMatch(await detail(),/no authored layout/);
+  await view(page,'validation');
+  assert.match(await page.locator('#report').innerText(),/Insufficient information/);
+  assert.match(await page.locator('#report').innerText(),/no authored layout/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -1364,11 +1371,14 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.match(trunk,/600 mm of harness. This is the run itself, not the cut length/);
   assert.match(trunk,/W1[\s\S]*W4[\s\S]*W5/,'the trunk names what it carries');
 
-  // The cut and the route are two quantities, and the check says which is wrong.
+  // Component details state the two quantities; Validation owns the conclusion.
   await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/W5"]').click();
   const wire=await page.locator('#detail').innerText();
   assert.match(wire,/Routed 1100 mm · cut 900 mm/);
-  assert.match(wire,/is cut to 900 mm and has to run 1100 mm through S1, S3/);
+  assert.doesNotMatch(wire,/is cut to 900 mm and has to run/);
+  await view(page,'validation');
+  assert.match(await page.locator('#report').innerText(),/is cut to 900 mm and has to run 1100 mm through S1, S3/);
+  await view(page,'assembly');
   const passing=await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/W4"]');
   await passing.click();
   assert.match(await page.locator('#detail').innerText(),/Routed 1000 mm · cut 1100 mm/);
@@ -1725,9 +1735,10 @@ test('Validation selection and Locate preserve the potential and domains, and re
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),highlight);
   assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/A');
   assert.equal(await page.locator('#preview').isHidden(),true);
+  assert.equal(await page.locator('.inspector').isHidden(),true);
   await domains(page,'fluidic');
-  assert.match(await page.locator('#detail').textContent(),/hidden by the current filters/);
-  await page.locator('#detail [data-locate-subject="plant/B/X"]').click();await ready(page);
+  assert.match(await page.locator('#report').textContent(),/hidden by the current filters/);
+  await page.locator('#report [data-locate-subject="plant/B/X"]').click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'connectivity');
   assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant/B');
   assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'fluidic');
@@ -1752,20 +1763,20 @@ test('Validation comparisons distinguish resolved checks from removed coverage a
   const cross=page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
   assert.match(await cross.textContent(),/Resolved/);
   await cross.locator('button').click();await ready(page);
-  assert.match(await page.locator('#detail').textContent(),/Wrong|does not state/);
-  assert.match(await page.locator('#detail').textContent(),/Previous build/);
-  await page.locator('#detail [data-locate-subject="plant/A/X"]').last().click();await ready(page);
+  assert.match(await page.locator('#report').textContent(),/Wrong|does not state/);
+  assert.match(await page.locator('#report').textContent(),/Previous build/);
+  await page.locator('#report [data-locate-subject="plant/A/X"]').last().click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-design-snapshot'),'previous');
   assert.match(await page.locator('#view-context').textContent(),/Previous build/);
-  assert(await page.locator('#canvas .finding-subject').count()>0);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/A/X');
   assert.deepEqual(errors,[]);await page.close();
   const removed=await open('validation-removed');await view(removed.page,'validation');
   assert.equal(await removed.page.locator('.validation-summary').getAttribute('data-verdict'),'not-applicable');
   const oldCross=removed.page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
   assert.match(await oldCross.textContent(),/No longer recorded/);
   await oldCross.locator('button').click();await ready(removed.page);
-  assert.match(await removed.page.locator('#detail').textContent(),/does not establish/);
-  await removed.page.locator('#detail [data-locate-subject="plant/A/X"]').click();await ready(removed.page);
+  assert.match(await removed.page.locator('#report').textContent(),/does not establish/);
+  await removed.page.locator('#report [data-locate-subject="plant/A/X"]').click();await ready(removed.page);
   assert.equal(await removed.page.locator('#canvas').getAttribute('data-scope'),'plant/A');
   assert.deepEqual(removed.errors,[]);await removed.page.close();
 });
@@ -1801,8 +1812,9 @@ test('Validation shows stale results on build failure and refreshes on recovery 
     await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);
     content=readFileSync(artifact('validation-removed','design.json'),'utf8');
     state={version:1,state:'ready',revision:'4',error:null};
-    await page.waitForFunction(()=>document.getElementById('detail').textContent.includes('no longer recorded'));
-    assert.equal(await page.locator('#preview').isHidden(),true);
+    await page.waitForFunction(()=>document.querySelector('.validation-summary')?.dataset.verdict==='not-applicable');
+    assert.match(await page.locator('#report').textContent(),/No longer recorded/);
+    assert.equal(await page.locator('.inspector').isHidden(),true);
     assert.deepEqual(errors,[]);
   } finally {await page.close();await new Promise(resolve=>server.close(resolve));}
 });
@@ -1815,6 +1827,7 @@ test('Validation is usable in light, dark and narrow layouts and cannot be overw
     await page.screenshot({path:join(root,`out/viewer-validation-${theme}.png`)});
     assert.equal(await page.locator('#zoom-in').isHidden(),true);
     assert.equal(await page.locator('#drawing-legend').isHidden(),true);
+    assert.equal(await page.locator('.inspector').isHidden(),true);
   }
   await page.setViewportSize({width:720,height:1000});
   await page.screenshot({path:join(root,'out/viewer-validation-narrow.png'),fullPage:true});

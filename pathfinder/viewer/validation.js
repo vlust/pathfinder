@@ -39,6 +39,15 @@ const PFValidation = (() => {
     });
   }
   const counts = v => `${v.fail} failed · ${v.insufficient} insufficient · ${v.pass} passed · ${v["not-applicable"]} not applicable`;
+  function countBadges(verdict) {
+    const {el}=PFUI, group=el("p",undefined,"validation-counts");
+    for (const [index,[outcome,label]] of [["fail","failed"],["insufficient","insufficient"],["pass","passed"],["not-applicable","not applicable"]].entries()) {
+      if(index)group.append(" · ");
+      group.appendChild(el("span",`${verdict[outcome]} ${label}`,`validation-count ${outcome}`));
+    }
+    group.setAttribute("aria-label",counts(verdict));
+    return group;
+  }
   const changeLabel = change => change === "removed" ? "No longer recorded" : change ? change[0].toUpperCase()+change.slice(1) : "";
   function exported(data, rows, freshness) {
     return JSON.stringify({scope:data.scope, freshness, current:data.current.verdict,
@@ -68,17 +77,17 @@ const PFValidation = (() => {
     if (sources.length) item.appendChild(el("p",`Source: ${sources.join(", ")}`,"hint"));
     return item;
   }
-  function cards(ctx,panel,path) {
-    const idx=ctx.snapshotFor("instances",path), data=snapshot(idx,path);
-    if (!data.findings.length) return;
-    const {el}=PFUI;
-    panel.append(el("h3",`Checks: ${states[data.verdict.state]}`),el("p",counts(data.verdict),"hint"));
-    if (ctx.freshness.state!=="ready" && ctx.freshness.state!=="offline")
-      panel.appendChild(el("p","These results belong to the last good build; current source results are unavailable.","finding-stale"));
+  function expansion(ctx,row,hidden=false) {
+    const {el}=PFUI, panel=el("section",undefined,"validation-expansion");
+    panel.setAttribute("aria-label",`Details for ${row.finding.check}`);
+    if(hidden)panel.appendChild(el("p","This selected finding is hidden by the current filters.","hint"));
+    if(!["ready","offline"].includes(ctx.freshness.state))
+      panel.appendChild(el("p","Last good build results; current source results are unavailable.","finding-stale"));
     const list=el("ul",undefined,"record-list finding-list");
-    for (const finding of [...data.findings].sort((a,b)=>rank[a.outcome]-rank[b.outcome] || a.id.localeCompare(b.id)))
-      list.appendChild(card(ctx,finding,idx,idx===ctx.old ? "previous" : "current"));
-    panel.appendChild(list);
+    if(row.current)list.appendChild(card(ctx,row.current,ctx.current));
+    if(row.previous)list.appendChild(card(ctx,row.previous,row.previousIndex || ctx.old,"previous"));
+    if(!row.current)panel.appendChild(el("p","No longer recorded in the current scope. This does not establish that the previous problem passed a check.","hint"));
+    panel.appendChild(list);return panel;
   }
   function render(ctx,ticket) {
     const {$,el,button,OUTCOMES}=PFUI, host=$("report"), state=ctx.reportState();
@@ -90,7 +99,7 @@ const PFValidation = (() => {
     const summary=el("div",undefined,"validation-summary"); summary.dataset.verdict=data.current.verdict.state;
     summary.setAttribute("role","status");
     summary.append(el("p",`${stale ? "Last good build: " : ""}${states[data.current.verdict.state]}`,"report-summary"),
-      el("p",counts(data.current.verdict)),el("p",`Full scope: ${ctx.scope}. Includes recorded engineering checks only.`,"hint"));
+      countBadges(data.current.verdict),el("p",`Full scope: ${ctx.scope}. Includes recorded engineering checks only.`,"hint"));
     if (data.comparison) summary.appendChild(el("p",`Previous scope: ${states[data.previous.verdict.state]} · ${counts(data.previous.verdict)}`,"hint"));
     host.appendChild(summary);
     const controls=el("div",undefined,"report-controls");
@@ -118,6 +127,11 @@ const PFValidation = (() => {
       notice.appendChild(reveal);host.appendChild(notice);
     }
     host.appendChild(el("p",`${rows.length} of ${data.rows.length} finding rows shown. Full-scope verdict is unchanged by filters.`,"hint"));
+    const expanded=data.rows.find(row=>row.id===state.expanded) || (state.expanded && state.retained ? {
+      id:state.expanded,current:null,previous:state.retained.finding,finding:state.retained.finding,
+      previousIndex:state.retained.index,change:"removed"
+    } : null);
+    if(expanded && !rows.some(row=>row.id===expanded.id))host.appendChild(expansion(ctx,expanded,true));
     for (const [name,items] of [["Source / graph diagnostics",data.current.diagnostics],["Previous source / graph diagnostics",data.previous.diagnostics]]) {
       if (!items.length) continue;
       const details=el("details");details.open=true; details.appendChild(el("summary",name));
@@ -131,17 +145,23 @@ const PFValidation = (() => {
     }
     head.appendChild(header);table.appendChild(head);const body=el("tbody");
     for (const row of rows) {
-      const tr=el("tr");tr.dataset.findingRow=row.id;
-      const selected=ctx.selected.kind==="finding" && ctx.selected.id===row.id;
+      const tr=el("tr");tr.dataset.findingRow=row.id;tr.dataset.outcome=row.finding.outcome;
+      const selected=state.expanded===row.id;
       if(selected) tr.classList.add("selected");
       const rule=el("td"), choose=button(row.finding.check,()=>ctx.selectFinding(row),"link");
-      choose.dataset.reportFocus=row.id;choose.setAttribute("aria-pressed",String(selected));rule.appendChild(choose);
+      choose.dataset.reportFocus=row.id;choose.setAttribute("aria-expanded",String(selected));rule.appendChild(choose);
       tr.addEventListener("click",event=>{if(!event.target.closest("button"))ctx.selectFinding(row);});
       const details=el("td");details.append(el("div",row.finding.coverage.join(", ") || "Unresolved subject"),el("p",row.finding.message,"finding-message"));
       if(row.finding.coverage.some(owner=>!model.within(owner,ctx.scope)))details.appendChild(el("p","Includes hardware outside this scope.","hint"));
-      tr.append(rule,el("td",row.current ? OUTCOMES[row.current.outcome] : "Not recorded"),details);
+      const outcome=el("td");outcome.appendChild(el("span",row.current ? OUTCOMES[row.current.outcome] : "Not recorded",
+        row.current ? `validation-outcome ${row.current.outcome}` : "validation-outcome unrecorded"));
+      tr.append(rule,outcome,details);
       if(data.comparison)tr.append(el("td",row.previous ? OUTCOMES[row.previous.outcome] : "Not recorded"),el("td",changeLabel(row.change)));
       body.appendChild(tr);
+      if(selected) {
+        const detailRow=el("tr",undefined,"validation-detail-row"), detail=el("td");
+        detail.colSpan=data.comparison ? 5 : 3;detail.appendChild(expansion(ctx,row));detailRow.appendChild(detail);body.appendChild(detailRow);
+      }
     }
     table.appendChild(body);if(rows.length)host.appendChild(table);
     ctx.notice(ctx.changesOnly ? "Unchanged findings are hidden; full-scope verdicts remain visible." : "");ctx.empty("");ctx.status("");
@@ -163,6 +183,6 @@ const PFValidation = (() => {
     if(!row.current)panel.appendChild(el("p","No longer recorded in the current scope. This does not establish that the previous problem passed a check.","hint"));
     panel.appendChild(list);
   }
-  return {snapshot,report,ordered,visible,exported,states,cards,card,render,inspect};
+  return {snapshot,report,ordered,visible,exported,states,card,render,inspect};
 })();
 if(typeof module!=="undefined")module.exports=PFValidation;

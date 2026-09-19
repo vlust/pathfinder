@@ -35,14 +35,18 @@
   function reportState(path = scope, name = view) {
     const key=JSON.stringify([path,name]);
     if (!reports.has(key)) reports.set(key, name==="validation"
-      ? {sort:"outcome",outcome:"all",descending:false,top:0,left:0}
+      ? {sort:"outcome",outcome:"all",descending:false,expanded:null,retained:null,top:0,left:0}
       : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
     return reports.get(key);
   }
   function selectFinding(row) {
-    drawingSnapshot=null;lastProjection=null;
-    selected={kind:"finding",id:row.id,scope};
-    renderDetail();renderTree();renderCanvas();
+    const state=reportState(scope,"validation");
+    if(state.expanded===row.id){state.expanded=null;state.retained=null;}
+    else {
+      state.expanded=row.id;
+      state.retained={finding:row.current || row.previous,index:row.current ? current : old};
+    }
+    renderCanvas();
   }
   function revealFindings() {
     reportState(scope,"validation").outcome="all";
@@ -414,7 +418,12 @@
     lastProjection = null;
     renderViewChoice(); renderDetail(); renderCanvas();
   }
-  const renderDetail = () => PFInspector.render(ctx);
+  function renderDetail() {
+    const centralValidation=view==="validation", inspector=document.querySelector(".inspector");
+    inspector.hidden=centralValidation;
+    document.querySelector(".workspace").classList.toggle("validation-focus",centralValidation);
+    if (!centralValidation) PFInspector.render(ctx);
+  }
   function applyZoom() {
     if (!lastLayout) return;
     $("canvas").setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);

@@ -443,9 +443,6 @@ const PFInspector = (() => {
         region.label || region.id));
     }
   }
-  // Findings are the checks' own words, not a badge on the drawing. Each one
-  // names the hardware it is about, so the reader can go straight there.
-  const renderFindings = (ctx,panel,path) => PFValidation.cards(ctx,panel,path);
   function render(ctx) {
     if (ctx.selected.kind === "bom") return PFBom.inspect(ctx);
     if (ctx.selected.kind === "finding") return PFValidation.inspect(ctx);
@@ -483,7 +480,6 @@ const PFInspector = (() => {
       panel.appendChild(el("p",domains.length ? `Connections: ${domains.map(domainLabel).join(" · ")}` : "No connection ports", "hint"));
       if (record.layout) layoutSummary(ctx, panel, record);
       else routeOf(ctx, panel, id);
-      renderFindings(ctx, panel, id);
       panel.appendChild(button(record.kind === "module" ? "Open module" : "Open component",()=>ctx.enter(id)));
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
@@ -542,6 +538,6 @@ const PFInspector = (() => {
     }
     renderPreview(ctx);
   }
-  return {render, renderPreview, drawPhysical, renderFindings, refreshHighlight};
+  return {render, renderPreview, drawPhysical, refreshHighlight};
 })();
 if (typeof module !== "undefined") module.exports = PFInspector;
