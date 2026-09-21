@@ -14,7 +14,7 @@
 const PFAssembly = (() => {
   const {svg, activate, short, localName} = PFUI;
   const elk = new ELK();
-  const HEADER = 62, ROW = 36, TAB = 13, BRANCH = 9;
+  const HEADER = 62, ROW = 36, TAB = 13, GAP = 18, BRANCH = 9;
 
   // What this scope can show physically, and what it cannot. `unavailable` is a
   // statement about the recorded data, never about the reader's right to ask:
@@ -120,6 +120,9 @@ const PFAssembly = (() => {
       "elk.padding": "[top=48,left=48,bottom=48,right=48]"},
       children: [], edges: []};
     const bodyOf = new Map(plan.bodies.map(body => [body.id, body]));
+    const landingsOf = access => (plan.facing.get(access.id) || []).filter(item => !item.own);
+    const paired = (access, end) => access.kind === "connector" && end.access?.kind === "connector";
+    const clearance = access => landingsOf(access).some(({end}) => !paired(access, end)) ? GAP : 0;
     for (const body of plan.bodies) {
       const identity = PF.identity(body.instance);
       const lines = [localName(body.id), identity.type];
@@ -128,8 +131,13 @@ const PFAssembly = (() => {
       const height = Math.max(74, HEADER + body.access.length * ROW + 10);
       body.width = width; body.height = height;
       graph.children.push({id: body.id, width, height,
-        layoutOptions: {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW)},
-        ports: body.access.map(one => ({id: `access:${one.id}`, width: TAB, height: TAB}))});
+        layoutOptions: {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW),
+          "elk.portLabels.placement": "OUTSIDE"},
+        ports: body.access.map(one => ({id: `access:${one.id}`, width: TAB + clearance(one), height: TAB,
+          labels: landingsOf(one).filter(({end}) => end.access).map(({end}) => {
+            const text = accessCaption(end.access, true);
+            return {id: `access-label:${end.access.id}`, text, width: text.length * 6.8, height: 14};
+          })}))});
     }
     // Each run the carrier's own conductors make between two of its ends is one
     // route. A branched harness is several runs of one harness, not a thing
@@ -163,20 +171,22 @@ const PFAssembly = (() => {
           carrier, link, sources: [`hub:${end.id}`], targets: [endpointId(end)]});
       });
     }
+    // ELK mutates its input, including edge sections. Each pass needs a fresh
+    // graph so the second routing cannot retain bends from the first.
     // Let routing choose the side, then reserve the header and one row per
     // exposed part. Fixed positions keep connector labels out of box titles.
-    const sided = await elk.layout(graph).catch(error => ({error}));
+    const sided = await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
-    if (!sided.error) for (const node of graph.children.filter(one => bodyOf.has(one.id))) {
+    if (!sided.error) for (const node of graph.children.filter(one => bodyOf.has(one.id) && one.ports.length)) {
       const arranged = sided.children.find(one => one.id === node.id);
       node.layoutOptions["elk.portConstraints"] = "FIXED_POS";
       node.ports.forEach((port, index) => {
         const previous = arranged.ports.find(one => one.id === port.id);
-        port.x = previous.x > node.width / 2 ? node.width : -TAB;
+        port.x = previous.x > node.width / 2 ? node.width : -port.width;
         port.y = HEADER + index * ROW;
       });
     }
-    const laid = sided.error ? sided : await elk.layout(graph).catch(error => ({error}));
+    const laid = sided.error ? sided : await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
     if (laid.error) {
       ctx.status(`Assembly layout failed: ${laid.error.message || laid.error}`);
@@ -243,7 +253,7 @@ const PFAssembly = (() => {
       canvas.appendChild(group);
     }
     // An end landed on nothing: the carrier has it, so the drawing shows it
-    // rather than stopping a route short and saying nothing about why.
+    // with its recorded hardware, or a plain lead end if no housing is recorded.
     let loose = 0;
     for (const carrier of plan.carriers) for (const end of carrier.ends.filter(one => !one.at)) {
       const node = placed.get(`open:${end.id}`);
@@ -252,7 +262,9 @@ const PFAssembly = (() => {
       const x = node.x + node.width / 2, y = node.y + node.height / 2;
       const name = end.access ? PF.boundaryName(end.access) : end.io;
       const group = svg("g", {"data-open-end": end.id, class: "carrier-open-end"});
-      const ring = svg("circle", {cx: x, cy: y, r: 6, class: "carrier-free-end"});
+      const ring = svg("g", {class: "carrier-free-end"});
+      ring.append(svg("rect", {x: x - 10, y: y - 10, width: 20, height: 20, class: "boundary-hit"}),
+        ...mark(end.access?.kind || "leads", x - TAB / 2, y));
       activate(ring, () => end.access ? ctx.selectBoundary(end.access.id) : ctx.select("instances", carrier.id));
       if (end.access?.owners.length === 1)
         ring.addEventListener("dblclick", () => ctx.enter(end.access.owners[0]));
@@ -302,16 +314,19 @@ const PFAssembly = (() => {
             "data-access-side": outside ? "carrier" : "equipment",
             ...(hardware ? {"data-component": hardware} : {}),
             class: `boundary-access ${quiet ? "quiet" : ""} ${carrying ? "carrying" : ""} ${selected ? "selected" : ""}`});
-          const name = access.endpoint ? (access.endpoint.instance === access.scope
-            ? access.endpoint.name : localName(access.endpoint.instance)) : PF.boundaryName(access);
-          const text = short(outside ? `${localName(access.scope)}/${name}` : name, 34);
+          const text = accessCaption(access, outside);
+          const arrangedLabel = outside && port.labels?.find(label => label.id === `access-label:${access.id}`);
+          const textX = arrangedLabel ? port.x + arrangedLabel.x : x + (outside ? direction : -direction) * TAB;
+          const textY = arrangedLabel ? port.y + arrangedLabel.y + arrangedLabel.height - 3 : atY - 10;
           const toward = outside ? direction : -direction;
           const reach = text.length * 6.2 + TAB * 2;
-          point.append(svg("rect", {x: toward > 0 ? x - TAB : x - reach, y: atY - 24,
-              width: reach + TAB, height: 34, class: "boundary-hit"}),
+          point.append(svg("rect", {x: toward > 0 ? x - TAB / 2 : x - reach, y: atY - 24,
+              width: reach + TAB / 2, height: 34, class: "boundary-hit"}),
             ...mark(access.kind, x - TAB / 2, atY),
-            svg("text", {x: x + toward * TAB, y: atY - 10,
-              "text-anchor": toward > 0 ? "start" : "end", class: "boundary-label"}, text));
+            svg("text", {x: textX, y: textY,
+              "text-anchor": arrangedLabel || toward > 0 ? "start" : "end", class: "boundary-label"}, text));
+          if (arrangedLabel) point.appendChild(svg("rect", {x: textX, y: textY - 12,
+            width: arrangedLabel.width, height: arrangedLabel.height, class: "boundary-hit"}));
           activate(point, () => ctx.selectBoundary(access.id));
           if (hardware) point.addEventListener("dblclick", () => ctx.enter(hardware));
           point.setAttribute("aria-label", hardware || `${access.scope} · ${PF.boundaryName(access)}`);
@@ -320,16 +335,28 @@ const PFAssembly = (() => {
         };
         // The enclosure owns the inner half; each carrier owns its outer half.
         // Separate targets expose both parts without inventing mating evidence.
-        const insideX = wall - direction * (TAB + 4);
-        group.appendChild(svg("path", {d: `M ${insideX} ${y} L ${wall + direction * TAB / 2} ${y}`, class: "boundary-detail"}));
+        const insideX = wall - direction * TAB / 2;
         drawAccess(one, insideX, y);
-        const landings = (plan.facing.get(one.id) || []).filter(item => !item.own && item.end.access);
-        landings.forEach(({end}, index) => {
-          const outsideX = wall + direction * (TAB * 2 + 8);
-          const outsideY = y + (index - (landings.length - 1) / 2) * ROW;
-          group.appendChild(svg("path", {d: `M ${wall} ${y} L ${outsideX} ${outsideY}`, class: "boundary-detail"}));
+        const landings = landingsOf(one);
+        const gap = clearance(one);
+        if (gap) {
+          const carrying = one.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
+          group.appendChild(svg("path", {d: `M ${wall} ${y} L ${wall + direction * gap} ${y}`,
+            class: `boundary-detail boundary-unresolved ${carrying ? "carrying" : ""}`,
+            "data-attachment": one.id}));
+        }
+        const declared = landings.filter(({end}) => end.access);
+        declared.forEach(({end}, index) => {
+          const outsideX = wall + direction * (gap + TAB / 2);
+          const outsideY = y + (index - (declared.length - 1) / 2) * ROW;
+          if (outsideY !== y) group.appendChild(svg("path", {
+            d: `M ${wall} ${y} L ${wall + direction * gap} ${y} L ${wall + direction * gap} ${outsideY}`,
+            class: "boundary-detail boundary-unresolved"}));
           drawAccess(end.access, outsideX, outsideY, true);
         });
+        if (gap && !declared.length) group.appendChild(svg("path", {
+          d: `M ${wall + direction * gap} ${y} L ${wall + direction * (gap + TAB)} ${y}`,
+          class: "boundary-detail boundary-unresolved"}));
       }
       canvas.appendChild(group);
     }
@@ -356,6 +383,11 @@ const PFAssembly = (() => {
   function openCaption(end) {
     const text = short(end.access ? label(end.access) : end.io, 46);
     return {id: `caption:${end.id}`, text, width: text.length * 5.9, height: 13};
+  }
+  function accessCaption(access, outside = false) {
+    const name = access.endpoint ? (access.endpoint.instance === access.scope
+      ? access.endpoint.name : localName(access.endpoint.instance)) : PF.boundaryName(access);
+    return short(outside ? `${localName(access.scope)}/${name}` : name, 34);
   }
   const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;
   // The hardware kind is enough context beside the carrier name.
@@ -387,8 +419,7 @@ const PFAssembly = (() => {
       return [svg("rect", {x, y: y - half, width: TAB, height: TAB, class: "boundary-mark"}),
         svg("path", {d: `M ${x + half} ${y - half} L ${x + half} ${y + half}`, class: "boundary-detail"})];
     if (kind === "leads")
-      return [svg("path", {d: `M ${x} ${y} L ${x + TAB} ${y}`, class: "boundary-detail"}),
-        svg("circle", {cx: x + TAB, cy: y, r: 3.5, class: "boundary-mark"})];
+      return [svg("path", {d: `M ${x} ${y} L ${x + TAB} ${y}`, class: "boundary-mark exposed-leads"})];
     if (kind === "port")
       return [svg("circle", {cx: x + half, cy: y, r: half, class: "boundary-mark"})];
     return [svg("path", {d: `M ${x} ${y - half} L ${x + TAB} ${y} L ${x} ${y + half} Z`, class: "boundary-mark"})];

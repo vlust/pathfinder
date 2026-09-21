@@ -43,23 +43,27 @@ const PFSchematic = (() => {
         : "No connection domains are selected, and nothing in this scope is drawn without them.");
     PFUI.$("canvas").setAttribute("aria-label",`${label} of ${ctx.scope}`);
   }
-  // A conductor is drawn as insulation inside a casing, so its colour survives
-  // selection and comparison. A net connection has no conductor to draw: it is
-  // continuity the design states without an authored wire, so it stays a quiet
-  // hairline rather than a second, heavier kind of wire.
-  function paintWire(target, d, classes, colour, attrs = {}) {
+  // A conductor is one plain line in its insulation colour, striped where the
+  // insulation is. Following, selection and comparison recolour the line as
+  // they do any other connection; the colour is back as soon as they end.
+  // Beside fluidic lines the domain colour is the distinction that matters, so
+  // there a conductor is drawn as any electrical connection is. A net
+  // connection has no conductor to draw: it is continuity the design states
+  // without an authored wire, so it stays a quiet dashed hairline.
+  function paintWire(target, d, classes, colour, coloured, attrs = {}) {
     if(colour.logical) {
-      const link=svg('path',{d,class:`${classes} logical-link`,...attrs});
+      const link=svg('path',{d,class:`${classes} logical-link ${coloured?'':'domain-ink'}`,...attrs});
       link.appendChild(svg('title',{},colour.label));
       target.appendChild(link);
       return;
     }
-    target.appendChild(svg('path',{d,class:`${classes} wire-casing`,...attrs}));
+    if(!coloured) { target.appendChild(svg('path',{d,class:classes,...attrs})); return; }
     const group=svg('g',{'data-wire-colour':colour.label,class:'wire-paint-group'});
     group.appendChild(svg('title',{},colour.label));
-    group.appendChild(svg('path',{d,class:'wire-paint',style:`stroke:${colour.colours[0] || 'var(--wire-unknown)'}`}));
-    colour.colours.slice(1).forEach((stroke,i)=>group.appendChild(svg('path',{
-      d,class:'wire-paint wire-stripe',style:`stroke:${stroke}`,
+    group.appendChild(svg('path',{d,class:`${classes} wire-paint`,style:`--wire:${colour.inks?.[0] || 'var(--wire-unknown)'}`,...attrs}));
+    const state=classes.replace(/\bedge\b/,'');
+    (colour.inks || []).slice(1).forEach((stroke,i)=>group.appendChild(svg('path',{
+      d,class:`wire-paint wire-stripe ${state}`,style:`--wire:${stroke}`,
       'stroke-dasharray':`5 ${colour.colours.length===3?19:10}`,'stroke-dashoffset':-i*8})));
     target.appendChild(group);
   }
@@ -158,6 +162,7 @@ const PFSchematic = (() => {
   }
   async function render(ctx, ticket) {
     const merged = ctx.merged, active = ctx.domains, electrical = active.has("electrical");
+    const coloured = electrical && !active.has("fluidic");
     const projection = ctx.projection();
     if (ctx.selected.kind === "connection") ctx.selected.edge = projection.edges.find(e=>e.id === ctx.selected.id) || ctx.selected.edge;
     renderDomainState(ctx, projection);
@@ -320,9 +325,8 @@ const PFSchematic = (() => {
           mask.appendChild(svg("rect",{width:layout.width,height:layout.height,fill:"white"}));
           masks.set(under.id,mask); defs.appendChild(mask);
         }
-        const classes=edgeClasses(bridge.edge), highlighted=/\b(highlight|selected)\b/.test(classes);
-        const physical=electrical && bridge.edge.domain==='electrical' && !PF.edgeColour(merged,bridge.edge).logical;
-        const stroke=physical ? (highlighted?7:4.5) : classes.includes('selected')?4.5:2.4;
+        const classes=edgeClasses(bridge.edge);
+        const stroke=classes.includes('selected')?4.5:2.4;
         masks.get(under.id).appendChild(svg("path",{d:bridge.d,class:"crossing-cut",style:`stroke-width:${stroke+3}px`}));
       }
       canvas.appendChild(defs);
@@ -333,10 +337,10 @@ const PFSchematic = (() => {
         group.appendChild(ink);
         for(const section of route.sections || []) {
           const d=crossing.paths.get(section), classes=edgeClasses(edge);
-          if(electrical && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge));
+          if(electrical && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge),coloured);
           else ink.append(svg("path",{d,class:classes}));
-          const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`});
-          if(electrical) hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
+          const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.conductors>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`});
+          if(coloured) hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
           activate(hit,()=>ctx.selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
         }
         for(const label of route.labels || []) {
@@ -344,7 +348,7 @@ const PFSchematic = (() => {
           text.addEventListener("click",()=>ctx.selectConnection(edge)); openable(text,edge); group.appendChild(text);
         }
         const facts=[edge.carrier?`Carried by ${edge.carrier}`:null, edge.bundle?`Interface ${edge.bundle}`:null,
-          `${edge.conductors} ${edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
+          `${edge.conductors} ${edge.conductors>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
         group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`)); canvas.appendChild(group);
       }
       const marks = svg("g", {class:"crossing-marks"});
@@ -393,7 +397,7 @@ const PFSchematic = (() => {
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${segment.kind} · ${a.name} to ${b.name}`});
           activate(hit,()=>ctx.select("segments",segment.id));
           if(electrical && a.domain==='electrical') {
-            paintWire(group,d,wire.getAttribute('class'),PF.edgeColour(merged,{segments:[segment.id],nets:[segment.a,segment.b],conductors:1}),{'data-segment-id':segment.id});
+            paintWire(group,d,wire.getAttribute('class'),PF.edgeColour(merged,{segments:[segment.id],nets:[segment.a,segment.b],conductors:1}),coloured,{'data-segment-id':segment.id});
             hit.appendChild(svg('title',{},PF.wireColour(segment.attrs?.colour).label));
             group.appendChild(hit);
           } else group.append(wire,hit);
@@ -434,7 +438,7 @@ const PFSchematic = (() => {
           const socket=sockets.get(p.id), active=socket.nets.some(n=>ctx.highlight.nets.has(n));
           const dot=svg("circle",{cx:p.x+3,cy:p.y+3,r:socket.bundle?5:4,class:`socket ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
           activate(dot,()=>{ if(socket.ports.length) ctx.select("ports",socket.ports[0]); else if(socket.nets.length) ctx.selectNet(socket.nets); });
-          const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} ${socket.domain==="fluidic"?"lines":"conductors"}`:"one conductor";
+          const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} connections`:"one conductor";
           dot.appendChild(svg("title",{},`${socket.label || socket.name} · ${detail}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(dot);
           if(symbol) {
             const [x,y]=[p.x+3,p.y+3], side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);

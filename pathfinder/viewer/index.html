@@ -146,8 +146,8 @@
     /* A carrier is a connection you can open. It is drawn as the bundle it is —
        one heavy route rather than a wire per core — because what it contains is
        inside it, not on this sheet. */
-    .carrier-casing { fill:none; stroke:var(--ink); stroke-width:7; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
-    .carrier-fill { fill:none; stroke:var(--paper); stroke-width:4.4; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+    .carrier-casing { fill:none; stroke:var(--ink); stroke-width:7; stroke-linejoin:round; stroke-linecap:round; }
+    .carrier-fill { fill:none; stroke:var(--paper); stroke-width:4.4; stroke-linejoin:round; stroke-linecap:round; }
     .carrier.cable .carrier-casing { stroke-width:4.6; }
     .carrier.cable .carrier-fill { stroke-width:2.4; }
     .carrier-hit { fill:none; stroke:transparent; stroke-width:18; cursor:pointer; }
@@ -167,23 +167,26 @@
     /* Where a carrier leaves three or more ends common, they are drawn meeting
        at a point. A ring, never a filled dot: nothing about their meeting joins
        one conductor to another, and no route between them is being claimed. */
-    .carrier-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2.4; vector-effect:non-scaling-stroke; cursor:pointer; }
+    .carrier-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2.4; cursor:pointer; }
     .carrier-branch-point:hover .carrier-branch { fill:var(--hover); }
     .carrier-branch-point.selected .carrier-branch { fill:var(--selection); stroke-width:3.4; }
     .carrier-branch-point.added .carrier-branch { stroke:var(--added); }
     .carrier-branch-point.removed .carrier-branch { stroke:var(--removed); stroke-dasharray:4 3; }
     .carrier-branch-point.changed .carrier-branch { stroke:var(--changed); }
     .carrier-branch:focus-visible { stroke:var(--ink); stroke-width:3.4; }
-    /* A declared end with nothing landed on it. Open, so it reads as a run that
-       stops rather than a connection to something the drawing left out. */
-    .carrier-free-end { fill:var(--paper); stroke:var(--muted); stroke-width:1.8; vector-effect:non-scaling-stroke; cursor:pointer; }
+    /* Unconnected ends keep a generous invisible target around their hardware
+       or plain leads, without adding another visible object. */
+    .carrier-free-end { fill:none; pointer-events:bounding-box; stroke:var(--muted); stroke-width:1.8; cursor:pointer; }
     .carrier-open-end:hover .carrier-free-end { stroke:var(--ink); }
-    .carrier-free-end:focus-visible { stroke:var(--ink); stroke-width:3; }
+    .carrier-free-end:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
     /* A boundary access is where a module is reached from outside. Each kind
        gets its own mark so a connector is not read as a row of terminals; a
        mark says what was recorded and never that two halves mate. */
-    .boundary-mark { fill:var(--paper); stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
-    .boundary-detail { fill:none; stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
+    .boundary-mark { fill:var(--paper); stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
+    .boundary-mark.exposed-leads { fill:none; }
+    .boundary-detail { fill:none; stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
+    .boundary-unresolved { stroke:var(--wire-unknown); stroke-dasharray:3 3; }
+    .boundary-unresolved.carrying { stroke:var(--highlight); stroke-width:2.4; }
     .boundary-label { fill:var(--muted); font-size:11px; pointer-events:none; }
     .boundary-access[data-access-side="carrier"] .boundary-label { paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; }
     .boundary-access { cursor:pointer; }
@@ -199,13 +202,12 @@
     .boundary-access.selected .boundary-mark { fill:var(--selection); stroke-width:2.4; }
     .boundary-access.selected .boundary-label { fill:var(--ink); font-weight:700; }
     .boundary-access:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
-    .legend-domain.boundary::before { content:"\25A0"; border:0; width:auto; }
-    .legend-domain.open-end::before { content:"\25CB"; border:0; width:auto; }
     .contact-table td:nth-child(2) { color:var(--ink); }
     .legend { color:var(--muted); font-size:.8rem; padding:.6rem 1rem; display:flex; gap:1rem; flex-wrap:wrap; }
     .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
     .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; }
     .legend-domain.logical::before { border-top:1px dashed var(--wire-unknown); }
+    .legend-domain.logical.domain-ink::before { border-top-color:var(--electrical); }
     #comparison-legend { display:inline-flex; gap:.8rem; }
     .electrical { color:var(--electrical); }
     .fluidic { color:var(--fluidic); }
@@ -217,11 +219,15 @@
     #components.panning * { cursor:grabbing !important; }
     /* The canvas is exactly as large as the drawing at the current zoom, so the
        scale on screen is the zoom factor and panning has predictable limits. */
-    #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; }
+    /* Strokes are drawn in the drawing's own units, like its text and boxes, so
+       the sheet zooms as one piece: a heavy wire stays in proportion to the
+       hardware it joins instead of swamping it when zoomed out. The thinnest
+       lines are floored at one screen pixel (--hairline, set with the zoom) so
+       they stay crisp rather than fading to grey. */
+    #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
     #layout-status { padding:.5rem 1rem; margin:0; border-top:1px solid var(--line); font-size:.8rem; color:var(--muted); }
     #layout-status:empty { display:none; }
-    .box { fill:var(--paper); stroke:var(--ink); stroke-width:1; }
-    .box,.edge { vector-effect:non-scaling-stroke; }
+    .box { fill:var(--paper); stroke:var(--ink); stroke-width:max(1px,var(--hairline)); }
     .box.assembly { fill:var(--surface); stroke-width:1.5; }
     .box.boundary { stroke-dasharray:5 4; fill:var(--surface); }
     .box.selected { fill:var(--selection); stroke-width:2.5; }
@@ -231,7 +237,7 @@
        shape and where connections reach it, never a colour. The frame beneath
        it carries selection and keeps the whole node clickable. */
     .symbol { pointer-events:none; }
-    .symbol path { fill:none; stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
+    .symbol path { fill:none; stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
     .symbol path.fill-surface { fill:var(--surface); }
     .symbol path.fill-ink { fill:var(--ink); }
     .symbol.highlight path { stroke:var(--highlight); }
@@ -246,15 +252,15 @@
     .caption,.anchor-label { paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; }
     .socket { fill:var(--paper); stroke:var(--electrical); stroke-width:2; cursor:pointer; }
     .socket.fluidic { stroke:var(--fluidic); }
-    .edge { fill:none; stroke:var(--electrical); stroke-width:1.4; cursor:pointer; }
+    .edge { fill:none; stroke:var(--electrical); stroke-width:max(1.4px,var(--hairline)); cursor:pointer; }
     .edge.fluidic { stroke:var(--fluidic); }
     /* A bundle carries more conductors, not more current: its label says how
        many. Weight is reserved for the followed potential. */
-    .edge.bundle { stroke-width:1.4; }
+    .edge.bundle { stroke-width:max(1.4px,var(--hairline)); }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
-    .crossing-cut { fill:none; stroke:black; stroke-linecap:butt; vector-effect:non-scaling-stroke; }
+    .crossing-cut { fill:none; stroke:black; stroke-linecap:butt; }
     .parent-net { cursor:pointer; }
-    .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; }
+    .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
     .net-tag-label { fill:var(--muted); font-size:10px; }
     .parent-net:hover .net-tag-label { text-decoration:underline; }
     .parent-net.highlight .net-tag-tip { stroke:var(--highlight); }
@@ -292,21 +298,29 @@
     .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
     .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
-    /* Physical colour stays inside a contrasting casing. Selection and diff
-       colours belong to the casing, so wire identity survives highlighting. */
-    :root { --wire-unknown:#858585; }
-    .edge.wire-casing { stroke:var(--ink); stroke-width:4.5; stroke-linejoin:round; }
-    .wire-paint { fill:none; stroke-width:2.8; stroke-linejoin:round; vector-effect:non-scaling-stroke; pointer-events:none; }
+    /* A conductor is a plain line in its insulation colour. The state rules
+       above outrank it, so following, selection and comparison recolour it the
+       way they recolour any connection, and a stripe steps aside meanwhile.
+       Insulation colours are shaded per theme so every conductor holds about
+       3:1 against the sheet: white cannot show on cream nor black on charcoal
+       as they are. The greys keep their order — white lightest, then silver,
+       unspecified, grey — so a shade still says which insulation it is. */
+    :root { --wire-unknown:#858585;
+      --wire-WH:#a9a18a; --wire-SR:#8a939c; --wire-SN:#8a939c; --wire-GY:#6e6e6e;
+      --wire-YE:#ad8d00; --wire-OG:#d4702a; --wire-PK:#c7658a; --wire-TQ:#2a9c95; }
+    :root[data-theme=dark] {
+      --wire-BK:#5c5c5c; --wire-BN:#a3653c; --wire-RD:#e24a47; --wire-GN:#33a152;
+      --wire-BU:#3f7fe6; --wire-VT:#a764cc; --wire-WH:#ffffff; --wire-SR:#bfc3c7; --wire-SN:#bfc3c7;
+      --wire-GY:#969696; --wire-YE:#f5d52b; --wire-OG:#ef831d; --wire-PK:#ef91b4; --wire-TQ:#35b8b0; }
+    .wire-paint { fill:none; stroke:var(--wire); stroke-width:max(1.8px,var(--hairline)); stroke-linejoin:round; pointer-events:none; }
+    .wire-stripe:is(.highlight,.selected,.added,.removed,.changed) { display:none; }
     .wire-paint-group { pointer-events:none; }
     /* Continuity the design states without an authored conductor. It carries no
        casing and no insulation colour, so it reads as a note about the net
        rather than as a wire someone can strip and crimp. */
-    .edge.logical-link { stroke:var(--wire-unknown); stroke-width:1.2; stroke-dasharray:3 3; }
+    .edge.logical-link { stroke:var(--wire-unknown); stroke-width:max(1.2px,var(--hairline)); stroke-dasharray:3 3; }
+    .edge.logical-link.domain-ink { stroke:var(--electrical); }
     .edge.logical-link.highlight,.edge.logical-link.selected { stroke:var(--highlight); stroke-width:2.4; stroke-dasharray:3 3; }
-    .edge.wire-casing.highlight,.edge.wire-casing.selected { stroke:var(--highlight); stroke-width:7; }
-    .edge.wire-casing.added { stroke:var(--added); }
-    .edge.wire-casing.removed { stroke:var(--removed); stroke-dasharray:6 4; }
-    .edge.wire-casing.changed { stroke:var(--changed); }
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
     .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:3 3; }
     /* A run of harness is neither a wire nor a net, so it is drawn as neither.
@@ -448,7 +462,7 @@
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-domain boundary" id="legend-boundary" hidden>Access point · connector, terminals, entry, leads</span><span class="legend-domain open-end" id="legend-open-end" hidden>Open end · nothing landed on it</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
       <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>

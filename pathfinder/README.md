@@ -501,12 +501,17 @@ colour's identity. `@pf/colours.star` holds both the code table and the
 cannot paint fails at the source instead of arriving as an unexplained grey
 line. Unspecified colours and folded multi-conductor connections use neutral
 grey, with explanations in connection details. A connection with no authored
-conductor behind it is not a wire at all: it draws as a thin dashed hairline
-with no casing, listed in the legend as "No conductor authored". Termination
+conductor behind it is not a wire at all: it draws as a thin dashed hairline,
+listed in the legend as "No conductor authored". Termination
 stubs inherit colour only from one unambiguous adjacent conductor; colour is
-never propagated through a whole potential. Connectivity uses wire colours
-whenever Electrical is enabled, including the combined-domain display. Both themes outline wires for contrast;
-selection and comparison colours stay on the outline.
+never propagated through a whole potential. Connectivity paints wire colours
+when Electrical is shown on its own; each conductor is one plain line in its
+insulation colour, shaded per theme so each holds about 3:1 against the sheet
+(white is a warm light grey on the light theme, black a dark grey on the dark
+one; the swatch in connection details keeps the true colour). In the
+combined-domain display every electrical connection uses the electrical domain
+colour, so it reads against the fluidic lines. Following, selection and
+comparison recolour a wire the way they recolour any connection.
 
 A code names one conductor; a *scheme* names an order. `din47100(n)` returns
 the first `n` core colours of DIN 47100, transcribed from a cited source and

@@ -433,6 +433,8 @@
     if (!lastLayout) return;
     $("canvas").setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);
     $("canvas").style.width = `${lastLayout.width*zoom}px`; $("canvas").style.height = `${lastLayout.height*zoom}px`;
+    // One screen pixel in drawing units: the floor under the thinnest strokes.
+    $("canvas").style.setProperty("--hairline", `${1/zoom}px`);
   }
   // Zooming holds one point still — the pointer for the wheel, the centre of the
   // view for the buttons — so whatever is being read stays where it was. The
@@ -528,17 +530,18 @@
     $("drawing-legend").hidden = isReportView();
     for (const domain of PF.DOMAINS)
       document.querySelector(`.legend-domain.${domain}`).hidden = !domains.has(domain);
-    // Wire colours are authored material, so the connectivity drawing paints
-    // them whenever the electrical domain is on — the combined view included.
+    // Wire colours are authored material, painted when the electrical domain is
+    // read on its own. Beside fluidic lines the domain colour is what tells the
+    // two apart, so the combined view draws every electrical connection in it.
     const wired = domains.has("electrical") && view === "connectivity";
+    const coloured = wired && !domains.has("fluidic");
     document.querySelector(".legend-domain.electrical").textContent =
-      wired ? "Wire colours · grey if unspecified" : "Electrical";
+      coloured ? "Wire colours · grey if unspecified" : "Electrical";
     $("legend-logical").hidden = !wired;
+    $("legend-logical").classList.toggle("domain-ink", wired && !coloured);
     // A legend names what is actually on the sheet, so which representation
     // Assembly chose decides which physical keys are worth showing.
     $("legend-route").hidden = capability?.provider !== "loom";
-    $("legend-boundary").hidden = capability?.provider !== "interconnections";
-    $("legend-open-end").hidden = capability?.provider !== "interconnections";
   }
   // A message about what this drawing is not showing, and the toggles that
   // would show it. It is a status line, never a replacement for the drawing.

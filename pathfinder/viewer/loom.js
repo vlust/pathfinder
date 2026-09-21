@@ -58,15 +58,15 @@ const PFLoom = (() => {
         const offset = (i - (followed.length - 1) / 2) * (BAND / Math.max(followed.length, 1));
         const [dx, dy] = [normal[0] * offset, normal[1] * offset];
         const path = `M ${x1 + dx} ${y1 + dy} L ${x2 + dx} ${y2 + dy}`;
-        // The same casing the schematic gives a wire, for the same reason: a
-        // black conductor has to stay visible against whatever is behind it,
-        // and the casing is what carries contrast rather than the colour.
+        // Inside the envelope conductors lie side by side on its fill, so each
+        // keeps a casing: a black conductor has to stay visible against its
+        // neighbours, and the casing is what carries contrast there.
         group.appendChild(svg("path", {d: path, class: "route-conductor-casing"}));
         const line = svg("path", {d: path, class: "route-conductor",
-          style: `stroke:${colour.colours[0] || "var(--wire-unknown)"}`, "data-segment-id": segment.id});
+          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-segment-id": segment.id});
         line.appendChild(svg("title", {}, `${localName(owner)} · ${colour.label}`));
         group.appendChild(line);
-        colour.colours.slice(1).forEach((stripe, n) => group.appendChild(svg("path", {d: path,
+        (colour.inks || []).slice(1).forEach((stripe, n) => group.appendChild(svg("path", {d: path,
           class: "route-conductor route-stripe", style: `stroke:${stripe}`,
           "stroke-dasharray": "6 12", "stroke-dashoffset": -n * 9})));
       });

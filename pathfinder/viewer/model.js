@@ -749,7 +749,9 @@ const PF = (() => {
     for (const item of edges.values()) if (item.carrier) carried.set(item.carrier, (carried.get(item.carrier) || 0) + 1);
     for (const item of edges.values()) {
       const circuit = circuitName(idx, item.contacts, item.nets), name = item.carrier ? localName(item.carrier) : null;
-      if (item.conductors > 1) item.label = `${name || item.bundle || circuit} · ${item.conductors} ${item.domain === "fluidic" ? "lines" : "wires"}`;
+      const a = sockets.get(item.a), b = sockets.get(item.b);
+      const interfaceName = a.name === b.name ? a.name : null;
+      if (item.conductors > 1) item.label = [name || interfaceName, `${item.conductors} connections`].filter(Boolean).join(" · ");
       else if (name) item.label = carried.get(item.carrier) > 1 ? `${name} · ${circuit}` : name;
       else item.label = circuit || item.nets[0];
     }
@@ -861,7 +863,7 @@ const PF = (() => {
     const parts=code.match(/.{2}/g) || [];
     if (code.length % 2 || !parts.length || parts.length > 3 || parts.some(p=>!wireSwatches[p]))
       return {colours:[],label:`Unrecognized wire colour: ${value}`};
-    return {colours:parts.map(p=>wireSwatches[p]),label:parts.join('/')};
+    return {colours:parts.map(p=>wireSwatches[p]),inks:parts.map(p=>`var(--wire-${p},${wireSwatches[p]})`),label:parts.join('/')};
   }
   function edgeColour(idx, edge) {
     if (edge.conductors > 1 || edge.segments.length > 1)

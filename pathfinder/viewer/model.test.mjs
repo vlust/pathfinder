@@ -109,7 +109,7 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert(!view.boxes.some(b=>b.id==='plant/W101'),'a cable linking exactly two things folds into a connection');
   assert(!view.boxes.some(b=>b.id==='plant/L-001'));
   for(const e of view.edges) assert(view.sockets.has(e.a)&&view.sockets.has(e.b));
-  const harness=view.edges.filter(e=>e.label==='Field · 8 wires');
+  const harness=view.edges.filter(e=>e.bundle==='Field' && e.conductors===8);
   assert.equal(harness.length,2,'cabinet and junction box each reach the harness as one bundled connection');
   assert.deepEqual([harness[0].conductors,harness[0].bundle],[8,'Field']);
   // Every field cable lands on component pins at both ends, so each is drawn
@@ -162,7 +162,7 @@ test('a connection lists the physical conductors it carries',()=>{
   assert.equal(rows[0].attrs.gauge.unit,'mm2');
   assert(rows[0].attrs.colour);
   assert(rows.every(r=>r.nets.length===2&&r.nets.every(net=>idx.nets.has(net))));
-  const bundleOnly=view.edges.find(e=>e.label==='Field · 8 wires');
+  const bundleOnly=view.edges.find(e=>e.bundle==='Field' && e.conductors===8);
   const bundled=PF.conductors(idx,bundleOnly);
   assert.equal(bundled.length,8,'a bundle without physical carriers lists its nets');
   assert(bundled.every(r=>r.segment===null&&r.nets.length===1));

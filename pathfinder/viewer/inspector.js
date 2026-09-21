@@ -231,7 +231,7 @@ const PFInspector = (() => {
   function renderConnectionDetail(ctx, panel) {
     const merged = ctx.merged, edge = ctx.selected.edge;
     const carrier = edge.carrier ? merged.instances.get(edge.carrier) : null;
-    const unit = edge.domain === "fluidic" ? "line" : "conductor";
+    const unit = edge.conductors > 1 ? "connection" : edge.domain === "fluidic" ? "line" : "conductor";
     const plural = count => `${count} ${count === 1 ? unit : unit + "s"}`;
     panel.replaceChildren();
     PFUI.$("detail-title").textContent = edge.label;
@@ -252,7 +252,11 @@ const PFInspector = (() => {
       row.append(document.createTextNode(` · ${socket.label || socket.name}`));
       panel.appendChild(row);
     }
-    if (edge.bundle) panel.appendChild(el("p", `Interface ${edge.bundle}. The ${unit}s below stay bundled on this sheet because the connection reaches a product drawn elsewhere.`, "hint"));
+    if (edge.bundle) {
+      const type = el("details", undefined, "interface-type");
+      type.append(el("summary", "Interface type"), el("p", edge.bundle));
+      panel.appendChild(type);
+    }
     if (carrier) {
       panel.appendChild(ctx.link("instances", carrier.path, `Carried by ${localName(carrier.path)}`));
       if (carrier.kind === "module") panel.appendChild(button("Open connection drawing", ()=>ctx.enter(carrier.path)));
