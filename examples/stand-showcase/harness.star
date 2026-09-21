@@ -50,6 +50,8 @@ endpoint("jb", kind = "leads", contacts = {
     "W2.1": "W2:B.1", "W2.2": "W2:B.2", "W2.3": "W2:B.3", "W2.4": "W2:B.4",
     "W3.1": "W3:B.1", "W3.2": "W3:B.2", "W3.3": "W3:B.3", "W3.4": "W3:B.4",
 })
+expose("jb", at = "jb")
+
 Layout(placements = {
     "X1": place(at = (0, 40)), "X2": place(at = (0, 160)),
     "X3": place(at = (0, 280)), "W1": place(at = (900, 40)),

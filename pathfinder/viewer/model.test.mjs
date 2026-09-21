@@ -958,3 +958,29 @@ test('Validation scopes diagnostics separately and resolves local route referenc
   assert.equal(data.diagnostics.length,1);assert.equal(data.diagnostics[0].level,'warning');
   assert.equal(data.verdict.state,'fail');
 });
+
+
+test('all harness plugs land when several ends reach the same enclosure',()=>{
+  const graph = JSON.parse(JSON.stringify(design));
+  // Split each existing cabinet-side access into two disjoint contact groups.
+  // Both harness plugs still terminate on CAB-1, through different accesses.
+  for (const scope of ['plant/CAB-1','plant/W-FIELD-1']) {
+    const original = graph.boundaries.access.find(a=>a.scope===scope && a.kind==='connector');
+    const second = {...original,id:original.id+'-second',io:original.io+'-second',
+      contacts:original.contacts.slice(4)};
+    original.contacts = original.contacts.slice(0,4);
+    graph.boundaries.access.push(second);
+  }
+  const plan = PF.interconnect(PF.index(graph),'plant');
+  const harness = plan.carriers.find(c=>c.id==='plant/W-FIELD-1');
+  const plugs = harness.ends.filter(e=>e.access?.kind==='connector');
+  assert.equal(plugs.length,2);
+  assert(plugs.every(e=>e.at==='plant/CAB-1' && e.atAccess),
+    'resolving the first plug must not consume the enclosure for later plugs');
+  assert.equal(new Set(plugs.map(e=>e.atAccess)).size,2);
+  for (const plug of plugs) {
+    assert(plan.facing.get(plug.atAccess).some(f=>f.end.id===plug.id));
+    assert(harness.links.some(link=>link.ends.includes(plug.id)));
+  }
+  assert(!harness.ends.some(e=>e.undeclared && e.at==='plant/CAB-1'));
+});

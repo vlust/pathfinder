@@ -8,7 +8,6 @@ Only tubes, wires, terminals, and connector contacts join nodes.
 """
 load("//lib/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V", "DigitalIn24V", "Dc24V")
 load("@hardware/electrical.star", "ControlSupply")
-load("@pf/routing.star", "place")
 load("@hardware/process.star", "GasSupply", "IsolationValve", "PressureRegulator", "NormallyClosedSolenoid",
     "LimitSwitch", "tank_type", "VentBoundary", "PressureTransmitter", "Pt100Probe", "Tube")
 load("@hardware/mechanical.star", "Frame")
@@ -112,14 +111,5 @@ def optional_field():
 
 optional_field()
 
-Layout(placements = {
-    "CAB-1": place(at = (100, 120)), "W-FIELD-1": place(at = (400, 120)),
-    "JB-1": place(at = (700, 120)), "PS-1": place(at = (100, 300)),
-    "GN2-SUPPLY": place(at = (80, 520)), "HV-001": place(at = (260, 520)),
-    "PR-100": place(at = (440, 520)), "FV-201": place(at = (620, 520)),
-    "TK-100": place(at = (820, 520)), "VV-202": place(at = (1030, 520)),
-    "VENT": place(at = (1220, 520)), "PT-101": place(at = (900, 320)),
-    "TT-101": place(at = (780, 320)), "FRAME": place(at = (600, 700)),
-} | ({"TT-102": place(at = (1020, 320))} if second_probe else {}) |
-    ({"ZS-201": place(at = (620, 320))} if include_position else {}),
-    source = "Authored stand arrangement; drawing coordinates are not installation dimensions")
+# The system overview uses declared boundaries to draw equipment and carriers.
+# Detailed placements belong inside CAB-1, JB-1 and W-FIELD-1.

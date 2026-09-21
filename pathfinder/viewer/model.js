@@ -482,6 +482,7 @@ const PF = (() => {
         if (!reach.has(box)) reach.set(box, new Set());
         reach.get(box).add(net);
       }
+      const reached = new Set();
       for (const end of carrier.ends) {
         // Two declarations naming the same nets is the strongest evidence the
         // graph offers about where a carrier lands. Sharing a potential is not
@@ -491,8 +492,11 @@ const PF = (() => {
         if (candidates.length !== 1) continue;
         end.at = candidates[0][0];
         end.atAccess = landing(end.at, end.nets);
-        reach.delete(end.at);
+        reached.add(end.at);
       }
+      // Several plugs of one harness can land on the same enclosure. Resolve
+      // every end before dropping equipment from the undeclared fallback.
+      for (const path of reached) reach.delete(path);
       // Equipment a carrier reaches without a declaration saying how. Drawing
       // it is honest; calling it a connector would not be.
       for (const [path, nets] of reach) carrier.ends.push({

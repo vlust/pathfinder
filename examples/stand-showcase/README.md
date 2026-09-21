@@ -54,7 +54,11 @@ explicit in `cabinet.star`, and differ from JB terminal numbering.
 
 ## Five-minute tour
 
-1. In **Connectivity**, follow TT-101 contact **1**. Open JB-1, W-FIELD-1,
+1. Start in **Assembly** at the root: CAB-1 and JB-1 appear as boxes joined
+   by W-FIELD-1, with individual field cables reaching the instruments and
+   valves. Select a harness run to inspect it; double-click to open its loom.
+   The overview is a schematic arrangement, not a measured installation layout.
+   In **Connectivity**, follow TT-101 contact **1**. Open JB-1, W-FIELD-1,
    and CAB-1: the trace reaches K2 point **1**, crossing field cable W101,
    X2.1, harness W1, the mated connector, cabinet wire and terminal.
 2. In CAB-1 choose **Assembly**. Select K2's physical terminal points, then
