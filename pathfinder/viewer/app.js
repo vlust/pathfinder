@@ -204,7 +204,7 @@
     } else if (!merged[selected.kind]?.has(selected.id)) selected = {kind:"instances", id:scope};
     for (const path of expanded) if (!merged.instances.has(path)) expanded.delete(path);
     for (const key of viewports.keys()) if (!merged.instances.has(key.split("|")[0])) viewports.delete(key);
-    $("summary").textContent = `${design.root} · ${design.instances.length} instances · ${design.ports.length} ports · ${design.nodes.length} nodes`;
+    $("summary").textContent = design.root;
     document.title = `${design.root} — Pathfinder`;
     $("comparison").hidden = !previous;
     $("comparison-legend").hidden = !previous;
@@ -364,7 +364,12 @@
   // is not one potential, and choosing which of its contacts to follow is the
   // reader's next move rather than a consequence of clicking the housing.
   function selectBoundary(id) {
-    if (!merged.boundaries.has(id)) return;
+    const access = merged.boundaries.get(id);
+    if (!access) return;
+    // A single piece of exposed hardware is selected just like that same
+    // component elsewhere. Groups spanning several parts keep their contact view.
+    if (access.owners.length === 1 && merged.instances.has(access.owners[0]))
+      return select("instances", access.owners[0]);
     selected = {kind:"boundary", id};
     revealAncestors(selectionPath());
     renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());

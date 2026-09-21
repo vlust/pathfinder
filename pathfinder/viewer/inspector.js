@@ -457,30 +457,15 @@ const PFInspector = (() => {
     panel.appendChild(ctx.badge(kind,id));
     if (!record) return;
     if (kind === "instances") {
-      const identity = PF.identity(record), domains = PF.instanceDomains(merged,id);
+      const identity = PF.identity(record);
       panel.appendChild(el("p",identity.type,"detail-identity"));
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
       componentFacts(panel,record);
-      if (selected.boundary) panel.appendChild(el("p","These are this module’s exposed connections to its parent drawing, not an additional component.","hint"));
-      const chosen = PF.symbolFor(merged,record,PF.symbolViewForDomains(ctx.domains)), placed = ctx.drawnAs(id);
-      if (placed?.grouped) {
-        panel.appendChild(el("p", "Independent domain drawings of one physical component.", "hint"));
-        for (const part of placed.parts) panel.appendChild(el("p",
-          `${domainLabel(part.domain)}: ${part.symbol?.drawn ? part.symbol.name : "labelled box"}` +
-          (part.symbol?.missing ? ` (${part.symbol.name} is missing)` : part.symbol?.unplaced?.length ? ` (unbound contacts: ${part.symbol.unplaced.join(", ")})` : ""), "hint"));
-      } else if (chosen) panel.appendChild(el("p", !chosen.def
-        ? `Symbol ${chosen.name} is not in this graph; drawn as a labelled box.`
-        : placed && !placed.drawn
-          ? `Drawn as a labelled box: ${placed.unplaced.length} of this object’s connections have no anchor on ${chosen.name} (${placed.unplaced.join(", ")}).`
-          : `Drawn as ${chosen.name}${chosen.view === "default" ? "" : ` in the ${chosen.view} view`}.`, "hint"));
       if (record.doc) {
         panel.appendChild(el("h3","Documentation"));
         for (const paragraph of PF.paragraphs(record.doc)) panel.appendChild(el("p",paragraph,"doc-text"));
       }
-      panel.appendChild(el("p",domains.length ? `Connections: ${domains.map(domainLabel).join(" · ")}` : "No connection ports", "hint"));
-      if (record.layout) layoutSummary(ctx, panel, record);
-      else routeOf(ctx, panel, id);
-      panel.appendChild(button(record.kind === "module" ? "Open module" : "Open component",()=>ctx.enter(id)));
+      if (!record.layout) routeOf(ctx, panel, id);
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
       // gets its own heading, and an object in one domain sees only that one.
@@ -518,17 +503,6 @@ const PFInspector = (() => {
         panel.appendChild(el("p","Only the documentation changed. Ports, nets, and connections are unchanged.","hint"));
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(ctx.old[kind].get(id),null,2))); panel.appendChild(details);
     }
-  }
-  // What an assembly's own layout says, from the assembly's own details.
-  function layoutSummary(ctx, panel, record) {
-    const loom = PF.loom(ctx.snapshotFor("instances", record.path), record.path);
-    panel.appendChild(el("h3", "Physical layout"));
-    panel.appendChild(el("p", `${loom.points.filter(p=>p.kind==="placement").length} placed objects` +
-      (loom.sections.length || record.assembly?.kind === "Harness"
-        ? ` · ${loom.sections.length} route sections · ${loom.points.filter(p=>p.kind==="branch").length} breakouts · ${loom.routed.length} routed of ${loom.routed.length + loom.unrouted.length} cables and wires` : ""), "hint"));
-    if (loom.layout.source) panel.appendChild(el("p", loom.layout.source, "hint"));
-    if (loom.layout.doc) for (const paragraph of PF.paragraphs(loom.layout.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
-    panel.appendChild(button("Open Assembly", () => { ctx.enter(record.path); ctx.setView("assembly"); }));
   }
   function refreshHighlight(ctx) {
     for (const row of document.querySelectorAll(".net-row")) {

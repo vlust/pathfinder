@@ -14,7 +14,7 @@
 const PFAssembly = (() => {
   const {svg, activate, short, localName} = PFUI;
   const elk = new ELK();
-  const HEADER = 46, ROW = 22, TAB = 13, BRANCH = 9;
+  const HEADER = 62, ROW = 36, TAB = 13, BRANCH = 9;
 
   // What this scope can show physically, and what it cannot. `unavailable` is a
   // statement about the recorded data, never about the reader's right to ask:
@@ -128,7 +128,7 @@ const PFAssembly = (() => {
       const height = Math.max(74, HEADER + body.access.length * ROW + 10);
       body.width = width; body.height = height;
       graph.children.push({id: body.id, width, height,
-        layoutOptions: {"elk.portConstraints": "FREE"},
+        layoutOptions: {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW)},
         ports: body.access.map(one => ({id: `access:${one.id}`, width: TAB, height: TAB}))});
     }
     // Each run the carrier's own conductors make between two of its ends is one
@@ -163,7 +163,20 @@ const PFAssembly = (() => {
           carrier, link, sources: [`hub:${end.id}`], targets: [endpointId(end)]});
       });
     }
-    const laid = await elk.layout(graph).catch(error => ({error}));
+    // Let routing choose the side, then reserve the header and one row per
+    // exposed part. Fixed positions keep connector labels out of box titles.
+    const sided = await elk.layout(graph).catch(error => ({error}));
+    if (ctx.stale(ticket)) return;
+    if (!sided.error) for (const node of graph.children.filter(one => bodyOf.has(one.id))) {
+      const arranged = sided.children.find(one => one.id === node.id);
+      node.layoutOptions["elk.portConstraints"] = "FIXED_POS";
+      node.ports.forEach((port, index) => {
+        const previous = arranged.ports.find(one => one.id === port.id);
+        port.x = previous.x > node.width / 2 ? node.width : -TAB;
+        port.y = HEADER + index * ROW;
+      });
+    }
+    const laid = sided.error ? sided : await elk.layout(graph).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
     if (laid.error) {
       ctx.status(`Assembly layout failed: ${laid.error.message || laid.error}`);
@@ -241,6 +254,8 @@ const PFAssembly = (() => {
       const group = svg("g", {"data-open-end": end.id, class: "carrier-open-end"});
       const ring = svg("circle", {cx: x, cy: y, r: 6, class: "carrier-free-end"});
       activate(ring, () => end.access ? ctx.selectBoundary(end.access.id) : ctx.select("instances", carrier.id));
+      if (end.access?.owners.length === 1)
+        ring.addEventListener("dblclick", () => ctx.enter(end.access.owners[0]));
       ring.setAttribute("aria-label", `${carrier.id} · ${name} · landed on nothing`);
       group.append(ring, svg("title", {}, `${carrier.id} · ${name}`));
       const caption = (node.labels || [])[0];
@@ -272,42 +287,55 @@ const PFAssembly = (() => {
       for (const one of body.access) {
         const port = (node.ports || []).find(item => item.id === `access:${one.id}`);
         if (!port) continue;
-        const domains = accessDomains(ctx, one);
-        const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
-        if (quiet) quietened += 1;
-        const carrying = one.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
         const east = port.x > node.width / 2;
-        const point = svg("g", {"data-boundary": one.id, "data-access-kind": one.kind,
-          class: `boundary-access ${quiet ? "quiet" : ""} ${carrying ? "carrying" : ""}` +
-            (ctx.selected.kind === "boundary" && ctx.selected.id === one.id ? " selected" : "")});
-        const x = port.x + TAB / 2, y = port.y + TAB / 2;
-        // The mark and its name are one target, and the route ends on the same
-        // spot: without a hit area over both, the bundle takes the click meant
-        // for the connector it lands on.
-        const text = short(label(one), 34), reach = text.length * 6.2 + TAB * 2;
-        point.append(svg("rect", {x: east ? x - TAB : x - reach, y: y - ROW, width: reach, height: ROW * 1.5,
-            class: "boundary-hit"}),
-          ...mark(one.kind, x - TAB / 2, y),
-          svg("text", {x: east ? x + TAB : x - TAB, y: y - 10,
-            "text-anchor": east ? "start" : "end", class: "boundary-label"}, text));
-        activate(point, () => ctx.selectBoundary(one.id));
-        point.setAttribute("aria-label", `${PF.boundaryName(one)} · ${PF.accessKind(one.kind)}` +
-          ` · ${PF.exposedContacts(one).length} of ${one.contacts.length} contacts carry ${one.io}`);
-        point.appendChild(svg("title", {}, [`${body.id} · ${PF.boundaryName(one)}`,
-          `${PF.accessKind(one.kind)} carrying ${one.io}`,
-          one.termination && one.termination !== one.kind
-            ? `Terminating on ${PF.accessKind(one.termination).toLowerCase()} inside`
-            : null].filter(Boolean).join("\n")));
-        group.appendChild(point);
+        const wall = east ? node.width : 0, direction = east ? 1 : -1;
+        const y = port.y + TAB / 2;
+        const drawAccess = (access, x, atY, outside = false) => {
+          const domains = accessDomains(ctx, access);
+          const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
+          if (quiet) quietened += 1;
+          const carrying = access.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
+          const hardware = access.owners.length === 1 ? access.owners[0] : null;
+          const selected = ctx.selected.kind === "boundary" && ctx.selected.id === access.id ||
+            hardware && ctx.selected.kind === "instances" && ctx.selected.id === hardware;
+          const point = svg("g", {"data-boundary": access.id, "data-access-kind": access.kind,
+            "data-access-side": outside ? "carrier" : "equipment",
+            ...(hardware ? {"data-component": hardware} : {}),
+            class: `boundary-access ${quiet ? "quiet" : ""} ${carrying ? "carrying" : ""} ${selected ? "selected" : ""}`});
+          const name = access.endpoint ? (access.endpoint.instance === access.scope
+            ? access.endpoint.name : localName(access.endpoint.instance)) : PF.boundaryName(access);
+          const text = short(outside ? `${localName(access.scope)}/${name}` : name, 34);
+          const toward = outside ? direction : -direction;
+          const reach = text.length * 6.2 + TAB * 2;
+          point.append(svg("rect", {x: toward > 0 ? x - TAB : x - reach, y: atY - 24,
+              width: reach + TAB, height: 34, class: "boundary-hit"}),
+            ...mark(access.kind, x - TAB / 2, atY),
+            svg("text", {x: x + toward * TAB, y: atY - 10,
+              "text-anchor": toward > 0 ? "start" : "end", class: "boundary-label"}, text));
+          activate(point, () => ctx.selectBoundary(access.id));
+          if (hardware) point.addEventListener("dblclick", () => ctx.enter(hardware));
+          point.setAttribute("aria-label", hardware || `${access.scope} · ${PF.boundaryName(access)}`);
+          point.appendChild(svg("title", {}, hardware || `${access.scope} · ${PF.boundaryName(access)}`));
+          group.appendChild(point);
+        };
+        // The enclosure owns the inner half; each carrier owns its outer half.
+        // Separate targets expose both parts without inventing mating evidence.
+        const insideX = wall - direction * (TAB + 4);
+        group.appendChild(svg("path", {d: `M ${insideX} ${y} L ${wall + direction * TAB / 2} ${y}`, class: "boundary-detail"}));
+        drawAccess(one, insideX, y);
+        const landings = (plan.facing.get(one.id) || []).filter(item => !item.own && item.end.access);
+        landings.forEach(({end}, index) => {
+          const outsideX = wall + direction * (TAB * 2 + 8);
+          const outsideY = y + (index - (landings.length - 1) / 2) * ROW;
+          group.appendChild(svg("path", {d: `M ${wall} ${y} L ${outsideX} ${outsideY}`, class: "boundary-detail"}));
+          drawAccess(end.access, outsideX, outsideY, true);
+        });
       }
       canvas.appendChild(group);
     }
     ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
 
     const notices = [];
-    const undeclared = plan.carriers.filter(carrier => carrier.ends.some(end => !end.access)).length;
-    if (undeclared) notices.push(
-      `${undeclared} ${undeclared === 1 ? "carrier lands" : "carriers land"} where no endpoint is declared`);
     if (quietened) notices.push(`${quietened} access points are in a hidden domain`);
     ctx.notice(notices.join(" · "));
     ctx.status("");
@@ -316,8 +344,8 @@ const PFAssembly = (() => {
       boundaries: String(canvas.querySelectorAll("[data-boundary]").length)});
   }
   const endpointId = end => end.atAccess ? `access:${end.atAccess}` : end.at || `open:${end.id}`;
-  // A run says which carrier it is and how much it carries between these two
-  // ends. The layouter is told the caption's size so it keeps that room clear
+  // A run names its carrier. The layouter is told the caption's size
+  // so it keeps that room clear
   // instead of printing over a body.
   function caption(carrier, link) {
     const text = short(`${localName(carrier.id)} · ${runLabel(carrier, link)}`, 46);
@@ -330,11 +358,8 @@ const PFAssembly = (() => {
     return {id: `caption:${end.id}`, text, width: text.length * 5.9, height: 13};
   }
   const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;
-  // What one run of a carrier is, and how much it carries between its two ends.
-  const runLabel = (carrier, link) => {
-    const cores = link.conductors;
-    return `${PF.identity(carrier.instance).type} · ${cores} ${cores === 1 ? "conductor" : "conductors"}`;
-  };
+  // The hardware kind is enough context beside the carrier name.
+  const runLabel = carrier => PF.identity(carrier.instance).type;
   const carrierDomains = (ctx, carrier) => {
     const domains = new Set();
     for (const net of carrier.members.nets) {

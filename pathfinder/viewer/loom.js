@@ -111,8 +111,19 @@ const PFLoom = (() => {
         return sameSnapshot && port && ctx.domains.has(port.domain) && PF.within(port.instance, point.instance);
       }).length;
       const selected = ctx.selected.kind === "instances" && ctx.selected.id === point.instance;
-      const representation = PF.views(merged, point.instance).find(one => !one.missing);
-      const [w, h] = [124, representation ? 146 : 40];
+      // A wrapper with a single represented component uses that component's
+      // face, retaining its actual port IDs for selection and tracing.
+      let facePath = point.instance;
+      let representation = PF.views(merged, facePath).find(one => !one.missing);
+      if (!representation) {
+        const faces = merged.design.instances.filter(one => one.path !== point.instance &&
+          PF.within(one.path, point.instance)).flatMap(one => {
+            const face = PF.views(merged, one.path).find(view => !view.missing);
+            return face ? [{path: one.path, face}] : [];
+          });
+        if (faces.length === 1) { facePath = faces[0].path; representation = faces[0].face; }
+      }
+      const [w, h] = [124, representation ? (facePath === point.instance ? 146 : 110) : 40];
       const group = svg("g", {"data-placed": point.instance,
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`});
       const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h,
@@ -128,15 +139,15 @@ const PFLoom = (() => {
       if (representation) {
         const face = svg("svg", {x: -w / 2 + 12, y: -h / 2 + 44, width: w - 24, height: h - 56,
           viewBox: `0 0 ${representation.width} ${representation.height}`,
-          "aria-label": `${representation.label} of ${point.instance}`, "data-representation": representation.id});
-        PFInspector.drawPhysical(ctx, face, representation, point.instance, {idx: merged, filterDomains: true});
+          "aria-label": `${representation.label} of ${facePath}`, "data-representation": representation.id});
+        PFInspector.drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});
         face.appendChild(svg("title", {}, representation.source || "Authored component representation"));
         group.appendChild(face);
       }
       canvas.appendChild(group);
     }
 
-    // What the layout does not say is said here rather than left out.
+    // Only transient visibility conditions belong beside the drawing.
     const notices = [];
     if (!ctx.domains.size) notices.push("No connection domains selected; physical hardware remains visible.");
     const hiddenPorts = [...ctx.highlight.ports].filter(id => {
@@ -145,20 +156,10 @@ const PFLoom = (() => {
     }).length;
     if (provider !== "loom" && hiddenPorts)
       notices.push(`${hiddenPorts} followed contacts are in a hidden domain`);
-    if (provider === "loom" && loom.unrouted.length) notices.push(
-      `${loom.unrouted.length} of ${loom.routed.length + loom.unrouted.length} cables and wires are on no route section: ${loom.unrouted.map(localName).join(", ")}`);
     if (hiddenConductors) notices.push(
       `${hiddenConductors} followed conductors run through this loom in a hidden domain`);
     if (!sameSnapshot && ctx.highlight.ports.size)
       notices.push("The followed potential belongs to another snapshot; its overlay is not shown on this layout.");
-    if (provider === "loom" && loom.sections.length && !ctx.highlight.segments.size)
-      notices.push("follow a conductor to see it exposed through its own route");
-    if (capability.unplaced?.length) notices.push(
-      `No placement recorded for: ${capability.unplaced.map(one => localName(one.path)).join(", ")}`);
-    if (provider !== "component") notices.push("Drawing coordinates: origin (0, 0), right/down; rotation clockwise. Placement distances are not measured.");
-    if (provider === "placements" && merged.instances.get(scope)?.assembly?.kind === "Board")
-      notices.push("Component placements only; board pads, tracks and layers are not available.");
-    if (capability.provenance) notices.push(capability.provenance);
     if (!loom.points.length) ctx.empty(capability.unplaced?.length
       ? "No component placements recorded in this layout."
       : "This authored layout contains no placements or routes.");

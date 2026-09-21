@@ -30,7 +30,7 @@ for(const module of design.instances.filter(i=>i.kind==='module')) {
   await page.locator('[data-view-choice="connectivity"]').click();await ready();
   await page.locator('#search').fill(module.path);
   await page.locator(`#results button[data-result-id="${module.path}"]`).click();await ready();
-  await page.getByRole('button',{name:'Open module',exact:true}).click();await ready();
+  await page.locator(`#instances button[data-open-instance="${module.path}"]`).click();await ready();
   await page.locator('#search').fill('');
   const present=PF.instanceDomains(idx,module.path);
   const masks=present.length>1?[PF.DOMAINS,['fluidic'],['electrical']]:[present.length?present:PF.DOMAINS];

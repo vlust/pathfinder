@@ -185,6 +185,7 @@
     .boundary-mark { fill:var(--paper); stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
     .boundary-detail { fill:none; stroke:var(--ink); stroke-width:1.4; vector-effect:non-scaling-stroke; }
     .boundary-label { fill:var(--muted); font-size:11px; pointer-events:none; }
+    .boundary-access[data-access-side="carrier"] .boundary-label { paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; }
     .boundary-access { cursor:pointer; }
     .boundary-hit { fill:transparent; stroke:none; }
     .boundary-access:hover .boundary-mark { fill:var(--hover); }
@@ -436,7 +437,6 @@
     <aside class="sidebar" aria-label="Instance navigation">
       <label for="search">Find hardware or nets</label><input id="search" type="search" placeholder="Name, tag, part number, net…"><ul id="results"></ul>
       <h2>Instances</h2>
-      <p class="tree-hint">Click name to select · → open drawing</p>
       <div id="tree-scroll"><ul id="instances"></ul></div>
     </aside>
     <main>
@@ -457,7 +457,7 @@
       <section id="preview" hidden aria-label="Physical views">
         <div id="preview-choices" role="group" aria-label="Choose a view"></div>
         <div id="preview-frame"><svg id="preview-canvas" role="img"></svg></div>
-        <p id="preview-note" class="hint"></p>
+        <details class="hint"><summary>Representation details</summary><p id="preview-note"></p></details>
       </section>
       <div id="detail-scroll">
         <h2 id="detail-title">Selection</h2><div id="detail"></div>

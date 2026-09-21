@@ -102,6 +102,22 @@ const PFValidation = (() => {
       countBadges(data.current.verdict),el("p",`Full scope: ${ctx.scope}. Includes recorded engineering checks only.`,"hint"));
     if (data.comparison) summary.appendChild(el("p",`Previous scope: ${states[data.previous.verdict.state]} · ${counts(data.previous.verdict)}`,"hint"));
     host.appendChild(summary);
+    // Drawing coverage is separate from recorded engineering check verdicts.
+    const coverage = el("section", undefined, "layout-coverage");
+    for (const instance of ctx.current.design.instances.filter(one => (one.layout || one.kind === "module") && model.within(one.path, ctx.scope))) {
+      const capability = PFAssembly.capability({...ctx, snapshotFor: () => ctx.current}, instance.path);
+      const missing = capability.unplaced || [], unrouted = capability.loom?.unrouted || [];
+      const undeclared = capability.plan?.carriers.filter(carrier => carrier.ends.some(end => !end.access)) || [];
+      if (!missing.length && !unrouted.length && !undeclared.length) continue;
+      if (!coverage.children.length) coverage.appendChild(el("h3", "Layout coverage"));
+      const item = el("div");
+      item.appendChild(ctx.link("instances", instance.path));
+      if (missing.length) item.appendChild(el("p", `No placement recorded for: ${missing.map(one => one.path).join(", ")}`));
+      if (unrouted.length) item.appendChild(el("p", `No route section recorded for: ${unrouted.join(", ")}`));
+      if (undeclared.length) item.appendChild(el("p", `No endpoint declared for a landing of: ${undeclared.map(carrier => carrier.id).join(", ")}`));
+      coverage.appendChild(item);
+    }
+    if (coverage.children.length) host.appendChild(coverage);
     const controls=el("div",undefined,"report-controls");
     function select(labelText,field,options) {
       const label=el("label",labelText+" "), input=el("select"); input.dataset.reportFocus=field;input.setAttribute("aria-label",labelText);
