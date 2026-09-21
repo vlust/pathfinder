@@ -28,3 +28,4 @@ No route section of SPLIT-HARNESS carries X2, so where it runs is not recorded.
 - maybe have a kicad to pf symbol converter? Easy to create symbols then and convert existing symbols...
 - expose("link", at = "X1.face") should not use strings
 - object creation, name should come from object name if possible, like in zener
+- add footprints for 38999 from footprint generator

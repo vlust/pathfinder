@@ -14,6 +14,8 @@ imports are local and no package is downloaded automatically.
 | `process.star` | Valves, instruments, vessel variants, and tubes |
 | `mechanical.star` | Enclosures and frames |
 | `cables.star` | Cable catalogue and assembly adapters |
+| `phoenix.star`, `Phoenix4.star` | Sourced four-position COMBICON cable/cable connectors and allocation adapter |
+| `showcase-cables.star` | Generic four-core actuator cable specification |
 | `connectors.star` | A demonstration connector family with mating and contact records |
 | `TerminalStrip.star`, `LeadEnds.star` | Reusable assemblies of physical components |
 
@@ -97,3 +99,6 @@ reviewed drawings before anything here is used to buy or build hardware.
 Do not put supplier pinouts or new physical attributes into instance calls.
 Add or revise the type here, including its schema and reference documentation,
 then reuse it from the project. New names in a typed instance call are rejected.
+
+The [integrated stand showcase](../../examples/stand-showcase/README.md) combines
+these cabinet products with Phoenix Contact connectors and a routed field harness.

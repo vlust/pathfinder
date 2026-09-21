@@ -1129,3 +1129,83 @@ fn source_and_saved_graph_rebuild_the_same_harness_findings() {
     let actual: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../examples/stand-showcase/plant.star");
+    let before = pf_eval::evaluate(&source).unwrap();
+    let connected = |design: &Design, a: &str, b: &str| {
+        design
+            .nodes
+            .iter()
+            .any(|n| n.ports.iter().any(|p| p == a) && n.ports.iter().any(|p| p == b))
+    };
+    for (field, card) in [
+        ("plant/TT-101:1", "plant/CAB-1/K2:1"),
+        ("plant/TT-101:2", "plant/CAB-1/K2:2"),
+        ("plant/PT-101:1", "plant/CAB-1/K3:2"),
+        ("plant/PT-101:2", "plant/CAB-1/K3:1"),
+        ("plant/FV-201:A1", "plant/CAB-1/K4:1"),
+        ("plant/VV-202:A1", "plant/CAB-1/K4:5"),
+        ("plant/ZS-201:2", "plant/CAB-1/K5:1"),
+    ] {
+        assert!(connected(&before, field, card), "{field} must reach {card}");
+    }
+    assert!(!connected(&before, "plant/FV-201:a", "plant/FV-201:b"));
+    assert!(!connected(&before, "plant/TT-101:1", "plant/TT-101:2"));
+    assert!(!connected(
+        &before,
+        "plant/CAB-1/X1.F1:1",
+        "plant/CAB-1/X1.F1:2"
+    ));
+    assert!(before
+        .findings
+        .iter()
+        .all(|f| f.outcome != pf_graph::Outcome::Fail));
+    assert_eq!(before.faces.len(), 3);
+
+    let added = pf_eval::evaluate_with_options(
+        &source,
+        &pf_eval::EvaluateOptions {
+            config: [("second_probe".into(), serde_json::json!(true))].into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(connected(&added, "plant/TT-102:1", "plant/CAB-1/K2:5"));
+    assert!(connected(&added, "plant/TT-102:2", "plant/CAB-1/K2:6"));
+    let original_rtd = before
+        .nodes
+        .iter()
+        .find(|n| n.ports.contains(&"plant/TT-101:1".into()))
+        .unwrap();
+    assert!(added.nodes.iter().any(|n| n.ports == original_rtd.ports));
+
+    let revised = pf_eval::evaluate_with_options(
+        &source,
+        &pf_eval::EvaluateOptions {
+            config: [
+                ("include_position".into(), serde_json::json!(false)),
+                ("CAB-1.vent_channel".into(), serde_json::json!(3)),
+                ("W-FIELD-1.longer".into(), serde_json::json!(true)),
+                ("larger_tank".into(), serde_json::json!(true)),
+            ]
+            .into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!revised.instances.iter().any(|i| i.path == "plant/ZS-201"));
+    assert!(!revised
+        .instances
+        .iter()
+        .any(|i| i.path.starts_with("plant/W106")));
+    assert!(connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:2"));
+    assert!(!connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:5"));
+    assert!(revised
+        .findings
+        .iter()
+        .all(|f| f.outcome != pf_graph::Outcome::Fail));
+    assert_ne!(pf_cli::bom(&before), pf_cli::bom(&revised));
+}

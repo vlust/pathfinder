@@ -9,6 +9,7 @@ and compare design changes.
 
 - [Pathfinder development and language reference](pathfinder/README.md)
 - [Editing in Zed and authoring conventions](docs/authoring.md)
+- [Integrated stand showcase and diff tour](examples/stand-showcase/README.md)
 - [Runnable GN2 stand](examples/stand-1/README.md)
 - [Shared hardware catalogue](libraries/hardware/README.md)
 - [Harness construction showcase](examples/harnessing/README.md)
@@ -50,6 +51,7 @@ Open `out/stand-1-two/index.html` and enable **Hide unchanged**.
 | `libraries/hardware/` | Shared component definitions and cable catalogue |
 | `examples/harnessing/` | Focused pair, shield, splice, and wire examples |
 | `examples/cabinet-io/` | Field circuits on sourced Beckhoff terminals and WAGO blocks |
+| `examples/stand-showcase/` | Integrated demonstration project and repeatable diff scenarios |
 | `examples/stand-1/` | Explicit main design, exercised in CI |
 | `examples/stand-1-configurable/` | Probe-count configuration and comparison example |
 | `docs/` | Lasting vision, architecture, and authoring references |

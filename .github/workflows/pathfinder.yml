@@ -40,3 +40,6 @@ jobs:
           cargo +stable run --locked -p pf-cli -- build ../examples/harnessing/plant.star -o ../out/harnessing
           cargo +stable run --locked -p pf-cli -- build ../examples/cabinet-io/plant.star -o ../out/cabinet-io
           cargo +stable run --locked -p pf-cli -- build ../examples/branched-harness/plant.star -o ../out/branched-harness
+      - name: Build integrated stand showcase and comparisons
+        working-directory: .
+        run: bash examples/stand-showcase/build-demo.sh
