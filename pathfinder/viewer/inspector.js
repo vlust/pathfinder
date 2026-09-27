@@ -469,6 +469,16 @@ const PFInspector = (() => {
       const identity = PF.identity(record);
       panel.appendChild(el("p",identity.type,"detail-identity"));
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
+      // Hardware is focused the way a net is followed from the contact table:
+      // by asking for it. Choosing this object on a sheet usually focuses it
+      // already, so the control is here for the case where it did not — while
+      // a potential is being followed through the very object that carries it.
+      if (id !== ctx.scope) {
+        const wiring = button(undefined, () => wiring.getAttribute("aria-pressed") === "true"
+          ? ctx.clearFocus() : ctx.focusInstance(id), "link focus-wiring");
+        wiring.dataset.focusInstance = id;
+        panel.appendChild(wiring); wiringState(ctx, wiring);
+      }
       componentFacts(panel,record);
       if (record.doc) {
         panel.appendChild(el("h3","Documentation"));
@@ -513,7 +523,18 @@ const PFInspector = (() => {
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(ctx.old[kind].get(id),null,2))); panel.appendChild(details);
     }
   }
+  // The wiring control says whether it is the focus that is on, so it has to
+  // be brought up to date whenever the focus moves without the panel being
+  // rebuilt — the same job the net rows have.
+  function wiringState(ctx, node) {
+    const chosen = ctx.highlight.focus === "component" && ctx.highlight.subject === node.dataset.focusInstance;
+    node.textContent = chosen ? "Showing what it is wired to" : "Show what it is wired to";
+    node.setAttribute("aria-pressed", String(chosen));
+    node.title = chosen ? "Stop showing what this is wired to"
+      : `Highlight the connections that land on ${node.dataset.focusInstance}`;
+  }
   function refreshHighlight(ctx) {
+    for (const node of document.querySelectorAll(".focus-wiring")) wiringState(ctx, node);
     for (const row of document.querySelectorAll(".net-row")) {
       const active = ctx.highlight.nets.has(row.dataset.netId);
       row.classList.toggle("highlight", active);

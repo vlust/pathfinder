@@ -11,6 +11,7 @@
       --paper:#fffdf3; --surface:#f4f1e7; --ink:#252622; --muted:#68685e;
       --line:#cac7bb; --control-line:#8a897d; --hover:#eae7dc; --selection:#e1dfd2;
       --electrical:#087d83; --fluidic:#a85a18; --harness:#3550a8; --highlight:#7b34c0;
+      --wash:#7b34c016; --faded:.36;
       --added:#317344; --removed:#b13c49; --changed:#8a6815;
       --mono:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,"Cascadia Code","Liberation Mono",monospace;
       color:var(--ink); background:var(--paper);
@@ -20,6 +21,7 @@
       --paper:#262725; --surface:#2e302d; --ink:#eeeee5; --muted:#b1b3a8;
       --line:#50534c; --control-line:#83877a; --hover:#393c35; --selection:#45493f;
       --electrical:#76c9c7; --fluidic:#e6ac72; --harness:#8fb0f2; --highlight:#cfa4ff;
+      --wash:#cfa4ff26; --faded:.3;
       --added:#9dca90; --removed:#ef9298; --changed:#dec477;
     }
     * { box-sizing:border-box; }
@@ -65,8 +67,8 @@
     .pin-region.electrical { stroke:var(--electrical); }
     .pin-region.fluidic { stroke:var(--fluidic); }
     .pin-region:hover { stroke:var(--ink); }
-    .pin-region.highlight { stroke:var(--highlight); stroke-width:2.4; }
-    .pin-region.selected { fill:var(--highlight); fill-opacity:.18; stroke:var(--highlight); stroke-width:2.4; }
+    .pin-region.highlight { stroke:var(--highlight); stroke-width:3; fill:var(--wash); }
+    .pin-region.selected { fill:var(--highlight); fill-opacity:.22; stroke:var(--highlight); stroke-width:3.4; }
     .region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; pointer-events:none; }
     .pin-region.highlight + .region-label,.pin-region.selected + .region-label { fill:var(--ink); }
     .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
@@ -96,6 +98,11 @@
     .diff-mark:empty { display:none; }
     #instances .assembly { font-weight:750; }
     #instances .selected { background:var(--selection); }
+    /* A branch the focus passes through is marked in the tree the way it is
+       marked on a sheet, so the two are read as one answer. */
+    .tree-row.on-focus { box-shadow:inset 3px 0 var(--highlight); }
+    .tree-row.on-focus .tree-name { color:var(--highlight); }
+    .tree-row.on-focus.selected .tree-name { color:var(--ink); }
     .tree-viewing { font-size:.6rem; color:var(--muted); padding:0 .25rem; }
     #instances [aria-current=location] { box-shadow:inset 2px 0 var(--ink); }
     summary { cursor:pointer; }
@@ -178,7 +185,8 @@
     .carrier:hover .carrier-label { fill:var(--ink); }
     .carrier.quiet .carrier-casing { stroke:var(--line); }
     .carrier.quiet .carrier-label { fill:var(--line); }
-    .carrier.carrying .carrier-casing { stroke:var(--highlight); }
+    .carrier.carrying .carrier-casing { stroke:var(--highlight); stroke-width:9; }
+    .carrier.carrying.cable .carrier-casing { stroke-width:6.4; }
     .carrier.carrying .carrier-label { fill:var(--highlight); }
     .carrier.selected .carrier-casing { stroke:var(--ink); stroke-width:9; }
     .carrier.selected.cable .carrier-casing { stroke-width:6.5; }
@@ -222,7 +230,8 @@
        its place on the drawing: a filter hides connections, not hardware. */
     .boundary-access.quiet .boundary-mark,.boundary-access.quiet .boundary-detail { stroke:var(--line); }
     .boundary-access.quiet .boundary-label { fill:var(--line); }
-    .boundary-access.carrying .boundary-mark,.boundary-access.carrying .boundary-detail { stroke:var(--highlight); stroke-width:2.2; }
+    .boundary-access.carrying .boundary-mark { stroke:var(--highlight); stroke-width:2.6; fill:var(--wash); }
+    .boundary-access.carrying .boundary-detail { stroke:var(--highlight); stroke-width:2.6; }
     .boundary-access.carrying .boundary-label { fill:var(--highlight); }
     .boundary-access.selected .boundary-mark { fill:var(--selection); stroke-width:2.4; }
     .boundary-access.selected .boundary-label { fill:var(--ink); font-weight:700; }
@@ -255,7 +264,6 @@
     .box { fill:var(--paper); stroke:var(--ink); stroke-width:max(1px,var(--hairline)); }
     .box.assembly { fill:var(--surface); stroke-width:1.5; }
     .box.boundary { stroke-dasharray:5 4; fill:var(--surface); }
-    .box.selected { fill:var(--selection); stroke-width:2.5; }
     .node-title { fill:var(--ink); font-size:13px; font-weight:650; pointer-events:none; }
     .node-subtitle,.socket-label { fill:var(--muted); font-size:10px; pointer-events:none; }
     /* A symbol is line art in the viewer's own palette: the author chooses the
@@ -265,7 +273,7 @@
     .symbol path { fill:none; stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
     .symbol path.fill-surface { fill:var(--surface); }
     .symbol path.fill-ink { fill:var(--ink); }
-    .symbol.highlight path { stroke:var(--highlight); }
+    .symbol.highlight path { stroke:var(--highlight); stroke-width:max(2.4px,calc(2.2 * var(--hairline))); }
     .symbol.added path { stroke:var(--added); }
     .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
     .symbol.changed path { stroke:var(--changed); }
@@ -311,21 +319,10 @@
     #canvas path:focus-visible { stroke:var(--ink); stroke-opacity:.4; }
     .parent-net:focus-visible .net-tag-label { fill:var(--ink); text-decoration:underline; }
     .edge-label { fill:var(--ink); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
-    /* A followed potential changes colour rather than weight, so it reads at a
-       glance. During a comparison the change colours win, and the highlight
-       falls back to extra weight so neither meaning is lost. */
-    .box.highlight,.socket.highlight,.edge.highlight { stroke:var(--highlight); }
-    .edge.selected { stroke:var(--highlight); stroke-width:4.5; stroke-dasharray:none; }
-    .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
-    .box.added,.socket.added,.edge.added { stroke:var(--added); }
-    .box.removed,.socket.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
-    .box.changed,.socket.changed,.edge.changed { stroke:var(--changed); }
-    .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
-    .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
-    .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
-    /* A conductor is a plain line in its insulation colour. The state rules
-       above outrank it, so following, selection and comparison recolour it the
-       way they recolour any connection, and a stripe steps aside meanwhile.
+    /* A conductor is a plain line in its insulation colour. The focus and the
+       comparison rules name two classes where this names one, so they outrank
+       it: following, selection and comparison recolour a conductor the way
+       they recolour any connection, and a stripe steps aside meanwhile.
        Insulation colours are shaded per theme so every conductor holds about
        3:1 against the sheet: white cannot show on cream nor black on charcoal
        as they are. The greys keep their order — white lightest, then silver,
@@ -354,7 +351,7 @@
        inside it exposed only when one is being followed. */
     .route-casing { fill:none; stroke:var(--harness); stroke-width:20; stroke-linecap:round; }
     .route-fill { fill:none; stroke:var(--surface); stroke-width:17; stroke-linecap:round; pointer-events:none; }
-    .route-casing.carrying { stroke:var(--highlight); }
+    .route-casing.carrying { stroke:var(--highlight); stroke-width:24; }
     .route-casing.selected { stroke:var(--highlight); stroke-width:24; }
     .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:4.6; stroke-linecap:butt; pointer-events:none; }
     .route-conductor { fill:none; stroke-width:2.8; stroke-linecap:butt; pointer-events:none; }
@@ -374,11 +371,55 @@
     .legend-carrier.harness { color:var(--harness); }
     .legend-carrier.wiring { color:var(--electrical); }
     .legend-carrier.pipe { color:var(--fluidic); }
+    /* THE FOCUS.
+     *
+     * A focus is the viewer's one look-here mechanic. Following a potential
+     * and choosing a piece of hardware are the same gesture asked of
+     * different objects, so they get the same three roles on every sheet:
+     *
+     *   the subject  what was chosen — the heaviest mark, on the sheet's own
+     *                selection ground so it is never mistaken for its reach
+     *   the reach    what the subject is connected to — the highlight ink at
+     *                raised weight, over a wash of the same ink
+     *   the rest     everything else, standing back rather than going away:
+     *                it is still drawn, still readable, still clickable
+     *
+     * Standing the rest back is what makes a focus legible on a full sheet.
+     * A recoloured hairline among two hundred hairlines is not a highlight,
+     * and no amount of weight fixes that on its own.
+     *
+     * Weight is stated twice: a flat width for reading close up, and a
+     * multiple of the hairline so the mark survives being zoomed away from.
+     * During a comparison the change colours still win, and the focus falls
+     * back to weight alone so neither meaning is lost. */
+    #canvas[data-focus] > g:not(.on-focus) { opacity:var(--faded); }
+    #canvas[data-focus] > g:not(.on-focus) .edge-hit,
+    #canvas[data-focus] > g:not(.on-focus) .carrier-hit { cursor:pointer; }
+    .box.highlight,.socket.highlight,.edge.highlight { stroke:var(--highlight); }
+    .edge.highlight { stroke-width:max(2.6px,calc(2.4 * var(--hairline))); }
+    .box.highlight { stroke-width:max(2.4px,calc(2.2 * var(--hairline))); fill:var(--wash); }
+    .socket.highlight { stroke-width:max(3px,calc(2.6 * var(--hairline))); }
+    /* The subject carries the focus ink too — it is the brightest point of
+       its own reach, not a different kind of thing — and the opaque selection
+       ground tells it apart from what it reaches. */
+    .box.selected { fill:var(--selection); stroke:var(--highlight); stroke-width:max(3.2px,calc(3 * var(--hairline))); }
+    .edge.selected { stroke:var(--highlight); stroke-width:max(4.5px,calc(3.6 * var(--hairline))); stroke-dasharray:none; }
+    .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
+    .box.added,.socket.added,.edge.added { stroke:var(--added); }
+    .box.removed,.socket.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
+    .box.changed,.socket.changed,.edge.changed { stroke:var(--changed); }
+    .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
+    .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
+    .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
     .wire-swatch { vertical-align:middle; margin-right:.4rem; border:1px solid var(--line); }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
     .link:hover { text-decoration:underline; text-underline-offset:3px; }
     #detail > .link { display:block; margin:.3rem 0; }
+    /* The hardware counterpart of following a net: it reads as a control, and
+       says when it is the focus that is already on. */
+    .focus-wiring { display:block; margin:.4rem 0 .2rem; color:var(--highlight); }
+    .focus-wiring[aria-pressed=true] { font-weight:700; }
     #detail > .diff-mark:not(:empty) { display:block; margin:0 0 .5rem; }
     .record-list { padding-left:1rem; }
     /* An outcome is a word, not a colour: "insufficient" is not a warning
@@ -427,7 +468,8 @@
     .doc-text { margin:.5rem 0; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
     .technical-record { border-top:1px solid var(--line); padding-top:.8rem; margin-top:1rem; }
     .technical-record summary { color:var(--muted); font-size:.85rem; }
-    #highlight-status:not([hidden]) { display:flex; align-items:baseline; gap:.6rem; margin:.6rem 0; font-size:.85rem; }
+    #highlight-status:not([hidden]) { display:flex; align-items:baseline; gap:.6rem; margin:.6rem 0; font-size:.85rem; flex-wrap:wrap; }
+    #highlight-status button { white-space:nowrap; }
     #highlight-summary { color:var(--muted); }
     #comparison { border-bottom:1px solid var(--line); padding:.7rem 1rem; font-size:.85rem; }
     .hint { color:var(--muted); font-size:.8rem; }
@@ -489,7 +531,7 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a wire or contact to follow its potential. Escape clears the highlight.</p><p>Select a pin or row in a contact table to highlight its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a contact or a wire to follow its potential. Click a component, a carrier or a placed part to see what it is wired to. Either way the rest of the sheet stands back, the tree marks every branch the focus passes through, and the panel says which of the two questions is being answered. Escape clears it.</p><p>Choosing something the focus already reaches opens its details and leaves the focus where it is, so you can read along a potential without losing it. "Show what it is wired to" in the details asks for a component's own focus outright.</p><p>Select a pin or row in a contact table to follow its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
       <div class="view-toolbar">
         <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>

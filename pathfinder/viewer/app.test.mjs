@@ -305,6 +305,64 @@ test('explicit stand traces the named temperature circuit across assemblies',asy
   await page.close();
 });
 
+// The focus is one mechanic asked of two kinds of object. Whichever way it was
+// started, every sheet reads the same three roles: the subject, what it
+// reaches, and the rest of the drawing standing back.
+test('one focus answers both questions: what this potential reaches, and what this hardware is wired to',async()=>{
+  const {page,errors}=await open('showcase');
+  const canvas=()=>page.locator('#canvas');
+  const summary=()=>page.locator('#highlight-summary').textContent();
+  await enter(page,'plant/CAB-1');
+  assert.equal(await canvas().getAttribute('data-focus'),null,
+    'opening a module focuses nothing: the whole sheet is its subject');
+
+  // Hardware: what lands on it, named and counted.
+  await page.locator('#instances button[data-instance="plant/CAB-1/K4"]').click();await ready(page);
+  assert.equal(await canvas().getAttribute('data-focus'),'component');
+  assert.match(await summary(),/^Wired to K4 · \d+ ports across \d+ objects$/);
+  const wired=await canvas().getAttribute('data-highlighted');
+  assert(Number(wired)>0);
+  const neighbours=await page.locator('#canvas g[data-instance] rect.box.highlight').count();
+  assert(neighbours>1,'the hardware it is wired to is marked too, not only the subject');
+  assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1/K4"] rect.box.selected').count(),1,
+    'and the subject carries the selection ground that tells it from its reach');
+  assert(await page.locator('#canvas > g:not(.on-focus)').count()>0,
+    'the rest of the sheet stands back rather than going away');
+  assert(await page.locator('.tree-row.on-focus').count()>1,
+    'the tree marks every branch the focus passes through');
+
+  // A potential: the same three roles, reached from a contact instead.
+  await page.locator('#canvas circle[data-port-id="plant/CAB-1/X1.1:1"]').click();await ready(page);
+  assert.equal(await canvas().getAttribute('data-focus'),'potential');
+  assert.match(await summary(),/^Following \S+ · \d+ ports across \d+ objects$/);
+
+  // Choosing hardware the focus already reaches asks about it and keeps the
+  // focus; asking outright is how the reader pivots.
+  const following=await canvas().getAttribute('data-highlighted');
+  await page.locator('#canvas g[data-instance="plant/CAB-1/X1.1"] rect.box').click();await ready(page);
+  assert.equal(await canvas().getAttribute('data-highlighted'),following);
+  assert.equal(await canvas().getAttribute('data-focus'),'potential');
+  assert.equal(await page.locator('.focus-wiring').getAttribute('aria-pressed'),'false');
+  await page.locator('.focus-wiring').click();await ready(page);
+  assert.equal(await canvas().getAttribute('data-focus'),'component');
+  assert.match(await summary(),/^Wired to X1\.1 · /);
+  assert.equal(await page.locator('.focus-wiring').getAttribute('aria-pressed'),'true');
+  await page.locator('.focus-wiring').click();await ready(page);
+  assert.equal(await canvas().getAttribute('data-focus'),null,'and the same control puts it away');
+
+  // A focus crosses the views: the assembly reads the one the schematic set.
+  await page.locator('#canvas circle[data-port-id="plant/CAB-1/X1.1:1"]').click();await ready(page);
+  await view(page,'assembly');
+  assert.equal(await canvas().getAttribute('data-focus'),'potential');
+  assert(await page.locator('#canvas [data-placed] rect.box.highlight').count()>0,
+    'the placements carrying it are marked on the sheet that shows where they sit');
+  assert(await page.locator('#canvas > g:not(.on-focus)').count()>0);
+  await page.keyboard.press('Escape');await ready(page);
+  assert.equal(await canvas().getAttribute('data-focus'),null,'Escape puts the whole sheet back');
+  assert.equal(await page.locator('.tree-row.on-focus').count(),0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('offline assembly navigation, highlighting, and search',async()=>{
   const {page,errors}=await open('one');
   const requests=[];page.on('request',r=>requests.push(r.url()));
@@ -1241,17 +1299,31 @@ test('a harness is drawn as the connection it is, and opens where it is drawn',a
   assert(await weight('#canvas [data-carrier="plant/W-FIELD-1"]')>await weight('#canvas [data-carrier="plant/W101"]'),
     'a harness reads as a bundle beside an ordinary cable');
 
-  // Clicking says which assembly it is and leaves the trace alone; the second
-  // click of a double-click opens it.
+  // One gesture, one mechanic: choosing hardware focuses that hardware the way
+  // choosing a contact follows the potential on it, and the sheet says which
+  // of the two questions it is answering. A harness is hardware.
   await page.locator('#canvas [data-boundary$="X10:face~connector"]').click();await ready(page);
   await page.locator('#detail .net-row').first().click();await ready(page);
   const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  assert.equal(await page.locator('#canvas').getAttribute('data-focus'),'potential');
+  assert.match(await page.locator('#highlight-summary').textContent(),/^Following /);
   await clickRoute(page,'#canvas [data-carrier="plant/W-FIELD-1"] .carrier-hit');await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1');
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed,
-    'selecting a carrier never replaces the potential being followed');
+    'choosing hardware the focus already reaches asks about it, and never moves the focus');
+  assert.equal(await page.locator('#canvas').getAttribute('data-focus'),'potential');
   assert.equal(await page.locator('#canvas').getAttribute('data-scope'),'plant');
   assert(await page.locator('#canvas .carrier.carrying').count()>0,'and the routes carrying it say so');
+  // What the focus reaches stands forward because everything else stands back.
+  assert(await page.locator('#canvas > g:not(.on-focus)').count()>0,
+    'a focus leaves the rest of the sheet drawn, not removed');
+  // Asking outright is how a reader pivots from the potential to the hardware
+  // carrying it. The status line names which of the two questions is answered.
+  await page.locator('.focus-wiring').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-focus'),'component');
+  assert.match(await page.locator('#highlight-summary').textContent(),/^Wired to W-FIELD-1 · /);
+  assert(Number(await page.locator('#canvas').getAttribute('data-highlighted'))>Number(followed),
+    'a harness reaches every contact its own conductors land on, not one potential');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-interconnections.png')});
 
@@ -1259,8 +1331,8 @@ test('a harness is drawn as the connection it is, and opens where it is drawn',a
   await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1');
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'assembly',
     'opening a harness keeps the question being asked');
-  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed,
-    'and the potential being followed');
+  assert.equal(await page.locator('#canvas').getAttribute('data-focus'),null,
+    'and opening the thing that was focused makes the focus the whole sheet, which is no focus');
 
   // Parent connectivity is unchanged: a harness is still a body there.
   await page.locator('#breadcrumb button').first().click();await ready(page);

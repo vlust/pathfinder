@@ -308,9 +308,14 @@ const PFSchematic = (() => {
       ctx.setLayout({width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)});
       const edgeMap=new Map(edges.map(e=>[e.id,e]));
       const crossing = crossings(layout.edges || [], edgeMap);
+      // A connection is on the focus when it carries one of its conductors or
+      // runs on one of its nets, and it is the subject when it was chosen.
+      const carrying = edge => edge.segments.some(id=>ctx.highlight.segments.has(id)) ||
+        edge.nets.some(id=>ctx.highlight.nets.has(id));
+      const chosen = edge => ctx.selected.kind==="connection" && ctx.selected.id===edge.id;
+      const onEdgeFocus = edge => carrying(edge) || chosen(edge);
       const edgeClasses = edge => `edge ${edge.domain} ${edge.bundle?"bundle":""} ${edgeState(edge)} ${
-        edge.segments.some(id=>ctx.highlight.segments.has(id)) || edge.nets.some(id=>ctx.highlight.nets.has(id)) ? "highlight" : ""} ${
-        ctx.selected.kind==="connection" && ctx.selected.id===edge.id ? "selected" : ""}`;
+        carrying(edge) ? "highlight" : ""} ${chosen(edge) ? "selected" : ""}`;
       const openable=(node,edge)=>{
         if(merged.instances.get(edge.carrier)?.kind === "module") node.addEventListener("dblclick",()=>ctx.enter(edge.carrier));
       };
@@ -330,9 +335,15 @@ const PFSchematic = (() => {
         masks.get(under.id).appendChild(svg("path",{d:bridge.d,class:"crossing-cut",style:`stroke-width:${stroke+3}px`}));
       }
       canvas.appendChild(defs);
+      // A connection on the focus is drawn after the ones that are not, so it
+      // runs over its neighbours instead of under them. Order is the only way
+      // to say that on a sheet where every wire is the same kind of object.
+      const raised=[];
       for(const route of layout.edges || []) {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
-        const group=svg("g",{"data-edge-id":edge.id,"data-segments":edge.segments.join(" ")});
+        const onFocus=onEdgeFocus(edge);
+        const group=svg("g",{"data-edge-id":edge.id,"data-segments":edge.segments.join(" "),
+          class:onFocus?"on-focus":""});
         const ink=svg("g", masks.has(edge.id)?{mask:`url(#${masks.get(edge.id).id})`}:{});
         group.appendChild(ink);
         for(const section of route.sections || []) {
@@ -349,27 +360,39 @@ const PFSchematic = (() => {
         }
         const facts=[edge.carrier?`Carried by ${edge.carrier}`:null, edge.bundle?`Interface ${edge.bundle}`:null,
           `${edge.conductors} ${edge.conductors>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
-        group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`)); canvas.appendChild(group);
+        group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`));
+        if(onFocus) raised.push(group); else canvas.appendChild(group);
       }
+      for(const group of raised) canvas.appendChild(group);
+      // Jumps and junctions belong to the wires they sit on, so they stand
+      // back or stand forward with them rather than as one layer of their own.
       const marks = svg("g", {class:"crossing-marks"});
+      const raisedMarks = svg("g", {class:"crossing-marks on-focus"});
+      const layerFor = edge => onEdgeFocus(edge) ? raisedMarks : marks;
       for (const bridge of crossing.bridges) {
         const group = svg("g", {class:"wire-jump", "data-crossing-edge":bridge.edge.id});
         const hit = svg("path", {d:bridge.d, class:"edge-hit"});
         hit.addEventListener("click",()=>ctx.selectConnection(bridge.edge)); openable(hit,bridge.edge);
-        group.appendChild(hit); marks.appendChild(group);
+        group.appendChild(hit); layerFor(bridge.edge).appendChild(group);
       }
       for (const junction of crossing.junctions) {
         const dot = svg("circle", {cx:junction.x,cy:junction.y,r:4,class:`junction-dot ${edgeClasses(junction.edge)}`});
         dot.appendChild(svg("title", {}, "Connected junction"));
-        dot.addEventListener("click",()=>ctx.selectConnection(junction.edge)); marks.appendChild(dot);
+        dot.addEventListener("click",()=>ctx.selectConnection(junction.edge)); layerFor(junction.edge).appendChild(dot);
       }
-      canvas.appendChild(marks);
+      canvas.append(marks, raisedMarks);
       const boxMap=new Map(boxes.map(box=>[box.id,box]));
       for(const placed of layout.children || []) {
         const box=boxMap.get(placed.id), path=box.instance?.path;
         const count=box.highlightCount, symbol=box.symbol?.drawn ? box.symbol.def : null;
         const selected=ctx.selected;
-        const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,"data-symbol":symbol?box.symbol.name:""});
+        // Hardware is on the focus when one of its own contacts is, or when it
+        // is the subject. Everything else on the sheet stands back.
+        const onFocus=!!count || (selected.kind==="instances"&&selected.id===path) ||
+          box.internalSegments.some(({segment})=>ctx.highlight.segments.has(segment.id)) ||
+          box.sockets.some(socket=>socket.nets.some(net=>ctx.highlight.nets.has(net)));
+        const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,
+          "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-focus":""});
         if (box.boundary) {
           for (const p of placed.ports || []) {
             const socket=sockets.get(p.id), x=p.x+3, y=p.y+3, east=p.parentSide?p.parentSide==='WEST':x>placed.width/2, sign=east?-1:1;
