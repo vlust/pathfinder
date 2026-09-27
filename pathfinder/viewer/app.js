@@ -542,6 +542,14 @@
     // A legend names what is actually on the sheet, so which representation
     // Assembly chose decides which physical keys are worth showing.
     $("legend-route").hidden = capability?.provider !== "loom";
+    // A carrier key is earned by a carrier being drawn in that colour. Naming
+    // a pipe on a sheet with no pipe on it would be a claim about the design.
+    const carriers = capability?.provider === "interconnections" ? capability.plan.carriers : [];
+    const inks = new Set(carriers.map(carrier => {
+      const material = PFAssembly.material(ctx, carrier);
+      return material === "pipe" ? "pipe" : carrier.kind === "harness" ? "harness" : material;
+    }));
+    for (const ink of ["harness", "wiring", "pipe"]) $(`legend-${ink}`).hidden = !inks.has(ink);
   }
   // A message about what this drawing is not showing, and the toggles that
   // would show it. It is a status line, never a replacement for the drawing.

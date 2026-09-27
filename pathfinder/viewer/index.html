@@ -10,7 +10,7 @@
       color-scheme:light;
       --paper:#fffdf3; --surface:#f4f1e7; --ink:#252622; --muted:#68685e;
       --line:#cac7bb; --control-line:#8a897d; --hover:#eae7dc; --selection:#e1dfd2;
-      --electrical:#087d83; --fluidic:#a85a18; --highlight:#7b34c0;
+      --electrical:#087d83; --fluidic:#a85a18; --harness:#3550a8; --highlight:#7b34c0;
       --added:#317344; --removed:#b13c49; --changed:#8a6815;
       --mono:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,"Cascadia Code","Liberation Mono",monospace;
       color:var(--ink); background:var(--paper);
@@ -19,7 +19,7 @@
       color-scheme:dark;
       --paper:#262725; --surface:#2e302d; --ink:#eeeee5; --muted:#b1b3a8;
       --line:#50534c; --control-line:#83877a; --hover:#393c35; --selection:#45493f;
-      --electrical:#76c9c7; --fluidic:#e6ac72; --highlight:#cfa4ff;
+      --electrical:#76c9c7; --fluidic:#e6ac72; --harness:#8fb0f2; --highlight:#cfa4ff;
       --added:#9dca90; --removed:#ef9298; --changed:#dec477;
     }
     * { box-sizing:border-box; }
@@ -59,6 +59,11 @@
     .view-art.fill-surface { fill:var(--paper); }
     .view-art.fill-ink { fill:var(--ink); }
     .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
+    /* A contact takes the ink of the domain its net is in, the same ink the
+       schematic gives that connection. A contact on no net keeps the neutral
+       stroke: an unconnected point is not a connection of either kind. */
+    .pin-region.electrical { stroke:var(--electrical); }
+    .pin-region.fluidic { stroke:var(--fluidic); }
     .pin-region:hover { stroke:var(--ink); }
     .pin-region.highlight { stroke:var(--highlight); stroke-width:2.4; }
     .pin-region.selected { fill:var(--highlight); fill-opacity:.18; stroke:var(--highlight); stroke-width:2.4; }
@@ -152,7 +157,24 @@
     .carrier.cable .carrier-fill { stroke-width:2.4; }
     .carrier-hit { fill:none; stroke:transparent; stroke-width:18; cursor:pointer; }
     .carrier-label { fill:var(--muted); font-size:10.5px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
-    .carrier:hover .carrier-casing { stroke:var(--ink); }
+    /* A carrier's colour says what it physically is: a pipe carries a fluid
+       line, wiring carries conductors, and a harness is the bundle built to
+       carry whatever runs inside it. Weight already says how much it carries,
+       so colour is free to say what it is made of — read together with the
+       key, never alone. A harness of pipe reads as pipe, which is why the
+       pipe rule comes last. What is happening to a carrier still outranks
+       what it is: hidden domains, the followed potential, selection and the
+       comparison colours all follow below and win. */
+    .carrier.wiring .carrier-casing { stroke:var(--electrical); }
+    .carrier.wiring .carrier-label { fill:var(--electrical); }
+    .carrier.harness .carrier-casing { stroke:var(--harness); }
+    .carrier.harness .carrier-label { fill:var(--harness); }
+    .carrier.pipe .carrier-casing { stroke:var(--fluidic); stroke-width:6.4; }
+    .carrier.pipe .carrier-fill { stroke-width:3.4; }
+    .carrier.pipe .carrier-label { fill:var(--fluidic); }
+    /* Hover fills the hollow core rather than repainting the casing, so what
+       a carrier is made of survives being pointed at. */
+    .carrier:hover .carrier-fill { stroke:var(--hover); }
     .carrier:hover .carrier-label { fill:var(--ink); }
     .carrier.quiet .carrier-casing { stroke:var(--line); }
     .carrier.quiet .carrier-label { fill:var(--line); }
@@ -168,6 +190,9 @@
        at a point. A ring, never a filled dot: nothing about their meeting joins
        one conductor to another, and no route between them is being claimed. */
     .carrier-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2.4; cursor:pointer; }
+    .carrier-branch-point.wiring .carrier-branch { stroke:var(--electrical); }
+    .carrier-branch-point.harness .carrier-branch { stroke:var(--harness); }
+    .carrier-branch-point.pipe .carrier-branch { stroke:var(--fluidic); }
     .carrier-branch-point:hover .carrier-branch { fill:var(--hover); }
     .carrier-branch-point.selected .carrier-branch { fill:var(--selection); stroke-width:3.4; }
     .carrier-branch-point.added .carrier-branch { stroke:var(--added); }
@@ -324,9 +349,10 @@
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
     .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:3 3; }
     /* A run of harness is neither a wire nor a net, so it is drawn as neither.
-       The envelope is the bundle itself: hollow, heavy, and quiet, with the
-       conductors inside it exposed only when one is being followed. */
-    .route-casing { fill:none; stroke:var(--ink); stroke-width:20; stroke-linecap:round; }
+       The envelope is the bundle itself: hollow, heavy, and in the harness ink
+       a carrier of the same kind takes on the sheet above, with the conductors
+       inside it exposed only when one is being followed. */
+    .route-casing { fill:none; stroke:var(--harness); stroke-width:20; stroke-linecap:round; }
     .route-fill { fill:none; stroke:var(--surface); stroke-width:17; stroke-linecap:round; pointer-events:none; }
     .route-casing.carrying { stroke:var(--highlight); }
     .route-casing.selected { stroke:var(--highlight); stroke-width:24; }
@@ -336,10 +362,18 @@
     .route-label { fill:var(--ink); font-size:11px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
     .route-point-label { fill:var(--muted); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
     /* A breakout is a place in the harness, not a component and not a joint. */
-    .route-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2.4; stroke-dasharray:5 3; cursor:pointer; }
+    .route-branch { fill:var(--paper); stroke:var(--harness); stroke-width:2.4; stroke-dasharray:5 3; cursor:pointer; }
     .route-branch.selected { fill:var(--selection); stroke:var(--highlight); }
     .box.route-placement { fill:var(--paper); stroke-width:1.5; cursor:pointer; }
-    .legend-domain.route::before { border-top:6px solid var(--ink); }
+    .legend-domain.route { color:var(--harness); }
+    .legend-domain.route::before { border-top:6px solid var(--harness); }
+    /* A carrier key names a kind of run, not a domain: it appears only on a
+       sheet that actually draws one. */
+    .legend-carrier { display:inline-flex; align-items:center; gap:.4rem; }
+    .legend-carrier::before { content:""; width:1.2rem; border-top:4px solid currentColor; }
+    .legend-carrier.harness { color:var(--harness); }
+    .legend-carrier.wiring { color:var(--electrical); }
+    .legend-carrier.pipe { color:var(--fluidic); }
     .wire-swatch { vertical-align:middle; margin-right:.4rem; border:1px solid var(--line); }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
@@ -462,7 +496,7 @@
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
       <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>

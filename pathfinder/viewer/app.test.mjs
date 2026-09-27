@@ -956,20 +956,20 @@ test('one contact is the same contact in the mating face, the wire entry, and th
   assert.equal(await preview.isVisible(),true);
   assert.deepEqual(await page.locator('.view-choice').allTextContents(),['Mating face','Wire entry']);
   const region=id=>page.locator(`#preview-canvas .pin-region[data-contact="${id}"]`);
-  assert.equal(await region('3').getAttribute('class'),'pin-region highlight selected');
-  assert.equal(await region('1').getAttribute('class'),'pin-region  ');
+  assert.equal(await region('3').getAttribute('class'),'pin-region electrical highlight selected');
+  assert.equal(await region('1').getAttribute('class'),'pin-region electrical  ');
   const at=async id=>Number(await region(id).getAttribute('cx'));
   const mating=await at('3');
   await page.locator('.view-choice',{hasText:'Wire entry'}).click();
   // The other side of one part: the shape moves, the contact does not.
   assert.notEqual(await at('3'),mating);
-  assert.equal(await region('3').getAttribute('class'),'pin-region highlight selected');
+  assert.equal(await region('3').getAttribute('class'),'pin-region electrical highlight selected');
   // Clicking the face does what clicking the schematic pin does.
   await page.locator('#canvas circle[data-port-id="plant/DATA-LINK/X1:1"]').click();await ready(page);
-  assert.equal(await region('3').getAttribute('class'),'pin-region  ');
+  assert.equal(await region('3').getAttribute('class'),'pin-region electrical  ');
   await region('3').click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/DATA-LINK/X1:3');
-  assert.equal(await region('3').getAttribute('class'),'pin-region highlight selected');
+  assert.equal(await region('3').getAttribute('class'),'pin-region electrical highlight selected');
   // The reader keeps the face they chose while moving around one component.
   assert.equal(await page.locator('.view-choice[aria-pressed=true]').textContent(),'Wire entry');
   const note=await page.locator('#preview-note').textContent();
@@ -1267,6 +1267,66 @@ test('a harness is drawn as the connection it is, and opens where it is drawn',a
   await view(page,'connectivity');
   assert(await page.locator('#canvas g[data-instance="plant/W-FIELD-1"]').count()>0,
     'the drawing that answers connectivity still draws the harness as the object it is');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// A carrier is coloured by what it physically is, read from the nets its own
+// conductors sit on. The key beside the sheet names only what the sheet draws.
+test('pipes, cables and harnesses are told apart by ink as well as by weight',async()=>{
+  const {page,errors}=await open('showcase');
+  await view(page,'assembly');
+  const material=id=>page.locator(`#canvas [data-carrier="${id}"]`).first().getAttribute('data-carrier-material');
+  assert.equal(await material('plant/L-001'),'pipe','a tube carries a fluid line');
+  assert.equal(await material('plant/W101'),'wiring','a signal cable carries conductors');
+  assert.equal(await material('plant/W-FIELD-1'),'wiring');
+  const ink=id=>page.locator(`#canvas [data-carrier="${id}"] .carrier-casing`).first()
+    .evaluate(n=>getComputedStyle(n).stroke);
+  const [pipe,cable,harness]=await Promise.all(
+    ['plant/L-001','plant/W101','plant/W-FIELD-1'].map(ink));
+  assert.equal(new Set([pipe,cable,harness]).size,3,
+    'a pipe, a cable and a harness are three different inks');
+  assert.equal(pipe,await page.evaluate(()=>{
+    const probe=document.createElement('span');
+    probe.style.color='var(--fluidic)';document.body.appendChild(probe);
+    const ink=getComputedStyle(probe).color;probe.remove();return ink;
+  }),'a pipe is drawn in the ink the fluidic domain already uses');
+  // A key names what is on this sheet. A cabinet draws no carrier, so it
+  // offers no carrier key rather than naming kinds it does not show.
+  const keys=()=>page.locator('#drawing-legend .legend-carrier:visible').allTextContents();
+  assert.deepEqual(await keys(),['Harness','Cable','Pipe']);
+  await enter(page,'plant/CAB-1');await ready(page);
+  assert.deepEqual(await keys(),[]);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// Placement coordinates order the sheet; they are not measured. What is drawn
+// on them has a size, so a body authored at rail pitch is drawn small rather
+// than drawn over its neighbour.
+test('bodies placed at rail pitch are drawn side by side, never on top of each other',async()=>{
+  const {page,errors}=await open('showcase');
+  await enter(page,'plant/CAB-1');await view(page,'assembly');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  const boxes=async()=>page.locator('#canvas [data-placed]').evaluateAll(nodes=>nodes.map(node=>{
+    const box=node.querySelector('rect.box').getBBox();
+    const [,x,y,turn]=/translate\(([-\d.]+),([-\d.]+)\) rotate\(([-\d.]+)\)/.exec(node.getAttribute('transform')).map(Number);
+    const angle=turn*Math.PI/180, across=Math.abs(Math.cos(angle)), along=Math.abs(Math.sin(angle));
+    return {id:node.dataset.placed, x, y,
+      width:box.width*across+box.height*along, height:box.width*along+box.height*across};
+  }));
+  const placed=await boxes();
+  assert(placed.length>20,'the cabinet places a full terminal strip');
+  for (const a of placed) for (const b of placed) {
+    if (a.id===b.id) continue;
+    assert(Math.abs(a.x-b.x)>=(a.width+b.width)/2-0.01 || Math.abs(a.y-b.y)>=(a.height+b.height)/2-0.01,
+      `${a.id} and ${b.id} cover each other`);
+  }
+  // The terminals on one rail keep their authored order and their authored
+  // centres; only what is drawn on them gave way.
+  const rail=placed.filter(one=>/X1\.\d+$/.test(one.id)).sort((a,b)=>a.x-b.x);
+  assert.equal(rail.length,12);
+  assert(rail.every(one=>Math.abs(one.y-rail[0].y)<0.01),'one rail is one row');
+  assert.deepEqual(rail.map(one=>one.id.split('/').pop()),
+    ['X1.1','X1.2','X1.3','X1.4','X1.5','X1.6','X1.7','X1.8','X1.9','X1.10','X1.11','X1.12']);
   assert.deepEqual(errors,[]);await page.close();
 });
 

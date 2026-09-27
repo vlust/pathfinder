@@ -212,8 +212,10 @@ const PFAssembly = (() => {
       // that carries none of them is not on the potential being traced.
       const followed = !quiet && carries(ctx, link);
       const state = ctx.mark("instances", carrier.id);
+      const made = material(ctx, carrier);
       const group = svg("g", {"data-carrier": carrier.id, "data-route": edge.id,
-        class: `carrier ${carrier.kind} ${state} ${quiet ? "quiet" : ""} ${followed ? "carrying" : ""}` +
+        "data-carrier-material": made || "mixed",
+        class: `carrier ${carrier.kind} ${made} ${state} ${quiet ? "quiet" : ""} ${followed ? "carrying" : ""}` +
           (ctx.selected.kind === "instances" && ctx.selected.id === carrier.id ? " selected" : "")});
       group.append(svg("path", {d, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
       const hit = svg("path", {d, class: "carrier-hit"});
@@ -241,7 +243,8 @@ const PFAssembly = (() => {
       const selected = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
       const x = node.x + node.width / 2, y = node.y + node.height / 2;
       const group = svg("g", {"data-carrier-branch": carrier.id,
-        class: `carrier-branch-point ${ctx.mark("instances", carrier.id)} ${selected ? "selected" : ""}`});
+        class: `carrier-branch-point ${carrier.kind} ${material(ctx, carrier)} ` +
+          `${ctx.mark("instances", carrier.id)} ${selected ? "selected" : ""}`});
       // A ring, never a filled dot: the ends meet here on the sheet, and their
       // meeting joins nothing. Where the bundle really divides is inside it.
       const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
@@ -392,6 +395,17 @@ const PFAssembly = (() => {
   const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;
   // The hardware kind is enough context beside the carrier name.
   const runLabel = carrier => PF.identity(carrier.instance).type;
+  // What a carrier is made of, read from the nets its own conductors sit on
+  // rather than from its name or its part number. A run that carries nothing
+  // but fluid lines is a pipe; one that carries nothing but conductors is
+  // wiring; one that carries both is neither, and says so by taking no
+  // material at all. The kind it was already classified as — harness or
+  // cable — says how much it carries, which is a separate question.
+  const material = (ctx, carrier) => {
+    const domains = carrierDomains(ctx, carrier);
+    if (domains.size !== 1) return "";
+    return domains.has("fluidic") ? "pipe" : "wiring";
+  };
   const carrierDomains = (ctx, carrier) => {
     const domains = new Set();
     for (const net of carrier.members.nets) {
@@ -425,6 +439,6 @@ const PFAssembly = (() => {
     return [svg("path", {d: `M ${x} ${y - half} L ${x + TAB} ${y} L ${x} ${y + half} Z`, class: "boundary-mark"})];
   }
 
-  return {capability, render, accessDomains};
+  return {capability, render, accessDomains, material};
 })();
 if (typeof module !== "undefined") module.exports = PFAssembly;

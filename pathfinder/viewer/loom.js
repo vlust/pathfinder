@@ -14,6 +14,80 @@
 const PFLoom = (() => {
   const {svg, activate, short, localName, quantity} = PFUI;
   const MARGIN = 120, BAND = 11;
+  // How much sheet a placed body would like: room for its name, and for its
+  // face where the component has one. None of these is a dimension of a part,
+  // and nothing reads one back out of the drawing.
+  const BODY = {width: 124, face: 146, inner: 110, plain: 44,
+    clear: 8, minWidth: 34, minHeight: 22, spread: 8};
+  const TITLE = 7.8, SUBTITLE = 6.1;
+
+  // The face a placement shows: its own, or the one component inside a wrapper
+  // that has one. A wrapper keeps that component's real port IDs, so selection
+  // and tracing reach the same contacts they always did.
+  function faceOf(merged, instance) {
+    let facePath = instance;
+    let representation = PF.views(merged, facePath).find(one => !one.missing);
+    if (!representation) {
+      const faces = merged.design.instances.filter(one => one.path !== instance &&
+        PF.within(one.path, instance)).flatMap(one => {
+          const face = PF.views(merged, one.path).find(view => !view.missing);
+          return face ? [{path: one.path, face}] : [];
+        });
+      if (faces.length === 1) { facePath = faces[0].path; representation = faces[0].face; }
+    }
+    return {facePath, representation};
+  }
+
+  // A placement says where a body stands, never how large it is, so the sheet
+  // has to answer that itself. Drawn at the size its name and face want, a
+  // body covers its neighbour wherever the arrangement is authored at rail
+  // pitch — and a drawing that hides what it places is worse than one that
+  // draws it small. So every body is measured against the room its neighbours
+  // leave it, and gives up the axis where relief is cheapest. Nothing moves:
+  // the coordinates are the authored arrangement, and that is what is drawn.
+  function fit(bodies, spread) {
+    const room = bodies.map(body => ({body, sx: 1, sy: 1}));
+    const span = (a, b, axis) => (a.body.extent[axis] + b.body.extent[axis]) / 2;
+    for (let i = 0; i < room.length; i++) for (let j = i + 1; j < room.length; j++) {
+      const a = room[i], b = room[j];
+      const apart = [0, 1].map(axis =>
+        Math.abs(a.body.point.at[axis] - b.body.point.at[axis]) * spread);
+      // Clearing on either axis is enough; two bodies side by side on a rail
+      // are not overlapping because they share a row.
+      if (apart.some((distance, axis) => distance >= span(a, b, axis) + BODY.clear)) continue;
+      const relief = apart.map((distance, axis) =>
+        Math.max(0, distance - BODY.clear) / span(a, b, axis));
+      const axis = relief[0] >= relief[1] ? 0 : 1, key = axis ? "sy" : "sx";
+      a[key] = Math.min(a[key], relief[axis]); b[key] = Math.min(b[key], relief[axis]);
+    }
+    return room;
+  }
+
+  // Bodies at the size this arrangement leaves them. Where the authored pitch
+  // is tighter than the smallest body a reader could still name, the whole
+  // coordinate space is spread until it fits — one factor for every placement,
+  // which moves none of them relative to any other.
+  function sized(merged, points) {
+    const bodies = points.filter(point => point.kind === "placement").map(point => {
+      const {facePath, representation} = faceOf(merged, point.instance);
+      const natural = [BODY.width, representation
+        ? (facePath === point.instance ? BODY.face : BODY.inner) : BODY.plain];
+      const turn = (point.rotation || 0) * Math.PI / 180;
+      const [across, along] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+      return {point, facePath, representation, natural, size: natural,
+        extent: [natural[0] * across + natural[1] * along, natural[0] * along + natural[1] * across]};
+    });
+    let spread = 1, room = fit(bodies, spread);
+    const shortfall = Math.max(1, ...room.map(({body, sx, sy}) => Math.max(
+      BODY.minWidth / (body.natural[0] * sx), BODY.minHeight / (body.natural[1] * sy))));
+    // Two bodies authored at one point cannot be spread apart; they are drawn
+    // at the smallest readable size and the layout says what it says.
+    if (shortfall > 1) { spread = Math.min(shortfall, BODY.spread); room = fit(bodies, spread); }
+    for (const {body, sx, sy} of room)
+      body.size = [Math.max(BODY.minWidth, body.natural[0] * sx),
+        Math.max(BODY.minHeight, body.natural[1] * sy)];
+    return {bodies: new Map(bodies.map(body => [body.point, body])), spread};
+  }
 
   // Called by the Assembly dispatch with the capability it already resolved, so
   // the sheet never has to decide whether it is the right drawing for a scope.
@@ -29,8 +103,11 @@ const PFLoom = (() => {
     canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
     ctx.empty("");
     const {bounds} = loom;
-    const width = bounds.maxX - bounds.minX + 2 * MARGIN, height = bounds.maxY - bounds.minY + 2 * MARGIN;
-    const at = point => [point.at[0] - bounds.minX + MARGIN, point.at[1] - bounds.minY + MARGIN];
+    const {bodies, spread} = sized(merged, loom.points);
+    const width = (bounds.maxX - bounds.minX) * spread + 2 * MARGIN;
+    const height = (bounds.maxY - bounds.minY) * spread + 2 * MARGIN;
+    const at = point => [(point.at[0] - bounds.minX) * spread + MARGIN,
+      (point.at[1] - bounds.minY) * spread + MARGIN];
     ctx.setLayout({width: Math.max(width, 400), height: Math.max(height, 250)});
 
     // Sections first, so the hardware they run between sits on top of them.
@@ -111,19 +188,9 @@ const PFLoom = (() => {
         return sameSnapshot && port && ctx.domains.has(port.domain) && PF.within(port.instance, point.instance);
       }).length;
       const selected = ctx.selected.kind === "instances" && ctx.selected.id === point.instance;
-      // A wrapper with a single represented component uses that component's
-      // face, retaining its actual port IDs for selection and tracing.
-      let facePath = point.instance;
-      let representation = PF.views(merged, facePath).find(one => !one.missing);
-      if (!representation) {
-        const faces = merged.design.instances.filter(one => one.path !== point.instance &&
-          PF.within(one.path, point.instance)).flatMap(one => {
-            const face = PF.views(merged, one.path).find(view => !view.missing);
-            return face ? [{path: one.path, face}] : [];
-          });
-        if (faces.length === 1) { facePath = faces[0].path; representation = faces[0].face; }
-      }
-      const [w, h] = [124, representation ? (facePath === point.instance ? 146 : 110) : 40];
+      const body = bodies.get(point);
+      const {facePath, representation} = body;
+      const [w, h] = body.size;
       const group = svg("g", {"data-placed": point.instance,
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`});
       const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h,
@@ -131,13 +198,20 @@ const PFLoom = (() => {
       activate(rect, () => ctx.select("instances", point.instance));
       rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);
       rect.addEventListener("dblclick", () => ctx.enter(point.instance));
-      group.append(rect,
-        svg("text", {x: 0, y: -h / 2 + 17, "text-anchor": "middle", class: "node-title"}, short(localName(point.instance), 16)),
-        svg("text", {x: 0, y: -h / 2 + 33, "text-anchor": "middle", class: "node-subtitle"},
-          short(point.label || identity.type, 20)),
+      // A body squeezed by its neighbours gives up what it can spare, in the
+      // order a reader can spare it: the face goes before the type, and the
+      // type before the name. Whatever is kept is cut to the width it has, so
+      // the lettering stays inside the body it names.
+      const fits = (text, room, advance) => short(text, Math.max(3, Math.floor(room / advance)));
+      group.append(rect, svg("text", {x: 0, y: -h / 2 + 16, "text-anchor": "middle", class: "node-title"},
+        fits(localName(point.instance), w - 16, TITLE)));
+      if (h >= BODY.plain - 4) group.appendChild(
+        svg("text", {x: 0, y: -h / 2 + 31, "text-anchor": "middle", class: "node-subtitle"},
+          fits(point.label || identity.type, w - 14, SUBTITLE)));
+      group.appendChild(
         svg("title", {}, `${point.instance}\n${identity.type}${point.rotation ? `\nRotated ${point.rotation}°` : ""}`));
-      if (representation) {
-        const face = svg("svg", {x: -w / 2 + 12, y: -h / 2 + 44, width: w - 24, height: h - 56,
+      if (representation && h >= 86 && w >= 56) {
+        const face = svg("svg", {x: -w / 2 + 12, y: -h / 2 + 42, width: w - 24, height: h - 52,
           viewBox: `0 0 ${representation.width} ${representation.height}`,
           "aria-label": `${representation.label} of ${facePath}`, "data-representation": representation.id});
         PFInspector.drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});

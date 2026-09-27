@@ -432,7 +432,12 @@ const PFInspector = (() => {
       const shape = region.shape === "circle"
         ? svg("circle", {cx: region.cx, cy: region.cy, r: region.r})
         : svg("rect", {x: region.x, y: region.y, width: region.width, height: region.height});
-      shape.setAttribute("class", `pin-region ${followed ? "highlight" : ""} ${picked ? "selected" : ""}`);
+      // A contact is drawn in the ink of the domain it is actually on, read
+      // from its net rather than from the face it sits on: one housing can
+      // carry a process port and a coil, and the drawing should say which is
+      // which without being opened.
+      shape.setAttribute("class",
+        `pin-region ${port?.domain || ""} ${followed ? "highlight" : ""} ${picked ? "selected" : ""}`);
       shape.dataset.contact = region.contact; shape.dataset.region = region.id;
       if (port) shape.dataset.portId = port.id;
       const named = region.label || region.id;
