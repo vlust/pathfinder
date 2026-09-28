@@ -217,7 +217,7 @@ const PFAssembly = (() => {
       const group = svg("g", {"data-carrier": carrier.id, "data-route": edge.id,
         "data-carrier-material": made || "mixed",
         class: `carrier ${carrier.kind} ${made} ${state} ${quiet ? "quiet" : ""} ${followed ? "carrying" : ""}` +
-          (chosen ? " selected" : "") + (followed || chosen ? " on-focus" : "")});
+          (chosen ? " selected" : "") + (followed || chosen ? " on-trace" : "")});
       group.append(svg("path", {d, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
       const hit = svg("path", {d, class: "carrier-hit"});
       // Safe as the first click of a double-click: a carrier that carries the
@@ -246,7 +246,7 @@ const PFAssembly = (() => {
       const x = node.x + node.width / 2, y = node.y + node.height / 2;
       const group = svg("g", {"data-carrier-branch": carrier.id,
         class: `carrier-branch-point ${carrier.kind} ${material(ctx, carrier)} ` +
-          `${ctx.mark("instances", carrier.id)} ${selected ? "selected on-focus" : ""}`});
+          `${ctx.mark("instances", carrier.id)} ${selected ? "selected on-trace" : ""}`});
       // A ring, never a filled dot: the ends meet here on the sheet, and their
       // meeting joins nothing. Where the bundle really divides is inside it.
       const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
@@ -268,7 +268,7 @@ const PFAssembly = (() => {
       const name = end.access ? PF.boundaryName(end.access) : end.io;
       const onFocus = end.access?.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
       const group = svg("g", {"data-open-end": end.id,
-        class: `carrier-open-end ${onFocus ? "on-focus" : ""}`});
+        class: `carrier-open-end ${onFocus ? "on-trace" : ""}`});
       const ring = svg("g", {class: "carrier-free-end"});
       ring.append(svg("rect", {x: x - 10, y: y - 10, width: 20, height: 20, class: "boundary-hit"}),
         ...mark(end.access?.kind || "leads", x - TAB / 2, y));
@@ -294,7 +294,7 @@ const PFAssembly = (() => {
         return port && PF.within(port.instance, body.id);
       });
       const group = svg("g", {"data-equipment": body.id, transform: `translate(${node.x},${node.y})`,
-        class: followed || selected ? "on-focus" : ""});
+        class: followed || selected ? "on-trace" : ""});
       const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height,
         class: `box ${body.instance.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
           ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});

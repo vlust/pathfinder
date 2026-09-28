@@ -125,7 +125,7 @@ const PFLoom = (() => {
       const followed = carried.filter(({segment}) => ctx.domains.has(merged.nets.get(segment.a)?.domain));
       hiddenConductors += carried.length - followed.length;
       const group = svg("g", {"data-section": section.id, "data-carries": (section.carries || []).join(" "),
-        class: followed.length || chosen ? "on-focus" : ""});
+        class: followed.length || chosen ? "on-trace" : ""});
       group.append(svg("path", {d, class: `route-casing ${chosen ? "selected" : ""} ${followed.length ? "carrying" : ""}`}),
         svg("path", {d, class: "route-fill"}));
       // Only the followed conductors are exposed, spread across the width of
@@ -170,7 +170,7 @@ const PFLoom = (() => {
       const [x, y] = at(point);
       if (point.kind === "branch") {
         const chosen = ctx.selected.kind === "branch" && ctx.selected.id === point.id;
-        const group = svg("g", {"data-branch": point.id, class: chosen ? "on-focus" : ""});
+        const group = svg("g", {"data-branch": point.id, class: chosen ? "on-trace" : ""});
         // A breakout is drawn as a ring, not a box and not a dot: it is a place
         // in the harness, and nothing about it joins one conductor to another.
         const ring = svg("circle", {cx: x, cy: y, r: 11, class: `route-branch ${chosen ? "selected" : ""}`});
@@ -194,7 +194,7 @@ const PFLoom = (() => {
       const [w, h] = body.size;
       const group = svg("g", {"data-placed": point.instance,
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`,
-        class: followed || selected ? "on-focus" : ""});
+        class: followed || selected ? "on-trace" : ""});
       const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h,
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.select("instances", point.instance));

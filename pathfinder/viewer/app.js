@@ -82,13 +82,13 @@
   const domainMask = () => PF.DOMAINS.filter(d => domains.has(d)).join("+") || "none";
   const viewportKey = () => `${scope}|${view}|${domainMask()}|${drawingSnapshot || "current"}`;
   let shownViewport = null;
-  // The focus: the one thing the reader is looking at, and everything it
-  // reaches. A potential reaches the hardware it runs through; a component
-  // reaches the connections that land on it. Both fill the same sets, so every
-  // drawing reads one focus rather than one mechanic per kind of object, and
-  // `focus` names which question is being answered.
+  // Following a potential is the viewer's one highlight. Hardware is selected,
+  // which changes what the panel describes and nothing else; a potential is
+  // followed, which marks it on every sheet at once. Keeping them apart is
+  // what makes a trace readable: a drawing where choosing anything lights
+  // something up has no highlight left to spend on the thing being traced.
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
-  let highlightInstances = new Set(), focus = null, focusSubject = null;
+  let highlightInstances = new Set(), followed = null;
   let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
   const mark = (kind, id) => changes[kind]?.get(id) || "";
@@ -159,12 +159,11 @@
     get lastDrawing() { return lastDrawing; },
     get changesOnly() { return changesOnly; },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, segments: highlightSegments,
-      instances: highlightInstances, focus, subject: focusSubject, snapshot: highlightSnapshot}; },
+      instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor, status,
-    select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, focusInstance, enter, setView,
+    select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, followPort, enter, setView,
     reportState, updateReport, selectBom, locateInstance, selectFinding, locateSubject, revealFindings,
-    clearFocus: clearHighlight,
     selectionPath, stale: ticket => ticket !== generation,
     empty: showEmpty, notice: showNotice,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -172,9 +171,9 @@
       if (ticket !== generation) return;
       Object.assign($("canvas").dataset, {scope, view, domains: domainMask(), render: String(ticket),
         highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, designSnapshot:drawingSnapshot || "current", ...data});
-      // One attribute carries the focus to the stylesheet, which is what lets
-      // the sheet stand back as a whole while the focus stands forward.
-      if (focus) $("canvas").dataset.focus = focus; else delete $("canvas").dataset.focus;
+      // One attribute carries the trace to the stylesheet, which is what lets
+      // the sheet stand back as a whole while the potential stands forward.
+      if (followed) $("canvas").dataset.following = "true"; else delete $("canvas").dataset.following;
       renderHighlightStatus();
       const row=selected.kind==="finding" ? PFValidation.report(current,old,selected.scope).rows.find(row=>row.id===selected.id) : null;
       const evidence=drawingSnapshot==="previous" ? row?.previous : row?.finding;
@@ -272,11 +271,11 @@
     function branch(instance) {
       if (changesOnly && !affected.has(instance.path)) return null;
       const item = el("li"), name = instance.path.split("/").at(-1);
-      // The tree is part of the focus, not a separate index of the design: a
-      // focus marks every branch it passes through, so the path down to traced
-      // hardware is readable without opening anything.
+      // The tree is one of the sheets a trace is read on, not a separate index
+      // of the design: it marks every branch the potential passes through, so
+      // the path down to traced hardware is readable without opening anything.
       const row = el("div", undefined, `tree-row ${selectedPath === instance.path ? "selected" : ""} ` +
-        `${highlightInstances.has(instance.path) ? "on-focus" : ""}`);
+        `${highlightInstances.has(instance.path) ? "on-trace" : ""}`);
       row.dataset.path = instance.path;
       function control(text, action, className, actionName, label) {
         const node = button(text, action, className);
@@ -348,57 +347,32 @@
     if (matches.length > 100) $("results").appendChild(el("li",`${matches.length} matches; refine your search to see more.`));
   }
   function snapshotFor(kind, id) { return drawingSnapshot==="previous" && old?.[kind]?.has(id) ? old : mark(kind,id) === "removed" ? old : current; }
-  // The drawing at rest: nothing chosen, nothing standing back.
-  function resetFocus() {
+  // The drawing at rest: nothing followed, nothing standing back.
+  function resetTrace() {
     highlightNets = new Set(); highlightPorts = new Set(); highlightSegments = new Set();
-    highlightInstances = new Set(); focus = null; focusSubject = null;
-  }
-  // The conductors that run to a set of nets. A wire with one end on the focus
-  // is drawn on it: that is the connection the reader asked about.
-  const touching = (idx, nets) => idx.design.segments.filter(s => nets.has(s.a) || nets.has(s.b)).map(s => s.id);
-  // Every focus is the same shape — nets, contacts, conductors, and the
-  // hardware they belong to — so a drawing never has to ask how the reader
-  // arrived at it. Which hardware is reached is derived rather than stated:
-  // a piece of hardware is on a focus because one of its contacts or one of
-  // its conductors is, never because of what it is called. A cable is on the
-  // potential it carries even where it terminates in nothing of its own.
-  function setFocus(kind, subject, idx, {nets = [], ports = [], segments = []}) {
-    highlightSnapshot = idx === old ? "previous" : "current";
-    highlightNets = new Set(nets); highlightPorts = new Set(ports); highlightSegments = new Set(segments);
-    highlightInstances = new Set();
-    const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
-    for (const id of highlightPorts) reach(idx.ports.get(id)?.instance);
-    for (const id of highlightSegments) reach(idx.segments.get(id)?.owner);
-    focus = highlightPorts.size || highlightNets.size ? kind : null;
-    focusSubject = focus ? subject : null;
+    highlightInstances = new Set(); followed = null;
   }
   // Following a potential: everything the node reaches, wherever it goes. A
   // conductor belongs to it only when both its ends are on the node, because a
-  // wire that leaves the potential is not part of it.
+  // wire that leaves the potential is not part of it. Which hardware is on it
+  // is derived rather than stated — a piece of hardware is on the potential
+  // because one of its contacts or one of its conductors is, never because of
+  // what it is called.
   function nodeHighlight(idx, nets) {
-    const reached = new Set(), ports = new Set();
+    highlightSnapshot = idx === old ? "previous" : "current";
+    highlightNets = new Set(); highlightPorts = new Set(); highlightSegments = new Set();
+    highlightInstances = new Set();
     for (const net of nets) {
       const node = idx.netNode.get(net);
-      for (const n of node?.nets || []) reached.add(n);
-      for (const p of node?.ports || []) ports.add(p);
+      for (const n of node?.nets || []) highlightNets.add(n);
+      for (const p of node?.ports || []) highlightPorts.add(p);
     }
-    const segments = idx.design.segments.filter(s => reached.has(s.a) && reached.has(s.b)).map(s => s.id);
-    setFocus("potential", nets[0] || null, idx, {nets: reached, ports, segments});
-  }
-  // Focusing a component: the contacts it has and the connections that land on
-  // them. This stops at the first connection rather than running the whole
-  // potential, because what the reader asked is what this piece of hardware is
-  // wired to — not everything that shares a potential with it somewhere else.
-  function componentHighlight(idx, path) {
-    const ports = new Set(), nets = new Set();
-    for (const [instance, list] of idx.instancePorts) {
-      if (!PF.within(instance, path)) continue;
-      for (const port of list) { ports.add(port.id); if (port.net) nets.add(port.net); }
-    }
-    // The far end of each of those connections belongs to the answer too: what
-    // a component is wired to is other hardware, not a set of loose nets.
-    for (const port of idx.design.ports) if (nets.has(port.net)) ports.add(port.id);
-    setFocus("component", path, idx, {nets, ports, segments: touching(idx, nets)});
+    for (const s of idx.design.segments)
+      if (highlightNets.has(s.a) && highlightNets.has(s.b)) highlightSegments.add(s.id);
+    const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
+    for (const id of highlightPorts) reach(idx.ports.get(id)?.instance);
+    for (const id of highlightSegments) reach(idx.segments.get(id)?.owner);
+    followed = highlightNets.size ? nets[0] || null : null;
   }
   // A connection is a view-level object: the physical link a drawing shows,
   // rather than one arbitrary net or segment inside it.
@@ -417,10 +391,9 @@
     selected = selection;
     renderDetail(); renderTree(); renderCanvas();
   }
-  // Selecting a boundary opens its contacts and focuses them. It follows no
-  // potential: a connector is not one potential, and which of its contacts to
-  // follow stays the reader's next move rather than a consequence of clicking
-  // the housing. What is drawn is what lands on it, as for any other hardware.
+  // Selecting a boundary opens its contacts. It follows nothing: a connector
+  // is not one potential, and choosing which of its contacts to follow is the
+  // reader's next move rather than a consequence of clicking the housing.
   function selectBoundary(id) {
     const access = merged.boundaries.get(id);
     if (!access) return;
@@ -429,10 +402,6 @@
     if (access.owners.length === 1 && merged.instances.has(access.owners[0]))
       return select("instances", access.owners[0]);
     selected = {kind:"boundary", id};
-    const idx = drawingIndex();
-    const ports = access.contacts.map(one => one.port).filter(Boolean);
-    const nets = new Set(access.contacts.map(one => one.net).filter(Boolean));
-    setFocus("component", id, idx, {nets, ports, segments: touching(idx, nets)});
     revealAncestors(selectionPath());
     renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
   }
@@ -445,13 +414,18 @@
     nodeHighlight(snapshotFor("nets", id), [id]);
     PFInspector.refreshHighlight(ctx); renderTree(); renderCanvas();
   }
-  // Asking for a component's own focus outright, whatever is on now. It is the
-  // hardware counterpart of following a net from the contact table, and the
-  // way to pivot from a potential to a piece of hardware already on it.
-  function focusInstance(path) {
-    if (!merged.instances.has(path)) return;
-    componentHighlight(snapshotFor("instances", path), path);
-    PFInspector.refreshHighlight(ctx); renderTree(); renderCanvas();
+  // A contact, wherever it is drawn — a pin on a sheet, a cavity on a face, a
+  // terminal point on a placed part. Choosing one follows its potential and
+  // opens the part it belongs to, because that is the one gesture the reader
+  // makes: this pin, where does it go, and what am I holding while it goes
+  // there. The contact table stays on screen to take the next one.
+  function followPort(id) {
+    const idx = snapshotFor("ports", id), port = idx?.ports.get(id);
+    if (!port) return;
+    selected = {kind: "instances", id: port.instance};
+    nodeHighlight(idx, [port.net]);
+    revealAncestors(port.instance);
+    renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(port.instance);
   }
   function select(kind,id,boundary = false) {
     selected = {kind,id,boundary}; const idx = snapshotFor(kind,id);
@@ -459,27 +433,16 @@
     if (record && kind !== "instances") {
       const nets = kind === "ports" ? [record.net] : kind === "nets" ? [id] : kind === "segments" ? [record.a,record.b] : kind === "nodes" ? record.nets : [];
       nodeHighlight(idx,nets);
-    // Selecting hardware focuses it, the way selecting a contact follows the
-    // potential on it: one gesture, one mechanic, whatever was clicked.
-    //
-    // Two things are not a new focus. The scope itself is already the subject
-    // of the whole sheet, so choosing it returns the drawing to rest. And
-    // hardware the focus already reaches is part of what the reader is looking
-    // at: clicking along a potential to read what it passes through asks about
-    // the selection, not for somewhere else to look — which is also what makes
-    // the first click of a double-click safe. `focusInstance` is the way to
-    // ask for it anyway.
-    } else if (record && id === scope) resetFocus();
-    else if (record && !highlightInstances.has(id)) componentHighlight(idx, id);
+    }
+    // Choosing hardware changes what the panel describes and nothing else. The
+    // potential being followed is the reader's place in the design: it is not
+    // a casualty of reading the parts it passes through, and the first click
+    // of a double-click never disturbs it.
     revealAncestors(selectionPath());
     renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
   }
   function enter(path) {
     rememberViewport();drawingSnapshot=null;lastProjection=null;
-    // Opening the thing you had focused makes the focus the whole sheet, which
-    // is no focus at all. A potential being followed survives: it is the
-    // reader's place in the design, and going inside is how you follow it.
-    if (focus === "component" && focusSubject === path) resetFocus();
     scope = path; selected = {kind:"instances",id:path}; revealAncestors(path, true);
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas(); scrollTreeTo(path);
   }
@@ -572,15 +535,15 @@
     if (status.hidden) return;
     const idx = highlightSnapshot === "previous" ? old : current;
     const owners = new Set([...highlightPorts].map(id=>idx?.ports.get(id)?.instance).filter(Boolean));
-    // A focus says which question it is answering. Following a potential and
-    // focusing hardware reach the same objects by different routes, and a
-    // reader who cannot tell which one is on cannot trust either. Each names
-    // its subject in full: a name cut down to its last word is not an identity.
-    const lead = focus === "component"
-      ? `Wired to ${localName(focusSubject)} · `
-      : `Following ${netLabel(focusSubject)} · `;
-    $("highlight-summary").textContent =
-      `${lead}${highlightPorts.size} ports across ${owners.size} objects${highlightSnapshot === "previous" ? " (previous build)" : ""}`;
+    // The trace names the potential in full — a name cut down to its last word
+    // is not an identity — and the name is the way into the net's own record.
+    // One control, where the trace is reported, rather than one in every row
+    // of every table that happens to mention a net.
+    const name = button(netLabel(followed), () => select("nets", followed), "link net-link");
+    name.title = `Open net details: ${netLabel(followed)}`;
+    $("highlight-summary").replaceChildren(document.createTextNode("Following "), name,
+      document.createTextNode(` · ${highlightPorts.size} ports across ${owners.size} objects` +
+        (highlightSnapshot === "previous" ? " (previous build)" : "")));
   }
   // Both views are offered at every scope. Whether this scope has the data to
   // answer either is the view's own business to report: a control that vanished
@@ -683,7 +646,7 @@
   function clearHighlight() {
     const followed = ["connection","section","branch"].includes(selected.kind);
     if (!highlightNets.size && !highlightPorts.size && !followed) return;
-    resetFocus();
+    resetTrace();
     renderTree();
     // The connection that was followed is part of the same gesture, so clearing
     // returns the drawing to its unselected state instead of leaving one edge marked.

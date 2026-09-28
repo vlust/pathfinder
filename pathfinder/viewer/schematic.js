@@ -343,7 +343,7 @@ const PFSchematic = (() => {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
         const onFocus=onEdgeFocus(edge);
         const group=svg("g",{"data-edge-id":edge.id,"data-segments":edge.segments.join(" "),
-          class:onFocus?"on-focus":""});
+          class:onFocus?"on-trace":""});
         const ink=svg("g", masks.has(edge.id)?{mask:`url(#${masks.get(edge.id).id})`}:{});
         group.appendChild(ink);
         for(const section of route.sections || []) {
@@ -367,7 +367,7 @@ const PFSchematic = (() => {
       // Jumps and junctions belong to the wires they sit on, so they stand
       // back or stand forward with them rather than as one layer of their own.
       const marks = svg("g", {class:"crossing-marks"});
-      const raisedMarks = svg("g", {class:"crossing-marks on-focus"});
+      const raisedMarks = svg("g", {class:"crossing-marks on-trace"});
       const layerFor = edge => onEdgeFocus(edge) ? raisedMarks : marks;
       for (const bridge of crossing.bridges) {
         const group = svg("g", {class:"wire-jump", "data-crossing-edge":bridge.edge.id});
@@ -392,7 +392,7 @@ const PFSchematic = (() => {
           box.internalSegments.some(({segment})=>ctx.highlight.segments.has(segment.id)) ||
           box.sockets.some(socket=>socket.nets.some(net=>ctx.highlight.nets.has(net)));
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,
-          "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-focus":""});
+          "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-trace":""});
         if (box.boundary) {
           for (const p of placed.ports || []) {
             const socket=sockets.get(p.id), x=p.x+3, y=p.y+3, east=p.parentSide?p.parentSide==='WEST':x>placed.width/2, sign=east?-1:1;
@@ -460,7 +460,7 @@ const PFSchematic = (() => {
         for(const [i,p] of (placed.ports || []).entries()) {
           const socket=sockets.get(p.id), active=socket.nets.some(n=>ctx.highlight.nets.has(n));
           const dot=svg("circle",{cx:p.x+3,cy:p.y+3,r:socket.bundle?5:4,class:`socket ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
-          activate(dot,()=>{ if(socket.ports.length) ctx.select("ports",socket.ports[0]); else if(socket.nets.length) ctx.selectNet(socket.nets); });
+          activate(dot,()=>{ if(socket.ports.length) ctx.followPort(socket.ports[0]); else if(socket.nets.length) ctx.selectNet(socket.nets); });
           const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} connections`:"one conductor";
           dot.appendChild(svg("title",{},`${socket.label || socket.name} · ${detail}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(dot);
           if(symbol) {

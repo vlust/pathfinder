@@ -22,6 +22,11 @@ const PFInspector = (() => {
     }
     container.appendChild(list);
   }
+  // The contact table is the panel's subject: which contact is on which net,
+  // and what colour the conductor landing on it is. A whole row follows its
+  // potential, so tracing is one click on the thing you are already reading —
+  // and the row carries the insulation colour because that is what a reader
+  // holding the harness is looking at while they read it.
   function pinTable(ctx, panel, title, ports) {
     if (!ports.length) return;
     const table = el("table", undefined, "pin-table");
@@ -47,14 +52,28 @@ const PFInspector = (() => {
       }
       const row = el("tr", undefined, "net-row");
       row.dataset.portId = port.id; row.dataset.netId = port.net;
-      const pin = el("td"), net = el("td");
+      const pin = el("td"), net = el("td", undefined, "net-cell");
+      const colour = landingColour(ctx, port.net);
+      // The contact's own designation is the control: anywhere on the row
+      // follows the potential, and the keyboard reaches it through the name
+      // rather than through a second widget put beside it.
       const follow = button(port.name, () => ctx.followNet(port.net), "net-select");
-      follow.setAttribute("aria-label", `Highlight ${ctx.netLabel(port.net)} from pin ${port.name}`);
+      follow.setAttribute("aria-label", `Follow ${ctx.netLabel(port.net)} from pin ${port.name} · ${colour.label}`);
       follow.setAttribute("aria-pressed", String(ctx.highlight.nets.has(port.net)));
       pin.appendChild(follow);
-      const link = ctx.link("nets", port.net, ctx.netLabel(port.net));
-      link.classList.add("net-link"); link.title = `Open net details: ${ctx.netLabel(port.net)}`;
-      net.appendChild(link); row.append(pin, net);
+      // The net is named, not linked. One row does one thing — it follows the
+      // potential — and a second control inside it would only be a second way
+      // to arrive somewhere the reader did not ask to go.
+      // A colour is shown where one was recorded. A grey bar on every other
+      // row would read as a grey wire, which is a different statement from
+      // nobody having said; the row's title carries that either way.
+      // A colour is shown where one was recorded; where none was, the column
+      // is kept clear rather than filled with a grey that would read as a
+      // grey wire. Either way the names stay in one line down the table.
+      net.appendChild(colour.colours.length ? swatch(colour) : el("span", undefined, "wire-swatch blank"));
+      net.appendChild(el("span", ctx.netLabel(port.net), "net-name"));
+      net.title = colour.label;
+      row.append(pin, net);
       row.classList.toggle("highlight", ctx.highlight.nets.has(port.net));
       row.addEventListener("click", event => {
         if (!event.target.closest("button,a")) ctx.followNet(port.net);
@@ -63,6 +82,10 @@ const PFInspector = (() => {
     }
     panel.appendChild(table);
   }
+  // The colour of the conductor that lands on a net, where exactly one does.
+  // Several conductors, or none, is not a colour and is not given one.
+  const landingColour = (ctx, net) =>
+    PF.edgeColour(ctx.merged, {conductors: 1, segments: [], nets: [net]});
   // A boundary access is where a module is reached from outside. It is not a
   // component: the contacts belong to hardware that already exists, and this
   // table links back to that hardware rather than restating it.
@@ -178,6 +201,16 @@ const PFInspector = (() => {
       body.appendChild(row);
     }
     table.appendChild(body); panel.appendChild(table);
+  }
+  // Material the panel keeps without leading with it. A disclosure, not a
+  // heading: the reader asked about a contact, and what a part is made of is
+  // the next question rather than the one in front of them.
+  function aside(panel, title, fill, open = false) {
+    const body = el("div"); fill(body);
+    if (!body.childNodes.length) return;
+    const box = el("details", undefined, "panel-aside");
+    box.open = open;
+    box.append(el("summary", title), body); panel.appendChild(box);
   }
   function factsTable(panel, title, entries) {
     if (!entries.length) return;
@@ -334,11 +367,13 @@ const PFInspector = (() => {
     }
     panel.appendChild(list);
   }
+  // Insulation as the drawing paints it: the themed ink, so a white core is
+  // the same white on a sheet and in a table, and neither disappears into it.
   function swatch(colour) {
     const mark = svg("svg", {width: 22, height: 10, class: "wire-swatch", "aria-hidden": "true"});
     if (!colour.colours.length) mark.appendChild(svg("rect", {x:0,y:3,width:22,height:4,fill:"var(--wire-unknown)"}));
-    colour.colours.forEach((stroke,i) => mark.appendChild(
-      svg("rect", {x:0,y:3+i*(4/colour.colours.length),width:22,height:4/colour.colours.length,fill:stroke})));
+    colour.colours.forEach((stroke,i) => mark.appendChild(svg("rect", {x:0,y:3+i*(4/colour.colours.length),
+      width:22,height:4/colour.colours.length,fill:colour.inks?.[i] || stroke})));
     return mark;
   }
   // A breakout is where the bundle divides. Saying so is the point: nothing is
@@ -444,7 +479,7 @@ const PFInspector = (() => {
       shape.appendChild(svg("title", {}, port
         ? `${named} · ${region.contact} · ${ctx.netLabel(port.net)}`
         : `${named} · ${region.contact} is not a contact of this component`));
-      if (port) { activate(shape, () => ctx.select("ports", port.id)); shape.setAttribute("aria-label", `Contact ${region.contact}`); }
+      if (port) { activate(shape, () => ctx.followPort(port.id)); shape.setAttribute("aria-label", `Contact ${region.contact}`); }
       canvas.appendChild(shape);
       const at = region.shape === "circle" ? [region.cx, region.cy] : [region.x + region.width / 2, region.y + region.height / 2];
       const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
@@ -469,22 +504,12 @@ const PFInspector = (() => {
       const identity = PF.identity(record);
       panel.appendChild(el("p",identity.type,"detail-identity"));
       if (identity.purpose) panel.appendChild(el("p",identity.purpose,"detail-purpose"));
-      // Hardware is focused the way a net is followed from the contact table:
-      // by asking for it. Choosing this object on a sheet usually focuses it
-      // already, so the control is here for the case where it did not — while
-      // a potential is being followed through the very object that carries it.
-      if (id !== ctx.scope) {
-        const wiring = button(undefined, () => wiring.getAttribute("aria-pressed") === "true"
-          ? ctx.clearFocus() : ctx.focusInstance(id), "link focus-wiring");
-        wiring.dataset.focusInstance = id;
-        panel.appendChild(wiring); wiringState(ctx, wiring);
-      }
-      componentFacts(panel,record);
-      if (record.doc) {
-        panel.appendChild(el("h3","Documentation"));
-        for (const paragraph of PF.paragraphs(record.doc)) panel.appendChild(el("p",paragraph,"doc-text"));
-      }
-      if (!record.layout) routeOf(ctx, panel, id);
+      // What this piece of hardware is, and then straight to its contacts. The
+      // face above and the table here are what a reader came for — which
+      // contact is on which net, and where that goes next — so nothing is
+      // allowed between them. Everything else about the part is true and
+      // available, and folds away until it is asked for.
+      //
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
       // gets its own heading, and an object in one domain sees only that one.
@@ -494,6 +519,14 @@ const PFInspector = (() => {
         const inDomain = ports.filter(port=>port.domain === domain);
         pinTable(ctx, panel,`${domainLabel(domain)} pins (${inDomain.length})`,inDomain);
       }
+      if (!record.layout) routeOf(ctx, panel, id);
+      // What a part is stays open: a manufacturer and a number are identity,
+      // not commentary. Prose folds away, because a paragraph between the
+      // reader and the next contact is a paragraph in the way.
+      aside(panel, "Part and specification", body => componentFacts(body, record), true);
+      aside(panel, "Documentation", body => {
+        if (record.doc) for (const paragraph of PF.paragraphs(record.doc)) body.appendChild(el("p",paragraph,"doc-text"));
+      });
     } else if (kind === "ports") {
       panel.appendChild(ctx.link("instances",record.instance));
       pinTable(ctx, panel,"Pin-to-net connection",[record]);
@@ -511,8 +544,7 @@ const PFInspector = (() => {
       factsTable(panel,"Conductor",Object.entries(record.attrs || {}));
       routeOf(ctx, panel, record.owner);
     }
-    const technical = el("details",undefined,"technical-record");
-    technical.append(el("summary","Technical details"),el("pre",JSON.stringify(record,null,2))); panel.appendChild(technical);
+    aside(panel, "Technical details", body => body.appendChild(el("pre",JSON.stringify(record,null,2))));
     if (ctx.mark(kind,id) === "changed") {
       const fields = PF.changedKeys(ctx.old[kind].get(id),record);
       const geometryChanged = kind === "instances" && Object.values(record.symbol || {}).some(ref=>
@@ -523,18 +555,7 @@ const PFInspector = (() => {
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(ctx.old[kind].get(id),null,2))); panel.appendChild(details);
     }
   }
-  // The wiring control says whether it is the focus that is on, so it has to
-  // be brought up to date whenever the focus moves without the panel being
-  // rebuilt — the same job the net rows have.
-  function wiringState(ctx, node) {
-    const chosen = ctx.highlight.focus === "component" && ctx.highlight.subject === node.dataset.focusInstance;
-    node.textContent = chosen ? "Showing what it is wired to" : "Show what it is wired to";
-    node.setAttribute("aria-pressed", String(chosen));
-    node.title = chosen ? "Stop showing what this is wired to"
-      : `Highlight the connections that land on ${node.dataset.focusInstance}`;
-  }
   function refreshHighlight(ctx) {
-    for (const node of document.querySelectorAll(".focus-wiring")) wiringState(ctx, node);
     for (const row of document.querySelectorAll(".net-row")) {
       const active = ctx.highlight.nets.has(row.dataset.netId);
       row.classList.toggle("highlight", active);

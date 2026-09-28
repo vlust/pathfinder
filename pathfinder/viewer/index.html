@@ -55,7 +55,7 @@
     #preview-choices { display:flex; flex-wrap:wrap; gap:.35rem; }
     .view-choice,.drawing-choice { background:transparent; border:1px solid var(--control-line); color:var(--muted); border-radius:2px; padding:.25rem .5rem; font:.75rem var(--mono); cursor:pointer; }
     .view-choice[aria-pressed=true],.drawing-choice[aria-pressed=true] { color:var(--ink); border-color:var(--ink); }
-    #preview-frame { resize:vertical; overflow:hidden; height:44vh; min-height:110px; max-height:70vh; background:var(--surface); border:1px solid var(--line); }
+    #preview-frame { resize:vertical; overflow:hidden; height:34vh; min-height:110px; max-height:70vh; background:var(--surface); border:1px solid var(--line); }
     #preview-canvas { display:block; width:100%; height:100%; }
     .view-art { fill:none; stroke:var(--ink); stroke-width:1.1; vector-effect:non-scaling-stroke; }
     .view-art.fill-surface { fill:var(--paper); }
@@ -98,11 +98,11 @@
     .diff-mark:empty { display:none; }
     #instances .assembly { font-weight:750; }
     #instances .selected { background:var(--selection); }
-    /* A branch the focus passes through is marked in the tree the way it is
-       marked on a sheet, so the two are read as one answer. */
-    .tree-row.on-focus { box-shadow:inset 3px 0 var(--highlight); }
-    .tree-row.on-focus .tree-name { color:var(--highlight); }
-    .tree-row.on-focus.selected .tree-name { color:var(--ink); }
+    /* A branch the potential passes through is marked in the tree the way it
+       is marked on a sheet, so the two are read as one answer. */
+    .tree-row.on-trace { box-shadow:inset 3px 0 var(--highlight); }
+    .tree-row.on-trace .tree-name { color:var(--highlight); }
+    .tree-row.on-trace.selected .tree-name { color:var(--ink); }
     .tree-viewing { font-size:.6rem; color:var(--muted); padding:0 .25rem; }
     #instances [aria-current=location] { box-shadow:inset 2px 0 var(--ink); }
     summary { cursor:pointer; }
@@ -351,8 +351,8 @@
        inside it exposed only when one is being followed. */
     .route-casing { fill:none; stroke:var(--harness); stroke-width:20; stroke-linecap:round; }
     .route-fill { fill:none; stroke:var(--surface); stroke-width:17; stroke-linecap:round; pointer-events:none; }
+    .route-casing.selected { stroke:var(--ink); stroke-width:24; }
     .route-casing.carrying { stroke:var(--highlight); stroke-width:24; }
-    .route-casing.selected { stroke:var(--highlight); stroke-width:24; }
     .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:4.6; stroke-linecap:butt; pointer-events:none; }
     .route-conductor { fill:none; stroke-width:2.8; stroke-linecap:butt; pointer-events:none; }
     .route-hit { fill:transparent; stroke:none; cursor:pointer; }
@@ -360,7 +360,7 @@
     .route-point-label { fill:var(--muted); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
     /* A breakout is a place in the harness, not a component and not a joint. */
     .route-branch { fill:var(--paper); stroke:var(--harness); stroke-width:2.4; stroke-dasharray:5 3; cursor:pointer; }
-    .route-branch.selected { fill:var(--selection); stroke:var(--highlight); }
+    .route-branch.selected { fill:var(--selection); stroke:var(--ink); }
     .box.route-placement { fill:var(--paper); stroke-width:1.5; cursor:pointer; }
     .legend-domain.route { color:var(--harness); }
     .legend-domain.route::before { border-top:6px solid var(--harness); }
@@ -371,38 +371,45 @@
     .legend-carrier.harness { color:var(--harness); }
     .legend-carrier.wiring { color:var(--electrical); }
     .legend-carrier.pipe { color:var(--fluidic); }
-    /* THE FOCUS.
+    /* FOLLOWING A POTENTIAL.
      *
-     * A focus is the viewer's one look-here mechanic. Following a potential
-     * and choosing a piece of hardware are the same gesture asked of
-     * different objects, so they get the same three roles on every sheet:
+     * The viewer highlights one thing and one thing only: the potential the
+     * reader is tracing. Choosing hardware selects it — the panel changes, the
+     * drawing does not — because a sheet where every click lights something up
+     * has no highlight left to spend on the trace.
      *
-     *   the subject  what was chosen — the heaviest mark, on the sheet's own
-     *                selection ground so it is never mistaken for its reach
-     *   the reach    what the subject is connected to — the highlight ink at
-     *                raised weight, over a wash of the same ink
-     *   the rest     everything else, standing back rather than going away:
-     *                it is still drawn, still readable, still clickable
+     * While a potential is followed there are three roles on every sheet:
      *
-     * Standing the rest back is what makes a focus legible on a full sheet.
+     *   the conductor  the potential itself — the highlight ink at raised
+     *                  weight, over a wash of the same ink on the hardware it
+     *                  runs through
+     *   the subject    the contact or connection it was followed from, on the
+     *                  sheet's own selection ground
+     *   the rest       everything else, standing back rather than going away:
+     *                  it is still drawn, still readable, still clickable
+     *
+     * Standing the rest back is what makes a trace legible on a full sheet.
      * A recoloured hairline among two hundred hairlines is not a highlight,
      * and no amount of weight fixes that on its own.
      *
      * Weight is stated twice: a flat width for reading close up, and a
      * multiple of the hairline so the mark survives being zoomed away from.
-     * During a comparison the change colours still win, and the focus falls
+     * During a comparison the change colours still win, and the trace falls
      * back to weight alone so neither meaning is lost. */
-    #canvas[data-focus] > g:not(.on-focus) { opacity:var(--faded); }
-    #canvas[data-focus] > g:not(.on-focus) .edge-hit,
-    #canvas[data-focus] > g:not(.on-focus) .carrier-hit { cursor:pointer; }
+    #canvas[data-following] > g:not(.on-trace) { opacity:var(--faded); }
+    #canvas[data-following] > g:not(.on-trace) .edge-hit,
+    #canvas[data-following] > g:not(.on-trace) .carrier-hit { cursor:pointer; }
     .box.highlight,.socket.highlight,.edge.highlight { stroke:var(--highlight); }
     .edge.highlight { stroke-width:max(2.6px,calc(2.4 * var(--hairline))); }
     .box.highlight { stroke-width:max(2.4px,calc(2.2 * var(--hairline))); fill:var(--wash); }
     .socket.highlight { stroke-width:max(3px,calc(2.6 * var(--hairline))); }
-    /* The subject carries the focus ink too — it is the brightest point of
-       its own reach, not a different kind of thing — and the opaque selection
-       ground tells it apart from what it reaches. */
-    .box.selected { fill:var(--selection); stroke:var(--highlight); stroke-width:max(3.2px,calc(3 * var(--hairline))); }
+    /* Selection is its own mark and a neutral one: it says which object the
+       panel is describing and nothing about what that object is connected to.
+       Hardware on the potential keeps the trace ink over it, because being
+       traced outranks being read. A connection is the exception that proves
+       the rule — choosing one follows it, so it is already the potential. */
+    .box.selected { fill:var(--selection); stroke:var(--ink); stroke-width:max(2.6px,calc(2.4 * var(--hairline))); }
+    .box.selected.highlight { stroke:var(--highlight); stroke-width:max(3.2px,calc(3 * var(--hairline))); }
     .edge.selected { stroke:var(--highlight); stroke-width:max(4.5px,calc(3.6 * var(--hairline))); stroke-dasharray:none; }
     .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
     .box.added,.socket.added,.edge.added { stroke:var(--added); }
@@ -411,15 +418,12 @@
     .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
     .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
-    .wire-swatch { vertical-align:middle; margin-right:.4rem; border:1px solid var(--line); }
+    .wire-swatch { vertical-align:middle; margin-right:.4rem; border:1px solid var(--line); flex:0 0 auto; }
+    .wire-swatch.blank { display:inline-block; width:22px; height:10px; border-color:transparent; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
     .link:hover { text-decoration:underline; text-underline-offset:3px; }
     #detail > .link { display:block; margin:.3rem 0; }
-    /* The hardware counterpart of following a net: it reads as a control, and
-       says when it is the focus that is already on. */
-    .focus-wiring { display:block; margin:.4rem 0 .2rem; color:var(--highlight); }
-    .focus-wiring[aria-pressed=true] { font-weight:700; }
     #detail > .diff-mark:not(:empty) { display:block; margin:0 0 .5rem; }
     .record-list { padding-left:1rem; }
     /* An outcome is a word, not a colour: "insufficient" is not a warning
@@ -439,6 +443,7 @@
     .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:.4rem .3rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
     .pin-table th { color:var(--muted); font-weight:500; }
     .pin-table thead th:first-child { width:24%; }
+    .pin-table:not(.contact-table) thead th:first-child { width:32%; }
     .pin-table .pin-group th { padding-top:.75rem; color:var(--ink); font-weight:700; }
     .pin-table .link { font-size:inherit; }
     .pin-table thead { background:var(--surface); }
@@ -446,7 +451,9 @@
     .pin-table .net-row:hover { background:var(--hover); }
     .pin-table .net-row.highlight { background:color-mix(in srgb,var(--highlight) 13%,var(--paper)); }
     .pin-table .net-row.highlight td:first-child { box-shadow:inset 3px 0 var(--highlight); }
-    .pin-table .net-row td { vertical-align:middle; padding:.5rem .6rem; }
+    .pin-table .net-row td { vertical-align:middle; padding:.3rem .5rem; }
+    .pin-table .net-row td.net-cell { display:flex; align-items:center; gap:.45rem; }
+    .net-name { overflow-wrap:anywhere; }
     .net-select { display:block; width:100%; border:0; background:transparent; padding:.2rem 0; text-align:left; font:inherit; }
     .net-select[aria-pressed=true] { color:var(--highlight); font-weight:700; }
     .pin-table .net-link { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--control-line); }
@@ -466,11 +473,20 @@
     .detail-identity { font-size:1rem; font-weight:700; margin:.6rem 0; }
     .detail-purpose { margin:.4rem 0; }
     .doc-text { margin:.5rem 0; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
-    .technical-record { border-top:1px solid var(--line); padding-top:.8rem; margin-top:1rem; }
-    .technical-record summary { color:var(--muted); font-size:.85rem; }
-    #highlight-status:not([hidden]) { display:flex; align-items:baseline; gap:.6rem; margin:.6rem 0; font-size:.85rem; flex-wrap:wrap; }
-    #highlight-status button { white-space:nowrap; }
+    /* Everything the panel keeps but does not lead with wears one shape, so a
+       reader learns once where the rest of a part's story is kept. */
+    .panel-aside { border-top:1px solid var(--line); padding-top:.6rem; margin-top:.7rem; }
+    .panel-aside > summary { color:var(--muted); font-size:.85rem; }
+    .panel-aside[open] > summary { color:var(--ink); }
+    .panel-aside .pin-table { margin:.6rem 0; }
+    /* What is being followed is a state of the whole viewer, not part of what
+       the panel happens to be describing, so it keeps its own line at the foot
+       of the inspector instead of being scrolled away under a table. */
+    #highlight-status:not([hidden]) { display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap;
+      margin:0; padding:.6rem 1rem; border-top:1px solid var(--line); background:var(--surface); font-size:.85rem; }
+    #highlight-status button { white-space:nowrap; margin-left:auto; }
     #highlight-summary { color:var(--muted); }
+    #highlight-summary .net-link { color:var(--highlight); font-weight:700; padding:0; text-decoration:underline; text-underline-offset:3px; }
     #comparison { border-bottom:1px solid var(--line); padding:.7rem 1rem; font-size:.85rem; }
     .hint { color:var(--muted); font-size:.8rem; }
     @media(max-width:1100px) {
@@ -531,7 +547,7 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a contact or a wire to follow its potential. Click a component, a carrier or a placed part to see what it is wired to. Either way the rest of the sheet stands back, the tree marks every branch the focus passes through, and the panel says which of the two questions is being answered. Escape clears it.</p><p>Choosing something the focus already reaches opens its details and leaves the focus where it is, so you can read along a potential without losing it. "Show what it is wired to" in the details asks for a component's own focus outright.</p><p>Select a pin or row in a contact table to follow its net and keep the current details open. Click the underlined net name to open its details.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
       <div class="view-toolbar">
         <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
@@ -551,8 +567,8 @@
       </section>
       <div id="detail-scroll">
         <h2 id="detail-title">Selection</h2><div id="detail"></div>
-        <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
       </div>
+      <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
     </aside>
   </div>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
