@@ -369,11 +369,26 @@ const PFInspector = (() => {
   }
   // Insulation as the drawing paints it: the themed ink, so a white core is
   // the same white on a sheet and in a table, and neither disappears into it.
+  // A dot rather than a dash: a base colour fills the disc and each stripe is
+  // a band across it, the way a tracer reads on a real core, and a disc is
+  // big enough that red on white is not mistaken for plain red. The rim keeps
+  // a white or black core visible on a sheet of the same shade.
   function swatch(colour) {
-    const mark = svg("svg", {width: 22, height: 10, class: "wire-swatch", "aria-hidden": "true"});
-    if (!colour.colours.length) mark.appendChild(svg("rect", {x:0,y:3,width:22,height:4,fill:"var(--wire-unknown)"}));
-    colour.colours.forEach((stroke,i) => mark.appendChild(svg("rect", {x:0,y:3+i*(4/colour.colours.length),
-      width:22,height:4/colour.colours.length,fill:colour.inks?.[i] || stroke})));
+    const r = 5.5, mark = svg("svg", {width: 12, height: 12, viewBox: "-6 -6 12 12", class: "wire-swatch", "aria-hidden": "true"});
+    if (!colour.colours.length) {
+      mark.appendChild(svg("circle", {r, class: "swatch-rim unspecified"}));
+      return mark;
+    }
+    const inks = colour.colours.map((stroke, i) => colour.inks?.[i] || stroke);
+    mark.appendChild(svg("circle", {r, fill: inks[0]}));
+    const stripes = inks.slice(1), half = r * .42 / Math.max(1, stripes.length);
+    stripes.forEach((ink, i) => {
+      const y = stripes.length === 1 ? 0 : (i - (stripes.length - 1) / 2) * half * 2.6;
+      const [top, bottom] = [y - half, y + half], w = y => Math.sqrt(r*r - y*y).toFixed(2);
+      mark.appendChild(svg("path", {fill: ink,
+        d: `M${-w(top)},${top} L${w(top)},${top} A${r},${r} 0 0 1 ${w(bottom)},${bottom} L${-w(bottom)},${bottom} A${r},${r} 0 0 1 ${-w(top)},${top} Z`}));
+    });
+    mark.appendChild(svg("circle", {r, class: "swatch-rim"}));
     return mark;
   }
   // A breakout is where the bundle divides. Saying so is the point: nothing is

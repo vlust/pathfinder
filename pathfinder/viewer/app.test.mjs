@@ -616,7 +616,10 @@ test('drawings show individual conductors and a connection reports what it carri
     return {followed:read(all.find(e=>e.classList.contains('highlight'))),
       plain:read(all.find(e=>!e.classList.contains('highlight')))};
   });
-  assert.notEqual(strokes.followed.stroke,strokes.plain.stroke,'a followed potential changes colour');
+  // A followed potential keeps its own ink; the rest of the sheet stands back.
+  assert.equal(strokes.followed.stroke,strokes.plain.stroke,'a followed potential keeps its colour');
+  assert(await page.evaluate(()=>[...document.querySelectorAll('#canvas > g:not(.on-trace):not(defs)')]
+    .some(g=>Number(getComputedStyle(g).opacity)<1)),'everything off the trace is faded');
   assert.equal(await page.locator('#canvas path.edge.selected').count(),1);
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.getElementById('highlight-status').hidden);
@@ -1120,10 +1123,13 @@ test('a connection with no authored conductor stays a quiet hairline, not a seco
   const groups=await links.evaluateAll(paths=>paths.map(path=>{
     const group=path.closest('g[data-edge-id]');
     const style=getComputedStyle(path);
-    return {paint:group.querySelectorAll('.wire-paint').length,width:style.strokeWidth,dash:style.strokeDasharray};
+    const hairline=parseFloat(getComputedStyle(document.getElementById('canvas')).getPropertyValue('--hairline'))||1;
+    return {paint:group.querySelectorAll('.wire-paint').length,width:style.strokeWidth,dash:style.strokeDasharray,hairline};
   }));
   assert(groups.every(g=>g.paint===0),'a net connection draws no conductor');
-  assert(groups.every(g=>parseFloat(g.width)<=1.5&&g.dash!=='none'),'a net connection stays a thin dashed line');
+  // Thin is a hairline: the sheet opens fitted, where the floor of one screen
+  // pixel can be wider than the flat width.
+  assert(groups.every(g=>parseFloat(g.width)<=Math.max(1.5,g.hairline)+.01&&g.dash!=='none'),'a net connection stays a thin dotted line');
   assert.match(await links.first().locator('title').textContent(),/no conductor authored/);
   await page.locator('circle[data-port-id="plant/CAB-1/A_RTD:1"]').click();await ready(page);
   assert(await page.locator('#canvas path.edge.logical-link.highlight').count()>0,'a followed potential still reads through');
@@ -1159,12 +1165,18 @@ test('electrical wires paint physical colours on their own and the domain colour
   await page.screenshot({path:join(root,'out/viewer-wire-colours-dark.png')});
   await page.locator('#theme').selectOption('light');
   await page.screenshot({path:join(root,'out/viewer-wire-colours-light.png')});
-  // Following a potential recolours its wires like any connection, and the stripe steps aside.
+  // Following a potential never repaints a conductor: its insulation colour
+  // and its stripe are what a reader matches against the cable in their hand.
   await page.locator('#canvas g[data-instance="plant/DATA-LINK/X1"] circle.socket').first().click();await ready(page);
   const followed=page.locator('#canvas path.wire-paint.edge.highlight');
   assert(await followed.count()>0);
-  assert.notEqual(await followed.first().evaluate(p=>getComputedStyle(p).stroke),'rgb(169, 161, 138)');
-  assert.equal(await page.locator('#canvas .wire-stripe.highlight').evaluateAll(paths=>paths.filter(p=>getComputedStyle(p).display!=='none').length),0);
+  const followedInk=await followed.first().evaluate(path=>{
+    const probe=document.createElementNS('http://www.w3.org/2000/svg','path');
+    probe.style.stroke=getComputedStyle(path).getPropertyValue('--wire');
+    path.parentNode.appendChild(probe);const own=getComputedStyle(probe).stroke;probe.remove();
+    return {drawn:getComputedStyle(path).stroke,own};
+  });
+  assert.equal(followedInk.drawn,followedInk.own,'a followed conductor is drawn in its own insulation colour');
   await page.keyboard.press('Escape');await ready(page);
   // Beside fluidic lines the domain is the distinction, so every conductor is the electrical colour.
   await domains(page,'electrical','fluidic');
@@ -1714,6 +1726,8 @@ test('report sorting, expansion and scroll are the report"s own state, kept apar
   await page.locator('#report').evaluate(node=>node.scrollTop=80);
   await page.waitForFunction(()=>document.getElementById('report').scrollTop===80);
   await view(page,'connectivity');
+  // The sheet opens fitted; zoom in so there is paper to scroll across.
+  for (let i=0;i<4;i++) await page.locator('#zoom-in').click();
   await page.locator('#components').evaluate(node=>node.scrollTop=40);
   await bom(page);
   assert.equal(await page.locator('#report').evaluate(node=>node.scrollTop),80,'the table returns to the row being read');
@@ -2037,7 +2051,9 @@ test('system assembly places connector halves on their owning sides and selects 
   const box=await cabinet.locator('rect.box').boundingBox();
   for (const [target,inside] of [[inner,true],[outer,false]]) {
     const mark=await target.locator('.boundary-mark').boundingBox();
-    assert.equal(mark.x>=box.x && mark.x+mark.width<=box.x+box.width,inside);
+    // Half a pixel of slack: a half sits flush on the wall, and a sheet opened
+    // fitted puts that edge between device pixels.
+    assert.equal(mark.x>=box.x-.5 && mark.x+mark.width<=box.x+box.width+.5,inside);
     assert(mark.y>box.y && mark.y+mark.height<box.y+box.height);
     await target.focus();await page.keyboard.press('Enter');await ready(page);
     assert.equal(await page.locator('#detail-title').textContent(),await target.getAttribute('data-component'));

@@ -10,6 +10,9 @@ const PFSchematic = (() => {
   // bend in a conductor, small enough that neighbouring runs stay parallel.
   const CORNER = 8;
   const round = value => Math.round(value * 100) / 100;
+  // A caption stacks a mono name over sans lines; the sans face stands taller
+  // above its baseline, so the lines are spaced for it rather than for mono.
+  const CAPTION_LINE = 15;
   const elk = new ELK();
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
@@ -253,7 +256,7 @@ const PFSchematic = (() => {
           const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
           graph.children.push({id:box.id,width:symbol.width,height:symbol.height,
             layoutOptions:{"elk.portConstraints":"FIXED_POS","elk.nodeLabels.placement":placement,"elk.spacing.labelNode":"12"},
-            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map(line=>line.length))*7.8,height:caption.length*14+4}],
+            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map(line=>line.length))*7.8,height:caption.length*CAPTION_LINE+4}],
             ports:box.sockets.map(socket=>{
               const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
               return {id:socket.id,width:6,height:6,x:x-3,y:y-3,
@@ -462,7 +465,7 @@ const PFSchematic = (() => {
           const caption=captionOf(box), label=placed.labels?.find(l=>l.id==="caption");
           const at={x:(label?.x ?? 0)+(label?.width ?? placed.width)/2, y:(label?.y ?? -40)+12};
           box.captionLines.forEach((line,i)=>{
-            const text=svg("text",{x:at.x,y:at.y+i*14,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption`},line);
+            const text=svg("text",{x:at.x,y:at.y+i*CAPTION_LINE,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption`},line);
             text.addEventListener("click",()=>ctx.select("instances",path));
             if(box.instance.kind==="module") text.addEventListener("dblclick",()=>ctx.enter(path));
             group.appendChild(text);

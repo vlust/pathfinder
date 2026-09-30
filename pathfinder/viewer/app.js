@@ -91,6 +91,10 @@
   let highlightInstances = new Set(), followed = null;
   let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
+  // Opening a sheet fits it, but not below the size at which its lettering can
+  // still be read: a sheet too large for that opens at this scale instead, and
+  // Fit remains the way to see all of it at once.
+  const OPEN_ZOOM = .4;
   const mark = (kind, id) => changes[kind]?.get(id) || "";
   function link(kind, id, label = id) {
     const item = button(label, () => select(kind, id));
@@ -505,8 +509,8 @@
   // A sheet keeps where it was left, per scope, drawing, and domain set: coming
   // back to a drawing should return to the part of it that was being read, and
   // two drawings of one scope have no reason to share a corner of the paper.
-  // A sheet seen for the first time opens whole, never above actual size, so
-  // the first look at a drawing is all of it rather than one corner.
+  // A sheet seen for the first time opens whole where it can be read whole,
+  // never above actual size, so the first look is all of it, not one corner.
   function rememberViewport() {
     if (isReportView()) {
       const host = $("report"); Object.assign(reportState(), {top:host.scrollTop, left:host.scrollLeft});
@@ -521,14 +525,14 @@
     if (key === shownViewport) { applyZoom(); return; }
     shownViewport = key;
     const saved = viewports.get(key);
-    if (!saved) { fitToView(); return; }
+    if (!saved) { fitToView(OPEN_ZOOM); return; }
     zoom = saved.zoom; applyZoom();
     $("components").scrollTo(saved.left, saved.top);
   }
-  function fitToView() {
+  function fitToView(floor = MIN_ZOOM) {
     if (!lastLayout) return;
     const stage = $("components");
-    zoom = Math.max(MIN_ZOOM, Math.min(1,(stage.clientWidth-20)/lastLayout.width,(stage.clientHeight-20)/lastLayout.height));
+    zoom = Math.max(floor, Math.min(1,(stage.clientWidth-20)/lastLayout.width,(stage.clientHeight-20)/lastLayout.height));
     applyZoom(); stage.scrollTo(0,0);
   }
   function renderHighlightStatus() {
@@ -662,7 +666,7 @@
   });
   $("zoom-in").addEventListener("click",()=>zoomTo(zoom*1.25));
   $("zoom-out").addEventListener("click",()=>zoomTo(zoom/1.25));
-  $("fit").addEventListener("click",fitToView);
+  $("fit").addEventListener("click",() => fitToView());
   // The drawing is browsed the way any graphical canvas is: the wheel zooms
   // about the pointer, and a right drag pans, so a large sheet never needs a
   // scrollbar and the left button stays free to select. Scrollbars stay
