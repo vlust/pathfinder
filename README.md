@@ -19,6 +19,22 @@ and compare design changes.
 - [Connectivity engine design and open questions](docs/pathfinder.md)
 - [End-to-end engineering vision](docs/vision.md)
 
+## Development environment
+
+With Nix and flakes enabled, enter the pinned development shell from the
+repository root:
+
+```sh
+nix develop
+```
+
+It provides Rust, Cargo, rustfmt, Clippy, rust-analyzer, and Node.js 22 (with npm)
+for the viewer tests. The shell also includes a C compiler through `mkShell`.
+Run the existing Cargo commands inside it; no global Rust installation is needed.
+To give Zed the same environment, launch it from the shell with `zed .`.
+
+Update the pinned tools with `nix flake update`.
+
 ## Build the example
 
 From the repository root, with stable Rust installed:
