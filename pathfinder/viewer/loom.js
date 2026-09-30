@@ -195,7 +195,7 @@ const PFLoom = (() => {
       const group = svg("g", {"data-placed": point.instance,
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`,
         class: followed || selected ? "on-trace" : ""});
-      const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h,
+      const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h, rx: 4,
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.select("instances", point.instance));
       rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);

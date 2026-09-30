@@ -245,22 +245,27 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   // over the same route, and both carry the segment they belong to.
   const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
     .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.segmentId,node.getAttribute('d')])));
+  // A spine turns on eased corners; the control point of each turn is the
+  // corner itself, so the two controls name the spine and the row it reaches.
   const spineOf=d=>{
-    const bend=/H (-?[\d.]+) V (-?[\d.]+) H (-?[\d.]+)$/.exec(d);
-    return bend && {x:Number(bend[1]),y:Number(bend[2]),end:Number(bend[3])};
+    const corners=[...d.matchAll(/Q(-?[\d.]+),(-?[\d.]+)/g)].map(m=>({x:Number(m[1]),y:Number(m[2])}));
+    const end=/(-?[\d.]+),(-?[\d.]+)$/.exec(d);
+    const level=/^M(-?[\d.]+),(-?[\d.]+) L(-?[\d.]+),\2 L(-?[\d.]+),\2$/.exec(d);
+    if (level) return {x:Number(level[3]),y:Number(level[2]),end:Number(level[4])};
+    return corners.length===2 && corners[0].x===corners[1].x ? {x:corners[0].x,y:corners[1].y,end:Number(end[1])} : null;
   };
   // A jumper bar is one node. Its pins reach one spine rather than converging
   // on whichever of them the segments happen to name.
   const jumper=Object.values(await routes('plant/CAB-IO/X1.J'));
   assert.equal(jumper.length,4);
-  assert(jumper.every(d=>!d.includes(' L ')),`a node is drawn orthogonally: ${jumper}`);
+  assert(jumper.every(d=>spineOf(d)),`a node is drawn orthogonally: ${jumper}`);
   assert.equal(new Set(jumper.map(d=>spineOf(d).x)).size,1,'the pins of one node share one spine');
   assert.equal(new Set(jumper.map(d=>spineOf(d).end)).size,1,'and the spine reaches the pin they are all on');
   // Two pins on the same side were joined along the border, where a line has
   // nothing to be seen against. Those routes now bend into the box. The supply
   // points of an analog terminal are the case: one node down one column.
   const chain=Object.values(await routes('plant/CAB-IO/K3'));
-  const start=d=>Number(/^M (-?[\d.]+)/.exec(d)[1]);
+  const start=d=>Number(/^M ?(-?[\d.]+)/.exec(d)[1]);
   const sameSide=chain.filter(d=>spineOf(d) && spineOf(d).end===start(d));
   assert(sameSide.length,`a terminal joins pins that sit on one side: ${chain}`);
   for (const d of sameSide)

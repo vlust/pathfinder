@@ -201,10 +201,10 @@ const PFAssembly = (() => {
     // Routes first, so the hardware they run between sits on top of them.
     for (const edge of laid.edges || []) {
       const {carrier, link} = graph.edges.find(one => one.id === edge.id);
-      const d = (edge.sections || []).map(section =>
-        [`M ${section.startPoint.x} ${section.startPoint.y}`,
-          ...(section.bendPoints || []).map(point => `L ${point.x} ${point.y}`),
-          `L ${section.endPoint.x} ${section.endPoint.y}`].join(" ")).join(" ");
+      // A bundle bends on a wider arc than a single conductor, as it does in
+      // the cabinet: the radius follows the weight of what is being bent.
+      const d = (edge.sections || []).map(section => PFUI.roundedPath(
+        [section.startPoint, ...(section.bendPoints || []), section.endPoint], 14)).join(" ");
       if (!d) continue;
       const domains = carrierDomains(ctx, carrier);
       const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
@@ -295,7 +295,7 @@ const PFAssembly = (() => {
       });
       const group = svg("g", {"data-equipment": body.id, transform: `translate(${node.x},${node.y})`,
         class: followed || selected ? "on-trace" : ""});
-      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height,
+      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 5,
         class: `box ${body.instance.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
           ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(shape, () => ctx.select("instances", body.id));

@@ -5,7 +5,11 @@
  * instances, ports, and conductors they are both drawings of.
  */
 const PFSchematic = (() => {
-  const {svg, activate, short, localName, domainLabel, wrapText} = PFUI;
+  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath} = PFUI;
+  // How far a wire's corner is eased, in drawing units: enough to read as a
+  // bend in a conductor, small enough that neighbouring runs stay parallel.
+  const CORNER = 8;
+  const round = value => Math.round(value * 100) / 100;
   const elk = new ELK();
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
@@ -95,7 +99,9 @@ const PFSchematic = (() => {
       const from = at.get(a.id), to = at.get(b.id), x = spine.get(find(a.id));
       return [segment.id, x === undefined
         ? `M ${from.x} ${from.y} L ${to.x} ${to.y}`
-        : `M ${from.x} ${from.y} H ${x} V ${to.y} H ${to.x}`];
+        // A pin level with its spine still names the spine it meets.
+        : from.y === to.y ? `M${from.x},${from.y} L${x},${from.y} L${to.x},${to.y}`
+        : roundedPath([from, {x, y:from.y}, {x, y:to.y}, to], CORNER / 2)];
     }));
   }
   // ELK routes orthogonal polylines. Mark their intersections using authored
@@ -145,17 +151,29 @@ const PFSchematic = (() => {
       const end = span.horizontal ? {x:mark.x+direction*radius,y:mark.y} : {x:mark.x,y:mark.y+direction*radius};
       const control = span.horizontal ? {x:mark.x,y:mark.y-2*radius} : {x:mark.x+2*radius,y:mark.y};
       const curve = `Q${control.x},${control.y} ${end.x},${end.y}`;
-      const jump = {...mark, start, curve, d:`M${start.x},${start.y} ${curve}`};
+      const jump = {...mark, start, end, curve, d:`M${start.x},${start.y} ${curve}`};
       span.jumps.push(jump); bridges.push(jump);
     }
+    // A route turns on a small arc rather than a mitre. The arc gives way to
+    // everything that has a claim on the corner: half of either leg, so a jog
+    // stays a jog, and any jump that sits close to the bend.
+    const clearance = (span, from) => Math.min(...span.jumps.map(jump =>
+      Math.min(...[jump.start, jump.end].map(p => Math.hypot(p.x-from.x, p.y-from.y)))), Infinity);
     const paths = new Map();
     for (const [section, spans] of sections) {
       let d = `M${section.startPoint.x},${section.startPoint.y}`;
-      for (const span of spans) {
+      for (const span of spans)
         span.jumps.sort((a,b)=>Math.hypot(a.x-span.a.x,a.y-span.a.y)-Math.hypot(b.x-span.a.x,b.y-span.a.y));
+      spans.forEach((span, i) => {
         for (const jump of span.jumps) d += ` L${jump.start.x},${jump.start.y} ${jump.curve}`;
-        d += ` L${span.b.x},${span.b.y}`;
-      }
+        const next = spans[i+1];
+        const r = next && next.length && span.length && span.horizontal !== next.horizontal
+          ? Math.min(CORNER, span.length/2, next.length/2, clearance(span, span.b), clearance(next, next.a)) : 0;
+        if (r < .5) { d += ` L${span.b.x},${span.b.y}`; return; }
+        const toward = (p, q, t) => ({x:round(p.x+(q.x-p.x)/Math.hypot(q.x-p.x,q.y-p.y)*t), y:round(p.y+(q.y-p.y)/Math.hypot(q.x-p.x,q.y-p.y)*t)});
+        const inAt = toward(span.b, span.a, r), outAt = toward(next.a, next.b, r);
+        d += ` L${inAt.x},${inAt.y} Q${span.b.x},${span.b.y} ${outAt.x},${outAt.y}`;
+      });
       paths.set(section,d);
     }
     return {paths, bridges, junctions};
@@ -407,7 +425,7 @@ const PFSchematic = (() => {
           }
           canvas.appendChild(group); continue;
         }
-        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:0,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
+        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>ctx.enter(path)); }
         group.appendChild(rect);
         // Pins of one node share their spine, so a followed or changed segment
@@ -451,6 +469,11 @@ const PFSchematic = (() => {
           });
           group.appendChild(svg("title",{},`${path}\n${caption}\nDrawn as ${box.symbol.name}`));
         } else if(!box.junction){
+          // The header band sits just inside the frame so the frame stays one
+          // unbroken line; it stops short of the first contact row.
+          const band=box.purposeLines.length*14+50, w=placed.width, r=4.25, i=.75;
+          group.append(svg("path",{class:"node-header",d:`M${i},${band} V${i+r} Q${i},${i} ${i+r},${i} H${w-i-r} Q${w-i},${i} ${w-i},${i+r} V${band} Z`}),
+            svg("path",{class:"node-rule",d:`M0,${band} H${w}`}));
           const subtitle = box.boundary ? `${localName(path)} · ${box.field}` : box.identity.type;
           group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?`${box.field} · to parent`:localName(path),28)),
             svg("text",{x:12,y:42,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),

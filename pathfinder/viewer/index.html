@@ -6,44 +6,67 @@
   <title>Pathfinder</title>
   <style>
     :root {
-      font:14px var(--mono);
+      /* The interface speaks in a plain sans; anything the design itself
+         names — a tag, a pin, a net — is set in mono, so a reader can tell at
+         a glance which words they could search for or type into a source. */
+      font:13px/1.45 var(--sans);
       color-scheme:light;
-      --paper:#fffdf3; --surface:#f4f1e7; --ink:#252622; --muted:#68685e;
-      --line:#cac7bb; --control-line:#8a897d; --hover:#eae7dc; --selection:#e1dfd2;
-      --electrical:#087d83; --fluidic:#a85a18; --harness:#3550a8; --highlight:#7b34c0;
-      --wash:#7b34c016; --faded:.36;
-      --added:#317344; --removed:#b13c49; --changed:#8a6815;
+      /* Neutral graphite on white. The sheet sits a step below the panels so
+         hardware reads as objects laid on it; nothing in the chrome is warm,
+         which leaves colour free to mean domains, insulation and the trace. */
+      --paper:#ffffff; --sheet:#f4f5f7; --surface:#f0f2f5; --ink:#12151a; --muted:#5d6471;
+      --line:#e2e5ea; --control-line:#c9ced6; --frame:#8e96a3; --hover:#eceef2; --selection:#e3e7ee;
+      --grid:#dfe2e7; --symbol:#2a2f37;
+      --electrical:#0a78b8; --fluidic:#cf5f10; --harness:#5b6474; --highlight:#4f3ff0;
+      --wash:#4f3ff012; --halo:#4f3ff02e; --faded:.3;
+      --added:#18804a; --removed:#d02e45; --changed:#a86d05;
+      --shadow:0 1px 2px #12151a14,0 2px 8px #12151a0d;
+      --radius:6px;
+      --sans:"Inter","Inter Variable","IBM Plex Sans","Segoe UI",system-ui,"Noto Sans",sans-serif;
       --mono:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,"Cascadia Code","Liberation Mono",monospace;
       color:var(--ink); background:var(--paper);
     }
     :root[data-theme=dark] {
       color-scheme:dark;
-      --paper:#262725; --surface:#2e302d; --ink:#eeeee5; --muted:#b1b3a8;
-      --line:#50534c; --control-line:#83877a; --hover:#393c35; --selection:#45493f;
-      --electrical:#76c9c7; --fluidic:#e6ac72; --harness:#8fb0f2; --highlight:#cfa4ff;
-      --wash:#cfa4ff26; --faded:.3;
-      --added:#9dca90; --removed:#ef9298; --changed:#dec477;
+      /* Dark is neutral grey on near-black with no hue in it, for the same
+         reason light has no warmth: colour on the sheet is kept for meaning. */
+      --paper:#171717; --sheet:#0f0f0f; --surface:#202020; --ink:#ededed; --muted:#a1a1a1;
+      --line:#2a2a2a; --control-line:#3d3d3d; --frame:#636363; --hover:#232323; --selection:#2d2d2d;
+      --grid:#1e1e1e; --symbol:#c2c2c2;
+      --electrical:#45b4f0; --fluidic:#f39440; --harness:#8f8f8f; --highlight:#a499ff;
+      --wash:#a499ff14; --halo:#a499ff40; --faded:.28;
+      --added:#5fd08a; --removed:#ff6b7d; --changed:#f2c14e;
+      --shadow:0 1px 2px #0008,0 4px 14px #0006;
     }
     * { box-sizing:border-box; }
     [hidden] { display:none !important; }
     body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; }
     button,input,select { font:inherit; }
-    button { color:inherit; background:var(--paper); border:1px solid var(--control-line); border-radius:2px; padding:.4rem .65rem; cursor:pointer; }
+    button { color:inherit; background:var(--paper); border:1px solid var(--control-line); border-radius:var(--radius); padding:.36rem .7rem; cursor:pointer; }
     button:hover { background:var(--hover); }
-    :focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
-    header { padding:.9rem 1.3rem; border-bottom:1px solid var(--line); display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }
-    h1,h2,h3 { font-family:var(--mono); }
-    h1 { font-size:1.05rem; margin:0; letter-spacing:.06em; }
-    h2 { font-size:.95rem; margin:.3rem 0 1rem; }
-    h3 { font-size:.85rem; }
+    :focus-visible { outline:2px solid var(--highlight); outline-offset:2px; }
+    header { padding:0 1rem; height:48px; border-bottom:1px solid var(--line); display:flex; gap:.9rem; align-items:center; flex-wrap:wrap; }
+    h1,h2,h3 { font-family:var(--sans); letter-spacing:-.005em; }
+    /* The mark is two contacts and the run between them: the one thing every
+       sheet in this viewer draws. */
+    h1 { font-size:.95rem; margin:0; font-weight:650; display:flex; align-items:center; gap:.55rem; }
+    h1::before { content:""; width:22px; height:12px; flex:none; background:
+      radial-gradient(circle at 3px 9px,var(--ink) 2.4px,transparent 2.9px),
+      radial-gradient(circle at 19px 3px,var(--ink) 2.4px,transparent 2.9px),
+      linear-gradient(var(--ink),var(--ink)) 3px 8.25px/8px 1.5px no-repeat,
+      linear-gradient(var(--ink),var(--ink)) 11px 2.25px/8px 1.5px no-repeat,
+      linear-gradient(var(--ink),var(--ink)) 10.25px 2.25px/1.5px 7.5px no-repeat; }
+    h2 { font-size:.95rem; font-weight:650; margin:.3rem 0 1rem; }
+    h3 { font-size:.85rem; font-weight:650; }
     p { line-height:1.5; }
-    #summary { color:var(--muted); margin:0; font-size:.85rem; }
-    #live { margin-left:auto; color:var(--muted); font-size:.8rem; }
+    #summary { color:var(--muted); margin:0; font-size:.8rem; padding-left:.9rem; border-left:1px solid var(--line); }
+    #live { margin-left:auto; color:var(--muted); font-size:.75rem; display:inline-flex; align-items:center; gap:.4rem; }
+    #live::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--frame); }
     .appearance { display:flex; align-items:center; gap:.5rem; }
-    .appearance label { margin:0; color:var(--muted); font-size:.8rem; }
-    .appearance select { width:auto; padding:.3rem .45rem; font-size:.85rem; }
-    .workspace { display:grid; grid-template-columns:280px minmax(320px,1fr) 340px; flex:1; min-height:0; }
-    .workspace.validation-focus { grid-template-columns:280px minmax(320px,1fr); }
+    .appearance label { margin:0; color:var(--muted); font-size:.75rem; }
+    .appearance select { width:auto; padding:.28rem .45rem; font-size:.8rem; }
+    .workspace { display:grid; grid-template-columns:272px minmax(320px,1fr) 360px; flex:1; min-height:0; }
+    .workspace.validation-focus { grid-template-columns:272px minmax(320px,1fr); }
     aside { padding:1rem; overflow:auto; }
     .sidebar { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     .inspector { border-left:1px solid var(--line); padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
@@ -53,9 +76,9 @@
        resizable because how much room a face deserves is the reader's call. */
     #preview:not([hidden]) { display:flex; flex-direction:column; gap:.5rem; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
     #preview-choices { display:flex; flex-wrap:wrap; gap:.35rem; }
-    .view-choice,.drawing-choice { background:transparent; border:1px solid var(--control-line); color:var(--muted); border-radius:2px; padding:.25rem .5rem; font:.75rem var(--mono); cursor:pointer; }
-    .view-choice[aria-pressed=true],.drawing-choice[aria-pressed=true] { color:var(--ink); border-color:var(--ink); }
-    #preview-frame { resize:vertical; overflow:hidden; height:34vh; min-height:110px; max-height:70vh; background:var(--surface); border:1px solid var(--line); }
+    .view-choice,.drawing-choice { background:transparent; border:1px solid var(--line); color:var(--muted); border-radius:999px; padding:.2rem .6rem; font:.72rem var(--sans); cursor:pointer; }
+    .view-choice[aria-pressed=true],.drawing-choice[aria-pressed=true] { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+    #preview-frame { resize:vertical; overflow:hidden; height:34vh; min-height:110px; max-height:70vh; background:var(--sheet); border:1px solid var(--line); border-radius:var(--radius); }
     #preview-canvas { display:block; width:100%; height:100%; }
     .view-art { fill:none; stroke:var(--ink); stroke-width:1.1; vector-effect:non-scaling-stroke; }
     .view-art.fill-surface { fill:var(--paper); }
@@ -76,59 +99,87 @@
     #preview-note { margin:0; }
     #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
     main { min-width:0; min-height:0; display:flex; flex-direction:column; }
-    input,select { width:100%; background:var(--paper); border:1px solid var(--control-line); color:inherit; border-radius:2px; padding:.5rem; }
+    input,select { width:100%; background:var(--paper); border:1px solid var(--control-line); color:inherit; border-radius:var(--radius); padding:.45rem .6rem; }
+    input:hover,select:hover { border-color:var(--frame); }
+    input[type=search] { padding-left:1.9rem; background:var(--surface) no-repeat .6rem 50%/13px 13px; border-color:transparent;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238e96a3' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
+    input[type=search]:focus { background-color:var(--paper); border-color:var(--control-line); }
     input::placeholder { color:var(--muted); opacity:1; }
-    label { font-size:.85rem; display:block; margin:.6rem 0 .35rem; }
+    label { font-size:.8rem; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
     input[type=checkbox] { width:auto; accent-color:var(--ink); }
-    .sidebar h2 { margin:.9rem 0 .4rem; }
+    .sidebar h2 { margin:1.1rem 0 .3rem; font-size:.75rem; color:var(--muted); font-weight:600; }
     .tree-hint { font-size:.7rem; margin:0 0 .65rem; color:var(--muted); }
     #tree-scroll { flex:1; min-height:0; overflow:auto; padding:3px; }
     #instances, #instances ul { list-style:none; margin:0; padding:0; }
-    #instances ul { margin-left:10px; padding-left:13px; border-left:1px solid var(--control-line); }
+    /* Nesting is drawn as the same eased elbow a wire takes on the sheet. */
+    #instances ul { margin-left:10px; padding-left:12px; }
     #instances li { position:relative; }
-    #instances ul > li::before { content:""; position:absolute; left:-13px; top:15px; width:13px; border-top:1px solid var(--control-line); }
-    .tree-row { display:flex; align-items:center; min-height:30px; }
-    #instances button { background:transparent; border:0; border-radius:0; text-align:left; font:.85rem var(--mono); }
-    #instances button:hover { background:var(--hover); }
-    #instances .tree-toggle, #instances .tree-open, .tree-spacer { flex:0 0 22px; width:22px; padding:.25rem 0; text-align:center; }
-    #instances .tree-open { color:var(--muted); }
-    #instances .tree-select { flex:1; min-width:0; padding:.35rem .3rem; overflow-wrap:anywhere; }
+    #instances ul > li::before { content:""; position:absolute; left:-12px; top:-2px; width:9px; height:17px; border:solid var(--line); border-width:0 0 1px 1px; border-bottom-left-radius:6px; }
+    #instances ul > li:not(:last-child)::after { content:""; position:absolute; left:-12px; top:0; bottom:0; border-left:1px solid var(--line); }
+    .tree-row { display:flex; align-items:center; min-height:28px; border-radius:var(--radius); margin:1px 0; }
+    .tree-row:hover { background:var(--hover); }
+    #instances button { background:transparent; border:0; border-radius:var(--radius); text-align:left; font:.8rem var(--mono); }
+    #instances button:hover { background:transparent; }
+    #instances .tree-toggle, #instances .tree-open, .tree-spacer { flex:0 0 22px; width:22px; padding:.2rem 0; text-align:center; color:var(--muted); font-size:.7rem; }
+    #instances .tree-toggle { font-size:0; position:relative; height:22px; }
+    #instances .tree-toggle::before { content:""; position:absolute; left:8px; top:7.5px; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); transition:transform .15s; }
+    #instances .tree-toggle[aria-expanded=true]::before { transform:translate(-1px,-1.5px) rotate(45deg); }
+    #instances .tree-toggle:hover { color:var(--ink); }
+    /* Opening a drawing is offered where the pointer is, not on every row. It
+       stays in the tab order and shows itself when reached from the keyboard. */
+    #instances .tree-open { opacity:0; font-size:.8rem; }
+    .tree-row:hover .tree-open,#instances .tree-open:focus-visible { opacity:1; }
+    #instances .tree-open:hover { color:var(--ink); }
+    #instances .tree-select { flex:1; min-width:0; padding:.3rem .3rem; overflow-wrap:anywhere; }
     #instances .tree-name { display:block; }
     #instances .diff-mark:not(:empty) { display:block; margin:.15rem 0 0; font-size:.65rem; }
     .diff-mark:empty { display:none; }
-    #instances .assembly { font-weight:750; }
-    #instances .selected { background:var(--selection); }
+    #instances .assembly { font-weight:650; }
+    .tree-row:has(.selected) { background:var(--selection); }
     /* A branch the potential passes through is marked in the tree the way it
-       is marked on a sheet, so the two are read as one answer. */
-    .tree-row.on-trace { box-shadow:inset 3px 0 var(--highlight); }
-    .tree-row.on-trace .tree-name { color:var(--highlight); }
+       is marked on a sheet — in the trace ink — so the two are read as one
+       answer. A dot rather than a bar: the tree should not shout louder than
+       the drawing it indexes. */
+    .tree-row.on-trace .tree-name { color:var(--highlight); font-weight:600; }
+    .tree-row.on-trace::after { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:var(--highlight); margin:0 .5rem 0 .2rem; }
     .tree-row.on-trace.selected .tree-name { color:var(--ink); }
-    .tree-viewing { font-size:.6rem; color:var(--muted); padding:0 .25rem; }
-    #instances [aria-current=location] { box-shadow:inset 2px 0 var(--ink); }
+    .tree-viewing { font:600 .62rem var(--sans); color:var(--muted); padding:.1rem .4rem; border:1px solid var(--line); border-radius:999px; margin-right:.2rem; }
+    #instances [aria-current=location] .tree-name { font-weight:700; }
     summary { cursor:pointer; }
     #results { padding:0; list-style:none; margin:0; max-height:220px; overflow:auto; flex-shrink:0; }
-    #results button { text-align:left; overflow-wrap:anywhere; width:100%; margin-top:.3rem; font-size:.8rem; padding:.5rem; }
+    #results button { text-align:left; overflow-wrap:anywhere; width:100%; margin-top:.25rem; font:.78rem var(--mono); padding:.45rem .6rem; border-color:var(--line); }
     .result-name { display:block; }
-    .result-context { display:block; font-size:.7rem; color:var(--muted); margin-top:.3rem; }
-    .toolbar { display:flex; align-items:center; gap:.5rem; padding:.7rem 1rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-    #breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem; flex:1; font-family:var(--mono); }
-    #breadcrumb button { background:transparent; border:0; }
-    #breadcrumb button:hover { background:var(--hover); }
-    #breadcrumb [aria-current=location] { font-weight:700; color:var(--ink); }
+    .result-context { display:block; font:.68rem var(--sans); color:var(--muted); margin-top:.2rem; }
+    .toolbar { display:flex; align-items:center; gap:.35rem; padding:.45rem .75rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+    .toolbar > button,.viewer-help summary { min-width:30px; height:30px; padding:0 .6rem; border-color:var(--line); color:var(--muted); font-size:.8rem; }
+    .toolbar > button:hover,.viewer-help summary:hover { color:var(--ink); }
+    #breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:.1rem; flex:1; font:.85rem var(--mono); color:var(--muted); }
+    #breadcrumb button { background:transparent; border:0; color:var(--muted); padding:.3rem .45rem; }
+    #breadcrumb button:hover { background:var(--hover); color:var(--ink); }
+    #breadcrumb [aria-current=location] { font-weight:650; color:var(--ink); }
     /* The view chooses which question is being asked of this scope; the domain
        toggles choose which connection domains answer it. They are different
        questions, so they are different controls, and both stay visible whether
        or not this scope has the data to answer them. */
-    .view-toolbar { display:flex; align-items:center; gap:1.1rem; padding:.55rem 1rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-    .control-group { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
-    .control-label { color:var(--muted); font-size:.75rem; letter-spacing:.05em; }
-    #view-choices,#domain-choices { display:flex; gap:.35rem; flex-wrap:wrap; }
-    /* Pressed state is weight and a rule as well as colour: which view you are
-       in must be readable without seeing the difference between two inks. */
-    .toolbar-choice { background:transparent; color:var(--muted); min-height:34px; padding:.4rem .7rem; font-size:.8rem; }
-    .toolbar-choice[aria-pressed=true] { color:var(--ink); border-color:var(--ink); font-weight:700; box-shadow:inset 0 -3px var(--ink); }
-    #view-context { color:var(--muted); font-size:.75rem; }
-    #bom-choice { margin-left:.5rem; }
+    .view-toolbar { display:flex; align-items:center; gap:1rem; padding:.45rem .75rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+    .control-group { display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; }
+    .control-label { color:var(--muted); font-size:.72rem; }
+    /* A view is one choice from a set, so the set is one track and the choice
+       is the raised piece of it. Pressed state is a raised surface and weight
+       as well as colour: which view you are in must be readable without
+       seeing the difference between two inks. */
+    #view-choices,#domain-choices,.view-track { display:flex; gap:2px; flex-wrap:wrap; background:var(--surface); padding:2px; border-radius:calc(var(--radius) + 2px); }
+    .toolbar-choice { background:transparent; border:0; color:var(--muted); min-height:28px; padding:.25rem .75rem; font-size:.78rem; border-radius:var(--radius); }
+    .toolbar-choice:hover { background:transparent; color:var(--ink); }
+    .toolbar-choice[aria-pressed=true] { color:var(--ink); background:var(--paper); font-weight:600; box-shadow:var(--shadow); }
+    :root[data-theme=dark] .toolbar-choice[aria-pressed=true] { background:var(--selection); }
+    /* A domain toggle carries a swatch of the ink its connections are drawn
+       in, hollow while that domain is hidden. */
+    [data-domain-choice]::before { content:""; display:inline-block; width:12px; height:0; border-top:2px solid currentColor; vertical-align:middle; margin:-2px .45rem 0 0; opacity:.35; }
+    [data-domain-choice=electrical]::before { color:var(--electrical); }
+    [data-domain-choice=fluidic]::before { color:var(--fluidic); }
+    [data-domain-choice][aria-pressed=true]::before { opacity:1; }
+    #view-context { color:var(--muted); font-size:.72rem; margin-left:auto; }
     #report { flex:1; min-height:0; overflow:auto; padding:1rem; }
     #report h2 { margin:0 0 .8rem; }
     .report-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.5rem; }
@@ -137,17 +188,18 @@
     .report-controls .report-action { min-height:36px; font-size:.8rem; }
     .report-summary { font-weight:700; }
     .bom-assembly { margin:1rem 0; }
-    .bom-assembly > summary { padding:.7rem; background:var(--surface); font-weight:700; }
+    .bom-assembly > summary { padding:.6rem .8rem; background:var(--surface); font-weight:650; border-radius:var(--radius); }
     .bom-table { width:100%; border-collapse:collapse; font-size:.8rem; }
-    .bom-table th,.bom-table td { padding:.65rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-    .bom-table th { white-space:nowrap; }
+    .bom-table th,.bom-table td { padding:.55rem .65rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    .bom-table th { white-space:nowrap; color:var(--muted); font-weight:500; }
     .bom-table td:not(:first-child) { min-width:85px; }
     .bom-table td:first-child { min-width:230px; max-width:440px; overflow-wrap:anywhere; }
     .bom-table tr.selected { background:var(--selection); box-shadow:inset 3px 0 var(--highlight); }
-    .bom-table .link { text-align:left; font-weight:700; min-height:32px; }
+    .bom-table .link { text-align:left; font:650 .8rem var(--mono); min-height:32px; }
     .bom-spec,.bom-sources { margin-top:.4rem; color:var(--muted); font-size:.7rem; overflow-wrap:anywhere; }
+    .bom-spec { font-family:var(--mono); font-size:.66rem; }
     .bom-sources { max-height:4rem; overflow:auto; }
-    #view-notice { margin:0; padding:.6rem 1rem; background:var(--surface); font-size:.75rem; line-height:1.6; }
+    #view-notice { margin:0; padding:.5rem 1rem; background:var(--surface); border-bottom:1px solid var(--line); font-size:.75rem; line-height:1.6; }
     #show-all-domains { margin-left:.5rem; text-decoration:underline; }
     #view-empty { position:absolute; top:1rem; left:1rem; right:1rem; color:var(--muted); }
     #view-empty p { margin:0 0 .8rem; max-width:56ch; }
@@ -158,12 +210,15 @@
     /* A carrier is a connection you can open. It is drawn as the bundle it is —
        one heavy route rather than a wire per core — because what it contains is
        inside it, not on this sheet. */
-    .carrier-casing { fill:none; stroke:var(--ink); stroke-width:7; stroke-linejoin:round; stroke-linecap:round; }
-    .carrier-fill { fill:none; stroke:var(--paper); stroke-width:4.4; stroke-linejoin:round; stroke-linecap:round; }
-    .carrier.cable .carrier-casing { stroke-width:4.6; }
-    .carrier.cable .carrier-fill { stroke-width:2.4; }
+    /* The casing is the jacket and the fill its sheen: a solid run in the ink
+       of what it is made of, with a lighter core down its length. */
+    .carrier { --kind:var(--ink); }
+    .carrier-casing { fill:none; stroke:var(--kind); stroke-width:7; stroke-linejoin:round; stroke-linecap:round; }
+    .carrier-fill { fill:none; stroke:color-mix(in srgb,var(--kind) 62%,var(--paper)); stroke-width:2.4; stroke-linejoin:round; stroke-linecap:round; }
+    .carrier.cable .carrier-casing { stroke-width:5; }
+    .carrier.cable .carrier-fill { stroke-width:1.2; }
     .carrier-hit { fill:none; stroke:transparent; stroke-width:18; cursor:pointer; }
-    .carrier-label { fill:var(--muted); font-size:10.5px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .carrier-label { fill:var(--muted); font:500 10.5px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
     /* A carrier's colour says what it physically is: a pipe carries a fluid
        line, wiring carries conductors, and a harness is the bundle built to
        carry whatever runs inside it. Weight already says how much it carries,
@@ -172,32 +227,29 @@
        pipe rule comes last. What is happening to a carrier still outranks
        what it is: hidden domains, the followed potential, selection and the
        comparison colours all follow below and win. */
-    .carrier.wiring .carrier-casing { stroke:var(--electrical); }
-    .carrier.wiring .carrier-label { fill:var(--electrical); }
-    .carrier.harness .carrier-casing { stroke:var(--harness); }
-    .carrier.harness .carrier-label { fill:var(--harness); }
-    .carrier.pipe .carrier-casing { stroke:var(--fluidic); stroke-width:6.4; }
-    .carrier.pipe .carrier-fill { stroke-width:3.4; }
-    .carrier.pipe .carrier-label { fill:var(--fluidic); }
-    /* Hover fills the hollow core rather than repainting the casing, so what
-       a carrier is made of survives being pointed at. */
-    .carrier:hover .carrier-fill { stroke:var(--hover); }
+    .carrier.wiring { --kind:var(--electrical); }
+    .carrier.harness { --kind:var(--harness); }
+    .carrier.pipe { --kind:var(--fluidic); }
+    .carrier.pipe .carrier-casing { stroke-width:6.4; }
+    .carrier.pipe .carrier-fill { stroke-width:3.4; stroke:var(--sheet); }
+    .carrier.wiring .carrier-label,.carrier.harness .carrier-label,.carrier.pipe .carrier-label { fill:var(--kind); }
+    /* Hover brightens the core rather than repainting the casing, so what a
+       carrier is made of survives being pointed at. */
+    .carrier:hover .carrier-fill { stroke:var(--paper); }
     .carrier:hover .carrier-label { fill:var(--ink); }
-    .carrier.quiet .carrier-casing { stroke:var(--line); }
-    .carrier.quiet .carrier-label { fill:var(--line); }
-    .carrier.carrying .carrier-casing { stroke:var(--highlight); stroke-width:9; }
-    .carrier.carrying.cable .carrier-casing { stroke-width:6.4; }
-    .carrier.carrying .carrier-label { fill:var(--highlight); }
-    .carrier.selected .carrier-casing { stroke:var(--ink); stroke-width:9; }
-    .carrier.selected.cable .carrier-casing { stroke-width:6.5; }
-    .carrier.added .carrier-casing { stroke:var(--added); }
-    .carrier.removed .carrier-casing { stroke:var(--removed); stroke-dasharray:7 5; }
-    .carrier.changed .carrier-casing { stroke:var(--changed); }
+    .carrier.quiet { --kind:var(--control-line); }
+    .carrier.quiet .carrier-label { fill:var(--control-line); }
+    .carrier.carrying { --kind:var(--highlight); }
+    .carrier.carrying .carrier-casing { filter:drop-shadow(0 0 3px var(--halo)); }
+    .carrier.selected .carrier-casing { stroke:var(--ink); }
+    .carrier.added { --kind:var(--added); }
+    .carrier.removed { --kind:var(--removed); } .carrier.removed .carrier-casing { stroke-dasharray:7 5; }
+    .carrier.changed { --kind:var(--changed); }
     .carrier-hit:focus-visible { stroke:var(--ink); stroke-opacity:.35; }
     /* Where a carrier leaves three or more ends common, they are drawn meeting
        at a point. A ring, never a filled dot: nothing about their meeting joins
        one conductor to another, and no route between them is being claimed. */
-    .carrier-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2.4; cursor:pointer; }
+    .carrier-branch { fill:var(--paper); stroke:var(--ink); stroke-width:2; cursor:pointer; }
     .carrier-branch-point.wiring .carrier-branch { stroke:var(--electrical); }
     .carrier-branch-point.harness .carrier-branch { stroke:var(--harness); }
     .carrier-branch-point.pipe .carrier-branch { stroke:var(--fluidic); }
@@ -215,13 +267,13 @@
     /* A boundary access is where a module is reached from outside. Each kind
        gets its own mark so a connector is not read as a row of terminals; a
        mark says what was recorded and never that two halves mate. */
-    .boundary-mark { fill:var(--paper); stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
+    .boundary-mark { fill:var(--paper); stroke:var(--frame); stroke-width:max(1.4px,var(--hairline)); }
     .boundary-mark.exposed-leads { fill:none; }
     .boundary-detail { fill:none; stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
     .boundary-unresolved { stroke:var(--wire-unknown); stroke-dasharray:3 3; }
     .boundary-unresolved.carrying { stroke:var(--highlight); stroke-width:2.4; }
-    .boundary-label { fill:var(--muted); font-size:11px; pointer-events:none; }
-    .boundary-access[data-access-side="carrier"] .boundary-label { paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; }
+    .boundary-label { fill:var(--muted); font:11px var(--mono); pointer-events:none; }
+    .boundary-access[data-access-side="carrier"] .boundary-label { paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; }
     .boundary-access { cursor:pointer; }
     .boundary-hit { fill:transparent; stroke:none; }
     .boundary-access:hover .boundary-mark { fill:var(--hover); }
@@ -230,24 +282,31 @@
        its place on the drawing: a filter hides connections, not hardware. */
     .boundary-access.quiet .boundary-mark,.boundary-access.quiet .boundary-detail { stroke:var(--line); }
     .boundary-access.quiet .boundary-label { fill:var(--line); }
-    .boundary-access.carrying .boundary-mark { stroke:var(--highlight); stroke-width:2.6; fill:var(--wash); }
-    .boundary-access.carrying .boundary-detail { stroke:var(--highlight); stroke-width:2.6; }
+    .boundary-access.carrying .boundary-mark { stroke:var(--highlight); stroke-width:2; fill:var(--highlight); }
+    .boundary-access.carrying .boundary-detail { stroke:var(--paper); stroke-width:2; }
     .boundary-access.carrying .boundary-label { fill:var(--highlight); }
     .boundary-access.selected .boundary-mark { fill:var(--selection); stroke-width:2.4; }
     .boundary-access.selected .boundary-label { fill:var(--ink); font-weight:700; }
     .boundary-access:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
     .contact-table td:nth-child(2) { color:var(--ink); }
-    .legend { color:var(--muted); font-size:.8rem; padding:.6rem 1rem; display:flex; gap:1rem; flex-wrap:wrap; }
+    /* The key floats on the sheet it explains, out of the way of the toolbar. */
+    main { position:relative; }
+    .legend { color:var(--muted); font-size:.72rem; padding:.3rem .7rem; display:flex; gap:.9rem; flex-wrap:wrap; position:absolute; z-index:2; right:.75rem; bottom:.75rem; max-width:calc(100% - 1.5rem);
+      background:color-mix(in srgb,var(--paper) 88%,transparent); backdrop-filter:blur(6px); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); pointer-events:none; }
+    .legend:not(:has(> :not([hidden]))) { display:none; }
     .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
-    .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; }
-    .legend-domain.logical::before { border-top:1px dashed var(--wire-unknown); }
+    .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; border-radius:2px; }
+    .legend-domain.logical::before { border-top:2px dotted var(--wire-unknown); }
     .legend-domain.logical.domain-ink::before { border-top-color:var(--electrical); }
     #comparison-legend { display:inline-flex; gap:.8rem; }
     .electrical { color:var(--electrical); }
     .fluidic { color:var(--fluidic); }
     /* Scrollbars are noise on a sheet that is browsed by wheel and drag; the
        area still scrolls, so panning and reveal-on-focus keep working. */
-    #components { flex:1; overflow:auto; position:relative; background:var(--paper); overscroll-behavior:contain; scrollbar-width:none; }
+    /* The sheet is a faint dot grid that pans with the drawing, so moving the
+       view reads as moving paper rather than as the hardware sliding about. */
+    #components { flex:1; overflow:auto; position:relative; overscroll-behavior:contain; scrollbar-width:none;
+      background:var(--sheet) radial-gradient(circle,var(--grid) 1px,transparent 1.3px) 0 0/18px 18px local; }
     #components::-webkit-scrollbar { display:none; }
     #components.panning { cursor:grabbing; }
     #components.panning * { cursor:grabbing !important; }
@@ -259,20 +318,27 @@
        lines are floored at one screen pixel (--hairline, set with the zoom) so
        they stay crisp rather than fading to grey. */
     #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
-    #layout-status { padding:.5rem 1rem; margin:0; border-top:1px solid var(--line); font-size:.8rem; color:var(--muted); }
+    #layout-status { padding:.45rem 1rem; margin:0; border-top:1px solid var(--line); font-size:.75rem; color:var(--muted); }
     #layout-status:empty { display:none; }
-    .box { fill:var(--paper); stroke:var(--ink); stroke-width:max(1px,var(--hairline)); }
-    .box.assembly { fill:var(--surface); stroke-width:1.5; }
+    /* Hardware is a card laid on the sheet: a white face, a crisp frame in a
+       neutral grey rather than the ink, and a header band that separates what
+       the part is from the contacts it offers. */
+    .box { fill:var(--paper); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
+    .box:hover { stroke:var(--ink); }
+    .box.assembly { stroke-width:1.5; }
     .box.boundary { stroke-dasharray:5 4; fill:var(--surface); }
-    .node-title { fill:var(--ink); font-size:13px; font-weight:650; pointer-events:none; }
-    .node-subtitle,.socket-label { fill:var(--muted); font-size:10px; pointer-events:none; }
+    .node-header { fill:var(--surface); pointer-events:none; }
+    .node-rule { stroke:var(--line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
+    .node-title { fill:var(--ink); font:650 13px var(--mono); pointer-events:none; }
+    .node-subtitle { fill:var(--muted); font:10.5px var(--sans); pointer-events:none; }
+    .socket-label { fill:var(--muted); font:10px var(--mono); pointer-events:none; }
     /* A symbol is line art in the viewer's own palette: the author chooses the
        shape and where connections reach it, never a colour. The frame beneath
        it carries selection and keeps the whole node clickable. */
     .symbol { pointer-events:none; }
-    .symbol path { fill:none; stroke:var(--ink); stroke-width:max(1.4px,var(--hairline)); }
-    .symbol path.fill-surface { fill:var(--surface); }
-    .symbol path.fill-ink { fill:var(--ink); }
+    .symbol path { fill:none; stroke:var(--symbol); stroke-width:max(1.4px,var(--hairline)); stroke-linejoin:round; }
+    .symbol path.fill-surface { fill:var(--paper); }
+    .symbol path.fill-ink { fill:var(--symbol); }
     .symbol.highlight path { stroke:var(--highlight); stroke-width:max(2.4px,calc(2.2 * var(--hairline))); }
     .symbol.added path { stroke:var(--added); }
     .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
@@ -282,19 +348,20 @@
     .box.symbol-frame { fill:transparent; stroke:none; }
     .box.symbol-frame.selected { fill:var(--selection); stroke:var(--ink); stroke-width:1; }
     .caption { pointer-events:auto; cursor:pointer; }
-    .caption,.anchor-label { paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; }
-    .socket { fill:var(--paper); stroke:var(--electrical); stroke-width:2; cursor:pointer; }
+    .caption,.anchor-label { paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; }
+    .socket { fill:var(--paper); stroke:var(--electrical); stroke-width:1.6; cursor:pointer; }
+    .socket:hover { fill:currentColor; }
     .socket.fluidic { stroke:var(--fluidic); }
-    .edge { fill:none; stroke:var(--electrical); stroke-width:max(1.4px,var(--hairline)); cursor:pointer; }
+    .edge { fill:none; stroke:var(--electrical); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
     .edge.fluidic { stroke:var(--fluidic); }
     /* A bundle carries more conductors, not more current: its label says how
        many. Weight is reserved for the followed potential. */
-    .edge.bundle { stroke-width:max(1.4px,var(--hairline)); }
+    .edge.bundle { stroke-width:max(1.5px,var(--hairline)); }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
     .crossing-cut { fill:none; stroke:black; stroke-linecap:butt; }
     .parent-net { cursor:pointer; }
     .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
-    .net-tag-label { fill:var(--muted); font-size:10px; }
+    .net-tag-label { fill:var(--muted); font:10px var(--mono); }
     .parent-net:hover .net-tag-label { text-decoration:underline; }
     .parent-net.highlight .net-tag-tip { stroke:var(--highlight); }
     .parent-net.highlight .net-tag-label { fill:var(--highlight); }
@@ -318,7 +385,8 @@
        reach its lettering, so it shows focus the way it shows hover. */
     #canvas path:focus-visible { stroke:var(--ink); stroke-opacity:.4; }
     .parent-net:focus-visible .net-tag-label { fill:var(--ink); text-decoration:underline; }
-    .edge-label { fill:var(--ink); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .edge-label { fill:var(--muted); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .on-trace > .edge-label { fill:var(--highlight); font-weight:600; }
     /* A conductor is a plain line in its insulation colour. The focus and the
        comparison rules name two classes where this names one, so they outrank
        it: following, selection and comparison recolour a conductor the way
@@ -334,30 +402,33 @@
       --wire-BK:#5c5c5c; --wire-BN:#a3653c; --wire-RD:#e24a47; --wire-GN:#33a152;
       --wire-BU:#3f7fe6; --wire-VT:#a764cc; --wire-WH:#ffffff; --wire-SR:#bfc3c7; --wire-SN:#bfc3c7;
       --wire-GY:#969696; --wire-YE:#f5d52b; --wire-OG:#ef831d; --wire-PK:#ef91b4; --wire-TQ:#35b8b0; }
-    .wire-paint { fill:none; stroke:var(--wire); stroke-width:max(1.8px,var(--hairline)); stroke-linejoin:round; pointer-events:none; }
+    .wire-paint { fill:none; stroke:var(--wire); stroke-width:max(1.8px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; pointer-events:none; }
     .wire-stripe:is(.highlight,.selected,.added,.removed,.changed) { display:none; }
     .wire-paint-group { pointer-events:none; }
     /* Continuity the design states without an authored conductor. It carries no
        casing and no insulation colour, so it reads as a note about the net
        rather than as a wire someone can strip and crimp. */
-    .edge.logical-link { stroke:var(--wire-unknown); stroke-width:max(1.2px,var(--hairline)); stroke-dasharray:3 3; }
+    /* Dotted, on round caps, so it reads as a line of points rather than as a
+       broken wire. While traced it closes up into short dashes: still not a
+       conductor, but one continuous path to the eye. */
+    .edge.logical-link { stroke:var(--wire-unknown); stroke-width:max(1.5px,var(--hairline)); stroke-dasharray:0 4; stroke-linecap:round; }
     .edge.logical-link.domain-ink { stroke:var(--electrical); }
-    .edge.logical-link.highlight,.edge.logical-link.selected { stroke:var(--highlight); stroke-width:2.4; stroke-dasharray:3 3; }
+    .edge.logical-link.highlight,.edge.logical-link.selected { stroke:var(--highlight); stroke-width:max(2.4px,calc(2 * var(--hairline))); stroke-dasharray:6 3.5; }
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
-    .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:3 3; }
+    .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:0 4; }
     /* A run of harness is neither a wire nor a net, so it is drawn as neither.
        The envelope is the bundle itself: hollow, heavy, and in the harness ink
        a carrier of the same kind takes on the sheet above, with the conductors
        inside it exposed only when one is being followed. */
-    .route-casing { fill:none; stroke:var(--harness); stroke-width:20; stroke-linecap:round; }
-    .route-fill { fill:none; stroke:var(--surface); stroke-width:17; stroke-linecap:round; pointer-events:none; }
-    .route-casing.selected { stroke:var(--ink); stroke-width:24; }
-    .route-casing.carrying { stroke:var(--highlight); stroke-width:24; }
+    .route-casing { fill:none; stroke:var(--harness); stroke-width:20; stroke-linecap:round; stroke-linejoin:round; }
+    .route-fill { fill:none; stroke:color-mix(in srgb,var(--harness) 72%,var(--paper)); stroke-width:16; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+    .route-casing.selected { stroke:var(--ink); }
+    .route-casing.carrying { stroke:var(--highlight); filter:drop-shadow(0 0 4px var(--halo)); }
     .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:4.6; stroke-linecap:butt; pointer-events:none; }
     .route-conductor { fill:none; stroke-width:2.8; stroke-linecap:butt; pointer-events:none; }
     .route-hit { fill:transparent; stroke:none; cursor:pointer; }
-    .route-label { fill:var(--ink); font-size:11px; paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
-    .route-point-label { fill:var(--muted); font-size:10px; paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+    .route-label { fill:var(--ink); font:11px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .route-point-label { fill:var(--muted); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
     /* A breakout is a place in the harness, not a component and not a joint. */
     .route-branch { fill:var(--paper); stroke:var(--harness); stroke-width:2.4; stroke-dasharray:5 3; cursor:pointer; }
     .route-branch.selected { fill:var(--selection); stroke:var(--ink); }
@@ -367,7 +438,7 @@
     /* A carrier key names a kind of run, not a domain: it appears only on a
        sheet that actually draws one. */
     .legend-carrier { display:inline-flex; align-items:center; gap:.4rem; }
-    .legend-carrier::before { content:""; width:1.2rem; border-top:4px solid currentColor; }
+    .legend-carrier::before { content:""; width:1.2rem; border-top:4px solid currentColor; border-radius:3px; }
     .legend-carrier.harness { color:var(--harness); }
     .legend-carrier.wiring { color:var(--electrical); }
     .legend-carrier.pipe { color:var(--fluidic); }
@@ -396,21 +467,24 @@
      * multiple of the hairline so the mark survives being zoomed away from.
      * During a comparison the change colours still win, and the trace falls
      * back to weight alone so neither meaning is lost. */
-    #canvas[data-following] > g:not(.on-trace) { opacity:var(--faded); }
+    /* The rest stands back by losing its colour as well as its weight: a
+       grey sheet with one coloured path on it is legible at any density, where
+       a faded coloured sheet still competes with the trace. */
+    #canvas[data-following] > g:not(.on-trace):not(defs) { opacity:var(--faded); filter:saturate(0); transition:opacity .18s,filter .18s; }
     #canvas[data-following] > g:not(.on-trace) .edge-hit,
     #canvas[data-following] > g:not(.on-trace) .carrier-hit { cursor:pointer; }
     .box.highlight,.socket.highlight,.edge.highlight { stroke:var(--highlight); }
-    .edge.highlight { stroke-width:max(2.6px,calc(2.4 * var(--hairline))); }
-    .box.highlight { stroke-width:max(2.4px,calc(2.2 * var(--hairline))); fill:var(--wash); }
-    .socket.highlight { stroke-width:max(3px,calc(2.6 * var(--hairline))); }
+    .edge.highlight { stroke-width:max(2.4px,calc(2.2 * var(--hairline))); filter:drop-shadow(0 0 2.5px var(--halo)); }
+    .box.highlight { stroke-width:max(1.6px,calc(1.5 * var(--hairline))); }
+    .socket.highlight { fill:var(--highlight); stroke-width:max(1.6px,var(--hairline)); }
     /* Selection is its own mark and a neutral one: it says which object the
        panel is describing and nothing about what that object is connected to.
        Hardware on the potential keeps the trace ink over it, because being
        traced outranks being read. A connection is the exception that proves
        the rule — choosing one follows it, so it is already the potential. */
-    .box.selected { fill:var(--selection); stroke:var(--ink); stroke-width:max(2.6px,calc(2.4 * var(--hairline))); }
-    .box.selected.highlight { stroke:var(--highlight); stroke-width:max(3.2px,calc(3 * var(--hairline))); }
-    .edge.selected { stroke:var(--highlight); stroke-width:max(4.5px,calc(3.6 * var(--hairline))); stroke-dasharray:none; }
+    .box.selected { stroke:var(--ink); stroke-width:max(2px,calc(1.8 * var(--hairline))); filter:drop-shadow(0 2px 6px #12151a24); }
+    .box.selected.highlight { stroke:var(--highlight); }
+    .edge.selected { stroke:var(--highlight); stroke-width:max(3.2px,calc(2.8 * var(--hairline))); stroke-dasharray:none; filter:drop-shadow(0 0 3px var(--halo)); }
     .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
     .box.added,.socket.added,.edge.added { stroke:var(--added); }
     .box.removed,.socket.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
@@ -418,7 +492,7 @@
     .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
     .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
-    .wire-swatch { vertical-align:middle; margin-right:.4rem; border:1px solid var(--line); flex:0 0 auto; }
+    .wire-swatch { vertical-align:middle; margin-right:.4rem; border:1px solid var(--line); border-radius:2px; flex:0 0 auto; }
     .wire-swatch.blank { display:inline-block; width:22px; height:10px; border-color:transparent; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
     .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
@@ -433,68 +507,83 @@
     .finding.fail { border-left-color:var(--removed); }
     .finding.insufficient { border-left-color:var(--changed); }
     .finding.pass { border-left-color:var(--added); }
-    .finding-outcome { display:block; font-size:.7rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .finding-outcome { display:block; font-size:.72rem; font-weight:600; color:var(--muted); }
     .finding-message { display:block; margin:.15rem 0; }
     .finding-where { display:flex; flex-wrap:wrap; gap:.1rem .7rem; margin:.2rem 0 0; }
     .finding-where .link { font-size:.75rem; color:var(--muted); }
     .record-list li { margin:.3rem 0; }
-    .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; margin:1rem 0; font-size:.78rem; }
-    .pin-table caption { text-align:left; font-weight:700; margin-bottom:.5rem; }
-    .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:.4rem .3rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+    /* A contact table is a card like the hardware it lists: one frame, a
+       header band, hairline rows. Pins and nets are identifiers, so mono. */
+    .pin-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin:1rem 0; font-size:.76rem; border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; }
+    .pin-table caption { text-align:left; font-weight:650; margin-bottom:.5rem; font-size:.8rem; }
+    .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:.4rem .55rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+    .pin-table tr:last-child > * { border-bottom:0; }
+    .pin-table td { font-family:var(--mono); }
     .pin-table th { color:var(--muted); font-weight:500; }
     .pin-table thead th:first-child { width:24%; }
     .pin-table:not(.contact-table) thead th:first-child { width:32%; }
-    .pin-table .pin-group th { padding-top:.75rem; color:var(--ink); font-weight:700; }
+    .pin-table .pin-group th { padding-top:.7rem; color:var(--ink); font:650 .76rem var(--mono); background:var(--paper); }
     .pin-table .link { font-size:inherit; }
     .pin-table thead { background:var(--surface); }
     .pin-table .net-row { cursor:pointer; }
     .pin-table .net-row:hover { background:var(--hover); }
-    .pin-table .net-row.highlight { background:color-mix(in srgb,var(--highlight) 13%,var(--paper)); }
-    .pin-table .net-row.highlight td:first-child { box-shadow:inset 3px 0 var(--highlight); }
+    .pin-table .net-row.highlight { background:color-mix(in srgb,var(--highlight) 9%,var(--paper)); }
+    .pin-table .net-row.highlight td { color:var(--highlight); }
+    .pin-table .net-row.highlight td:first-child { box-shadow:inset 2px 0 var(--highlight); }
     .pin-table .net-row td { vertical-align:middle; padding:.3rem .5rem; }
     .pin-table .net-row td.net-cell { display:flex; align-items:center; gap:.45rem; }
     .net-name { overflow-wrap:anywhere; }
     .net-select { display:block; width:100%; border:0; background:transparent; padding:.2rem 0; text-align:left; font:inherit; }
-    .net-select[aria-pressed=true] { color:var(--highlight); font-weight:700; }
+    .net-select[aria-pressed=true] { color:var(--highlight); font-weight:650; }
     .pin-table .net-link { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--control-line); }
     .pin-table .net-link:hover { text-decoration-color:var(--ink); }
     .viewer-help { position:relative; }
-    .viewer-help summary { border:1px solid var(--control-line); border-radius:2px; padding:.4rem .65rem; list-style:none; }
-    .help-content { position:absolute; z-index:10; right:0; top:100%; width:min(360px,85vw); padding:.8rem 1rem; background:var(--paper); border:1px solid var(--control-line); box-shadow:0 4px 16px #0002; font-size:.8rem; }
+    .viewer-help summary { border:1px solid var(--line); border-radius:var(--radius); list-style:none; display:flex; align-items:center; }
+    .viewer-help summary::-webkit-details-marker { display:none; }
+    .help-content { position:absolute; z-index:10; right:0; top:calc(100% + 6px); width:min(380px,85vw); padding:.6rem 1rem; background:var(--paper); border:1px solid var(--line); border-radius:calc(var(--radius) + 2px); box-shadow:var(--shadow),0 12px 32px #12151a1f; font-size:.8rem; color:var(--muted); }
     .datasheet-link { display:inline-block; color:var(--ink); margin:.4rem 0; text-underline-offset:3px; }
     .attribute-table th { width:35%; }
     .conductor-name { font-weight:700; }
     .conductor-meta { color:var(--muted); margin-left:.5rem; }
     .conductor-nets { display:flex; flex-wrap:wrap; gap:.1rem .6rem; }
-    pre { white-space:pre-wrap; overflow-wrap:anywhere; font:.75rem/1.6 var(--mono); color:var(--muted); background:var(--surface); padding:.7rem; border:1px solid var(--line); border-radius:0; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; font:.75rem/1.6 var(--mono); color:var(--muted); background:var(--surface); padding:.7rem; border:1px solid var(--line); border-radius:var(--radius); }
     hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
     .muted { color:var(--muted); }
-    #detail-title { overflow-wrap:anywhere; }
-    .detail-identity { font-size:1rem; font-weight:700; margin:.6rem 0; }
+    #detail-title { overflow-wrap:anywhere; font:650 .95rem var(--mono); margin-bottom:.2rem; }
+    .detail-identity { font-size:1.05rem; font-weight:650; margin:.2rem 0 .6rem; }
     .detail-purpose { margin:.4rem 0; }
     .doc-text { margin:.5rem 0; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
     /* Everything the panel keeps but does not lead with wears one shape, so a
        reader learns once where the rest of a part's story is kept. */
     .panel-aside { border-top:1px solid var(--line); padding-top:.6rem; margin-top:.7rem; }
-    .panel-aside > summary { color:var(--muted); font-size:.85rem; }
+    .panel-aside > summary { color:var(--muted); font-size:.8rem; }
     .panel-aside[open] > summary { color:var(--ink); }
     .panel-aside .pin-table { margin:.6rem 0; }
     /* What is being followed is a state of the whole viewer, not part of what
        the panel happens to be describing, so it keeps its own line at the foot
        of the inspector instead of being scrolled away under a table. */
-    #highlight-status:not([hidden]) { display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap;
-      margin:0; padding:.6rem 1rem; border-top:1px solid var(--line); background:var(--surface); font-size:.85rem; }
-    #highlight-status button { white-space:nowrap; margin-left:auto; }
-    #highlight-summary { color:var(--muted); }
-    #highlight-summary .net-link { color:var(--highlight); font-weight:700; padding:0; text-decoration:underline; text-underline-offset:3px; }
-    #comparison { border-bottom:1px solid var(--line); padding:.7rem 1rem; font-size:.85rem; }
+    #highlight-status:not([hidden]) { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap;
+      margin:.6rem; padding:.55rem .7rem .55rem .8rem; border:1px solid color-mix(in srgb,var(--highlight) 35%,var(--line)); border-radius:calc(var(--radius) + 2px);
+      background:color-mix(in srgb,var(--highlight) 7%,var(--paper)); font-size:.8rem; }
+    #highlight-status::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--highlight); box-shadow:0 0 0 3px var(--halo); flex:none; }
+    #highlight-status button { white-space:nowrap; margin-left:auto; border:1px solid var(--line); background:var(--paper); border-radius:var(--radius); padding:.2rem .6rem; font-size:.75rem; }
+    #highlight-status button:hover { text-decoration:none; border-color:var(--control-line); }
+    #highlight-summary { color:var(--muted); flex:1; min-width:0; }
+    #highlight-summary .net-link { color:var(--highlight); font:650 .8rem var(--mono); padding:0; text-decoration:none; }
+    #highlight-summary .net-link:hover { text-decoration:underline; }
+    /* A comparison is a state of the whole sheet, so it gets a band of its
+       own above the toolbar, in the changed ink, with its one control inline. */
+    #comparison:not([hidden]) { display:flex; align-items:center; gap:1rem; flex-wrap:wrap; border-bottom:1px solid var(--line); padding:.45rem .75rem; font-size:.78rem;
+      background:color-mix(in srgb,var(--changed) 7%,var(--paper)); }
+    #comparison::before { content:""; width:8px; height:8px; border-radius:2px; background:var(--changed); flex:none; }
+    #comparison label { margin:0 0 0 auto; display:inline-flex; align-items:center; gap:.4rem; color:var(--ink); }
     .hint { color:var(--muted); font-size:.8rem; }
     @media(max-width:1100px) {
       .workspace { grid-template-columns:220px minmax(300px,1fr) 280px; }
       .workspace.validation-focus { grid-template-columns:220px minmax(300px,1fr); }
     }
-    #build-freshness { margin:0; padding:.65rem 1rem; border-bottom:1px solid var(--line); background:var(--surface); }
-    .validation-summary { border:1px solid var(--line); border-left-width:5px; margin-bottom:1rem; padding:.85rem 1rem; background:var(--surface); }
+    #build-freshness { margin:0; padding:.55rem 1rem; border-bottom:1px solid var(--line); background:var(--surface); font-size:.8rem; }
+    .validation-summary { border:1px solid var(--line); border-left-width:4px; border-radius:var(--radius); margin-bottom:1rem; padding:.85rem 1rem; background:var(--surface); }
     .validation-summary[data-verdict=fail] { border-left-color:var(--removed); background:color-mix(in srgb,var(--removed) 8%,var(--paper)); }
     .validation-summary[data-verdict=insufficient] { border-left-color:var(--changed); background:color-mix(in srgb,var(--changed) 9%,var(--paper)); }
     .validation-summary[data-verdict=pass] { border-left-color:var(--added); background:color-mix(in srgb,var(--added) 9%,var(--paper)); }
@@ -520,7 +609,7 @@
     .validation-outcome { display:inline-block; border:1px solid currentColor; border-radius:999px; padding:.2rem .45rem; font-weight:700; white-space:nowrap; }
     .validation-outcome.unrecorded { color:var(--muted); }
     .validation-detail-row td { padding:0 1rem 1rem 1.4rem; background:var(--paper); border-left:4px solid var(--highlight); }
-    .validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); background:var(--surface); }
+    .validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
     .validation-expansion .finding { padding:.3rem 0 .3rem .8rem; }
     @media(max-width:800px) {
       body { height:auto; min-height:100vh; }
@@ -537,7 +626,7 @@
   </script>
 </head>
 <body>
-  <header><h1>PATHFINDER</h1><p id="summary" role="status">Loading design…</p><span id="live">Offline viewer</span><div class="appearance"><label for="theme">Appearance</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div></header>
+  <header><h1>Pathfinder</h1><p id="summary" role="status">Loading design…</p><span id="live">Offline viewer</span><div class="appearance"><label for="theme">Appearance</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div></header>
   <p id="build-freshness" role="status" hidden></p>
   <div class="workspace">
     <aside class="sidebar" aria-label="Instance navigation">
@@ -549,7 +638,7 @@
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
       <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
       <div class="view-toolbar">
-        <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span>
+        <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><span class="view-track"><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
         <span id="view-context"></span>
       </div>

@@ -505,6 +505,8 @@
   // A sheet keeps where it was left, per scope, drawing, and domain set: coming
   // back to a drawing should return to the part of it that was being read, and
   // two drawings of one scope have no reason to share a corner of the paper.
+  // A sheet seen for the first time opens whole, never above actual size, so
+  // the first look at a drawing is all of it rather than one corner.
   function rememberViewport() {
     if (isReportView()) {
       const host = $("report"); Object.assign(reportState(), {top:host.scrollTop, left:host.scrollLeft});
@@ -519,9 +521,9 @@
     if (key === shownViewport) { applyZoom(); return; }
     shownViewport = key;
     const saved = viewports.get(key);
-    if (saved) zoom = saved.zoom;
-    applyZoom();
-    if (saved) $("components").scrollTo(saved.left, saved.top);
+    if (!saved) { fitToView(); return; }
+    zoom = saved.zoom; applyZoom();
+    $("components").scrollTo(saved.left, saved.top);
   }
   function fitToView() {
     if (!lastLayout) return;
