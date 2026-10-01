@@ -1,14 +1,33 @@
 #!/usr/bin/env bash
-# Run the workspace CLI from any working directory, including Zed's terminal.
+# Run the workspace CLI from any working directory, including Zed's terminal,
+# its tasks and its language server. Without cargo on the PATH, the command runs
+# inside the repository's pinned dev shell: through direnv's cached copy when
+# the .envrc is allowed, else through `nix develop`.
 set -euo pipefail
+
+pathfinder_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(dirname -- "$pathfinder_dir")"
 
 if ! command -v cargo >/dev/null 2>&1 && [[ -r "$HOME/.cargo/env" ]]; then
     source "$HOME/.cargo/env"
 fi
+if ! command -v cargo >/dev/null 2>&1 && [[ -z "${PF_RUN_DEV_SHELL:-}" ]]; then
+    export PF_RUN_DEV_SHELL=1
+    for tool in direnv nix; do
+        for candidate in "$(command -v "$tool" || true)" "$HOME/.nix-profile/bin/$tool" "/nix/var/nix/profiles/default/bin/$tool"; do
+            [[ -x "$candidate" ]] || continue
+            if [[ $tool == direnv ]]; then
+                # Only an allowed .envrc loads; otherwise fall through to nix.
+                "$candidate" exec "$repo_dir" true >/dev/null 2>&1 || continue
+                exec "$candidate" exec "$repo_dir" bash "${BASH_SOURCE[0]}" "$@"
+            fi
+            exec "$candidate" develop "$repo_dir" --command bash "${BASH_SOURCE[0]}" "$@"
+        done
+    done
+fi
 if ! command -v cargo >/dev/null 2>&1; then
-    echo "Pathfinder needs Rust/Cargo. Install Rust or add cargo to your PATH." >&2
+    echo "Pathfinder needs Rust/Cargo: enter the dev shell (nix develop), or install Rust." >&2
     exit 127
 fi
 
-pathfinder_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 exec cargo run --quiet --locked --manifest-path "$pathfinder_dir/Cargo.toml" -p pf-cli -- "$@"

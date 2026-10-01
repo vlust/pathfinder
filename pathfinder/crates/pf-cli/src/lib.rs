@@ -1,3 +1,4 @@
+pub mod lsp;
 use pf_graph::Design;
 use std::collections::BTreeMap;
 

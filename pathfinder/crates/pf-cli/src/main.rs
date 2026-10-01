@@ -85,6 +85,8 @@ enum Command {
     Cutlist(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
+    /// Serve the language server on stdio, for editor navigation and hover
+    Lsp,
 }
 
 fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
@@ -291,6 +293,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             serde_json::to_string_pretty(&pf_cli::cutlist(&load(&source)?))?
         ),
         Command::Watch(args) => watch::watch(&args)?,
+        Command::Lsp => pf_cli::lsp::serve()?,
     }
     Ok(())
 }

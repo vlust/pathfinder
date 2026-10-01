@@ -14,3 +14,6 @@ pf-harness.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 clap.workspace = true
+anyhow.workspace = true
+starlark.workspace = true
+starlark_lsp.workspace = true

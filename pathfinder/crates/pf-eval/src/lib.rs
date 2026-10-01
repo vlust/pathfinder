@@ -113,9 +113,7 @@ struct Store {
     contexts: RefCell<Vec<Context>>,
     interface_names: RefCell<BTreeMap<String, String>>,
     globals: Globals,
-    project_root: PathBuf,
-    std_root: PathBuf,
-    libraries: BTreeMap<String, PathBuf>,
+    roots: ModuleRoots,
     config_overrides: RefCell<Attributes>,
 }
 
@@ -245,11 +243,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         .into_owned();
     let builder =
         Builder::new(root, &label).map_err(|e| EvalError::new(filename, e.to_string()))?;
-    let globals = GlobalsBuilder::standard()
-        .with(globals::definitions)
-        .with(modules::definitions)
-        .with(endpoints::definitions)
-        .build();
+    let globals = globals();
     let store = Store {
         state: RefCell::new(State {
             builder,
@@ -261,9 +255,11 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         contexts: RefCell::new(vec![]),
         interface_names: RefCell::new(BTreeMap::new()),
         globals,
-        project_root,
-        std_root,
-        libraries: library_roots(&path, options)?,
+        roots: ModuleRoots {
+            project_root,
+            std_root,
+            libraries: library_roots(&path, options)?,
+        },
         config_overrides: RefCell::new(options.config.clone()),
     };
     store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
@@ -345,24 +341,43 @@ fn declaration_sites(ast: &AstModule) -> BTreeSet<String> {
     visit(ast.statement(), ast, &mut result);
     result
 }
-struct Loader {
-    modules: BTreeMap<String, FrozenModule>,
-}
-impl FileLoader for Loader {
-    fn load(&self, path: &str) -> starlark::Result<FrozenModule> {
-        self.modules
-            .get(path)
-            .cloned()
-            .ok_or_else(|| starlark::Error::new_other(anyhow!("unknown load {path}")))
-    }
+/// Every name a design can use without loading it, documented: the globals the
+/// evaluator runs with, shared so an editor offers exactly what will evaluate.
+pub fn globals() -> Globals {
+    GlobalsBuilder::standard()
+        .with(globals::definitions)
+        .with(modules::definitions)
+        .with(endpoints::definitions)
+        .build()
 }
 
-impl Store {
-    fn require_instance(&self) -> anyhow::Result<()> {
-        ensure!(!self.contexts.borrow().last().expect("active evaluation").library, "hardware declarations are not allowed at load() time; use Module(path) to instantiate hardware");
-        Ok(())
+/// Where module paths point. `load()` and `Module()` resolve through this one
+/// definition — in the evaluator and in the editor — so the two cannot
+/// disagree about which file a path names.
+#[derive(Debug, Clone)]
+pub struct ModuleRoots {
+    /// What `//` paths are relative to: the directory of the design entry file.
+    pub project_root: PathBuf,
+    /// The `@pf/` standard library.
+    pub std_root: PathBuf,
+    /// `@name/` shared libraries from pathfinder.json.
+    pub libraries: BTreeMap<String, PathBuf>,
+}
+impl ModuleRoots {
+    /// The roots for a file opened on its own, without the entry file a build
+    /// would start from. Libraries come from the nearest pathfinder.json. Since
+    /// `//` means the entry's directory and an editor does not know the entry,
+    /// the project root is left to be found per path by `resolve_from_any_root`.
+    pub fn for_file(path: &Path) -> Result<Self, EvalError> {
+        let path = absolute(path);
+        Ok(Self {
+            project_root: path.parent().unwrap_or(&path).to_owned(),
+            std_root: absolute(&standard_root()),
+            libraries: library_roots(&path, &EvaluateOptions::default())?,
+        })
     }
-    fn label(&self, path: &Path) -> String {
+    /// The name a module is known by in diagnostics and in `load()` paths.
+    pub fn label(&self, path: &Path) -> String {
         if let Ok(relative) = path.strip_prefix(&self.std_root) {
             format!("@pf/{}", relative.display())
         } else if let Some((name, relative)) = self.libraries.iter().find_map(|(name, root)| {
@@ -378,7 +393,7 @@ impl Store {
                 .into_owned()
         }
     }
-    fn resolve(&self, requested: &str, origin: &Path) -> anyhow::Result<PathBuf> {
+    pub fn resolve(&self, requested: &str, origin: &Path) -> anyhow::Result<PathBuf> {
         let candidate = if let Some(relative) = requested.strip_prefix("@pf/") {
             self.std_root.join(relative)
         } else if let Some(named) = requested.strip_prefix('@') {
@@ -420,6 +435,57 @@ impl Store {
             "module path escapes project and @pf roots: {requested}"
         );
         Ok(resolved)
+    }
+    /// Resolve without knowing the entry file. A `//` path is tried against each
+    /// directory from `origin` upward, nearest first, up to the pathfinder.json
+    /// that scopes the project; the first that names an existing file wins.
+    /// Every other form resolves exactly as `resolve` does.
+    pub fn resolve_from_any_root(&self, requested: &str, origin: &Path) -> anyhow::Result<PathBuf> {
+        if !requested.starts_with("//") {
+            return self.resolve(requested, origin);
+        }
+        let origin = absolute(origin);
+        let ceiling = library_manifest(&origin).and_then(|m| m.parent().map(Path::to_owned));
+        let mut last = None;
+        for root in origin.ancestors().skip(1) {
+            let attempt = Self {
+                project_root: root.to_owned(),
+                ..self.clone()
+            };
+            match attempt.resolve(requested, &origin) {
+                Ok(found) => return Ok(found),
+                Err(error) => last = Some(error),
+            }
+            if ceiling.as_deref() == Some(root) {
+                break;
+            }
+        }
+        Err(last.unwrap_or_else(|| anyhow!("cannot resolve {requested}")))
+    }
+}
+
+struct Loader {
+    modules: BTreeMap<String, FrozenModule>,
+}
+impl FileLoader for Loader {
+    fn load(&self, path: &str) -> starlark::Result<FrozenModule> {
+        self.modules
+            .get(path)
+            .cloned()
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("unknown load {path}")))
+    }
+}
+
+impl Store {
+    fn require_instance(&self) -> anyhow::Result<()> {
+        ensure!(!self.contexts.borrow().last().expect("active evaluation").library, "hardware declarations are not allowed at load() time; use Module(path) to instantiate hardware");
+        Ok(())
+    }
+    fn label(&self, path: &Path) -> String {
+        self.roots.label(path)
+    }
+    fn resolve(&self, requested: &str, origin: &Path) -> anyhow::Result<PathBuf> {
+        self.roots.resolve(requested, origin)
     }
     fn push_context(&self, context: Context) -> Result<(), EvalError> {
         let mut contexts = self.contexts.borrow_mut();

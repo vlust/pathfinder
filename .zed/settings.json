@@ -1,16 +1,28 @@
 {
-  // Pathfinder embeds Starlark, with its own globals and load() resolver.
-  // Bazel/Buck/Tilt servers report false errors on otherwise valid designs.
-  // Syntax highlighting and the outline still come from the Starlark extension.
+  // Pathfinder embeds Starlark, with its own globals and load() resolver, so
+  // the Bazel, Buck and Tilt servers report false errors on valid designs.
+  // `pf lsp` is Pathfinder's own server: go to definition through load() and
+  // Module() paths, hover docs for the built-ins, completion, and lints tuned
+  // to Pathfinder's idioms. It speaks the same protocol as Buck2's server, so it
+  // runs in the Starlark extension's buck2-lsp slot. Zed starts servers in the
+  // worktree root, and pathfinder/run enters the dev shell when it has to.
   // Run the Pathfinder tasks for real evaluation and engineering checks.
   "languages": {
     "Starlark": {
-      "language_servers": [],
+      "language_servers": ["buck2-lsp"],
       "tab_size": 4,
       "auto_indent": true,
       "auto_indent_on_paste": true,
       "ensure_final_newline_on_save": true,
       "remove_trailing_whitespace_on_save": true
+    }
+  },
+  "lsp": {
+    "buck2-lsp": {
+      "binary": {
+        "path": "bash",
+        "arguments": ["pathfinder/run", "lsp"]
+      }
     }
   }
 }
