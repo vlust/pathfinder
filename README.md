@@ -31,7 +31,11 @@ nix develop
 It provides Rust, Cargo, rustfmt, Clippy, rust-analyzer, and Node.js 22 (with npm)
 for the viewer tests. The shell also includes a C compiler through `mkShell`.
 Run the existing Cargo commands inside it; no global Rust installation is needed.
-To give Zed the same environment, launch it from the shell with `zed .`.
+
+With [direnv](https://direnv.net) and nix-direnv installed, the shell loads by
+itself: run `direnv allow` once in the repository, and every `cd` into it enters
+the shell. Zed reads the same `.envrc` however it is opened, so rust-analyzer,
+the Pathfinder tasks and Zed's terminal all use the pinned toolchain.
 
 Update the pinned tools with `nix flake update`.
 
