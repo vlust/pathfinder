@@ -199,7 +199,7 @@ const PFLoom = (() => {
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.select("instances", point.instance));
       rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);
-      rect.addEventListener("dblclick", () => ctx.enter(point.instance));
+      rect.dataset.open = point.instance;
       // A body squeezed by its neighbours gives up what it can spare, in the
       // order a reader can spare it: the face goes before the type, and the
       // type before the name. Whatever is kept is cut to the width it has, so

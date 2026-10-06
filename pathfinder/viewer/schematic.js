@@ -5,7 +5,7 @@
  * instances, ports, and conductors they are both drawings of.
  */
 const PFSchematic = (() => {
-  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath} = PFUI;
+  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout} = PFUI;
   // How far a wire's corner is eased, in drawing units: enough to read as a
   // bend in a conductor, small enough that neighbouring runs stay parallel.
   const CORNER = 8;
@@ -13,7 +13,7 @@ const PFSchematic = (() => {
   // A caption stacks a mono name over sans lines; the sans face stands taller
   // above its baseline, so the lines are spaced for it rather than for mono.
   const CAPTION_LINE = 15;
-  const elk = new ELK();
+  const layOut = cachedLayout(new ELK());
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
 
@@ -302,7 +302,7 @@ const PFSchematic = (() => {
     }
     const slow = setTimeout(()=>{ if(!ctx.stale(ticket)) ctx.status("Laying out graph…"); },200);
     try {
-      const probe=await elk.layout(build(null)).catch(()=>null);
+      const probe=await layOut(build(null)).catch(()=>null);
       if(ctx.stale(ticket)) return;
       const centre=new Map((probe?.children || []).map(child=>[child.id,child.x+child.width/2]));
       const sides=new Map();
@@ -311,7 +311,7 @@ const PFSchematic = (() => {
         const towards=seen.length ? seen.reduce((a,b)=>a+b,0)/seen.length : Infinity;
         sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
       }
-      const layout=await elk.layout(build(sides));
+      const layout=await layOut(build(sides));
       if(ctx.stale(ticket)) return;
       for (const {edge,parent,pin,side,label,length} of attached.values()) {
         const node=layout.children.find(node=>node.id===pin.box), port=node.ports.find(port=>port.id===pin.id);
@@ -338,7 +338,7 @@ const PFSchematic = (() => {
       const edgeClasses = edge => `edge ${edge.domain} ${edge.bundle?"bundle":""} ${edgeState(edge)} ${
         carrying(edge) ? "highlight" : ""} ${chosen(edge) ? "selected" : ""}`;
       const openable=(node,edge)=>{
-        if(merged.instances.get(edge.carrier)?.kind === "module") node.addEventListener("dblclick",()=>ctx.enter(edge.carrier));
+        if(merged.instances.get(edge.carrier)?.kind === "module") node.dataset.open=edge.carrier;
       };
       // Clearance belongs only to the wire underneath a bridge. Painting a
       // paper halo over the sheet also erased neighbouring wires, the ends of
@@ -429,7 +429,7 @@ const PFSchematic = (() => {
           canvas.appendChild(group); continue;
         }
         const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
-        if(path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.addEventListener("dblclick",()=>ctx.enter(path)); }
+        if(path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.dataset.open=path; }
         group.appendChild(rect);
         // Pins of one node share their spine, so a followed or changed segment
         // is drawn over the quiet ones rather than under them.
@@ -467,7 +467,7 @@ const PFSchematic = (() => {
           box.captionLines.forEach((line,i)=>{
             const text=svg("text",{x:at.x,y:at.y+i*CAPTION_LINE,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption`},line);
             text.addEventListener("click",()=>ctx.select("instances",path));
-            if(box.instance.kind==="module") text.addEventListener("dblclick",()=>ctx.enter(path));
+            if(box.instance.kind==="module") text.dataset.open=path;
             group.appendChild(text);
           });
           group.appendChild(svg("title",{},`${path}\n${caption}\nDrawn as ${box.symbol.name}`));

@@ -89,7 +89,7 @@
   // something up has no highlight left to spend on the thing being traced.
   let highlightNets = new Set(), highlightPorts = new Set(), highlightSegments = new Set();
   let highlightInstances = new Set(), followed = null;
-  let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, lastLayout, lastProjection;
+  let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, shownZoom = 1, settleZoom, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
   // Opening a sheet fits it, but not below the size at which its lettering can
   // still be read: a sheet too large for that opens at this scale instead, and
@@ -483,28 +483,53 @@
   }
   function applyZoom() {
     if (!lastLayout) return;
-    $("canvas").setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);
-    $("canvas").style.width = `${lastLayout.width*zoom}px`; $("canvas").style.height = `${lastLayout.height*zoom}px`;
+    const canvas = $("canvas");
+    clearTimeout(settleZoom); shownZoom = zoom;
+    canvas.style.transform = ""; canvas.style.willChange = "";
+    canvas.setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);
+    canvas.style.width = `${lastLayout.width*zoom}px`; canvas.style.height = `${lastLayout.height*zoom}px`;
     // One screen pixel in drawing units: the floor under the thinnest strokes.
-    $("canvas").style.setProperty("--hairline", `${1/zoom}px`);
+    canvas.style.setProperty("--hairline", `${1/zoom}px`);
   }
   // Zooming holds one point still — the pointer for the wheel, the centre of the
   // view for the buttons — so whatever is being read stays where it was. The
   // drawing is drawn at the zoom factor, so a client offset is zoom times a
   // point in the graph's own coordinates.
-  function zoomTo(next, clientX, clientY) {
+  //
+  // Redrawing a large sheet at a new size restyles and repaints every element
+  // in it, which is far too slow to do once per wheel tick. While the wheel is
+  // turning, the sheet already drawn is scaled as a picture (shownZoom), which
+  // the compositor does for free; once the wheel rests, the sheet is redrawn
+  // at the zoom it arrived at, crisp again.
+  function zoomTo(next, clientX, clientY, preview = false) {
     const stage = $("components"), canvas = $("canvas");
     next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
-    if (!lastLayout) { zoom = next; return; }
-    if (Math.abs(next - zoom) < 1e-4) return;
+    if (!lastLayout) { zoom = shownZoom = next; return; }
+    if (Math.abs(next - shownZoom) < 1e-4) return;
     const bounds = stage.getBoundingClientRect();
     const x = clientX ?? bounds.left + stage.clientWidth/2, y = clientY ?? bounds.top + stage.clientHeight/2;
     const before = canvas.getBoundingClientRect();
-    const held = {x:(x - before.left)/zoom, y:(y - before.top)/zoom};
-    zoom = next; applyZoom();
+    const held = {x:(x - before.left)/shownZoom, y:(y - before.top)/shownZoom};
+    if (preview) {
+      shownZoom = next;
+      canvas.style.willChange = "transform"; canvas.style.transformOrigin = "0 0";
+      canvas.style.transform = `scale(${shownZoom/zoom})`;
+      clearTimeout(settleZoom); settleZoom = setTimeout(commitZoom, 180);
+    } else { zoom = next; applyZoom(); }
     const after = canvas.getBoundingClientRect();
-    stage.scrollLeft += after.left + held.x*zoom - x;
-    stage.scrollTop += after.top + held.y*zoom - y;
+    stage.scrollLeft += after.left + held.x*shownZoom - x;
+    stage.scrollTop += after.top + held.y*shownZoom - y;
+  }
+  // The picture and the redrawn sheet share their top-left corner, so the
+  // redraw lands exactly where the picture was.
+  function commitZoom() {
+    if (shownZoom === zoom) return;
+    const stage = $("components"), canvas = $("canvas");
+    const before = canvas.getBoundingClientRect();
+    zoom = shownZoom; applyZoom();
+    const after = canvas.getBoundingClientRect();
+    stage.scrollLeft += after.left - before.left;
+    stage.scrollTop += after.top - before.top;
   }
   // A sheet keeps where it was left, per scope, drawing, and domain set: coming
   // back to a drawing should return to the part of it that was being read, and
@@ -518,7 +543,7 @@
     }
     if (!shownViewport || !lastLayout) return;
     const stage = $("components");
-    viewports.set(shownViewport, {zoom, left: stage.scrollLeft, top: stage.scrollTop});
+    viewports.set(shownViewport, {zoom: shownZoom, left: stage.scrollLeft, top: stage.scrollTop});
   }
   function restoreViewport() {
     const key = viewportKey();
@@ -664,8 +689,8 @@
   document.addEventListener("keydown",event=>{
     if (event.key === "Escape" && !event.target.matches("input,select,textarea")) clearHighlight();
   });
-  $("zoom-in").addEventListener("click",()=>zoomTo(zoom*1.25));
-  $("zoom-out").addEventListener("click",()=>zoomTo(zoom/1.25));
+  $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
+  $("zoom-out").addEventListener("click",()=>zoomTo(shownZoom/1.25));
   $("fit").addEventListener("click",() => fitToView());
   // The drawing is browsed the way any graphical canvas is: the wheel zooms
   // about the pointer, and a right drag pans, so a large sheet never needs a
@@ -676,8 +701,21 @@
     if (!lastLayout || !event.deltaY) return;
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
-    zoomTo(zoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY);
+    zoomTo(shownZoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY,true);
   },{passive:false});
+  // Double-clicking anything marked data-open opens its drawing. It is read
+  // from the second click, before that click reaches what it landed on, rather
+  // than from the browser's dblclick: the first click redraws the sheet, so
+  // the element it pressed is gone by the time the second arrives, and a
+  // dblclick only reaches an element both clicks hit. Taking the second click
+  // here also spares a redraw of a selection about to be left behind.
+  $("canvas").addEventListener("click",event=>{
+    if (event.detail !== 2 || event.button !== 0) return;
+    const hit = event.target.isConnected ? event.target : document.elementFromPoint(event.clientX,event.clientY);
+    const path = hit?.closest?.("[data-open]")?.dataset.open;
+    if (!path || !merged.instances.has(path)) return;
+    event.stopPropagation(); enter(path);
+  },true);
   // Panning starts past a small threshold, so a right click that never moves
   // stays a click rather than a nudge of the sheet.
   let pan = null;

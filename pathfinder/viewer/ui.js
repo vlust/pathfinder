@@ -61,9 +61,29 @@ const PFUI = (() => {
     }
     return d;
   }
+  // Laying out a sheet is the slow part of drawing it, and the layout depends
+  // only on the graph handed to ELK. Selecting, following a potential, or the
+  // first click of a double-click redraw the sheet without changing that
+  // graph, so they reuse the layout instead of waiting on it again. A drawing
+  // decorates the layout it is given, so every caller gets its own copy.
+  function cachedLayout(elk, limit = 16) {
+    const cache = new Map();
+    return graph => {
+      const key = JSON.stringify(graph);
+      let pending = cache.get(key);
+      if (pending) cache.delete(key);
+      else {
+        pending = elk.layout(graph);
+        pending.catch(() => cache.delete(key));
+      }
+      cache.set(key, pending);
+      if (cache.size > limit) cache.delete(cache.keys().next().value);
+      return pending.then(layout => structuredClone(layout));
+    };
+  }
   const OUTCOMES = {pass:"Pass", fail:"Fail", insufficient:"Insufficient information",
     "not-applicable":"Not applicable"};
   const STATES = {added:"+",removed:"−",changed:"~"};
-  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, OUTCOMES, STATES};
+  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, OUTCOMES, STATES};
 })();
 if (typeof module !== "undefined") module.exports = PFUI;

@@ -54,7 +54,7 @@ test('Assembly distinguishes placement data, route data, an empty layout and mis
 });
 
 test('crossings distinguish authored joins, separate nets, corners, and bundled conductors',()=>{
-  const context = {PFUI:{}, PF, ELK, module:{exports:{}}};
+  const context = {PFUI:{cachedLayout:()=>null}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);
   const {crossings} = context.module.exports;
   const edge = (id,nets) => ({id,nets,domain:'electrical',conductors:1});

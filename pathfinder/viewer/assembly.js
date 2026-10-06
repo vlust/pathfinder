@@ -224,7 +224,7 @@ const PFAssembly = (() => {
       // focus is already part of it, so choosing it says which assembly it is
       // and leaves the potential being followed exactly where it was.
       activate(hit, () => ctx.select("instances", carrier.id));
-      hit.addEventListener("dblclick", () => ctx.enter(carrier.id));
+      hit.dataset.open = carrier.id;
       hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier, link)}`);
       group.append(hit, svg("title", {}, `${carrier.id}\n${runLabel(carrier, link)}`));
       const placedLabel = (edge.labels || [])[0];
@@ -233,7 +233,7 @@ const PFAssembly = (() => {
           y: placedLabel.y + placedLabel.height - 3, "text-anchor": "middle",
           class: "carrier-label"}, placedLabel.text);
         text.addEventListener("click", () => ctx.select("instances", carrier.id));
-        text.addEventListener("dblclick", () => ctx.enter(carrier.id));
+        text.dataset.open = carrier.id;
         group.appendChild(text);
       }
       canvas.appendChild(group);
@@ -251,7 +251,7 @@ const PFAssembly = (() => {
       // meeting joins nothing. Where the bundle really divides is inside it.
       const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
       activate(ring, () => ctx.select("instances", carrier.id));
-      ring.addEventListener("dblclick", () => ctx.enter(carrier.id));
+      ring.dataset.open = carrier.id;
       ring.setAttribute("aria-label", `${carrier.id} · ${PF.identity(carrier.instance).type}`);
       group.append(ring, svg("title", {},
         `${carrier.id}\n${carrier.ends.length} ends left common by this carrier`));
@@ -274,7 +274,7 @@ const PFAssembly = (() => {
         ...mark(end.access?.kind || "leads", x - TAB / 2, y));
       activate(ring, () => end.access ? ctx.selectBoundary(end.access.id) : ctx.select("instances", carrier.id));
       if (end.access?.owners.length === 1)
-        ring.addEventListener("dblclick", () => ctx.enter(end.access.owners[0]));
+        ring.dataset.open = end.access.owners[0];
       ring.setAttribute("aria-label", `${carrier.id} · ${name} · landed on nothing`);
       group.append(ring, svg("title", {}, `${carrier.id} · ${name}`));
       const caption = (node.labels || [])[0];
@@ -300,7 +300,7 @@ const PFAssembly = (() => {
           ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(shape, () => ctx.select("instances", body.id));
       shape.setAttribute("aria-label", `${body.id} · ${identity.type}`);
-      if (body.instance.kind === "module") shape.addEventListener("dblclick", () => ctx.enter(body.id));
+      if (body.instance.kind === "module") shape.dataset.open = body.id;
       group.append(shape,
         svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(body.id), 22)),
         svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)));
@@ -336,7 +336,7 @@ const PFAssembly = (() => {
           if (arrangedLabel) point.appendChild(svg("rect", {x: textX, y: textY - 12,
             width: arrangedLabel.width, height: arrangedLabel.height, class: "boundary-hit"}));
           activate(point, () => ctx.selectBoundary(access.id));
-          if (hardware) point.addEventListener("dblclick", () => ctx.enter(hardware));
+          if (hardware) point.dataset.open = hardware;
           point.setAttribute("aria-label", hardware || `${access.scope} · ${PF.boundaryName(access)}`);
           point.appendChild(svg("title", {}, hardware || `${access.scope} · ${PF.boundaryName(access)}`));
           group.appendChild(point);
