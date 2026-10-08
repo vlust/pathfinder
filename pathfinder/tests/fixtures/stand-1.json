@@ -2410,7 +2410,7 @@
       },
       "tag": null,
       "part": null,
-      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
+      "doc": "Generic cable with physical core links and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core links.",
       "properties": {
         "viewer": {
           "kind": "cable",
@@ -2617,7 +2617,7 @@
       },
       "tag": null,
       "part": null,
-      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
+      "doc": "Generic cable with physical core links and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core links.",
       "properties": {
         "viewer": {
           "kind": "cable",
@@ -2696,7 +2696,7 @@
       },
       "tag": null,
       "part": null,
-      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
+      "doc": "Generic cable with physical core links and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core links.",
       "properties": {
         "viewer": {
           "kind": "cable",
@@ -2775,7 +2775,7 @@
       },
       "tag": null,
       "part": null,
-      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
+      "doc": "Generic cable with physical core links and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core links.",
       "properties": {
         "viewer": {
           "kind": "cable",
@@ -2854,7 +2854,7 @@
       },
       "tag": null,
       "part": null,
-      "doc": "Generic cable with physical core segments and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core segments.",
+      "doc": "Generic cable with physical core links and an optional shield.\n\nCableSpec defaults, geometry, and segregation rules are omitted. Length is\nan ordinary config value. One component records all physical core links.",
       "properties": {
         "viewer": {
           "kind": "cable",
