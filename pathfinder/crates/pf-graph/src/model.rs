@@ -5,6 +5,11 @@ use serde_json::Value;
 
 pub type Attributes = BTreeMap<String, Value>;
 
+/// The IR shape this crate reads and writes. Version 1 is the kernel described
+/// in docs/kernel.md: links between ports replace version 0's segments between
+/// nets, and a saved version 0 graph has to be rebuilt from its source.
+pub const IR_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
@@ -390,7 +395,7 @@ pub enum SubjectKind {
     Ports,
     Nets,
     Bundles,
-    Segments,
+    Links,
     Sections,
     Branches,
 }
@@ -623,14 +628,51 @@ pub struct Bundle {
     pub fields: BTreeMap<String, Binding>,
 }
 
+/// What a link physically is. The set is closed because the kernel and every
+/// consumer have to agree on it; a free description belongs in `kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkRole {
+    /// Material with a cross-section carrying the medium end to end: a wire,
+    /// a cable core, a drain wire, a tube.
+    Conductor,
+    /// A conductor enclosing others: a braid or foil shield.
+    Screen,
+    /// A zero-length path through a part: a connector contact, a terminal bar,
+    /// a splice joint, a shield bond.
+    Contact,
+}
+
+impl LinkRole {
+    /// Runs through a harness as a length of material, so a route carries it.
+    pub fn is_routed(self) -> bool {
+        matches!(self, LinkRole::Conductor | LinkRole::Screen)
+    }
+
+    /// A length with a cross-section: crimped into a contact, sized, coloured.
+    pub fn is_conductor(self) -> bool {
+        self == LinkRole::Conductor
+    }
+}
+
+/// A path inside one component between two of its own ports. A net is an
+/// ideal junction between components; a link is the material, or the contact,
+/// that joins two of one component's ports. Links are what keep the path when
+/// nets merge into nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Segment {
+pub struct Link {
     pub id: String,
-    pub owner: String,
+    /// The component that owns both ends.
+    pub component: String,
+    /// Port IDs of the two ends.
     pub a: String,
     pub b: String,
-    pub kind: String,
-    #[serde(default)]
+    pub role: LinkRole,
+    /// A description for readers (`core`, `drain`, `terminal`); nothing
+    /// branches on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: Attributes,
 }
 
@@ -686,7 +728,7 @@ pub struct Design {
     pub ports: Vec<Port>,
     pub nets: Vec<Net>,
     pub bundles: Vec<Bundle>,
-    pub segments: Vec<Segment>,
+    pub links: Vec<Link>,
     pub nodes: Vec<Node>,
     pub faces: Vec<Face>,
     /// Symbol definitions referenced by instances, stored once per symbol.

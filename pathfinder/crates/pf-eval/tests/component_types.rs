@@ -223,10 +223,13 @@ fn harness_pairs_remain_insulated_and_screen_drain_are_traceable() {
     assert!(screen.ports.contains(&"plant/DATA-LINK/PE1:PE".into()));
     assert_eq!(screen.ports.len(), 5);
     let cores: Vec<_> = graph
-        .segments
+        .links
         .iter()
-        .filter(|s| s.owner == "plant/DATA-LINK/W1" && s.kind == "core")
+        .filter(|l| l.component == "plant/DATA-LINK/W1" && l.kind.as_deref() == Some("core"))
         .collect();
+    assert!(cores
+        .iter()
+        .all(|l| l.role == pf_graph::LinkRole::Conductor));
     assert_eq!(cores.len(), 4);
     assert_eq!(cores.iter().filter(|s| s.attrs["pair"] == "P1").count(), 2);
     assert!(cores

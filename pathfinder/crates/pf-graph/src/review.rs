@@ -9,12 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{ContactSpec, Design, Finding, Instance, MatingInterface, Outcome, Quantity, Segment};
-
-/// The segment kinds that are a length of wire someone crimps into a contact.
-fn is_conductor(segment: &Segment) -> bool {
-    matches!(segment.kind.as_str(), "core" | "wire" | "drain")
-}
+use crate::{ContactSpec, Design, Finding, Instance, Link, MatingInterface, Outcome, Quantity};
 
 fn quantity(value: Option<&serde_json::Value>) -> Option<Quantity> {
     serde_json::from_value(value?.clone()).ok()
@@ -156,10 +151,15 @@ impl<'a> Review<'a> {
             .iter()
             .map(|p| (p.id.as_str(), p.net.as_str()))
             .collect();
-        let mut on_net: BTreeMap<&str, Vec<&Segment>> = BTreeMap::new();
-        for segment in self.design.segments.iter().filter(|s| is_conductor(s)) {
-            on_net.entry(segment.a.as_str()).or_default().push(segment);
-            on_net.entry(segment.b.as_str()).or_default().push(segment);
+        // A length of wire someone crimps into a contact is a conductor link;
+        // a screen is terminated some other way and a contact is not a wire.
+        let mut on_net: BTreeMap<&str, Vec<&Link>> = BTreeMap::new();
+        for link in self.design.links.iter().filter(|l| l.role.is_conductor()) {
+            for end in [&link.a, &link.b] {
+                if let Some(net) = ports.get(end.as_str()) {
+                    on_net.entry(net).or_default().push(link);
+                }
+            }
         }
         for instance in &self.design.instances {
             let Some(mating) = &instance.mating else {
@@ -220,7 +220,7 @@ impl<'a> Review<'a> {
         }
     }
 
-    fn judge(&self, cavity: &str, contact: &ContactSpec, wire: &Segment) -> (Outcome, String) {
+    fn judge(&self, cavity: &str, contact: &ContactSpec, wire: &Link) -> (Outcome, String) {
         let gauge = quantity(wire.attrs.get("gauge"));
         let insulation = quantity(wire.attrs.get("insulation"));
         let mut unknown = vec![];

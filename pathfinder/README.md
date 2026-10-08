@@ -50,7 +50,7 @@ stand, including valves with ports in both domains, six tubes, a cabinet,
 a junction box, a field harness, and four short field cables. Both enclosures
 land their wiring on terminal strips; the harness plugs into the cabinet and
 arrives at the junction box as crimped lead ends. The default build has 66
-instances, 156 ports, 62 segments, and 26 nodes.
+instances, 156 ports, 62 links, and 26 nodes.
 The main design uses named circuits and literal pin maps. In the separate
 [`stand-1-configurable`](../examples/stand-1-configurable/README.md) variant,
 pass `--config n_probes=2` to add a probe,
@@ -492,7 +492,7 @@ Every finding's `at` lists the instances, ports, and conductors it is about,
 and the inspector renders those as links, so a finding is a way into the
 hardware rather than a line of text about it.
 
-The Electrical lens paints physical wire/core segments with their declared
+The Electrical lens paints conductor links with their declared
 `colour`: BK, WH, BN, RD, OG, YE, GN, BU, VT, GY, PK, TQ, SR, or SN.
 Concatenated codes such as `WHBU` (or `WH/BU`) show base and stripe colours in
 order; up to three colours are supported, and stripe order is part of a
@@ -521,7 +521,7 @@ is the old repeating ten-colour palette for fixtures and is not a standard;
 A scheme decides nothing about a pinout, and a manufacturer's own construction
 always takes precedence over one.
 
-The node is the whole potential: every net joined by a physical segment, with
+The node is the whole potential: every net joined by a physical link, with
 its branches. Components never implicitly join their own ports, so a closed
 valve is two potentials, not one. The stand's `plant/TT-101:1` reaches
 `plant/CAB-1/A_RTD:1` over 16 ports through probe cable, junction-box
@@ -532,7 +532,7 @@ The viewer answers what is connected to what and what changed; it deliberately
 stops there. Ordered path finding between two chosen ports, and anything else
 that needs a workflow of its own, belongs in a tool built on `design.json`
 rather than in this lens on it. That is what the published graph is for: nodes,
-segments, and ports are all there, and nothing here is privileged over what
+links, and ports are all there, and nothing here is privileged over what
 another tool can compute from the same file.
 
 `pf build ... --against previous.json` embeds the validated previous graph
@@ -566,9 +566,9 @@ with the standard dialect and these additional globals:
 |---|---|
 | `Net(name=None)` | Create an electrical net |
 | `Line(name=None)` | Create a fluidic net |
-| `Component(name, *, pins=None, pin_aliases=None, part=None, segments=None, properties=None, tag=None, prefix=None, doc=None)` | Declare a leaf component and return its port handles; `pin_aliases` maps source names to existing physical pins, an optional prefix is recorded in properties, and `doc` documents this component |
+| `Component(name, *, pins=None, pin_aliases=None, part=None, links=None, properties=None, tag=None, prefix=None, doc=None)` | Declare a leaf component and return its ports; `pin_aliases` maps source names to existing physical pins, an optional prefix is recorded in properties, and `doc` documents this component |
 | `Part(**fields)` | Capture arbitrary JSON part metadata |
-| `segment(a, b, *, kind="wire", **attrs)` | Declare unconditional continuity between two nets in the same domain |
+| `link(a, b, *, role="conductor", kind=None, **attrs)` | Declare a path between two of a component's own pins, by name; `role` is `conductor`, `screen`, or `contact` |
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
 | `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
 | `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
@@ -591,16 +591,31 @@ sink = Component("X2", pins={"1": None, "2": None})
 Component(
     "W1",
     pins={"a": source.positive, "b": sink["1"]},
-    segments=[segment(source.positive, sink["1"], gauge=mm2(0.5))],
+    links=[link("a", "b", kind="wire", gauge=mm2(0.5))],
     part=Part(kind="wire"),
 )
 ```
 
-`component.pin` and `component["pin"]` return the same net. Indexing supports
+`component.pin` and `component["pin"]` return the same **port**: one contact of
+that component, with `.net`, `.domain`, `.name` and `.component`. A port is
+accepted wherever a net is, because a connection is made at a contact, so
+`pins={"a": source.positive}` connects W1's `a` to the net X1's `positive` is
+on. Two ports compare equal only when they are the same contact; compare
+`.net` to ask whether two contacts are connected. Indexing supports
 numeric-looking or dotted pin names; unknown pins are errors. Nets cannot be
-forged by passing strings. A segment in `Component(..., segments=[...])`
-belongs to that component; a standalone segment belongs to its declaring module.
-Each segment declaration may be attached to only one component, once.
+forged by passing strings. Pins sharing a dotted prefix form a group:
+`connector.face` holds `face.1`, `face.2`, … keyed by what follows the dot.
+
+A link joins two of its own component's pins, named as the component declares
+them, and belongs to that component; there are no links outside a component,
+and a jumper is a component too. Its `role` is what it physically is, and
+every consumer branches on the role, never on `kind`:
+
+| Role | Use for | Routed | Crimped | Coloured |
+|---|---|---|---|---|
+| `conductor` | wire, core, drain wire, tube, hose | yes | yes | yes |
+| `screen` | braid or foil shield | yes | no | no |
+| `contact` | connector contact, terminal bar, splice joint, shield bond | no | no | no |
 
 Implicit net names compose from the declaration that created them: a module's
 io `rtd` becomes `io.rtd`, an array element `io.rtd[0]`, and an interface field
@@ -618,7 +633,7 @@ themselves. A single string is a name the author chose and is left alone.
 
 Quantities serialize as `{"value": 2500, "unit": "mm"}`. They support equality
 and field access, without dimensional arithmetic or conversion. Part fields,
-properties, and segment attributes capture JSON data at declaration time,
+properties, and link attributes capture JSON data at declaration time,
 including nested quantities. Metadata dictionary keys must be strings and
 numbers must be finite. Cycles or nesting beyond 64 levels are rejected.
 
@@ -734,7 +749,7 @@ which can be computed from config. Instance documentation is saved as the
 optional `doc` field, and graphs written before it existed still load.
 
 `View` records how an instance is presented, not what it is made of. It
-creates no ports, segments, or parts, and stores its fields under the
+creates no ports, links, or parts, and stores its fields under the
 instance's `viewer` property:
 
 ```python
@@ -755,7 +770,7 @@ declare their own `View` identity, so a wrapper reads as a cable or a connector
 rather than as a module. The cable
 declares cores and an optional shield using ordinary configuration defaults;
 `CableSpec`, geometry, and segregation rules are outside v0.
-The connector records one segment per contact and registers its face. Each
+The connector records one contact link per contact and registers its face. Each
 face bundle must be used by exactly one male and one female connector.
 Registered connectors remain boxes in the graph's rendering hints even though
 their contacts declare continuity.
@@ -825,8 +840,10 @@ properties. Saved JSON metadata is not revalidated against type definitions.
 Python inheritance system. Library functions can define parameterized variants;
 `Module` remains the mechanism for assemblies with typed config and IO.
 `part_attributes` maps declared attributes into a part dictionary for correct
-BOM grouping. Continuity tuples may also map declared attributes to segment
-properties and supply fixed construction data; see `std/harness.star`.
+BOM grouping. A type's `links` are `Conductor(a, b)`, `Screen(a, b)` and
+`Contact(a, b)` declarations over its own physical pins; each may map declared
+attributes to link attributes and supply fixed construction data, as
+`std/harness.star` does for cable cores.
 
 `CableType` and `Core` in `@pf/harness.star` define a cable's actual numbered
 conductors, colours, gauges, twist groups, shield groups, and drains. A definition
@@ -835,7 +852,7 @@ then accept `Wire("W1", a = source, b = sink, length = mm(250))`, and `wire.a`
 accesses the original `A.1` port. The physical `pins` map and `tag` remain
 available. `awg(0..40)` records AWG directly; no
 AWG/mm² conversion is performed. `mm2()` remains supported. Pair membership
-creates no continuity; screens and drains have physical pins and segments.
+creates no continuity; screens and drains have physical pins and links.
 See the [harness showcase](../examples/harnessing/README.md) and the
 [WireViz comparison](../work/wireviz-coverage.md) for examples and limitations.
 
@@ -875,7 +892,7 @@ Cable(name = "W1", ITF = Signals, A = source, B = destination,
     core_colours = {"7": "GN", "2": "BN"})
 ```
 
-Allocated core segments record `core` and `circuit` alongside colour, gauge,
+Allocated core links record `core` and `circuit` alongside colour, gauge,
 and length. Without allocation, a `colours` list is taken in interface field
 order; with neither, the generic cable takes its core order from DIN 47100 and
 records `colour_scheme` in its part spec, so the inspector can say where the
@@ -885,8 +902,9 @@ positions outside their configured capacity. Unused positions contain spare
 through-terminals with the same continuity as allocated ones.
 
 `pf connections SOURCE` emits JSON with `connections` (direct electrical nets,
-circuit names, component-pin endpoints, and a status) and `conductors` (declared
-wire/core segments with their endpoints and attributes). Status is
+circuit names, component-pin endpoints, and a status) and `conductors` (every
+routed link: its component, role, kind, the exact port at each end, and its
+attributes). Status is
 `point_to_point`, `unconnected`, or `junction_requires_routing`. It never expands
 a transitive potential into invented wire runs or chooses an order for branches.
 Connector mating is included among the connection requirements. The report is
@@ -896,7 +914,7 @@ allocated; legacy logical pins remain visible as authored.
 ## Graph API
 
 ```rust
-use pf_graph::{Attributes, Builder, Domain, InstanceKind};
+use pf_graph::{Attributes, Builder, Domain, InstanceKind, LinkRole};
 
 let mut b = Builder::new("plant", "plant.star")?;
 let a = b.net(Domain::Electrical, Some("supply"))?;
@@ -904,7 +922,7 @@ let z = b.net(Domain::Electrical, Some("load"))?;
 b.begin_instance("W1", "Wire.star", InstanceKind::Component)?;
 b.port("a", &a)?;
 b.port("b", &z)?;
-b.segment(&a, &z, "wire", Attributes::new())?;
+b.link("a", "b", LinkRole::Conductor, Some("wire"), Attributes::new())?;
 b.end_instance()?;
 let graph = b.finish()?;
 # Ok::<(), pf_graph::GraphError>(())
@@ -921,7 +939,7 @@ child scopes. The root stays open until `finish()`.
 derived records. After reading external JSON, call `Design::derive_nodes()` to
 validate and reconstruct those records. `diff(&before, &after)` compares two
 canonical designs, producing added, removed, and changed IDs separately for
-instances, ports, nets, bundles, segments, nodes, and faces. Diagnostics are
+instances, ports, nets, bundles, links, nodes, and faces. Diagnostics are
 not graph objects and do not participate in this diff.
 
 IDs are opaque to consumers:
@@ -933,18 +951,18 @@ IDs are opaque to consumers:
 | Named net | `owner/net:name` |
 | Anonymous net | `owner/net#ordinal` |
 | Bundle | `bundle:instance:name` |
-| Segment | `owner/seg#ordinal` |
+| Link | `component/link#ordinal` |
 | Node | `node:` followed by the lexicographically smallest member net ID |
 
 Net owners are always modules, even when created inside a component. Anonymous
-net counters are local to each owner module; segment counters are local to
-each owner instance. Named nets do not consume anonymous ordinals. Local names
+net counters are local to each owner module; link counters are local to
+each component. Named nets do not consume anonymous ordinals. Local names
 cannot contain `/`, `:`, `#`, or control characters. Bundle separators use `:`
 so dots in instance or interface-field names cannot cause ID collisions.
 
 Adding an unrelated node does not renumber existing nodes. Merging or splitting
 a node can change its representative ID, and inserting an anonymous net or
-segment before existing anonymous records shifts their later ordinals. Prefer
+link before existing anonymous records shifts their later ordinals. Prefer
 named nets and named child instances where variable-driven additions need
 stable identity. Nodes include isolated nets, and continuity never follows
 from a component's mere possession of multiple ports.
@@ -1010,7 +1028,7 @@ The canonical default graph is checked against `tests/fixtures/stand-1.json`.
 If an intentional graph change breaks the golden test, build to a temporary
 output, review the graph delta, and then replace the golden JSON explicitly.
 CI never regenerates it. Rejection fixtures under `tests/fixtures/reject/`
-cover incompatible interfaces, unresolved conductors, cross-domain segments,
+cover incompatible interfaces, unresolved conductors, cross-domain links,
 connector gender/interface failures, unknown arguments, missing config,
 representation bindings, and a layout on something that is not an assembly;
 the other evaluator tests cover the remaining v0 declaration and resolver

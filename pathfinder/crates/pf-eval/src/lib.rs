@@ -71,15 +71,6 @@ pub struct EvaluateOptions {
     /// JSON overrides: root config names or root-relative instance/path.config names.
     pub config: Attributes,
 }
-struct PendingSegment {
-    a: NetValue,
-    b: NetValue,
-    kind: String,
-    attrs: Attributes,
-    at: String,
-    author: String,
-    owner: Option<String>,
-}
 struct RequiredIo {
     owner: String,
     name: String,
@@ -92,7 +83,6 @@ struct FaceEntry {
 }
 struct State {
     builder: Builder,
-    segments: Vec<PendingSegment>,
     required: Vec<RequiredIo>,
     faces: BTreeMap<String, Vec<FaceEntry>>,
     bundle_ordinals: BTreeMap<String, usize>,
@@ -247,7 +237,6 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
     let store = Store {
         state: RefCell::new(State {
             builder,
-            segments: vec![],
             required: vec![],
             faces: BTreeMap::new(),
             bundle_ordinals: BTreeMap::new(),
@@ -607,7 +596,6 @@ impl Store {
                     format!("unknown io/config argument {name:?} for {}", context.label),
                 ));
             }
-            self.flush_segments()?;
             Ok(ModuleValue {
                 path: self.state.borrow().builder.current_instance().path.clone(),
                 io: context.exports.clone(),
@@ -615,29 +603,6 @@ impl Store {
         })();
         self.contexts.borrow_mut().pop();
         result
-    }
-    fn flush_segments(&self) -> Result<(), EvalError> {
-        let mut state = self.state.borrow_mut();
-        let owner = state.builder.current_instance().path.clone();
-        for index in 0..state.segments.len() {
-            let segment = &state.segments[index];
-            if segment.author != owner || segment.owner.is_some() {
-                continue;
-            }
-            let (a, b, kind, attrs, at) = (
-                segment.a.id.clone(),
-                segment.b.id.clone(),
-                segment.kind.clone(),
-                segment.attrs.clone(),
-                segment.at.clone(),
-            );
-            state
-                .builder
-                .segment(&a, &b, &kind, attrs)
-                .map_err(|e| EvalError::new(at, e.to_string()))?;
-            state.segments[index].owner = Some(owner.clone());
-        }
-        Ok(())
     }
     fn next_bundle_name(&self) -> String {
         let mut state = self.state.borrow_mut();

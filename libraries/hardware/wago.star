@@ -15,7 +15,7 @@ Nothing here selects the end and intermediate plates, marking strips, or end
 stops a built strip needs. A strip that is going to be assembled is not
 complete as a list of blocks.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Pin", "Contact")
 
 def _conductors(push_in_solid):
     """The family's clamping range. Only the push-in minimum varies by block."""
@@ -36,7 +36,7 @@ def _block(mpn, kind, points, colour, doc, datasheet, joined = True):
         part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
             series = "TOPJOB S", colour = colour),
         datasheet = datasheet,
-        continuity = [(str(i + 2), "1", "terminal") for i in range(points - 1)] if joined else [],
+        links = [Contact(str(i + 2), "1", kind = "terminal") for i in range(points - 1)] if joined else [],
         doc = doc)
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201
@@ -137,7 +137,7 @@ TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
     part = Part(kind = "jumper-bar", manufacturer = "WAGO", mpn = "2002-405",
         series = "TOPJOB S", colour = "light gray", ways = 5),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405",
-    continuity = [(str(i + 2), "1", "jumper") for i in range(4)],
+    links = [Contact(str(i + 2), "1", kind = "jumper") for i in range(4)],
     doc = """5-way insulated jumper bar, commoning five adjacent 2002-series blocks.
 
     Pushed into the jumper slot of five blocks standing side by side, it makes

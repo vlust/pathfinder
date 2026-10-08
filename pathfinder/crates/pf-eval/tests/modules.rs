@@ -18,7 +18,7 @@ fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
     let graph = project.build().unwrap();
     assert_eq!(graph.instances.len(), 3);
     assert!(graph.ports.is_empty());
-    assert!(graph.segments.is_empty());
+    assert!(graph.links.is_empty());
     let first = graph
         .instances
         .iter()
@@ -221,11 +221,7 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/modules/plant.star");
     let graph = evaluate(&path).unwrap();
     assert_eq!(
-        (
-            graph.instances.len(),
-            graph.ports.len(),
-            graph.segments.len()
-        ),
+        (graph.instances.len(), graph.ports.len(), graph.links.len()),
         (19, 28, 12)
     );
     assert_eq!(graph.faces.len(), 2);
@@ -267,9 +263,9 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
         assert!(node.ports.contains(&format!("plant/CAB-1/A_RTD:{pin}")));
         assert_eq!(
             graph
-                .segments
+                .links
                 .iter()
-                .filter(|s| node.nets.contains(&s.a))
+                .filter(|l| node.ports.contains(&l.a))
                 .count(),
             6
         );
@@ -540,22 +536,23 @@ fn each_required_interface_field_must_be_connected() {
 }
 
 #[test]
-fn standalone_segments_stay_in_their_declaring_module() {
+fn links_belong_to_the_component_that_declares_them_in_any_module() {
+    let jumper = "Component('J', pins={'a': Net(), 'b': Net()}, links=[link('a', 'b', role='contact', kind='jumper')])";
     let project = Project::new(&[
         (
             "plant.star",
-            "a=Net()\nb=Net()\ns=segment(a,b)\nModule('leaf.star')(name='L')",
+            &format!("{jumper}\nModule('leaf.star')(name='L')"),
         ),
-        ("leaf.star", "a=Net()\nb=Net()\nsegment(a,b)"),
+        ("leaf.star", jumper),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(
         graph
-            .segments
+            .links
             .iter()
-            .map(|s| s.owner.as_str())
+            .map(|l| l.component.as_str())
             .collect::<Vec<_>>(),
-        ["plant/L", "plant"]
+        ["plant/J", "plant/L/J"]
     );
     assert_eq!(graph.nodes.len(), 2);
 }
@@ -979,14 +976,14 @@ C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "retur
             "plant/net:A.fill"
         );
         let core = graph
-            .segments
+            .links
             .iter()
-            .find(|s| s.attrs.get("core") == Some(&json!("7")))
+            .find(|l| l.attrs.get("core") == Some(&json!("7")))
             .unwrap();
         assert_eq!(core.attrs["circuit"], "fill");
         assert_eq!(core.attrs["colour"], "GN");
-        assert_eq!(core.a, "plant/net:A.fill");
-        assert_eq!(core.b, "plant/net:B.fill");
+        assert_eq!(core.a, "plant/W1/W:A.7");
+        assert_eq!(core.b, "plant/W1/W:B.7");
     }
 }
 
@@ -1051,10 +1048,10 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"))
 "#;
     let graph = Project::new(&[("plant.star", source)]).build().unwrap();
     let colours: Vec<_> = graph
-        .segments
+        .links
         .iter()
-        .filter(|s| s.kind == "core")
-        .map(|s| s.attrs["colour"].as_str().unwrap())
+        .filter(|l| l.kind.as_deref() == Some("core"))
+        .map(|l| l.attrs["colour"].as_str().unwrap())
         .collect();
     assert_eq!(colours, ["WH", "BN", "GN", "YE", "GY"]);
     let cable = graph
@@ -1077,9 +1074,9 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {"p": "1", "n": "2"}, 
 "#;
     let graph = Project::new(&[("plant.star", source)]).build().unwrap();
     let core = graph
-        .segments
+        .links
         .iter()
-        .find(|s| s.attrs.get("core") == Some(&json!("1")))
+        .find(|l| l.attrs.get("core") == Some(&json!("1")))
         .unwrap();
     // A separator is a spelling, not a different product: one stored form.
     assert_eq!(core.attrs["colour"], "WHBU");
@@ -1098,7 +1095,7 @@ core = Net("core")
 x1 = Component("X1", pins = {"1": core})
 x2 = Component("X2", pins = {"1": core})
 Component("W1", pins = {"A.1": core, "B.1": core},
-    segments = [segment(core, core, kind = "wire")], properties = {"length": mm(700)})
+    links = [link("A.1", "B.1", kind = "wire")], properties = {"length": mm(700)})
 Harness(name = "LOOM")
 Layout(
     placements = {"X1": {"at": (0, 100)}, "X2": {"at": (600, 100), "rotation": 180}},

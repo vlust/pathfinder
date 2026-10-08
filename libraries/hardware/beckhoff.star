@@ -17,7 +17,7 @@ port is eight conductors and a screen, not one potential, and nothing here
 states their pinout. The E-bus that carries the terminals' own communication
 is internal to the block and is not a wired connection either.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Pin", "Contact")
 load("@pf/representations.star", "terminal_face")
 
 # The connection level of a 12 mm terminal, read as it is printed: point 1 at
@@ -33,7 +33,7 @@ def _power_contacts():
     return {"pc_24v": Pin("+24 V", Net), "pc_0v": Pin("0 V", Net), "pc_pe": Pin("PE", Net)}
 
 def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
-              continuity = [], housing = _HOUSING, order = _READING_ORDER):
+              links = [], housing = _HOUSING, order = _READING_ORDER):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a pin parameter to the terminal point it lands on, which is
@@ -43,7 +43,7 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
     return ComponentType("beckhoff." + mpn,
         pins = pins | (_power_contacts() if contacts else {}),
         part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn),
-        datasheet = datasheet, continuity = continuity, doc = doc,
+        datasheet = datasheet, links = links, doc = doc,
         representations = [terminal_face("beckhoff." + mpn, order, housing,
             source = "terminal point numbering from the Beckhoff documentation; " +
                      "the points are spread evenly inside the stated housing, which is not a manufacturer drawing")])
@@ -60,9 +60,9 @@ EK1100 = ComponentType("beckhoff.EK1100",
     } | _power_contacts(),
     part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100"),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/ek1xxx-bus-coupler/ek1100.html",
-    continuity = [
-        ("Up +24 V", "+24 V", "power-contact"),
-        ("Up 0 V", "0 V", "power-contact"),
+    links = [
+        Contact("Up +24 V", "+24 V", kind = "power-contact"),
+        Contact("Up 0 V", "0 V", kind = "power-contact"),
     ],
     doc = """EtherCAT Bus Coupler, 24 V DC, feeding the power contacts of the block to its right.
 
@@ -125,11 +125,11 @@ EL3054 = _terminal("EL3054", "analog-input-terminal",
     {"in1": "1", "in2": "5", "in3": "3", "in4": "7",
      "supply1": "2", "supply2": "4", "supply3": "6", "supply4": "8"},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3054.html",
-    continuity = [
-        ("+24 V", "2", "supply"),
-        ("2", "4", "internal"),
-        ("4", "6", "internal"),
-        ("6", "8", "internal"),
+    links = [
+        Contact("+24 V", "2", kind = "supply"),
+        Contact("2", "4", kind = "internal"),
+        Contact("4", "6", kind = "internal"),
+        Contact("6", "8", kind = "internal"),
     ],
     doc = """4-channel analog input, 4…20 mA, 12 bit, single-ended, in a 12 mm housing.
 
@@ -174,7 +174,7 @@ EL9187 = _terminal("EL9187", "potential-distribution-terminal",
     {"p1": "1", "p2": "5", "p3": "2", "p4": "6",
      "p5": "3", "p6": "7", "p7": "4", "p8": "8"},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el9xxx-system/el9187.html",
-    continuity = [(point, "0 V", "distribution") for point in ["1", "2", "3", "4", "5", "6", "7", "8"]],
+    links = [Contact(point, "0 V", kind = "distribution") for point in ["1", "2", "3", "4", "5", "6", "7", "8"]],
     doc = """0 V potential distribution terminal: eight front points on the 0 V power contact.
 
     All eight terminal points and the 0 V power contact are one node, so this

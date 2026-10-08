@@ -65,10 +65,11 @@ fn harness(cores: usize) -> Design {
     for i in 0..cores {
         b.port(&format!("A.{i}"), &a[i]).unwrap();
         b.port(&format!("B.{i}"), &z[i]).unwrap();
-        b.segment(
-            &a[i],
-            &z[i],
-            "core",
+        b.link(
+            &format!("A.{i}"),
+            &format!("B.{i}"),
+            LinkRole::Conductor,
+            Some("core"),
             BTreeMap::from([
                 ("gauge".into(), json!({"value": 0.5, "unit": "mm2"})),
                 ("colour".into(), json!("WH")),
@@ -103,7 +104,7 @@ fn cable_preserves_topology_and_round_trips() {
     assert_eq!(design.instances.len(), 5);
     assert_eq!(design.nets.len(), 4);
     assert_eq!(design.ports.len(), 8);
-    assert_eq!(design.segments.len(), 2);
+    assert_eq!(design.links.len(), 2);
     assert_eq!(
         design.nodes,
         vec![
@@ -162,24 +163,22 @@ fn cable_preserves_topology_and_round_trips() {
 }
 
 #[test]
-fn extra_core_adds_one_segment_and_preserves_existing_nodes() {
+fn extra_core_adds_one_link_and_preserves_existing_nodes() {
     let before = harness(1);
     let after = harness(2);
     let delta = diff(&before, &after);
-    assert_eq!(delta.segments.added, ["plant/W-FIELD-1/W1/seg#1"]);
-    assert!(delta.segments.changed.is_empty());
-    assert!(delta.segments.removed.is_empty());
+    assert_eq!(delta.links.added, ["plant/W-FIELD-1/W1/link#1"]);
+    assert!(delta.links.changed.is_empty());
+    assert!(delta.links.removed.is_empty());
     assert_eq!(delta.nodes.added, ["node:plant/W-FIELD-1/net:A1"]);
     assert!(delta.nodes.changed.is_empty());
     assert!(delta.nodes.removed.is_empty());
-    assert_eq!(diff(&after, &before).segments.removed, delta.segments.added);
+    assert_eq!(diff(&after, &before).links.removed, delta.links.added);
     let mut modified = after.clone();
-    modified.segments[0]
-        .attrs
-        .insert("colour".into(), json!("BU"));
+    modified.links[0].attrs.insert("colour".into(), json!("BU"));
     assert_eq!(
-        diff(&after, &modified).segments.changed,
-        ["plant/W-FIELD-1/W1/seg#0"]
+        diff(&after, &modified).links.changed,
+        ["plant/W-FIELD-1/W1/link#0"]
     );
     assert_eq!(diff(&after, &after), DesignDiff::default());
 }
@@ -260,12 +259,16 @@ fn closure_is_transitive_across_assemblies_and_includes_isolated_nets() {
         .unwrap();
     let z = b.net(Domain::Electrical, Some("z")).unwrap();
     b.port("a", &a).unwrap();
+    b.port("m", &mid).unwrap();
     b.port("z", &z).unwrap();
-    b.segment(&a, &mid, "wire", Attributes::new()).unwrap();
-    b.segment(&mid, &z, "wire", Attributes::new()).unwrap();
-    // A cycle and a self-loop must not duplicate node members.
-    b.segment(&z, &a, "wire", Attributes::new()).unwrap();
-    b.segment(&a, &a, "wire", Attributes::new()).unwrap();
+    let wire = || Attributes::new();
+    b.link("a", "m", LinkRole::Conductor, Some("wire"), wire())
+        .unwrap();
+    b.link("m", "z", LinkRole::Conductor, Some("wire"), wire())
+        .unwrap();
+    // A cycle must not duplicate node members.
+    b.link("z", "a", LinkRole::Conductor, Some("wire"), wire())
+        .unwrap();
     b.end_instance().unwrap();
     b.end_instance().unwrap();
     let isolated = b.net(Domain::Fluidic, Some("inlet")).unwrap();
@@ -277,7 +280,7 @@ fn closure_is_transitive_across_assemblies_and_includes_isolated_nets() {
         .find(|n| n.domain == Domain::Electrical)
         .unwrap();
     assert_eq!(connected.nets.len(), 3);
-    assert_eq!(connected.ports.len(), 2);
+    assert_eq!(connected.ports.len(), 3);
     assert_eq!(
         graph
             .nodes
@@ -294,24 +297,41 @@ fn closure_is_transitive_across_assemblies_and_includes_isolated_nets() {
 }
 
 #[test]
-fn cross_domain_segment_is_rejected_without_mutating_builder() {
+fn links_join_two_of_their_own_components_ports_in_one_domain() {
     let mut b = Builder::new("plant", "plant.star").unwrap();
     let e = b.net(Domain::Electrical, None).unwrap();
     let f = b.net(Domain::Fluidic, None).unwrap();
+    let wire = || Attributes::new();
+    // A module holds no material: a link belongs to a component.
+    assert!(b.link("a", "b", LinkRole::Conductor, None, wire()).is_err());
+    b.begin_instance("W1", "Wire.star", InstanceKind::Component)
+        .unwrap();
+    b.port("e", &e).unwrap();
+    b.port("f", &f).unwrap();
+    b.port("e2", &e).unwrap();
     assert!(matches!(
-        b.segment(&e, &f, "wire", Attributes::new()),
+        b.link("e", "f", LinkRole::Conductor, None, wire()),
         Err(GraphError::DomainMismatch { .. })
     ));
     assert!(matches!(
-        b.segment(&e, "missing", "wire", Attributes::new()),
+        b.link("e", "missing", LinkRole::Conductor, None, wire()),
         Err(GraphError::Unknown { .. })
     ));
+    assert!(matches!(
+        b.link("e", "e", LinkRole::Conductor, None, wire()),
+        Err(GraphError::Invalid { .. })
+    ));
+    // Two ports on one net are still two ends: the link says which ones.
     assert_eq!(
-        b.segment(&e, &e, "wire", Attributes::new()).unwrap(),
-        "plant/seg#0"
+        b.link("e", "e2", LinkRole::Conductor, Some("wire"), wire())
+            .unwrap(),
+        "plant/W1/link#0"
     );
+    b.end_instance().unwrap();
     let graph = b.finish().unwrap();
-    assert_eq!(graph.segments.len(), 1);
+    assert_eq!(graph.links.len(), 1);
+    assert_eq!(graph.links[0].a, "plant/W1:e");
+    assert_eq!(graph.links[0].b, "plant/W1:e2");
     assert_eq!(graph.nodes.len(), 2);
 }
 
@@ -319,11 +339,31 @@ fn cross_domain_segment_is_rejected_without_mutating_builder() {
 fn invalid_ir_references_and_domains_are_rejected() {
     let graph = harness(1);
     let mut broken = graph.clone();
-    broken.segments[0].b = "missing".into();
+    broken.links[0].b = "missing".into();
     assert!(matches!(
         broken.derive_nodes(),
         Err(GraphError::Unknown { .. })
     ));
+    // A link reaching into another component joins things no part joins.
+    let mut broken = graph.clone();
+    broken.links[0].b = "plant/W-FIELD-1/X2:0".into();
+    assert!(matches!(
+        broken.derive_nodes(),
+        Err(GraphError::Invalid { .. })
+    ));
+    let mut broken = graph.clone();
+    broken.links[0].b = broken.links[0].a.clone();
+    assert!(matches!(
+        broken.derive_nodes(),
+        Err(GraphError::Invalid { .. })
+    ));
+    let mut broken = graph.clone();
+    broken.version = 0;
+    assert!(broken
+        .derive_nodes()
+        .unwrap_err()
+        .to_string()
+        .contains("rebuild the design from its source"));
     let mut broken = graph.clone();
     broken.ports[0].net = "missing".into();
     assert!(matches!(
@@ -396,7 +436,7 @@ fn canonicalization_ignores_input_order_and_rebuilds_derived_records() {
     reordered.instances.reverse();
     reordered.nets.reverse();
     reordered.ports.reverse();
-    reordered.segments.reverse();
+    reordered.links.reverse();
     reordered.nodes.clear();
     for net in &mut reordered.nets {
         net.ports = vec!["stale".into()];
@@ -406,25 +446,7 @@ fn canonicalization_ignores_input_order_and_rebuilds_derived_records() {
 }
 
 #[test]
-fn extra_unconnected_port_or_declaration_prevents_edge_marker() {
-    let mut graph = harness(1);
-    let cable = graph
-        .instances
-        .iter_mut()
-        .find(|i| i.path.ends_with("/W1"))
-        .unwrap();
-    cable
-        .declarations
-        .insert("behaviours".into(), json!(["future"]));
-    graph.derive_nodes().unwrap();
-    assert!(
-        !graph
-            .instances
-            .iter()
-            .find(|i| i.path.ends_with("/W1"))
-            .unwrap()
-            .edge
-    );
+fn extra_unconnected_port_prevents_edge_marker() {
     let mut graph = harness(1);
     graph.nets.push(Net {
         id: "plant/net:extra".into(),
@@ -689,9 +711,9 @@ fn an_unstated_specification_is_reported_rather_than_assumed() {
 fn a_contact_judges_conductor_size_and_insulation_separately() {
     let mut design = housed(true, true);
     let core = design
-        .segments
+        .links
         .iter_mut()
-        .find(|s| s.a == "plant/W-FIELD-1/net:A0")
+        .find(|l| l.a == "plant/W-FIELD-1/W1:A.0")
         .unwrap();
     core.attrs
         .insert("insulation".into(), json!({"value": 1.8, "unit": "mm"}));
@@ -702,9 +724,9 @@ fn a_contact_judges_conductor_size_and_insulation_separately() {
     // Right gauge, insulation too thick: a wire can satisfy one limit and not
     // the other, which is why gauge-only checking is not enough.
     let core = design
-        .segments
+        .links
         .iter_mut()
-        .find(|s| s.a == "plant/W-FIELD-1/net:A0")
+        .find(|l| l.a == "plant/W-FIELD-1/W1:A.0")
         .unwrap();
     core.attrs
         .insert("insulation".into(), json!({"value": 2.4, "unit": "mm"}));
@@ -716,9 +738,9 @@ fn a_contact_judges_conductor_size_and_insulation_separately() {
     // A size in another unit system is not evidence either way: equal areas do
     // not prove a commercial size is approved for this contact.
     let core = design
-        .segments
+        .links
         .iter_mut()
-        .find(|s| s.a == "plant/W-FIELD-1/net:A0")
+        .find(|l| l.a == "plant/W-FIELD-1/W1:A.0")
         .unwrap();
     core.attrs
         .insert("gauge".into(), json!({"value": 20, "unit": "AWG"}));

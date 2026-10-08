@@ -85,7 +85,7 @@ const PFInspector = (() => {
   // The colour of the conductor that lands on a net, where exactly one does.
   // Several conductors, or none, is not a colour and is not given one.
   const landingColour = (ctx, net) =>
-    PF.edgeColour(ctx.merged, {conductors: 1, segments: [], nets: [net]});
+    PF.edgeColour(ctx.merged, {conductors: 1, links: [], nets: [net]});
   // A boundary access is where a module is reached from outside. It is not a
   // component: the contacts belong to hardware that already exists, and this
   // table links back to that hardware rather than restating it.
@@ -258,7 +258,7 @@ const PFInspector = (() => {
     const nets = el("span", undefined, "conductor-nets");
     for (const net of row.nets) nets.append(ctx.link("nets", net, ctx.netLabel(net)), ctx.badge("nets", net));
     item.appendChild(nets);
-    if (row.segment) item.appendChild(ctx.badge("segments", row.segment));
+    if (row.link) item.appendChild(ctx.badge("links", row.link));
     return item;
   }
   function renderConnectionDetail(ctx, panel) {
@@ -268,7 +268,7 @@ const PFInspector = (() => {
     const plural = count => `${count} ${count === 1 ? unit : unit + "s"}`;
     panel.replaceChildren();
     PFUI.$("detail-title").textContent = edge.label;
-    const state = [...edge.segments.map(id=>ctx.mark("segments",id)), ...edge.nets.map(id=>ctx.mark("nets",id))].find(Boolean) || "";
+    const state = [...edge.links.map(id=>ctx.mark("links",id)), ...edge.nets.map(id=>ctx.mark("nets",id))].find(Boolean) || "";
     panel.appendChild(el("span", state ? `${STATES[state]} ${state}` : "", `diff-mark ${state}`));
     panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.conductors)}`, "detail-identity"));
     if(ctx.domains.has('electrical')) panel.appendChild(el('p',PF.edgeColour(merged,edge).label,'hint'));
@@ -356,13 +356,13 @@ const PFInspector = (() => {
     panel.appendChild(carried);
     panel.appendChild(el("h3", `Conductors (${section.conductors.length})`));
     const list = el("ul", undefined, "record-list");
-    for (const {owner, segment} of section.conductors) {
-      const colour = PF.wireColour(segment.attrs?.colour);
-      const row = {name: `${localName(owner)} · ${segment.attrs?.core || segment.kind}`,
-        segment: segment.id, kind: segment.kind, attrs: segment.attrs || {}, nets: [segment.a, segment.b]};
+    for (const {owner, link, nets} of section.conductors) {
+      const colour = PF.wireColour(link.attrs?.colour);
+      const row = {name: `${localName(owner)} · ${link.attrs?.core || link.kind || link.role}`,
+        link: link.id, kind: link.kind || link.role, attrs: link.attrs || {}, nets};
       const item = conductorRow(ctx, row);
       item.prepend(swatch(colour));
-      item.appendChild(button("Follow", () => ctx.select("segments", segment.id)));
+      item.appendChild(button("Follow", () => ctx.select("links", link.id)));
       list.appendChild(item);
     }
     panel.appendChild(list);
@@ -554,10 +554,15 @@ const PFInspector = (() => {
     } else if (kind === "nodes") {
       refs(ctx, panel,"Member nets","nets",record.nets);
       pinTable(ctx, panel,"Pin-to-net connections",record.ports.map(id=>ctx.snapshotFor(kind,record.id).ports.get(id)).filter(Boolean));
-    } else if (kind === "segments") {
-      refs(ctx, panel,"Endpoints","nets",[record.a,record.b]); refs(ctx, panel,"Owner","instances",[record.owner]);
-      factsTable(panel,"Conductor",Object.entries(record.attrs || {}));
-      routeOf(ctx, panel, record.owner);
+    } else if (kind === "links") {
+      // A link's ends are two of its own component's ports, so they are named
+      // exactly; the nets say what each end is connected to.
+      refs(ctx, panel,"Ends","ports",[record.a,record.b]);
+      refs(ctx, panel,"Nets","nets",PF.linkNets(ctx.snapshotFor(kind,record.id),record));
+      refs(ctx, panel,"Component","instances",[record.component]);
+      factsTable(panel,{conductor:"Conductor",screen:"Screen",contact:"Contact"}[record.role] || "Link",
+        Object.entries({kind: record.kind, ...(record.attrs || {})}).filter(([,value])=>value != null));
+      routeOf(ctx, panel, record.component);
     }
     aside(panel, "Technical details", body => body.appendChild(el("pre",JSON.stringify(record,null,2))));
     if (ctx.mark(kind,id) === "changed") {

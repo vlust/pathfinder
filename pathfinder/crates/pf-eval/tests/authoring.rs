@@ -34,12 +34,13 @@ SignalCable(name = "W1", ITF = Rtd2Wire, A = a, B = b,
             assert!(node.ports.contains(&port), "{core}: missing {port}");
         }
         assert_eq!(node.ports.len(), 4);
-        let segment = design
-            .segments
+        let link = design
+            .links
             .iter()
-            .find(|segment| segment.owner == "allocated/W1/W" && segment.attrs["core"] == core)
+            .find(|link| link.component == "allocated/W1/W" && link.attrs["core"] == core)
             .unwrap();
-        assert_eq!(segment.attrs["circuit"], circuit);
-        assert_eq!(segment.attrs["colour"], colour);
+        assert_eq!(link.a, format!("allocated/W1/W:A.{core}"));
+        assert_eq!(link.attrs["circuit"], circuit);
+        assert_eq!(link.attrs["colour"], colour);
     }
 }

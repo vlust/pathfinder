@@ -176,11 +176,11 @@ fn build_against(build: &Build, previous: Option<&Design>) -> Result<(), Box<dyn
     publish(&build.output.join("design.json"), &json)?;
     publish_status(&build.output, "ready", None)?;
     println!(
-        "built {} instances, {} ports, {} nets, {} segments, {} nodes, 0 errors",
+        "built {} instances, {} ports, {} nets, {} links, {} nodes, 0 errors",
         design.instances.len(),
         design.ports.len(),
         design.nets.len(),
-        design.segments.len(),
+        design.links.len(),
         design.nodes.len()
     );
     println!("viewer: {}", build.output.join("index.html").display());

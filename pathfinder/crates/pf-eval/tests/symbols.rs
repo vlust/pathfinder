@@ -23,7 +23,7 @@ View(symbol = S(a = "io.first", b = "io.second"))
     .unwrap();
     assert_eq!(graph.instances.len(), 3);
     assert_eq!(graph.ports.len(), 6);
-    assert!(graph.segments.is_empty());
+    assert!(graph.links.is_empty());
     assert_eq!(graph.nodes.len(), 6, "symbols never join their anchors");
     assert_eq!(graph.symbols.len(), 1, "shared geometry is registered once");
     let valve = graph

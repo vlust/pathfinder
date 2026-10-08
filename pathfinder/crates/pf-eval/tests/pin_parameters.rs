@@ -1,13 +1,13 @@
 use pf_eval::evaluate_source;
 
 const DEVICE: &str = r#"
-load("@pf/components.star", "ComponentType", "Pin", "Attribute")
+load("@pf/components.star", "ComponentType", "Pin", "Attribute", "Contact")
 Device = ComponentType("test.Device", pins = {
     "p": Pin("1", Net, required = True, doc = "Supply contact"),
     "n": Pin("2", Net),
     "service": Line,
 }, attributes = {"rating": Attribute(int, default = 24)},
-    continuity = [("1", "2", "terminal")])
+    links = [Contact("1", "2", kind = "terminal")])
 source = Net("supply")
 return_net = Net("return")
 service = Line("service")
@@ -41,7 +41,7 @@ fn named_parameters_produce_the_same_physical_graph_as_pin_maps() {
             .collect::<Vec<_>>(),
         ["1", "2", "service"]
     );
-    assert_eq!(named.segments.len(), 1);
+    assert_eq!(named.links.len(), 1);
 }
 
 #[test]

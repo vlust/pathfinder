@@ -65,12 +65,36 @@ def Pin(physical, domain, required = False, doc = ""):
         fail("Pin required must be bool and doc must be string")
     return {"physical": physical, "domain": domain, "required": required, "doc": doc}
 
+def _link(role, a, b, kind, attributes, fixed):
+    if type(a) != "string" or type(b) != "string" or a == b:
+        fail("a link joins two different physical pins of the type, by name")
+    if type(attributes) != "dict" or type(fixed) != "dict":
+        fail("link attributes and fixed values must be dictionaries")
+    return {"a": a, "b": b, "role": role, "kind": kind, "attributes": attributes, "fixed": fixed}
+
+def Conductor(a, b, kind = "wire", attributes = {}, fixed = {}):
+    """Material with a cross-section carrying the medium from pin a to pin b.
+
+    `attributes` maps link attribute names to the type's declared attributes,
+    so each instance's values land on the conductor: {"length": "length"}.
+    `fixed` gives construction data every instance shares.
+    """
+    return _link("conductor", a, b, kind, attributes, fixed)
+
+def Screen(a, b, kind = "shield", attributes = {}, fixed = {}):
+    """A braid or foil enclosing other conductors, from pin a to pin b."""
+    return _link("screen", a, b, kind, attributes, fixed)
+
+def Contact(a, b, kind = "contact", attributes = {}, fixed = {}):
+    """A zero-length path through the part: a contact, a terminal bar, a joint."""
+    return _link("contact", a, b, kind, attributes, fixed)
+
 def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
-                  symbol = None, doc = None, continuity = [], purpose = None, part_attributes = {},
+                  symbol = None, doc = None, links = [], purpose = None, part_attributes = {},
                   representations = [], mating = None):
     attributes = _copy(attributes)
     part = _copy(part)
-    continuity = _copy(continuity)
+    links = _copy(links)
     part_attributes = _copy(part_attributes)
     if not type_name.strip():
         fail("component type needs a name")
@@ -108,13 +132,15 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         fail("part_attributes requires a part dictionary")
     if not all([field in attributes for field in part_attributes.values()]):
         fail("part_attributes must reference declared attributes")
-    for contact in continuity:
-        if len(contact) not in [3, 4, 5] or contact[0] not in declared_pins or contact[1] not in declared_pins:
-            fail("continuity must declare (pin, pin, kind)")
-        if declared_pins[contact[0]] != declared_pins[contact[1]]:
-            fail("continuity cannot cross domains")
-        if len(contact) >= 4 and not all([field in attributes for field in contact[3].values()]):
-            fail("segment properties must reference declared attributes")
+    for declared in links:
+        if type(declared) != "dict" or declared.get("role") not in ["conductor", "screen", "contact"]:
+            fail(type_name + ": links must be Conductor(), Screen(), or Contact() declarations")
+        if declared["a"] not in declared_pins or declared["b"] not in declared_pins:
+            fail(type_name + ": link names a pin the type does not declare")
+        if declared_pins[declared["a"]] != declared_pins[declared["b"]]:
+            fail(type_name + ": a link cannot cross domains")
+        if not all([field in attributes for field in declared["attributes"].values()]):
+            fail(type_name + ": link attributes must reference declared attributes")
 
     def instantiate(name, pins = {}, tag = None, purpose = purpose, **values):
         if type(pins) != "dict":
@@ -159,10 +185,11 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         # dot that separates the parts, and that is Pathfinder's business.
         connected = {pin: supplied.get(pin) if supplied.get(pin) != None else domain([name, pin])
             for pin, domain in declared_pins.items()}
-        # A pin's domain is checked even when the type has no continuity segments.
+        # A pin's domain is checked even when the type declares no links. A
+        # port given for a pin connects at that port's net.
         for pin, value in connected.items():
             expected = "electrical" if declared_pins[pin] == Net else "fluidic"
-            if type(value) != "net" or value.domain != expected:
+            if type(value) not in ["net", "port"] or value.domain != expected:
                 fail(type_name + ": pin " + pin + " expects " + expected)
         selected_part = Part(**(part | {key: resolved[field] for key, field in part_attributes.items()})) if type(part) == "dict" else part
         return Component(name, pins = connected,
@@ -172,9 +199,9 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
             properties = {"component_type": type_name, "attributes": resolved, "attribute_schema": schema} |
                 ({"datasheet": datasheet} if datasheet != None else {}) |
                 ({"viewer": {"purpose": purpose}} if purpose != None else {}),
-            segments = [segment(connected[c[0]], connected[c[1]], kind = c[2],
-                **(({key: resolved[field] for key, field in c[3].items()} if len(c) >= 4 else {}) |
-                    (c[4] if len(c) == 5 else {}))) for c in continuity],
+            links = [link(l["a"], l["b"], role = l["role"], kind = l["kind"],
+                **({key: resolved[field] for key, field in l["attributes"].items() if field in resolved} |
+                   l["fixed"])) for l in links],
             **({"doc": doc} if doc != None else {}))
 
     return instantiate

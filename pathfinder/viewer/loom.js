@@ -121,8 +121,8 @@ const PFLoom = (() => {
       const chosen = ctx.selected.kind === "section" && ctx.selected.id === section.id;
       // A disabled domain quietens its overlay; the bundle it runs inside is
       // physical and stays exactly where it is drawn.
-      const carried = section.conductors.filter(({segment}) => sameSnapshot && ctx.highlight.segments.has(segment.id));
-      const followed = carried.filter(({segment}) => ctx.domains.has(merged.nets.get(segment.a)?.domain));
+      const carried = section.conductors.filter(({link}) => sameSnapshot && ctx.highlight.links.has(link.id));
+      const followed = carried.filter(({nets}) => ctx.domains.has(merged.nets.get(nets[0])?.domain));
       hiddenConductors += carried.length - followed.length;
       const group = svg("g", {"data-section": section.id, "data-carries": (section.carries || []).join(" "),
         class: followed.length || chosen ? "on-trace" : ""});
@@ -131,8 +131,8 @@ const PFLoom = (() => {
       // Only the followed conductors are exposed, spread across the width of
       // the bundle they run inside. They keep their own colour: a route does
       // not recolour a wire, it only says where the wire goes.
-      followed.forEach(({owner, segment}, i) => {
-        const colour = PF.wireColour(segment.attrs?.colour);
+      followed.forEach(({owner, link}, i) => {
+        const colour = PF.wireColour(link.attrs?.colour);
         const offset = (i - (followed.length - 1) / 2) * (BAND / Math.max(followed.length, 1));
         const [dx, dy] = [normal[0] * offset, normal[1] * offset];
         const path = `M ${x1 + dx} ${y1 + dy} L ${x2 + dx} ${y2 + dy}`;
@@ -141,7 +141,7 @@ const PFLoom = (() => {
         // neighbours, and the casing is what carries contrast there.
         group.appendChild(svg("path", {d: path, class: "route-conductor-casing"}));
         const line = svg("path", {d: path, class: "route-conductor",
-          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-segment-id": segment.id});
+          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-link-id": link.id});
         line.appendChild(svg("title", {}, `${localName(owner)} · ${colour.label}`));
         group.appendChild(line);
         (colour.inks || []).slice(1).forEach((stripe, n) => group.appendChild(svg("path", {d: path,

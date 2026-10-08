@@ -11,13 +11,9 @@
 
 use std::collections::BTreeMap;
 
-use pf_graph::{AssemblyKind, Design, Finding, Layout, Outcome, Quantity, RouteSection, Segment};
+use pf_graph::{AssemblyKind, Design, Finding, Layout, Outcome, Quantity, RouteSection};
 
 const ROUTE_CHECKS: [&str; 3] = ["route-membership", "route-continuity", "route-length"];
-
-fn is_routed(segment: &Segment) -> bool {
-    matches!(segment.kind.as_str(), "core" | "wire" | "drain" | "shield")
-}
 
 fn quantity(value: Option<&serde_json::Value>) -> Option<Quantity> {
     serde_json::from_value(value?.clone()).ok()
@@ -70,14 +66,14 @@ impl Review<'_> {
         let named = |path: &str| path.strip_prefix(&prefix).unwrap_or(path).to_owned();
         let mut carriers: Vec<&str> = self
             .design
-            .segments
+            .links
             .iter()
-            .filter(|segment| {
-                is_routed(segment)
-                    && inside(&segment.owner)
-                    && owning_assembly(self.design, &segment.owner) == Some(assembly.path.as_str())
+            .filter(|link| {
+                link.role.is_routed()
+                    && inside(&link.component)
+                    && owning_assembly(self.design, &link.component) == Some(assembly.path.as_str())
             })
-            .map(|segment| segment.owner.as_str())
+            .map(|link| link.component.as_str())
             .collect();
         carriers.sort_unstable();
         carriers.dedup();
@@ -230,12 +226,19 @@ impl Review<'_> {
                 .filter(|instance| path == *instance || path.starts_with(&format!("{instance}/")))
                 .max_by_key(|instance| instance.len())
         };
+        let routed_ends: Vec<&str> = self
+            .design
+            .links
+            .iter()
+            .filter(|link| link.component == carrier && link.role.is_routed())
+            .flat_map(|link| [link.a.as_str(), link.b.as_str()])
+            .collect();
         let nets: Vec<&str> = self
             .design
-            .segments
+            .ports
             .iter()
-            .filter(|segment| segment.owner == carrier && is_routed(segment))
-            .flat_map(|segment| [segment.a.as_str(), segment.b.as_str()])
+            .filter(|port| routed_ends.contains(&port.id.as_str()))
+            .map(|port| port.net.as_str())
             .collect();
         let mut ends: Vec<&str> = self
             .design

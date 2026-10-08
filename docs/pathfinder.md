@@ -57,8 +57,8 @@ Everything else here is a consequence of those seven.
 | **Port** | A named connection point on a component, in one domain. `inst.port` evaluates to the net at that port (§4), so a port can be passed wherever a net can. |
 | **Interface** | A named bundle of nets/ports with a type. `Rtd2Wire`, `DN25`, `Can`. |
 | **Net** | The *authored* connection, Zener semantics unchanged: a value created with `Net()` and passed to ports. Zero-length; every port given the same net is directly joined. A net lives in one domain. |
-| **Node** | The *derived* equivalence class: nets joined transitively through segments and declared continuity. Electrically: one electrical node. Fluidically: one connected volume. Nodes are what the continuous "die pad to sensor" export is made of. |
-| **Segment** | A *physical realisation* of connectivity: a wire core, a hose, a pipe run. A component (or part of one) whose declared, unconditional continuity joins the nets at its two ends into one node. Has attributes and identity. |
+| **Node** | The *derived* equivalence class: nets joined transitively through links. Electrically: one electrical node. Fluidically: one connected volume. Nodes are what the continuous "die pad to sensor" export is made of. |
+| **Link** | A *physical realisation* of connectivity inside one component, between two of its own ports (formerly *segment*; see [the kernel](kernel.md)): a wire core, a hose, a pipe run. Its declared, unconditional continuity joins the nets its two ports sit on into one node. Has attributes and identity. |
 | **Module** | A parameterised subgraph. A `.star` file. May be pure topology, or may declare channels. |
 | **Assembly** | A declaration on a module that it is built as one physical unit by one process: `Board()`, `Cabinet()`, `Harness()`, `Skid()`. Decides the drawing convention, the layout file, the BOM roll-up and the test unit. A module without one is a sheet. |
 | **Device** | A module that declares channels and therefore has an address on a bus and firmware behind it. |
@@ -73,10 +73,10 @@ transport-level encoding of a channel, and lives inside the channel's binding.
 
 A domain is a namespace for nets plus a set of attribute schemas.
 
-- **electrical** - nodes are electrical nodes. Attributes on segments: gauge, length,
+- **electrical** - nodes are electrical nodes. Attributes on links: gauge, length,
   colour, insulation, shield, bundle, current rating.
 - **fluidic** - nodes are connected volumes at (approximately) common pressure.
-  Attributes on segments: DN/schedule, medium, design pressure, material,
+  Attributes on links: DN/schedule, medium, design pressure, material,
   insulation, slope.
 
 Two rules make this work:
@@ -180,7 +180,7 @@ viewer shows.
 - **The system view** is any module above the assemblies. Its boxes are
   assemblies and its edges are mated faces, not nets. Two harnesses plugged
   together are two boxes joined at a face pair.
-- **A component that is nothing but segments renders as an edge.** A cable, a
+- **A component that is nothing but links renders as an edge.** A cable, a
   tube, a wire. Everything else renders as a box. This is why the P&ID shows
   lines between equipment and the harness drawing shows cables between
   connectors from the same graph, with no special edge type.
@@ -211,8 +211,8 @@ interesting Pathfinder feature needs the *ordered path*:
 - "compute voltage drop over this run"
 
 So the graph Pathfinder keeps is: **ports joined by authored nets, nets joined
-by segments, grouped into nodes.** The node is a derived view. The
-port/net/segment graph is the source of truth. Export a netlist (per node, or
+by links, grouped into nodes.** The node is a derived view. The
+port/net/link graph is the source of truth. Export a netlist (per node, or
 per authored net when a schematic tool wants module-local nets) when a
 downstream tool asks for one; never work from it.
 
@@ -242,9 +242,9 @@ Cable(
 ```
 
 Used like an interface. But it must *evaluate* to a component with two faces
-and per-conductor segments between them, because:
+and per-conductor links between them, because:
 
-- attributes are per-segment, not per-net (a run through a terminal block is
+- attributes are per-link, not per-net (a run through a terminal block is
   one net and three different wires, with three different lengths);
 - splices, shields, and drain wires are real objects with real failure modes;
 - a harness must be manufacturable and testable *in isolation*, i.e. as a
@@ -461,9 +461,9 @@ A Pathfinder project evaluates to one graph and emits, per consumer:
 
 | Export | Domain | Consumer |
 |---|---|---|
-| electrical netlist + segment graph, per PCB assembly | electrical | schematic, PCB layout (Zener's export) |
-| electrical netlist + segment graph, per cabinet assembly | electrical | panel wiring diagram, panel layout, terminal plan |
-| electrical netlist + segment graph, per harness assembly | electrical | harness drawing, formboard |
+| electrical netlist + link graph, per PCB assembly | electrical | schematic, PCB layout (Zener's export) |
+| electrical netlist + link graph, per cabinet assembly | electrical | panel wiring diagram, panel layout, terminal plan |
+| electrical netlist + link graph, per harness assembly | electrical | harness drawing, formboard |
 | fluidic netlist + line schedule | fluidic | P&ID sheets, line list, isometrics |
 | BOM (per module, per assembly) | all | purchasing, kitting |
 | wire list / cut list / label list | electrical | harness manufacture |
@@ -534,12 +534,12 @@ both; the ratio of authored to derived is what differs, not the mechanism.
 - a composite module consuming a signal that does not exist or has the wrong
   quantity;
 - mating two connector faces of the same gender or incompatible interface;
-- a segment whose gauge is below what its net's declared current requires;
+- a conductor whose gauge is below what its net's declared current requires;
 - a fluid net whose components disagree on medium or pressure class;
 - two devices allocated the same address.
 
 Most of these are library-level rules, not kernel rules. The kernel needs
-identity, ports, segments, nets, interfaces, channels, and a way to attach
+identity, ports, links, nets, interfaces, channels, and a way to attach
 typed facts and validators.
 
 ## 11. Open questions
@@ -560,7 +560,7 @@ typed facts and validators.
    *Proposal:* a component lists `behaviours`, each a
    conditional continuity between two of its own ports:
    `continuity(contact.a, contact.b, when = energised(coil))` for the relay,
-   `passage(a, b, when = energised(coil))` for the valve. A segment is the
+   `passage(a, b, when = energised(coil))` for the valve. A link is the
    unconditional special case with attributes attached. Path tracing carries
    an assumed state and steps through a conditional edge only when the
    predicate holds under it; the trace output shows the edge as `⇒`. Anything

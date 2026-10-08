@@ -199,7 +199,11 @@ fn failed_evaluation_preserves_existing_build_artifacts() {
     fs::write(out.0.join("design.json"), "previous graph").unwrap();
     fs::write(out.0.join("index.html"), "previous viewer").unwrap();
     let source = out.0.join("broken.star");
-    fs::write(&source, "a = Net()\nb = Line()\nsegment(a, b)\n").unwrap();
+    fs::write(
+        &source,
+        "a = Net()\nb = Line()\nComponent('X', pins = {'a': a, 'b': b}, links = [link('a', 'b')])\n",
+    )
+    .unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_pf"))
         .arg("build")
         .arg(source)
@@ -543,7 +547,11 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     let json = output.join("design.json");
     wait_until(|| fs::read_to_string(&json).is_ok_and(|s| s.contains("plant/C/first")));
     let previous = fs::read(&json).unwrap();
-    fs::write(&child, "segment(Net(), Line())\n").unwrap();
+    fs::write(
+        &child,
+        "Component('X', pins = {'a': Net(), 'b': Line()}, links = [link('a', 'b')])\n",
+    )
+    .unwrap();
     wait_until(|| {
         fs::read_to_string(&errors)
             .unwrap()
@@ -701,6 +709,17 @@ fn watch_without_serving_still_rebuilds() {
 #[test]
 fn stand_matches_reviewed_golden_graph() {
     let actual = pf_eval::evaluate(&stand()).unwrap();
+    // After reviewing an intended graph change, regenerate the golden with
+    // PF_UPDATE_GOLDEN=1 and review its diff like any other source change.
+    // The saved golden also carries the derived boundary read model, which the
+    // viewer's tests read; loading ignores it, so the comparison below does too.
+    if std::env::var_os("PF_UPDATE_GOLDEN").is_some() {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/stand-1.json");
+        let mut saved = actual.clone();
+        saved.derive_boundaries().unwrap();
+        fs::write(path, serde_json::to_string_pretty(&saved).unwrap() + "\n").unwrap();
+    }
     let golden: Design =
         serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
     assert_eq!(
@@ -842,10 +861,12 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["owner"] == "plant/W-FIELD-1/W1/W" && row["attributes"]["core"] == "3")
+        .find(|row| row["component"] == "plant/W-FIELD-1/W1/W" && row["attributes"]["core"] == "3")
         .unwrap();
-    assert_eq!(core["a"][0]["pin"], "A.3");
-    assert_eq!(core["b"][0]["pin"], "B.3");
+    // Each end is the one port the core reaches, not a list of candidates.
+    assert_eq!(core["role"], "conductor");
+    assert_eq!(core["a"]["pin"], "A.3");
+    assert_eq!(core["b"]["pin"], "B.3");
     assert_eq!(core["attributes"]["circuit"], "fill_out");
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();

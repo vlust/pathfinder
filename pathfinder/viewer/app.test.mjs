@@ -241,10 +241,10 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
 test('continuity inside a component is drawn as the node it is, not as a fan of wires',async()=>{
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');
-  // One entry per segment: the electrical lens paints a casing and a colour
-  // over the same route, and both carry the segment they belong to.
-  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.segmentId,node.getAttribute('d')])));
+  // One entry per link: the electrical lens paints a casing and a colour
+  // over the same route, and both carry the link they belong to.
+  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-link-id]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.linkId,node.getAttribute('d')])));
   // A spine turns on eased corners; the control point of each turn is the
   // corner itself, so the two controls name the spine and the row it reaches.
   const spineOf=d=>{
@@ -255,7 +255,7 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
     return corners.length===2 && corners[0].x===corners[1].x ? {x:corners[0].x,y:corners[1].y,end:Number(end[1])} : null;
   };
   // A jumper bar is one node. Its pins reach one spine rather than converging
-  // on whichever of them the segments happen to name.
+  // on whichever of them the links happen to name.
   const jumper=Object.values(await routes('plant/CAB-IO/X1.J'));
   assert.equal(jumper.length,4);
   assert(jumper.every(d=>spineOf(d)),`a node is drawn orthogonally: ${jumper}`);
@@ -276,8 +276,8 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   const mated=await open('harness');
   await enter(mated.page,'plant/MATED-PAIR');
   const contacts=Object.values(await (async id=>mated.page
-    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.segmentId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
+    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-link-id]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.linkId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
   assert.equal(contacts.length,4,'every cavity of the housing spans its own contact');
   assert(contacts.every(d=>spineOf(d)===null),`separate contacts stay separate lines: ${contacts}`);
   assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
@@ -602,7 +602,7 @@ test('drawings show individual conductors and a connection reports what it carri
   await label('W1 · rtd1_p').click();
   const core=await detail();
   assert.match(core,/Cable · Electrical · 1 conductor/);
-  assert.match(core,/Generic cable with physical core segments/,'the carrier brings its documentation');
+  assert.match(core,/Generic cable with physical core links/,'the carrier brings its documentation');
   assert.match(core,/From:.*X1/s);
   assert.match(core,/rtd1_p/);
   assert.match(await page.locator('#detail .conductor-meta').first().innerText(),/0\.5 mm2 · 18000 mm · core/);
@@ -1516,7 +1516,7 @@ test('a loom is another drawing of the same harness, not a second set of objects
   await view(page,'assembly');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/SPLIT-HARNESS/X1',
     'switching drawings never changes what is selected');
-  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-segment-id="plant/SPLIT-HARNESS/W4/seg#0"]`).count();
+  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-link-id="plant/SPLIT-HARNESS/W4/link#0"]`).count();
   assert.equal(await exposed('S1'),1,'the followed wire is exposed through the trunk');
   assert.equal(await exposed('S2'),1,'and through the leg it actually takes');
   assert.equal(await exposed('S3'),0,'and nowhere it does not go');

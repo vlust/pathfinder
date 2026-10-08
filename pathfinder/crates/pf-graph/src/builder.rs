@@ -8,7 +8,7 @@ pub struct Builder {
     design: Design,
     stack: Vec<usize>,
     net_ordinals: BTreeMap<String, usize>,
-    segment_ordinals: BTreeMap<String, usize>,
+    link_ordinals: BTreeMap<String, usize>,
 }
 
 /// Dots separate the parts of a name Pathfinder composed, so an authored dot
@@ -83,13 +83,13 @@ impl Builder {
         name(root)?;
         Ok(Self {
             design: Design {
-                version: 0,
+                version: IR_VERSION,
                 root: root.into(),
                 instances: vec![instance(root.into(), None, module, InstanceKind::Module)],
                 ports: vec![],
                 nets: vec![],
                 bundles: vec![],
-                segments: vec![],
+                links: vec![],
                 nodes: vec![],
                 faces: vec![],
                 symbols: vec![],
@@ -100,7 +100,7 @@ impl Builder {
             },
             stack: vec![0],
             net_ordinals: BTreeMap::new(),
-            segment_ordinals: BTreeMap::new(),
+            link_ordinals: BTreeMap::new(),
         })
     }
 
@@ -232,42 +232,56 @@ impl Builder {
         Ok(id)
     }
 
-    pub fn segment(
+    /// Join two of the current component's own ports, named as declared. A
+    /// link is the material or contact inside a part, so both ends belong to
+    /// the component declaring it; a link from a port to itself or across
+    /// domains joins nothing and is refused.
+    pub fn link(
         &mut self,
         a: &str,
         b: &str,
-        kind: &str,
+        role: LinkRole,
+        kind: Option<&str>,
         attrs: Attributes,
     ) -> Result<String, GraphError> {
-        let owner = self.current_instance().path.clone();
-        let net_a = self
-            .design
-            .nets
-            .iter()
-            .find(|n| n.id == a)
-            .ok_or_else(|| unknown(&owner, "net", a))?;
-        let net_b = self
-            .design
-            .nets
-            .iter()
-            .find(|n| n.id == b)
-            .ok_or_else(|| unknown(&owner, "net", b))?;
-        if net_a.domain != net_b.domain {
+        let owner = self.current_instance();
+        if owner.kind != InstanceKind::Component {
+            return Err(invalid(&owner.path, "links belong to components"));
+        }
+        let owner = owner.path.clone();
+        if a == b {
+            return Err(invalid(
+                &owner,
+                format!("a link joins two ports; {a} cannot be both of its ends"),
+            ));
+        }
+        let end = |name: &str| {
+            let id = format!("{owner}:{name}");
+            self.design
+                .ports
+                .iter()
+                .find(|p| p.id == id)
+                .ok_or_else(|| unknown(&owner, "port", &id))
+        };
+        let (port_a, port_b) = (end(a)?, end(b)?);
+        if port_a.domain != port_b.domain {
             return Err(GraphError::DomainMismatch {
                 at: owner,
-                a: a.into(),
-                b: b.into(),
+                a: port_a.id.clone(),
+                b: port_b.id.clone(),
             });
         }
-        let ordinal = self.segment_ordinals.entry(owner.clone()).or_default();
-        let id = format!("{owner}/seg#{ordinal}");
+        let (a, b) = (port_a.id.clone(), port_b.id.clone());
+        let ordinal = self.link_ordinals.entry(owner.clone()).or_default();
+        let id = format!("{owner}/link#{ordinal}");
         *ordinal += 1;
-        self.design.segments.push(Segment {
+        self.design.links.push(Link {
             id: id.clone(),
-            owner,
-            a: a.into(),
-            b: b.into(),
-            kind: kind.into(),
+            component: owner,
+            a,
+            b,
+            role,
+            kind: kind.map(str::to_owned),
             attrs,
         });
         Ok(id)

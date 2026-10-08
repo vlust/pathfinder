@@ -20,7 +20,7 @@ fn exposures_preserve_hardware_continuity_and_spares() {
     assert_eq!(plain.ports, graph.ports);
     assert_eq!(plain.nets, graph.nets);
     assert_eq!(plain.nodes, graph.nodes);
-    assert_eq!(plain.segments, graph.segments);
+    assert_eq!(plain.links, graph.links);
     assert_eq!(plain.instances.len(), graph.instances.len());
     let endpoints = graph.external_interfaces("plant").unwrap();
     assert_eq!(endpoints.len(), 1);
@@ -118,7 +118,7 @@ fn endpoint_matching_does_not_follow_transitive_potential() {
     let source = r#"
 signal = io("signal", Net, optional = True)
 other = Net("other")
-Component("T", pins = {"a": signal, "b": other}, segments = [segment(signal, other, kind = "terminal")])
+Component("T", pins = {"a": signal, "b": other}, links = [link("a", "b", role = "contact", kind = "terminal")])
 endpoint("wrong_side", kind = "terminals", contacts = {"b": "T:b"})
 expose("signal", at = "wrong_side")
 "#;

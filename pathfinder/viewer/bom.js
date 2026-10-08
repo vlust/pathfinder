@@ -17,8 +17,8 @@ const PFBom = (() => {
       }
     };
     for (const port of idx.ports.values()) add(port.instance, port.domain);
-    for (const segment of idx.segments.values()) for (const net of [segment.a, segment.b])
-      add(segment.owner, idx.nets.get(net)?.domain);
+    for (const link of idx.links.values()) for (const net of model.linkNets(idx, link))
+      add(link.component, idx.nets.get(net)?.domain);
     for (const instance of idx.instances.values()) for (const binding of Object.values(instance.io || {}))
       for (const net of model.bindingNets(idx, binding)) add(instance.path, idx.nets.get(net)?.domain);
     const items = [...idx.instances.values()].filter(instance => instance.part != null).map(instance => {

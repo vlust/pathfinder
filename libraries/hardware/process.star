@@ -1,5 +1,5 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
-load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin", "Conductor")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
@@ -42,4 +42,4 @@ def tank_type(wells):
 Tube = ComponentType("hardware.Tube", pins = {"a": Line, "b": Line},
     attributes = {"length": Attribute(mm, required = True), "pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
     part = {"kind": "tube"}, part_attributes = {"dn": "dn", "pn": "pn"},
-    continuity = [("a", "b", "tube", {"length": "length"})])
+    links = [Conductor("a", "b", kind = "tube", attributes = {"length": "length"})])

@@ -23,7 +23,7 @@ physical = connector(len(ITF.fields), gender)(
 connector = Component(
     name = "X",
     pins = {"face." + assigned[f]: face[f] for f in ITF.fields} | {"back." + assigned[f]: back[f] for f in ITF.fields},
-    segments = [segment(face[f], back[f], kind = "contact") for f in ITF.fields],
+    links = [link("face." + assigned[f], "back." + assigned[f], role = "contact", kind = "contact") for f in ITF.fields],
     part = Part(kind = "connector", gender = gender),
     symbol = physical,
 )

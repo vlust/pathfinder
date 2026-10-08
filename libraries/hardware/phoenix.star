@@ -5,7 +5,7 @@ IC is the inverted pin-contact counterpart to the MSTB socket-contact plug.
 Cavities 1..4 are assembly-applied position IDs, not claimed moulded markings.
 Faces are schematic grids: orientation and outline are not production drawings.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Pin", "Contact")
 load("@pf/representations.star", "connector_faces")
 load("@pf/specs.star", "ContactSpec", "MatingInterface", "interface_id")
 
@@ -19,7 +19,7 @@ def _housing(mpn, role, contact_role, url):
                {"back" + c: Pin("back." + c, Net) for c in _CAVITIES},
         part = Part(kind = "pluggable-terminal", manufacturer = "Phoenix Contact", mpn = mpn),
         datasheet = url,
-        continuity = [("face." + c, "back." + c, "contact") for c in _CAVITIES],
+        links = [Contact("face." + c, "back." + c, kind = "contact") for c in _CAVITIES],
         representations = connector_faces("phoenix." + mpn, _CAVITIES, 4,
             pitch = 5.08, keyed = False, mating_port = "face.", wire_port = "back.",
             source = "Schematic grid at catalogue pitch; assembly position IDs 1..4; not a manufacturer orientation drawing"),
