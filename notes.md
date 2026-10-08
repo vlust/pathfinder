@@ -20,3 +20,4 @@
 - add footprints for 38999 from footprint generator
 - how well can zener projects be integrated?
 - Would we then define zener or pf components? what exactly would be the difference?
+- interface vs io vs expose
