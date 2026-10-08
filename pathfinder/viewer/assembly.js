@@ -330,7 +330,7 @@ const PFAssembly = (() => {
           const reach = text.length * 6.2 + TAB * 2;
           point.append(svg("rect", {x: toward > 0 ? x - TAB / 2 : x - reach, y: atY - 24,
               width: reach + TAB / 2, height: 34, class: "boundary-hit"}),
-            ...mark(access.kind, x - TAB / 2, atY),
+            ...mark(access.kind, x - TAB / 2, atY, outside ? -direction : 0),
             svg("text", {x: textX, y: textY,
               "text-anchor": arrangedLabel || toward > 0 ? "start" : "end", class: "boundary-label"}, text));
           if (arrangedLabel) point.appendChild(svg("rect", {x: textX, y: textY - 12,
@@ -430,8 +430,16 @@ const PFAssembly = (() => {
   // Each kind of access gets its own mark, so a connector is not read as a set
   // of terminals. These distinguish what was recorded; none of them claims that
   // two halves mate.
-  function mark(kind, x, y) {
+  //
+  // A carrier's connector is the plug it is, seen from the side as the loom
+  // draws it: a pale shell with its dark flange pushed home against the
+  // equipment's square. `wall` is the side the wall is on, or 0 for a mark
+  // that is not a carrier's.
+  function mark(kind, x, y, wall = 0) {
     const half = TAB / 2;
+    if (kind === "connector" && wall)
+      return [svg("rect", {x, y: y - half, width: TAB, height: TAB, rx: 3.5, class: "boundary-mark plug"}),
+        svg("rect", {x: wall > 0 ? x + TAB - 4 : x, y: y - half + 1.5, width: 4, height: TAB - 3, rx: 1, class: "plug-flange"})];
     if (kind === "connector" || kind === "pads")
       return [svg("rect", {x, y: y - half, width: TAB, height: TAB, class: "boundary-mark"})];
     if (kind === "terminals" || kind === "entry")

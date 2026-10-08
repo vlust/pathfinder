@@ -13,7 +13,7 @@
  */
 const PFLoom = (() => {
   const {svg, activate, short, localName, quantity} = PFUI;
-  const MARGIN = 120, BAND = 11;
+  const MARGIN = 120, BAND = 8;
   // How much sheet a placed body would like: room for its name, and for its
   // face where the component has one. None of these is a dimension of a part,
   // and nothing reads one back out of the drawing.
@@ -89,6 +89,103 @@ const PFLoom = (() => {
     return {bodies: new Map(bodies.map(body => [body.point, body])), spread};
   }
 
+  // On a routed loom a part is drawn as it looks from the side, lying on the
+  // board where the bundle reaches it: what it is, and which way it faces,
+  // is all a formboard needs. Its face — the pinout seen from the front —
+  // belongs to the component's own drawing and the panel, not to the run.
+  //
+  // Each glyph is drawn facing +x: the bundle arrives from -x and the part
+  // points away from it. `box` bounds the art, and `tip` is how far it
+  // reaches, so the caption can sit just beyond it. The shape is chosen from
+  // the part's recorded kind, which says what it is; nothing about it is
+  // measured, and a part of no recognised kind is drawn as a plain body.
+  const GLYPHS = {
+    connector: {box: [-6, -17, 26, 17], tip: 26, draw: () => [
+      svg("path", {d: "M18,-17 H6 A11,11 0 0 0 -5,-6 V6 A11,11 0 0 0 6,17 H18 Z", class: "loom-shell"}),
+      svg("rect", {x: 18, y: -13, width: 8, height: 26, rx: 1.5, class: "loom-boot"})]},
+    ring: {box: [-3, -8, 31, 8], tip: 31, draw: () => [
+      svg("rect", {x: -3, y: -5, width: 13, height: 10, rx: 2.5, class: "loom-shell"}),
+      svg("rect", {x: 10, y: -2.5, width: 9, height: 5, class: "loom-boot"}),
+      svg("circle", {cx: 24.5, cy: 0, r: 5, class: "loom-lug"})]},
+    leads: {box: [-2, -11, 26, 11], tip: 26, draw: () => [-8, 0, 8].flatMap(dy => [
+      svg("path", {d: `M0,0 C8,0 9,${dy} 16,${dy}`, class: "loom-lead"}),
+      svg("rect", {x: 16, y: dy - 2, width: 9, height: 4, rx: 1, class: "loom-boot"})])},
+    splice: {box: [-2, -8, 22, 8], tip: 22, draw: () => [
+      svg("rect", {x: -2, y: -7, width: 24, height: 14, rx: 4, class: "loom-boot"})]},
+    cable: {box: [-2, -8, 31, 8], tip: 31, draw: () => [
+      svg("rect", {x: -2, y: -4.5, width: 28, height: 9, rx: 1, class: "loom-shell"}),
+      svg("path", {d: "M25,-8 L31,8", class: "loom-break"})]},
+    sleeve: {box: [-16, -10, 16, 10], tip: 16, centred: true, draw: () => [
+      svg("rect", {x: -16, y: -9, width: 32, height: 18, rx: 4, class: "loom-boot"}),
+      ...[-8, 0, 8].map(x => svg("path", {d: `M${x},-9 V9`, class: "loom-rib"}))]},
+    part: {box: [-14, -11, 14, 11], tip: 14, centred: true, draw: () => [
+      svg("rect", {x: -14, y: -11, width: 28, height: 22, rx: 4, class: "loom-shell"})]},
+  };
+  function glyphOf(merged, point, body) {
+    const placed = merged.instances.get(point.instance);
+    const kind = [PF.identity(placed).type, placed?.part?.kind, placed?.properties?.viewer?.kind]
+      .filter(Boolean).join(" ").toLowerCase();
+    if (/splice/.test(kind)) return "splice";
+    if (/ring|lug|eyelet|spade|fork|stud|earth|ground/.test(kind)) return "ring";
+    if (/ferrule|lead/.test(kind)) return "leads";
+    if (/sleeve|shrink|boot|grommet|conduit|clip|tie/.test(kind)) return "sleeve";
+    if (body.representation || /connector|plug|receptacle|header|housing/.test(kind)) return "connector";
+    if (/cable|cord/.test(kind)) return "cable";
+    return "part";
+  }
+  // Which way a part faces: away from the run that reaches it. A part with no
+  // run takes its authored rotation, and one between two runs lies along them.
+  function facing(sections, point, at) {
+    const [x, y] = at(point);
+    const toward = sections.filter(one => one.from && one.to && (one.from === point || one.to === point)).map(one => {
+      const [ox, oy] = at(one.from === point ? one.to : one.from);
+      const length = Math.hypot(x - ox, y - oy) || 1;
+      return [(x - ox) / length, (y - oy) / length];
+    });
+    if (!toward.length) {
+      const turn = (point.rotation || 0) * Math.PI / 180;
+      return {dir: [Math.cos(turn), Math.sin(turn)], inline: false};
+    }
+    return {dir: toward[0], inline: toward.length > 1};
+  }
+  // A breakout is the moulded boot where the bundle divides: a sleeve along
+  // the run that goes straight through it, and a stub out along each leg that
+  // leaves. Where no two runs line up, every leg gets a stub off a square hub.
+  function boot(directions) {
+    let trunk = null, best = -.6;
+    directions.forEach((a, i) => directions.slice(i + 1).forEach((b, j) => {
+      const dot = a[0] * b[0] + a[1] * b[1];
+      if (dot < best) { best = dot; trunk = [i, i + 1 + j]; }
+    }));
+    const degrees = ([dx, dy]) => Math.atan2(dy, dx) * 180 / Math.PI;
+    const parts = [];
+    if (trunk) {
+      const [a, b] = trunk.map(i => directions[i]);
+      parts.push({from: -17, to: 17, thick: 21, angle: degrees([a[0] - b[0], a[1] - b[1]])});
+    } else parts.push({from: -10.5, to: 10.5, thick: 21, angle: directions.length ? degrees(directions[0]) : 0});
+    directions.forEach((dir, i) => { if (!trunk?.includes(i)) parts.push({from: 0, to: 20, thick: 17, angle: degrees(dir)}); });
+    return parts;
+  }
+
+  // Where a breakout's name goes: beside the run that passes through it, on
+  // the side fewer legs leave from, and along it away from those legs, so
+  // the name lies on bare sheet rather than across a bundle.
+  function branchCaption(directions, x, y) {
+    const parts = boot(directions), trunk = parts[0];
+    if (!directions.length) return {x, y: y + 30, "text-anchor": "middle"};
+    const turn = trunk.angle * Math.PI / 180, u = [Math.cos(turn), Math.sin(turn)];
+    let n = [-u[1], u[0]];
+    if (n[1] < 0 || (n[1] === 0 && n[0] < 0)) n = [-n[0], -n[1]];
+    const legs = directions.filter(d => Math.abs(d[0] * u[0] + d[1] * u[1]) < .95);
+    const side = legs.filter(d => d[0] * n[0] + d[1] * n[1] > 0).length;
+    if (side > legs.length - side) n = [-n[0], -n[1]];
+    const pull = legs.reduce((sum, d) => sum + d[0] * u[0] + d[1] * u[1], 0);
+    const along = Math.abs(pull) < .1 ? [0, 0] : [-Math.sign(pull) * u[0], -Math.sign(pull) * u[1]];
+    const [px, py] = [x + n[0] * 22 + along[0] * 12, y + n[1] * 22 + along[1] * 12];
+    const anchor = along[0] > .3 ? "start" : along[0] < -.3 ? "end" : "middle";
+    return {x: px, y: py + (n[1] > .3 ? 8 : n[1] < -.3 ? 0 : 4), "text-anchor": anchor};
+  }
+
   // Called by the Assembly dispatch with the capability it already resolved, so
   // the sheet never has to decide whether it is the right drawing for a scope.
   function render(ctx, ticket, capability) {
@@ -103,15 +200,23 @@ const PFLoom = (() => {
     canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
     ctx.empty("");
     const {bounds} = loom;
-    const {bodies, spread} = sized(merged, loom.points);
-    const width = (bounds.maxX - bounds.minX) * spread + 2 * MARGIN;
-    const height = (bounds.maxY - bounds.minY) * spread + 2 * MARGIN;
-    const at = point => [(point.at[0] - bounds.minX) * spread + MARGIN,
-      (point.at[1] - bounds.minY) * spread + MARGIN];
+    // A routed loom draws its parts as small side views, so the authored
+    // arrangement is drawn as it is. Cards with faces need the room `sized` finds.
+    const routed = provider === "loom";
+    const {bodies, spread: roomy} = sized(merged, loom.points);
+    const spread = routed ? 1 : roomy;
+    // A side view is captioned beside the part rather than inside it, so a
+    // routed loom keeps more sheet around its outermost parts.
+    const margin = routed ? MARGIN + 60 : MARGIN;
+    const width = (bounds.maxX - bounds.minX) * spread + 2 * margin;
+    const height = (bounds.maxY - bounds.minY) * spread + 2 * margin;
+    const at = point => [(point.at[0] - bounds.minX) * spread + margin,
+      (point.at[1] - bounds.minY) * spread + margin];
     ctx.setLayout({width: Math.max(width, 400), height: Math.max(height, 250)});
 
     // Sections first, so the hardware they run between sits on top of them.
     let hiddenConductors = 0;
+    const captions = [];
     for (const section of loom.sections) {
       if (!section.from || !section.to) continue;
       const [x1, y1] = at(section.from), [x2, y2] = at(section.to);
@@ -156,12 +261,27 @@ const PFLoom = (() => {
         "aria-label": `Route ${section.id} · ${(section.carries || []).length} cables · ${section.length ? quantity(section.length) : "length not authored"}`});
       activate(hit, () => ctx.selectAspect({kind: "section", id: section.id, section}));
       group.appendChild(hit);
-      const label = [section.id, section.label, section.length ? quantity(section.length) : "length not authored"]
-        .filter(Boolean).join(" · ");
-      const caption = svg("text", {x: (x1 + x2) / 2 + normal[0] * 32, y: (y1 + y2) / 2 + normal[1] * 32 - 4,
-        "text-anchor": "middle", class: "route-label"}, short(label, 46));
+      // The length is what a formboard is read for, so it leads, set along
+      // the run and turned to stay upright; the run's name follows it, quieter.
+      const angle = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      const upright = angle >= 90 ? angle - 180 : angle < -90 ? angle + 180 : angle;
+      const lift = upright * Math.PI / 180;
+      const [lx, ly] = [(x1 + x2) / 2 + Math.sin(lift) * 15, (y1 + y2) / 2 - Math.cos(lift) * 15];
+      const caption = svg("text", {x: lx, y: ly + 4, "text-anchor": "middle", class: "route-label",
+        transform: `rotate(${upright} ${lx} ${ly})`});
+      const measure = section.length ? quantity(section.length) : "length not authored";
+      const name = short([section.id, section.label].filter(Boolean).join(" · "), 34);
+      caption.appendChild(svg("tspan", {class: section.length ? "route-length" : "route-length unset"}, measure));
+      // A short run keeps its length and gives up its name, rather than
+      // letting the caption reach under the boot or part at either end.
+      if (measure.length * 6.6 + 7 + name.length * 6 <= length - 44)
+        caption.appendChild(svg("tspan", {class: "route-name", dx: 7}, name));
       caption.addEventListener("click", () => ctx.selectAspect({kind: "section", id: section.id, section}));
-      group.appendChild(caption);
+      // Captions are laid over everything else, so a boot or a part at the
+      // end of a short run never covers the length it is read for.
+      const captionGroup = svg("g", {"data-section-caption": section.id, class: followed.length || chosen ? "on-trace" : ""});
+      captionGroup.appendChild(caption);
+      captions.push(captionGroup);
       group.appendChild(svg("title", {}, `${section.id}\n${(section.carries || []).map(localName).join(", ") || "carries nothing"}`));
       canvas.appendChild(group);
     }
@@ -171,13 +291,20 @@ const PFLoom = (() => {
       if (point.kind === "branch") {
         const chosen = ctx.selected.kind === "branch" && ctx.selected.id === point.id;
         const group = svg("g", {"data-branch": point.id, class: chosen ? "on-trace" : ""});
-        // A breakout is drawn as a ring, not a box and not a dot: it is a place
-        // in the harness, and nothing about it joins one conductor to another.
-        const ring = svg("circle", {cx: x, cy: y, r: 11, class: `route-branch ${chosen ? "selected" : ""}`});
-        ring.appendChild(svg("title", {}, `${point.label || point.id}\nThe bundle divides here; the conductors do not.`));
-        activate(ring, () => ctx.selectAspect({kind: "branch", id: point.id, point}));
-        ring.setAttribute("aria-label", `Breakout ${point.label || point.id}`);
-        group.append(ring, svg("text", {x, y: y + 27, "text-anchor": "middle", class: "route-point-label"},
+        const directions = loom.sections.filter(one => one.from && one.to && (one.from === point || one.to === point))
+          .map(one => { const [ox, oy] = at(one.from === point ? one.to : one.from), length = Math.hypot(ox - x, oy - y) || 1;
+            return [(ox - x) / length, (oy - y) / length]; });
+        // The boot is a place in the harness, not a joint: the bundle divides
+        // here and the conductors run on through it untouched.
+        const shape = svg("g", {class: `route-branch ${chosen ? "selected" : ""}`});
+        const parts = boot(directions);
+        for (const layer of ["loom-boot-casing", "loom-boot"]) for (const part of parts)
+          shape.appendChild(svg("rect", {x: part.from, y: -part.thick / 2, width: part.to - part.from, height: part.thick, rx: 3,
+            class: layer, transform: `translate(${x},${y}) rotate(${part.angle})`}));
+        shape.appendChild(svg("title", {}, `${point.label || point.id}\nThe bundle divides here; the conductors do not.`));
+        activate(shape, () => ctx.selectAspect({kind: "branch", id: point.id, point}));
+        shape.setAttribute("aria-label", `Breakout ${point.label || point.id}`);
+        group.append(shape, svg("text", {...branchCaption(directions, x, y), class: "route-point-label"},
           short(point.label || point.id, 24)));
         canvas.appendChild(group);
         continue;
@@ -192,14 +319,56 @@ const PFLoom = (() => {
       const body = bodies.get(point);
       const {facePath, representation} = body;
       const [w, h] = body.size;
-      const group = svg("g", {"data-placed": point.instance,
+      if (routed) {
+        const kind = glyphOf(merged, point, body), glyph = GLYPHS[kind];
+        // A wrapper says only that it is a module; the part it wraps says
+        // what is actually on the end of the run.
+        const kindOf = body.facePath !== point.instance && placed?.kind === "module"
+          ? PF.identity(merged.instances.get(body.facePath)).type : identity.type;
+        // Choosing the part chooses what the side view shows: the component
+        // whose face it is, so the panel opens on that face and its pins.
+        const subject = body.representation ? body.facePath : point.instance;
+        const chosen = selected || ctx.selected.kind === "instances" && ctx.selected.id === subject;
+        const {dir, inline} = facing(loom.sections, point, at);
+        const centred = glyph.centred || inline;
+        const shift = centred && !glyph.centred ? -(glyph.box[0] + glyph.box[2]) / 2 : 0;
+        // Opening the part opens what it shows: the connector, not the
+        // module wrapped around it, which has no drawing of its own.
+        const group = svg("g", {"data-placed": point.instance, "data-glyph": kind, "data-open": subject,
+          transform: `translate(${x},${y})`, class: followed || chosen ? "on-trace" : ""});
+        const art = svg("g", {transform: `rotate(${Math.atan2(dir[1], dir[0]) * 180 / Math.PI}) translate(${shift},0)`});
+        const [x0, y0, x1, y1] = glyph.box, pad = 5;
+        // The frame carries selection, comparison and the click; the art
+        // underneath is only the picture of the part.
+        const frame = svg("rect", {x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad, rx: 5,
+          class: `box route-placement glyph ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${chosen ? "selected" : ""}`});
+        activate(frame, () => ctx.select("instances", subject));
+        frame.setAttribute("aria-label", `${subject} · ${kindOf}`);
+        const picture = svg("g", {class: `loom-glyph ${followed ? "highlight" : ""}`});
+        picture.append(...glyph.draw());
+        art.append(frame, picture);
+        // The caption stands just past the part, on the side it points to.
+        const reach = (centred ? Math.max(Math.abs(x0), Math.abs(x1)) : glyph.tip + shift) + 9;
+        const [cx, cy] = [dir[0] * reach, dir[1] * reach];
+        const across = Math.abs(dir[0]) >= .45;
+        const anchor = across ? (dir[0] > 0 ? "start" : "end") : "middle";
+        const lines = across ? [cy - 1, cy + 13] : dir[1] > 0 ? [cy + 11, cy + 25] : [cy - 17, cy - 3];
+        const name = svg("text", {x: cx, y: lines[0], "text-anchor": anchor, class: "route-part-name"}, short(localName(point.instance), 22));
+        name.addEventListener("click", () => ctx.select("instances", subject));
+        group.append(art, name,
+          svg("text", {x: cx, y: lines[1], "text-anchor": anchor, class: "route-part-type"}, short(point.label || kindOf, 30)),
+          svg("title", {}, `${point.instance}\n${identity.type}`));
+        canvas.appendChild(group);
+        continue;
+      }
+      // The whole card opens, its face included, on the part the face is of.
+      const group = svg("g", {"data-placed": point.instance, "data-open": representation ? facePath : point.instance,
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`,
         class: followed || selected ? "on-trace" : ""});
       const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h, rx: 4,
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.select("instances", point.instance));
       rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);
-      rect.dataset.open = point.instance;
       // A body squeezed by its neighbours gives up what it can spare, in the
       // order a reader can spare it: the face goes before the type, and the
       // type before the name. Whatever is kept is cut to the width it has, so
@@ -222,6 +391,8 @@ const PFLoom = (() => {
       }
       canvas.appendChild(group);
     }
+
+    canvas.append(...captions);
 
     // Only transient visibility conditions belong beside the drawing.
     const notices = [];

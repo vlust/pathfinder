@@ -450,6 +450,13 @@
     scope = path; selected = {kind:"instances",id:path}; revealAncestors(path, true);
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas(); scrollTreeTo(path);
   }
+  // Opening something by double-click goes to a drawing of it. A part with no
+  // assembly to show — a cable, a splice — would open on an empty page, so it
+  // opens on its connectivity, which is the drawing it does have.
+  function open(path) {
+    if (view === "assembly" && PFAssembly.capability(ctx, path).provider === "none") view = lastDrawing = "connectivity";
+    enter(path);
+  }
   // Changing the view changes the question, never the answer already found: the
   // selection and the followed potential are the reader's place in the design.
   function setView(name) {
@@ -703,19 +710,44 @@
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
     zoomTo(shownZoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY,true);
   },{passive:false});
-  // Double-clicking anything marked data-open opens its drawing. It is read
-  // from the second click, before that click reaches what it landed on, rather
-  // than from the browser's dblclick: the first click redraws the sheet, so
-  // the element it pressed is gone by the time the second arrives, and a
-  // dblclick only reaches an element both clicks hit. Taking the second click
-  // here also spares a redraw of a selection about to be left behind.
-  $("canvas").addEventListener("click",event=>{
-    if (event.detail !== 2 || event.button !== 0) return;
-    const hit = event.target.isConnected ? event.target : document.elementFromPoint(event.clientX,event.clientY);
-    const path = hit?.closest?.("[data-open]")?.dataset.open;
-    if (!path || !merged.instances.has(path)) return;
-    event.stopPropagation(); enter(path);
+  // Double-clicking anything marked data-open opens its drawing. The pair of
+  // clicks is recognised here rather than taken from the browser: the first
+  // click redraws the sheet, and a browser counts a second click as a double
+  // only when it lands on the element the first one pressed, which by then
+  // has been replaced. So two clicks count as one double-click when they come
+  // close together in time and place and land on the same openable thing,
+  // whatever happened to the elements in between. Taking the second click
+  // before it reaches the sheet also spares a redraw of a selection about to
+  // be left behind.
+  //
+  // The pair is read from pointer releases, which always reach whatever is
+  // under the pointer; a click whose press was redrawn away may instead be
+  // given to the sheet itself. The click that follows an opening release is
+  // swallowed, so it does not also select something in the drawing just opened.
+  const DOUBLE_MS = 500, DOUBLE_PX = 6;
+  let lastRelease = null, opened = false;
+  const openable = event => {
+    const at = target => target?.closest?.("[data-open]")?.dataset.open;
+    return (event.target.isConnected && at(event.target)) || at(document.elementFromPoint(event.clientX,event.clientY));
+  };
+  $("canvas").addEventListener("pointerup",event=>{
+    if (event.button !== 0) return;
+    // A pair belongs to one drawing: a release on the sheet just opened
+    // never completes a pair begun on the sheet it replaced.
+    const path = openable(event), previous = lastRelease;
+    lastRelease = path ? {path, scope, view, time:event.timeStamp, x:event.clientX, y:event.clientY} : null;
+    if (!path || !merged.instances.has(path) || !previous || previous.path !== path ||
+      previous.scope !== scope || previous.view !== view ||
+      event.timeStamp - previous.time > DOUBLE_MS ||
+      Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > DOUBLE_PX) return;
+    lastRelease = null; opened = true; open(path);
   },true);
+  $("canvas").addEventListener("click",event=>{
+    if (!opened) return;
+    opened = false; event.stopPropagation();
+  },true);
+  // A release that opens nothing must not leave the next click swallowed.
+  $("canvas").addEventListener("pointerdown",()=>{ opened = false; },true);
   // Panning starts past a small threshold, so a right click that never moves
   // stays a click rather than a nudge of the sheet.
   let pan = null;
