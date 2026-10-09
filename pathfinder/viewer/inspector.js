@@ -238,6 +238,9 @@ const PFInspector = (() => {
     factsTable(panel,"Part",["manufacturer","mpn","supplier","spn"].filter(key=>record.part?.[key])
       .map(key=>[key === "mpn" ? "Part number" : key,record.part[key]]));
     factsTable(panel,"Attributes",Object.entries(record.kind === "component" ? record.attributes || {} : {}));
+    // Values the source did not write say where they came from.
+    factsTable(panel,"Provenance",Object.entries(record.provenance || {})
+      .map(([key,from])=>[key,`${from.origin === "overlay" ? "Overlay" : "Derived"} · ${from.by}`]));
     const spec=record.part?.spec;
     // Where a core's colour came from. A product states its own construction;
     // a generic cable borrows an order from a named scheme, and has to say so.

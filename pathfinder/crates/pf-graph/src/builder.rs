@@ -74,6 +74,8 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         component_type: None,
         presentation: None,
         extensions: Attributes::new(),
+        requirements: vec![],
+        provenance: BTreeMap::new(),
         edge: false,
     }
 }

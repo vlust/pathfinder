@@ -9,7 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::{ContactSpec, Design, Finding, Instance, Link, MatingInterface, Outcome, Quantity};
+use crate::{
+    ContactSpec, Design, Finding, Instance, Link, MatingInterface, Outcome, Quantity, Requirement,
+};
 
 fn quantity(value: Option<&serde_json::Value>) -> Option<Quantity> {
     serde_json::from_value(value?.clone()).ok()
@@ -286,6 +288,134 @@ impl<'a> Review<'a> {
     }
 }
 
+impl Review<'_> {
+    /// Every stated requirement gets a finding. Checks this engine knows are
+    /// evaluated; any other is reported insufficient, so a requirement nobody
+    /// implements can never read as met.
+    fn requirements(&mut self) {
+        let design = self.design;
+        // Nets joined by any link: what a requirement about connection asks.
+        let net_of: BTreeMap<&str, &str> = design
+            .ports
+            .iter()
+            .map(|p| (p.id.as_str(), p.net.as_str()))
+            .collect();
+        let mut parent: BTreeMap<&str, &str> = BTreeMap::new();
+        for link in &design.links {
+            if let (Some(&a), Some(&b)) = (net_of.get(link.a.as_str()), net_of.get(link.b.as_str()))
+            {
+                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                if ra != rb {
+                    parent.insert(ra, rb);
+                }
+            }
+        }
+        for module in design
+            .instances
+            .iter()
+            .filter(|i| !i.requirements.is_empty())
+        {
+            for (n, requirement) in module.requirements.iter().enumerate() {
+                let id = format!("{}#{n}", module.path);
+                let (outcome, message) = match requirement.check.as_str() {
+                    "connected" | "isolated"
+                        if !requirement.at.iter().all(|s| {
+                            net_of.contains_key(s.as_str()) || design.nets.iter().any(|n| &n.id == s)
+                        }) =>
+                    {
+                        (
+                            Outcome::Insufficient,
+                            format!("{} is about ports or nets, not whole instances", requirement.check),
+                        )
+                    }
+                    check @ ("connected" | "isolated") => {
+                        let nodes: Vec<&str> = requirement
+                            .at
+                            .iter()
+                            .map(|s| root(&mut parent, net_of.get(s.as_str()).copied().unwrap_or(s)))
+                            .collect();
+                        let joined = nodes.iter().all(|n| *n == nodes[0]);
+                        let apart = nodes
+                            .iter()
+                            .enumerate()
+                            .all(|(i, a)| nodes[i + 1..].iter().all(|b| a != b));
+                        match (check, joined, apart) {
+                            ("connected", true, _) => (Outcome::Pass, "all subjects are connected".to_owned()),
+                            ("connected", false, _) => (Outcome::Fail, "the subjects are not all connected".to_owned()),
+                            (_, _, true) => (Outcome::Pass, "no two subjects are connected".to_owned()),
+                            _ => (Outcome::Fail, "two of the subjects are connected".to_owned()),
+                        }
+                    }
+                    "max-length" => max_length(design, requirement),
+                    other => (
+                        Outcome::Insufficient,
+                        format!("no check engine implements {other:?}, so this requirement is unverified"),
+                    ),
+                };
+                self.report(
+                    &requirement.check,
+                    id,
+                    outcome,
+                    requirement.at.clone(),
+                    message,
+                );
+            }
+        }
+    }
+}
+
+/// The node a net belongs to, through links. Unknown subjects stand alone.
+fn root<'n>(parent: &mut BTreeMap<&'n str, &'n str>, net: &'n str) -> &'n str {
+    let mut root = net;
+    while let Some(&up) = parent.get(root).filter(|&&up| up != root) {
+        root = up;
+    }
+    parent.insert(net, root);
+    root
+}
+
+/// Every subject states a length in mm, and none is longer than `limit`.
+fn max_length(design: &Design, requirement: &Requirement) -> (Outcome, String) {
+    let Some(limit) = quantity(requirement.params.get("limit")).filter(|q| q.unit == "mm") else {
+        return (
+            Outcome::Insufficient,
+            "max-length needs limit = mm(...)".into(),
+        );
+    };
+    let mut over = vec![];
+    for path in &requirement.at {
+        let length = design
+            .instances
+            .iter()
+            .find(|i| &i.path == path)
+            .and_then(|i| quantity(i.attributes.get("length")))
+            .filter(|q| q.unit == "mm");
+        match length {
+            None => {
+                return (
+                    Outcome::Insufficient,
+                    format!("{path} states no length in mm"),
+                )
+            }
+            Some(length) if length.value > limit.value => {
+                over.push(format!("{path} is {} mm", length.value));
+            }
+            Some(_) => {}
+        }
+    }
+    if over.is_empty() {
+        (
+            Outcome::Pass,
+            format!("every subject is at most {} mm", limit.value),
+        )
+    } else {
+        (
+            Outcome::Fail,
+            format!("over {} mm: {}", limit.value, over.join(", ")),
+        )
+    }
+}
+
 impl Design {
     /// Rebuild the engineering findings from the authored records. Called
     /// wherever derived data is rebuilt, so a saved graph and a freshly
@@ -297,6 +427,7 @@ impl Design {
         };
         review.mating();
         review.contacts();
+        review.requirements();
         let mut findings = review.findings;
         findings.sort_by(|a, b| a.id.cmp(&b.id));
         self.findings = findings;

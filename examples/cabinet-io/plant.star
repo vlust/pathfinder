@@ -43,14 +43,21 @@ cab = CabinetModule(name = "CAB-IO", supply = supply)
 
 # Every field cable and its circuit-to-core assignment is named here, because
 # which core carries which conductor is a decision, not a consequence.
-Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = cab.temperature,
+W101 = Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = cab.temperature,
     core_map = {"p": "1", "n": "2"}, length = mm(4200))
-Cable(name = "W102", ITF = Loop420, A = pressure, B = cab.pressure,
+W102 = Cable(name = "W102", ITF = Loop420, A = pressure, B = cab.pressure,
     core_map = {"p": "1", "n": "2"}, length = mm(3600))
-Cable(name = "W103", ITF = DigitalOut24V, A = coil, B = cab.valve,
+W103 = Cable(name = "W103", ITF = DigitalOut24V, A = coil, B = cab.valve,
     core_map = {"out": "1", "ret": "2"}, length = mm(2800))
-Cable(name = "W104", ITF = DigitalIn24V, A = position, B = cab.position,
+W104 = Cable(name = "W104", ITF = DigitalIn24V, A = position, B = cab.position,
     core_map = {"feed": "1", "sig": "2"}, length = mm(2900))
+
+# Stated constraints are checks. The engine verifies what it implements and
+# reports the rest as unverified, never as passed: nothing here computes a
+# voltage drop yet, so that requirement stays open in Validation.
+require("max-length", at = [W101, W102, W103, W104], limit = mm(5000))
+require("isolated", at = [temperature.p, coil.out])
+require("voltage-drop", at = W103, max_percent = 3)
 
 Frame("FRAME")
 Skid(name = "IO-STAND")

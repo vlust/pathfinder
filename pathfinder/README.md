@@ -417,6 +417,40 @@ starts and ends at the same point, a duplicate route point, a rotation outside
 0–360, an unknown unit, and a section length in a unit the layout did not
 declare.
 
+### Requirements and overlays
+
+A requirement is a stated constraint, and it is a check, not an invariant:
+
+```python
+require("max-length", at = [W101, W102], limit = mm(5000))
+require("isolated", at = [temperature.p, coil.out])
+require("voltage-drop", at = W103, max_percent = 3)
+```
+
+`require(check, at, **params)` stores the constraint in the module's
+`requirements` aspect; `at` takes components, modules, ports, port groups or
+nets. Each build reports one finding per requirement. The engine implements
+`connected` and `isolated` (ports or nets, through links) and `max-length`
+(instances whose `length` attribute is in mm); any other check is reported
+`insufficient` with the message that nothing implements it, so a requirement
+can never read as met by default.
+
+An overlay supplies values from outside the source, keyed by instance path
+relative to the root (`""` is the root):
+
+```json
+{"source": "formboard export 2026-10-01",
+ "instances": {"W-FIELD-1": {"layout": {"units": "mm", "placements": []}},
+               "W-FIELD-1/W1": {"attributes": {"length": {"value": 17500, "unit": "mm"}}}}}
+```
+
+`pf build plant.star --overlay formboard.json` merges it after evaluation and
+before derivation (repeat `--overlay` to apply several in order), so the
+checks run on the merged values. An overlay can set attributes, replace a
+module's `layout`, and set extension aspects. Each value it supplies records
+`overlay` provenance with its source, which the inspector shows; values without
+provenance are authored.
+
 ### Specification records and engineering checks
 
 `@pf/specs.star` records what a manufacturer states, in the units it states it.
@@ -573,6 +607,7 @@ with the standard dialect and these additional globals:
 | `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
 | `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
 | `mate(component, gender, *, face="face", pinout=None)` | State that a component is one half of a mating pair: its pins named `face.*` mate with the opposite-gender half whose face sits on the same nets. Pairs are derived (`Design::mates()`), never named |
+| `require(check, at, **params)` | State a constraint on this module for a check engine to verify; unimplemented checks are reported insufficient |
 | `conforms(value, type)` | Whether a value is a connection of `type` (Net, Line, interface, or array), as `io()` checks its argument |
 | `expose(io, *, at=None, kind=None, pins=None, name=None)` | Declare where module IO is physically reached: at ports, a port group, a component, a dict of ports, or a child module's own access |
 | `config(name, type, *, default=..., allowed=...)` | Resolve and validate a module parameter |

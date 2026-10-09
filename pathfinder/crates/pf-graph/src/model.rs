@@ -543,6 +543,35 @@ pub struct BoundaryContact {
     pub wired: bool,
 }
 
+/// How a value that is not written in source got into the design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// Computed by a named function or rule.
+    Derived,
+    /// Supplied from outside the source by an overlay file.
+    Overlay,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provenance {
+    pub origin: Origin,
+    /// The rule or the overlay that supplied it.
+    pub by: String,
+}
+
+/// A stated constraint: which check, on which subjects (instance paths, port
+/// IDs, or net IDs), with what parameters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    pub check: String,
+    pub at: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: Attributes,
+}
+
 /// What a component type declares about every instance made from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -626,6 +655,16 @@ pub struct Instance {
     /// `acme.cooling`. The kernel stores them and checks only their names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extensions: Attributes,
+    /// The `requirements` aspect: constraints this module states, which a
+    /// check engine verifies. One no engine implements is reported as
+    /// insufficient, never passed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requirements: Vec<Requirement>,
+    /// Where values that were not written in source came from, keyed by
+    /// `attributes.<name>`, an aspect name, or `extensions.<key>`. Anything
+    /// without an entry is authored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub provenance: BTreeMap<String, Provenance>,
     #[serde(default)]
     pub edge: bool,
 }

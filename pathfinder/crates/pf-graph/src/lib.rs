@@ -8,6 +8,7 @@ mod diff;
 mod findings;
 mod mating;
 mod model;
+mod overlay;
 mod review;
 
 pub use access::AccessTarget;
@@ -16,3 +17,4 @@ pub use builder::{escape, unescape, Builder};
 pub use derive::GraphError;
 pub use diff::{diff, Changes, DesignDiff};
 pub use model::*;
+pub use overlay::{Overlay, OverlayEntry};

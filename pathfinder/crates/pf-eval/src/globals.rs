@@ -161,7 +161,7 @@ pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json:
     Ok(serde_json::Value::Object(result))
 }
 
-fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<Attributes> {
+pub(crate) fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<Attributes> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
         return Ok(Attributes::new());
     };

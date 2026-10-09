@@ -692,6 +692,8 @@ impl Design {
             }
         }
         self.validate_mating()?;
+        self.validate_provenance()?;
+        self.validate_requirements()?;
         self.validate_access()?;
         Ok(())
     }

@@ -1,14 +1,14 @@
 use crate::{
     absolute, globals,
     interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
-    values::ComponentValue,
+    values::{ComponentValue, NetValue, PortGroupValue, PortValue},
     EvalError, RequiredIo, Store,
 };
 use allocative::Allocative;
 use anyhow::{anyhow, bail, ensure};
 use pf_graph::{
     Assembly, AssemblyKind, Attributes, Branch, Gender, InstanceKind, Layout, Mating, Placement,
-    Presentation, Quantity, RouteSection,
+    Presentation, Quantity, Requirement, RouteSection,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -119,6 +119,31 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
             .map(|v| eval.heap().alloc(v))
             .map_err(starlark::Error::new_other)
     }
+}
+
+/// The graph IDs a requirement is about: instance paths, port IDs, net IDs.
+fn requirement_subjects(value: Value, out: &mut Vec<String>) -> anyhow::Result<()> {
+    if let Some(list) = ListRef::from_value(value) {
+        for item in list.iter() {
+            requirement_subjects(item, out)?;
+        }
+    } else if let Some(component) = value.downcast_ref::<ComponentValue>() {
+        out.push(component.path.clone());
+    } else if let Some(module) = value.downcast_ref::<ModuleValue>() {
+        out.push(module.path.clone());
+    } else if let Some(port) = value.downcast_ref::<PortValue>() {
+        out.push(port.id.clone());
+    } else if let Some(group) = value.downcast_ref::<PortGroupValue>() {
+        out.extend(group.ports.values().map(|port| port.id.clone()));
+    } else if let Some(net) = value.downcast_ref::<NetValue>() {
+        out.push(net.id.clone());
+    } else {
+        bail!(
+            "require at= takes components, modules, ports, port groups, or nets; got {}",
+            value.get_type()
+        );
+    }
+    Ok(())
 }
 
 fn location(eval: &Evaluator) -> String {
@@ -692,6 +717,37 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// `<face>.*` mate with the other half whose face sits on the same nets;
     /// the pair is derived from the wiring, never named. `pinout` records the
     /// circuit-to-contact allocation both halves share.
+    /// State a requirement on this module: a named check, what it is about
+    /// (components, modules, ports, port groups, or nets), and its
+    /// parameters. A check engine verifies it; a check nobody implements is
+    /// reported insufficient rather than passed.
+    fn require<'v>(
+        check: &str,
+        at: Value<'v>,
+        #[starlark(kwargs)] params: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        ensure!(!check.trim().is_empty(), "require needs a check name");
+        let mut subjects = vec![];
+        requirement_subjects(at, &mut subjects)?;
+        ensure!(!subjects.is_empty(), "require needs at least one subject");
+        let params = globals::attributes(Some(params), "require")?;
+        store
+            .state
+            .borrow_mut()
+            .builder
+            .current_instance_mut()
+            .requirements
+            .push(Requirement {
+                check: check.trim().into(),
+                at: subjects,
+                params,
+            });
+        Ok(NoneType)
+    }
+
     fn mate(
         component: Value,
         gender: &str,

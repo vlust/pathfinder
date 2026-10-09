@@ -1235,3 +1235,52 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         .all(|f| f.outcome != pf_graph::Outcome::Fail));
     assert_ne!(pf_cli::bom(&before), pf_cli::bom(&revised));
 }
+
+#[test]
+fn an_overlay_merges_before_derivation_and_records_its_source() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let overlay = out.0.join("bench.json");
+    fs::write(
+        &overlay,
+        r#"{"source": "bench measurement", "instances": {"W-FIELD-1/W1": {"attributes": {"length": {"value": 17500, "unit": "mm"}}}}}"#,
+    )
+    .unwrap();
+    let build = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("build")
+            .arg(stand())
+            .arg("--overlay")
+            .arg(&overlay)
+            .arg("-o")
+            .arg(out.0.join(name))
+            .output()
+            .unwrap()
+    };
+    let result = build("site");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let design: Design =
+        serde_json::from_slice(&fs::read(out.0.join("site/design.json")).unwrap()).unwrap();
+    let cable = design
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/W-FIELD-1/W1")
+        .unwrap();
+    assert_eq!(cable.attributes["length"]["value"], 17500);
+    assert_eq!(
+        cable.provenance["attributes.length"].by,
+        "bench measurement"
+    );
+    fs::write(
+        &overlay,
+        r#"{"instances": {"NOWHERE": {"attributes": {"x": 1}}}}"#,
+    )
+    .unwrap();
+    let result = build("bad");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("overlay instance"));
+}
