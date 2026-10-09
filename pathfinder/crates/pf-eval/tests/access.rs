@@ -89,6 +89,7 @@ fn every_way_of_naming_contacts_reaches_the_same_ports() {
 Field = interface(p = Net, n = Net)
 field = io("field", Field, optional = True)
 X = Component("X", pins = {"face.1": field.p, "face.2": field.n})
+Component("Y", pins = {"1": Net("other")})
 expose(field, at = X.face, kind = "connector")
 "#,
     )
@@ -96,6 +97,36 @@ expose(field, at = X.face, kind = "connector")
     let found = &access(&grouped, "plant")[0];
     assert_eq!(found.contacts[0].label, "1");
     assert_eq!(found.contacts[0].port.as_deref(), Some("plant/X:face.1"));
+    // A component's own port group keeps the hardware's identity.
+    assert_eq!(
+        found.origin,
+        Some(AccessRef {
+            instance: "plant/X".into(),
+            name: "face".into()
+        })
+    );
+    // A saved access cannot claim a component owns contacts it does not.
+    let mut invalid = grouped.clone();
+    let other = invalid
+        .ports
+        .iter()
+        .find(|p| p.instance == "plant/Y")
+        .unwrap()
+        .id
+        .clone();
+    invalid.instances[0].access[0]
+        .contacts
+        .push(pf_graph::AccessContact {
+            label: "9".into(),
+            field: None,
+            port: Some(other),
+            net: None,
+        });
+    assert!(invalid
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("access origin"));
 }
 
 #[test]
@@ -228,7 +259,7 @@ fn stand_boundaries_resolve_connectors_terminals_and_ferrules() {
     );
     assert!(exposed(&cabinet[0])
         .values()
-        .all(|port| port.starts_with("plant/CAB-1/X10/X:face.")));
+        .all(|port| port.starts_with("plant/CAB-1/X10:face.")));
     let harness = access(&graph, "plant/W-FIELD-1");
     assert_eq!(harness.len(), 2);
     assert_eq!(harness[0].kind, "connector");

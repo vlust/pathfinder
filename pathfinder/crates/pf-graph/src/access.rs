@@ -51,8 +51,13 @@ fn field_label(io: &str, field: &str) -> String {
 pub enum AccessTarget {
     /// No hardware: the io is reachable, but nothing says how.
     Generic,
-    /// A physical group, as (designation, port id) pairs.
-    Contacts(Vec<(String, String)>),
+    /// A physical group, as (designation, port id) pairs. `group` names the
+    /// hardware the group belongs to when it is one component's own port
+    /// group (`X10.face`), so the access keeps that identity.
+    Contacts {
+        contacts: Vec<(String, String)>,
+        group: Option<AccessRef>,
+    },
     /// A child module, by path: re-export whichever of its accesses carry
     /// this io's nets.
     Child(String),
@@ -224,12 +229,35 @@ pub(crate) fn resolve(
                     .collect(),
             }]
         }
-        AccessTarget::Contacts(contacts) => {
-            // Unnamed, an access is named for its io; `field.p` becomes
+        AccessTarget::Contacts { contacts, group } => {
+            // A component's own port group is named for that hardware. An
+            // otherwise unnamed access is named for its io; `field.p` becomes
             // `field-p`, since a dot would read as a path.
-            let name = name.map_or_else(|| io.replace('.', "-"), str::to_owned);
-            let name = name.as_str();
-            access_name(name, scope)?;
+            let origin = match (name, group) {
+                (None, Some(group)) => group.clone(),
+                _ => AccessRef {
+                    instance: scope.into(),
+                    name: name.map_or_else(|| io.replace('.', "-"), str::to_owned),
+                },
+            };
+            access_name(&origin.name, scope)?;
+            if origin.instance != scope {
+                let owner = design.instances.iter().find(|i| i.path == origin.instance);
+                if !owner
+                    .is_some_and(|o| o.kind == InstanceKind::Component && within(&o.path, scope))
+                    || contacts.iter().any(|(_, id)| {
+                        index
+                            .ports
+                            .get(id.as_str())
+                            .is_some_and(|p| p.instance != origin.instance)
+                    })
+                {
+                    return Err(invalid(
+                        scope,
+                        "a port group belongs to one component inside this module",
+                    ));
+                }
+            }
             if contacts.is_empty() {
                 return Err(invalid(scope, "access needs physical contacts"));
             }
@@ -257,10 +285,7 @@ pub(crate) fn resolve(
             vec![Access {
                 io: io.into(),
                 kind: kind.unwrap_or("interface").into(),
-                origin: Some(AccessRef {
-                    instance: scope.into(),
-                    name: name.into(),
-                }),
+                origin: Some(origin),
                 contacts: contacts
                     .iter()
                     .map(|(label, port)| AccessContact {
@@ -400,12 +425,24 @@ impl Design {
                     if !within(&origin.instance, scope) {
                         return Err(invalid(scope, "access origin must be inside this module"));
                     }
-                    // A re-export names an access its child really declared.
-                    if origin.instance != scope
-                        && !instances.get(origin.instance.as_str()).is_some_and(|i| {
-                            i.access.iter().any(|a| a.origin.as_ref() == Some(origin))
-                        })
-                    {
+                    // The origin is this module, one of its components whose
+                    // own port group this is, or an access a descendant
+                    // module really declared and this one re-exports.
+                    let valid = origin.instance == scope
+                        || instances
+                            .get(origin.instance.as_str())
+                            .is_some_and(|i| match i.kind {
+                                InstanceKind::Component => access.contacts.iter().all(|c| {
+                                    c.port
+                                        .as_deref()
+                                        .and_then(|p| index.ports.get(p))
+                                        .is_some_and(|p| p.instance == i.path)
+                                }),
+                                InstanceKind::Module => {
+                                    i.access.iter().any(|a| a.origin.as_ref() == Some(origin))
+                                }
+                            });
+                    if !valid {
                         return Err(unknown(
                             scope,
                             "access origin",

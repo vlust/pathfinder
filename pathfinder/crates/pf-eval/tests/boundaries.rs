@@ -203,12 +203,12 @@ fn the_stand_resolves_its_cabinet_connector_and_junction_entry_to_original_ports
     // needs its face contacts without entering the cabinet.
     let cabinet = at("plant/CAB-1", "x10");
     assert_eq!(cabinet.kind, "connector");
-    assert_eq!(cabinet.owners, ["plant/CAB-1/X10/X"]);
+    assert_eq!(cabinet.owners, ["plant/CAB-1/X10"]);
     assert!(cabinet.contacts.iter().all(|c| c
         .port
         .as_deref()
         .unwrap()
-        .starts_with("plant/CAB-1/X10/X:face.")));
+        .starts_with("plant/CAB-1/X10:face.")));
 
     // The junction box is reached through an entry, and the contacts behind it
     // are terminals owned by eight separate blocks: how a group is reached and

@@ -316,6 +316,23 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })
     }
 
+    /// Whether `value` is a connection of `type`: a net of its domain, a
+    /// bundle of that interface, or an array of them. Library functions use it
+    /// to check what they are handed, as `io()` does for a module.
+    fn conforms<'v>(
+        value: Value<'v>,
+        r#type: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<bool> {
+        let store = globals::store(eval)?;
+        let ty = TypeSpec::from_value(r#type, &store.globals)?;
+        ensure!(
+            ty.is_io(),
+            "conforms requires Net, Line, interface, or array"
+        );
+        Ok(IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)))
+    }
+
     fn io<'v>(
         name: &str,
         r#type: Value<'v>,

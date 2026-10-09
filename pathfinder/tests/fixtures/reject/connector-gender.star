@@ -1,5 +1,5 @@
 load('interfaces.star','Rtd2Wire')
-C=Module('@pf/generics/Connector.star')
+load('@pf/generics.star', C = 'Connector')
 face=Rtd2Wire('face')
 C(name='A',ITF=Rtd2Wire,face=face,back=Rtd2Wire('backA'),gender='male')
 C(name='B',ITF=Rtd2Wire,face=face,back=Rtd2Wire('backB'),gender='male')

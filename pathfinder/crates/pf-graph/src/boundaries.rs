@@ -22,16 +22,18 @@ impl Design {
         self.validate_access()?;
         let ports: BTreeMap<&str, &Port> = self.ports.iter().map(|p| (p.id.as_str(), p)).collect();
         let nets: BTreeMap<&str, &Net> = self.nets.iter().map(|n| (n.id.as_str(), n)).collect();
-        // What a group physically is: the kind its declaring module gave it.
-        let mut terminations: BTreeMap<&AccessRef, &str> = BTreeMap::new();
+        // What a group physically is: the kind the module that declared its
+        // contacts gave it. Re-exports sit higher in the tree, so the deepest
+        // module naming an origin is the one that declared it.
+        let mut terminations: BTreeMap<&AccessRef, (usize, &str)> = BTreeMap::new();
         for instance in &self.instances {
+            let depth = instance.path.matches('/').count();
             for access in &instance.access {
-                if let Some(origin) = access
-                    .origin
-                    .as_ref()
-                    .filter(|o| o.instance == instance.path)
-                {
-                    terminations.entry(origin).or_insert(&access.kind);
+                if let Some(origin) = &access.origin {
+                    let entry = terminations.entry(origin).or_insert((depth, &access.kind));
+                    if depth > entry.0 {
+                        *entry = (depth, &access.kind);
+                    }
                 }
             }
         }
@@ -91,7 +93,7 @@ impl Design {
                             .origin
                             .as_ref()
                             .and_then(|o| terminations.get(o))
-                            .map(|k| k.to_string()),
+                            .map(|(_, k)| k.to_string()),
                         owners,
                         contacts,
                     }

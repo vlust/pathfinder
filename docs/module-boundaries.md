@@ -52,16 +52,25 @@ so `pins = {"": "2"}` chooses between two contacts on one net. Contacts of the
 group that carry no exposed field stay in the access unexposed, so a spare
 terminal is still drawn as a spare.
 
-## The standard hardware declares its own access
+## Connectors, strips and lead ends
 
-The generic connector exposes `face` and `back` at its contact's two faces. The
-shared terminal strip exposes `a` and `b` at every terminal, spares included.
-Lead ends expose `b` at the ferrules' lead contacts. An assembly passes them on
-by naming the child:
+The generic connector (`load("@pf/generics.star", "Connector")`) is one
+component; an assembly exposes its face directly, and the access keeps the
+connector's identity (`X10.face`) as its origin:
+
+```python
+X10 = Connector(name = "X10", ITF = ITF, face = x10, back = back, gender = "female")
+expose(x10, at = X10.face, kind = "connector")
+```
+
+Hardware made of several components is a module that declares its own access.
+The shared terminal strip exposes `a` and `b` at every terminal, spares
+included. Lead ends expose `b` at the ferrules' lead contacts. An assembly
+passes them on by naming the child module:
 
 | External access | Declaration |
 | --- | --- |
-| Cabinet or PCB connector | `expose("field", at = X10)` |
+| Cabinet or PCB connector | `expose("field", at = X10.face, kind = "connector")` |
 | Externally accessible terminals | `expose("field", at = X2)` |
 | Cabinet wire entry, terminating on internal terminals | `expose("field", at = X2, kind = "entry")` |
 | Harness leads with ferrules | `expose("field", at = E1)` |
@@ -69,8 +78,8 @@ by naming the child:
 | Entry without recorded terminations | `expose("field", kind = "entry")` |
 | Explicit generic access | `expose("field")` |
 
-`X10` is the value the child's `Module(...)` call returned
-(`X10 = Connector(name = "X10", ...)`). The child is named rather than one of
+`X2` is the value the child's `Module(...)` call returned
+(`X2 = Strip(name = "X2", ...)`). The child is named rather than one of
 its io handles because the handle is usually the very bundle the parent passed
 in, which cannot say which child it reached.
 

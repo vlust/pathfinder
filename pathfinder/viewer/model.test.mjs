@@ -132,8 +132,12 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert(cabinet.boxes.some(b=>b.id==='plant/CAB-1/X1'),'a terminal strip is a place, not a connection');
   assert(cabinet.edges.every(e=>e.conductors===1),'cabinet wiring is drawn conductor by conductor');
   assert(cabinet.edges.every(e=>!e.bundle&&!/wires/.test(e.label)),'individual wires never carry an interface name');
-  assert.equal(cabinet.edges.filter(e=>e.label==='rtd1_p').length,2,'the lead at the sheet edge and the wire from connector to strip');
-  assert(cabinet.edges.some(e=>e.label==='card.rtd1_p'),'contacts that disagree fall back to the net name rather than a pin letter');
+  // A connector's physical pin (`face.7`) names no circuit, so every wire
+  // reaching one is named after its net; on either side of a terminal the two
+  // wires keep their own names at one potential.
+  for (const name of ['x10.rtd1_p','back.rtd1_p','card.rtd1_p'])
+    assert.equal(cabinet.edges.filter(e=>e.label===name).length,1,name);
+  assert(!cabinet.edges.some(e=>/^face\.|^back\.\d/.test(e.label)),'contacts that disagree fall back to the net name rather than a pin');
   const connector=cabinet.boxes.find(b=>b.id==='plant/CAB-1/X10');
   assert.equal(connector.sockets.length,16,'a connector shows every contact');
   assert(connector.sockets.every(s=>s.nets.length===1));
@@ -146,7 +150,7 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert.equal(harnessView.edges.length,24,'8 leads in, 8 cores, 8 crimped ends out');
   assert(harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/E1'),'lead ends are a declared place, not a line');
   const cableSheet=PF.project(idx,'plant/W101');
-  assert(cableSheet.boxes.some(b=>b.id==='plant/W101/W'),'a drawing never folds its only child away');
+  assert(cableSheet.boxes.some(b=>b.id==='plant/W101'),'a component drawn on its own is a box, never folded away');
   assert(!cableSheet.boxes.some(b=>b.boundary&&!b.sockets.length),'an unused io group is not drawn as an empty box');
 
   const junction=PF.project(idx,'plant/JB-1');
@@ -205,11 +209,15 @@ test('vendored ELK routes projected edges without network access',async()=>{
 
 test('identity uses authored metadata and never borrows a wrapper child type',()=>{
   assert.equal(PF.identity(idx.instances.get('plant/FV-201')).type,'Solenoid valve');
-  const connector=structuredClone(idx.instances.get('plant/W-FIELD-1/X1'));
-  connector.properties={};
-  assert.equal(PF.identity(connector).type,'Module');
-  connector.properties.viewer={kind:'connector',purpose:'Male field connector'};
-  assert.deepEqual(PF.identity(connector),{type:'Connector',purpose:'Male field connector'});
+  // A wrapper module with its presentation cleared is a module, whatever its
+  // children are.
+  const leads=structuredClone(idx.instances.get('plant/W-FIELD-1/E1'));
+  leads.properties={};
+  assert.equal(PF.identity(leads).type,'Module');
+  leads.properties.viewer={kind:'connector',purpose:'Male field connector'};
+  assert.deepEqual(PF.identity(leads),{type:'Connector',purpose:'Male field connector'});
+  // A generic connector is a component and says what it is through its part.
+  assert.deepEqual(PF.identity(idx.instances.get('plant/W-FIELD-1/X1')),{type:'Connector',purpose:'male mating connector'});
   assert.equal(PF.identity({kind:'component',properties:{viewer:{kind:4,purpose:[]}}}).type,'Component');
   assert.equal(PF.identity({kind:'module',assembly:{kind:'Board'}}).type,'PCB');
 });
@@ -586,13 +594,12 @@ test('physical endpoint labels resolve through wrappers without replacing circui
   const socket=strip.sockets.find(s=>s.name==='a.fill_out');
   assert.equal(socket.label,'3:a');
   assert.deepEqual(socket.physicalPorts,['plant/CAB-1/X1/3:a']);
+  // The generic connector is one component: its sockets are its physical pins
+  // and they bind its own symbol.
   const connector=view.boxes.find(b=>b.id==='plant/CAB-1/X10');
-  assert.equal(connector.sockets.find(s=>s.name==='back.fill_out').label,'X:back.3');
-  assert(connector.symbol.drawn,'logical interface names still bind the wrapper symbol');
-  const leaf=PF.projectConnectivity(idx,'plant/CAB-1/X10',['electrical']).boxes.find(b=>b.id==='plant/CAB-1/X10/X');
-  assert(leaf.symbol.drawn,'physical pin names bind the leaf symbol');
-  assert(leaf.sockets.some(s=>s.name==='back.3'&&s.label==='back.3'));
-  assert(view.edges.some(e=>e.label==='fill_out'),'wires retain their circuit labels');
+  assert(connector.symbol.drawn,'physical pin names bind the connector symbol');
+  assert(connector.sockets.some(s=>s.name==='back.3'));
+  assert(view.edges.some(e=>e.label==='back.fill_out'),'a wire to a physical pin keeps its net name');
   const ambiguous=structuredClone(design);
   ambiguous.ports.push({...idx.ports.get('plant/CAB-1/X1/3:a'),id:'plant/CAB-1/X1/3:extra',name:'extra'});
   const projected=PF.project(PF.index(ambiguous),'plant/CAB-1');

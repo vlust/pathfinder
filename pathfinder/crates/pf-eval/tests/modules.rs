@@ -222,7 +222,7 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
     let graph = evaluate(&path).unwrap();
     assert_eq!(
         (graph.instances.len(), graph.ports.len(), graph.links.len()),
-        (19, 28, 12)
+        (13, 28, 12)
     );
     assert_eq!(graph.faces.len(), 2);
     for face in &graph.faces {
@@ -296,14 +296,14 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
             .iter()
             .find(|i| i.path == "plant/W-FIELD-1/W1")
             .unwrap()
-            .config["length"],
+            .properties["attributes"]["length"],
         json!({"value": 18000, "unit": "mm"})
     );
     assert!(
         graph
             .instances
             .iter()
-            .find(|i| i.path == "plant/W101/W")
+            .find(|i| i.path == "plant/W101")
             .unwrap()
             .edge
     );
@@ -751,7 +751,7 @@ fn custom_standard_library_root_is_supported() {
 #[test]
 fn connector_faces_require_one_male_and_one_female() {
     let project = Project::new(&[]);
-    let header = "T=interface(p=Net)\nface=T('face')\nC=Module('@pf/generics/Connector.star')\n";
+    let header = "T=interface(p=Net)\nface=T('face')\nload('@pf/generics.star', C='Connector')\n";
     for genders in [
         vec!["male"],
         vec!["male", "male"],
@@ -836,7 +836,7 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
         (
             "connector-gender.star",
             "exactly one male and one female",
-            "Connector.star:",
+            "generics.star:",
         ),
         (
             "connector-interface.star",
@@ -893,7 +893,7 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
 fn explicit_connector_pinouts_bind_physical_contacts_and_reject_mismatches() {
     let source = r#"
 T = interface(fill = Net, return_ = Net)
-C = Module("@pf/generics/Connector.star")
+load("@pf/generics.star", C = "Connector")
 face = T("face")
 C(name = "J", ITF = T, face = face, back = T("back_j"), gender = "female", pinout = {"fill": "7", "return_": "2"})
 C(name = "P", ITF = T, face = face, back = T("back_p"), gender = "male", pinout = {"return_": "2", "fill": "7"})
@@ -903,7 +903,7 @@ C(name = "P", ITF = T, face = face, back = T("back_p"), gender = "male", pinout 
     let pin = graph
         .ports
         .iter()
-        .find(|p| p.id == "plant/J/X:face.7")
+        .find(|p| p.id == "plant/J:face.7")
         .unwrap();
     assert_eq!(pin.net, "plant/net:face.fill");
     assert_eq!(graph.faces[0].connectors[0].pinout["fill"], "7");
@@ -960,7 +960,7 @@ fn cable_core_assignment_is_independent_of_interface_field_order() {
         let source = format!(
             r#"
 T = interface({fields})
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "return_": "2"}}, core_colours = {{"7": "GN", "2": "BN"}})
 "#
         );
@@ -970,7 +970,7 @@ C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "retur
             graph
                 .ports
                 .iter()
-                .find(|p| p.id == "plant/W1/W:A.7")
+                .find(|p| p.id == "plant/W1:A.7")
                 .unwrap()
                 .net,
             "plant/net:A.fill"
@@ -982,8 +982,8 @@ C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "retur
             .unwrap();
         assert_eq!(core.attrs["circuit"], "fill");
         assert_eq!(core.attrs["colour"], "GN");
-        assert_eq!(core.a, "plant/W1/W:A.7");
-        assert_eq!(core.b, "plant/W1/W:B.7");
+        assert_eq!(core.a, "plant/W1:A.7");
+        assert_eq!(core.b, "plant/W1:B.7");
     }
 }
 
@@ -999,7 +999,7 @@ fn allocated_cables_require_complete_physical_colour_assignments() {
         let source = format!(
             r#"
 T = interface(p = Net, n = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}, core_colours = {colours})
 "#
         );
@@ -1027,7 +1027,7 @@ fn conductor_colours_must_be_codes_the_drawing_can_paint() {
         let source = format!(
             r#"
 T = interface(p = Net, n = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}, core_colours = {colours})
 "#
         );
@@ -1043,7 +1043,7 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}
 fn a_cable_without_stated_colours_names_the_scheme_it_borrowed() {
     let source = r#"
 T = interface(a = Net, b = Net, c = Net, d = Net, e = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"))
 "#;
     let graph = Project::new(&[("plant.star", source)]).build().unwrap();
@@ -1057,7 +1057,7 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"))
     let cable = graph
         .instances
         .iter()
-        .find(|i| i.path == "plant/W/W")
+        .find(|i| i.path == "plant/W")
         .unwrap();
     assert_eq!(
         cable.part.as_ref().unwrap().attrs["spec"]["colour_scheme"],
@@ -1069,7 +1069,7 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"))
 fn stated_core_colours_leave_no_scheme_to_credit() {
     let source = r#"
 T = interface(p = Net, n = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH/BU", "2": "BN"})
 "#;
     let graph = Project::new(&[("plant.star", source)]).build().unwrap();
@@ -1083,7 +1083,7 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {"p": "1", "n": "2"}, 
     let cable = graph
         .instances
         .iter()
-        .find(|i| i.path == "plant/W/W")
+        .find(|i| i.path == "plant/W")
         .unwrap();
     assert!(cable.part.as_ref().unwrap().attrs["spec"]
         .get("colour_scheme")

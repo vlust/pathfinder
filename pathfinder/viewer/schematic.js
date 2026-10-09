@@ -239,7 +239,10 @@ const PFSchematic = (() => {
       if (boundaryIds.has(a.box)===boundaryIds.has(b.box)) continue;
       const [parent,pin]=boundaryIds.has(a.box)?[a,b]:[b,a], side=fixedSides.get(pin.id);
       if (!['WEST','EAST'].includes(side) || edges.filter(e=>e.a===parent.id || e.b===parent.id).length!==1) continue;
-      const label=parent.name===edge.label || parent.name.endsWith('.'+edge.label) ? null : short(edge.label);
+      // The tag already names the parent net; a lead whose label names the same
+      // field (`x10.fill_out` beside the tag `cab.fill_out`) only repeats it.
+      const field=name=>String(name).split('.').at(-1);
+      const label=parent.name===edge.label || field(parent.name)===field(edge.label) ? null : short(edge.label);
       const length=Math.max(44,label?label.length*6+20:0);
       attached.set(edge.id,{edge,parent,pin,side,label,length}); attachedSockets.add(parent.id);
     }

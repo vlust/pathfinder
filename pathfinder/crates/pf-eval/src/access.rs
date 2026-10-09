@@ -3,7 +3,7 @@
 //! access records right away; the graph owns the rules, so saved designs obey
 //! the same ones as evaluated source.
 use anyhow::{anyhow, bail, ensure};
-use pf_graph::AccessTarget;
+use pf_graph::{AccessRef, AccessTarget};
 use starlark::{
     environment::GlobalsBuilder,
     eval::Evaluator,
@@ -36,11 +36,18 @@ fn target(at: Option<Value>) -> anyhow::Result<AccessTarget> {
     let contacts = if let Some(module) = at.downcast_ref::<ModuleValue>() {
         return Ok(AccessTarget::Child(module.path.clone()));
     } else if let Some(group) = at.downcast_ref::<PortGroupValue>() {
-        group
-            .ports
-            .iter()
-            .map(|(label, port)| (label.clone(), port.id.clone()))
-            .collect()
+        // A component's own group keeps its hardware identity: `X10.face`.
+        return Ok(AccessTarget::Contacts {
+            contacts: group
+                .ports
+                .iter()
+                .map(|(label, port)| (label.clone(), port.id.clone()))
+                .collect(),
+            group: Some(AccessRef {
+                instance: group.component.clone(),
+                name: group.prefix.clone(),
+            }),
+        });
     } else if let Some(component) = at.downcast_ref::<ComponentValue>() {
         component
             .pins
@@ -68,7 +75,10 @@ fn target(at: Option<Value>) -> anyhow::Result<AccessTarget> {
             at.get_type()
         )
     };
-    Ok(AccessTarget::Contacts(contacts))
+    Ok(AccessTarget::Contacts {
+        contacts,
+        group: None,
+    })
 }
 
 #[starlark_module]

@@ -2,6 +2,7 @@ use std::{
     fs,
     path::PathBuf,
     process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -9,16 +10,20 @@ use pf_graph::Design;
 
 struct Output(PathBuf);
 
+// Tests run in parallel threads, and two of them can read the same clock tick.
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
 impl Output {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!(
-                "pf-cli-test-{}-{}",
-                std::process::id(),
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )))
+            "pf-cli-test-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )))
     }
 }
 
@@ -47,7 +52,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
     );
     let design: Design =
         serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(design.instances.len(), 66);
+    assert_eq!(design.instances.len(), 59);
     design.validate().unwrap();
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let data = html
@@ -312,7 +317,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         },
     )
     .unwrap();
-    assert_eq!(before.instances.len(), 66);
+    assert_eq!(before.instances.len(), 59);
     assert_eq!(before.faces.len(), 1);
     assert_eq!(
         before
@@ -326,14 +331,14 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         assert!(before
             .instances
             .iter()
-            .any(|i| i.path == format!("plant/{name}/W")));
+            .any(|i| i.path == format!("plant/{name}")));
     }
     let delta = pf_graph::diff(&before, &after);
     assert!(delta.instances.removed.is_empty());
     assert!(delta.ports.removed.is_empty());
     for path in [
         "plant/TT-102",
-        "plant/W105/W",
+        "plant/W105",
         "plant/CAB-1/X1/9",
         "plant/JB-1/X2/10",
     ] {
@@ -755,7 +760,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +9"));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +8"));
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let old = html
         .split("id=\"previous\">")
@@ -766,7 +771,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         .unwrap();
     assert_eq!(serde_json::from_str::<Design>(old).unwrap(), baseline);
     let current: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
-    assert_eq!(current.instances.len(), 75);
+    assert_eq!(current.instances.len(), 67);
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
     let expected = pf_cli::render_html_against(&current, Some(&baseline))
         .unwrap()
@@ -856,12 +861,12 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         .iter()
         .map(|p| p["port"].as_str().unwrap())
         .collect();
-    assert_eq!(ports, ["plant/CAB-1/X1/3:a", "plant/CAB-1/X10/X:back.3"]);
+    assert_eq!(ports, ["plant/CAB-1/X1/3:a", "plant/CAB-1/X10:back.3"]);
     let core = report["conductors"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["component"] == "plant/W-FIELD-1/W1/W" && row["attributes"]["core"] == "3")
+        .find(|row| row["component"] == "plant/W-FIELD-1/W1" && row["attributes"]["core"] == "3")
         .unwrap();
     // Each end is the one port the core reaches, not a list of candidates.
     assert_eq!(core["role"], "conductor");
@@ -910,7 +915,7 @@ fn strip_positions_and_connector_pins_can_be_allocated_independently() {
         graph
             .ports
             .iter()
-            .find(|p| p.id == "plant/CAB-1/X10/X:back.3")
+            .find(|p| p.id == "plant/CAB-1/X10:back.3")
             .unwrap()
             .net,
         "plant/CAB-1/net:back.fill_out"

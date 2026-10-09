@@ -19,8 +19,7 @@ b = io("b", NODE)
 # on it yet. That is a fact about the harness, so it is declared like the
 # others rather than left out until someone connects it.
 spare = io("spare", NODE, optional = True)
-Connector = Module("@pf/generics/Connector.star")
-Cable = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", "Connector", "Cable")
 Leads = Module("@hardware/LeadEnds.star")
 CORES = {"1": "BN", "2": "WH"}
 
@@ -46,7 +45,7 @@ Cable(name = "W-S", ITF = NODE, A = leg_spare, B = s_back, length = mm(1100),
       core_map = node_pinout, core_colours = CORES)
 
 Harness(name = "W-TRUNK-1")
-expose("ctrl", at = X1)
-expose("a", at = X2)
-expose("b", at = X3)
+expose("ctrl", at = X1.face, kind = "connector")
+expose("a", at = X2.face, kind = "connector")
+expose("b", at = X3.face, kind = "connector")
 expose("spare", at = E4)

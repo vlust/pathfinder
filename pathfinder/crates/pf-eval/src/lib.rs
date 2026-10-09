@@ -51,13 +51,26 @@ impl EvalError {
                 return error.clone();
             }
         }
-        Self::new(
-            error
-                .span()
-                .map(ToString::to_string)
-                .unwrap_or_else(|| filename.into()),
-            error.without_diagnostic().to_string(),
-        )
+        let message = error.without_diagnostic().to_string();
+        let Some(span) = error.span() else {
+            return Self::new(filename, message);
+        };
+        // A failure inside a loaded function is the caller's mistake far more
+        // often than the library's: report it where this file made the call,
+        // and keep where it was raised in the message.
+        let caller = error
+            .call_stack()
+            .frames
+            .iter()
+            .rev()
+            .filter_map(|frame| frame.location.as_ref())
+            .find(|location| location.filename() == filename);
+        match caller {
+            Some(call) if span.filename() != filename => {
+                Self::new(call.to_string(), format!("{message} (raised at {span})"))
+            }
+            _ => Self::new(span.to_string(), message),
+        }
     }
 }
 

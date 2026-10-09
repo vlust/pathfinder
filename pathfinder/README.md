@@ -572,6 +572,7 @@ with the standard dialect and these additional globals:
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
 | `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
 | `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
+| `conforms(value, type)` | Whether a value is a connection of `type` (Net, Line, interface, or array), as `io()` checks its argument |
 | `expose(io, *, at=None, kind=None, pins=None, name=None)` | Declare where module IO is physically reached: at ports, a port group, a component, a dict of ports, or a child module's own access |
 | `config(name, type, *, default=..., allowed=...)` | Resolve and validate a module parameter |
 | `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
@@ -701,7 +702,7 @@ Paths resolve as follows:
 |---|---|
 | `parts/Probe.star` | Directory of the file declaring the load or factory |
 | `//lib/interfaces.star` | Root input file's directory |
-| `@pf/generics/Cable.star` | This checkout's `std/` directory |
+| `@pf/generics.star` | This checkout's `std/` directory |
 | `@hardware/electrical.star` | Named library in the nearest `pathfinder.json` |
 
 Dependency cycles and paths escaping the project/standard roots are rejected.
@@ -869,7 +870,10 @@ It retains logical socket names internally for symbols and grouping; drawing
 anchor numbers never allocate hardware pins. Ambiguous contacts retain their
 logical label and expose all physical endpoints in connection details.
 
-The generic connector accepts `pinout`, a dictionary from every interface field
+The generic connector and cable are component types, loaded with
+`load("@pf/generics.star", "Connector", "Cable")`; each call is one component
+whose pins are grouped by side (`face.*`, `back.*`) or end (`A.*`, `B.*`). The
+generic connector accepts `pinout`, a dictionary from every interface field
 to its physical contact designation:
 
 ```python
