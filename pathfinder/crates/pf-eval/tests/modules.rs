@@ -12,8 +12,8 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 #[test]
 fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
     let project = Project::new(&[
-        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nView(lens = \"overview\")"),
-        ("part.star", "label = config(\"label\", str)\nView(kind = \"connector\", purpose = label, lens = \"electrical\", draw = \"box\")"),
+        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nPresentation(lens = \"overview\")"),
+        ("part.star", "label = config(\"label\", str)\nPresentation(kind = \"connector\", purpose = label, lens = \"electrical\", draw = \"box\")"),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(graph.instances.len(), 3);
@@ -25,8 +25,13 @@ fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
         .find(|i| i.path == "plant/X1")
         .unwrap();
     assert_eq!(
-        first.properties["viewer"],
-        json!({"kind":"connector", "purpose":"First connector", "lens":"electrical", "draw":"box"})
+        first.presentation,
+        Some(pf_graph::Presentation {
+            kind: Some("connector".into()),
+            purpose: Some("First connector".into()),
+            lens: Some("electrical".into()),
+            draw: Some("box".into()),
+        })
     );
     assert!(first.part.is_none());
     assert!(first.assembly.is_none());
@@ -35,20 +40,26 @@ fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
         .iter()
         .find(|i| i.path == "plant/X2")
         .unwrap();
-    assert_eq!(second.properties["viewer"]["purpose"], "Second connector");
+    assert_eq!(
+        second.presentation.as_ref().unwrap().purpose.as_deref(),
+        Some("Second connector")
+    );
     let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
     assert_eq!(graph, roundtrip);
 }
 
 #[test]
-fn view_rejects_invalid_or_duplicate_metadata() {
+fn presentation_rejects_invalid_or_duplicate_metadata() {
     for (source, message) in [
-        ("View()", "View needs"),
-        ("View(kind = \" \" )", "must not be empty"),
-        ("View(lens = \"schematic\")", "unknown View lens"),
+        ("Presentation()", "Presentation needs"),
+        ("Presentation(kind = \" \" )", "must not be empty"),
         (
-            "View(kind = \"connector\")\nView(lens = \"electrical\")",
-            "already declares View",
+            "Presentation(lens = \"schematic\")",
+            "unknown Presentation lens",
+        ),
+        (
+            "Presentation(kind = \"connector\")\nPresentation(lens = \"electrical\")",
+            "already declares its Presentation",
         ),
     ] {
         let error = evaluate_source("plant.star", source)
@@ -60,7 +71,7 @@ fn view_rejects_invalid_or_duplicate_metadata() {
         ("plant.star", "load(\"lib.star\", \"helper\")"),
         (
             "lib.star",
-            "View(kind = \"connector\")\ndef helper():\n    pass",
+            "Presentation(kind = \"connector\")\ndef helper():\n    pass",
         ),
     ]);
     assert!(project
@@ -284,7 +295,7 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
             .iter()
             .find(|i| i.path == "plant/W-FIELD-1/W1")
             .unwrap()
-            .properties["attributes"]["length"],
+            .attributes["length"],
         json!({"value": 18000, "unit": "mm"})
     );
     assert!(
@@ -309,8 +320,8 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
 #[test]
 fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
     let project = Project::new(&[
-        ("plant.star", "Leaf = Module('leaf.star')\nitems = [1]\nLeaf(name='A', count=1, items=items)\nLeaf(name='B', count=2, items=items)\nComponent('Check', properties={'items': items})"),
-        ("leaf.star", "count = config('count', int, default=1)\nitems = config('items', list, default=[])\nitems.append(count)\nx = io('x', array(Net, count), optional=True)\nComponent('C', pins={str(i): x[i] for i in range(count)}, properties={'items': items})"),
+        ("plant.star", "Leaf = Module('leaf.star')\nitems = [1]\nLeaf(name='A', count=1, items=items)\nLeaf(name='B', count=2, items=items)\nComponent('Check', attributes={'items': items})"),
+        ("leaf.star", "count = config('count', int, default=1)\nitems = config('items', list, default=[])\nitems.append(count)\nx = io('x', array(Net, count), optional=True)\nComponent('C', pins={str(i): x[i] for i in range(count)}, attributes={'items': items})"),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(graph.ports.len(), 3);
@@ -328,7 +339,7 @@ fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
             .iter()
             .find(|i| i.path == "plant/A/C")
             .unwrap()
-            .properties["items"],
+            .attributes["items"],
         json!([1, 1])
     );
     assert_eq!(
@@ -337,7 +348,7 @@ fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
             .iter()
             .find(|i| i.path == "plant/B/C")
             .unwrap()
-            .properties["items"],
+            .attributes["items"],
         json!([1, 2])
     );
     assert_eq!(
@@ -346,7 +357,7 @@ fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
             .iter()
             .find(|i| i.path == "plant/Check")
             .unwrap()
-            .properties["items"],
+            .attributes["items"],
         json!([1])
     );
 }
@@ -356,7 +367,7 @@ fn loaded_config_defaults_are_copied_into_each_instance() {
     let project = Project::new(&[
         ("plant.star", "Leaf=Module('leaf.star')\nLeaf(name='A')\nLeaf(name='B')"),
         ("defaults.star", "DEFAULT=[1]"),
-        ("leaf.star", "load('defaults.star', 'DEFAULT')\nitems=config('items', list, default=DEFAULT)\nitems.append(2)\nComponent('C', properties={'items':items})"),
+        ("leaf.star", "load('defaults.star', 'DEFAULT')\nitems=config('items', list, default=DEFAULT)\nitems.append(2)\nComponent('C', attributes={'items':items})"),
     ]);
     let graph = project.build().unwrap();
     for path in ["plant/A/C", "plant/B/C"] {
@@ -366,7 +377,7 @@ fn loaded_config_defaults_are_copied_into_each_instance() {
                 .iter()
                 .find(|i| i.path == path)
                 .unwrap()
-                .properties["items"],
+                .attributes["items"],
             json!([1, 2])
         );
     }
@@ -375,7 +386,7 @@ fn loaded_config_defaults_are_copied_into_each_instance() {
 #[test]
 fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
     let project = Project::new(&[
-        ("plant.star", "load('lib/factory.star', 'make', 'RATING')\nmake('A')\nComponent('C', properties={'rating': RATING})"),
+        ("plant.star", "load('lib/factory.star', 'make', 'RATING')\nmake('A')\nComponent('C', attributes={'rating': RATING})"),
         ("lib/factory.star", "Leaf = Module('leaf.star')\nRATING = 42\ndef make(name):\n    return Leaf(name=name)"),
         ("lib/leaf.star", "Component('C', pins=['p'])"),
     ]);
@@ -395,7 +406,7 @@ fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .properties["rating"],
+            .attributes["rating"],
         42
     );
     project.write(
@@ -409,7 +420,7 @@ fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .properties["rating"],
+            .attributes["rating"],
         43
     );
     assert!(changed.ports.iter().any(|p| p.id == "plant/A:p"));
@@ -436,7 +447,7 @@ fn module_constructed_inside_loaded_helper_uses_the_helper_directory() {
 #[test]
 fn interface_keyword_views_arrays_and_slices_keep_original_nets() {
     let project = Project::new(&[
-        ("plant.star", "load('types.star', 'Pair', 'Bus')\nLeaf = Module('leaf.star')\na = Net('a')\nb = Net('b')\nview = Pair(p=a, n=b)\nbus = Bus('bus', pair=view, channels=[a,b])\nLeaf(name='L', signal=bus, spare=[a,b][1:])\nComponent('C', properties={'fields': Pair.fields})"),
+        ("plant.star", "load('types.star', 'Pair', 'Bus')\nLeaf = Module('leaf.star')\na = Net('a')\nb = Net('b')\nview = Pair(p=a, n=b)\nbus = Bus('bus', pair=view, channels=[a,b])\nLeaf(name='L', signal=bus, spare=[a,b][1:])\nComponent('C', attributes={'fields': Pair.fields})"),
         ("types.star", "Pair = interface(p=Net, n=Net)\nBus = interface(pair=Pair, channels=array(Net, 2))"),
         ("leaf.star", "load('types.star', 'Bus')\nsignal = io('signal', Bus)\nspare = io('spare', array(Net, 1))\nComponent('C', pins={'p': signal.pair.p, 'n': signal['channels'][1], 'spare': spare[0]})"),
     ]);
@@ -456,7 +467,7 @@ fn interface_keyword_views_arrays_and_slices_keep_original_nets() {
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .properties["fields"],
+            .attributes["fields"],
         json!(["p", "n"])
     );
     let leaf = graph
@@ -561,7 +572,7 @@ fn assemblies_and_standard_quantity_exports_evaluate() {
         AssemblyKind::Board
     );
     assert_eq!(
-        graph.instances[1].config["size"],
+        graph.instances[1].attributes["size"],
         json!({"value":12,"unit":"mm"})
     );
 }
@@ -574,9 +585,9 @@ fn type_config_and_interface_metadata_survive_repeated_loads() {
         ("leaf.star", "ITF = config('ITF', Interface)\ngauge = config('gauge', mm2, default=ITF.cable.gauge)\nx = io('x', ITF, optional=True)"),
     ]);
     let graph = project.build().unwrap();
-    assert_eq!(graph.instances[1].config["ITF"], json!({"type":"Pair"}));
+    assert_eq!(graph.instances[1].attributes["ITF"], json!({"type":"Pair"}));
     assert_eq!(
-        graph.instances[1].config["gauge"],
+        graph.instances[1].attributes["gauge"],
         json!({"value":0.5,"unit":"mm2"})
     );
     assert_eq!(graph.bundles[0].interface, "Pair");
@@ -724,7 +735,7 @@ fn custom_standard_library_root_is_supported() {
     let project = Project::new(&[
         (
             "plant.star",
-            "load('@pf/value.star', 'VALUE')\nComponent('C', properties={'value':VALUE})",
+            "load('@pf/value.star', 'VALUE')\nComponent('C', attributes={'value':VALUE})",
         ),
         ("custom/value.star", "VALUE=7"),
     ]);
@@ -733,7 +744,7 @@ fn custom_standard_library_root_is_supported() {
         ..Default::default()
     };
     let graph = evaluate_with_options(&project.0.join("plant.star"), &options).unwrap();
-    assert_eq!(graph.instances[1].properties["value"], 7);
+    assert_eq!(graph.instances[1].attributes["value"], 7);
 }
 
 #[test]
@@ -766,8 +777,8 @@ fn connector_faces_require_one_male_and_one_female() {
 #[test]
 fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
     let project = Project::new(&[
-        ("plant.star", "Child=Module('child.star')\nChild(name='C')\nn=config('n', int, default=1)\nxs=config('xs', list, default=[])\nxs.append(99)\nComponent('R', properties={'n':n, 'xs':xs})"),
-        ("child.star", "n=config('n', int, default=7)\nComponent('C', properties={'n':n})"),
+        ("plant.star", "Child=Module('child.star')\nChild(name='C')\nn=config('n', int, default=1)\nxs=config('xs', list, default=[])\nxs.append(99)\nComponent('R', attributes={'n':n, 'xs':xs})"),
+        ("child.star", "n=config('n', int, default=7)\nComponent('C', attributes={'n':n})"),
     ]);
     let options = EvaluateOptions {
         config: [("n".into(), json!(2)), ("xs".into(), json!([1, 2]))].into(),
@@ -775,15 +786,15 @@ fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
     };
     let graph = evaluate_with_options(&project.0.join("plant.star"), &options).unwrap();
     let root = graph.instances.iter().find(|i| i.path == "plant").unwrap();
-    assert_eq!(root.config["n"], 2);
-    assert_eq!(root.config["xs"], json!([1, 2]));
+    assert_eq!(root.attributes["n"], 2);
+    assert_eq!(root.attributes["xs"], json!([1, 2]));
     assert_eq!(
         graph
             .instances
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .config["n"],
+            .attributes["n"],
         7
     );
     assert_eq!(options.config["xs"], json!([1, 2]));
@@ -1096,7 +1107,7 @@ core = Net("core")
 x1 = Component("X1", pins = {"1": core})
 x2 = Component("X2", pins = {"1": core})
 Component("W1", pins = {"A.1": core, "B.1": core},
-    links = [link("A.1", "B.1", kind = "wire")], properties = {"length": mm(700)})
+    links = [link("A.1", "B.1", kind = "wire")], attributes = {"length": mm(700)})
 Harness(name = "LOOM")
 Layout(
     placements = {"X1": {"at": (0, 100)}, "X2": {"at": (600, 100), "rotation": 180}},
@@ -1141,7 +1152,7 @@ fn a_layout_places_the_hardware_its_own_assembly_contains() {
         .find(|instance| instance.path == "plant/W1")
         .unwrap();
     assert_eq!(
-        wire.properties["length"],
+        wire.attributes["length"],
         json!({"value": 700, "unit": "mm"})
     );
     assert!(graph

@@ -8,7 +8,7 @@ use allocative::Allocative;
 use anyhow::{anyhow, bail, ensure};
 use pf_graph::{
     Assembly, AssemblyKind, Attributes, Branch, Gender, InstanceKind, Layout, Mating, Placement,
-    Quantity, RouteSection,
+    Presentation, Quantity, RouteSection,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -435,12 +435,15 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .borrow_mut()
             .builder
             .current_instance_mut()
-            .config
+            .attributes
             .insert(name.into(), owned.json(store));
         Ok(owned.alloc(eval.heap(), &store.globals))
     }
 
-    fn View(
+    /// How a viewer names and draws this module: what it is called (`kind`),
+    /// what it is for, the drawing it opens on (`lens`), whether a parent
+    /// draws it as a `box` or a `connection`, and its symbol.
+    fn Presentation(
         #[starlark(require = named)] kind: Option<&str>,
         #[starlark(require = named)] purpose: Option<&str>,
         #[starlark(require = named)] lens: Option<&str>,
@@ -450,18 +453,23 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        let mut view = serde_json::Map::new();
-        for (key, value) in [
-            ("kind", kind),
-            ("purpose", purpose),
-            ("lens", lens),
-            ("draw", draw),
-        ] {
-            if let Some(value) = value {
-                ensure!(!value.trim().is_empty(), "View {key} must not be empty");
-                view.insert(key.into(), value.trim().into());
-            }
-        }
+        let text = |key: &str, value: Option<&str>| -> anyhow::Result<Option<String>> {
+            value
+                .map(|value| {
+                    ensure!(
+                        !value.trim().is_empty(),
+                        "Presentation {key} must not be empty"
+                    );
+                    Ok(value.trim().to_owned())
+                })
+                .transpose()
+        };
+        let presentation = Presentation {
+            kind: text("kind", kind)?,
+            purpose: text("purpose", purpose)?,
+            lens: text("lens", lens)?,
+            draw: text("draw", draw)?,
+        };
         let symbol = symbol
             .filter(|v| !v.is_none())
             // A module's contacts are its io leads, which the drawing resolves;
@@ -469,32 +477,33 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map(|value| globals::attach_symbol(store, value, None))
             .transpose()?
             .unwrap_or_default();
+        let stated = presentation != Presentation::default();
         ensure!(
-            !view.is_empty() || !symbol.is_empty(),
-            "View needs kind, purpose, lens, draw, or symbol"
+            stated || !symbol.is_empty(),
+            "Presentation needs kind, purpose, lens, draw, or symbol"
         );
         if let Some(draw) = draw {
             ensure!(
                 matches!(draw.trim(), "box" | "connection"),
-                "unknown View draw {draw:?}; expected box or connection"
+                "unknown Presentation draw {draw:?}; expected box or connection"
             );
         }
         if let Some(lens) = lens {
             ensure!(
                 globals::LENSES.contains(&lens.trim()),
-                "unknown View lens {lens:?}; expected {}",
+                "unknown Presentation lens {lens:?}; expected {}",
                 globals::LENSES.join(", ")
             );
         }
         let mut state = store.state.borrow_mut();
         let instance = state.builder.current_instance_mut();
         ensure!(
-            !instance.properties.contains_key("viewer") && instance.symbol.is_empty(),
-            "{} already declares View metadata",
+            instance.presentation.is_none() && instance.symbol.is_empty(),
+            "{} already declares its Presentation",
             instance.path
         );
-        if !view.is_empty() {
-            instance.properties.insert("viewer".into(), view.into());
+        if stated {
+            instance.presentation = Some(presentation);
         }
         instance.symbol = symbol;
         Ok(NoneType)

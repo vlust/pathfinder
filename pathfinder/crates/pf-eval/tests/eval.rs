@@ -43,8 +43,8 @@ fn valve_has_four_separate_ports_in_two_domains() {
         valve.part.as_ref().unwrap().attrs["manufacturer"],
         "Bürkert"
     );
-    assert_eq!(valve.properties["pn"], json!({"value": 16, "unit": "bar"}));
-    assert_eq!(valve.properties["dn"], json!({"value": 2, "unit": "DN"}));
+    assert_eq!(valve.attributes["pn"], json!({"value": 16, "unit": "bar"}));
+    assert_eq!(valve.attributes["dn"], json!({"value": 2, "unit": "DN"}));
     assert_eq!(
         serde_json::from_str::<Design>(&serde_json::to_string(&graph).unwrap()).unwrap(),
         graph
@@ -112,7 +112,7 @@ fn repeated_port_access_reuses_the_net_and_unbound_pins_remain_in_ir() {
         r#"
 x = Component("X", pins = ["p", "unused"])
 y = Component("Y", pins = {"p": x.p, "q": x["p"]})
-Component("Checks", properties = {"same_port": x.p == x["p"], "same_connection": x.p.net == y.q.net,
+Component("Checks", attributes = {"same_port": x.p == x["p"], "same_connection": x.p.net == y.q.net,
     "distinct_contacts": x.p != y.q, "port": x.p.name, "owner": x.p.component, "type": type(x.p)})
 "#,
     )
@@ -132,12 +132,12 @@ Component("Checks", properties = {"same_port": x.p == x["p"], "same_connection":
         .iter()
         .find(|i| i.path == "plant/Checks")
         .unwrap();
-    assert_eq!(checks.properties["same_port"], true);
-    assert_eq!(checks.properties["same_connection"], true);
-    assert_eq!(checks.properties["distinct_contacts"], true);
-    assert_eq!(checks.properties["port"], "p");
-    assert_eq!(checks.properties["owner"], "plant/X");
-    assert_eq!(checks.properties["type"], "port");
+    assert_eq!(checks.attributes["same_port"], true);
+    assert_eq!(checks.attributes["same_connection"], true);
+    assert_eq!(checks.attributes["distinct_contacts"], true);
+    assert_eq!(checks.attributes["port"], "p");
+    assert_eq!(checks.attributes["owner"], "plant/X");
+    assert_eq!(checks.attributes["type"], "port");
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn port_groups_collect_pins_by_their_prefix() {
         "plant.star",
         r#"
 x = Component("X", pins = ["face.1", "face.2", "back.1"])
-Component("Checks", properties = {
+Component("Checks", attributes = {
     "contacts": sorted(dir(x.face)), "count": len(x.face),
     "first": x.face["1"] == x["face.1"], "type": type(x.face),
 })
@@ -177,7 +177,7 @@ Component("Checks", properties = {
         .iter()
         .find(|i| i.path == "plant/Checks")
         .unwrap()
-        .properties;
+        .attributes;
     assert_eq!(checks["contacts"], json!(["1", "2"]));
     assert_eq!(checks["count"], 2);
     assert_eq!(checks["first"], true);
@@ -189,7 +189,7 @@ fn quantities_preserve_values_and_compare_by_number_and_unit() {
     let graph = evaluate_source(
         "plant.star",
         r#"
-Component("Q", properties = {
+Component("Q", attributes = {
     "zero": mm(0), "negative": mm(-2), "fraction": mm2(0.5),
     "equal": mm(2) == mm(2.0), "different": mm(2) == bar(2),
     "value": mm(2).value, "unit": mm(2).unit,
@@ -197,7 +197,7 @@ Component("Q", properties = {
 "#,
     )
     .unwrap();
-    let props = &graph.instances[1].properties;
+    let props = &graph.instances[1].attributes;
     assert_eq!(props["equal"], true);
     assert_eq!(props["different"], false);
     assert_eq!(props["zero"], json!({"value": 0, "unit": "mm"}));
@@ -208,19 +208,19 @@ Component("Q", properties = {
 }
 
 #[test]
-fn part_and_properties_capture_json_at_declaration_time() {
+fn part_and_attributes_capture_json_at_declaration_time() {
     let graph = evaluate_source(
         "plant.star",
         r#"
 spec = {"ratings": [1, 2], "length": mm(10), "enabled": True, "extra": None}
 part = Part(mpn = "P1", spec = spec)
-Component("C", part = part, properties = spec)
+Component("C", part = part, attributes = spec)
 spec["ratings"].append(3)
 "#,
     )
     .unwrap();
     let component = &graph.instances[1];
-    assert_eq!(component.properties["ratings"], json!([1, 2]));
+    assert_eq!(component.attributes["ratings"], json!([1, 2]));
     assert_eq!(
         component.part.as_ref().unwrap().attrs["spec"]["ratings"],
         json!([1, 2])
@@ -293,11 +293,11 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', pins=['p'])[1]", "pin name must be a string"),
         ("Component('X', part={})", "part must be a Part"),
         (
-            "Component('X', properties=[])",
-            "properties must be a dictionary",
+            "Component('X', attributes=[])",
+            "attributes must be a dictionary",
         ),
         (
-            "Component('X', properties={'bad': Net()})",
+            "Component('X', attributes={'bad': Net()})",
             "must be JSON data",
         ),
         (
@@ -321,7 +321,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', tag=42)", "tag must be a string"),
         ("Net(42)", "net name must be a string"),
         (
-            "Component('X', properties={'bad': float('nan')})",
+            "Component('X', attributes={'bad': float('nan')})",
             "must be JSON data",
         ),
         ("Part(spec={1: 'ambiguous'})", "must be JSON data"),
@@ -348,7 +348,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
 fn optional_metadata_accepts_explicit_none() {
     let graph = evaluate_source(
         "plant.star",
-        "Component('X', pins=None, part=None, links=None, properties=None, tag=None)",
+        "Component('X', pins=None, part=None, links=None, attributes=None, tag=None)",
     )
     .unwrap();
     assert!(graph.instances[1].tag.is_none());

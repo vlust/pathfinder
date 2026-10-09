@@ -573,6 +573,33 @@ impl Design {
                     "only modules have io and assembly declarations",
                 ));
             }
+            // Invariant 7: an extension aspect is stored unchecked, but under a
+            // name that says which library owns it.
+            for key in instance.extensions.keys() {
+                if !key
+                    .split_once('.')
+                    .is_some_and(|(library, name)| !library.is_empty() && !name.is_empty())
+                {
+                    return Err(invalid(
+                        &instance.path,
+                        format!(
+                            "extension aspect {key:?} needs a namespaced name such as library.name"
+                        ),
+                    ));
+                }
+            }
+            if let Some(draw) = instance
+                .presentation
+                .as_ref()
+                .and_then(|p| p.draw.as_deref())
+            {
+                if !matches!(draw, "box" | "connection") {
+                    return Err(invalid(
+                        &instance.path,
+                        format!("unknown presentation draw {draw:?}; expected box or connection"),
+                    ));
+                }
+            }
         }
         for net in &self.nets {
             let owner = instances

@@ -20,11 +20,7 @@ pub fn cutlist(design: &Design) -> serde_json::Value {
         .iter()
         .filter(|instance| instance.kind == pf_graph::InstanceKind::Component)
         .filter_map(|instance| {
-            let length = instance
-                .properties
-                .get("attributes")
-                .and_then(|attributes| attributes.get("length"))
-                .or_else(|| instance.properties.get("length"))?;
+            let length = instance.attributes.get("length")?;
             let mut row = serde_json::json!({
                 "instance": instance.path,
                 "part": instance.part,
@@ -113,9 +109,7 @@ pub fn bom(design: &Design) -> serde_json::Value {
                     let mut item = serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(&part).unwrap(),
                         "quantity": paths.len(), "instances": paths});
                     let lengths: Option<Vec<f64>> = paths.iter().map(|path| {
-                        let properties = &instances[path].properties;
-                        let length = properties.get("attributes").and_then(|attrs| attrs.get("length"))
-                            .or_else(|| properties.get("length"))?;
+                        let length = instances[path].attributes.get("length")?;
                         (length.get("unit")?.as_str()? == "mm").then(|| length.get("value")?.as_f64()).flatten()
                     }).collect();
                     if let Some(lengths) = lengths {

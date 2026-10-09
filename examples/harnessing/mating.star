@@ -59,4 +59,4 @@ mate(keyed, "male")
 mate(other, "female")
 
 Harness(name = "MATED-PAIR")
-View(lens = "electrical")
+Presentation(lens = "electrical")

@@ -196,9 +196,8 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
             pin_aliases = {parameter: field["physical"] for parameter, field in parameters.items() if parameter != field["physical"]},
             part = selected_part, tag = tag, symbol = symbol,
             representations = representations, mating = mating,
-            properties = {"component_type": type_name, "attributes": resolved, "attribute_schema": schema} |
-                ({"datasheet": datasheet} if datasheet != None else {}) |
-                ({"viewer": {"purpose": purpose}} if purpose != None else {}),
+            attributes = resolved, purpose = purpose,
+            type = {"name": type_name, "schema": schema} | ({"datasheet": datasheet} if datasheet != None else {}),
             links = [link(l["a"], l["b"], role = l["role"], kind = l["kind"],
                 **({key: resolved[field] for key, field in l["attributes"].items() if field in resolved} |
                    l["fixed"])) for l in links],

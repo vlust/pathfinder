@@ -14,5 +14,5 @@ valve = Component(
     },
     part = Part(manufacturer = "Bürkert", mpn = "6013-A-2,0-FKM-MS-G1/4-24VDC"),
     tag = "FV-101",
-    properties = {"normally_closed": True, "pn": bar(16), "dn": DN(2)},
+    attributes = {"normally_closed": True, "pn": bar(16), "dn": DN(2)},
 )

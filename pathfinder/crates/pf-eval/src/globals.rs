@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{anyhow, bail, ensure, Context};
 use pf_graph::{
     Attributes, Domain, Fill, InstanceKind, Landmark, LinkRole, Mating, MatingInterface, Part,
-    PinRegion, Representation, Shape, Stroke, Symbol, SymbolRef, ViewKind,
+    PinRegion, Presentation, Representation, Shape, Stroke, Symbol, SymbolRef, TypeAspect,
+    ViewKind,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -605,19 +606,35 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] pin_aliases: Option<Value>,
         #[starlark(require = named)] part: Option<Value>,
         #[starlark(require = named)] links: Option<Value>,
-        #[starlark(require = named)] properties: Option<Value>,
+        #[starlark(require = named)] attributes: Option<Value>,
+        #[starlark(require = named)] r#type: Option<Value>,
+        #[starlark(require = named)] purpose: Option<Value>,
         #[starlark(require = named)] tag: Option<Value>,
-        #[starlark(require = named)] prefix: Option<&str>,
         #[starlark(require = named)] doc: Option<&str>,
         #[starlark(require = named)] symbol: Option<Value>,
         #[starlark(require = named)] representations: Option<Value>,
         #[starlark(require = named)] mating: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
-        let mut properties = attributes(properties, "properties")?;
-        if let Some(prefix) = prefix {
-            properties.insert("prefix".into(), prefix.into());
-        }
+        let attributes = self::attributes(attributes, "attributes")?;
+        // The `type` aspect is what a ComponentType states about every
+        // instance; a hand-written component has none.
+        let component_type = r#type
+            .filter(|v| !v.is_none())
+            .map(|value| -> anyhow::Result<TypeAspect> {
+                serde_json::from_value(metadata(value, 0)?)
+                    .context("type must be a dictionary of name, schema, and datasheet")
+            })
+            .transpose()?;
+        let presentation = optional_string(purpose, "purpose")?
+            .map(|purpose| -> anyhow::Result<Presentation> {
+                ensure!(!purpose.trim().is_empty(), "purpose must not be empty");
+                Ok(Presentation {
+                    purpose: Some(purpose.trim().into()),
+                    ..Presentation::default()
+                })
+            })
+            .transpose()?;
         let tag = optional_string(tag, "tag")?;
         let doc = doc
             .map(|text| {
@@ -750,7 +767,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         {
             let instance = state.builder.current_instance_mut();
             instance.part = part;
-            instance.properties = properties;
+            instance.attributes = attributes;
+            instance.component_type = component_type;
+            instance.presentation = presentation;
             instance.tag = tag;
             instance.doc = doc;
             instance.symbol = symbol;

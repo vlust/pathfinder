@@ -31,7 +31,7 @@ expose(field, kind = "entry", at = {str(n + 1): block.p1 for n, block in enumera
                      ("temperature2", 8), ("position", 10)]]
 JunctionEnclosure("ENCLOSURE")
 Cabinet(name = "JB-1")
-View(lens = "electrical")
+Presentation(lens = "electrical")
 Layout(placements = {
     "X2.1": place(at = (80, 100)),
     "X2.2": place(at = (145, 100)),

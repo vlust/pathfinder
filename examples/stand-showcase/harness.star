@@ -41,7 +41,7 @@ w2 = ActuatorCable("W2", length = mm(5500), pins = {
 # is intentionally left open, without converting AWG to a guessed metric size.
 Heatshrink("H1", length = mm(80), diameter = mm(12))
 Harness(name = "W-FIELD-1")
-View(lens = "electrical")
+Presentation(lens = "electrical")
 expose("analog", at = X1)
 expose("actuators", at = X2)
 expose("auxiliary", at = X3)

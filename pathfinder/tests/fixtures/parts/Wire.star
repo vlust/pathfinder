@@ -11,5 +11,5 @@ cable = Component(
     pins = {"A.1": source["1"], "A.2": source["2"], "B.1": sink["1"], "B.2": sink["2"]},
     links = [core(pin) for pin in ["1", "2"]],
     part = Part(kind = "cable", spec = {"cores": 2, "gauge": mm2(0.5)}),
-    properties = {"length": mm(2500)},
+    attributes = {"length": mm(2500)},
 )

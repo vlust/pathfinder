@@ -32,7 +32,7 @@ const PF = (() => {
     return words ? words[0].toUpperCase()+words.slice(1) : "";
   }
   function identity(instance) {
-    const view = instance?.properties?.viewer || {};
+    const view = instance?.presentation || {};
     return {
       type: humanize(view.kind) || humanize(instance?.part?.kind) ||
         ({Board:"PCB",Cabinet:"Cabinet",Harness:"Harness",Skid:"Skid"}[instance?.assembly?.kind]) ||
@@ -427,7 +427,7 @@ const PF = (() => {
     const descendants = idx.design.instances.filter(i => within(i.path, child.path));
     const leaves = descendants.filter(i => i.kind === "component");
     if (descendants.some(i => i.assembly) || !leaves.length || !leaves.every(i => i.edge)) return false;
-    const declared = child.properties?.viewer?.draw;
+    const declared = child.presentation?.draw;
     if (declared === "box") return false;
     const owned = idx.design.links.filter(link => within(link.component, child.path));
     if (declared !== "connection" && (!owned.length || !owned.every(routed))) return false;
@@ -854,7 +854,7 @@ const PF = (() => {
   // once: after that the toggles are the reader's, and entering a cabinet is
   // not an occasion to change what they asked to see.
   function initialDomains(idx, path) {
-    const declared = idx.instances.get(path)?.properties?.viewer?.lens;
+    const declared = idx.instances.get(path)?.presentation?.lens;
     return Object.hasOwn(lenses, declared) ? domainsForLens(declared) : new Set(DOMAINS);
   }
   // Display swatches, not a core-assignment standard or inferred wire material.

@@ -19,11 +19,16 @@ fn component_types_preserve_schema_documentation_and_fresh_typed_pins() {
     let a = &graph.instances[1];
     let b = &graph.instances[2];
     assert_eq!(a.doc, b.doc);
-    assert_eq!(a.properties["datasheet"], "https://example.com/device.pdf");
-    assert_eq!(a.properties["attributes"]["mode"], "NC");
-    assert_eq!(b.properties["attributes"]["mode"], "NO");
-    assert_eq!(a.properties["attribute_schema"]["rating"]["type"], "bar");
-    assert_eq!(a.properties["attribute_schema"]["rating"]["required"], true);
+    let ty = a.component_type.as_ref().unwrap();
+    assert_eq!(ty.name, "test.Device");
+    assert_eq!(
+        ty.datasheet.as_deref(),
+        Some("https://example.com/device.pdf")
+    );
+    assert_eq!(a.attributes["mode"], "NC");
+    assert_eq!(b.attributes["mode"], "NO");
+    assert_eq!(ty.schema["rating"]["type"], "bar");
+    assert_eq!(ty.schema["rating"]["required"], true);
     assert_eq!(graph.ports.len(), 4);
     assert_ne!(graph.ports[0].net, graph.ports[2].net);
     assert_eq!(
@@ -110,7 +115,7 @@ B("a")
             .iter()
             .find(|i| i.path == "plant/a.b")
             .unwrap()
-            .properties["attributes"]["mode"],
+            .attributes["mode"],
         "a"
     );
     assert_ne!(graph.ports[0].net, graph.ports[1].net);

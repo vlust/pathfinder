@@ -212,23 +212,23 @@ test('identity uses authored metadata and never borrows a wrapper child type',()
   // A wrapper module with its presentation cleared is a module, whatever its
   // children are.
   const leads=structuredClone(idx.instances.get('plant/W-FIELD-1/E1'));
-  leads.properties={};
+  delete leads.presentation;
   assert.equal(PF.identity(leads).type,'Module');
-  leads.properties.viewer={kind:'connector',purpose:'Male field connector'};
+  leads.presentation={kind:'connector',purpose:'Male field connector'};
   assert.deepEqual(PF.identity(leads),{type:'Connector',purpose:'Male field connector'});
   // A generic connector is a component and says what it is through its part.
   assert.deepEqual(PF.identity(idx.instances.get('plant/W-FIELD-1/X1')),{type:'Connector',purpose:'male mating connector'});
-  assert.equal(PF.identity({kind:'component',properties:{viewer:{kind:4,purpose:[]}}}).type,'Component');
+  assert.equal(PF.identity({kind:'component',presentation:{kind:4,purpose:[]}}).type,'Component');
   assert.equal(PF.identity({kind:'module',assembly:{kind:'Board'}}).type,'PCB');
 });
 
 test('legacy authored domains seed initialization without assembly-based resets',()=>{
   const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
-  delete root.properties.viewer;
+  delete root.presentation;
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
-  root.properties.viewer={lens:'fluidic'};
+  root.presentation={lens:'fluidic'};
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],['fluidic']);
-  root.properties.viewer.lens='__proto__';root.assembly.kind='Board';
+  root.presentation.lens='__proto__';root.assembly.kind='Board';
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
 });
 
@@ -282,13 +282,13 @@ test('a domain set filters presentation only, and all four states are meaningful
 test('a design opens on both domains unless its author named one',()=>{
   assert.deepEqual([...PF.initialDomains(idx,'plant')],PF.DOMAINS,'no declaration is not a preference');
   const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
-  root.properties.viewer={lens:'fluidic'};
+  root.presentation={lens:'fluidic'};
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],['fluidic']);
-  root.properties.viewer.lens='__proto__';
+  root.presentation.lens='__proto__';
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
   // An assembly kind says where hardware lives. It seeded a lens once; it is
   // not a standing instruction about which domains a reader may see.
-  root.properties.viewer={};
+  root.presentation={};
   root.assembly.kind='Cabinet';
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
 });
@@ -760,11 +760,11 @@ const bomGraph=()=>({version:1,root:"p",
     {path:"p/CAB/BOLT",parent:"p/CAB",module:"b.star",kind:"component",part:{kind:"bolt"}},
     {path:"p/CAB/W",parent:"p/CAB",module:"w.star",kind:"module",assembly:{kind:"Harness"}},
     {path:"p/CAB/W/W1",parent:"p/CAB/W",module:"s.star",kind:"component",
-      part:{kind:"wire",specification:"0.5"},properties:{attributes:{length:{value:100,unit:"mm"}}}},
+      part:{kind:"wire",specification:"0.5"},attributes:{length:{value:100,unit:"mm"}}},
     {path:"p/CAB/W/W2",parent:"p/CAB/W",module:"s.star",kind:"component",part:{kind:"wire",specification:"0.5"}},
     {path:"p/CAB/W/W3",parent:"p/CAB/W",module:"s.star",kind:"component",part:{kind:"wire",specification:"1.0"}},
     {path:"p/CAB/W/SLEEVE",parent:"p/CAB/W",module:"s.star",kind:"component",
-      part:{kind:"sleeve"},properties:{length:{value:30,unit:"mm"}}}],
+      part:{kind:"sleeve"},attributes:{length:{value:30,unit:"mm"}}}],
   ports:[{id:"p/CAB/X1:1",instance:"p/CAB/X1",net:"n1",domain:"electrical"},
     {id:"p/CAB/X2:1",instance:"p/CAB/X2",net:"n1",domain:"electrical"},
     {id:"p/CAB/V1:E",instance:"p/CAB/V1",net:"n1",domain:"electrical"},
@@ -852,7 +852,7 @@ test('BOM domain relevance is per instance, keeps unclassified material, and nev
 test('a BOM comparison keeps each snapshot to its own membership, quantities and lengths',()=>{
   const previous=bomGraph(), current=bomGraph();
   current.instances=current.instances.filter(one=>!["p/CAB/X2","p/CAB/BOLT"].includes(one.path));
-  current.instances.find(one=>one.path==="p/CAB/W/W2").properties={attributes:{length:{value:70,unit:"mm"}}};
+  current.instances.find(one=>one.path==="p/CAB/W/W2").attributes={length:{value:70,unit:"mm"}};
   current.instances.push({path:"p/CAB/SPARE-X",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"}});
   const data=PFBom.report(PF.index(current),PF.index(previous),"p");
   assert.equal(data.comparison,true);

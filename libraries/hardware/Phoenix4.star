@@ -14,4 +14,4 @@ x = Housing("X", pins = {"face." + assigned[f]: face[f] for f in ITF.fields} |
 mate(x, gender)
 expose(face, kind = "connector", at = x.face, name = "face")
 expose(back, kind = "connector", at = x.back, name = "back")
-View(lens = "electrical")
+Presentation(lens = "electrical")

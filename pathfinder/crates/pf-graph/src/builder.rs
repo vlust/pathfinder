@@ -63,7 +63,7 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         assembly: None,
         io: BTreeMap::new(),
         access: vec![],
-        config: Attributes::new(),
+        attributes: Attributes::new(),
         tag: None,
         part: None,
         doc: None,
@@ -71,8 +71,9 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         representations: vec![],
         mating: None,
         layout: None,
-        properties: Attributes::new(),
-        declarations: Attributes::new(),
+        component_type: None,
+        presentation: None,
+        extensions: Attributes::new(),
         edge: false,
     }
 }

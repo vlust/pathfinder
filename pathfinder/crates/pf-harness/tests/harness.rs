@@ -54,7 +54,7 @@ fn design(sections: Vec<RouteSection>, cut: Option<f64>) -> Design {
     if let Some(cut) = cut {
         builder
             .current_instance_mut()
-            .properties
+            .attributes
             .insert("length".into(), json!({"value": cut, "unit": "mm"}));
     }
     builder.end_instance().unwrap();

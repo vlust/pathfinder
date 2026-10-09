@@ -543,6 +543,36 @@ pub struct BoundaryContact {
     pub wired: bool,
 }
 
+/// What a component type declares about every instance made from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypeAspect {
+    pub name: String,
+    /// Each attribute's type, default, allowed values, and documentation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub schema: Attributes,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub datasheet: Option<String>,
+}
+
+/// How a viewer names and draws an instance. Every field is optional and a
+/// viewer falls back to what the records say.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Presentation {
+    /// What the instance is called in prose: "terminal strip", "cable".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// The drawing a module opens on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<String>,
+    /// `box` or `connection`: overrides how a parent drawing shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
     pub path: String,
@@ -556,8 +586,10 @@ pub struct Instance {
     /// Where this module's io is physically reached.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub access: Vec<Access>,
-    #[serde(default)]
-    pub config: Attributes,
+    /// The instance's own parameter values in one flat map: a module's
+    /// config, a component type's attributes, and authored extras.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: Attributes,
     #[serde(default)]
     pub tag: Option<String>,
     #[serde(default)]
@@ -584,10 +616,16 @@ pub struct Instance {
     /// which is different from a harness that is routed nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
-    #[serde(default)]
-    pub properties: Attributes,
-    #[serde(default)]
-    pub declarations: Attributes,
+    /// The `type` aspect: the component type this instance was made from.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub component_type: Option<TypeAspect>,
+    /// The `presentation` aspect: how a viewer names and draws this instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<Presentation>,
+    /// Aspects owned by other libraries, under namespaced keys such as
+    /// `acme.cooling`. The kernel stores them and checks only their names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: Attributes,
     #[serde(default)]
     pub edge: bool,
 }

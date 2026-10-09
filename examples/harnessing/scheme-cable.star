@@ -57,4 +57,4 @@ Connector12(
     p12 = B.c12,
 )
 Harness(name = "SCHEME-CABLE")
-View(lens = "electrical")
+Presentation(lens = "electrical")

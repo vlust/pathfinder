@@ -4,7 +4,7 @@ const PFBom = (() => {
   const cache = new WeakMap();
   const relative = (path, scope) => path === scope ? "." : path.startsWith(scope + "/") ? path.slice(scope.length + 1) : path;
   const lengthOf = instance => {
-    const value = instance.properties?.attributes?.length ?? instance.properties?.length;
+    const value = instance.attributes?.length;
     return value?.unit === "mm" && Number.isFinite(value.value) ? value.value : null;
   };
   function inventory(idx) {

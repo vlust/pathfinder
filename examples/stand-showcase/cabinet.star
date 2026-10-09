@@ -25,7 +25,7 @@ position = io("position", DigitalIn24V)
 temperature2 = io("temperature2", Rtd2Wire)
 vent = io("vent", DigitalOut24V)
 vent_channel = config("vent_channel", int, default = 2, allowed = [2, 3])
-View(kind = "control cabinet", lens = "electrical")
+Presentation(kind = "control cabinet", lens = "electrical")
 
 Signal = hookup_wire("WH")
 Positive = hookup_wire("RD")

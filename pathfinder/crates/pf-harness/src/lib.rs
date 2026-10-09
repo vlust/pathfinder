@@ -375,13 +375,7 @@ impl Review<'_> {
 }
 
 fn authored_length(instance: &pf_graph::Instance) -> Option<Quantity> {
-    quantity(
-        instance
-            .properties
-            .get("attributes")
-            .and_then(|attributes| attributes.get("length"))
-            .or_else(|| instance.properties.get("length")),
-    )
+    quantity(instance.attributes.get("length"))
 }
 
 /// Evaluate route checks for harness assemblies without changing the graph.

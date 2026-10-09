@@ -12,7 +12,7 @@ assigned = allocation(ITF.fields, core_map)
 gauge = config("gauge", mm2, default = mm2(0.5))
 a = io("a", ITF)
 b = io("b", ITF)
-View(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields), lens = "electrical", draw = "box")
+Presentation(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields), lens = "electrical", draw = "box")
 
 ferrules = {f: CrimpFerrule(assigned[f], core = a[f], lead = b[f], gauge = gauge) for f in ITF.fields}
 

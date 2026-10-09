@@ -21,7 +21,7 @@ temperature = io("temperature", Rtd2Wire)
 pressure = io("pressure", Loop420)
 valve = io("valve", DigitalOut24V)
 position = io("position", DigitalIn24V)
-View(kind = "control cabinet", lens = "electrical")
+Presentation(kind = "control cabinet", lens = "electrical")
 
 Signal = hookup_wire("WH")
 Positive = hookup_wire("RD")

@@ -16,7 +16,7 @@ fn symbols_are_shared_presentations_with_independent_domain_bindings() {
 Component("V", pins = {{"inlet": Line(), "outlet": Line(), "p": Net(), "n": Net()}},
     symbol = {{"fluidic": S(a = "inlet", b = "outlet"), "electrical": S(a = "p", b = "n")}})
 Component("X", pins = ["a", "b"], symbol = S)
-View(symbol = S(a = "io.first", b = "io.second"))
+Presentation(symbol = S(a = "io.first", b = "io.second"))
 "#
         ),
     )
@@ -49,7 +49,7 @@ fn symbol_errors_identify_bad_geometry_bindings_and_conflicting_names() {
         ("symbol(\"bad\", size = (0, 40), draw = [\"M 0 0\"], anchors = {})", "symbol width"),
         ("symbol(\"bad\", size = (40, 40), draw = [\"M 0 0 <script>\"], anchors = {})", "path commands and numbers"),
         ("symbol(\"bad\", size = (40, 40), draw = [\"M 0 0\"], anchors = {\"a\": (41, 20)})", "outside the symbol"),
-        ("View(symbol = S)\nView(kind = \"contact\")", "already declares View"),
+        ("Presentation(symbol = S)\nPresentation(kind = \"contact\")", "already declares its Presentation"),
         ("Component(\"X\", symbol = S)\nComponent(\"Y\", symbol = symbol(\"project.contact\", size = (10, 10), draw = [\"M 0 0 H 10\"], anchors = {}))", "duplicate symbol"),
     ] {
         let error = evaluate_source("plant.star", &format!("{DEFINITION}\n{body}"))

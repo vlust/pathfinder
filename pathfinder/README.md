@@ -165,7 +165,7 @@ drawing that is not part of it. Large sheets can be wide; layout is automatic
 and is not persisted.
 
 Each box shows its name, its physical type, and an authored purpose when one
-exists; the tooltip carries the full path. Types come from `View(kind=)`, then
+exists; the tooltip carries the full path. Types come from `Presentation(kind=)`, then
 `Part(kind=)`, then the assembly kind, and otherwise state only `Module` or
 `Component`. A wrapper module never inherits a child's type.
 
@@ -180,7 +180,7 @@ they connect to, so the layout runs left to right.
 Edge-only hardware that links exactly two things folds into its connection: a
 cable, tube, wire, or terminal becomes a labelled line rather than a box. Other
 hardware stays a box, so a terminal strip remains a place where two named
-connections meet at one potential. `View(draw=)` overrides that choice, and a
+connections meet at one potential. `Presentation(draw=)` overrides that choice, and a
 drawing never folds away everything it contains, so opening a cable still shows
 the cable. An io group with nothing attached is not drawn.
 
@@ -239,12 +239,12 @@ length, named as two quantities. Neither is derived from the other.
 Independent **Electrical** and **Fluidic** Domain toggles filter presentation.
 Both may be on or off; physical context and unclassified BOM material remain
 available with both off. The explicit Domain set persists across navigation and
-view changes. Legacy `View(lens=)` metadata seeds the initial selection only;
+view changes. Legacy `Presentation(lens=)` metadata seeds the initial selection only;
 new documents without that hint start with both domains. Filtering preserves
 graph connectivity, the followed potential, selection and comparison.
 
 Components can attach vector drawings with `symbol=`, and modules with
-`View(symbol=)`. A mixed electrical/fluidic component has independent domain
+`Presentation(symbol=)`. A mixed electrical/fluidic component has independent domain
 representations inside one physical identity box when both domains are enabled
 in Connectivity. Enabling only one domain shows its representation without the
 enclosing group.
@@ -579,7 +579,7 @@ with the standard dialect and these additional globals:
 | `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
 | `array(type, n)` | Define a fixed-length array of connections |
 | `Board(**attrs)`, `Cabinet(**attrs)`, `Harness(**attrs)`, `Skid(**attrs)` | Declare the current module's assembly |
-| `View(*, kind=None, purpose=None, lens=None, draw=None)` | Describe how the current instance is presented: its physical type, a short purpose, a preferred drawing lens, and whether it is drawn as a `box` or a `connection` |
+| `Presentation(*, kind=None, purpose=None, lens=None, draw=None, symbol=None)` | Describe how the current module is presented (its `presentation` aspect): its physical type, a short purpose, a preferred drawing lens, and whether it is drawn as a `box` or a `connection` |
 
 `pins` accepts either a dictionary of net handles or a list of electrical pin
 names. A dictionary entry with `None` also declares an unbound electrical pin.
@@ -747,16 +747,17 @@ the file, and not a loaded library's own docstring. Continuation lines lose
 their common indentation, so an indented triple-quoted string reads as
 written; blank lines separate paragraphs and other line breaks are preserved.
 An empty `doc=` is an error. Documentation describes the definition, so
-repeated instances share it; per-instance wording belongs in `View(purpose=)`,
+repeated instances share it; per-instance wording belongs in `Presentation(purpose=)`,
 which can be computed from config. Instance documentation is saved as the
 optional `doc` field, and graphs written before it existed still load.
 
-`View` records how an instance is presented, not what it is made of. It
-creates no ports, links, or parts, and stores its fields under the
-instance's `viewer` property:
+`Presentation` records how a module is presented, not what it is made of. It
+creates no ports, links, or parts, and stores its fields as the instance's
+`presentation` aspect. A component type's `purpose=` sets the same aspect on
+each of its instances:
 
 ```python
-View(kind = "connector", purpose = gender + " mating connector", lens = "electrical")
+Presentation(kind = "terminal strip", purpose = "field landing", lens = "electrical")
 ```
 
 Each field is optional, but a call needs at least one. Blank values, an

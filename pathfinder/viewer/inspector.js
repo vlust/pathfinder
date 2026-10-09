@@ -225,7 +225,7 @@ const PFInspector = (() => {
     table.appendChild(body);panel.appendChild(table);
   }
   function componentFacts(panel, record) {
-    const datasheet = record.properties?.datasheet || record.part?.datasheet;
+    const datasheet = record.type?.datasheet || record.part?.datasheet;
     if (typeof datasheet === "string") {
       try {
         const url = new URL(datasheet);
@@ -237,7 +237,7 @@ const PFInspector = (() => {
     }
     factsTable(panel,"Part",["manufacturer","mpn","supplier","spn"].filter(key=>record.part?.[key])
       .map(key=>[key === "mpn" ? "Part number" : key,record.part[key]]));
-    factsTable(panel,"Attributes",Object.entries(record.properties?.attributes || {}));
+    factsTable(panel,"Attributes",Object.entries(record.kind === "component" ? record.attributes || {} : {}));
     const spec=record.part?.spec;
     // Where a core's colour came from. A product states its own construction;
     // a generic cable borrows an order from a named scheme, and has to say so.
@@ -325,8 +325,7 @@ const PFInspector = (() => {
       list.appendChild(item);
     }
     panel.appendChild(list);
-    const cut = ctx.merged.instances.get(path)?.properties;
-    const authored = cut?.attributes?.length || cut?.length;
+    const authored = ctx.merged.instances.get(path)?.attributes?.length;
     const total = measured ? carried.reduce((sum, section) => sum + section.length.value, 0) : null;
     panel.appendChild(el("p", [
       total !== null ? `Routed ${total} ${loom.units}` : "Routed length unknown: a section states no dimension",

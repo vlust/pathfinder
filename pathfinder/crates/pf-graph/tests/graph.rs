@@ -892,7 +892,7 @@ fn routed(sections: Vec<RouteSection>, cut: Option<f64>, branches: &[&str]) -> D
             .find(|i| i.path == "plant/W-FIELD-1/W1")
             .unwrap();
         cable
-            .properties
+            .attributes
             .insert("length".into(), json!({"value": cut, "unit": "mm"}));
     }
     design.derive_nodes().unwrap();

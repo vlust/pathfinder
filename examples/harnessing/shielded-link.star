@@ -23,4 +23,4 @@ Belden9842(
     aD = earth.PE,
 )
 Harness(name = "DATA-LINK")
-View(lens = "electrical")
+Presentation(lens = "electrical")

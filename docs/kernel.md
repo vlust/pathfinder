@@ -110,14 +110,20 @@ questions stays explorable.
 |---|---|---|
 | `part` | BOM | purchased-part metadata, grouping key for the BOM |
 | `type` | `@pf/components.star` | component type name, attribute schema, datasheet |
-| `presentation` | viewer | display kind, purpose, preferred domains, box-or-connection, symbol references, physical views |
+| `presentation` | viewer | display kind, purpose, preferred lens, box-or-connection (`Presentation(...)`, or a type's `purpose=`); symbol references and physical views sit beside it as `symbol` and `representations` |
 | `assembly` | assemblies | `{kind, attrs}`: the module is built as one physical unit; `kind` is library vocabulary |
 | `layout` | harness | placements, branch points, route sections: the format a layout solver emits |
 | `mating` | connectors | which pins are the mating face, gender and pin allocation (set by `mate()`), and the product's stated interface: family/role/key, cavities, correspondence, contacts, terminations. Mated pairs are derived: two opposite-gender faces on the same nets (`Design::mates()`) |
 | `requirements` | checks | stated constraints a check engine verifies and a solver may target |
 
-Attributes are the instance's own parameter values: module `config`, component
-type attributes, and authored extras, in one flat map.
+Each aspect is one optional, typed field of an instance, and the kernel knows
+their schemas. Any other library keeps its own aspects in `extensions`, under a
+namespaced key (`acme.cooling`); the kernel stores those unchecked.
+
+Attributes are the instance's own parameter values: a module's `config()`
+values, a component type's attributes, and authored extras
+(`Component(attributes = ...)`), in one flat `attributes` map. There is no other
+bag of properties.
 
 ## Provenance and overlays
 

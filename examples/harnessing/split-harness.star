@@ -33,7 +33,7 @@ ThinWire("W5", a = x1.p3, b = x3.p2, length = mm(900))
 UnmeasuredWire("W6", a = x1.p4, b = x2.p3, length = mm(1100))
 
 Harness(name = "SPLIT-HARNESS")
-View(lens = "electrical")
+Presentation(lens = "electrical")
 
 Layout(
     placements = {
