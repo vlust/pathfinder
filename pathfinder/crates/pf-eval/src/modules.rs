@@ -642,7 +642,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                     })?;
                     list.iter()
                         .map(|value| {
-                            value.as_str().map(&within).ok_or_else(|| {
+                            value.as_str().map(within).ok_or_else(|| {
                                 anyhow!("route section {id}: carries names instances")
                             })
                         })
