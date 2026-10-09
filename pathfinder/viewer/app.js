@@ -493,6 +493,7 @@
     const canvas = $("canvas");
     clearTimeout(settleZoom); shownZoom = zoom;
     canvas.style.transform = ""; canvas.style.willChange = "";
+    Object.assign($("zoom-extent").style, {left:"", top:""});
     canvas.setAttribute("viewBox",`0 0 ${lastLayout.width} ${lastLayout.height}`);
     canvas.style.width = `${lastLayout.width*zoom}px`; canvas.style.height = `${lastLayout.height*zoom}px`;
     // One screen pixel in drawing units: the floor under the thinnest strokes.
@@ -524,6 +525,13 @@
       clearTimeout(settleZoom); settleZoom = setTimeout(commitZoom, 180);
     } else { zoom = next; applyZoom(); }
     const after = canvas.getBoundingClientRect();
+    // A transform alone does not reliably widen the scroll range in every
+    // Chromium build, so the scaled picture's far corner is marked by an
+    // element in the flow of layout; otherwise the scroll set below is clamped
+    // and the point held drifts once it is near that corner.
+    if (preview) Object.assign($("zoom-extent").style, {
+      left:`${after.right - bounds.left - stage.clientLeft + stage.scrollLeft - 1}px`,
+      top:`${after.bottom - bounds.top - stage.clientTop + stage.scrollTop - 1}px`});
     stage.scrollLeft += after.left + held.x*shownZoom - x;
     stage.scrollTop += after.top + held.y*shownZoom - y;
   }

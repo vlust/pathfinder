@@ -304,6 +304,8 @@
     #components { flex:1; overflow:auto; position:relative; overscroll-behavior:contain; scrollbar-width:none;
       background:var(--sheet) radial-gradient(circle,var(--grid) 1px,transparent 1.3px) 0 0/18px 18px local; }
     #components::-webkit-scrollbar { display:none; }
+    /* Marks the far corner of a sheet scaled as a picture mid-zoom (see zoomTo). */
+    #zoom-extent { position:absolute; left:0; top:0; width:1px; height:1px; visibility:hidden; pointer-events:none; }
     #components.panning { cursor:grabbing; }
     #components.panning * { cursor:grabbing !important; }
     /* The canvas is exactly as large as the drawing at the current zoom, so the
@@ -671,7 +673,7 @@
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
       <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Harness bundle</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
-      <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
+      <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
       <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>
