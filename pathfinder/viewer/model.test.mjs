@@ -53,7 +53,7 @@ test('Assembly distinguishes placement data, route data, an empty layout and mis
   assert.match(result.reason,/Board layout not available/);
 });
 
-test('crossings distinguish authored joins, separate nets, corners, and bundled conductors',()=>{
+test('crossings mark authored joins with dots and leave every other crossing plain',()=>{
   const context = {PFUI:{cachedLayout:()=>null}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);
   const {crossings} = context.module.exports;
@@ -64,30 +64,20 @@ test('crossings distinguish authored joins, separate nets, corners, and bundled 
   const vertical = route('b',[{x:40,y:0},{x:40,y:40}]);
   const map = new Map([['a',a],['b',b]]);
   let result = crossings([horizontal,vertical],map);
-  assert.equal(result.bridges.length,1);
-  assert.equal(result.junctions.length,0);
-  assert.match(result.paths.get(horizontal.sections[0]),/Q40,10 45,20/);
-  assert(result.bridges[0].under.has(b),'clearance applies only to the crossed wire');
-  assert(!result.bridges[0].under.has(a),'a jump never erases its own wire');
+  assert.equal(result.junctions.length,0,'separate nets only cross');
+  assert.equal(result.paths.get(horizontal.sections[0]),'M0,20 L80,20','a crossing leaves both wires straight');
+  assert.equal(result.bridges,undefined,'nothing jumps');
   b.nets = ['shared'];
   result = crossings([horizontal,vertical],map);
   assert.equal(result.junctions.length,1);
-  assert.equal(result.bridges.length,0);
+  assert.deepEqual([result.junctions[0].x,result.junctions[0].y],[40,20]);
   const branch = route('b',[{x:0,y:20},{x:40,y:20},{x:40,y:40}]);
   assert.equal(crossings([horizontal,branch],map).junctions.length,1,'shared trunk gets a dot at the branch');
   b.bundle = 'multi';
-  assert.equal(crossings([horizontal,vertical],map).bridges.length,1,'a bundle is not one joined conductor');
+  assert.equal(crossings([horizontal,vertical],map).junctions.length,0,'a bundle is not one joined conductor');
   b.bundle = null; b.nets = ['other'];
   const bend = route('a',[{x:0,y:20},{x:40,y:20},{x:40,y:60}]);
-  result = crossings([bend,vertical],map);
-  assert.equal(result.bridges.length,1,'a crossing at a bend jumps on the through wire');
-  assert.equal(result.bridges[0].edge.id,'b');
-  const backwards = route('a',[{x:80,y:20},{x:0,y:20}]);
-  assert.match(crossings([backwards,vertical],map).paths.get(backwards.sections[0]),/L45,20 Q40,10 35,20/);
-  const close = route('c',[{x:46,y:0},{x:46,y:40}]);map.set('c',edge('c',['third']));
-  result = crossings([horizontal,vertical,close],map);
-  assert.equal(result.bridges.length,2);
-  assert.match(result.paths.get(horizontal.sections[0]),/L37,20 Q40,14 43,20 L43,20 Q46,14 49,20/,'nearby hops do not overlap');
+  assert.match(crossings([bend,vertical],map).paths.get(bend.sections[0]),/L32,20 Q40,20 40,28/,'a corner is eased');
 });
 
 // A potential is the derived node: every net a physical link joins. The

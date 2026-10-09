@@ -224,7 +224,13 @@
        what it is: hidden domains, the followed potential, selection and the
        comparison colours all follow below and win. */
     .carrier.wiring { --kind:var(--electrical); }
-    .carrier.harness { --kind:var(--harness); }
+    .carrier.harness { --kind:var(--loom-edge); }
+    /* A harness here is the same jacketed bundle the loom draws. */
+    .carrier.harness .carrier-casing { stroke-width:9; }
+    .carrier.harness .carrier-fill { stroke:var(--loom-jacket); stroke-width:6; }
+    .boundary-mark.plug { fill:var(--loom-shell); stroke:var(--loom-edge); }
+    .plug-flange { fill:var(--loom-boot); stroke:var(--loom-edge); stroke-width:1; pointer-events:none; }
+    .boundary-access.quiet .plug-flange { fill:var(--line); stroke:var(--line); }
     .carrier.pipe { --kind:var(--fluidic); }
     .carrier.pipe .carrier-casing { stroke-width:6.4; }
     .carrier.pipe .carrier-fill { stroke-width:3.4; stroke:var(--sheet); }
@@ -342,16 +348,20 @@
     .box.symbol-group:hover { stroke:var(--ink); }
     .caption { pointer-events:auto; cursor:pointer; }
     .caption,.anchor-label { paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; }
-    .socket { fill:var(--paper); stroke:var(--electrical); stroke-width:1.6; cursor:pointer; }
-    .socket:hover { fill:currentColor; }
-    .socket.fluidic { stroke:var(--fluidic); }
+    /* A contact is the row its wire lands on, not a mark on the frame: the
+       wire ends flush on the box and the row is what a reader points at. A
+       contact on a symbol is the small square around its anchor. */
+    .socket { fill:transparent; stroke:none; cursor:pointer; }
+    .socket.row:hover { fill:var(--hover); }
+    .socket.anchor:hover { fill:color-mix(in srgb,var(--electrical) 18%,transparent); }
+    .socket.fluidic.anchor:hover { fill:color-mix(in srgb,var(--fluidic) 18%,transparent); }
+    .pin-rule { stroke:var(--line); }
     .edge { fill:none; stroke:var(--electrical); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
     .edge.fluidic { stroke:var(--fluidic); }
     /* A bundle carries more conductors, not more current: its label says how
        many. Weight is reserved for the followed potential. */
     .edge.bundle { stroke-width:max(1.5px,var(--hairline)); }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
-    .crossing-cut { fill:none; stroke:black; stroke-linecap:butt; }
     .parent-net { cursor:pointer; }
     .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
     .net-tag-label { fill:var(--muted); font:10px var(--mono); }
@@ -406,29 +416,56 @@
     .edge.logical-link.domain-ink { stroke:var(--electrical); }
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
     .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:0 4; }
-    /* A run of harness is neither a wire nor a net, so it is drawn as neither.
-       The envelope is the bundle itself: hollow, heavy, and in the harness ink
-       a carrier of the same kind takes on the sheet above, with the conductors
-       inside it exposed only when one is being followed. */
-    .route-casing { fill:none; stroke:var(--harness); stroke-width:20; stroke-linecap:round; stroke-linejoin:round; }
-    .route-fill { fill:none; stroke:color-mix(in srgb,var(--harness) 72%,var(--paper)); stroke-width:16; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
-    .route-casing.selected { stroke:var(--ink); }
-    .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:4.6; stroke-linecap:butt; pointer-events:none; }
-    .route-conductor { fill:none; stroke-width:2.8; stroke-linecap:butt; pointer-events:none; }
+    /* A run of harness is neither a wire nor a net, so it is drawn as neither:
+       it is the jacketed bundle itself, a pale band with a dark edge, and the
+       conductors inside it are exposed only when one is being followed. The
+       parts on it are side views in the same two greys — the pale shell of a
+       housing or barrel, the dark of a boot, flange or ferrule — so the loom
+       reads as one object laid out on a board. */
+    :root { --loom-shell:#d5d9df; --loom-jacket:#bfc5cd; --loom-boot:#747c89; --loom-edge:#4b5361; }
+    :root[data-theme=dark] { --loom-shell:#c4c4c4; --loom-jacket:#a3a3a3; --loom-boot:#5f5f5f; --loom-edge:#050505; }
+    .route-casing { fill:none; stroke:var(--loom-edge); stroke-width:15; stroke-linecap:round; stroke-linejoin:round; }
+    .route-fill { fill:none; stroke:var(--loom-jacket); stroke-width:12; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+    .route-casing.selected { stroke:var(--ink); stroke-width:17; }
+    g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
+    .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:3.4; stroke-linecap:butt; pointer-events:none; }
+    .route-conductor { fill:none; stroke-width:2.2; stroke-linecap:butt; pointer-events:none; }
     .route-hit { fill:transparent; stroke:none; cursor:pointer; }
-    .route-label { fill:var(--ink); font:11px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .route-label { font:11px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .route-length { fill:var(--ink); font-weight:600; }
+    .route-length.unset { fill:var(--muted); font-weight:400; font-style:italic; }
+    .route-name { fill:var(--muted); font:10px var(--mono); }
     .route-point-label { fill:var(--muted); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+    .loom-shell { fill:var(--loom-shell); stroke:var(--loom-edge); stroke-width:1.3; stroke-linejoin:round; }
+    .loom-boot { fill:var(--loom-boot); stroke:var(--loom-edge); stroke-width:1.3; stroke-linejoin:round; }
+    .loom-boot-casing { fill:var(--loom-edge); stroke:var(--loom-edge); stroke-width:2.6; }
+    .route-branch .loom-boot { stroke:none; }
+    .loom-lug { fill:none; stroke:var(--loom-boot); stroke-width:3.4; }
+    .loom-lead { fill:none; stroke:var(--loom-edge); stroke-width:2; stroke-linecap:round; }
+    .loom-break { fill:none; stroke:var(--loom-edge); stroke-width:1.5; stroke-linecap:round; }
+    .loom-rib { fill:none; stroke:var(--loom-edge); stroke-width:1; opacity:.55; }
+    .loom-glyph { pointer-events:none; }
+    .loom-glyph.highlight :is(.loom-shell,.loom-boot) { stroke:var(--ink); stroke-width:1.8; }
+    .route-part-name { fill:var(--ink); font:600 12px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .route-part-type { fill:var(--muted); font:10.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
     /* A breakout is a place in the harness, not a component and not a joint. */
-    .route-branch { fill:var(--paper); stroke:var(--harness); stroke-width:2.4; stroke-dasharray:5 3; cursor:pointer; }
-    .route-branch.selected { fill:var(--selection); stroke:var(--ink); }
+    .route-branch { cursor:pointer; }
+    .route-branch:hover .loom-boot { fill:color-mix(in srgb,var(--loom-boot) 80%,var(--paper)); }
+    .route-branch.selected .loom-boot-casing,.route-branch:focus-visible .loom-boot-casing { fill:var(--ink); stroke:var(--ink); stroke-width:4; }
+    .box.route-placement.glyph { fill:transparent; stroke:transparent; }
+    .box.route-placement.glyph:hover { fill:var(--hover); stroke:var(--frame); }
+    .box.route-placement.glyph.selected { fill:var(--selection); stroke:var(--ink); stroke-width:1.2; filter:none; }
+    .box.route-placement.glyph:is(.added,.changed) { stroke-width:1.6; }
+    .box.route-placement.glyph.removed { stroke-width:1.6; }
     .box.route-placement { fill:var(--paper); stroke-width:1.5; cursor:pointer; }
-    .legend-domain.route { color:var(--harness); }
-    .legend-domain.route::before { border-top:6px solid var(--harness); }
+    .legend-domain.route { color:var(--muted); }
+    .legend-domain.route::before { height:7px; border:1.5px solid var(--loom-edge); background:var(--loom-jacket); border-radius:4px; }
     /* A carrier key names a kind of run, not a domain: it appears only on a
        sheet that actually draws one. */
     .legend-carrier { display:inline-flex; align-items:center; gap:.4rem; }
     .legend-carrier::before { content:""; width:1.2rem; border-top:4px solid currentColor; border-radius:3px; }
-    .legend-carrier.harness { color:var(--harness); }
+    .legend-carrier.harness { color:var(--muted); }
+    .legend-carrier.harness::before { height:7px; border:1.5px solid var(--loom-edge); background:var(--loom-jacket); border-radius:4px; }
     .legend-carrier.wiring { color:var(--electrical); }
     .legend-carrier.pipe { color:var(--fluidic); }
     /* FOLLOWING A POTENTIAL.
@@ -455,8 +492,9 @@
     #canvas[data-following] > g:not(.on-trace):not(defs) { opacity:var(--faded); transition:opacity .18s; }
     #canvas[data-following] > g:not(.on-trace) .edge-hit,
     #canvas[data-following] > g:not(.on-trace) .carrier-hit { cursor:pointer; }
-    .socket.highlight { fill:var(--electrical); }
-    .socket.fluidic.highlight { fill:var(--fluidic); }
+    .socket.highlight { fill:color-mix(in srgb,var(--electrical) 13%,transparent); }
+    .socket.fluidic.highlight { fill:color-mix(in srgb,var(--fluidic) 13%,transparent); }
+    .socket-label.highlight { fill:var(--ink); font-weight:600; }
     /* Selection is its own mark and a neutral one: it says which object the
        panel is describing and nothing about what that object is connected to.
        Hardware on the potential keeps the trace ink over it, because being
@@ -465,11 +503,13 @@
     .box.selected { stroke:var(--ink); stroke-width:max(2px,calc(1.8 * var(--hairline))); filter:drop-shadow(0 2px 6px #12151a24); }
     .edge.selected { stroke-width:max(2.6px,calc(2.2 * var(--hairline))); }
     .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
-    .box.added,.socket.added,.edge.added { stroke:var(--added); }
-    .box.removed,.socket.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
-    .box.changed,.socket.changed,.edge.changed { stroke:var(--changed); }
-    .box.added.highlight,.box.removed.highlight,.box.changed.highlight,
-    .socket.added.highlight,.socket.removed.highlight,.socket.changed.highlight { stroke-width:3.5; }
+    .box.added,.edge.added { stroke:var(--added); }
+    .box.removed,.edge.removed { stroke:var(--removed); stroke-dasharray:6 4; }
+    .box.changed,.edge.changed { stroke:var(--changed); }
+    .socket.added { fill:color-mix(in srgb,var(--added) 14%,transparent); }
+    .socket.removed { fill:color-mix(in srgb,var(--removed) 14%,transparent); }
+    .socket.changed { fill:color-mix(in srgb,var(--changed) 16%,transparent); }
+    .box.added.highlight,.box.removed.highlight,.box.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
     .wire-swatch { vertical-align:-2px; margin-right:.5rem; flex:0 0 auto; }
     .wire-swatch.blank { display:inline-block; width:12px; height:12px; }
@@ -623,14 +663,14 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks a connection. A small jump marks wires crossing without a connection.</p></div></details></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks where wires connect; wires that cross without a dot are not connected.</p></div></details></div>
       <div class="view-toolbar">
         <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><span class="view-track"><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Run of harness · breakout</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Harness bundle</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg></section>
       <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>

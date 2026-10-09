@@ -81,8 +81,17 @@ const PFSchematic = (() => {
   // nothing to see. So each node gets a spine inside the box and every pin on
   // it takes a stub out to that spine, which is what a bar inside a terminal
   // is. Nodes never share a spine, because sharing one would say they are one.
-  function internalRoutes(box, placed) {
-    const at = new Map((placed.ports || []).map(port => [port.id, {x: port.x + 3, y: port.y + 3}]));
+  //
+  // A pin's label sits on its row like a cell in a table, so the stub leaves
+  // from the inner end of the label rather than from the frame, and the
+  // spines stand in the room between the two columns of labels.
+  function internalRoutes(box, placed, inset) {
+    const at = new Map((placed.ports || []).map(port => {
+      const x = port.x + 3, east = x > placed.width / 2;
+      return [port.id, {x: east ? x - inset(port.id) : x + inset(port.id), y: port.y + 3, east}];
+    }));
+    const column = east => Math.max(0, ...[...at.values()].filter(p => p.east === east).map(p => east ? placed.width - p.x : p.x));
+    const [left, right] = [column(false), placed.width - column(true)];
     const root = new Map(), find = id => { while (root.get(id) !== id) id = root.get(id); return id; };
     for (const {a, b} of box.internalLinks) {
       for (const id of [a.id, b.id]) if (!root.has(id)) root.set(id, id);
@@ -97,7 +106,7 @@ const PFSchematic = (() => {
     // whole connection, and bending it would only add a corner to a straight line.
     const spread = [...nodes].filter(([, pins]) => pins.some(pin => pin.y !== pins[0].y))
       .sort((a, b) => Math.min(...a[1].map(p => p.y)) - Math.min(...b[1].map(p => p.y)));
-    const spine = new Map(spread.map(([node], i) => [node, placed.width * (i + 1) / (spread.length + 1)]));
+    const spine = new Map(spread.map(([node], i) => [node, left + (right - left) * (i + 1) / (spread.length + 1)]));
     return new Map(box.internalLinks.map(({link, a, b}) => {
       const from = at.get(a.id), to = at.get(b.id), x = spine.get(find(a.id));
       return [link.id, x === undefined
@@ -107,16 +116,18 @@ const PFSchematic = (() => {
         : roundedPath([from, {x, y:from.y}, {x, y:to.y}, to], CORNER / 2)];
     }));
   }
-  // ELK routes orthogonal polylines. Mark their intersections using authored
-  // nets, not the transitive potential (two wires joined elsewhere still cross).
+  // ELK routes orthogonal polylines. Where two of them meet on one authored net
+  // (not the transitive potential: two wires joined elsewhere still only
+  // cross) the meeting is a join, and a dot says so. Every other crossing is
+  // left as two plain lines: the dot is the only mark, so its absence is
+  // already the statement that nothing connects there.
   function crossings(routes, edgeMap) {
-    const sections = new Map(), segments = [], marks = new Map();
+    const sections = new Map(), segments = [], junctions = new Map();
     for (const route of routes) for (const section of route.sections || []) {
       const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
       const spans = points.slice(1).map((b, i) => {
-        const a = points[i], horizontal = a.y === b.y;
-        return {a, b, horizontal, edge:edgeMap.get(route.id), jumps:[],
-          length:Math.hypot(b.x-a.x, b.y-a.y)};
+        const a = points[i];
+        return {a, b, horizontal:a.y === b.y, edge:edgeMap.get(route.id), length:Math.hypot(b.x-a.x, b.y-a.y)};
       });
       sections.set(section, spans); segments.push(...spans.filter(s=>s.length));
     }
@@ -128,50 +139,23 @@ const PFSchematic = (() => {
       const h = a.horizontal ? a : b, v = a.horizontal ? b : a;
       const p = {x:v.a.x, y:h.a.y};
       if (!inside(p.x,h.a.x,h.b.x) || !inside(p.y,v.a.y,v.b.y)) continue;
-      // A meeting of two corners alone has no through wire to mark.
+      // A meeting of two corners alone has no through wire to join.
       if (!room(h,p) && !room(v,p)) continue;
       const connected = a.edge.domain === b.edge.domain && !a.edge.bundle && !b.edge.bundle &&
         a.edge.conductors === 1 && b.edge.conductors === 1 && a.edge.nets.some(n=>b.edge.nets.includes(n));
-      const span = room(h,p) >= Math.min(5,room(v,p)) ? h : v;
-      const under = span === h ? v : h;
-      const key = `${p.x},${p.y}:${connected ? "join" : span.edge.id}`, existing = marks.get(key);
-      if (existing) {
-        if (!connected) existing.under.add(under.edge);
-        continue;
-      }
-      marks.set(key, {...p, connected, span, edge:span.edge, under:new Set([under.edge])});
+      if (!connected) continue;
+      const key = `${p.x},${p.y}`;
+      if (!junctions.has(key)) junctions.set(key, {...p, edge:room(h,p) >= room(v,p) ? h.edge : v.edge});
     }
-    const bridges = [], junctions = [];
-    for (const mark of marks.values()) {
-      if (mark.connected) { junctions.push(mark); continue; }
-      const span = mark.span;
-      let radius = Math.min(5, room(span,mark));
-      for (const other of marks.values()) if (other !== mark && other.span === span)
-        radius = Math.min(radius, Math.hypot(other.x-mark.x,other.y-mark.y)/2);
-      if (radius <= 0) continue;
-      const direction = span.horizontal ? Math.sign(span.b.x-span.a.x) : Math.sign(span.b.y-span.a.y);
-      const start = span.horizontal ? {x:mark.x-direction*radius,y:mark.y} : {x:mark.x,y:mark.y-direction*radius};
-      const end = span.horizontal ? {x:mark.x+direction*radius,y:mark.y} : {x:mark.x,y:mark.y+direction*radius};
-      const control = span.horizontal ? {x:mark.x,y:mark.y-2*radius} : {x:mark.x+2*radius,y:mark.y};
-      const curve = `Q${control.x},${control.y} ${end.x},${end.y}`;
-      const jump = {...mark, start, end, curve, d:`M${start.x},${start.y} ${curve}`};
-      span.jumps.push(jump); bridges.push(jump);
-    }
-    // A route turns on a small arc rather than a mitre. The arc gives way to
-    // everything that has a claim on the corner: half of either leg, so a jog
-    // stays a jog, and any jump that sits close to the bend.
-    const clearance = (span, from) => Math.min(...span.jumps.map(jump =>
-      Math.min(...[jump.start, jump.end].map(p => Math.hypot(p.x-from.x, p.y-from.y)))), Infinity);
+    // A route turns on a small arc rather than a mitre, never more than half
+    // of either leg, so a jog stays a jog.
     const paths = new Map();
     for (const [section, spans] of sections) {
       let d = `M${section.startPoint.x},${section.startPoint.y}`;
-      for (const span of spans)
-        span.jumps.sort((a,b)=>Math.hypot(a.x-span.a.x,a.y-span.a.y)-Math.hypot(b.x-span.a.x,b.y-span.a.y));
       spans.forEach((span, i) => {
-        for (const jump of span.jumps) d += ` L${jump.start.x},${jump.start.y} ${jump.curve}`;
         const next = spans[i+1];
         const r = next && next.length && span.length && span.horizontal !== next.horizontal
-          ? Math.min(CORNER, span.length/2, next.length/2, clearance(span, span.b), clearance(next, next.a)) : 0;
+          ? Math.min(CORNER, span.length/2, next.length/2) : 0;
         if (r < .5) { d += ` L${span.b.x},${span.b.y}`; return; }
         const toward = (p, q, t) => ({x:round(p.x+(q.x-p.x)/Math.hypot(q.x-p.x,q.y-p.y)*t), y:round(p.y+(q.y-p.y)/Math.hypot(q.x-p.x,q.y-p.y)*t)});
         const inAt = toward(span.b, span.a, r), outAt = toward(next.a, next.b, r);
@@ -179,7 +163,7 @@ const PFSchematic = (() => {
       });
       paths.set(section,d);
     }
-    return {paths, bridges, junctions};
+    return {paths, junctions:[...junctions.values()]};
   }
   async function render(ctx, ticket) {
     const merged = ctx.merged, active = ctx.domains, electrical = active.has("electrical");
@@ -277,7 +261,7 @@ const PFSchematic = (() => {
           .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
         const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min((p.socket.label || p.socket.name).length,28)*6));
-        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalLinks.length?100:48),
+        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalLinks.length?36+Math.max(64,box.internalLinks.length*12):48),
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
         const height=box.boundary ? Math.max(24,rows*24) : box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
         box.width=width; box.height=height;
@@ -347,22 +331,6 @@ const PFSchematic = (() => {
       const openable=(node,edge)=>{
         if(merged.instances.get(edge.carrier)?.kind === "module") node.dataset.open=edge.carrier;
       };
-      // Clearance belongs only to the wire underneath a bridge. Painting a
-      // paper halo over the sheet also erased neighbouring wires, the ends of
-      // adjacent jumps, and even the bridge's own continuation at bends.
-      const defs=svg("defs"), masks=new Map();
-      for (const bridge of crossing.bridges) for (const under of bridge.under) {
-        if (!masks.has(under.id)) {
-          const id=`crossing-mask-${masks.size}`;
-          const mask=svg("mask",{id,maskUnits:"userSpaceOnUse",x:0,y:0,width:layout.width,height:layout.height,style:"mask-type:luminance"});
-          mask.appendChild(svg("rect",{width:layout.width,height:layout.height,fill:"white"}));
-          masks.set(under.id,mask); defs.appendChild(mask);
-        }
-        const classes=edgeClasses(bridge.edge);
-        const stroke=classes.includes('selected')?4.5:2.4;
-        masks.get(under.id).appendChild(svg("path",{d:bridge.d,class:"crossing-cut",style:`stroke-width:${stroke+3}px`}));
-      }
-      canvas.appendChild(defs);
       // A connection on the focus is drawn after the ones that are not, so it
       // runs over its neighbours instead of under them. Order is the only way
       // to say that on a sheet where every wire is the same kind of object.
@@ -372,7 +340,7 @@ const PFSchematic = (() => {
         const onFocus=onEdgeFocus(edge);
         const group=svg("g",{"data-edge-id":edge.id,"data-links":edge.links.join(" "),
           class:onFocus?"on-trace":""});
-        const ink=svg("g", masks.has(edge.id)?{mask:`url(#${masks.get(edge.id).id})`}:{});
+        const ink=svg("g");
         group.appendChild(ink);
         for(const section of route.sections || []) {
           const d=crossing.paths.get(section), classes=edgeClasses(edge);
@@ -392,19 +360,15 @@ const PFSchematic = (() => {
         if(onFocus) raised.push(group); else canvas.appendChild(group);
       }
       for(const group of raised) canvas.appendChild(group);
-      // Jumps and junctions belong to the wires they sit on, so they stand
-      // back or stand forward with them rather than as one layer of their own.
+      // Junctions belong to the wires they sit on, so they stand back or
+      // stand forward with them rather than as one layer of their own.
       const marks = svg("g", {class:"crossing-marks"});
       const raisedMarks = svg("g", {class:"crossing-marks on-trace"});
       const layerFor = edge => onEdgeFocus(edge) ? raisedMarks : marks;
-      for (const bridge of crossing.bridges) {
-        const group = svg("g", {class:"wire-jump", "data-crossing-edge":bridge.edge.id});
-        const hit = svg("path", {d:bridge.d, class:"edge-hit"});
-        hit.addEventListener("click",()=>ctx.selectConnection(bridge.edge)); openable(hit,bridge.edge);
-        group.appendChild(hit); layerFor(bridge.edge).appendChild(group);
-      }
       for (const junction of crossing.junctions) {
-        const dot = svg("circle", {cx:junction.x,cy:junction.y,r:4,class:`junction-dot ${edgeClasses(junction.edge)}`});
+        const colour = coloured && junction.edge.domain==="electrical" ? PF.edgeColour(merged,junction.edge) : null;
+        const dot = svg("circle", {cx:junction.x,cy:junction.y,r:4,class:`junction-dot ${edgeClasses(junction.edge)}`,
+          ...(colour?.inks && !edgeState(junction.edge) ? {style:`fill:${colour.inks[0]}`} : {})});
         dot.appendChild(svg("title", {}, "Connected junction"));
         dot.addEventListener("click",()=>ctx.selectConnection(junction.edge)); layerFor(junction.edge).appendChild(dot);
       }
@@ -435,12 +399,15 @@ const PFSchematic = (() => {
           }
           canvas.appendChild(group); continue;
         }
-        const rect=svg("rect",{width:placed.width,height:placed.height,rx:box.junction?8:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
-        if(path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.dataset.open=path; }
-        group.appendChild(rect);
+        const rect=box.junction ? null : svg("rect",{width:placed.width,height:placed.height,rx:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
+        if(rect && path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.dataset.open=path; }
+        if(rect) group.appendChild(rect);
         // Pins of one node share their spine, so a followed or changed link
         // is drawn over the quiet ones rather than under them.
-        const routes=internalRoutes(box,placed);
+        // How far into the box a pin's label reaches, which is where its
+        // internal connection begins.
+        const labelOf=socket=>short(socket.label || socket.name,28);
+        const routes=internalRoutes(box,placed,id=>18+labelOf(sockets.get(id)).length*6);
         const attention=({link})=>(mark("links",link.id)?1:0)+(ctx.highlight.links.has(link.id)?2:0);
         for (const {link,a,b} of [...box.internalLinks].sort((x,y)=>attention(x)-attention(y))) {
           const d=routes.get(link.id);
@@ -490,22 +457,39 @@ const PFSchematic = (() => {
             svg("title",{},`${path}\n${subtitle}${box.identity.purpose?"\n"+box.identity.purpose:""}`));
           box.purposeLines.forEach((line,i)=>group.appendChild(svg("text",{x:12,y:61+i*14,class:"node-subtitle"},line)));
         }
-        for(const [i,p] of (placed.ports || []).entries()) {
+        // A wire ends flush on the box, so a contact is the row it lands on
+        // rather than a mark on the frame: the rows are ruled like a table and
+        // the row itself is what a reader points at to follow its potential.
+        const rows=[...new Set((placed.ports || []).map(p=>p.y+3))].sort((a,b)=>a-b);
+        if(!symbol && !box.junction)
+          rows.slice(1).forEach((y,i)=>group.appendChild(svg("path",{class:"node-rule pin-rule",d:`M0,${(rows[i]+y)/2} H${placed.width}`})));
+        if(box.junction) {
+          const colour=coloured && box.sockets[0]?.domain==="electrical" ? PF.edgeColour(merged,{links:[],nets:box.sockets[0].nets,conductors:1}) : null;
+          const active=box.sockets.some(socket=>socket.nets.some(n=>ctx.highlight.nets.has(n)));
+          const state=stateOf("nets",box.sockets.flatMap(s=>s.nets));
+          group.appendChild(svg("circle",{cx:placed.width/2,cy:placed.height/2,r:4,
+            class:`junction-dot ${box.sockets[0]?.domain || ""} ${state} ${active?"highlight":""}`,
+            ...(colour?.inks && !state ? {style:`fill:${colour.inks[0]}`} : {})}));
+        }
+        for(const p of placed.ports || []) {
           const socket=sockets.get(p.id), active=socket.nets.some(n=>ctx.highlight.nets.has(n));
-          const dot=svg("circle",{cx:p.x+3,cy:p.y+3,r:socket.bundle?5:4,class:`socket ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
-          activate(dot,()=>{ if(socket.ports.length) ctx.followPort(socket.ports[0]); else if(socket.nets.length) ctx.selectNet(socket.nets); });
+          const [x,y]=[p.x+3,p.y+3], east=x>placed.width/2;
+          const text=socket.label || socket.name;
+          const reach=Math.min(placed.width/2,Math.min(text.length,28)*6+20);
+          const region=symbol || box.junction ? {x:x-7,y:y-7,width:14,height:14,rx:3}
+            : {x:east?placed.width-reach:0,y:y-12,width:reach,height:24};
+          const row=svg("rect",{...region,class:`socket ${symbol||box.junction?"anchor":"row"} ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
+          activate(row,()=>{ if(socket.ports.length) ctx.followPort(socket.ports[0]); else if(socket.nets.length) ctx.selectNet(socket.nets); });
           const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} connections`:"one conductor";
-          dot.appendChild(svg("title",{},`${socket.label || socket.name} · ${detail}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(dot);
+          row.appendChild(svg("title",{},`${text} · ${detail}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(row);
           if(symbol) {
-            const [x,y]=[p.x+3,p.y+3], side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);
+            const side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);
             const label={WEST:{x:x+8,y:y-5,"text-anchor":"start"},EAST:{x:x-8,y:y-5,"text-anchor":"end"},
               NORTH:{x:x+7,y:y+13,"text-anchor":"start"},SOUTH:{x:x+7,y:y-7,"text-anchor":"start"}}[side];
-            const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : socket.label || socket.name;
+            const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : text;
             group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(contactLabel,28)));
-          } else {
-            const east=p.x>placed.width/2;
-            if(!box.junction) group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+(box.internalLinks.length?-3:7),"text-anchor":east?"end":"start",class:"socket-label"},short(socket.label || socket.name,28)));
-          }
+          } else if(!box.junction)
+            group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+7,"text-anchor":east?"end":"start",class:`socket-label ${active?"highlight":""}`},labelOf(socket)));
         }
         canvas.appendChild(group);
       }
