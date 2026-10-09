@@ -317,8 +317,9 @@ Stored on connector X10:
 
 Rule: two components whose mating faces (pins named `face.*`) sit on exactly
 the same nets, one male and one female, are a mated pair
-(`Design::mates()`). A face that matches nothing, or two of the same gender, is
-an evaluation error.
+(`Design::mates()`). A face that matches nothing, or two of the same gender,
+simply forms no pair. Two halves whose pin allocations disagree are an
+evaluation error.
 
 | Gain | Cost |
 |---|---|
