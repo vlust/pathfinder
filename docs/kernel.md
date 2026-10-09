@@ -153,12 +153,21 @@ every harness carries implicitly.
 
 ## Derived read model
 
-Consumers that cannot run Rust read a `read` section that each build
-recomputes and loading a saved design ignores: resolved boundary access,
-mated connector pairs, and per-instance facts (display type, domains, whether
-the instance is made only of conducting material, its conductor count).
-Renderers draw from records and this model; they never infer meaning from a
-`kind` string.
+Consumers that cannot run Rust read two derived sections that each build
+recomputes (`Design::derive_boundaries`, `Design::derive_read`) and loading a
+saved design ignores:
+
+- `boundaries`: every module's access, with the whole contact group, the
+  origin it was declared at, and what that group physically is;
+- `read`: mated connector pairs (`Design::mates`) and per-instance facts:
+  display type, the domains it reaches, whether it is made only of conducting
+  material, and how many conductors it owns.
+
+Each carries a version; a viewer that does not know it ignores the section and
+falls back to the records. Renderers draw from records and these models: a
+pair of connectors is drawn mated because the graph derived the pair, not
+because both accesses say `connector`. An access `kind` is still shown, as the
+library's own word for it.
 
 ## Glossary
 

@@ -10,7 +10,7 @@ pub type Attributes = BTreeMap<String, Value>;
 /// nets, and a saved version 0 graph has to be rebuilt from its source.
 pub const IR_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
     Electrical,
@@ -844,4 +844,13 @@ pub struct Design {
         skip_serializing_if = "Boundaries::is_empty"
     )]
     pub boundaries: Boundaries,
+    /// The derived read model: mated pairs and per-instance facts, so
+    /// renderers draw from records instead of inferring from kind strings.
+    /// Like `boundaries`, recomputed per build and ignored on load.
+    #[serde(
+        default,
+        skip_deserializing,
+        skip_serializing_if = "crate::ReadModel::is_empty"
+    )]
+    pub read: crate::ReadModel,
 }

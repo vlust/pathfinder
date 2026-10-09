@@ -121,7 +121,9 @@ const PFAssembly = (() => {
       children: [], edges: []};
     const bodyOf = new Map(plan.bodies.map(body => [body.id, body]));
     const landingsOf = access => (plan.facing.get(access.id) || []).filter(item => !item.own);
-    const paired = (access, end) => access.kind === "connector" && end.access?.kind === "connector";
+    // Two connectors drawn face to face only where the graph derived that they
+    // mate; two declared connectors sharing nets are not, on their own, a pair.
+    const paired = (access, end) => PF.mated(ctx.merged, access, end.access);
     const clearance = access => landingsOf(access).some(({end}) => !paired(access, end)) ? GAP : 0;
     for (const body of plan.bodies) {
       const identity = PF.identity(body.instance);

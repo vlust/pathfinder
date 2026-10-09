@@ -7474,5 +7474,430 @@
         ]
       }
     ]
+  },
+  "read": {
+    "version": 1,
+    "mates": [
+      {
+        "id": "mate:plant/CAB-1/X10+plant/W-FIELD-1/X1",
+        "connectors": [
+          "plant/CAB-1/X10",
+          "plant/W-FIELD-1/X1"
+        ],
+        "nets": [
+          "plant/CAB-1/net:io.x10.fill_out",
+          "plant/CAB-1/net:io.x10.fill_ret",
+          "plant/CAB-1/net:io.x10.loop_n",
+          "plant/CAB-1/net:io.x10.loop_p",
+          "plant/CAB-1/net:io.x10.rtd1_n",
+          "plant/CAB-1/net:io.x10.rtd1_p",
+          "plant/CAB-1/net:io.x10.vent_out",
+          "plant/CAB-1/net:io.x10.vent_ret"
+        ]
+      }
+    ],
+    "instances": {
+      "plant": {
+        "display": "Skid",
+        "domains": [
+          "electrical",
+          "fluidic"
+        ],
+        "conductors": 22
+      },
+      "plant/CAB-1": {
+        "display": "Cabinet",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/CAB-1/A_AI": {
+        "display": "Current input card",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/CAB-1/A_DO": {
+        "display": "Digital output card",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/CAB-1/A_RTD": {
+        "display": "Rtd input card",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/CAB-1/ENCLOSURE": {
+        "display": "Cabinet enclosure",
+        "domains": []
+      },
+      "plant/CAB-1/X1": {
+        "display": "Terminal strip",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/CAB-1/X1/1": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/2": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/3": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/4": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/5": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/6": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/7": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X1/8": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/CAB-1/X10": {
+        "display": "Connector",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/FRAME": {
+        "display": "Stand frame",
+        "domains": []
+      },
+      "plant/FV-201": {
+        "display": "Solenoid valve",
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      "plant/GN2-SUPPLY": {
+        "display": "Component",
+        "domains": [
+          "fluidic"
+        ]
+      },
+      "plant/HV-001": {
+        "display": "Hand valve",
+        "domains": [
+          "fluidic"
+        ]
+      },
+      "plant/JB-1": {
+        "display": "Cabinet",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/JB-1/ENCLOSURE": {
+        "display": "Junction box",
+        "domains": []
+      },
+      "plant/JB-1/X2": {
+        "display": "Terminal strip",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/JB-1/X2/1": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/2": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/3": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/4": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/5": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/6": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/7": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/JB-1/X2/8": {
+        "display": "Spring terminal",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/L-001": {
+        "display": "Tube",
+        "domains": [
+          "fluidic"
+        ],
+        "conductive": true,
+        "conductors": 1
+      },
+      "plant/L-002": {
+        "display": "Tube",
+        "domains": [
+          "fluidic"
+        ],
+        "conductive": true,
+        "conductors": 1
+      },
+      "plant/L-003": {
+        "display": "Tube",
+        "domains": [
+          "fluidic"
+        ],
+        "conductive": true,
+        "conductors": 1
+      },
+      "plant/L-004": {
+        "display": "Tube",
+        "domains": [
+          "fluidic"
+        ],
+        "conductive": true,
+        "conductors": 1
+      },
+      "plant/L-005": {
+        "display": "Tube",
+        "domains": [
+          "fluidic"
+        ],
+        "conductive": true,
+        "conductors": 1
+      },
+      "plant/L-006": {
+        "display": "Tube",
+        "domains": [
+          "fluidic"
+        ],
+        "conductive": true,
+        "conductors": 1
+      },
+      "plant/PR-100": {
+        "display": "Regulator",
+        "domains": [
+          "fluidic"
+        ]
+      },
+      "plant/PT-101": {
+        "display": "Pressure transmitter",
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      "plant/TK-100": {
+        "display": "Tank",
+        "domains": [
+          "fluidic"
+        ]
+      },
+      "plant/TT-101": {
+        "display": "Pt100 probe",
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      "plant/VENT": {
+        "display": "Component",
+        "domains": [
+          "fluidic"
+        ]
+      },
+      "plant/VV-202": {
+        "display": "Solenoid valve",
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      "plant/W-FIELD-1": {
+        "display": "Harness",
+        "domains": [
+          "electrical"
+        ],
+        "conductors": 8
+      },
+      "plant/W-FIELD-1/E1": {
+        "display": "Lead ends",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/W-FIELD-1/E1/1": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/2": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/3": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/4": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/5": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/6": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/7": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/E1/8": {
+        "display": "Ferrule",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true
+      },
+      "plant/W-FIELD-1/W1": {
+        "display": "Cable",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true,
+        "conductors": 8
+      },
+      "plant/W-FIELD-1/X1": {
+        "display": "Connector",
+        "domains": [
+          "electrical"
+        ]
+      },
+      "plant/W101": {
+        "display": "Cable",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true,
+        "conductors": 2
+      },
+      "plant/W102": {
+        "display": "Cable",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true,
+        "conductors": 2
+      },
+      "plant/W103": {
+        "display": "Cable",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true,
+        "conductors": 2
+      },
+      "plant/W104": {
+        "display": "Cable",
+        "domains": [
+          "electrical"
+        ],
+        "conductive": true,
+        "conductors": 2
+      }
+    }
   }
 }

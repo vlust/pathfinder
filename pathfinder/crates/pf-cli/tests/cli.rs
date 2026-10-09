@@ -723,6 +723,7 @@ fn stand_matches_reviewed_golden_graph() {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/stand-1.json");
         let mut saved = actual.clone();
         saved.derive_boundaries().unwrap();
+        saved.derive_read();
         fs::write(path, serde_json::to_string_pretty(&saved).unwrap() + "\n").unwrap();
     }
     let golden: Design =

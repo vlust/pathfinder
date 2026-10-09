@@ -31,10 +31,13 @@ const PF = (() => {
     const words = textValue(value).replace(/[-_]+/g," ");
     return words ? words[0].toUpperCase()+words.slice(1) : "";
   }
+  // Facts the graph derived for each instance (its read model), attached when
+  // a design is indexed. Graphs without one fall back to reading the records.
+  const factsOf = new WeakMap();
   function identity(instance) {
     const view = instance?.presentation || {};
     return {
-      type: humanize(view.kind) || humanize(instance?.part?.kind) ||
+      type: textValue(factsOf.get(instance)?.display) || humanize(view.kind) || humanize(instance?.part?.kind) ||
         ({Board:"PCB",Cabinet:"Cabinet",Harness:"Harness",Skid:"Skid"}[instance?.assembly?.kind]) ||
         (instance?.kind === "module" ? "Module" : "Component"),
       purpose: textValue(view.purpose),
@@ -161,6 +164,8 @@ const PF = (() => {
       def:{width,height,anchors}};
   }
   function instanceDomains(idx, path) {
+    const derived = idx.read?.instances?.[path]?.domains;
+    if (Array.isArray(derived)) return ["electrical","fluidic"].filter(domain=>derived.includes(domain));
     const nets = Object.values(idx.instances.get(path)?.io || {}).flatMap(binding=>bindingNets(idx,binding));
     const domains = new Set([...idx.design.ports.filter(p=>within(p.instance,path)).map(p=>p.domain), ...nets.map(n=>idx.nets.get(n)?.domain)]);
     return ["electrical","fluidic"].filter(domain=>domains.has(domain));
@@ -175,6 +180,9 @@ const PF = (() => {
   const BOUNDARY_VERSION = 1;
   const boundaryAccess = design =>
     design?.boundaries?.version === BOUNDARY_VERSION ? design.boundaries.access || [] : [];
+  // The derived read model this viewer understands; any other is ignored.
+  const READ_VERSION = 1;
+  const readModel = design => design?.read?.version === READ_VERSION ? design.read : null;
   function index(design) {
     const result = {design};
     for (const kind of kinds) result[kind] = new Map(design[kind].map(record => [key(kind, record), record]));
@@ -202,7 +210,23 @@ const PF = (() => {
       if (!result.boundaryScopes.has(access.scope)) result.boundaryScopes.set(access.scope, []);
       result.boundaryScopes.get(access.scope).push(access);
     }
+    result.read = readModel(design);
+    result.mates = result.read?.mates || [];
+    if (result.read) for (const instance of design.instances) {
+      const facts = result.read.instances?.[instance.path];
+      if (facts) factsOf.set(instance, facts);
+    }
     return result;
+  }
+  // Whether two accesses are the two halves of a mated pair: the graph derived
+  // a mate between the components behind them. Graphs without a read model can
+  // only say that both sides were declared connectors.
+  function mated(idx, a, b) {
+    if (!a || !b) return false;
+    if (!idx?.read) return a.kind === "connector" && b.kind === "connector";
+    const owns = (access, path) => (access.owners || []).includes(path);
+    return idx.mates.some(mate => mate.connectors.some(path => owns(a, path)) &&
+      mate.connectors.some(path => owns(b, path)));
   }
   // What a boundary access is called on a drawing: the physical group where one
   // is declared, and the interface itself where none is.
@@ -210,7 +234,9 @@ const PF = (() => {
     ? `${localName(access.endpoint.instance)}.${access.endpoint.name}` : access.io;
   const ACCESS_KINDS = {interface: "Interface", connector: "Connector", terminals: "Terminals",
     leads: "Leads", entry: "Entry", pads: "Pads", port: "Port"};
-  const accessKind = kind => ACCESS_KINDS[kind] || "Interface";
+  // Access kinds are library vocabulary: known ones read as written here, any
+  // other as the library spelled it.
+  const accessKind = kind => ACCESS_KINDS[kind] || humanize(kind) || "Interface";
   const boundariesOf = (idx, scope) => idx.boundaryScopes.get(scope) || [];
   // The contacts an access actually exposes, in the group's own order. The
   // others stay in `contacts`: a connector does not lose a pin by not using it.
@@ -306,6 +332,15 @@ const PF = (() => {
       for (const one of boundaryAccess(before)) access.set(one.id, one);
     for (const one of boundaryAccess(after)) access.set(one.id, one);
     result.boundaries = {version: after.boundaries?.version ?? 0, access: [...access.values()]};
+    // The read model is unioned the same way: each snapshot's own answer, the
+    // current one winning where both have one.
+    if (readModel(after)) {
+      const same = readModel(before)?.version === after.read.version;
+      const mates = new Map((same ? before.read.mates || [] : []).map(m => [m.id, m]));
+      for (const mate of after.read.mates || []) mates.set(mate.id, mate);
+      result.read = {...after.read, mates: [...mates.values()],
+        instances: {...(same ? before.read.instances : {}), ...after.read.instances}};
+    }
     const symbols = new Map((before?.symbols || []).map(s => [s.id, s]));
     for (const symbol of after.symbols || []) symbols.set(symbol.id, symbol);
     for (const kind of kinds) {
@@ -883,6 +918,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, linkNets, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, index, linkNets, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, mated, READ_VERSION, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

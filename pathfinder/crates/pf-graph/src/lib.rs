@@ -9,6 +9,7 @@ mod findings;
 mod mating;
 mod model;
 mod overlay;
+mod read;
 mod review;
 
 pub use access::AccessTarget;
@@ -18,3 +19,4 @@ pub use derive::GraphError;
 pub use diff::{diff, Changes, DesignDiff};
 pub use model::*;
 pub use overlay::{Overlay, OverlayEntry};
+pub use read::{InstanceFacts, ReadModel, READ_MODEL_VERSION};

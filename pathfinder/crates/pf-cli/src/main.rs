@@ -136,6 +136,7 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
     // carries its own resolved answer. Both sides of a comparison come through
     // here, and neither is resolved against the other's hardware.
     design.derive_boundaries()?;
+    design.derive_read();
     // Harness checks are an optional consumer of the canonical graph. Apply
     // them here so .star and saved design.json inputs take the same path.
     pf_harness::review(&mut design);

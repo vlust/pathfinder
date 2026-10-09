@@ -2127,6 +2127,8 @@ test('a connector facing flying leads keeps a dashed gap instead of a connector 
   const graph=JSON.parse(readFileSync(join(dir,'design.json'),'utf8'));
   const access=graph.boundaries.access.find(a=>a.scope==='plant/W-FIELD-1' && a.io==='actuators');
   access.kind='leads';access.termination='leads';
+  // Flying leads do not mate, so the graph derives no pair for them either.
+  graph.read.mates=graph.read.mates.filter(mate=>!mate.connectors.includes('plant/W-FIELD-1/X2/X'));
   const html=readFileSync(join(dir,'index.html'),'utf8').replace(/(<script type="application\/json" id="design">)[\s\S]*?(<\/script>)/,
     (_,start,end)=>start+JSON.stringify(graph).replaceAll('<','\\u003c')+end);
   writeFileSync(join(dir,'index.html'),html);

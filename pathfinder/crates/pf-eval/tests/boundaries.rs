@@ -244,3 +244,40 @@ fn the_stand_resolves_its_cabinet_connector_and_junction_entry_to_original_ports
         }
     }
 }
+
+#[test]
+fn the_read_model_states_what_renderers_used_to_infer() {
+    let mut design = evaluate(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star"),
+    )
+    .unwrap();
+    design.derive_read();
+    let read = &design.read;
+    assert_eq!(read.version, pf_graph::READ_MODEL_VERSION);
+    // The cabinet and harness connectors are one derived pair.
+    assert_eq!(read.mates.len(), 1);
+    assert_eq!(
+        read.mates[0].connectors,
+        ["plant/CAB-1/X10", "plant/W-FIELD-1/X1"]
+    );
+    let facts = |path: &str| &read.instances[path];
+    assert_eq!(facts("plant/CAB-1/X10").display, "Connector");
+    assert_eq!(facts("plant/CAB-1").display, "Cabinet");
+    assert_eq!(facts("plant/W-FIELD-1").display, "Harness");
+    assert_eq!(facts("plant/JB-1/X2").display, "Terminal strip");
+    assert_eq!(facts("plant/W-FIELD-1/W1").conductors, 8);
+    assert!(facts("plant/W-FIELD-1/W1").conductive);
+    assert!(
+        !facts("plant/CAB-1/X10").conductive,
+        "a mating half is a place"
+    );
+    assert_eq!(
+        facts("plant").domains,
+        [pf_graph::Domain::Electrical, pf_graph::Domain::Fluidic]
+    );
+    // Derived, so a saved graph never supplies its own.
+    let saved = serde_json::to_string(&design).unwrap();
+    assert!(saved.contains("\"read\""));
+    let reloaded: Design = serde_json::from_str(&saved).unwrap();
+    assert!(reloaded.read.is_empty());
+}

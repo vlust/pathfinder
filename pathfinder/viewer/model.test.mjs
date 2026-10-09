@@ -999,3 +999,20 @@ test('all harness plugs land when several ends reach the same enclosure',()=>{
   }
   assert(!harness.ends.some(e=>e.undeclared && e.at==='plant/CAB-1'));
 });
+
+test('the read model answers what the records alone would leave to inference',()=>{
+  assert.equal(idx.read?.version,PF.READ_VERSION,'the reviewed graph carries its derived read model');
+  assert.equal(PF.identity(idx.instances.get('plant/JB-1/X2')).type,'Terminal strip');
+  const cabinet=PF.boundariesOf(idx,'plant/CAB-1')[0], harness=PF.boundariesOf(idx,'plant/W-FIELD-1');
+  const cab=harness.find(a=>a.io==='cab'), jb=harness.find(a=>a.io==='jb');
+  assert.equal(PF.mated(idx,cabinet,cab),true,'the derived pair mates');
+  assert.equal(PF.mated(idx,cabinet,jb),false,'lead ends mate with nothing');
+  // Without a read model a viewer can only see two declared connectors.
+  const bare=structuredClone(design);delete bare.read;
+  const plain=PF.index(bare);
+  assert.equal(plain.read,null);
+  assert.equal(PF.mated(plain,{kind:'connector'},{kind:'connector'}),true);
+  assert.equal(PF.mated(plain,{kind:'connector'},{kind:'leads'}),false);
+  assert.deepEqual(PF.instanceDomains(plain,'plant'),PF.instanceDomains(idx,'plant'),
+    'the derived domains agree with what the records say');
+});

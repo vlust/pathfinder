@@ -98,6 +98,7 @@ impl Builder {
                 findings: vec![],
                 diagnostics: vec![],
                 boundaries: Boundaries::default(),
+                read: ReadModel::default(),
             },
             stack: vec![0],
             net_ordinals: BTreeMap::new(),
