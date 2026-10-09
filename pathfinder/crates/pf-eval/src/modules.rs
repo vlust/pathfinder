@@ -1,16 +1,14 @@
 use crate::{
     absolute, globals,
-    interfaces::{
-        Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
-    },
-    values::ComponentValue,
-    EvalError, FaceEntry, RequiredIo, Store,
+    interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
+    values::{ComponentValue, NetValue, PortGroupValue, PortValue},
+    EvalError, RequiredIo, Store,
 };
 use allocative::Allocative;
 use anyhow::{anyhow, bail, ensure};
 use pf_graph::{
-    Assembly, AssemblyKind, Attributes, Branch, Connector, Gender, InstanceKind, Layout, Placement,
-    Quantity, RouteSection,
+    Assembly, AssemblyKind, Attributes, Branch, Gender, InstanceKind, Layout, Mating, Placement,
+    Presentation, Quantity, Requirement, RouteSection,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -121,6 +119,31 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
             .map(|v| eval.heap().alloc(v))
             .map_err(starlark::Error::new_other)
     }
+}
+
+/// The graph IDs a requirement is about: instance paths, port IDs, net IDs.
+fn requirement_subjects(value: Value, out: &mut Vec<String>) -> anyhow::Result<()> {
+    if let Some(list) = ListRef::from_value(value) {
+        for item in list.iter() {
+            requirement_subjects(item, out)?;
+        }
+    } else if let Some(component) = value.downcast_ref::<ComponentValue>() {
+        out.push(component.path.clone());
+    } else if let Some(module) = value.downcast_ref::<ModuleValue>() {
+        out.push(module.path.clone());
+    } else if let Some(port) = value.downcast_ref::<PortValue>() {
+        out.push(port.id.clone());
+    } else if let Some(group) = value.downcast_ref::<PortGroupValue>() {
+        out.extend(group.ports.values().map(|port| port.id.clone()));
+    } else if let Some(net) = value.downcast_ref::<NetValue>() {
+        out.push(net.id.clone());
+    } else {
+        bail!(
+            "require at= takes components, modules, ports, port groups, or nets; got {}",
+            value.get_type()
+        );
+    }
+    Ok(())
 }
 
 fn location(eval: &Evaluator) -> String {
@@ -316,6 +339,23 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })
     }
 
+    /// Whether `value` is a connection of `type`: a net of its domain, a
+    /// bundle of that interface, or an array of them. Library functions use it
+    /// to check what they are handed, as `io()` does for a module.
+    fn conforms<'v>(
+        value: Value<'v>,
+        r#type: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<bool> {
+        let store = globals::store(eval)?;
+        let ty = TypeSpec::from_value(r#type, &store.globals)?;
+        ensure!(
+            ty.is_io(),
+            "conforms requires Net, Line, interface, or array"
+        );
+        Ok(IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)))
+    }
+
     fn io<'v>(
         name: &str,
         r#type: Value<'v>,
@@ -420,12 +460,15 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .borrow_mut()
             .builder
             .current_instance_mut()
-            .config
+            .attributes
             .insert(name.into(), owned.json(store));
         Ok(owned.alloc(eval.heap(), &store.globals))
     }
 
-    fn View(
+    /// How a viewer names and draws this module: what it is called (`kind`),
+    /// what it is for, the drawing it opens on (`lens`), whether a parent
+    /// draws it as a `box` or a `connection`, and its symbol.
+    fn Presentation(
         #[starlark(require = named)] kind: Option<&str>,
         #[starlark(require = named)] purpose: Option<&str>,
         #[starlark(require = named)] lens: Option<&str>,
@@ -435,18 +478,23 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        let mut view = serde_json::Map::new();
-        for (key, value) in [
-            ("kind", kind),
-            ("purpose", purpose),
-            ("lens", lens),
-            ("draw", draw),
-        ] {
-            if let Some(value) = value {
-                ensure!(!value.trim().is_empty(), "View {key} must not be empty");
-                view.insert(key.into(), value.trim().into());
-            }
-        }
+        let text = |key: &str, value: Option<&str>| -> anyhow::Result<Option<String>> {
+            value
+                .map(|value| {
+                    ensure!(
+                        !value.trim().is_empty(),
+                        "Presentation {key} must not be empty"
+                    );
+                    Ok(value.trim().to_owned())
+                })
+                .transpose()
+        };
+        let presentation = Presentation {
+            kind: text("kind", kind)?,
+            purpose: text("purpose", purpose)?,
+            lens: text("lens", lens)?,
+            draw: text("draw", draw)?,
+        };
         let symbol = symbol
             .filter(|v| !v.is_none())
             // A module's contacts are its io leads, which the drawing resolves;
@@ -454,32 +502,33 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map(|value| globals::attach_symbol(store, value, None))
             .transpose()?
             .unwrap_or_default();
+        let stated = presentation != Presentation::default();
         ensure!(
-            !view.is_empty() || !symbol.is_empty(),
-            "View needs kind, purpose, lens, draw, or symbol"
+            stated || !symbol.is_empty(),
+            "Presentation needs kind, purpose, lens, draw, or symbol"
         );
         if let Some(draw) = draw {
             ensure!(
                 matches!(draw.trim(), "box" | "connection"),
-                "unknown View draw {draw:?}; expected box or connection"
+                "unknown Presentation draw {draw:?}; expected box or connection"
             );
         }
         if let Some(lens) = lens {
             ensure!(
                 globals::LENSES.contains(&lens.trim()),
-                "unknown View lens {lens:?}; expected {}",
+                "unknown Presentation lens {lens:?}; expected {}",
                 globals::LENSES.join(", ")
             );
         }
         let mut state = store.state.borrow_mut();
         let instance = state.builder.current_instance_mut();
         ensure!(
-            !instance.properties.contains_key("viewer") && instance.symbol.is_empty(),
-            "{} already declares View metadata",
+            instance.presentation.is_none() && instance.symbol.is_empty(),
+            "{} already declares its Presentation",
             instance.path
         );
-        if !view.is_empty() {
-            instance.properties.insert("viewer".into(), view.into());
+        if stated {
+            instance.presentation = Some(presentation);
         }
         instance.symbol = symbol;
         Ok(NoneType)
@@ -593,7 +642,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                     })?;
                     list.iter()
                         .map(|value| {
-                            value.as_str().map(&within).ok_or_else(|| {
+                            value.as_str().map(within).ok_or_else(|| {
                                 anyhow!("route section {id}: carries names instances")
                             })
                         })
@@ -664,21 +713,53 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         assembly(AssemblyKind::Skid, kwargs, eval)
     }
 
-    fn _connector_face(
-        face: Value,
-        gender: &str,
+    /// State that `component` is one half of a mating pair. Its pins named
+    /// `<face>.*` mate with the other half whose face sits on the same nets;
+    /// the pair is derived from the wiring, never named. `pinout` records the
+    /// circuit-to-contact allocation both halves share.
+    /// State a requirement on this module: a named check, what it is about
+    /// (components, modules, ports, port groups, or nets), and its
+    /// parameters. A check engine verifies it; a check nobody implements is
+    /// reported insufficient rather than passed.
+    fn require<'v>(
+        check: &str,
+        at: Value<'v>,
+        #[starlark(kwargs)] params: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        ensure!(!check.trim().is_empty(), "require needs a check name");
+        let mut subjects = vec![];
+        requirement_subjects(at, &mut subjects)?;
+        ensure!(!subjects.is_empty(), "require needs at least one subject");
+        let params = globals::attributes(Some(params), "require")?;
+        store
+            .state
+            .borrow_mut()
+            .builder
+            .current_instance_mut()
+            .requirements
+            .push(Requirement {
+                check: check.trim().into(),
+                at: subjects,
+                params,
+            });
+        Ok(NoneType)
+    }
+
+    fn mate(
         component: Value,
+        gender: &str,
+        #[starlark(require = named, default = "face")] face: &str,
         #[starlark(require = named)] pinout: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        let face = face
-            .downcast_ref::<BundleValue>()
-            .ok_or_else(|| anyhow!("connector face must be an interface bundle"))?;
         let component = component
             .downcast_ref::<ComponentValue>()
-            .ok_or_else(|| anyhow!("connector must refer to a component"))?;
+            .ok_or_else(|| anyhow!("mate() takes a component"))?;
         let gender = match gender {
             "male" => Gender::Male,
             "female" => Gender::Female,
@@ -704,20 +785,22 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             })
             .transpose()?
             .unwrap_or_default();
-        store
-            .state
-            .borrow_mut()
-            .faces
-            .entry(face.id.clone())
-            .or_default()
-            .push(FaceEntry {
-                connector: Connector {
-                    instance: component.path.clone(),
-                    gender,
-                    pinout,
-                },
-                at: location(eval),
-            });
+        let at = location(eval);
+        let mut state = store.state.borrow_mut();
+        let instance = state
+            .builder
+            .instance_mut(&component.path)
+            .ok_or_else(|| anyhow!("{} is not part of this design", component.path))?;
+        let mating = instance.mating.get_or_insert_with(|| Mating::new(None));
+        ensure!(
+            mating.gender.is_none(),
+            "{} already mates; a component has one mating face",
+            component.path
+        );
+        mating.gender = Some(gender);
+        mating.face = face.into();
+        mating.pinout = pinout;
+        state.mate_sites.insert(component.path.clone(), at);
         Ok(NoneType)
     }
 }

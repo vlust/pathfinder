@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use pf_graph::{
     Assembly, AssemblyKind, Attributes, Branch, Builder, Design, Domain, Finding, InstanceKind,
-    Layout, Outcome, Placement, Quantity, RouteSection,
+    Layout, LinkRole, Outcome, Placement, Quantity, RouteSection,
 };
 use serde_json::json;
 
@@ -48,11 +48,13 @@ fn design(sections: Vec<RouteSection>, cut: Option<f64>) -> Design {
         .unwrap();
     builder.port("a", &a).unwrap();
     builder.port("b", &b).unwrap();
-    builder.segment(&a, &b, "wire", BTreeMap::new()).unwrap();
+    builder
+        .link("a", "b", LinkRole::Conductor, Some("wire"), BTreeMap::new())
+        .unwrap();
     if let Some(cut) = cut {
         builder
             .current_instance_mut()
-            .properties
+            .attributes
             .insert("length".into(), json!({"value": cut, "unit": "mm"}));
     }
     builder.end_instance().unwrap();

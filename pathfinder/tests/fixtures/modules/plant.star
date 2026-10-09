@@ -7,7 +7,7 @@ CabinetModule = Module("cabinet.star")
 JunctionBox = Module("junction.star")
 FieldHarness = Module("harness.star")
 Probe = Module("probe.star")
-Cable = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", "Cable")
 
 cab = CabinetModule(name = "CAB-1")
 jb = JunctionBox(name = "JB-1")

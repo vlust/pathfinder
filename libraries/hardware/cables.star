@@ -45,7 +45,7 @@ UnmeasuredWire = CableType("hardware.DemoWire05U", pin_names = _WIRE_PINS, part 
     doc = "A 0.5 mm2 wire whose insulation diameter nobody has recorded.")
 
 # Assembly adapters keep stock construction/allocation choices out of system sheets.
-_GenericCable = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", _GenericCable = "Cable")
 def SignalCable(name, ITF, A, B, length, core_map = None):
     """Two-core cable; assemblies should state their circuit-to-core map.
 

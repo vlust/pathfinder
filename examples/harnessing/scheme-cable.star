@@ -8,7 +8,7 @@ contacts are numbered straight through only because this sheet says so.
 """
 load("@hardware/electrical.star", "test_connector")
 Connector12 = test_connector(12)
-Cable = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", "Cable")
 Multi = interface(
     c1 = Net,
     c2 = Net,
@@ -57,4 +57,4 @@ Connector12(
     p12 = B.c12,
 )
 Harness(name = "SCHEME-CABLE")
-View(lens = "electrical")
+Presentation(lens = "electrical")

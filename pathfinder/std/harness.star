@@ -3,7 +3,7 @@
 Pairs describe construction, never electrical continuity. Shield and drain
 segments are real conductors with separately connectable ends.
 """
-load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin", "Conductor", "Screen", "Contact")
 load("@pf/colours.star", _colour = "colour")
 
 def Core(colour, gauge, insulation = None):
@@ -52,18 +52,18 @@ def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}
     links = []
     for core, spec in cores.items():
         checked = Core(spec["colour"], spec["gauge"])
-        links.append(("A." + core, "B." + core, "core", {"length": "length"},
-            {"core": core, "colour": checked["colour"], "gauge": spec["gauge"]} |
+        links.append(Conductor("A." + core, "B." + core, kind = "core", attributes = {"length": "length"},
+            fixed = {"core": core, "colour": checked["colour"], "gauge": spec["gauge"]} |
             ({"insulation": spec["insulation"]} if "insulation" in spec else {}) |
             ({"pair": pair_for[core]} if core in pair_for else {})))
     for screen, spec in shields.items():
-        links.append(("A." + screen, "B." + screen, "shield", {"length": "length"},
-            {"shield": screen, "layers": spec["layers"], "cores": spec["cores"]}))
+        links.append(Screen("A." + screen, "B." + screen, attributes = {"length": "length"},
+            fixed = {"shield": screen, "layers": spec["layers"], "cores": spec["cores"]}))
         drain = spec.get("drain")
         if drain != None:
-            links.append(("A." + drain, "B." + drain, "drain", {"length": "length"},
-                {"core": drain, "shield": screen, "gauge": spec["drain_gauge"]}))
-            links.append(("A." + screen, "A." + drain, "shield-bond"))
+            links.append(Conductor("A." + drain, "B." + drain, kind = "drain", attributes = {"length": "length"},
+                fixed = {"core": drain, "shield": screen, "gauge": spec["drain_gauge"]}))
+            links.append(Contact("A." + screen, "A." + drain, kind = "shield-bond"))
     physical_pins = [end + "." + pin for end in ["A", "B"] for pin in all_ids]
     names = dict(pin_names)
     if any([physical not in physical_pins for physical in names.values()]):
@@ -78,7 +78,7 @@ def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}
     Constructor = ComponentType(type_name, pins = declared,
         attributes = {"length": Attribute(mm, required = True)},
         part = {"kind": "cable", "spec": {"cores": cores, "pairs": pairs, "shields": shields, "jacket": jacket}} | part,
-        datasheet = datasheet, doc = doc, continuity = links)
+        datasheet = datasheet, doc = doc, links = links)
     def instantiate(name, pins = {}, length = None, tag = None, **connections):
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")

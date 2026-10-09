@@ -17,9 +17,8 @@ pub struct DesignDiff {
     pub ports: Changes,
     pub nets: Changes,
     pub bundles: Changes,
-    pub segments: Changes,
+    pub links: Changes,
     pub nodes: Changes,
-    pub faces: Changes,
 }
 
 fn changes<T: PartialEq>(before: &[T], after: &[T], key: impl Fn(&T) -> &str) -> Changes {
@@ -52,8 +51,7 @@ pub fn diff(before: &Design, after: &Design) -> DesignDiff {
         ports: changes(&before.ports, &after.ports, |x| &x.id),
         nets: changes(&before.nets, &after.nets, |x| &x.id),
         bundles: changes(&before.bundles, &after.bundles, |x| &x.id),
-        segments: changes(&before.segments, &after.segments, |x| &x.id),
+        links: changes(&before.links, &after.links, |x| &x.id),
         nodes: changes(&before.nodes, &after.nodes, |x| &x.id),
-        faces: changes(&before.faces, &after.faces, |x| &x.bundle),
     }
 }

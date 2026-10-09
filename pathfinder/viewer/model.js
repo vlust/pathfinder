@@ -1,7 +1,7 @@
 /* Graph operations shared by the offline viewer and its tests. */
 const PF = (() => {
-  const kinds = ["instances", "ports", "nets", "bundles", "segments", "nodes", "faces"];
-  const key = (kind, record) => kind === "instances" ? record.path : kind === "faces" ? record.bundle : record.id;
+  const kinds = ["instances", "ports", "nets", "bundles", "links", "nodes"];
+  const key = (kind, record) => kind === "instances" ? record.path : record.id;
   const within = (path, parent) => path === parent || path.startsWith(parent + "/");
   // The two connection domains a design can be read in. They are independent:
   // a drawing shows both, one, or neither, and neither is a mode the other
@@ -31,10 +31,13 @@ const PF = (() => {
     const words = textValue(value).replace(/[-_]+/g," ");
     return words ? words[0].toUpperCase()+words.slice(1) : "";
   }
+  // Facts the graph derived for each instance (its read model), attached when
+  // a design is indexed. Graphs without one fall back to reading the records.
+  const factsOf = new WeakMap();
   function identity(instance) {
-    const view = instance?.properties?.viewer || {};
+    const view = instance?.presentation || {};
     return {
-      type: humanize(view.kind) || humanize(instance?.part?.kind) ||
+      type: textValue(factsOf.get(instance)?.display) || humanize(view.kind) || humanize(instance?.part?.kind) ||
         ({Board:"PCB",Cabinet:"Cabinet",Harness:"Harness",Skid:"Skid"}[instance?.assembly?.kind]) ||
         (instance?.kind === "module" ? "Module" : "Component"),
       purpose: textValue(view.purpose),
@@ -84,7 +87,7 @@ const PF = (() => {
   }
   const anchorSide = (def,x,y) =>
     [[x,"WEST"],[def.width-x,"EAST"],[y,"NORTH"],[def.height-y,"SOUTH"]].sort((a,b)=>a[0]-b[0])[0][1];
-  // Fixed symbol anchors and real through-segments give the layout a consistent
+  // Fixed symbol anchors and real through-links give the layout a consistent
   // reading direction. This is presentation only, never an assertion of flow.
   function presentationSides(idx, boxes, edges, sockets) {
     const sides = new Map();
@@ -96,8 +99,8 @@ const PF = (() => {
         }
       } else if (box.instance && !box.boundary) {
         const ends = new Map();
-        for (const segment of idx.design.segments.filter(s=>within(s.owner,box.instance.path)))
-          for (const [net,side] of [[segment.a,"WEST"],[segment.b,"EAST"]]) {
+        for (const link of idx.design.links.filter(l=>within(l.component,box.instance.path)))
+          for (const [net,side] of linkNets(idx,link).map((net,i)=>[net,i ? "EAST" : "WEST"])) {
             if (!ends.has(net)) ends.set(net,new Set());
             ends.get(net).add(side);
           }
@@ -161,6 +164,8 @@ const PF = (() => {
       def:{width,height,anchors}};
   }
   function instanceDomains(idx, path) {
+    const derived = idx.read?.instances?.[path]?.domains;
+    if (Array.isArray(derived)) return ["electrical","fluidic"].filter(domain=>derived.includes(domain));
     const nets = Object.values(idx.instances.get(path)?.io || {}).flatMap(binding=>bindingNets(idx,binding));
     const domains = new Set([...idx.design.ports.filter(p=>within(p.instance,path)).map(p=>p.domain), ...nets.map(n=>idx.nets.get(n)?.domain)]);
     return ["electrical","fluidic"].filter(domain=>domains.has(domain));
@@ -175,6 +180,9 @@ const PF = (() => {
   const BOUNDARY_VERSION = 1;
   const boundaryAccess = design =>
     design?.boundaries?.version === BOUNDARY_VERSION ? design.boundaries.access || [] : [];
+  // The derived read model this viewer understands; any other is ignored.
+  const READ_VERSION = 1;
+  const readModel = design => design?.read?.version === READ_VERSION ? design.read : null;
   function index(design) {
     const result = {design};
     for (const kind of kinds) result[kind] = new Map(design[kind].map(record => [key(kind, record), record]));
@@ -185,6 +193,9 @@ const PF = (() => {
     result.netNode = new Map();
     result.instancePorts = new Map();
     for (const node of design.nodes) for (const net of node.nets) result.netNode.set(net, node);
+    // A link joins two ports; where it reaches is the nets those ports sit on.
+    const portNet = new Map(design.ports.map(port => [port.id, port.net]));
+    result.linkNets = new Map(design.links.map(link => [link.id, [portNet.get(link.a), portNet.get(link.b)]]));
     for (const port of design.ports) {
       if (!result.instancePorts.has(port.instance)) result.instancePorts.set(port.instance, []);
       result.instancePorts.get(port.instance).push(port);
@@ -199,7 +210,23 @@ const PF = (() => {
       if (!result.boundaryScopes.has(access.scope)) result.boundaryScopes.set(access.scope, []);
       result.boundaryScopes.get(access.scope).push(access);
     }
+    result.read = readModel(design);
+    result.mates = result.read?.mates || [];
+    if (result.read) for (const instance of design.instances) {
+      const facts = result.read.instances?.[instance.path];
+      if (facts) factsOf.set(instance, facts);
+    }
     return result;
+  }
+  // Whether two accesses are the two halves of a mated pair: the graph derived
+  // a mate between the components behind them. Graphs without a read model can
+  // only say that both sides were declared connectors.
+  function mated(idx, a, b) {
+    if (!a || !b) return false;
+    if (!idx?.read) return a.kind === "connector" && b.kind === "connector";
+    const owns = (access, path) => (access.owners || []).includes(path);
+    return idx.mates.some(mate => mate.connectors.some(path => owns(a, path)) &&
+      mate.connectors.some(path => owns(b, path)));
   }
   // What a boundary access is called on a drawing: the physical group where one
   // is declared, and the interface itself where none is.
@@ -207,7 +234,9 @@ const PF = (() => {
     ? `${localName(access.endpoint.instance)}.${access.endpoint.name}` : access.io;
   const ACCESS_KINDS = {interface: "Interface", connector: "Connector", terminals: "Terminals",
     leads: "Leads", entry: "Entry", pads: "Pads", port: "Port"};
-  const accessKind = kind => ACCESS_KINDS[kind] || "Interface";
+  // Access kinds are library vocabulary: known ones read as written here, any
+  // other as the library spelled it.
+  const accessKind = kind => ACCESS_KINDS[kind] || humanize(kind) || "Interface";
   const boundariesOf = (idx, scope) => idx.boundaryScopes.get(scope) || [];
   // The contacts an access actually exposes, in the group's own order. The
   // others stay in `contacts`: a connector does not lose a pin by not using it.
@@ -220,7 +249,7 @@ const PF = (() => {
     return (instance?.representations || []).map(id => idx.representations.get(id) || {id, missing: true});
   }
   // Resolve references by their indexes. Encoded IDs are opaque, including
-  // bundle names, segment ordinals, and local layout IDs.
+  // bundle names, link ordinals, and local layout IDs.
   function subject(idx, ref) {
     if (typeof ref === "string") {
       const kind = kinds.find(kind => idx[kind].has(ref));
@@ -231,9 +260,8 @@ const PF = (() => {
     if (kind === "instances" && record) {
       owners = [id];
       nets = idx.design.ports.filter(p => within(p.instance,id)).map(p => p.net);
-      nets.push(...idx.design.segments.filter(s=>within(s.owner,id)).flatMap(s=>[s.a,s.b]));
     } else if (kind === "ports" && record) { owners=[record.instance]; nets=[record.net]; }
-    else if (kind === "segments" && record) { owners=[record.owner]; nets=[record.a,record.b]; }
+    else if (kind === "links" && record) { owners=[record.component]; nets=linkNets(idx,record); }
     else if (["nets","bundles","nodes"].includes(kind) && record) {
       nets = kind === "nodes" ? record.nets : bindingNets(idx,id);
       owners = nets.flatMap(net => [idx.nets.get(net)?.owner,
@@ -304,6 +332,15 @@ const PF = (() => {
       for (const one of boundaryAccess(before)) access.set(one.id, one);
     for (const one of boundaryAccess(after)) access.set(one.id, one);
     result.boundaries = {version: after.boundaries?.version ?? 0, access: [...access.values()]};
+    // The read model is unioned the same way: each snapshot's own answer, the
+    // current one winning where both have one.
+    if (readModel(after)) {
+      const same = readModel(before)?.version === after.read.version;
+      const mates = new Map((same ? before.read.mates || [] : []).map(m => [m.id, m]));
+      for (const mate of after.read.mates || []) mates.set(mate.id, mate);
+      result.read = {...after.read, mates: [...mates.values()],
+        instances: {...(same ? before.read.instances : {}), ...after.read.instances}};
+    }
     const symbols = new Map((before?.symbols || []).map(s => [s.id, s]));
     for (const symbol of after.symbols || []) symbols.set(symbol.id, symbol);
     for (const kind of kinds) {
@@ -359,15 +396,15 @@ const PF = (() => {
   }
   // The individual conductors a connection carries, with the physical facts the
   // graph already holds. A connection never invents continuity: rows come from
-  // its own segments, or from its nets when nothing physical carries them.
+  // its own links, or from its nets when nothing physical carries them.
   function conductors(idx, edge) {
     const label = net => (idx.nets.get(net)?.name || net).replace(/^io\./, "");
-    if (edge.segments.length) return edge.segments.map(id => {
-      const segment = idx.segments.get(id);
-      return {name: circuitName(idx, [label(segment.a), label(segment.b)], [segment.a, segment.b]),
-        segment: id, kind: segment.kind, attrs: segment.attrs || {}, nets: [segment.a, segment.b], owner: segment.owner};
+    if (edge.links.length) return edge.links.map(id => {
+      const link = idx.links.get(id), nets = linkNets(idx, link);
+      return {name: circuitName(idx, nets.map(label), nets),
+        link: id, kind: link.kind || link.role, role: link.role, attrs: link.attrs || {}, nets, owner: link.component};
     });
-    return edge.nets.map(net => ({name: label(net), segment: null, kind: null, attrs: {}, nets: [net], owner: null}));
+    return edge.nets.map(net => ({name: label(net), link: null, kind: null, role: null, attrs: {}, nets: [net], owner: null}));
   }
   function search(idx, query) {
     const q = query.trim().toLowerCase();
@@ -415,7 +452,9 @@ const PF = (() => {
   // Project one module onto immediate children. Wires, cables and tubes can
   // fold into connections. Internal continuity alone does not make hardware a
   // wire: terminal blocks, contacts and splices keep their bodies and pins.
-  const CONDUCTOR_KINDS = ["wire", "core", "shield", "drain", "tube", "hose"];
+  // Whether a link is material that runs somewhere is its role, never its kind.
+  const routed = link => link.role === "conductor" || link.role === "screen";
+  const linkNets = (idx, link) => idx.linkNets.get(link.id) || [];
   // Hardware that links exactly two things is a connection; everything else is
   // a place. An author can say which it is. An assembly is never folded away by
   // this rule: a harness is a body in the drawing that answers connectivity.
@@ -423,11 +462,10 @@ const PF = (() => {
     const descendants = idx.design.instances.filter(i => within(i.path, child.path));
     const leaves = descendants.filter(i => i.kind === "component");
     if (descendants.some(i => i.assembly) || !leaves.length || !leaves.every(i => i.edge)) return false;
-    const declared = child.properties?.viewer?.draw;
+    const declared = child.presentation?.draw;
     if (declared === "box") return false;
-    const segments = idx.design.segments.filter(segment => within(segment.owner, child.path));
-    if (declared !== "connection" && (!segments.length ||
-        !segments.every(segment => CONDUCTOR_KINDS.includes(segment.kind)))) return false;
+    const owned = idx.design.links.filter(link => within(link.component, child.path));
+    if (declared !== "connection" && (!owned.length || !owned.every(routed))) return false;
     const linked = new Set();
     for (const boxes of touching.values()) if (boxes.has(child.path)) for (const box of boxes) if (box !== child.path) linked.add(box);
     return declared === "connection" || linked.size === 2;
@@ -542,7 +580,7 @@ const PF = (() => {
     }));
   }
   // Which of a carrier's ends its own conductors actually join, and what runs
-  // between them. Continuity is followed only through segments the carrier owns:
+  // between them. Continuity is followed only through links the carrier owns:
   // a potential that carries on past a terminal strip outside says nothing about
   // what this carrier contains, and two ends common outside it are not joined
   // inside it.
@@ -555,19 +593,20 @@ const PF = (() => {
     };
     const join = (a, b) => { add(a); add(b); const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
     for (const port of idx.design.ports) if (within(port.instance, path)) add(port.net);
-    const owned = idx.design.segments.filter(segment => within(segment.owner, path));
-    for (const segment of owned) join(segment.a, segment.b);
+    const owned = idx.design.links.filter(link => within(link.component, path));
+    for (const link of owned) join(...linkNets(idx, link));
     const groups = new Map();
     const group = net => {
       const root = find(net);
       if (!groups.has(root)) groups.set(root, {ends: new Set(), nets: new Set(), ports: new Set(), conductors: 0});
       return groups.get(root);
     };
-    for (const segment of owned) {
-      if (!parent.has(segment.a)) continue;
-      const found = group(segment.a);
-      found.nets.add(segment.a); found.nets.add(segment.b);
-      if (CONDUCTOR_KINDS.includes(segment.kind)) found.conductors += 1;
+    for (const link of owned) {
+      const [a, b] = linkNets(idx, link);
+      if (!parent.has(a)) continue;
+      const found = group(a);
+      found.nets.add(a); found.nets.add(b);
+      if (routed(link)) found.conductors += 1;
     }
     for (const port of idx.design.ports) if (parent.has(port.net) && within(port.instance, path)) {
       const found = group(port.net);
@@ -592,11 +631,11 @@ const PF = (() => {
   // Exactly what a carrier contains, from its own subtree. These are the graph's
   // own IDs, so following one of them is following the conductor itself.
   function members(idx, path) {
-    const ports = new Set(), nets = new Set(), segments = new Set();
+    const ports = new Set(), nets = new Set(), links = new Set();
     for (const port of idx.design.ports) if (within(port.instance, path)) { ports.add(port.id); nets.add(port.net); }
-    for (const segment of idx.design.segments) if (within(segment.owner, path)) segments.add(segment.id);
-    return {ports, nets, segments,
-      conductors: idx.design.segments.filter(s => within(s.owner, path) && CONDUCTOR_KINDS.includes(s.kind)).length};
+    for (const link of idx.design.links) if (within(link.component, path)) links.add(link.id);
+    return {ports, nets, links,
+      conductors: idx.design.links.filter(l => within(l.component, path) && routed(l)).length};
   }
   function project(idx, scope) {
     const children = idx.design.instances.filter(i => i.parent === scope);
@@ -645,16 +684,17 @@ const PF = (() => {
     }
     const byNet = new Map();
     for (const lead of leads) { if (!byNet.has(lead.net)) byNet.set(lead.net, []); byNet.get(lead.net).push(lead); }
-    const visibleSegments = idx.design.segments.filter(segment => {
-      if (!within(segment.owner, scope)) return false;
-      return !boxes.some(box => !box.boundary && box.instance && within(segment.owner, box.id));
+    const visibleLinks = idx.design.links.filter(link => {
+      if (!within(link.component, scope)) return false;
+      return !boxes.some(box => !box.boundary && box.instance && within(link.component, box.id));
     });
-    const links = [];
-    for (const [net, group] of byNet) for (const other of group.slice(1)) links.push({a: group[0], b: other, nets: [net]});
-    // Keep invisible segment endpoints as junctions rather than inventing a
+    const runs = [];
+    for (const [net, group] of byNet) for (const other of group.slice(1)) runs.push({a: group[0], b: other, nets: [net]});
+    // Keep invisible link endpoints as junctions rather than inventing a
     // connection to another port on the same component.
-    for (const segment of visibleSegments) {
-      const ends = [segment.a, segment.b].map(net => {
+    for (const link of visibleLinks) {
+      const nets = linkNets(idx, link);
+      const ends = nets.map(net => {
         if (byNet.get(net)?.length) return byNet.get(net)[0];
         const box = {id: `junction:${net}`, junction: true, sockets: []};
         boxes.push(box); byId.set(box.id, box);
@@ -662,7 +702,7 @@ const PF = (() => {
         byNet.set(net, [lead]);
         return lead;
       });
-      links.push({a: ends[0], b: ends[1], nets: [segment.a, segment.b], segment});
+      runs.push({a: ends[0], b: ends[1], nets, link});
     }
     // Products keep their connections bundled: their internals are not on this
     // sheet, so an eight-core link to one of them is one connection, not eight.
@@ -671,7 +711,7 @@ const PF = (() => {
     const product = box => !box?.boundary && !!box?.instance?.assembly;
     const bundled = new Set();
     for (const [net, group] of byNet) if (group.some(lead => product(byId.get(lead.box)))) bundled.add(net);
-    for (const link of links) if (link.nets.some(net => bundled.has(net))) for (const net of link.nets) bundled.add(net);
+    for (const run of runs) if (run.nets.some(net => bundled.has(net))) for (const net of run.nets) bundled.add(net);
     const sockets = new Map();
     function contact(lead) {
       const box = byId.get(lead.box), aggregate = bundled.has(lead.net);
@@ -689,16 +729,16 @@ const PF = (() => {
       return socket;
     }
     const edges = new Map();
-    for (const link of links) {
-      const a = contact(link.a), b = contact(link.b);
-      if (a.id === b.id && !link.segment) continue;
-      const domain = idx.nets.get(link.nets[0])?.domain;
-      const key = JSON.stringify([[a.id, b.id].sort(), link.segment?.owner || "net", domain]);
-      if (!edges.has(key)) edges.set(key, {id: `edge:${edges.size}`, a: a.id, b: b.id, nets: [], segments: [],
-        owner: link.segment?.owner || null, contacts: [link.a.name, link.b.name], domain});
+    for (const run of runs) {
+      const a = contact(run.a), b = contact(run.b);
+      if (a.id === b.id && !run.link) continue;
+      const domain = idx.nets.get(run.nets[0])?.domain;
+      const key = JSON.stringify([[a.id, b.id].sort(), run.link?.component || "net", domain]);
+      if (!edges.has(key)) edges.set(key, {id: `edge:${edges.size}`, a: a.id, b: b.id, nets: [], links: [],
+        owner: run.link?.component || null, contacts: [run.a.name, run.b.name], domain});
       const edge = edges.get(key);
-      edge.nets.push(...link.nets);
-      if (link.segment) edge.segments.push(link.segment.id);
+      edge.nets.push(...run.nets);
+      if (run.link) edge.links.push(run.link.id);
     }
     // A component that stays a place keeps every pin it has. A spare terminal
     // on a strip is somewhere a wire can land, and a block drawn with one of
@@ -712,7 +752,7 @@ const PF = (() => {
     for (const item of edges.values()) {
       item.nets = [...new Set(item.nets)];
       item.bundle = sockets.get(item.a).bundle || sockets.get(item.b).bundle;
-      item.conductors = item.segments.length || item.nets.length;
+      item.conductors = item.links.length || item.nets.length;
       if (item.owner) {
         const instance = idx.instances.get(item.owner);
         item.carrier = instance?.parent && folded.has(instance.parent) ? instance.parent : item.owner;
@@ -779,7 +819,6 @@ const PF = (() => {
   // sits, where the bundle divides, and which run carries what. Every identity
   // here comes from the records the schematic already uses — a loom is another
   // drawing of the same instances, ports, and conductors, never a second set.
-  const routedKinds = ["core","wire","drain","shield"];
   function loom(idx, scope) {
     const layout = idx.instances.get(scope)?.layout;
     if (!layout) return null;
@@ -789,9 +828,9 @@ const PF = (() => {
         rotation: placement.rotation || 0, label: placement.label || null, instance: placement.instance});
     for (const branch of layout.branches || [])
       points.set(branch.id, {id: branch.id, kind: "branch", at: branch.at, label: branch.label || null});
-    const conductorsOf = path => idx.design.segments
-      .filter(segment => segment.owner === path && routedKinds.includes(segment.kind))
-      .map(segment => ({owner: path, segment}));
+    const conductorsOf = path => idx.design.links
+      .filter(link => link.component === path && routed(link))
+      .map(link => ({owner: path, link, nets: linkNets(idx, link)}));
     const carried = new Map();
     const sections = (layout.sections || []).map(section => {
       for (const path of section.carries || []) {
@@ -804,9 +843,9 @@ const PF = (() => {
     // Hardware inside the assembly that carries conductors. What no section
     // carries is named rather than left out: a wire nobody routed is a fact
     // about the design, not an absence in the drawing.
-    const inside = [...new Set(idx.design.segments
-      .filter(segment => routedKinds.includes(segment.kind) && segment.owner !== scope && within(segment.owner, scope))
-      .map(segment => segment.owner))].sort();
+    const inside = [...new Set(idx.design.links
+      .filter(link => routed(link) && link.component !== scope && within(link.component, scope))
+      .map(link => link.component))].sort();
     const at = axis => [...points.values()].map(point => point.at[axis]);
     const bounds = points.size
       ? {minX: Math.min(...at(0)), maxX: Math.max(...at(0)), minY: Math.min(...at(1)), maxY: Math.max(...at(1))}
@@ -850,7 +889,7 @@ const PF = (() => {
   // once: after that the toggles are the reader's, and entering a cabinet is
   // not an occasion to change what they asked to see.
   function initialDomains(idx, path) {
-    const declared = idx.instances.get(path)?.properties?.viewer?.lens;
+    const declared = idx.instances.get(path)?.presentation?.lens;
     return Object.hasOwn(lenses, declared) ? domainsForLens(declared) : new Set(DOMAINS);
   }
   // Display swatches, not a core-assignment standard or inferred wire material.
@@ -866,18 +905,19 @@ const PF = (() => {
     return {colours:parts.map(p=>wireSwatches[p]),inks:parts.map(p=>`var(--wire-${p},${wireSwatches[p]})`),label:parts.join('/')};
   }
   function edgeColour(idx, edge) {
-    if (edge.conductors > 1 || edge.segments.length > 1)
+    if (edge.conductors > 1 || edge.links.length > 1)
       return {colours:[],label:'Multiple conductors — expand to inspect colours'};
-    const physical=s=>['core','wire','drain'].includes(s.kind);
-    const direct=edge.segments.map(id=>idx.segments.get(id)).filter(Boolean);
+    // Only a conductor has a colour of its own; a screen or a contact does not.
+    const physical=l=>l.role === 'conductor';
+    const direct=edge.links.map(id=>idx.links.get(id)).filter(Boolean);
     if (direct.length) return physical(direct[0]) ? wireColour(direct[0].attrs?.colour)
-      : {colours:[],label:direct[0].kind};
+      : {colours:[],label:direct[0].kind || direct[0].role};
     // A termination stub may inherit its one adjacent conductor, never an
     // entire potential's colour or a colour across a splice/terminal.
-    const adjacent=idx.design.segments.filter(s=>physical(s) && edge.nets.some(n=>s.a===n||s.b===n));
+    const adjacent=idx.design.links.filter(l=>physical(l) && linkNets(idx,l).some(n=>edge.nets.includes(n)));
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, index, linkNets, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, mated, READ_VERSION, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

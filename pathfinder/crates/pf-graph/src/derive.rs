@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
-use crate::{Binding, Design, InstanceKind, Layout, Node, Representation, Shape, Symbol};
+use crate::{
+    Binding, Design, InstanceKind, Layout, Node, Representation, Shape, Symbol, IR_VERSION,
+};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum GraphError {
@@ -397,18 +399,20 @@ impl Design {
     /// Validate authored records. Derived nodes, net port lists, and edge markers
     /// are rebuilt by `derive_nodes`, never treated as the source of truth.
     pub fn validate(&self) -> Result<(), GraphError> {
-        if self.version != 0 {
+        if self.version != IR_VERSION {
             return Err(invalid(
                 &self.root,
-                format!("unsupported IR version {}", self.version),
+                format!(
+                    "unsupported IR version {}; this build reads version {IR_VERSION}, so rebuild the design from its source",
+                    self.version
+                ),
             ));
         }
         let instances = index(&self.instances, "instance", |x| &x.path)?;
         let nets = index(&self.nets, "net", |x| &x.id)?;
         let bundles = index(&self.bundles, "bundle", |x| &x.id)?;
-        index(&self.ports, "port", |x| &x.id)?;
-        index(&self.segments, "segment", |x| &x.id)?;
-        index(&self.faces, "face", |x| &x.bundle)?;
+        let ports = index(&self.ports, "port", |x| &x.id)?;
+        index(&self.links, "link", |x| &x.id)?;
         let symbols = index(&self.symbols, "symbol", |x| &x.id)?;
         for symbol in &self.symbols {
             symbol.check()?;
@@ -500,7 +504,7 @@ impl Design {
             // A cavity is housing geometry and a port is an electrical
             // connection; the termination record is the only thing that
             // crosses between them, so it is the only one checked against pins.
-            if let Some(mating) = &instance.mating {
+            if let Some(mating) = instance.mating.as_ref().and_then(|m| m.interface.as_ref()) {
                 let known = contacts.get(instance.path.as_str());
                 for (cavity, port) in &mating.terminations {
                     if !mating.cavities.contains(cavity) {
@@ -569,6 +573,33 @@ impl Design {
                     "only modules have io and assembly declarations",
                 ));
             }
+            // Invariant 7: an extension aspect is stored unchecked, but under a
+            // name that says which library owns it.
+            for key in instance.extensions.keys() {
+                if !key
+                    .split_once('.')
+                    .is_some_and(|(library, name)| !library.is_empty() && !name.is_empty())
+                {
+                    return Err(invalid(
+                        &instance.path,
+                        format!(
+                            "extension aspect {key:?} needs a namespaced name such as library.name"
+                        ),
+                    ));
+                }
+            }
+            if let Some(draw) = instance
+                .presentation
+                .as_ref()
+                .and_then(|p| p.draw.as_deref())
+            {
+                if !matches!(draw, "box" | "connection") {
+                    return Err(invalid(
+                        &instance.path,
+                        format!("unknown presentation draw {draw:?}; expected box or connection"),
+                    ));
+                }
+            }
         }
         for net in &self.nets {
             let owner = instances
@@ -598,22 +629,45 @@ impl Design {
                 return Err(invalid(&port.id, "port and net domains must agree"));
             }
         }
-        for segment in &self.segments {
-            if !instances.contains_key(segment.owner.as_str()) {
-                return Err(unknown(&segment.id, "owner instance", &segment.owner));
+        // A link is inside one component: both of its ends are that
+        // component's own ports, they are two different ports, and they are in
+        // one domain. Anything else would join things no part joins.
+        for link in &self.links {
+            let owner = instances
+                .get(link.component.as_str())
+                .ok_or_else(|| unknown(&link.id, "component", &link.component))?;
+            if owner.kind != InstanceKind::Component {
+                return Err(invalid(&link.id, "links belong to components"));
             }
-            let a = nets
-                .get(segment.a.as_str())
-                .ok_or_else(|| unknown(&segment.id, "net", &segment.a))?;
-            let b = nets
-                .get(segment.b.as_str())
-                .ok_or_else(|| unknown(&segment.id, "net", &segment.b))?;
-            if a.domain != b.domain {
+            if link.a == link.b {
+                return Err(invalid(&link.id, "a link joins two different ports"));
+            }
+            let mut ends = vec![];
+            for end in [&link.a, &link.b] {
+                let port = ports
+                    .get(end.as_str())
+                    .ok_or_else(|| unknown(&link.id, "port", end))?;
+                if port.instance != link.component {
+                    return Err(invalid(
+                        &link.id,
+                        format!("{end} is not a port of {}", link.component),
+                    ));
+                }
+                ends.push(port);
+            }
+            if ends[0].domain != ends[1].domain {
                 return Err(GraphError::DomainMismatch {
-                    at: segment.id.clone(),
-                    a: a.id.clone(),
-                    b: b.id.clone(),
+                    at: link.id.clone(),
+                    a: link.a.clone(),
+                    b: link.b.clone(),
                 });
+            }
+            if link
+                .kind
+                .as_deref()
+                .is_some_and(|kind| kind.trim().is_empty())
+            {
+                return Err(invalid(&link.id, "a link kind, when given, is not blank"));
             }
         }
         fn binding(value: &Binding, at: &str, refs: &BTreeSet<&str>) -> Result<(), GraphError> {
@@ -637,63 +691,10 @@ impl Design {
                 binding(value, &bundle.id, &refs)?;
             }
         }
-        for face in &self.faces {
-            if !bundles.contains_key(face.bundle.as_str()) {
-                return Err(unknown(&face.bundle, "bundle", &face.bundle));
-            }
-            for connector in &face.connectors {
-                if !instances.contains_key(connector.instance.as_str()) {
-                    return Err(unknown(
-                        &face.bundle,
-                        "connector instance",
-                        &connector.instance,
-                    ));
-                }
-                if face
-                    .connectors
-                    .iter()
-                    .any(|other| other.pinout != connector.pinout)
-                {
-                    return Err(invalid(
-                        &face.bundle,
-                        "mating connector pin allocations disagree",
-                    ));
-                }
-                if !connector.pinout.is_empty() {
-                    let fields = &bundles[face.bundle.as_str()].fields;
-                    if !connector.pinout.keys().eq(fields.keys()) {
-                        return Err(invalid(
-                            &connector.instance,
-                            "pin allocation must cover every face field",
-                        ));
-                    }
-                    let mut used = BTreeSet::new();
-                    for (field, pin) in &connector.pinout {
-                        if pin.trim().is_empty() || !used.insert(pin) {
-                            return Err(invalid(
-                                &connector.instance,
-                                "empty or duplicate physical contact",
-                            ));
-                        }
-                        let port_id = format!("{}:face.{pin}", connector.instance);
-                        let Some(port) = self.ports.iter().find(|port| port.id == port_id) else {
-                            return Err(unknown(
-                                &connector.instance,
-                                "allocated contact",
-                                &port_id,
-                            ));
-                        };
-                        if fields[field] != Binding::Ref(port.net.clone()) {
-                            return Err(invalid(
-                                &port_id,
-                                "allocated contact does not carry its face field",
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        self.validate_endpoints()?;
+        self.validate_mating()?;
+        self.validate_provenance()?;
+        self.validate_requirements()?;
+        self.validate_access()?;
         Ok(())
     }
 
@@ -709,21 +710,25 @@ impl Design {
         self.ports.sort_by(|a, b| a.id.cmp(&b.id));
         self.nets.sort_by(|a, b| a.id.cmp(&b.id));
         self.bundles.sort_by(|a, b| a.id.cmp(&b.id));
-        self.segments.sort_by(|a, b| a.id.cmp(&b.id));
-        self.faces.sort_by(|a, b| a.bundle.cmp(&b.bundle));
+        self.links.sort_by(|a, b| a.id.cmp(&b.id));
         self.symbols.sort_by(|a, b| a.id.cmp(&b.id));
-        for face in &mut self.faces {
-            face.connectors.sort_by(|a, b| a.instance.cmp(&b.instance));
-        }
         let indices: BTreeMap<_, _> = self
             .nets
             .iter()
             .enumerate()
             .map(|(i, n)| (n.id.clone(), i))
             .collect();
+        let port_nets: BTreeMap<&str, &str> = self
+            .ports
+            .iter()
+            .map(|p| (p.id.as_str(), p.net.as_str()))
+            .collect();
         let mut uf = UnionFind::new(self.nets.len());
-        for segment in &self.segments {
-            uf.join(indices[&segment.a], indices[&segment.b]);
+        for link in &self.links {
+            uf.join(
+                indices[port_nets[link.a.as_str()]],
+                indices[port_nets[link.b.as_str()]],
+            );
         }
         for net in &mut self.nets {
             net.ports.clear();
@@ -753,12 +758,15 @@ impl Design {
             })
             .collect();
         self.nodes.sort_by(|a, b| a.id.cmp(&b.id));
+        // A component whose every port is the end of one of its own links is
+        // nothing but those links, so it can be drawn as an edge. A connector
+        // is a place two harnesses meet, however it is built inside.
         for instance in &mut self.instances {
-            let ends: BTreeSet<_> = self
-                .segments
+            let ends: BTreeSet<&str> = self
+                .links
                 .iter()
-                .filter(|s| s.owner == instance.path)
-                .flat_map(|s| [&s.a, &s.b])
+                .filter(|l| l.component == instance.path)
+                .flat_map(|l| [l.a.as_str(), l.b.as_str()])
                 .collect();
             let ports: Vec<_> = self
                 .ports
@@ -766,14 +774,10 @@ impl Design {
                 .filter(|p| p.instance == instance.path)
                 .collect();
             instance.edge = instance.kind == InstanceKind::Component
-                && instance.declarations.is_empty()
-                && !self
-                    .faces
-                    .iter()
-                    .any(|face| face.connectors.iter().any(|c| c.instance == instance.path))
+                && !instance.mating.as_ref().is_some_and(|m| m.gender.is_some())
                 && !ends.is_empty()
                 && !ports.is_empty()
-                && ports.iter().all(|p| ends.contains(&p.net));
+                && ports.iter().all(|p| ends.contains(p.id.as_str()));
         }
         Ok(())
     }

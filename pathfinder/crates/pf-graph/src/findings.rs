@@ -31,8 +31,8 @@ impl Design {
                         .chain([n.owner.clone()])
                         .collect(),
                 ))
-            } else if let Some(s) = self.segments.iter().find(|s| s.id == *id) {
-                Some((SubjectKind::Segments, vec![s.owner.clone()]))
+            } else if let Some(l) = self.links.iter().find(|l| l.id == *id) {
+                Some((SubjectKind::Links, vec![l.component.clone()]))
             } else {
                 self.bundles.iter().find(|b| b.id == *id).map(|b| {
                     (
@@ -64,6 +64,8 @@ impl Design {
         coverage.sort();
         coverage.dedup();
         let mut net_ids = vec![];
+        // A link's ends are ports of its own component, so the component's
+        // ports already name every net a link touches.
         for subject in &subjects {
             match subject.kind {
                 SubjectKind::Instances => {
@@ -76,12 +78,6 @@ impl Design {
                             .filter(|p| inside(&p.instance))
                             .map(|p| p.net.clone()),
                     );
-                    net_ids.extend(
-                        self.segments
-                            .iter()
-                            .filter(|s| inside(&s.owner))
-                            .flat_map(|s| [s.a.clone(), s.b.clone()]),
-                    );
                 }
                 SubjectKind::Ports => net_ids.extend(
                     self.ports
@@ -89,12 +85,20 @@ impl Design {
                         .filter(|p| p.id == subject.id)
                         .map(|p| p.net.clone()),
                 ),
-                SubjectKind::Segments => net_ids.extend(
-                    self.segments
+                SubjectKind::Links => {
+                    let ends: Vec<&str> = self
+                        .links
                         .iter()
-                        .filter(|s| s.id == subject.id)
-                        .flat_map(|s| [s.a.clone(), s.b.clone()]),
-                ),
+                        .filter(|l| l.id == subject.id)
+                        .flat_map(|l| [l.a.as_str(), l.b.as_str()])
+                        .collect();
+                    net_ids.extend(
+                        self.ports
+                            .iter()
+                            .filter(|p| ends.contains(&p.id.as_str()))
+                            .map(|p| p.net.clone()),
+                    );
+                }
                 SubjectKind::Nets | SubjectKind::Bundles => net_ids.extend(binding_nets(
                     self,
                     &Binding::Ref(subject.id.clone()),

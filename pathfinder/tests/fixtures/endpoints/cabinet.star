@@ -1,6 +1,6 @@
 ITF = config("ITF", Interface)
 field = io("field", ITF)
 PCB = Module("board.star")
-PCB(name = "PCB", ITF = ITF, field = field)
+board = PCB(name = "PCB", ITF = ITF, field = field)
 Cabinet()
-expose("field", at = "PCB.field", kind = "entry")
+expose("field", at = board, kind = "entry")

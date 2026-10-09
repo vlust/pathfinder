@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Context};
 use pf_graph::{
-    Attributes, Domain, Fill, InstanceKind, Landmark, MatingInterface, Part, PinRegion,
-    Representation, Shape, Stroke, Symbol, SymbolRef, ViewKind,
+    Attributes, Domain, Fill, InstanceKind, Landmark, LinkRole, Mating, MatingInterface, Part,
+    PinRegion, Presentation, Representation, Shape, Stroke, Symbol, SymbolRef, TypeAspect,
+    ViewKind,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -22,8 +23,10 @@ use starlark::{
 };
 
 use crate::{
-    values::{ComponentValue, NetValue, PartValue, RepresentationValue, SegmentValue, SymbolValue},
-    PendingSegment, Store,
+    values::{
+        ComponentValue, LinkValue, NetValue, PartValue, PortValue, RepresentationValue, SymbolValue,
+    },
+    Store,
 };
 
 /// The drawing lenses a symbol attachment may name, alongside "default".
@@ -86,10 +89,14 @@ fn net(domain: Domain, name: Option<Value>, eval: &Evaluator) -> anyhow::Result<
     Ok(NetValue { id, domain })
 }
 
-fn net_value(value: Value) -> anyhow::Result<NetValue> {
+/// A connection is made to a net, and a port stands for the net it is on.
+pub(crate) fn net_value(value: Value) -> anyhow::Result<NetValue> {
+    if let Some(port) = value.downcast_ref::<PortValue>() {
+        return Ok(port.net.clone());
+    }
     value.downcast_ref::<NetValue>().cloned().ok_or_else(|| {
         anyhow!(
-            "expected a Net, Line, or component port handle; got {}",
+            "expected a Net, Line, or component port; got {}",
             value.get_type()
         )
     })
@@ -154,7 +161,7 @@ pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json:
     Ok(serde_json::Value::Object(result))
 }
 
-fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<Attributes> {
+pub(crate) fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<Attributes> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
         return Ok(Attributes::new());
     };
@@ -558,42 +565,39 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         quantity(value, "DN", heap)
     }
 
-    fn segment(
-        a: Value,
-        b: Value,
-        #[starlark(require = named, default = "wire")] kind: &str,
+    /// Declare a link between two of a component's own pins, by the names the
+    /// component gives them: `link("A.1", "B.1", role = "conductor", kind =
+    /// "core", gauge = mm2(0.5))`. The role is what the link physically is —
+    /// `conductor`, `screen` or `contact` — and `kind` describes it for a
+    /// reader. Pass it to `Component(links = [...])`; it is data until then.
+    fn link(
+        a: &str,
+        b: &str,
+        #[starlark(require = named, default = "conductor")] role: &str,
+        #[starlark(require = named)] kind: Option<&str>,
         #[starlark(kwargs)] kwargs: Value,
-        eval: &mut Evaluator,
-    ) -> anyhow::Result<SegmentValue> {
-        let a = net_value(a)?;
-        let b = net_value(b)?;
+    ) -> anyhow::Result<LinkValue> {
+        let role = match role {
+            "conductor" => LinkRole::Conductor,
+            "screen" => LinkRole::Screen,
+            "contact" => LinkRole::Contact,
+            other => bail!("unknown link role {other:?}; expected conductor, screen, or contact"),
+        };
         ensure!(
-            a.domain == b.domain,
-            "cannot connect nets from different domains ({}, {})",
-            a.id,
-            b.id
+            kind.is_none_or(|kind| !kind.trim().is_empty()),
+            "link kind must not be blank"
         );
-        ensure!(!kind.is_empty(), "segment kind must not be empty");
-        let attrs = attributes(Some(kwargs), "segment")?;
-        let at = eval
-            .call_stack_top_location()
-            .map(|span| span.to_string())
-            .unwrap_or_default();
-        let store = store(eval)?;
-        store.require_instance()?;
-        let mut state = store.state.borrow_mut();
-        let token = state.segments.len();
-        let author = state.builder.current_instance().path.clone();
-        state.segments.push(PendingSegment {
-            a,
-            b,
-            kind: kind.into(),
-            attrs,
-            at,
-            author,
-            owner: None,
-        });
-        Ok(SegmentValue { token })
+        ensure!(
+            a != b,
+            "a link joins two pins; {a:?} cannot be both of its ends"
+        );
+        Ok(LinkValue {
+            a: a.to_owned(),
+            b: b.to_owned(),
+            role,
+            kind: kind.map(|kind| kind.trim().to_owned()),
+            attrs: attributes(Some(kwargs), "link")?,
+        })
     }
 
     fn Component(
@@ -601,20 +605,36 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] pins: Option<Value>,
         #[starlark(require = named)] pin_aliases: Option<Value>,
         #[starlark(require = named)] part: Option<Value>,
-        #[starlark(require = named)] segments: Option<Value>,
-        #[starlark(require = named)] properties: Option<Value>,
+        #[starlark(require = named)] links: Option<Value>,
+        #[starlark(require = named)] attributes: Option<Value>,
+        #[starlark(require = named)] r#type: Option<Value>,
+        #[starlark(require = named)] purpose: Option<Value>,
         #[starlark(require = named)] tag: Option<Value>,
-        #[starlark(require = named)] prefix: Option<&str>,
         #[starlark(require = named)] doc: Option<&str>,
         #[starlark(require = named)] symbol: Option<Value>,
         #[starlark(require = named)] representations: Option<Value>,
         #[starlark(require = named)] mating: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
-        let mut properties = attributes(properties, "properties")?;
-        if let Some(prefix) = prefix {
-            properties.insert("prefix".into(), prefix.into());
-        }
+        let attributes = self::attributes(attributes, "attributes")?;
+        // The `type` aspect is what a ComponentType states about every
+        // instance; a hand-written component has none.
+        let component_type = r#type
+            .filter(|v| !v.is_none())
+            .map(|value| -> anyhow::Result<TypeAspect> {
+                serde_json::from_value(metadata(value, 0)?)
+                    .context("type must be a dictionary of name, schema, and datasheet")
+            })
+            .transpose()?;
+        let presentation = optional_string(purpose, "purpose")?
+            .map(|purpose| -> anyhow::Result<Presentation> {
+                ensure!(!purpose.trim().is_empty(), "purpose must not be empty");
+                Ok(Presentation {
+                    purpose: Some(purpose.trim().into()),
+                    ..Presentation::default()
+                })
+            })
+            .transpose()?;
         let tag = optional_string(tag, "tag")?;
         let doc = doc
             .map(|text| {
@@ -690,21 +710,22 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 }
             }
         }
-        let mut tokens = vec![];
-        if let Some(segments) = segments.filter(|v| !v.is_none()) {
-            let list = ListRef::from_value(segments)
-                .ok_or_else(|| anyhow!("segments must be a list of segment declarations"))?;
-            let mut seen = BTreeSet::new();
+        let mut declared_links = vec![];
+        if let Some(links) = links.filter(|v| !v.is_none()) {
+            let list = ListRef::from_value(links)
+                .ok_or_else(|| anyhow!("links must be a list of link() declarations"))?;
             for value in list.iter() {
-                let token = value
-                    .downcast_ref::<SegmentValue>()
-                    .ok_or_else(|| anyhow!("segments must contain segment declarations"))?
-                    .token;
-                ensure!(
-                    seen.insert(token),
-                    "a segment cannot be attached more than once"
-                );
-                tokens.push(token);
+                let link = value
+                    .downcast_ref::<LinkValue>()
+                    .ok_or_else(|| anyhow!("links must contain link() declarations"))?
+                    .clone();
+                for end in [&link.a, &link.b] {
+                    ensure!(
+                        pin_nets.contains_key(end),
+                        "link names pin {end:?}, which is not one of this component's pins"
+                    );
+                }
+                declared_links.push(link);
             }
         }
         let store = store(eval)?;
@@ -740,24 +761,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .transpose()?;
         let filename = store.contexts.borrow().last().unwrap().label.clone();
         let mut state = store.state.borrow_mut();
-        for &token in &tokens {
-            ensure!(
-                state.segments[token].owner.is_none(),
-                "a segment cannot be attached to more than one component"
-            );
-        }
         let path = state
             .builder
             .begin_instance(name, &filename, InstanceKind::Component)?;
         {
             let instance = state.builder.current_instance_mut();
             instance.part = part;
-            instance.properties = properties;
+            instance.attributes = attributes;
+            instance.component_type = component_type;
+            instance.presentation = presentation;
             instance.tag = tag;
             instance.doc = doc;
             instance.symbol = symbol;
             instance.representations = representations;
-            instance.mating = mating;
+            instance.mating = mating.map(|interface| Mating::new(Some(interface)));
         }
         let mut pins = BTreeMap::new();
         for (pin, supplied) in pin_nets {
@@ -771,19 +788,25 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                     domain: Domain::Electrical,
                 },
             };
-            state.builder.port(&pin, &net.id)?;
-            pins.insert(pin, net);
-        }
-        for token in tokens {
-            let segment = &state.segments[token];
-            let (a, b, kind, attrs) = (
-                segment.a.id.clone(),
-                segment.b.id.clone(),
-                segment.kind.clone(),
-                segment.attrs.clone(),
+            let id = state.builder.port(&pin, &net.id)?;
+            pins.insert(
+                pin.clone(),
+                PortValue {
+                    id,
+                    component: path.clone(),
+                    name: pin,
+                    net,
+                },
             );
-            state.builder.segment(&a, &b, &kind, attrs)?;
-            state.segments[token].owner = Some(path.clone());
+        }
+        for link in declared_links {
+            state.builder.link(
+                &link.a,
+                &link.b,
+                link.role,
+                link.kind.as_deref(),
+                link.attrs,
+            )?;
         }
         state.builder.end_instance()?;
         Ok(ComponentValue {

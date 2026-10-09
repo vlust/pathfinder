@@ -18,7 +18,7 @@ fixed = {"loop_p": loop.p, "loop_n": loop.n, "fill_out": do[0].out,
     "fill_ret": do[0].ret, "vent_out": do[1].out, "vent_ret": do[1].ret}
 probe_pins = {"rtd%d_%s" % (i + 1, pole): rtd[i][pole] for i in range(n_probes) for pole in ["p", "n"]}
 internal = ITF("internal", **(fixed | probe_pins))
-Strip(name = "X2", ITF = ITF, a = field, b = internal, positions = positions)
+X2 = Strip(name = "X2", ITF = ITF, a = field, b = internal, positions = positions)
 JunctionEnclosure("ENCLOSURE")
 Cabinet(name = "JB-1")
-expose("field", at = "X2.a", kind = "entry")
+expose("field", at = X2, kind = "entry")

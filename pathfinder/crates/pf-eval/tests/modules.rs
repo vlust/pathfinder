@@ -12,21 +12,26 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 #[test]
 fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
     let project = Project::new(&[
-        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nView(lens = \"overview\")"),
-        ("part.star", "label = config(\"label\", str)\nView(kind = \"connector\", purpose = label, lens = \"electrical\", draw = \"box\")"),
+        ("plant.star", "M = Module(\"part.star\")\nM(name = \"X1\", label = \"First connector\")\nM(name = \"X2\", label = \"Second connector\")\nCabinet()\nPresentation(lens = \"overview\")"),
+        ("part.star", "label = config(\"label\", str)\nPresentation(kind = \"connector\", purpose = label, lens = \"electrical\", draw = \"box\")"),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(graph.instances.len(), 3);
     assert!(graph.ports.is_empty());
-    assert!(graph.segments.is_empty());
+    assert!(graph.links.is_empty());
     let first = graph
         .instances
         .iter()
         .find(|i| i.path == "plant/X1")
         .unwrap();
     assert_eq!(
-        first.properties["viewer"],
-        json!({"kind":"connector", "purpose":"First connector", "lens":"electrical", "draw":"box"})
+        first.presentation,
+        Some(pf_graph::Presentation {
+            kind: Some("connector".into()),
+            purpose: Some("First connector".into()),
+            lens: Some("electrical".into()),
+            draw: Some("box".into()),
+        })
     );
     assert!(first.part.is_none());
     assert!(first.assembly.is_none());
@@ -35,20 +40,26 @@ fn view_metadata_is_scoped_to_instances_and_does_not_create_hardware() {
         .iter()
         .find(|i| i.path == "plant/X2")
         .unwrap();
-    assert_eq!(second.properties["viewer"]["purpose"], "Second connector");
+    assert_eq!(
+        second.presentation.as_ref().unwrap().purpose.as_deref(),
+        Some("Second connector")
+    );
     let roundtrip: Design = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
     assert_eq!(graph, roundtrip);
 }
 
 #[test]
-fn view_rejects_invalid_or_duplicate_metadata() {
+fn presentation_rejects_invalid_or_duplicate_metadata() {
     for (source, message) in [
-        ("View()", "View needs"),
-        ("View(kind = \" \" )", "must not be empty"),
-        ("View(lens = \"schematic\")", "unknown View lens"),
+        ("Presentation()", "Presentation needs"),
+        ("Presentation(kind = \" \" )", "must not be empty"),
         (
-            "View(kind = \"connector\")\nView(lens = \"electrical\")",
-            "already declares View",
+            "Presentation(lens = \"schematic\")",
+            "unknown Presentation lens",
+        ),
+        (
+            "Presentation(kind = \"connector\")\nPresentation(lens = \"electrical\")",
+            "already declares its Presentation",
         ),
     ] {
         let error = evaluate_source("plant.star", source)
@@ -60,7 +71,7 @@ fn view_rejects_invalid_or_duplicate_metadata() {
         ("plant.star", "load(\"lib.star\", \"helper\")"),
         (
             "lib.star",
-            "View(kind = \"connector\")\ndef helper():\n    pass",
+            "Presentation(kind = \"connector\")\ndef helper():\n    pass",
         ),
     ]);
     assert!(project
@@ -221,40 +232,24 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/modules/plant.star");
     let graph = evaluate(&path).unwrap();
     assert_eq!(
-        (
-            graph.instances.len(),
-            graph.ports.len(),
-            graph.segments.len()
-        ),
-        (19, 28, 12)
+        (graph.instances.len(), graph.ports.len(), graph.links.len()),
+        (13, 28, 12)
     );
-    assert_eq!(graph.faces.len(), 2);
-    for face in &graph.faces {
-        assert_eq!(face.connectors.len(), 2);
-        assert_eq!(
-            face.connectors
-                .iter()
-                .filter(|c| c.gender == Gender::Male)
-                .count(),
-            1
-        );
-        assert_eq!(
-            face.connectors
-                .iter()
-                .filter(|c| c.gender == Gender::Female)
-                .count(),
-            1
-        );
-        for connector in &face.connectors {
-            assert!(
-                !graph
-                    .instances
-                    .iter()
-                    .find(|i| i.path == connector.instance)
-                    .unwrap()
-                    .edge
-            );
-        }
+    // Mated pairs are derived: one male and one female face on the same nets.
+    let mates = graph.mates();
+    assert_eq!(mates.len(), 2);
+    for mate in &mates {
+        assert_eq!(mate.connectors.len(), 2);
+        let genders: Vec<_> = mate
+            .connectors
+            .iter()
+            .map(|path| {
+                let instance = graph.instances.iter().find(|i| &i.path == path).unwrap();
+                assert!(!instance.edge);
+                instance.mating.as_ref().unwrap().gender.unwrap()
+            })
+            .collect();
+        assert!(genders.contains(&Gender::Male) && genders.contains(&Gender::Female));
     }
     for pin in ["1", "2"] {
         let node = graph
@@ -267,9 +262,9 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
         assert!(node.ports.contains(&format!("plant/CAB-1/A_RTD:{pin}")));
         assert_eq!(
             graph
-                .segments
+                .links
                 .iter()
-                .filter(|s| node.nets.contains(&s.a))
+                .filter(|l| node.ports.contains(&l.a))
                 .count(),
             6
         );
@@ -300,14 +295,14 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
             .iter()
             .find(|i| i.path == "plant/W-FIELD-1/W1")
             .unwrap()
-            .config["length"],
+            .attributes["length"],
         json!({"value": 18000, "unit": "mm"})
     );
     assert!(
         graph
             .instances
             .iter()
-            .find(|i| i.path == "plant/W101/W")
+            .find(|i| i.path == "plant/W101")
             .unwrap()
             .edge
     );
@@ -325,8 +320,8 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
 #[test]
 fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
     let project = Project::new(&[
-        ("plant.star", "Leaf = Module('leaf.star')\nitems = [1]\nLeaf(name='A', count=1, items=items)\nLeaf(name='B', count=2, items=items)\nComponent('Check', properties={'items': items})"),
-        ("leaf.star", "count = config('count', int, default=1)\nitems = config('items', list, default=[])\nitems.append(count)\nx = io('x', array(Net, count), optional=True)\nComponent('C', pins={str(i): x[i] for i in range(count)}, properties={'items': items})"),
+        ("plant.star", "Leaf = Module('leaf.star')\nitems = [1]\nLeaf(name='A', count=1, items=items)\nLeaf(name='B', count=2, items=items)\nComponent('Check', attributes={'items': items})"),
+        ("leaf.star", "count = config('count', int, default=1)\nitems = config('items', list, default=[])\nitems.append(count)\nx = io('x', array(Net, count), optional=True)\nComponent('C', pins={str(i): x[i] for i in range(count)}, attributes={'items': items})"),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(graph.ports.len(), 3);
@@ -344,7 +339,7 @@ fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
             .iter()
             .find(|i| i.path == "plant/A/C")
             .unwrap()
-            .properties["items"],
+            .attributes["items"],
         json!([1, 1])
     );
     assert_eq!(
@@ -353,7 +348,7 @@ fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
             .iter()
             .find(|i| i.path == "plant/B/C")
             .unwrap()
-            .properties["items"],
+            .attributes["items"],
         json!([1, 2])
     );
     assert_eq!(
@@ -362,7 +357,7 @@ fn every_instance_gets_fresh_evaluation_and_mutable_config_values() {
             .iter()
             .find(|i| i.path == "plant/Check")
             .unwrap()
-            .properties["items"],
+            .attributes["items"],
         json!([1])
     );
 }
@@ -372,7 +367,7 @@ fn loaded_config_defaults_are_copied_into_each_instance() {
     let project = Project::new(&[
         ("plant.star", "Leaf=Module('leaf.star')\nLeaf(name='A')\nLeaf(name='B')"),
         ("defaults.star", "DEFAULT=[1]"),
-        ("leaf.star", "load('defaults.star', 'DEFAULT')\nitems=config('items', list, default=DEFAULT)\nitems.append(2)\nComponent('C', properties={'items':items})"),
+        ("leaf.star", "load('defaults.star', 'DEFAULT')\nitems=config('items', list, default=DEFAULT)\nitems.append(2)\nComponent('C', attributes={'items':items})"),
     ]);
     let graph = project.build().unwrap();
     for path in ["plant/A/C", "plant/B/C"] {
@@ -382,7 +377,7 @@ fn loaded_config_defaults_are_copied_into_each_instance() {
                 .iter()
                 .find(|i| i.path == path)
                 .unwrap()
-                .properties["items"],
+                .attributes["items"],
             json!([1, 2])
         );
     }
@@ -391,7 +386,7 @@ fn loaded_config_defaults_are_copied_into_each_instance() {
 #[test]
 fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
     let project = Project::new(&[
-        ("plant.star", "load('lib/factory.star', 'make', 'RATING')\nmake('A')\nComponent('C', properties={'rating': RATING})"),
+        ("plant.star", "load('lib/factory.star', 'make', 'RATING')\nmake('A')\nComponent('C', attributes={'rating': RATING})"),
         ("lib/factory.star", "Leaf = Module('leaf.star')\nRATING = 42\ndef make(name):\n    return Leaf(name=name)"),
         ("lib/leaf.star", "Component('C', pins=['p'])"),
     ]);
@@ -411,7 +406,7 @@ fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .properties["rating"],
+            .attributes["rating"],
         42
     );
     project.write(
@@ -425,7 +420,7 @@ fn loaded_functions_values_and_module_factories_keep_lexical_paths() {
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .properties["rating"],
+            .attributes["rating"],
         43
     );
     assert!(changed.ports.iter().any(|p| p.id == "plant/A:p"));
@@ -452,7 +447,7 @@ fn module_constructed_inside_loaded_helper_uses_the_helper_directory() {
 #[test]
 fn interface_keyword_views_arrays_and_slices_keep_original_nets() {
     let project = Project::new(&[
-        ("plant.star", "load('types.star', 'Pair', 'Bus')\nLeaf = Module('leaf.star')\na = Net('a')\nb = Net('b')\nview = Pair(p=a, n=b)\nbus = Bus('bus', pair=view, channels=[a,b])\nLeaf(name='L', signal=bus, spare=[a,b][1:])\nComponent('C', properties={'fields': Pair.fields})"),
+        ("plant.star", "load('types.star', 'Pair', 'Bus')\nLeaf = Module('leaf.star')\na = Net('a')\nb = Net('b')\nview = Pair(p=a, n=b)\nbus = Bus('bus', pair=view, channels=[a,b])\nLeaf(name='L', signal=bus, spare=[a,b][1:])\nComponent('C', attributes={'fields': Pair.fields})"),
         ("types.star", "Pair = interface(p=Net, n=Net)\nBus = interface(pair=Pair, channels=array(Net, 2))"),
         ("leaf.star", "load('types.star', 'Bus')\nsignal = io('signal', Bus)\nspare = io('spare', array(Net, 1))\nComponent('C', pins={'p': signal.pair.p, 'n': signal['channels'][1], 'spare': spare[0]})"),
     ]);
@@ -472,7 +467,7 @@ fn interface_keyword_views_arrays_and_slices_keep_original_nets() {
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .properties["fields"],
+            .attributes["fields"],
         json!(["p", "n"])
     );
     let leaf = graph
@@ -540,22 +535,23 @@ fn each_required_interface_field_must_be_connected() {
 }
 
 #[test]
-fn standalone_segments_stay_in_their_declaring_module() {
+fn links_belong_to_the_component_that_declares_them_in_any_module() {
+    let jumper = "Component('J', pins={'a': Net(), 'b': Net()}, links=[link('a', 'b', role='contact', kind='jumper')])";
     let project = Project::new(&[
         (
             "plant.star",
-            "a=Net()\nb=Net()\ns=segment(a,b)\nModule('leaf.star')(name='L')",
+            &format!("{jumper}\nModule('leaf.star')(name='L')"),
         ),
-        ("leaf.star", "a=Net()\nb=Net()\nsegment(a,b)"),
+        ("leaf.star", jumper),
     ]);
     let graph = project.build().unwrap();
     assert_eq!(
         graph
-            .segments
+            .links
             .iter()
-            .map(|s| s.owner.as_str())
+            .map(|l| l.component.as_str())
             .collect::<Vec<_>>(),
-        ["plant/L", "plant"]
+        ["plant/J", "plant/L/J"]
     );
     assert_eq!(graph.nodes.len(), 2);
 }
@@ -576,7 +572,7 @@ fn assemblies_and_standard_quantity_exports_evaluate() {
         AssemblyKind::Board
     );
     assert_eq!(
-        graph.instances[1].config["size"],
+        graph.instances[1].attributes["size"],
         json!({"value":12,"unit":"mm"})
     );
 }
@@ -589,9 +585,9 @@ fn type_config_and_interface_metadata_survive_repeated_loads() {
         ("leaf.star", "ITF = config('ITF', Interface)\ngauge = config('gauge', mm2, default=ITF.cable.gauge)\nx = io('x', ITF, optional=True)"),
     ]);
     let graph = project.build().unwrap();
-    assert_eq!(graph.instances[1].config["ITF"], json!({"type":"Pair"}));
+    assert_eq!(graph.instances[1].attributes["ITF"], json!({"type":"Pair"}));
     assert_eq!(
-        graph.instances[1].config["gauge"],
+        graph.instances[1].attributes["gauge"],
         json!({"value":0.5,"unit":"mm2"})
     );
     assert_eq!(graph.bundles[0].interface, "Pair");
@@ -739,7 +735,7 @@ fn custom_standard_library_root_is_supported() {
     let project = Project::new(&[
         (
             "plant.star",
-            "load('@pf/value.star', 'VALUE')\nComponent('C', properties={'value':VALUE})",
+            "load('@pf/value.star', 'VALUE')\nComponent('C', attributes={'value':VALUE})",
         ),
         ("custom/value.star", "VALUE=7"),
     ]);
@@ -748,13 +744,13 @@ fn custom_standard_library_root_is_supported() {
         ..Default::default()
     };
     let graph = evaluate_with_options(&project.0.join("plant.star"), &options).unwrap();
-    assert_eq!(graph.instances[1].properties["value"], 7);
+    assert_eq!(graph.instances[1].attributes["value"], 7);
 }
 
 #[test]
 fn connector_faces_require_one_male_and_one_female() {
     let project = Project::new(&[]);
-    let header = "T=interface(p=Net)\nface=T('face')\nC=Module('@pf/generics/Connector.star')\n";
+    let header = "T=interface(p=Net)\nface=T('face')\nload('@pf/generics.star', C='Connector')\n";
     for genders in [
         vec!["male"],
         vec!["male", "male"],
@@ -775,14 +771,14 @@ fn connector_faces_require_one_male_and_one_female() {
             .contains("exactly one male and one female"));
     }
     project.write("plant.star", &format!("{header}C(name='M',ITF=T,face=face,back=T(),gender='male')\nC(name='F',ITF=T,face=face,back=T(),gender='female')"));
-    assert_eq!(project.build().unwrap().faces.len(), 1);
+    assert_eq!(project.build().unwrap().mates().len(), 1);
 }
 
 #[test]
 fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
     let project = Project::new(&[
-        ("plant.star", "Child=Module('child.star')\nChild(name='C')\nn=config('n', int, default=1)\nxs=config('xs', list, default=[])\nxs.append(99)\nComponent('R', properties={'n':n, 'xs':xs})"),
-        ("child.star", "n=config('n', int, default=7)\nComponent('C', properties={'n':n})"),
+        ("plant.star", "Child=Module('child.star')\nChild(name='C')\nn=config('n', int, default=1)\nxs=config('xs', list, default=[])\nxs.append(99)\nComponent('R', attributes={'n':n, 'xs':xs})"),
+        ("child.star", "n=config('n', int, default=7)\nComponent('C', attributes={'n':n})"),
     ]);
     let options = EvaluateOptions {
         config: [("n".into(), json!(2)), ("xs".into(), json!([1, 2]))].into(),
@@ -790,15 +786,15 @@ fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
     };
     let graph = evaluate_with_options(&project.0.join("plant.star"), &options).unwrap();
     let root = graph.instances.iter().find(|i| i.path == "plant").unwrap();
-    assert_eq!(root.config["n"], 2);
-    assert_eq!(root.config["xs"], json!([1, 2]));
+    assert_eq!(root.attributes["n"], 2);
+    assert_eq!(root.attributes["xs"], json!([1, 2]));
     assert_eq!(
         graph
             .instances
             .iter()
             .find(|i| i.path == "plant/C")
             .unwrap()
-            .config["n"],
+            .attributes["n"],
         7
     );
     assert_eq!(options.config["xs"], json!([1, 2]));
@@ -839,7 +835,7 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
         (
             "connector-gender.star",
             "exactly one male and one female",
-            "Connector.star:",
+            "generics.star:",
         ),
         (
             "connector-interface.star",
@@ -896,7 +892,7 @@ fn v0_rejection_fixtures_keep_diagnostics_and_source_locations() {
 fn explicit_connector_pinouts_bind_physical_contacts_and_reject_mismatches() {
     let source = r#"
 T = interface(fill = Net, return_ = Net)
-C = Module("@pf/generics/Connector.star")
+load("@pf/generics.star", C = "Connector")
 face = T("face")
 C(name = "J", ITF = T, face = face, back = T("back_j"), gender = "female", pinout = {"fill": "7", "return_": "2"})
 C(name = "P", ITF = T, face = face, back = T("back_p"), gender = "male", pinout = {"return_": "2", "fill": "7"})
@@ -906,33 +902,46 @@ C(name = "P", ITF = T, face = face, back = T("back_p"), gender = "male", pinout 
     let pin = graph
         .ports
         .iter()
-        .find(|p| p.id == "plant/J/X:face.7")
+        .find(|p| p.id == "plant/J:face.7")
         .unwrap();
     assert_eq!(pin.net, "plant/net:face.fill");
-    assert_eq!(graph.faces[0].connectors[0].pinout["fill"], "7");
+    fn pinout<'a>(
+        design: &'a mut Design,
+        path: &str,
+    ) -> &'a mut std::collections::BTreeMap<String, String> {
+        &mut design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == path)
+            .unwrap()
+            .mating
+            .as_mut()
+            .unwrap()
+            .pinout
+    }
+    let mut graph = graph;
+    assert_eq!(pinout(&mut graph, "plant/J")["fill"], "7");
     let mut restored: Design =
         serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
     restored.derive_nodes().unwrap();
     assert_eq!(graph, restored);
-    restored.faces[0].connectors[0]
-        .pinout
-        .insert("fill".into(), "9".into());
+    // The two halves of a pair record one allocation.
+    let swapped = pinout(&mut restored, "plant/J");
+    swapped.insert("fill".into(), "2".into());
+    swapped.insert("return_".into(), "7".into());
     assert!(restored
         .derive_nodes()
         .unwrap_err()
         .to_string()
         .contains("allocations disagree"));
-    // Matching metadata is insufficient if it disagrees with the actual port nets.
+    // An allocation names contacts the component really has.
     let mut corrupt = graph.clone();
-    for connector in &mut corrupt.faces[0].connectors {
-        connector.pinout.insert("fill".into(), "2".into());
-        connector.pinout.insert("return_".into(), "7".into());
-    }
+    pinout(&mut corrupt, "plant/J").insert("fill".into(), "9".into());
     assert!(corrupt
         .derive_nodes()
         .unwrap_err()
         .to_string()
-        .contains("does not carry"));
+        .contains("allocated contact"));
     for (mapping, message) in [
         (
             "{\"fill\": \"2\", \"return_\": \"7\"}",
@@ -963,7 +972,7 @@ fn cable_core_assignment_is_independent_of_interface_field_order() {
         let source = format!(
             r#"
 T = interface({fields})
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "return_": "2"}}, core_colours = {{"7": "GN", "2": "BN"}})
 "#
         );
@@ -973,20 +982,20 @@ C(name = "W1", ITF = T, A = T("A"), B = T("B"), core_map = {{"fill": "7", "retur
             graph
                 .ports
                 .iter()
-                .find(|p| p.id == "plant/W1/W:A.7")
+                .find(|p| p.id == "plant/W1:A.7")
                 .unwrap()
                 .net,
             "plant/net:A.fill"
         );
         let core = graph
-            .segments
+            .links
             .iter()
-            .find(|s| s.attrs.get("core") == Some(&json!("7")))
+            .find(|l| l.attrs.get("core") == Some(&json!("7")))
             .unwrap();
         assert_eq!(core.attrs["circuit"], "fill");
         assert_eq!(core.attrs["colour"], "GN");
-        assert_eq!(core.a, "plant/net:A.fill");
-        assert_eq!(core.b, "plant/net:B.fill");
+        assert_eq!(core.a, "plant/W1:A.7");
+        assert_eq!(core.b, "plant/W1:B.7");
     }
 }
 
@@ -1002,7 +1011,7 @@ fn allocated_cables_require_complete_physical_colour_assignments() {
         let source = format!(
             r#"
 T = interface(p = Net, n = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}, core_colours = {colours})
 "#
         );
@@ -1030,7 +1039,7 @@ fn conductor_colours_must_be_codes_the_drawing_can_paint() {
         let source = format!(
             r#"
 T = interface(p = Net, n = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}, core_colours = {colours})
 "#
         );
@@ -1046,21 +1055,21 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {{"p": "1", "n": "2"}}
 fn a_cable_without_stated_colours_names_the_scheme_it_borrowed() {
     let source = r#"
 T = interface(a = Net, b = Net, c = Net, d = Net, e = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"))
 "#;
     let graph = Project::new(&[("plant.star", source)]).build().unwrap();
     let colours: Vec<_> = graph
-        .segments
+        .links
         .iter()
-        .filter(|s| s.kind == "core")
-        .map(|s| s.attrs["colour"].as_str().unwrap())
+        .filter(|l| l.kind.as_deref() == Some("core"))
+        .map(|l| l.attrs["colour"].as_str().unwrap())
         .collect();
     assert_eq!(colours, ["WH", "BN", "GN", "YE", "GY"]);
     let cable = graph
         .instances
         .iter()
-        .find(|i| i.path == "plant/W/W")
+        .find(|i| i.path == "plant/W")
         .unwrap();
     assert_eq!(
         cable.part.as_ref().unwrap().attrs["spec"]["colour_scheme"],
@@ -1072,21 +1081,21 @@ C(name = "W", ITF = T, A = T("A"), B = T("B"))
 fn stated_core_colours_leave_no_scheme_to_credit() {
     let source = r#"
 T = interface(p = Net, n = Net)
-C = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", C = "Cable")
 C(name = "W", ITF = T, A = T("A"), B = T("B"), core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH/BU", "2": "BN"})
 "#;
     let graph = Project::new(&[("plant.star", source)]).build().unwrap();
     let core = graph
-        .segments
+        .links
         .iter()
-        .find(|s| s.attrs.get("core") == Some(&json!("1")))
+        .find(|l| l.attrs.get("core") == Some(&json!("1")))
         .unwrap();
     // A separator is a spelling, not a different product: one stored form.
     assert_eq!(core.attrs["colour"], "WHBU");
     let cable = graph
         .instances
         .iter()
-        .find(|i| i.path == "plant/W/W")
+        .find(|i| i.path == "plant/W")
         .unwrap();
     assert!(cable.part.as_ref().unwrap().attrs["spec"]
         .get("colour_scheme")
@@ -1098,7 +1107,7 @@ core = Net("core")
 x1 = Component("X1", pins = {"1": core})
 x2 = Component("X2", pins = {"1": core})
 Component("W1", pins = {"A.1": core, "B.1": core},
-    segments = [segment(core, core, kind = "wire")], properties = {"length": mm(700)})
+    links = [link("A.1", "B.1", kind = "wire")], attributes = {"length": mm(700)})
 Harness(name = "LOOM")
 Layout(
     placements = {"X1": {"at": (0, 100)}, "X2": {"at": (600, 100), "rotation": 180}},
@@ -1143,7 +1152,7 @@ fn a_layout_places_the_hardware_its_own_assembly_contains() {
         .find(|instance| instance.path == "plant/W1")
         .unwrap();
     assert_eq!(
-        wire.properties["length"],
+        wire.attributes["length"],
         json!({"value": 700, "unit": "mm"})
     );
     assert!(graph

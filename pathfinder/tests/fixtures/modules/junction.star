@@ -1,6 +1,6 @@
 load("//lib/interfaces.star", "Rtd2Wire")
 load("@pf/assembly.star", "Cabinet")
-Connector = Module("@pf/generics/Connector.star")
+load("@pf/generics.star", "Connector")
 
 x1 = io("x1", Rtd2Wire)
 rtd = io("rtd", Rtd2Wire)

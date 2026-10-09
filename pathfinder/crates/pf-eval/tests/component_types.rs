@@ -19,11 +19,16 @@ fn component_types_preserve_schema_documentation_and_fresh_typed_pins() {
     let a = &graph.instances[1];
     let b = &graph.instances[2];
     assert_eq!(a.doc, b.doc);
-    assert_eq!(a.properties["datasheet"], "https://example.com/device.pdf");
-    assert_eq!(a.properties["attributes"]["mode"], "NC");
-    assert_eq!(b.properties["attributes"]["mode"], "NO");
-    assert_eq!(a.properties["attribute_schema"]["rating"]["type"], "bar");
-    assert_eq!(a.properties["attribute_schema"]["rating"]["required"], true);
+    let ty = a.component_type.as_ref().unwrap();
+    assert_eq!(ty.name, "test.Device");
+    assert_eq!(
+        ty.datasheet.as_deref(),
+        Some("https://example.com/device.pdf")
+    );
+    assert_eq!(a.attributes["mode"], "NC");
+    assert_eq!(b.attributes["mode"], "NO");
+    assert_eq!(ty.schema["rating"]["type"], "bar");
+    assert_eq!(ty.schema["rating"]["required"], true);
     assert_eq!(graph.ports.len(), 4);
     assert_ne!(graph.ports[0].net, graph.ports[2].net);
     assert_eq!(
@@ -110,7 +115,7 @@ B("a")
             .iter()
             .find(|i| i.path == "plant/a.b")
             .unwrap()
-            .properties["attributes"]["mode"],
+            .attributes["mode"],
         "a"
     );
     assert_ne!(graph.ports[0].net, graph.ports[1].net);
@@ -223,10 +228,13 @@ fn harness_pairs_remain_insulated_and_screen_drain_are_traceable() {
     assert!(screen.ports.contains(&"plant/DATA-LINK/PE1:PE".into()));
     assert_eq!(screen.ports.len(), 5);
     let cores: Vec<_> = graph
-        .segments
+        .links
         .iter()
-        .filter(|s| s.owner == "plant/DATA-LINK/W1" && s.kind == "core")
+        .filter(|l| l.component == "plant/DATA-LINK/W1" && l.kind.as_deref() == Some("core"))
         .collect();
+    assert!(cores
+        .iter()
+        .all(|l| l.role == pf_graph::LinkRole::Conductor));
     assert_eq!(cores.len(), 4);
     assert_eq!(cores.iter().filter(|s| s.attrs["pair"] == "P1").count(), 2);
     assert!(cores

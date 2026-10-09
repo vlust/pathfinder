@@ -1,8 +1,7 @@
 load("//lib/interfaces.star", "Rtd2Wire")
 load("@pf/quantities.star", "mm")
 load("@pf/assembly.star", "Harness")
-Connector = Module("@pf/generics/Connector.star")
-Cable = Module("@pf/generics/Cable.star")
+load("@pf/generics.star", "Connector", "Cable")
 
 cab = io("cab", Rtd2Wire)
 jb = io("jb", Rtd2Wire)

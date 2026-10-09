@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use pf_eval::{evaluate, evaluate_source};
-use pf_graph::{diff, Design, Domain, InstanceKind, Level};
+use pf_graph::{diff, Design, Domain, InstanceKind, Level, LinkRole};
 use serde_json::json;
 
 const VALVE: &str = include_str!("../../../tests/fixtures/parts/SolenoidValve.star");
@@ -29,7 +29,7 @@ fn valve_has_four_separate_ports_in_two_domains() {
             .count(),
         2
     );
-    assert!(graph.segments.is_empty());
+    assert!(graph.links.is_empty());
     assert!(graph.diagnostics.is_empty());
     let valve = graph
         .instances
@@ -43,8 +43,8 @@ fn valve_has_four_separate_ports_in_two_domains() {
         valve.part.as_ref().unwrap().attrs["manufacturer"],
         "Bürkert"
     );
-    assert_eq!(valve.properties["pn"], json!({"value": 16, "unit": "bar"}));
-    assert_eq!(valve.properties["dn"], json!({"value": 2, "unit": "DN"}));
+    assert_eq!(valve.attributes["pn"], json!({"value": 16, "unit": "bar"}));
+    assert_eq!(valve.attributes["dn"], json!({"value": 2, "unit": "DN"}));
     assert_eq!(
         serde_json::from_str::<Design>(&serde_json::to_string(&graph).unwrap()).unwrap(),
         graph
@@ -56,12 +56,12 @@ fn valve_has_four_separate_ports_in_two_domains() {
 }
 
 #[test]
-fn cable_retains_component_owned_segments_and_connector_topology() {
+fn cable_retains_component_owned_links_and_connector_topology() {
     let graph = evaluate_source("Wire.star", WIRE).unwrap();
     assert_eq!(graph.instances.len(), 4);
     assert_eq!(graph.ports.len(), 8);
     assert_eq!(graph.nets.len(), 4);
-    assert_eq!(graph.segments.len(), 2);
+    assert_eq!(graph.links.len(), 2);
     assert_eq!(graph.nodes.len(), 2);
     for (index, node) in graph.nodes.iter().enumerate() {
         let pin = index + 1;
@@ -92,13 +92,16 @@ fn cable_retains_component_owned_segments_and_connector_topology() {
         .iter()
         .filter(|i| i.path != "Wire/W1")
         .all(|i| !i.edge));
-    for segment in &graph.segments {
-        assert_eq!(segment.owner, "Wire/W1");
-        assert_eq!(segment.attrs["gauge"], json!({"value": 0.5, "unit": "mm2"}));
-        assert_eq!(
-            segment.attrs["length"],
-            json!({"value": 2500, "unit": "mm"})
-        );
+    for (index, link) in graph.links.iter().enumerate() {
+        let pin = index + 1;
+        assert_eq!(link.component, "Wire/W1");
+        assert_eq!(link.role, LinkRole::Conductor);
+        assert_eq!(link.kind.as_deref(), Some("core"));
+        // Each end is the exact contact, not whatever shares its net.
+        assert_eq!(link.a, format!("Wire/W1:A.{pin}"));
+        assert_eq!(link.b, format!("Wire/W1:B.{pin}"));
+        assert_eq!(link.attrs["gauge"], json!({"value": 0.5, "unit": "mm2"}));
+        assert_eq!(link.attrs["length"], json!({"value": 2500, "unit": "mm"}));
     }
 }
 
@@ -109,7 +112,8 @@ fn repeated_port_access_reuses_the_net_and_unbound_pins_remain_in_ir() {
         r#"
 x = Component("X", pins = ["p", "unused"])
 y = Component("Y", pins = {"p": x.p, "q": x["p"]})
-Component("Checks", properties = {"same_net": x.p == x["p"], "same_connection": x.p == y.q})
+Component("Checks", attributes = {"same_port": x.p == x["p"], "same_connection": x.p.net == y.q.net,
+    "distinct_contacts": x.p != y.q, "port": x.p.name, "owner": x.p.component, "type": type(x.p)})
 "#,
     )
     .unwrap();
@@ -128,25 +132,56 @@ Component("Checks", properties = {"same_net": x.p == x["p"], "same_connection": 
         .iter()
         .find(|i| i.path == "plant/Checks")
         .unwrap();
-    assert_eq!(checks.properties["same_net"], true);
-    assert_eq!(checks.properties["same_connection"], true);
+    assert_eq!(checks.attributes["same_port"], true);
+    assert_eq!(checks.attributes["same_connection"], true);
+    assert_eq!(checks.attributes["distinct_contacts"], true);
+    assert_eq!(checks.attributes["port"], "p");
+    assert_eq!(checks.attributes["owner"], "plant/X");
+    assert_eq!(checks.attributes["type"], "port");
 }
 
 #[test]
-fn standalone_segments_have_module_ownership() {
+fn a_tube_is_a_component_whose_link_joins_its_own_ports() {
     let graph = evaluate_source(
         "plant.star",
         r#"
 a = Line("a")
 b = Line("b")
-segment(a, b, kind = "tube", length = mm(100), dn = DN(8))
+Component("T1", pins = {"a": a, "b": b},
+    links = [link("a", "b", kind = "tube", length = mm(100), dn = DN(8))])
 "#,
     )
     .unwrap();
-    assert_eq!(graph.segments[0].owner, "plant");
-    assert_eq!(graph.segments[0].id, "plant/seg#0");
+    assert_eq!(graph.links[0].component, "plant/T1");
+    assert_eq!(graph.links[0].id, "plant/T1/link#0");
+    assert_eq!(graph.links[0].role, LinkRole::Conductor);
     assert_eq!(graph.nodes.len(), 1);
     assert_eq!(graph.nodes[0].domain, Domain::Fluidic);
+}
+
+#[test]
+fn port_groups_collect_pins_by_their_prefix() {
+    let graph = evaluate_source(
+        "plant.star",
+        r#"
+x = Component("X", pins = ["face.1", "face.2", "back.1"])
+Component("Checks", attributes = {
+    "contacts": sorted(dir(x.face)), "count": len(x.face),
+    "first": x.face["1"] == x["face.1"], "type": type(x.face),
+})
+"#,
+    )
+    .unwrap();
+    let checks = &graph
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/Checks")
+        .unwrap()
+        .attributes;
+    assert_eq!(checks["contacts"], json!(["1", "2"]));
+    assert_eq!(checks["count"], 2);
+    assert_eq!(checks["first"], true);
+    assert_eq!(checks["type"], "port_group");
 }
 
 #[test]
@@ -154,7 +189,7 @@ fn quantities_preserve_values_and_compare_by_number_and_unit() {
     let graph = evaluate_source(
         "plant.star",
         r#"
-Component("Q", properties = {
+Component("Q", attributes = {
     "zero": mm(0), "negative": mm(-2), "fraction": mm2(0.5),
     "equal": mm(2) == mm(2.0), "different": mm(2) == bar(2),
     "value": mm(2).value, "unit": mm(2).unit,
@@ -162,7 +197,7 @@ Component("Q", properties = {
 "#,
     )
     .unwrap();
-    let props = &graph.instances[1].properties;
+    let props = &graph.instances[1].attributes;
     assert_eq!(props["equal"], true);
     assert_eq!(props["different"], false);
     assert_eq!(props["zero"], json!({"value": 0, "unit": "mm"}));
@@ -173,19 +208,19 @@ Component("Q", properties = {
 }
 
 #[test]
-fn part_and_properties_capture_json_at_declaration_time() {
+fn part_and_attributes_capture_json_at_declaration_time() {
     let graph = evaluate_source(
         "plant.star",
         r#"
 spec = {"ratings": [1, 2], "length": mm(10), "enabled": True, "extra": None}
 part = Part(mpn = "P1", spec = spec)
-Component("C", part = part, properties = spec)
+Component("C", part = part, attributes = spec)
 spec["ratings"].append(3)
 "#,
     )
     .unwrap();
     let component = &graph.instances[1];
-    assert_eq!(component.properties["ratings"], json!([1, 2]));
+    assert_eq!(component.attributes["ratings"], json!([1, 2]));
     assert_eq!(
         component.part.as_ref().unwrap().attrs["spec"]["ratings"],
         json!([1, 2])
@@ -222,7 +257,11 @@ fn dots_in_component_and_pin_names_do_not_alias_implicit_nets() {
 #[test]
 fn errors_include_source_locations_and_a_failed_build_does_not_leak_state() {
     let error =
-        evaluate_source("broken.star", "a = Net()\nb = Line()\nsegment(a, b)\n").unwrap_err();
+        evaluate_source(
+            "broken.star",
+            "a = Net()\nb = Line()\nComponent('X', pins = {'a': a, 'b': b}, links = [link('a', 'b')])\n",
+        )
+        .unwrap_err();
     assert!(
         error.diagnostic.at.starts_with("broken.star:3:"),
         "{}",
@@ -254,25 +293,25 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', pins=['p'])[1]", "pin name must be a string"),
         ("Component('X', part={})", "part must be a Part"),
         (
-            "Component('X', properties=[])",
-            "properties must be a dictionary",
+            "Component('X', attributes=[])",
+            "attributes must be a dictionary",
         ),
         (
-            "Component('X', properties={'bad': Net()})",
+            "Component('X', attributes={'bad': Net()})",
             "must be JSON data",
         ),
         (
-            "Component('X', segments=[None])",
-            "segments must contain segment declarations",
+            "Component('X', links=[None])",
+            "links must contain link() declarations",
         ),
         (
-            "s = segment(Net(), Net())\nComponent('X', segments=[s, s])",
-            "more than once",
+            "Component('X', pins=['a'], links=[link('a', 'b')])",
+            "not one of this component's pins",
         ),
-        (
-            "s = segment(Net(), Net())\nComponent('X', segments=[s])\nComponent('Y', segments=[s])",
-            "more than one component",
-        ),
+        ("link('a', 'a')", "cannot be both of its ends"),
+        ("link('a', 'b', role='wire')", "unknown link role"),
+        ("link('a', 'b', kind=' ')", "must not be blank"),
+        ("segment(Net(), Net())", "segment"),
         ("mm('5')", "finite number"),
         ("mm(True)", "finite number"),
         ("mm(float('inf'))", "finite number"),
@@ -282,7 +321,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', tag=42)", "tag must be a string"),
         ("Net(42)", "net name must be a string"),
         (
-            "Component('X', properties={'bad': float('nan')})",
+            "Component('X', attributes={'bad': float('nan')})",
             "must be JSON data",
         ),
         ("Part(spec={1: 'ambiguous'})", "must be JSON data"),
@@ -309,7 +348,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
 fn optional_metadata_accepts_explicit_none() {
     let graph = evaluate_source(
         "plant.star",
-        "Component('X', pins=None, part=None, segments=None, properties=None, tag=None)",
+        "Component('X', pins=None, part=None, links=None, attributes=None, tag=None)",
     )
     .unwrap();
     assert!(graph.instances[1].tag.is_none());

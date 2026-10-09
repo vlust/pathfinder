@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt};
 
 use allocative::Allocative;
 use anyhow::anyhow;
-use pf_graph::{Attributes, Domain, Representation, Symbol};
+use pf_graph::{Attributes, Domain, LinkRole, Representation, Symbol};
 use starlark::{
     eval::{Arguments, Evaluator},
     starlark_simple_value,
@@ -46,10 +46,103 @@ impl<'v> StarlarkValue<'v> for NetValue {
     }
 }
 
+/// One contact of a component. A port is wherever a net is wanted, because a
+/// connection is made at a contact; where identity matters, as in `expose`, it
+/// is the contact itself rather than whatever else shares its net.
+#[derive(
+    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct PortValue {
+    pub id: String,
+    pub component: String,
+    pub name: String,
+    pub net: NetValue,
+}
+starlark_simple_value!(PortValue);
+
+impl fmt::Display for PortValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "port({})", self.id)
+    }
+}
+
+#[starlark_value(type = "port")]
+impl<'v> StarlarkValue<'v> for PortValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        match attribute {
+            "net" => Some(heap.alloc(self.net.clone())),
+            "domain" => self.net.get_attr("domain", heap),
+            "name" => Some(heap.alloc(self.name.as_str())),
+            "component" => Some(heap.alloc(self.component.as_str())),
+            _ => None,
+        }
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        ["net", "domain", "name", "component"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other
+            .downcast_ref::<Self>()
+            .is_some_and(|other| other.id == self.id))
+    }
+}
+
+/// The ports of one component whose physical names share a prefix: `x.face`
+/// for pins `face.1` and `face.2`. A group is a set of contacts, keyed by what
+/// follows the prefix, never a new object in the graph.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct PortGroupValue {
+    pub component: String,
+    pub prefix: String,
+    #[allocative(skip)]
+    pub ports: BTreeMap<String, PortValue>,
+}
+starlark_simple_value!(PortGroupValue);
+
+impl fmt::Display for PortGroupValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ports({}:{}.*)", self.component, self.prefix)
+    }
+}
+
+#[starlark_value(type = "port_group")]
+impl<'v> StarlarkValue<'v> for PortGroupValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        self.ports
+            .get(attribute)
+            .map(|port| heap.alloc(port.clone()))
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        self.ports.keys().cloned().collect()
+    }
+
+    fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        let key = index.unpack_str().ok_or_else(|| {
+            starlark::Error::new_other(anyhow::anyhow!("contact designation must be a string"))
+        })?;
+        self.get_attr(key, heap).ok_or_else(|| {
+            starlark::Error::new_other(anyhow::anyhow!(
+                "{}: no contact {}.{key}",
+                self.component,
+                self.prefix
+            ))
+        })
+    }
+
+    fn length(&self) -> starlark::Result<i32> {
+        Ok(self.ports.len() as i32)
+    }
+}
+
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct ComponentValue {
     pub path: String,
-    pub pins: BTreeMap<String, NetValue>,
+    pub pins: BTreeMap<String, PortValue>,
     // Source-level names are views of the same physical ports, never new ports.
     pub pin_aliases: BTreeMap<String, String>,
 }
@@ -61,6 +154,26 @@ impl fmt::Display for ComponentValue {
     }
 }
 
+impl ComponentValue {
+    /// The pins named `prefix.<rest>`, keyed by `<rest>`.
+    pub fn group(&self, prefix: &str) -> Option<PortGroupValue> {
+        let lead = format!("{prefix}.");
+        let ports: BTreeMap<_, _> = self
+            .pins
+            .iter()
+            .filter_map(|(name, port)| {
+                name.strip_prefix(&lead)
+                    .map(|rest| (rest.to_owned(), port.clone()))
+            })
+            .collect();
+        (!ports.is_empty()).then(|| PortGroupValue {
+            component: self.path.clone(),
+            prefix: prefix.to_owned(),
+            ports,
+        })
+    }
+}
+
 #[starlark_value(type = "component")]
 impl<'v> StarlarkValue<'v> for ComponentValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
@@ -69,7 +182,10 @@ impl<'v> StarlarkValue<'v> for ComponentValue {
             .get(attribute)
             .map(String::as_str)
             .unwrap_or(attribute);
-        self.pins.get(physical).map(|net| heap.alloc(net.clone()))
+        if let Some(port) = self.pins.get(physical) {
+            return Some(heap.alloc(port.clone()));
+        }
+        self.group(attribute).map(|group| heap.alloc(group))
     }
 
     fn dir_attr(&self) -> Vec<String> {
@@ -106,20 +222,28 @@ impl fmt::Display for PartValue {
 #[starlark_value(type = "part")]
 impl<'v> StarlarkValue<'v> for PartValue {}
 
-#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub(crate) struct SegmentValue {
-    pub token: usize,
+/// A link declaration: two of a component's own pins, named as the component
+/// declares them, and what joins them. It is data until a component adopts it.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct LinkValue {
+    pub a: String,
+    pub b: String,
+    #[allocative(skip)]
+    pub role: LinkRole,
+    pub kind: Option<String>,
+    #[allocative(skip)]
+    pub attrs: Attributes,
 }
-starlark_simple_value!(SegmentValue);
+starlark_simple_value!(LinkValue);
 
-impl fmt::Display for SegmentValue {
+impl fmt::Display for LinkValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "segment({})", self.token)
+        write!(f, "link({}, {})", self.a, self.b)
     }
 }
 
-#[starlark_value(type = "segment")]
-impl<'v> StarlarkValue<'v> for SegmentValue {}
+#[starlark_value(type = "link")]
+impl<'v> StarlarkValue<'v> for LinkValue {}
 
 /// A symbol definition together with the anchor bindings chosen where it is
 /// used. Calling a symbol binds anchors to contacts: `Valve(A1 = "coil_p")`

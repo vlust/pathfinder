@@ -20,26 +20,27 @@ SignalCable(name = "W1", ITF = Rtd2Wire, A = a, B = b,
     .unwrap();
 
     for (core, contact, circuit, colour) in [("2", "1", "p", "BN"), ("1", "2", "n", "WH")] {
-        let cable_port = format!("allocated/W1/W:A.{core}");
+        let cable_port = format!("allocated/W1:A.{core}");
         let node = design
             .nodes
             .iter()
             .find(|node| node.ports.contains(&cable_port))
             .unwrap();
         for port in [
-            format!("allocated/W1/W:B.{core}"),
+            format!("allocated/W1:B.{core}"),
             format!("allocated/X1:{contact}"),
             format!("allocated/X2:{contact}"),
         ] {
             assert!(node.ports.contains(&port), "{core}: missing {port}");
         }
         assert_eq!(node.ports.len(), 4);
-        let segment = design
-            .segments
+        let link = design
+            .links
             .iter()
-            .find(|segment| segment.owner == "allocated/W1/W" && segment.attrs["core"] == core)
+            .find(|link| link.component == "allocated/W1" && link.attrs["core"] == core)
             .unwrap();
-        assert_eq!(segment.attrs["circuit"], circuit);
-        assert_eq!(segment.attrs["colour"], colour);
+        assert_eq!(link.a, format!("allocated/W1:A.{core}"));
+        assert_eq!(link.attrs["circuit"], circuit);
+        assert_eq!(link.attrs["colour"], colour);
     }
 }

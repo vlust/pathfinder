@@ -30,6 +30,10 @@ struct Source {
     /// Override NAME or INSTANCE/PATH.NAME with a JSON value; repeat for multiple keys
     #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
     config: Vec<(String, serde_json::Value)>,
+    /// Merge values supplied from outside the source (a layout, measured
+    /// lengths) before derivation; repeat to apply several in order
+    #[arg(long, value_name = "OVERLAY.JSON")]
+    overlay: Vec<PathBuf>,
 }
 
 #[derive(Args)]
@@ -120,11 +124,19 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
             },
         )?
     };
+    // Overlays land after evaluation and before derivation, so everything
+    // derived and checked below sees the merged values.
+    for path in &source.overlay {
+        let overlay: pf_graph::Overlay = serde_json::from_slice(&fs::read(path)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        design.apply_overlay(&overlay, &path.display().to_string())?;
+    }
     design.derive_nodes()?;
     // The offline viewer cannot run the boundary resolver, so each snapshot
     // carries its own resolved answer. Both sides of a comparison come through
     // here, and neither is resolved against the other's hardware.
     design.derive_boundaries()?;
+    design.derive_read();
     // Harness checks are an optional consumer of the canonical graph. Apply
     // them here so .star and saved design.json inputs take the same path.
     pf_harness::review(&mut design);
@@ -153,6 +165,7 @@ fn baseline(build: &Build) -> Result<Option<Design>, Box<dyn Error>> {
             load(&Source {
                 root: path.clone(),
                 config: vec![],
+                overlay: vec![],
             })
         })
         .transpose()
@@ -176,11 +189,11 @@ fn build_against(build: &Build, previous: Option<&Design>) -> Result<(), Box<dyn
     publish(&build.output.join("design.json"), &json)?;
     publish_status(&build.output, "ready", None)?;
     println!(
-        "built {} instances, {} ports, {} nets, {} segments, {} nodes, 0 errors",
+        "built {} instances, {} ports, {} nets, {} links, {} nodes, 0 errors",
         design.instances.len(),
         design.ports.len(),
         design.nets.len(),
-        design.segments.len(),
+        design.links.len(),
         design.nodes.len()
     );
     println!("viewer: {}", build.output.join("index.html").display());

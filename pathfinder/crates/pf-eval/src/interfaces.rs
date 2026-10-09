@@ -21,7 +21,7 @@ use starlark::{
 
 use crate::{
     globals,
-    values::{NetValue, PartValue},
+    values::{NetValue, PartValue, PortValue},
     Store,
 };
 
@@ -78,6 +78,10 @@ impl IoValue {
     pub fn from_value(value: Value) -> anyhow::Result<Self> {
         if let Some(net) = value.downcast_ref::<NetValue>() {
             return Ok(Self::Net(net.clone()));
+        }
+        // A port connects at its net: passing `x.a` is connecting to x's pin a.
+        if let Some(port) = value.downcast_ref::<PortValue>() {
+            return Ok(Self::Net(port.net.clone()));
         }
         if let Some(bundle) = value.downcast_ref::<BundleValue>() {
             return Ok(Self::Bundle(bundle.clone()));
@@ -336,6 +340,7 @@ impl Argument {
             return Ok(Self::Type(ty));
         }
         if value.downcast_ref::<NetValue>().is_some()
+            || value.downcast_ref::<PortValue>().is_some()
             || value.downcast_ref::<BundleValue>().is_some()
         {
             return Ok(Self::Io(IoValue::from_value(value)?));

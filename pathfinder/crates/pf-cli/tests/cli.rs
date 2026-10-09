@@ -2,6 +2,7 @@ use std::{
     fs,
     path::PathBuf,
     process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -9,16 +10,20 @@ use pf_graph::Design;
 
 struct Output(PathBuf);
 
+// Tests run in parallel threads, and two of them can read the same clock tick.
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
 impl Output {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!(
-                "pf-cli-test-{}-{}",
-                std::process::id(),
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )))
+            "pf-cli-test-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )))
     }
 }
 
@@ -47,7 +52,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
     );
     let design: Design =
         serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(design.instances.len(), 66);
+    assert_eq!(design.instances.len(), 59);
     design.validate().unwrap();
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let data = html
@@ -172,7 +177,7 @@ fn multi_file_plant_build_includes_assemblies_and_mated_faces() {
     );
     let graph: Design =
         serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(graph.faces.len(), 2);
+    assert_eq!(graph.mates().len(), 2);
     assert_eq!(
         graph
             .instances
@@ -199,7 +204,11 @@ fn failed_evaluation_preserves_existing_build_artifacts() {
     fs::write(out.0.join("design.json"), "previous graph").unwrap();
     fs::write(out.0.join("index.html"), "previous viewer").unwrap();
     let source = out.0.join("broken.star");
-    fs::write(&source, "a = Net()\nb = Line()\nsegment(a, b)\n").unwrap();
+    fs::write(
+        &source,
+        "a = Net()\nb = Line()\nComponent('X', pins = {'a': a, 'b': b}, links = [link('a', 'b')])\n",
+    )
+    .unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_pf"))
         .arg("build")
         .arg(source)
@@ -308,8 +317,8 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         },
     )
     .unwrap();
-    assert_eq!(before.instances.len(), 66);
-    assert_eq!(before.faces.len(), 1);
+    assert_eq!(before.instances.len(), 59);
+    assert_eq!(before.mates().len(), 1);
     assert_eq!(
         before
             .instances
@@ -322,14 +331,14 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
         assert!(before
             .instances
             .iter()
-            .any(|i| i.path == format!("plant/{name}/W")));
+            .any(|i| i.path == format!("plant/{name}")));
     }
     let delta = pf_graph::diff(&before, &after);
     assert!(delta.instances.removed.is_empty());
     assert!(delta.ports.removed.is_empty());
     for path in [
         "plant/TT-102",
-        "plant/W105/W",
+        "plant/W105",
         "plant/CAB-1/X1/9",
         "plant/JB-1/X2/10",
     ] {
@@ -543,7 +552,11 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     let json = output.join("design.json");
     wait_until(|| fs::read_to_string(&json).is_ok_and(|s| s.contains("plant/C/first")));
     let previous = fs::read(&json).unwrap();
-    fs::write(&child, "segment(Net(), Line())\n").unwrap();
+    fs::write(
+        &child,
+        "Component('X', pins = {'a': Net(), 'b': Line()}, links = [link('a', 'b')])\n",
+    )
+    .unwrap();
     wait_until(|| {
         fs::read_to_string(&errors)
             .unwrap()
@@ -701,6 +714,18 @@ fn watch_without_serving_still_rebuilds() {
 #[test]
 fn stand_matches_reviewed_golden_graph() {
     let actual = pf_eval::evaluate(&stand()).unwrap();
+    // After reviewing an intended graph change, regenerate the golden with
+    // PF_UPDATE_GOLDEN=1 and review its diff like any other source change.
+    // The saved golden also carries the derived boundary read model, which the
+    // viewer's tests read; loading ignores it, so the comparison below does too.
+    if std::env::var_os("PF_UPDATE_GOLDEN").is_some() {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/stand-1.json");
+        let mut saved = actual.clone();
+        saved.derive_boundaries().unwrap();
+        saved.derive_read();
+        fs::write(path, serde_json::to_string_pretty(&saved).unwrap() + "\n").unwrap();
+    }
     let golden: Design =
         serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
     assert_eq!(
@@ -736,7 +761,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +9"));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +8"));
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     let old = html
         .split("id=\"previous\">")
@@ -747,7 +772,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         .unwrap();
     assert_eq!(serde_json::from_str::<Design>(old).unwrap(), baseline);
     let current: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
-    assert_eq!(current.instances.len(), 75);
+    assert_eq!(current.instances.len(), 67);
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
     let expected = pf_cli::render_html_against(&current, Some(&baseline))
         .unwrap()
@@ -837,15 +862,17 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         .iter()
         .map(|p| p["port"].as_str().unwrap())
         .collect();
-    assert_eq!(ports, ["plant/CAB-1/X1/3:a", "plant/CAB-1/X10/X:back.3"]);
+    assert_eq!(ports, ["plant/CAB-1/X1/3:a", "plant/CAB-1/X10:back.3"]);
     let core = report["conductors"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["owner"] == "plant/W-FIELD-1/W1/W" && row["attributes"]["core"] == "3")
+        .find(|row| row["component"] == "plant/W-FIELD-1/W1" && row["attributes"]["core"] == "3")
         .unwrap();
-    assert_eq!(core["a"][0]["pin"], "A.3");
-    assert_eq!(core["b"][0]["pin"], "B.3");
+    // Each end is the one port the core reaches, not a list of candidates.
+    assert_eq!(core["role"], "conductor");
+    assert_eq!(core["a"]["pin"], "A.3");
+    assert_eq!(core["b"]["pin"], "B.3");
     assert_eq!(core["attributes"]["circuit"], "fill_out");
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();
@@ -889,7 +916,7 @@ fn strip_positions_and_connector_pins_can_be_allocated_independently() {
         graph
             .ports
             .iter()
-            .find(|p| p.id == "plant/CAB-1/X10/X:back.3")
+            .find(|p| p.id == "plant/CAB-1/X10:back.3")
             .unwrap()
             .net,
         "plant/CAB-1/net:back.fill_out"
@@ -1163,7 +1190,7 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         .findings
         .iter()
         .all(|f| f.outcome != pf_graph::Outcome::Fail));
-    assert_eq!(before.faces.len(), 3);
+    assert_eq!(before.mates().len(), 3);
 
     let added = pf_eval::evaluate_with_options(
         &source,
@@ -1208,4 +1235,53 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         .iter()
         .all(|f| f.outcome != pf_graph::Outcome::Fail));
     assert_ne!(pf_cli::bom(&before), pf_cli::bom(&revised));
+}
+
+#[test]
+fn an_overlay_merges_before_derivation_and_records_its_source() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let overlay = out.0.join("bench.json");
+    fs::write(
+        &overlay,
+        r#"{"source": "bench measurement", "instances": {"W-FIELD-1/W1": {"attributes": {"length": {"value": 17500, "unit": "mm"}}}}}"#,
+    )
+    .unwrap();
+    let build = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("build")
+            .arg(stand())
+            .arg("--overlay")
+            .arg(&overlay)
+            .arg("-o")
+            .arg(out.0.join(name))
+            .output()
+            .unwrap()
+    };
+    let result = build("site");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let design: Design =
+        serde_json::from_slice(&fs::read(out.0.join("site/design.json")).unwrap()).unwrap();
+    let cable = design
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/W-FIELD-1/W1")
+        .unwrap();
+    assert_eq!(cable.attributes["length"]["value"], 17500);
+    assert_eq!(
+        cable.provenance["attributes.length"].by,
+        "bench measurement"
+    );
+    fs::write(
+        &overlay,
+        r#"{"instances": {"NOWHERE": {"attributes": {"x": 1}}}}"#,
+    )
+    .unwrap();
+    let result = build("bad");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("overlay instance"));
 }

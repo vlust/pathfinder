@@ -5,7 +5,12 @@ use serde_json::Value;
 
 pub type Attributes = BTreeMap<String, Value>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The IR shape this crate reads and writes. Version 1 is the kernel described
+/// in docs/kernel.md: links between ports replace version 0's segments between
+/// nets, and a saved version 0 graph has to be rebuilt from its source.
+pub const IR_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
     Electrical,
@@ -390,7 +395,7 @@ pub enum SubjectKind {
     Ports,
     Nets,
     Bundles,
-    Segments,
+    Links,
     Sections,
     Branches,
 }
@@ -431,63 +436,51 @@ pub enum Binding {
     Fields(BTreeMap<String, Binding>),
 }
 
-/// Physical access at a module boundary; independent of assembly and lens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum EndpointKind {
-    Interface,
-    Connector,
-    Terminals,
-    Leads,
-    Entry,
-    Pads,
-    Port,
-}
-
-/// A reusable group of actual contacts. Keys are contact designations, values
-/// are port IDs, not nets: two contacts can carry the same potential.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EndpointGroup {
-    pub kind: EndpointKind,
-    pub contacts: BTreeMap<String, String>,
-}
-
+/// Names one access by where its physical contacts were first declared: the
+/// module that declared it and the name it gave the access. A module that
+/// re-exports a child's access keeps the child's reference, so one connector
+/// stays one connector however many boundaries it is reached through.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EndpointRef {
+pub struct AccessRef {
     pub instance: String,
     pub name: String,
 }
 
-/// Associates existing module IO with physical access. `pins`, when supplied,
-/// maps relative IO field names to endpoint contact designations and may expose
-/// a subset. An empty map requests unambiguous exact-net matching.
+/// Where a module's io is physically reached. Resolved when the module is
+/// evaluated; the graph only checks it. `kind` is library vocabulary
+/// (`connector`, `terminals`, `leads`, `entry`, `pads`, ...) and nothing in the
+/// kernel branches on it. An access without `origin` declares no hardware:
+/// its contacts name nets, never ports.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Exposure {
+pub struct Access {
+    /// The exposed io, relative to the module; a field path such as `field.p`
+    /// exposes part of an io.
     pub io: String,
+    pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<EndpointRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<EndpointKind>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pins: BTreeMap<String, String>,
-}
-
-/// Resolved boundary access for consumers; contains no new electrical objects.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExternalInterface {
-    pub io: String,
-    pub kind: EndpointKind,
-    pub endpoint: Option<EndpointRef>,
-    pub contacts: BTreeMap<String, ExternalContact>,
+    pub origin: Option<AccessRef>,
+    /// Every contact of the physical group, including the ones this access
+    /// does not expose, so a spare terminal stays visible as a spare.
+    pub contacts: Vec<AccessContact>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExternalContact {
-    pub net: String,
+#[serde(deny_unknown_fields)]
+pub struct AccessContact {
+    /// The designation on the physical group, or the io field when generic.
+    pub label: String,
+    /// The io field, relative to `Access::io`, exposed here; absent for a
+    /// contact of the group that this access leaves unused. A scalar io's one
+    /// field is the empty string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// The physical port; exactly one of `port` and `net` is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
 }
 
 /// Derived boundary access for consumers that cannot run the resolver. Every
@@ -515,13 +508,14 @@ pub struct BoundaryAccess {
     pub io: String,
     /// How this access is reached from outside. An entry stays an entry even
     /// when the contacts behind it are terminals.
-    pub kind: EndpointKind,
+    pub kind: String,
     /// The physical group behind it, when one was declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<EndpointRef>,
-    /// What that group physically is, independent of `kind`.
+    pub endpoint: Option<AccessRef>,
+    /// What that group physically is, independent of `kind`: the kind its
+    /// declaring module gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<EndpointKind>,
+    pub termination: Option<String>,
     /// The components owning these contacts. A terminal strip spans several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<String>,
@@ -549,6 +543,65 @@ pub struct BoundaryContact {
     pub wired: bool,
 }
 
+/// How a value that is not written in source got into the design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// Computed by a named function or rule.
+    Derived,
+    /// Supplied from outside the source by an overlay file.
+    Overlay,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provenance {
+    pub origin: Origin,
+    /// The rule or the overlay that supplied it.
+    pub by: String,
+}
+
+/// A stated constraint: which check, on which subjects (instance paths, port
+/// IDs, or net IDs), with what parameters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    pub check: String,
+    pub at: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: Attributes,
+}
+
+/// What a component type declares about every instance made from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypeAspect {
+    pub name: String,
+    /// Each attribute's type, default, allowed values, and documentation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub schema: Attributes,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub datasheet: Option<String>,
+}
+
+/// How a viewer names and draws an instance. Every field is optional and a
+/// viewer falls back to what the records say.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Presentation {
+    /// What the instance is called in prose: "terminal strip", "cable".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// The drawing a module opens on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<String>,
+    /// `box` or `connection`: overrides how a parent drawing shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
     pub path: String,
@@ -559,12 +612,13 @@ pub struct Instance {
     pub assembly: Option<Assembly>,
     #[serde(default)]
     pub io: BTreeMap<String, Binding>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub endpoints: BTreeMap<String, EndpointGroup>,
+    /// Where this module's io is physically reached.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exposures: Vec<Exposure>,
-    #[serde(default)]
-    pub config: Attributes,
+    pub access: Vec<Access>,
+    /// The instance's own parameter values in one flat map: a module's
+    /// config, a component type's attributes, and authored extras.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: Attributes,
     #[serde(default)]
     pub tag: Option<String>,
     #[serde(default)]
@@ -581,19 +635,36 @@ pub struct Instance {
     /// Graphs saved before representations existed omit it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub representations: Vec<String>,
-    /// What this housing mates with, when it is a connector and someone has
-    /// said. Absence means unstated, never "mates with anything".
+    /// How this component mates, when it is a connector half: its face,
+    /// gender, allocation, and the product's stated mating interface.
+    /// Absence means unstated, never "mates with anything".
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mating: Option<MatingInterface>,
+    pub mating: Option<Mating>,
     /// This assembly's authored physical layout: where its hardware sits and
     /// which run of harness carries what. Absence means nobody has drawn one,
     /// which is different from a harness that is routed nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
-    #[serde(default)]
-    pub properties: Attributes,
-    #[serde(default)]
-    pub declarations: Attributes,
+    /// The `type` aspect: the component type this instance was made from.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub component_type: Option<TypeAspect>,
+    /// The `presentation` aspect: how a viewer names and draws this instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<Presentation>,
+    /// Aspects owned by other libraries, under namespaced keys such as
+    /// `acme.cooling`. The kernel stores them and checks only their names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: Attributes,
+    /// The `requirements` aspect: constraints this module states, which a
+    /// check engine verifies. One no engine implements is reported as
+    /// insufficient, never passed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requirements: Vec<Requirement>,
+    /// Where values that were not written in source came from, keyed by
+    /// `attributes.<name>`, an aspect name, or `extensions.<key>`. Anything
+    /// without an entry is authored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub provenance: BTreeMap<String, Provenance>,
     #[serde(default)]
     pub edge: bool,
 }
@@ -623,14 +694,51 @@ pub struct Bundle {
     pub fields: BTreeMap<String, Binding>,
 }
 
+/// What a link physically is. The set is closed because the kernel and every
+/// consumer have to agree on it; a free description belongs in `kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkRole {
+    /// Material with a cross-section carrying the medium end to end: a wire,
+    /// a cable core, a drain wire, a tube.
+    Conductor,
+    /// A conductor enclosing others: a braid or foil shield.
+    Screen,
+    /// A zero-length path through a part: a connector contact, a terminal bar,
+    /// a splice joint, a shield bond.
+    Contact,
+}
+
+impl LinkRole {
+    /// Runs through a harness as a length of material, so a route carries it.
+    pub fn is_routed(self) -> bool {
+        matches!(self, LinkRole::Conductor | LinkRole::Screen)
+    }
+
+    /// A length with a cross-section: crimped into a contact, sized, coloured.
+    pub fn is_conductor(self) -> bool {
+        self == LinkRole::Conductor
+    }
+}
+
+/// A path inside one component between two of its own ports. A net is an
+/// ideal junction between components; a link is the material, or the contact,
+/// that joins two of one component's ports. Links are what keep the path when
+/// nets merge into nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Segment {
+pub struct Link {
     pub id: String,
-    pub owner: String,
+    /// The component that owns both ends.
+    pub component: String,
+    /// Port IDs of the two ends.
     pub a: String,
     pub b: String,
-    pub kind: String,
-    #[serde(default)]
+    pub role: LinkRole,
+    /// A description for readers (`core`, `drain`, `terminal`); nothing
+    /// branches on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: Attributes,
 }
 
@@ -649,19 +757,47 @@ pub enum Gender {
     Female,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Connector {
-    pub instance: String,
-    pub gender: Gender,
-    /// Circuit field to physical contact designation; empty for legacy designs.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pinout: BTreeMap<String, String>,
+fn default_face() -> String {
+    "face".into()
 }
 
+/// The `mating` aspect: how a component mates with another. Its pins named
+/// `<face>.*` are the mating face; a component that states a `gender` mates
+/// with whichever other component's face ports sit on the same nets. The
+/// product's own record of what it mates with, when someone has stated one,
+/// is `interface`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Face {
-    pub bundle: String,
-    pub connectors: Vec<Connector>,
+#[serde(deny_unknown_fields)]
+pub struct Mating {
+    #[serde(default = "default_face")]
+    pub face: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gender: Option<Gender>,
+    /// Circuit field to physical contact designation, as allocated.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinout: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<MatingInterface>,
+}
+
+impl Mating {
+    pub fn new(interface: Option<MatingInterface>) -> Self {
+        Self {
+            face: default_face(),
+            gender: None,
+            pinout: BTreeMap::new(),
+            interface,
+        }
+    }
+}
+
+/// Two components whose mating faces sit on the same nets: derived from the
+/// graph, never authored. `connectors` are the component paths, sorted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mate {
+    pub id: String,
+    pub connectors: Vec<String>,
+    pub nets: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -686,9 +822,8 @@ pub struct Design {
     pub ports: Vec<Port>,
     pub nets: Vec<Net>,
     pub bundles: Vec<Bundle>,
-    pub segments: Vec<Segment>,
+    pub links: Vec<Link>,
     pub nodes: Vec<Node>,
-    pub faces: Vec<Face>,
     /// Symbol definitions referenced by instances, stored once per symbol.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
@@ -709,4 +844,13 @@ pub struct Design {
         skip_serializing_if = "Boundaries::is_empty"
     )]
     pub boundaries: Boundaries,
+    /// The derived read model: mated pairs and per-instance facts, so
+    /// renderers draw from records instead of inferring from kind strings.
+    /// Like `boundaries`, recomputed per build and ignored on load.
+    #[serde(
+        default,
+        skip_deserializing,
+        skip_serializing_if = "crate::ReadModel::is_empty"
+    )]
+    pub read: crate::ReadModel,
 }

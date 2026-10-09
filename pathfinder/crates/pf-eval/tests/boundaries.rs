@@ -2,7 +2,7 @@
 //! browser is told: original identities, whole contact groups, and honest
 //! absence where no hardware was declared.
 use pf_eval::{evaluate, evaluate_source};
-use pf_graph::{Design, EndpointKind, BOUNDARY_MODEL_VERSION};
+use pf_graph::{Design, BOUNDARY_MODEL_VERSION};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -17,10 +17,9 @@ fn build(source: &str) -> Design {
 const CONNECTOR: &str = r#"
 Field = interface(p = Net, n = Net)
 field = io("field", Field, optional = True)
-Component("J1", pins = {"1": field.p, "2": field.n, "3": Net("spare")})
+J1 = Component("J1", pins = {"1": field.p, "2": field.n, "3": Net("spare")})
 Component("K1", pins = {"A": field.p, "B": field.n})
-endpoint("face", kind = "connector", contacts = {"1": "J1:1", "2": "J1:2", "3": "J1:3"})
-expose("field", at = "face")
+expose(field, at = J1, kind = "connector", name = "face")
 "#;
 
 #[test]
@@ -32,8 +31,8 @@ fn a_boundary_offers_the_whole_group_and_says_which_contacts_it_exposes() {
     let access = &access[0];
     assert_eq!(access.scope, "plant");
     assert_eq!(access.io, "field");
-    assert_eq!(access.kind, EndpointKind::Connector);
-    assert_eq!(access.termination, Some(EndpointKind::Connector));
+    assert_eq!(access.kind, "connector");
+    assert_eq!(access.termination.as_deref(), Some("connector"));
     assert_eq!(access.owners, ["plant/J1"]);
     assert_eq!(
         access.endpoint.as_ref().map(|at| at.name.as_str()),
@@ -72,30 +71,6 @@ fn a_boundary_offers_the_whole_group_and_says_which_contacts_it_exposes() {
 }
 
 #[test]
-fn an_entry_keeps_its_own_kind_while_the_contacts_behind_it_stay_terminals() {
-    let design = build(
-        r#"
-Field = interface(p = Net, n = Net)
-field = io("field", Field, optional = True)
-Component("T1", pins = {"a": field.p})
-Component("T2", pins = {"a": field.n})
-endpoint("strip", kind = "terminals", contacts = {"1": "T1:a", "2": "T2:a"})
-expose("field", at = "strip", kind = "entry")
-"#,
-    );
-    let access = &design.boundaries.access[0];
-    assert_eq!(access.kind, EndpointKind::Entry, "reached as an entry");
-    assert_eq!(
-        access.termination,
-        Some(EndpointKind::Terminals),
-        "terminating on terminals, which is a different fact"
-    );
-    // A strip is several components. The access names all of them rather than
-    // pretending one piece of hardware is mounted on the wall.
-    assert_eq!(access.owners, ["plant/T1", "plant/T2"]);
-}
-
-#[test]
 fn a_boundary_with_no_declared_hardware_has_its_own_identity_and_invents_no_port() {
     let design = build(
         r#"
@@ -126,8 +101,8 @@ expose("b", kind = "entry")
             "what is known is the IO and the nets it names"
         );
     }
-    assert_eq!(access[0].kind, EndpointKind::Leads);
-    assert_eq!(access[1].kind, EndpointKind::Entry);
+    assert_eq!(access[0].kind, "leads");
+    assert_eq!(access[1].kind, "entry");
 }
 
 #[test]
@@ -137,11 +112,9 @@ fn two_interfaces_on_one_connector_stay_two_accesses_over_one_piece_of_hardware(
 Field = interface(p = Net, n = Net)
 a = io("a", Field, optional = True)
 b = io("b", Field, optional = True)
-Component("J1", pins = {"1": a.p, "2": a.n, "3": b.p, "4": b.n})
-endpoint("face", kind = "connector",
-    contacts = {"1": "J1:1", "2": "J1:2", "3": "J1:3", "4": "J1:4"})
-expose("a", at = "face", pins = {"p": "1", "n": "2"})
-expose("b", at = "face", pins = {"p": "3", "n": "4"})
+J1 = Component("J1", pins = {"1": a.p, "2": a.n, "3": b.p, "4": b.n})
+expose(a, at = J1, kind = "connector", name = "face", pins = {"p": "1", "n": "2"})
+expose(b, at = J1, kind = "connector", name = "face", pins = {"p": "3", "n": "4"})
 "#,
     );
     let access = &design.boundaries.access;
@@ -176,12 +149,10 @@ fn one_interface_split_across_two_connectors_keeps_both_endpoints() {
         r#"
 Field = interface(p = Net, n = Net)
 field = io("field", Field, optional = True)
-Component("J1", pins = {"1": field.p})
-Component("J2", pins = {"7": field.n})
-endpoint("one", kind = "connector", contacts = {"1": "J1:1"})
-endpoint("two", kind = "connector", contacts = {"7": "J2:7"})
-expose("field", at = "one", pins = {"p": "1"})
-expose("field", at = "two", pins = {"n": "7"})
+J1 = Component("J1", pins = {"1": field.p})
+J2 = Component("J2", pins = {"7": field.n})
+expose(field, at = J1, kind = "connector", name = "one", pins = {"p": "1"})
+expose(field, at = J2, kind = "connector", name = "two", pins = {"n": "7"})
 "#,
     );
     let access = &design.boundaries.access;
@@ -231,19 +202,22 @@ fn the_stand_resolves_its_cabinet_connector_and_junction_entry_to_original_ports
     // The cabinet connector is one component; clicking it from the stand root
     // needs its face contacts without entering the cabinet.
     let cabinet = at("plant/CAB-1", "x10");
-    assert_eq!(cabinet.kind, EndpointKind::Connector);
-    assert_eq!(cabinet.owners, ["plant/CAB-1/X10/X"]);
+    assert_eq!(cabinet.kind, "connector");
+    assert_eq!(cabinet.owners, ["plant/CAB-1/X10"]);
     assert!(cabinet.contacts.iter().all(|c| c
         .port
         .as_deref()
         .unwrap()
-        .starts_with("plant/CAB-1/X10/X:face.")));
+        .starts_with("plant/CAB-1/X10:face.")));
 
     // The junction box is reached through an entry, and the contacts behind it
-    // are terminals owned by eight separate blocks.
+    // are terminals owned by eight separate blocks: how a group is reached and
+    // what it physically is are different facts. A strip is several components,
+    // and the access names all of them rather than pretending one piece of
+    // hardware is mounted on the wall.
     let junction = at("plant/JB-1", "field");
-    assert_eq!(junction.kind, EndpointKind::Entry);
-    assert_eq!(junction.termination, Some(EndpointKind::Terminals));
+    assert_eq!(junction.kind, "entry");
+    assert_eq!(junction.termination.as_deref(), Some("terminals"));
     assert_eq!(junction.owners.len(), 8);
     assert!(junction
         .owners
@@ -251,8 +225,8 @@ fn the_stand_resolves_its_cabinet_connector_and_junction_entry_to_original_ports
         .all(|o| o.starts_with("plant/JB-1/X2/")));
 
     // The harness reaches the cabinet with a connector and the box with leads.
-    assert_eq!(at("plant/W-FIELD-1", "cab").kind, EndpointKind::Connector);
-    assert_eq!(at("plant/W-FIELD-1", "jb").kind, EndpointKind::Leads);
+    assert_eq!(at("plant/W-FIELD-1", "cab").kind, "connector");
+    assert_eq!(at("plant/W-FIELD-1", "jb").kind, "leads");
 
     // Two halves on one net are not a declared mating pair, and the read model
     // says nothing about mating: the cabinet and harness connectors are
@@ -269,4 +243,41 @@ fn the_stand_resolves_its_cabinet_connector_and_junction_entry_to_original_ports
             assert!(ports.contains(port), "{port} is one of the design's ports");
         }
     }
+}
+
+#[test]
+fn the_read_model_states_what_renderers_used_to_infer() {
+    let mut design = evaluate(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star"),
+    )
+    .unwrap();
+    design.derive_read();
+    let read = &design.read;
+    assert_eq!(read.version, pf_graph::READ_MODEL_VERSION);
+    // The cabinet and harness connectors are one derived pair.
+    assert_eq!(read.mates.len(), 1);
+    assert_eq!(
+        read.mates[0].connectors,
+        ["plant/CAB-1/X10", "plant/W-FIELD-1/X1"]
+    );
+    let facts = |path: &str| &read.instances[path];
+    assert_eq!(facts("plant/CAB-1/X10").display, "Connector");
+    assert_eq!(facts("plant/CAB-1").display, "Cabinet");
+    assert_eq!(facts("plant/W-FIELD-1").display, "Harness");
+    assert_eq!(facts("plant/JB-1/X2").display, "Terminal strip");
+    assert_eq!(facts("plant/W-FIELD-1/W1").conductors, 8);
+    assert!(facts("plant/W-FIELD-1/W1").conductive);
+    assert!(
+        !facts("plant/CAB-1/X10").conductive,
+        "a mating half is a place"
+    );
+    assert_eq!(
+        facts("plant").domains,
+        [pf_graph::Domain::Electrical, pf_graph::Domain::Fluidic]
+    );
+    // Derived, so a saved graph never supplies its own.
+    let saved = serde_json::to_string(&design).unwrap();
+    assert!(saved.contains("\"read\""));
+    let reloaded: Design = serde_json::from_str(&saved).unwrap();
+    assert!(reloaded.read.is_empty());
 }

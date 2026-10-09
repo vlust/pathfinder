@@ -42,8 +42,7 @@ harness arrives as lead ends on strip X2.
 `lib/interfaces.star` defines shared nominal types and a contact allocation
 that grows with the probe count. Generic standard connectors and cables
 supply contacts and cores. Frame and enclosures are Components with Parts so
-the BOM counts them. Generic cable modules retain unused optional shield
-nets, which appear as isolated nodes in exports.
+the BOM counts them.
 
 See [the Pathfinder README](../../pathfinder/README.md) for `check`, `netlist`,
 `bom`, `watch`, configuration syntax, and the implemented language subset.

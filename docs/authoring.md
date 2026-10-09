@@ -90,9 +90,9 @@ The main [stand](../examples/stand-1/README.md) follows this style. Its original
 to demonstrate probe-count overrides and stable identities as hardware is added.
 They are separate examples; apply intended shared hardware changes to both.
 
-See [module boundary interfaces](module-boundaries.md) for `endpoint(...)` and
-`expose(...)`: reusable physical contact groups and concise external access
-declarations for modules. The viewer resolves them into Assembly access points,
+See [module boundary interfaces](module-boundaries.md) for `expose(...)`:
+where a module's io is physically reached, at actual ports or through a child
+module's own access. The viewer resolves them into Assembly access points,
 contact tables and harness interconnections.
 
 ## What to take from Zener

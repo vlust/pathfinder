@@ -241,10 +241,10 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
 test('continuity inside a component is drawn as the node it is, not as a fan of wires',async()=>{
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');
-  // One entry per segment: the electrical lens paints a casing and a colour
-  // over the same route, and both carry the segment they belong to.
-  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.segmentId,node.getAttribute('d')])));
+  // One entry per link: the electrical lens paints a casing and a colour
+  // over the same route, and both carry the link they belong to.
+  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-link-id]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.linkId,node.getAttribute('d')])));
   // A spine turns on eased corners; the control point of each turn is the
   // corner itself, so the two controls name the spine and the row it reaches.
   const spineOf=d=>{
@@ -255,7 +255,7 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
     return corners.length===2 && corners[0].x===corners[1].x ? {x:corners[0].x,y:corners[1].y,end:Number(end[1])} : null;
   };
   // A jumper bar is one node. Its pins reach one spine rather than converging
-  // on whichever of them the segments happen to name.
+  // on whichever of them the links happen to name.
   const jumper=Object.values(await routes('plant/CAB-IO/X1.J'));
   assert.equal(jumper.length,4);
   assert(jumper.every(d=>spineOf(d)),`a node is drawn orthogonally: ${jumper}`);
@@ -276,8 +276,8 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   const mated=await open('harness');
   await enter(mated.page,'plant/MATED-PAIR');
   const contacts=Object.values(await (async id=>mated.page
-    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-segment-id]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.segmentId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
+    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-link-id]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.linkId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
   assert.equal(contacts.length,4,'every cavity of the housing spans its own contact');
   assert(contacts.every(d=>spineOf(d)===null),`separate contacts stay separate lines: ${contacts}`);
   assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
@@ -429,18 +429,18 @@ test('tree separates expansion, selection and opening while preserving branches 
   assert(await toggle('plant/W-FIELD-1').evaluate(el=>el===document.activeElement));
   assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant');
   assert.equal(await page.locator('#detail-title').textContent(),'plant');
-  await toggle('plant/W-FIELD-1/X1').click();
-  await choose('plant/W-FIELD-1/X1').focus();
+  await toggle('plant/W-FIELD-1/E1').click();
+  await choose('plant/W-FIELD-1/E1').focus();
   await page.keyboard.press('Enter');await ready(page);
   assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1');
-  assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1/X1');
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1/E1');
   assert.equal(await row('plant/W-FIELD-1').getAttribute('aria-current'),'location');
-  assert.match(await row('plant/W-FIELD-1/X1').getAttribute('class'),/selected/);
-  assert(await choose('plant/W-FIELD-1/X1').evaluate(el=>el===document.activeElement));
+  assert.match(await row('plant/W-FIELD-1/E1').getAttribute('class'),/selected/);
+  assert(await choose('plant/W-FIELD-1/E1').evaluate(el=>el===document.activeElement));
   await page.keyboard.press('Tab');await page.keyboard.press('Enter');await ready(page);
-  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1/X1');
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1/E1');
   await enter(page,'plant/CAB-1');
-  assert.equal(await toggle('plant/W-FIELD-1/X1').getAttribute('aria-expanded'),'true');
+  assert.equal(await toggle('plant/W-FIELD-1/E1').getAttribute('aria-expanded'),'true');
   await toggle('plant/CAB-1').click();
   await page.locator('#canvas g[data-instance="plant/CAB-1/A_RTD"] rect.box').click();await ready(page);
   assert.equal(await toggle('plant/CAB-1').getAttribute('aria-expanded'),'true','canvas selection reveals its ancestors');
@@ -448,7 +448,7 @@ test('tree separates expansion, selection and opening while preserving branches 
   assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),false);
   await page.locator('#canvas g[data-instance="plant/CAB-1/A_RTD"] rect.box').click();await ready(page);
   assert.equal(await choose('plant/CAB-1/A_RTD').isVisible(),true,'reselecting reveals a collapsed branch again');
-  assert.equal(await toggle('plant/W-FIELD-1/X1').getAttribute('aria-expanded'),'true');
+  assert.equal(await toggle('plant/W-FIELD-1/E1').getAttribute('aria-expanded'),'true');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-tree-light.png')});
   await page.locator('#theme').selectOption('dark');
@@ -458,16 +458,16 @@ test('tree separates expansion, selection and opening while preserving branches 
 
 test('search shows parent context and reveals a result inside collapsed branches',async()=>{
   const {page,errors}=await open('one');
-  await page.locator('#search').fill('X1');
-  const result=page.locator('#results button[data-result-id="plant/W-FIELD-1/X1"]');
-  assert.equal(await result.locator('.result-name').textContent(),'X1');
+  await page.locator('#search').fill('E1');
+  const result=page.locator('#results button[data-result-id="plant/W-FIELD-1/E1"]');
+  assert.equal(await result.locator('.result-name').textContent(),'E1');
   assert.equal(await result.locator('.result-context').textContent(),'in plant/W-FIELD-1');
   await result.click();await ready(page);
   assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/W-FIELD-1');
-  const selected=page.locator('#instances button[data-instance="plant/W-FIELD-1/X1"]');
+  const selected=page.locator('#instances button[data-instance="plant/W-FIELD-1/E1"]');
   assert.equal(await selected.isVisible(),true);
   assert.equal(await selected.getAttribute('aria-pressed'),'true');
-  assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'false','selecting a module does not expand or open it');
+  assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/E1"]').getAttribute('aria-expanded'),'false','selecting a module does not expand or open it');
   const inViewport=await selected.evaluate(el=>{
     const row=el.getBoundingClientRect(),viewport=document.getElementById('tree-scroll').getBoundingClientRect();
     return row.top>=viewport.top && row.bottom<=viewport.bottom;
@@ -518,14 +518,14 @@ test('served preview refreshes while retaining scope, retries failures, and neve
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready(page);await enter(page,'plant/CAB-1');
     await page.locator('#instances button[data-toggle="plant/W-FIELD-1"]').click();
-    await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').click();
+    await page.locator('#instances button[data-toggle="plant/W-FIELD-1/E1"]').click();
     await page.locator('#instances button[data-toggle="plant/CAB-1"]').click();
     fail=true;await page.waitForFunction(()=>document.getElementById('live').textContent.includes('paused'));
     assert.equal(await page.locator('#summary').textContent(),'plant');
     content=readFileSync(artifact('two','design.json'),'utf8');fail=false;
     await page.waitForFunction(()=>document.querySelector('rect.socket[data-port-id="plant/CAB-1/A_RTD:3"]'));await ready(page);
     assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant/CAB-1');
-    assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/X1"]').getAttribute('aria-expanded'),'true','live updates preserve unrelated expanded branches');
+    assert.equal(await page.locator('#instances button[data-toggle="plant/W-FIELD-1/E1"]').getAttribute('aria-expanded'),'true','live updates preserve unrelated expanded branches');
     assert.equal(await page.locator('#instances button[data-toggle="plant/CAB-1"]').getAttribute('aria-expanded'),'false','live updates preserve deliberately collapsed branches');
     assert(await page.locator('rect.socket[data-port-id="plant/CAB-1/A_RTD:3"]').count());
     const hostile=JSON.parse(content);hostile.instances.find(i=>i.path==='plant/CAB-1/A_RTD').tag='<img src=x onerror="window.injected=1">';content=JSON.stringify(hostile);
@@ -599,10 +599,10 @@ test('drawings show individual conductors and a connection reports what it carri
   assert.equal(await page.locator('#canvas g[data-edge-id]').count(),24,'leads in, cores, and crimped ends are all drawn');
   assert.equal(await page.locator('#canvas text.edge-label').count(),8,'parent net tags replace repeated labels on the leads');
   assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1/X1"] rect.socket').count(),16);
-  await label('W1 · rtd1_p').click();
+  await label('W1 · A.rtd1_p').click();
   const core=await detail();
   assert.match(core,/Cable · Electrical · 1 conductor/);
-  assert.match(core,/Generic cable with physical core segments/,'the carrier brings its documentation');
+  assert.match(core,/Generic cable with physical core links/,'the carrier brings its documentation');
   assert.match(core,/From:.*X1/s);
   assert.match(core,/rtd1_p/);
   assert.match(await page.locator('#detail .conductor-meta').first().innerText(),/0\.5 mm2 · 18000 mm · core/);
@@ -627,17 +627,15 @@ test('drawings show individual conductors and a connection reports what it carri
   assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.highlighted),'0');
   assert.equal(await page.locator('#canvas path.edge.selected').count(),0,'Escape releases the followed connection too');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W-FIELD-1','and returns the inspector to the open drawing');
-  await label('W1 · rtd1_p').dblclick();
-  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1/W1');
-  await enter(page,'plant/W-FIELD-1');
-  await label('W1 · rtd1_p').click();
-  await page.getByRole('button',{name:'Open connection drawing'}).click();
-  await page.waitForFunction(()=>document.getElementById('canvas').dataset.scope==='plant/W-FIELD-1/W1');
-  assert.match(await page.locator('#breadcrumb').innerText(),/W1/);
+  // A generic cable is one component: there is nothing inside it to draw, so
+  // its connection names the carrier and offers no drawing of its own.
+  await label('W1 · A.rtd1_p').click();
+  assert.equal(await page.getByRole('button',{name:'Open connection drawing'}).count(),0);
+  assert.match(await detail(),/Carried by W1/);
   // Terminals keep two named connections at one potential.
   await enter(page,'plant/CAB-1');
   const wires=await page.locator('#canvas text.edge-label').allTextContents();
-  assert(wires.includes('rtd1_p')&&wires.includes('card.rtd1_p'),`${wires}`);
+  assert(wires.includes('back.rtd1_p')&&wires.includes('card.rtd1_p'),`${wires}`);
   assert(!wires.some(text=>/Field/.test(text)),'interface names never label a single wire');
   await label('card.rtd1_p').click();
   assert.match(await detail(),/Connection · Electrical · 1 conductor/);
@@ -725,14 +723,12 @@ test('parent net tags highlight independently, and cable conductors stay visible
   await page.keyboard.press('Escape');await ready(page);
   await page.locator('#search').fill('plant/W101');
   await page.locator('#results button[data-result-id="plant/W101"]').click();await ready(page);
+  // A generic cable is one component; opened on its own, it is drawn with its
+  // cores as connections inside it.
   await enter(page,'plant/W101');
   const wire=page.locator('#canvas .internal-connection').first();
   assert.equal(await page.locator('#canvas .internal-connection').count(),2);
-  assert(await page.evaluate(()=>{
-    const nodes=['@boundary:A','plant/W101/W','@boundary:B'].map(id=>document.querySelector(`#canvas g[data-instance="${id}"]`).getBoundingClientRect());
-    return nodes[0].right<nodes[1].left && nodes[1].right<nodes[2].left;
-  }),'a cable has its two ends on opposite sides');
-  await page.locator('#canvas g[data-instance="plant/W101/W"]').scrollIntoViewIfNeeded();
+  await page.locator('#canvas g[data-instance="plant/W101"]').scrollIntoViewIfNeeded();
   const point=await wire.evaluate(path=>{
     const p=path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM());
     return {x:p.x,y:p.y};
@@ -896,13 +892,13 @@ test('allocated cabinet contacts show physical pins and connection details link 
   const strip=page.locator('#canvas g[data-instance="plant/CAB-1/X1"]');
   assert((await strip.locator('.socket-label').allTextContents()).includes('3:a'));
   const connector=page.locator('#canvas g[data-instance="plant/CAB-1/X10"]');
-  assert((await connector.locator('.socket-label').allTextContents()).includes('X:back.3'));
+  assert((await connector.locator('.socket-label').allTextContents()).includes('back.3'));
   await strip.screenshot({path:join(root,'out/viewer-allocated-strip.png')});
-  await page.locator('#canvas g[data-edge-id]').filter({has:page.locator('text.edge-label').filter({hasText:/^fill_out$/})}).locator('text.edge-label').last().click();
+  await page.locator('#canvas g[data-edge-id]').filter({has:page.locator('text.edge-label').filter({hasText:/^back\.fill_out$/})}).locator('text.edge-label').last().click();
   const table=page.locator('#detail .pin-table');
   assert.equal(await table.locator('tr[data-port-id]').count(),2);
   assert.equal(await table.locator('tr[data-port-id="plant/CAB-1/X1/3:a"]').count(),1);
-  assert.equal(await table.locator('tr[data-port-id="plant/CAB-1/X10/X:back.3"]').count(),1);
+  assert.equal(await table.locator('tr[data-port-id="plant/CAB-1/X10:back.3"]').count(),1);
   assert.match(await table.innerText(),/back.fill_out/);
   assert(!(await strip.locator('.socket-label').allTextContents()).some(label=>label.includes('fill_out')));
   await strip.locator('rect.box').click();await ready(page);
@@ -1105,7 +1101,7 @@ test('a cable with no stated construction paints a named scheme and credits it',
   for(const code of ['WH','VT','GY/PK','RD/BU'])
     assert(await page.locator(`#canvas [data-wire-colour="${code}"]`).count()>0,code);
   await enter(page,'plant/SCHEME-CABLE/W1');
-  await page.locator('#canvas g[data-instance="plant/SCHEME-CABLE/W1/W"] rect.box')
+  await page.locator('#canvas g[data-instance="plant/SCHEME-CABLE/W1"] rect.box')
     .click({position:{x:12,y:12}});await ready(page);
   const details=await page.locator('#detail').innerText();
   assert.match(details,/Core colours/);
@@ -1220,8 +1216,10 @@ test('both views are selectable at every scope, and the four domain states all h
     }
   }
   await view(page,'assembly');
-  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable',
-    'a cabinet with no recorded layout says so rather than showing its schematic');
+  // No layout is authored for the cabinet, but its connector and terminal
+  // strip each declare where they are reached, so there is equipment to draw.
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready',
+    'a cabinet without a layout still shows the access its contents declare');
 
   // A followed potential is not a casualty of a filter. It survives the domain
   // that carries it being switched off, and comes back when it is switched on.
@@ -1518,7 +1516,7 @@ test('a loom is another drawing of the same harness, not a second set of objects
   await view(page,'assembly');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/SPLIT-HARNESS/X1',
     'switching drawings never changes what is selected');
-  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-segment-id="plant/SPLIT-HARNESS/W4/seg#0"]`).count();
+  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-link-id="plant/SPLIT-HARNESS/W4/link#0"]`).count();
   assert.equal(await exposed('S1'),1,'the followed wire is exposed through the trunk');
   assert.equal(await exposed('S2'),1,'and through the leg it actually takes');
   assert.equal(await exposed('S3'),0,'and nowhere it does not go');
@@ -2173,6 +2171,8 @@ test('a connector facing flying leads keeps a dashed gap instead of a connector 
   const graph=JSON.parse(readFileSync(join(dir,'design.json'),'utf8'));
   const access=graph.boundaries.access.find(a=>a.scope==='plant/W-FIELD-1' && a.io==='actuators');
   access.kind='leads';access.termination='leads';
+  // Flying leads do not mate, so the graph derives no pair for them either.
+  graph.read.mates=graph.read.mates.filter(mate=>!mate.connectors.includes('plant/W-FIELD-1/X2/X'));
   const html=readFileSync(join(dir,'index.html'),'utf8').replace(/(<script type="application\/json" id="design">)[\s\S]*?(<\/script>)/,
     (_,start,end)=>start+JSON.stringify(graph).replaceAll('<','\\u003c')+end);
   writeFileSync(join(dir,'index.html'),html);

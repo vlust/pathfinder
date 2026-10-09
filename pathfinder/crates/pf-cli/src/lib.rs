@@ -20,11 +20,7 @@ pub fn cutlist(design: &Design) -> serde_json::Value {
         .iter()
         .filter(|instance| instance.kind == pf_graph::InstanceKind::Component)
         .filter_map(|instance| {
-            let length = instance
-                .properties
-                .get("attributes")
-                .and_then(|attributes| attributes.get("length"))
-                .or_else(|| instance.properties.get("length"))?;
+            let length = instance.attributes.get("length")?;
             let mut row = serde_json::json!({
                 "instance": instance.path,
                 "part": instance.part,
@@ -56,27 +52,19 @@ pub fn connections(design: &Design) -> serde_json::Value {
                 "status": match endpoints.len() { 0 | 1 => "unconnected", 2 => "point_to_point", _ => "junction_requires_routing" },
                 "endpoints": endpoints})
         }).collect();
+    // A link names its own two ports, so each end is exact: no guessing which
+    // of a cable's ports on a shared net is the one this core reaches.
+    let ports: BTreeMap<&str, &pf_graph::Port> =
+        design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
     let conductors: Vec<_> = design
-        .segments
+        .links
         .iter()
-        .filter(|segment| matches!(segment.kind.as_str(), "core" | "wire" | "shield" | "drain"))
-        .filter(|segment| {
-            design
-                .nets
-                .iter()
-                .any(|net| net.id == segment.a && net.domain == Domain::Electrical)
-        })
-        .map(|segment| {
-            let ends = |net: &str| {
-                design
-                    .ports
-                    .iter()
-                    .filter(|port| port.instance == segment.owner && port.net == net)
-                    .map(&endpoint)
-                    .collect::<Vec<_>>()
-            };
-            json!({"segment": segment.id, "owner": segment.owner, "kind": segment.kind,
-                "a": ends(&segment.a), "b": ends(&segment.b), "attributes": segment.attrs})
+        .filter(|link| link.role.is_routed())
+        .filter(|link| ports[link.a.as_str()].domain == Domain::Electrical)
+        .map(|link| {
+            json!({"link": link.id, "component": link.component, "role": link.role,
+                "kind": link.kind, "a": endpoint(ports[link.a.as_str()]),
+                "b": endpoint(ports[link.b.as_str()]), "attributes": link.attrs})
         })
         .collect();
     json!({"connections": connections, "conductors": conductors})
@@ -121,9 +109,7 @@ pub fn bom(design: &Design) -> serde_json::Value {
                     let mut item = serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(&part).unwrap(),
                         "quantity": paths.len(), "instances": paths});
                     let lengths: Option<Vec<f64>> = paths.iter().map(|path| {
-                        let properties = &instances[path].properties;
-                        let length = properties.get("attributes").and_then(|attrs| attrs.get("length"))
-                            .or_else(|| properties.get("length"))?;
+                        let length = instances[path].attributes.get("length")?;
                         (length.get("unit")?.as_str()? == "mm").then(|| length.get("value")?.as_f64()).flatten()
                     }).collect();
                     if let Some(lengths) = lengths {

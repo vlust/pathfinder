@@ -1,7 +1,7 @@
 //! Starlark modules and graph evaluation. Each hardware instantiation has a
 //! fresh heap; owned arguments and IO handles cross instance boundaries.
 
-mod endpoints;
+mod access;
 mod globals;
 mod interfaces;
 mod modules;
@@ -10,7 +10,7 @@ mod values;
 use anyhow::{anyhow, ensure};
 use interfaces::{Argument, BundleValue, InterfaceSpec, IoValue, TypeSpec};
 use modules::ModuleValue;
-use pf_graph::{Attributes, Builder, Connector, Design, Diagnostic, Face, Gender, Level};
+use pf_graph::{Attributes, Builder, Design, Diagnostic, Gender, Level};
 use starlark::{
     any::ProvidesStaticType,
     environment::{FrozenModule, Globals, GlobalsBuilder, Module},
@@ -51,13 +51,26 @@ impl EvalError {
                 return error.clone();
             }
         }
-        Self::new(
-            error
-                .span()
-                .map(ToString::to_string)
-                .unwrap_or_else(|| filename.into()),
-            error.without_diagnostic().to_string(),
-        )
+        let message = error.without_diagnostic().to_string();
+        let Some(span) = error.span() else {
+            return Self::new(filename, message);
+        };
+        // A failure inside a loaded function is the caller's mistake far more
+        // often than the library's: report it where this file made the call,
+        // and keep where it was raised in the message.
+        let caller = error
+            .call_stack()
+            .frames
+            .iter()
+            .rev()
+            .filter_map(|frame| frame.location.as_ref())
+            .find(|location| location.filename() == filename);
+        match caller {
+            Some(call) if span.filename() != filename => {
+                Self::new(call.to_string(), format!("{message} (raised at {span})"))
+            }
+            _ => Self::new(span.to_string(), message),
+        }
     }
 }
 
@@ -71,30 +84,17 @@ pub struct EvaluateOptions {
     /// JSON overrides: root config names or root-relative instance/path.config names.
     pub config: Attributes,
 }
-struct PendingSegment {
-    a: NetValue,
-    b: NetValue,
-    kind: String,
-    attrs: Attributes,
-    at: String,
-    author: String,
-    owner: Option<String>,
-}
 struct RequiredIo {
     owner: String,
     name: String,
     nets: Vec<String>,
     at: String,
 }
-struct FaceEntry {
-    connector: Connector,
-    at: String,
-}
 struct State {
     builder: Builder,
-    segments: Vec<PendingSegment>,
     required: Vec<RequiredIo>,
-    faces: BTreeMap<String, Vec<FaceEntry>>,
+    /// Where each connector half was declared to mate, for diagnostics.
+    mate_sites: BTreeMap<String, String>,
     bundle_ordinals: BTreeMap<String, usize>,
 }
 struct Context {
@@ -247,9 +247,8 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
     let store = Store {
         state: RefCell::new(State {
             builder,
-            segments: vec![],
             required: vec![],
-            faces: BTreeMap::new(),
+            mate_sites: BTreeMap::new(),
             bundle_ordinals: BTreeMap::new(),
         }),
         contexts: RefCell::new(vec![]),
@@ -347,7 +346,7 @@ pub fn globals() -> Globals {
     GlobalsBuilder::standard()
         .with(globals::definitions)
         .with(modules::definitions)
-        .with(endpoints::definitions)
+        .with(access::definitions)
         .build()
 }
 
@@ -607,7 +606,6 @@ impl Store {
                     format!("unknown io/config argument {name:?} for {}", context.label),
                 ));
             }
-            self.flush_segments()?;
             Ok(ModuleValue {
                 path: self.state.borrow().builder.current_instance().path.clone(),
                 io: context.exports.clone(),
@@ -615,29 +613,6 @@ impl Store {
         })();
         self.contexts.borrow_mut().pop();
         result
-    }
-    fn flush_segments(&self) -> Result<(), EvalError> {
-        let mut state = self.state.borrow_mut();
-        let owner = state.builder.current_instance().path.clone();
-        for index in 0..state.segments.len() {
-            let segment = &state.segments[index];
-            if segment.author != owner || segment.owner.is_some() {
-                continue;
-            }
-            let (a, b, kind, attrs, at) = (
-                segment.a.id.clone(),
-                segment.b.id.clone(),
-                segment.kind.clone(),
-                segment.attrs.clone(),
-                segment.at.clone(),
-            );
-            state
-                .builder
-                .segment(&a, &b, &kind, attrs)
-                .map_err(|e| EvalError::new(at, e.to_string()))?;
-            state.segments[index].owner = Some(owner.clone());
-        }
-        Ok(())
     }
     fn next_bundle_name(&self) -> String {
         let mut state = self.state.borrow_mut();
@@ -715,36 +690,39 @@ impl Store {
     }
     fn finish(self, filename: &str) -> Result<Design, EvalError> {
         let State {
-            mut builder,
+            builder,
             required,
-            faces,
+            mate_sites,
             ..
         } = self.state.into_inner();
-        for (bundle, entries) in faces {
-            if entries.len() != 2
-                || entries
-                    .iter()
-                    .filter(|e| e.connector.gender == Gender::Male)
-                    .count()
-                    != 1
-                || entries
-                    .iter()
-                    .filter(|e| e.connector.gender == Gender::Female)
-                    .count()
-                    != 1
-            {
-                return Err(EvalError::new(&entries[0].at, format!("connector face {bundle} requires exactly one male and one female; found {}", entries.len())));
-            }
-            builder
-                .face(Face {
-                    bundle,
-                    connectors: entries.into_iter().map(|e| e.connector).collect(),
-                })
-                .map_err(|e| EvalError::new(filename, e.to_string()))?;
-        }
         let mut design = builder
             .finish()
             .map_err(|e| EvalError::new(filename, e.to_string()))?;
+        // A stated mating face mates with exactly one other: the face on the
+        // same nets, of the opposite gender.
+        for group in design.mating_faces() {
+            let count = |gender| {
+                group
+                    .iter()
+                    .filter(|i| i.mating.as_ref().and_then(|m| m.gender) == Some(gender))
+                    .count()
+            };
+            if group.len() != 2 || count(Gender::Male) != 1 || count(Gender::Female) != 1 {
+                let paths: Vec<&str> = group.iter().map(|i| i.path.as_str()).collect();
+                let at = mate_sites
+                    .get(paths[0])
+                    .map(String::as_str)
+                    .unwrap_or(filename);
+                return Err(EvalError::new(
+                    at,
+                    format!(
+                        "connector face of {} requires exactly one male and one female; found {}",
+                        paths.join(" and "),
+                        group.len()
+                    ),
+                ));
+            }
+        }
         let names = self.interface_names.into_inner();
         for bundle in &mut design.bundles {
             if let Some(name) = names.get(&bundle.interface) {
