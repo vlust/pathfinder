@@ -574,10 +574,11 @@ pub struct Instance {
     /// Graphs saved before representations existed omit it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub representations: Vec<String>,
-    /// What this housing mates with, when it is a connector and someone has
-    /// said. Absence means unstated, never "mates with anything".
+    /// How this component mates, when it is a connector half: its face,
+    /// gender, allocation, and the product's stated mating interface.
+    /// Absence means unstated, never "mates with anything".
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mating: Option<MatingInterface>,
+    pub mating: Option<Mating>,
     /// This assembly's authored physical layout: where its hardware sits and
     /// which run of harness carries what. Absence means nobody has drawn one,
     /// which is different from a harness that is routed nowhere.
@@ -679,19 +680,47 @@ pub enum Gender {
     Female,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Connector {
-    pub instance: String,
-    pub gender: Gender,
-    /// Circuit field to physical contact designation; empty for legacy designs.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pinout: BTreeMap<String, String>,
+fn default_face() -> String {
+    "face".into()
 }
 
+/// The `mating` aspect: how a component mates with another. Its pins named
+/// `<face>.*` are the mating face; a component that states a `gender` mates
+/// with whichever other component's face ports sit on the same nets. The
+/// product's own record of what it mates with, when someone has stated one,
+/// is `interface`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Face {
-    pub bundle: String,
-    pub connectors: Vec<Connector>,
+#[serde(deny_unknown_fields)]
+pub struct Mating {
+    #[serde(default = "default_face")]
+    pub face: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gender: Option<Gender>,
+    /// Circuit field to physical contact designation, as allocated.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinout: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<MatingInterface>,
+}
+
+impl Mating {
+    pub fn new(interface: Option<MatingInterface>) -> Self {
+        Self {
+            face: default_face(),
+            gender: None,
+            pinout: BTreeMap::new(),
+            interface,
+        }
+    }
+}
+
+/// Two components whose mating faces sit on the same nets: derived from the
+/// graph, never authored. `connectors` are the component paths, sorted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mate {
+    pub id: String,
+    pub connectors: Vec<String>,
+    pub nets: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -718,7 +747,6 @@ pub struct Design {
     pub bundles: Vec<Bundle>,
     pub links: Vec<Link>,
     pub nodes: Vec<Node>,
-    pub faces: Vec<Face>,
     /// Symbol definitions referenced by instances, stored once per symbol.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,

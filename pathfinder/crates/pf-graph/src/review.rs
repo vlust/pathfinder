@@ -42,16 +42,16 @@ impl<'a> Review<'a> {
             .iter()
             .map(|i| (i.path.as_str(), i))
             .collect();
-        for face in &self.design.faces {
-            let sides: Vec<(&str, Option<&MatingInterface>)> = face
+        for mate in self.design.mates() {
+            let sides: Vec<(&str, Option<&MatingInterface>)> = mate
                 .connectors
                 .iter()
-                .map(|c| {
+                .map(|path| {
                     (
-                        c.instance.as_str(),
+                        path.as_str(),
                         instances
-                            .get(c.instance.as_str())
-                            .and_then(|i| i.mating.as_ref()),
+                            .get(path.as_str())
+                            .and_then(|i| i.mating.as_ref()?.interface.as_ref()),
                     )
                 })
                 .collect();
@@ -64,7 +64,7 @@ impl<'a> Review<'a> {
             if !unstated.is_empty() {
                 self.report(
                     "mating-interface",
-                    face.bundle.clone(),
+                    mate.id.clone(),
                     Outcome::Insufficient,
                     at,
                     format!(
@@ -130,13 +130,7 @@ impl<'a> Review<'a> {
             } else {
                 problems.join("; ")
             };
-            self.report(
-                "mating-interface",
-                face.bundle.clone(),
-                outcome,
-                at,
-                message,
-            );
+            self.report("mating-interface", mate.id.clone(), outcome, at, message);
         }
     }
 
@@ -162,7 +156,7 @@ impl<'a> Review<'a> {
             }
         }
         for instance in &self.design.instances {
-            let Some(mating) = &instance.mating else {
+            let Some(mating) = instance.mating.as_ref().and_then(|m| m.interface.as_ref()) else {
                 continue;
             };
             for cavity in &mating.cavities {

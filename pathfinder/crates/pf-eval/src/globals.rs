@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Context};
 use pf_graph::{
-    Attributes, Domain, Fill, InstanceKind, Landmark, LinkRole, MatingInterface, Part, PinRegion,
-    Representation, Shape, Stroke, Symbol, SymbolRef, ViewKind,
+    Attributes, Domain, Fill, InstanceKind, Landmark, LinkRole, Mating, MatingInterface, Part,
+    PinRegion, Representation, Shape, Stroke, Symbol, SymbolRef, ViewKind,
 };
 use starlark::{
     environment::GlobalsBuilder,
@@ -755,7 +755,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             instance.doc = doc;
             instance.symbol = symbol;
             instance.representations = representations;
-            instance.mating = mating;
+            instance.mating = mating.map(|interface| Mating::new(Some(interface)));
         }
         let mut pins = BTreeMap::new();
         for (pin, supplied) in pin_nets {

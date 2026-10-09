@@ -113,7 +113,7 @@ questions stays explorable.
 | `presentation` | viewer | display kind, purpose, preferred domains, box-or-connection, symbol references, physical views |
 | `assembly` | assemblies | `{kind, attrs}`: the module is built as one physical unit; `kind` is library vocabulary |
 | `layout` | harness | placements, branch points, route sections: the format a layout solver emits |
-| `mating` | connectors | gender, family/role/key, cavities, correspondence, contacts, and which port is the face of each cavity |
+| `mating` | connectors | which pins are the mating face, gender and pin allocation (set by `mate()`), and the product's stated interface: family/role/key, cavities, correspondence, contacts, terminations. Mated pairs are derived: two opposite-gender faces on the same nets (`Design::mates()`) |
 | `requirements` | checks | stated constraints a check engine verifies and a solver may target |
 
 Attributes are the instance's own parameter values: module `config`, component

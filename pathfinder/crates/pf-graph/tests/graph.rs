@@ -634,7 +634,7 @@ fn housed(contacts: bool, terminations: bool) -> Design {
         .iter_mut()
         .find(|i| i.path == "plant/W-FIELD-1/X1")
         .unwrap();
-    instance.mating = Some(MatingInterface {
+    let mut mating = Mating::new(Some(MatingInterface {
         family: "demo".into(),
         role: HousingRole::Plug,
         key: Some("A".into()),
@@ -653,20 +653,31 @@ fn housed(contacts: bool, terminations: bool) -> Design {
             BTreeMap::new()
         },
         source: None,
+    }));
+    // X1 is all mating face, and P1 is plugged into it: its ports sit on the
+    // very same nets, which is what makes the two a pair.
+    mating.face = String::new();
+    mating.gender = Some(Gender::Male);
+    instance.mating = Some(mating);
+    let mut plug = instance.clone();
+    plug.path = "plant/W-FIELD-1/P1".into();
+    plug.mating = Some(Mating {
+        face: String::new(),
+        gender: Some(Gender::Female),
+        ..Mating::new(None)
     });
-    // The two housings meet on the harness's own bundle, which is what a face
-    // records: these two connectors are plugged into each other.
-    let bundle = design.bundles[0].id.clone();
-    design.faces.push(Face {
-        bundle,
-        connectors: [("X1", Gender::Male), ("X2", Gender::Female)]
-            .map(|(name, gender)| Connector {
-                instance: format!("plant/W-FIELD-1/{name}"),
-                gender,
-                pinout: BTreeMap::new(),
-            })
-            .to_vec(),
-    });
+    let ports: Vec<Port> = design
+        .ports
+        .iter()
+        .filter(|p| p.instance == "plant/W-FIELD-1/X1")
+        .map(|p| Port {
+            id: format!("plant/W-FIELD-1/P1:{}", p.name),
+            instance: plug.path.clone(),
+            ..p.clone()
+        })
+        .collect();
+    design.instances.push(plug);
+    design.ports.extend(ports);
     design.derive_nodes().unwrap();
     design
 }
@@ -756,7 +767,10 @@ fn a_contact_judges_conductor_size_and_insulation_separately() {
 fn two_housings_mate_because_a_record_says_so_and_says_how() {
     let mut design = housed(true, true);
     // One side stated, the other not: nothing can be concluded about the pair.
-    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    let face = finding(
+        &design,
+        "mating-interface:mate:plant/W-FIELD-1/P1+plant/W-FIELD-1/X1",
+    );
     assert_eq!(face.outcome, Outcome::Insufficient);
     assert!(face.message.contains("no mating interface is stated"));
 
@@ -773,23 +787,32 @@ fn two_housings_mate_because_a_record_says_so_and_says_how() {
         terminations: BTreeMap::new(),
         source: None,
     };
-    let attach = |design: &mut Design, mating: MatingInterface| {
+    let attach = |design: &mut Design, interface: MatingInterface| {
         design
             .instances
             .iter_mut()
-            .find(|i| i.path == "plant/W-FIELD-1/X2")
+            .find(|i| i.path == "plant/W-FIELD-1/P1")
             .unwrap()
-            .mating = Some(mating);
+            .mating
+            .as_mut()
+            .unwrap()
+            .interface = Some(interface);
         design.derive_nodes().unwrap();
     };
     attach(&mut design, other.clone());
-    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    let face = finding(
+        &design,
+        "mating-interface:mate:plant/W-FIELD-1/P1+plant/W-FIELD-1/X1",
+    );
     assert_eq!(face.outcome, Outcome::Pass);
 
     // Same family, same contact count, opposite roles — and a different key.
     other.key = Some("B".into());
     attach(&mut design, other.clone());
-    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    let face = finding(
+        &design,
+        "mating-interface:mate:plant/W-FIELD-1/P1+plant/W-FIELD-1/X1",
+    );
     assert_eq!(face.outcome, Outcome::Fail);
     assert!(face.message.contains("does not state that it mates with"));
 
@@ -797,7 +820,10 @@ fn two_housings_mate_because_a_record_says_so_and_says_how() {
     other.key = Some("A".into());
     other.correspondence = BTreeMap::from([("0".into(), "1".into()), ("1".into(), "0".into())]);
     attach(&mut design, other);
-    let face = finding(&design, "mating-interface:bundle:plant/W-FIELD-1:A");
+    let face = finding(
+        &design,
+        "mating-interface:mate:plant/W-FIELD-1/P1+plant/W-FIELD-1/X1",
+    );
     assert_eq!(face.outcome, Outcome::Fail);
     assert!(face.message.contains("does not pair"));
 }
@@ -811,6 +837,9 @@ fn a_termination_must_name_a_port_the_component_has() {
         .find(|i| i.path == "plant/W-FIELD-1/X1")
         .unwrap()
         .mating
+        .as_mut()
+        .unwrap()
+        .interface
         .as_mut()
         .unwrap()
         .terminations

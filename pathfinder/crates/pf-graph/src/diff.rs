@@ -19,7 +19,6 @@ pub struct DesignDiff {
     pub bundles: Changes,
     pub links: Changes,
     pub nodes: Changes,
-    pub faces: Changes,
 }
 
 fn changes<T: PartialEq>(before: &[T], after: &[T], key: impl Fn(&T) -> &str) -> Changes {
@@ -54,6 +53,5 @@ pub fn diff(before: &Design, after: &Design) -> DesignDiff {
         bundles: changes(&before.bundles, &after.bundles, |x| &x.id),
         links: changes(&before.links, &after.links, |x| &x.id),
         nodes: changes(&before.nodes, &after.nodes, |x| &x.id),
-        faces: changes(&before.faces, &after.faces, |x| &x.bundle),
     }
 }

@@ -572,6 +572,7 @@ with the standard dialect and these additional globals:
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
 | `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
 | `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
+| `mate(component, gender, *, face="face", pinout=None)` | State that a component is one half of a mating pair: its pins named `face.*` mate with the opposite-gender half whose face sits on the same nets. Pairs are derived (`Design::mates()`), never named |
 | `conforms(value, type)` | Whether a value is a connection of `type` (Net, Line, interface, or array), as `io()` checks its argument |
 | `expose(io, *, at=None, kind=None, pins=None, name=None)` | Declare where module IO is physically reached: at ports, a port group, a component, a dict of ports, or a child module's own access |
 | `config(name, type, *, default=..., allowed=...)` | Resolve and validate a module parameter |
@@ -944,7 +945,7 @@ child scopes. The root stays open until `finish()`.
 derived records. After reading external JSON, call `Design::derive_nodes()` to
 validate and reconstruct those records. `diff(&before, &after)` compares two
 canonical designs, producing added, removed, and changed IDs separately for
-instances, ports, nets, bundles, links, nodes, and faces. Diagnostics are
+instances, ports, nets, bundles, links, and nodes. Diagnostics are
 not graph objects and do not participate in this diff.
 
 IDs are opaque to consumers:

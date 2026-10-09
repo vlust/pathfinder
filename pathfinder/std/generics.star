@@ -101,5 +101,5 @@ def Connector(name, ITF, face, back, gender, pinout = None, tag = None):
         links = [Contact("face." + assigned[f], "back." + assigned[f]) for f in ITF.fields])
     x = Type(name, tag = tag,
         pins = {"face." + assigned[f]: face[f] for f in ITF.fields} | {"back." + assigned[f]: back[f] for f in ITF.fields})
-    _connector_face(face, gender, x, pinout = assigned if pinout != None else {})
+    mate(x, gender, pinout = assigned if pinout != None else {})
     return x

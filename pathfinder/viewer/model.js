@@ -1,7 +1,7 @@
 /* Graph operations shared by the offline viewer and its tests. */
 const PF = (() => {
-  const kinds = ["instances", "ports", "nets", "bundles", "links", "nodes", "faces"];
-  const key = (kind, record) => kind === "instances" ? record.path : kind === "faces" ? record.bundle : record.id;
+  const kinds = ["instances", "ports", "nets", "bundles", "links", "nodes"];
+  const key = (kind, record) => kind === "instances" ? record.path : record.id;
   const within = (path, parent) => path === parent || path.startsWith(parent + "/");
   // The two connection domains a design can be read in. They are independent:
   // a drawing shows both, one, or neither, and neither is a mode the other

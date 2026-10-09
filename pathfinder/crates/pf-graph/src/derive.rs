@@ -413,7 +413,6 @@ impl Design {
         let bundles = index(&self.bundles, "bundle", |x| &x.id)?;
         let ports = index(&self.ports, "port", |x| &x.id)?;
         index(&self.links, "link", |x| &x.id)?;
-        index(&self.faces, "face", |x| &x.bundle)?;
         let symbols = index(&self.symbols, "symbol", |x| &x.id)?;
         for symbol in &self.symbols {
             symbol.check()?;
@@ -505,7 +504,7 @@ impl Design {
             // A cavity is housing geometry and a port is an electrical
             // connection; the termination record is the only thing that
             // crosses between them, so it is the only one checked against pins.
-            if let Some(mating) = &instance.mating {
+            if let Some(mating) = instance.mating.as_ref().and_then(|m| m.interface.as_ref()) {
                 let known = contacts.get(instance.path.as_str());
                 for (cavity, port) in &mating.terminations {
                     if !mating.cavities.contains(cavity) {
@@ -665,62 +664,7 @@ impl Design {
                 binding(value, &bundle.id, &refs)?;
             }
         }
-        for face in &self.faces {
-            if !bundles.contains_key(face.bundle.as_str()) {
-                return Err(unknown(&face.bundle, "bundle", &face.bundle));
-            }
-            for connector in &face.connectors {
-                if !instances.contains_key(connector.instance.as_str()) {
-                    return Err(unknown(
-                        &face.bundle,
-                        "connector instance",
-                        &connector.instance,
-                    ));
-                }
-                if face
-                    .connectors
-                    .iter()
-                    .any(|other| other.pinout != connector.pinout)
-                {
-                    return Err(invalid(
-                        &face.bundle,
-                        "mating connector pin allocations disagree",
-                    ));
-                }
-                if !connector.pinout.is_empty() {
-                    let fields = &bundles[face.bundle.as_str()].fields;
-                    if !connector.pinout.keys().eq(fields.keys()) {
-                        return Err(invalid(
-                            &connector.instance,
-                            "pin allocation must cover every face field",
-                        ));
-                    }
-                    let mut used = BTreeSet::new();
-                    for (field, pin) in &connector.pinout {
-                        if pin.trim().is_empty() || !used.insert(pin) {
-                            return Err(invalid(
-                                &connector.instance,
-                                "empty or duplicate physical contact",
-                            ));
-                        }
-                        let port_id = format!("{}:face.{pin}", connector.instance);
-                        let Some(port) = self.ports.iter().find(|port| port.id == port_id) else {
-                            return Err(unknown(
-                                &connector.instance,
-                                "allocated contact",
-                                &port_id,
-                            ));
-                        };
-                        if fields[field] != Binding::Ref(port.net.clone()) {
-                            return Err(invalid(
-                                &port_id,
-                                "allocated contact does not carry its face field",
-                            ));
-                        }
-                    }
-                }
-            }
-        }
+        self.validate_mating()?;
         self.validate_access()?;
         Ok(())
     }
@@ -738,11 +682,7 @@ impl Design {
         self.nets.sort_by(|a, b| a.id.cmp(&b.id));
         self.bundles.sort_by(|a, b| a.id.cmp(&b.id));
         self.links.sort_by(|a, b| a.id.cmp(&b.id));
-        self.faces.sort_by(|a, b| a.bundle.cmp(&b.bundle));
         self.symbols.sort_by(|a, b| a.id.cmp(&b.id));
-        for face in &mut self.faces {
-            face.connectors.sort_by(|a, b| a.instance.cmp(&b.instance));
-        }
         let indices: BTreeMap<_, _> = self
             .nets
             .iter()
@@ -805,10 +745,7 @@ impl Design {
                 .filter(|p| p.instance == instance.path)
                 .collect();
             instance.edge = instance.kind == InstanceKind::Component
-                && !self
-                    .faces
-                    .iter()
-                    .any(|face| face.connectors.iter().any(|c| c.instance == instance.path))
+                && !instance.mating.as_ref().is_some_and(|m| m.gender.is_some())
                 && !ends.is_empty()
                 && !ports.is_empty()
                 && ports.iter().all(|p| ends.contains(p.id.as_str()));

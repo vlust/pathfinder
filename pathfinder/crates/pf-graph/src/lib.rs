@@ -6,6 +6,7 @@ mod builder;
 mod derive;
 mod diff;
 mod findings;
+mod mating;
 mod model;
 mod review;
 

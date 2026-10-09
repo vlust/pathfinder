@@ -90,7 +90,6 @@ impl Builder {
                 bundles: vec![],
                 links: vec![],
                 nodes: vec![],
-                faces: vec![],
                 symbols: vec![],
                 representations: vec![],
                 findings: vec![],
@@ -305,15 +304,10 @@ impl Builder {
         Ok(id)
     }
 
-    pub fn face(&mut self, face: Face) -> Result<(), GraphError> {
-        if self.design.faces.iter().any(|f| f.bundle == face.bundle) {
-            return Err(GraphError::Duplicate {
-                kind: "face",
-                id: face.bundle,
-            });
-        }
-        self.design.faces.push(face);
-        Ok(())
+    /// An instance already built, by path, to add aspects that are stated
+    /// after it was created, such as how a connector mates.
+    pub fn instance_mut(&mut self, path: &str) -> Option<&mut Instance> {
+        self.design.instances.iter_mut().find(|i| i.path == path)
     }
 
     /// Register a symbol definition once. Two different drawings cannot share

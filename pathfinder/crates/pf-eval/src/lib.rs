@@ -10,7 +10,7 @@ mod values;
 use anyhow::{anyhow, ensure};
 use interfaces::{Argument, BundleValue, InterfaceSpec, IoValue, TypeSpec};
 use modules::ModuleValue;
-use pf_graph::{Attributes, Builder, Connector, Design, Diagnostic, Face, Gender, Level};
+use pf_graph::{Attributes, Builder, Design, Diagnostic, Gender, Level};
 use starlark::{
     any::ProvidesStaticType,
     environment::{FrozenModule, Globals, GlobalsBuilder, Module},
@@ -90,14 +90,11 @@ struct RequiredIo {
     nets: Vec<String>,
     at: String,
 }
-struct FaceEntry {
-    connector: Connector,
-    at: String,
-}
 struct State {
     builder: Builder,
     required: Vec<RequiredIo>,
-    faces: BTreeMap<String, Vec<FaceEntry>>,
+    /// Where each connector half was declared to mate, for diagnostics.
+    mate_sites: BTreeMap<String, String>,
     bundle_ordinals: BTreeMap<String, usize>,
 }
 struct Context {
@@ -251,7 +248,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         state: RefCell::new(State {
             builder,
             required: vec![],
-            faces: BTreeMap::new(),
+            mate_sites: BTreeMap::new(),
             bundle_ordinals: BTreeMap::new(),
         }),
         contexts: RefCell::new(vec![]),
@@ -693,36 +690,39 @@ impl Store {
     }
     fn finish(self, filename: &str) -> Result<Design, EvalError> {
         let State {
-            mut builder,
+            builder,
             required,
-            faces,
+            mate_sites,
             ..
         } = self.state.into_inner();
-        for (bundle, entries) in faces {
-            if entries.len() != 2
-                || entries
-                    .iter()
-                    .filter(|e| e.connector.gender == Gender::Male)
-                    .count()
-                    != 1
-                || entries
-                    .iter()
-                    .filter(|e| e.connector.gender == Gender::Female)
-                    .count()
-                    != 1
-            {
-                return Err(EvalError::new(&entries[0].at, format!("connector face {bundle} requires exactly one male and one female; found {}", entries.len())));
-            }
-            builder
-                .face(Face {
-                    bundle,
-                    connectors: entries.into_iter().map(|e| e.connector).collect(),
-                })
-                .map_err(|e| EvalError::new(filename, e.to_string()))?;
-        }
         let mut design = builder
             .finish()
             .map_err(|e| EvalError::new(filename, e.to_string()))?;
+        // A stated mating face mates with exactly one other: the face on the
+        // same nets, of the opposite gender.
+        for group in design.mating_faces() {
+            let count = |gender| {
+                group
+                    .iter()
+                    .filter(|i| i.mating.as_ref().and_then(|m| m.gender) == Some(gender))
+                    .count()
+            };
+            if group.len() != 2 || count(Gender::Male) != 1 || count(Gender::Female) != 1 {
+                let paths: Vec<&str> = group.iter().map(|i| i.path.as_str()).collect();
+                let at = mate_sites
+                    .get(paths[0])
+                    .map(String::as_str)
+                    .unwrap_or(filename);
+                return Err(EvalError::new(
+                    at,
+                    format!(
+                        "connector face of {} requires exactly one male and one female; found {}",
+                        paths.join(" and "),
+                        group.len()
+                    ),
+                ));
+            }
+        }
         let names = self.interface_names.into_inner();
         for bundle in &mut design.bundles {
             if let Some(name) = names.get(&bundle.interface) {

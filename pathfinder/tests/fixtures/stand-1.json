@@ -728,6 +728,20 @@
           }
         }
       },
+      "mating": {
+        "face": "face",
+        "gender": "female",
+        "pinout": {
+          "fill_out": "3",
+          "fill_ret": "4",
+          "loop_n": "2",
+          "loop_p": "1",
+          "rtd1_n": "8",
+          "rtd1_p": "7",
+          "vent_out": "5",
+          "vent_ret": "6"
+        }
+      },
       "properties": {
         "attribute_schema": {},
         "attributes": {},
@@ -2727,6 +2741,20 @@
             "face7": "face.7",
             "face8": "face.8"
           }
+        }
+      },
+      "mating": {
+        "face": "face",
+        "gender": "male",
+        "pinout": {
+          "fill_out": "3",
+          "fill_ret": "4",
+          "loop_n": "2",
+          "loop_p": "1",
+          "rtd1_n": "8",
+          "rtd1_p": "7",
+          "vent_out": "5",
+          "vent_ret": "6"
         }
       },
       "properties": {
@@ -6115,41 +6143,6 @@
       ]
     }
   ],
-  "faces": [
-    {
-      "bundle": "bundle:plant/CAB-1:io.x10",
-      "connectors": [
-        {
-          "instance": "plant/CAB-1/X10",
-          "gender": "female",
-          "pinout": {
-            "fill_out": "3",
-            "fill_ret": "4",
-            "loop_n": "2",
-            "loop_p": "1",
-            "rtd1_n": "8",
-            "rtd1_p": "7",
-            "vent_out": "5",
-            "vent_ret": "6"
-          }
-        },
-        {
-          "instance": "plant/W-FIELD-1/X1",
-          "gender": "male",
-          "pinout": {
-            "fill_out": "3",
-            "fill_ret": "4",
-            "loop_n": "2",
-            "loop_p": "1",
-            "rtd1_n": "8",
-            "rtd1_p": "7",
-            "vent_out": "5",
-            "vent_ret": "6"
-          }
-        }
-      ]
-    }
-  ],
   "symbols": [
     {
       "id": "pf.coil",
@@ -6829,7 +6822,7 @@
   ],
   "findings": [
     {
-      "id": "mating-interface:bundle:plant/CAB-1:io.x10",
+      "id": "mating-interface:mate:plant/CAB-1/X10+plant/W-FIELD-1/X1",
       "check": "mating-interface",
       "outcome": "insufficient",
       "at": [

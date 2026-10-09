@@ -1,15 +1,13 @@
 use crate::{
     absolute, globals,
-    interfaces::{
-        Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
-    },
+    interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
     values::ComponentValue,
-    EvalError, FaceEntry, RequiredIo, Store,
+    EvalError, RequiredIo, Store,
 };
 use allocative::Allocative;
 use anyhow::{anyhow, bail, ensure};
 use pf_graph::{
-    Assembly, AssemblyKind, Attributes, Branch, Connector, Gender, InstanceKind, Layout, Placement,
+    Assembly, AssemblyKind, Attributes, Branch, Gender, InstanceKind, Layout, Mating, Placement,
     Quantity, RouteSection,
 };
 use starlark::{
@@ -681,21 +679,22 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         assembly(AssemblyKind::Skid, kwargs, eval)
     }
 
-    fn _connector_face(
-        face: Value,
-        gender: &str,
+    /// State that `component` is one half of a mating pair. Its pins named
+    /// `<face>.*` mate with the other half whose face sits on the same nets;
+    /// the pair is derived from the wiring, never named. `pinout` records the
+    /// circuit-to-contact allocation both halves share.
+    fn mate(
         component: Value,
+        gender: &str,
+        #[starlark(require = named, default = "face")] face: &str,
         #[starlark(require = named)] pinout: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        let face = face
-            .downcast_ref::<BundleValue>()
-            .ok_or_else(|| anyhow!("connector face must be an interface bundle"))?;
         let component = component
             .downcast_ref::<ComponentValue>()
-            .ok_or_else(|| anyhow!("connector must refer to a component"))?;
+            .ok_or_else(|| anyhow!("mate() takes a component"))?;
         let gender = match gender {
             "male" => Gender::Male,
             "female" => Gender::Female,
@@ -721,20 +720,22 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             })
             .transpose()?
             .unwrap_or_default();
-        store
-            .state
-            .borrow_mut()
-            .faces
-            .entry(face.id.clone())
-            .or_default()
-            .push(FaceEntry {
-                connector: Connector {
-                    instance: component.path.clone(),
-                    gender,
-                    pinout,
-                },
-                at: location(eval),
-            });
+        let at = location(eval);
+        let mut state = store.state.borrow_mut();
+        let instance = state
+            .builder
+            .instance_mut(&component.path)
+            .ok_or_else(|| anyhow!("{} is not part of this design", component.path))?;
+        let mating = instance.mating.get_or_insert_with(|| Mating::new(None));
+        ensure!(
+            mating.gender.is_none(),
+            "{} already mates; a component has one mating face",
+            component.path
+        );
+        mating.gender = Some(gender);
+        mating.face = face.into();
+        mating.pinout = pinout;
+        state.mate_sites.insert(component.path.clone(), at);
         Ok(NoneType)
     }
 }

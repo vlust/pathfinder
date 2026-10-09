@@ -177,7 +177,7 @@ fn multi_file_plant_build_includes_assemblies_and_mated_faces() {
     );
     let graph: Design =
         serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(graph.faces.len(), 2);
+    assert_eq!(graph.mates().len(), 2);
     assert_eq!(
         graph
             .instances
@@ -318,7 +318,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     )
     .unwrap();
     assert_eq!(before.instances.len(), 59);
-    assert_eq!(before.faces.len(), 1);
+    assert_eq!(before.mates().len(), 1);
     assert_eq!(
         before
             .instances
@@ -1189,7 +1189,7 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         .findings
         .iter()
         .all(|f| f.outcome != pf_graph::Outcome::Fail));
-    assert_eq!(before.faces.len(), 3);
+    assert_eq!(before.mates().len(), 3);
 
     let added = pf_eval::evaluate_with_options(
         &source,

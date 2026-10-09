@@ -224,33 +224,21 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
         (graph.instances.len(), graph.ports.len(), graph.links.len()),
         (13, 28, 12)
     );
-    assert_eq!(graph.faces.len(), 2);
-    for face in &graph.faces {
-        assert_eq!(face.connectors.len(), 2);
-        assert_eq!(
-            face.connectors
-                .iter()
-                .filter(|c| c.gender == Gender::Male)
-                .count(),
-            1
-        );
-        assert_eq!(
-            face.connectors
-                .iter()
-                .filter(|c| c.gender == Gender::Female)
-                .count(),
-            1
-        );
-        for connector in &face.connectors {
-            assert!(
-                !graph
-                    .instances
-                    .iter()
-                    .find(|i| i.path == connector.instance)
-                    .unwrap()
-                    .edge
-            );
-        }
+    // Mated pairs are derived: one male and one female face on the same nets.
+    let mates = graph.mates();
+    assert_eq!(mates.len(), 2);
+    for mate in &mates {
+        assert_eq!(mate.connectors.len(), 2);
+        let genders: Vec<_> = mate
+            .connectors
+            .iter()
+            .map(|path| {
+                let instance = graph.instances.iter().find(|i| &i.path == path).unwrap();
+                assert!(!instance.edge);
+                instance.mating.as_ref().unwrap().gender.unwrap()
+            })
+            .collect();
+        assert!(genders.contains(&Gender::Male) && genders.contains(&Gender::Female));
     }
     for pin in ["1", "2"] {
         let node = graph
@@ -772,7 +760,7 @@ fn connector_faces_require_one_male_and_one_female() {
             .contains("exactly one male and one female"));
     }
     project.write("plant.star", &format!("{header}C(name='M',ITF=T,face=face,back=T(),gender='male')\nC(name='F',ITF=T,face=face,back=T(),gender='female')"));
-    assert_eq!(project.build().unwrap().faces.len(), 1);
+    assert_eq!(project.build().unwrap().mates().len(), 1);
 }
 
 #[test]
@@ -906,30 +894,43 @@ C(name = "P", ITF = T, face = face, back = T("back_p"), gender = "male", pinout 
         .find(|p| p.id == "plant/J:face.7")
         .unwrap();
     assert_eq!(pin.net, "plant/net:face.fill");
-    assert_eq!(graph.faces[0].connectors[0].pinout["fill"], "7");
+    fn pinout<'a>(
+        design: &'a mut Design,
+        path: &str,
+    ) -> &'a mut std::collections::BTreeMap<String, String> {
+        &mut design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == path)
+            .unwrap()
+            .mating
+            .as_mut()
+            .unwrap()
+            .pinout
+    }
+    let mut graph = graph;
+    assert_eq!(pinout(&mut graph, "plant/J")["fill"], "7");
     let mut restored: Design =
         serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
     restored.derive_nodes().unwrap();
     assert_eq!(graph, restored);
-    restored.faces[0].connectors[0]
-        .pinout
-        .insert("fill".into(), "9".into());
+    // The two halves of a pair record one allocation.
+    let swapped = pinout(&mut restored, "plant/J");
+    swapped.insert("fill".into(), "2".into());
+    swapped.insert("return_".into(), "7".into());
     assert!(restored
         .derive_nodes()
         .unwrap_err()
         .to_string()
         .contains("allocations disagree"));
-    // Matching metadata is insufficient if it disagrees with the actual port nets.
+    // An allocation names contacts the component really has.
     let mut corrupt = graph.clone();
-    for connector in &mut corrupt.faces[0].connectors {
-        connector.pinout.insert("fill".into(), "2".into());
-        connector.pinout.insert("return_".into(), "7".into());
-    }
+    pinout(&mut corrupt, "plant/J").insert("fill".into(), "9".into());
     assert!(corrupt
         .derive_nodes()
         .unwrap_err()
         .to_string()
-        .contains("does not carry"));
+        .contains("allocated contact"));
     for (mapping, message) in [
         (
             "{\"fill\": \"2\", \"return_\": \"7\"}",
