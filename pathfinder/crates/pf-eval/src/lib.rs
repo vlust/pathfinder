@@ -1,7 +1,7 @@
 //! Starlark modules and graph evaluation. Each hardware instantiation has a
 //! fresh heap; owned arguments and IO handles cross instance boundaries.
 
-mod endpoints;
+mod access;
 mod globals;
 mod interfaces;
 mod modules;
@@ -336,7 +336,7 @@ pub fn globals() -> Globals {
     GlobalsBuilder::standard()
         .with(globals::definitions)
         .with(modules::definitions)
-        .with(endpoints::definitions)
+        .with(access::definitions)
         .build()
 }
 

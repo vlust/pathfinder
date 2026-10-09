@@ -28,10 +28,10 @@ back = CTRL("x1_back")
 a_back = NODE("x2_back")
 b_back = NODE("x3_back")
 s_back = NODE("x4_back")
-Connector(name = "X1", ITF = CTRL, face = ctrl, back = back, gender = "male", pinout = ctrl_pinout)
-Connector(name = "X2", ITF = NODE, face = a, back = a_back, gender = "male", pinout = node_pinout)
-Connector(name = "X3", ITF = NODE, face = b, back = b_back, gender = "male", pinout = node_pinout)
-Leads(name = "E4", ITF = NODE, a = s_back, b = spare, core_map = node_pinout)
+X1 = Connector(name = "X1", ITF = CTRL, face = ctrl, back = back, gender = "male", pinout = ctrl_pinout)
+X2 = Connector(name = "X2", ITF = NODE, face = a, back = a_back, gender = "male", pinout = node_pinout)
+X3 = Connector(name = "X3", ITF = NODE, face = b, back = b_back, gender = "male", pinout = node_pinout)
+E4 = Leads(name = "E4", ITF = NODE, a = s_back, b = spare, core_map = node_pinout)
 
 # Each leg is its own cable, leaving the same connector. Nothing crimps them
 # together, so the two legs stay two separate sets of conductors.
@@ -46,7 +46,7 @@ Cable(name = "W-S", ITF = NODE, A = leg_spare, B = s_back, length = mm(1100),
       core_map = node_pinout, core_colours = CORES)
 
 Harness(name = "W-TRUNK-1")
-expose("ctrl", at = "X1.face")
-expose("a", at = "X2.face")
-expose("b", at = "X3.face")
-expose("spare", at = "E4.b")
+expose("ctrl", at = X1)
+expose("a", at = X2)
+expose("b", at = X3)
+expose("spare", at = E4)

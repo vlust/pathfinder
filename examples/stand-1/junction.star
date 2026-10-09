@@ -24,7 +24,7 @@ internal = ITF("internal",
     rtd1_p = temperature.p,
     rtd1_n = temperature.n,
 )
-Strip(name = "X2", ITF = ITF, a = field, b = internal, positions = positions)
+X2 = Strip(name = "X2", ITF = ITF, a = field, b = internal, positions = positions)
 JunctionEnclosure("ENCLOSURE")
 Cabinet(name = "JB-1")
-expose("field", at = "X2.a", kind = "entry")
+expose("field", at = X2, kind = "entry")

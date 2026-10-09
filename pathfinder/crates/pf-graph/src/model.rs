@@ -436,63 +436,51 @@ pub enum Binding {
     Fields(BTreeMap<String, Binding>),
 }
 
-/// Physical access at a module boundary; independent of assembly and lens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum EndpointKind {
-    Interface,
-    Connector,
-    Terminals,
-    Leads,
-    Entry,
-    Pads,
-    Port,
-}
-
-/// A reusable group of actual contacts. Keys are contact designations, values
-/// are port IDs, not nets: two contacts can carry the same potential.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EndpointGroup {
-    pub kind: EndpointKind,
-    pub contacts: BTreeMap<String, String>,
-}
-
+/// Names one access by where its physical contacts were first declared: the
+/// module that declared it and the name it gave the access. A module that
+/// re-exports a child's access keeps the child's reference, so one connector
+/// stays one connector however many boundaries it is reached through.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EndpointRef {
+pub struct AccessRef {
     pub instance: String,
     pub name: String,
 }
 
-/// Associates existing module IO with physical access. `pins`, when supplied,
-/// maps relative IO field names to endpoint contact designations and may expose
-/// a subset. An empty map requests unambiguous exact-net matching.
+/// Where a module's io is physically reached. Resolved when the module is
+/// evaluated; the graph only checks it. `kind` is library vocabulary
+/// (`connector`, `terminals`, `leads`, `entry`, `pads`, ...) and nothing in the
+/// kernel branches on it. An access without `origin` declares no hardware:
+/// its contacts name nets, never ports.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Exposure {
+pub struct Access {
+    /// The exposed io, relative to the module; a field path such as `field.p`
+    /// exposes part of an io.
     pub io: String,
+    pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<EndpointRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<EndpointKind>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pins: BTreeMap<String, String>,
-}
-
-/// Resolved boundary access for consumers; contains no new electrical objects.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExternalInterface {
-    pub io: String,
-    pub kind: EndpointKind,
-    pub endpoint: Option<EndpointRef>,
-    pub contacts: BTreeMap<String, ExternalContact>,
+    pub origin: Option<AccessRef>,
+    /// Every contact of the physical group, including the ones this access
+    /// does not expose, so a spare terminal stays visible as a spare.
+    pub contacts: Vec<AccessContact>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExternalContact {
-    pub net: String,
+#[serde(deny_unknown_fields)]
+pub struct AccessContact {
+    /// The designation on the physical group, or the io field when generic.
+    pub label: String,
+    /// The io field, relative to `Access::io`, exposed here; absent for a
+    /// contact of the group that this access leaves unused. A scalar io's one
+    /// field is the empty string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// The physical port; exactly one of `port` and `net` is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
 }
 
 /// Derived boundary access for consumers that cannot run the resolver. Every
@@ -520,13 +508,14 @@ pub struct BoundaryAccess {
     pub io: String,
     /// How this access is reached from outside. An entry stays an entry even
     /// when the contacts behind it are terminals.
-    pub kind: EndpointKind,
+    pub kind: String,
     /// The physical group behind it, when one was declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<EndpointRef>,
-    /// What that group physically is, independent of `kind`.
+    pub endpoint: Option<AccessRef>,
+    /// What that group physically is, independent of `kind`: the kind its
+    /// declaring module gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<EndpointKind>,
+    pub termination: Option<String>,
     /// The components owning these contacts. A terminal strip spans several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<String>,
@@ -564,10 +553,9 @@ pub struct Instance {
     pub assembly: Option<Assembly>,
     #[serde(default)]
     pub io: BTreeMap<String, Binding>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub endpoints: BTreeMap<String, EndpointGroup>,
+    /// Where this module's io is physically reached.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exposures: Vec<Exposure>,
+    pub access: Vec<Access>,
     #[serde(default)]
     pub config: Attributes,
     #[serde(default)]

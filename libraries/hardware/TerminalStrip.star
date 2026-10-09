@@ -16,8 +16,11 @@ a = io("a", ITF)
 b = io("b", ITF)
 View(kind = "terminal strip", lens = "electrical")
 
-[SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields]
-[SpringTerminal(p, purpose = "Spare") for p in available if p not in assigned.values()]
+used = {assigned[f]: SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields}
+spares = {p: SpringTerminal(p, purpose = "Spare") for p in available if p not in used}
+terminals = used | spares
 
-endpoint("a", kind = "terminals", contacts = {p: p + ":a" for p in available})
-endpoint("b", kind = "terminals", contacts = {p: p + ":b" for p in available})
+# Each side is reached at every terminal of the strip, spares included, so a
+# drawing of the strip shows the free positions next to the used ones.
+expose(a, kind = "terminals", at = {p: terminals[p].a for p in available})
+expose(b, kind = "terminals", at = {p: terminals[p].b for p in available})

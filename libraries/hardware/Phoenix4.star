@@ -12,6 +12,6 @@ Housing = IC4 if gender == "male" else MSTB4
 x = Housing("X", pins = {"face." + assigned[f]: face[f] for f in ITF.fields} |
                        {"back." + assigned[f]: back[f] for f in ITF.fields})
 _connector_face(face, gender, x)
-endpoint("face", kind = "connector", contacts = {assigned[f]: "X:face." + assigned[f] for f in ITF.fields})
-endpoint("back", kind = "connector", contacts = {assigned[f]: "X:back." + assigned[f] for f in ITF.fields})
+expose(face, kind = "connector", at = x.face)
+expose(back, kind = "connector", at = x.back)
 View(lens = "electrical")

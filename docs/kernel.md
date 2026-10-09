@@ -74,9 +74,10 @@ belongs to the module boundary. Where a boundary port is physically reached is
 an **access**: `expose(io, at = <ports>)` binds io leaves to the actual
 component ports behind them, with a library-defined `kind` such as
 `connector`, `terminals`, `leads` or `entry`. A module that re-exports a
-child's io passes the child's io handle as `at` and keeps the child's physical
-identity. An access is resolved when the module is evaluated; the graph only
-checks it.
+child's access passes the child module as `at` and keeps the access's origin,
+the module and name where its contacts were declared. An access is resolved
+when the module is evaluated; the graph only checks it. See
+[module boundaries](module-boundaries.md).
 
 From outside, a component and a module look the same: an instance with ports.
 Whether its inside is drawn (white box) or not (black box) is a viewing choice.

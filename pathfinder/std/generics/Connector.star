@@ -29,7 +29,7 @@ connector = Component(
 )
 _connector_face(face, gender, connector, pinout = assigned if pinout != None else {})
 
-# Physical access groups are declared once, independently of which enclosing
-# module chooses to expose them. Keep both sides bound to actual port IDs.
-endpoint("face", kind = "connector", contacts = {assigned[f]: "X:face." + assigned[f] for f in fields})
-endpoint("back", kind = "connector", contacts = {assigned[f]: "X:back." + assigned[f] for f in fields})
+# Both sides are reached at the actual contacts. An enclosing module that
+# passes this connector on re-exports these, keeping their identity.
+expose(face, kind = "connector", at = connector.face)
+expose(back, kind = "connector", at = connector.back)

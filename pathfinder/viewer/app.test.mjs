@@ -1218,8 +1218,10 @@ test('both views are selectable at every scope, and the four domain states all h
     }
   }
   await view(page,'assembly');
-  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable',
-    'a cabinet with no recorded layout says so rather than showing its schematic');
+  // No layout is authored for the cabinet, but its connector and terminal
+  // strip each declare where they are reached, so there is equipment to draw.
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready',
+    'a cabinet without a layout still shows the access its contents declare');
 
   // A followed potential is not a casualty of a filter. It survives the domain
   // that carries it being switched off, and comes back when it is switched on.

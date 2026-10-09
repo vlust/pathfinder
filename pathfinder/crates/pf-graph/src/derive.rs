@@ -721,7 +721,7 @@ impl Design {
                 }
             }
         }
-        self.validate_endpoints()?;
+        self.validate_access()?;
         Ok(())
     }
 

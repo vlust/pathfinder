@@ -38,13 +38,56 @@
       "io": {
         "x10": "bundle:plant/CAB-1:io.x10"
       },
-      "exposures": [
+      "access": [
         {
           "io": "x10",
-          "at": {
+          "kind": "connector",
+          "origin": {
             "instance": "plant/CAB-1/X10",
             "name": "face"
-          }
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/CAB-1/X10/X:face.1"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/CAB-1/X10/X:face.2"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/CAB-1/X10/X:face.3"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/CAB-1/X10/X:face.4"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/CAB-1/X10/X:face.5"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/CAB-1/X10/X:face.6"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/CAB-1/X10/X:face.7"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/CAB-1/X10/X:face.8"
+            }
+          ]
         }
       ],
       "config": {
@@ -167,34 +210,108 @@
         "a": "bundle:plant/CAB-1:back",
         "b": "bundle:plant/CAB-1:card"
       },
-      "endpoints": {
-        "a": {
+      "access": [
+        {
+          "io": "a",
           "kind": "terminals",
-          "contacts": {
-            "1": "plant/CAB-1/X1/1:a",
-            "2": "plant/CAB-1/X1/2:a",
-            "3": "plant/CAB-1/X1/3:a",
-            "4": "plant/CAB-1/X1/4:a",
-            "5": "plant/CAB-1/X1/5:a",
-            "6": "plant/CAB-1/X1/6:a",
-            "7": "plant/CAB-1/X1/7:a",
-            "8": "plant/CAB-1/X1/8:a"
-          }
+          "origin": {
+            "instance": "plant/CAB-1/X1",
+            "name": "a"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/CAB-1/X1/1:a"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/CAB-1/X1/2:a"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/CAB-1/X1/3:a"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/CAB-1/X1/4:a"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/CAB-1/X1/5:a"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/CAB-1/X1/6:a"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/CAB-1/X1/7:a"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/CAB-1/X1/8:a"
+            }
+          ]
         },
-        "b": {
+        {
+          "io": "b",
           "kind": "terminals",
-          "contacts": {
-            "1": "plant/CAB-1/X1/1:b",
-            "2": "plant/CAB-1/X1/2:b",
-            "3": "plant/CAB-1/X1/3:b",
-            "4": "plant/CAB-1/X1/4:b",
-            "5": "plant/CAB-1/X1/5:b",
-            "6": "plant/CAB-1/X1/6:b",
-            "7": "plant/CAB-1/X1/7:b",
-            "8": "plant/CAB-1/X1/8:b"
-          }
+          "origin": {
+            "instance": "plant/CAB-1/X1",
+            "name": "b"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/CAB-1/X1/1:b"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/CAB-1/X1/2:b"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/CAB-1/X1/3:b"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/CAB-1/X1/4:b"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/CAB-1/X1/5:b"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/CAB-1/X1/6:b"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/CAB-1/X1/7:b"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/CAB-1/X1/8:b"
+            }
+          ]
         }
-      },
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -584,34 +701,108 @@
         "back": "bundle:plant/CAB-1:back",
         "face": "bundle:plant/CAB-1:io.x10"
       },
-      "endpoints": {
-        "back": {
+      "access": [
+        {
+          "io": "face",
           "kind": "connector",
-          "contacts": {
-            "1": "plant/CAB-1/X10/X:back.1",
-            "2": "plant/CAB-1/X10/X:back.2",
-            "3": "plant/CAB-1/X10/X:back.3",
-            "4": "plant/CAB-1/X10/X:back.4",
-            "5": "plant/CAB-1/X10/X:back.5",
-            "6": "plant/CAB-1/X10/X:back.6",
-            "7": "plant/CAB-1/X10/X:back.7",
-            "8": "plant/CAB-1/X10/X:back.8"
-          }
+          "origin": {
+            "instance": "plant/CAB-1/X10",
+            "name": "face"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/CAB-1/X10/X:face.1"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/CAB-1/X10/X:face.2"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/CAB-1/X10/X:face.3"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/CAB-1/X10/X:face.4"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/CAB-1/X10/X:face.5"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/CAB-1/X10/X:face.6"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/CAB-1/X10/X:face.7"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/CAB-1/X10/X:face.8"
+            }
+          ]
         },
-        "face": {
+        {
+          "io": "back",
           "kind": "connector",
-          "contacts": {
-            "1": "plant/CAB-1/X10/X:face.1",
-            "2": "plant/CAB-1/X10/X:face.2",
-            "3": "plant/CAB-1/X10/X:face.3",
-            "4": "plant/CAB-1/X10/X:face.4",
-            "5": "plant/CAB-1/X10/X:face.5",
-            "6": "plant/CAB-1/X10/X:face.6",
-            "7": "plant/CAB-1/X10/X:face.7",
-            "8": "plant/CAB-1/X10/X:face.8"
-          }
+          "origin": {
+            "instance": "plant/CAB-1/X10",
+            "name": "back"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/CAB-1/X10/X:back.1"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/CAB-1/X10/X:back.2"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/CAB-1/X10/X:back.3"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/CAB-1/X10/X:back.4"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/CAB-1/X10/X:back.5"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/CAB-1/X10/X:back.6"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/CAB-1/X10/X:back.7"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/CAB-1/X10/X:back.8"
+            }
+          ]
         }
-      },
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -831,14 +1022,56 @@
           "bundle:plant/JB-1:io.rtd[0]"
         ]
       },
-      "exposures": [
+      "access": [
         {
           "io": "field",
-          "at": {
+          "kind": "entry",
+          "origin": {
             "instance": "plant/JB-1/X2",
             "name": "a"
           },
-          "kind": "entry"
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/JB-1/X2/1:a"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/JB-1/X2/2:a"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/JB-1/X2/3:a"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/JB-1/X2/4:a"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/JB-1/X2/5:a"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/JB-1/X2/6:a"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/JB-1/X2/7:a"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/JB-1/X2/8:a"
+            }
+          ]
         }
       ],
       "config": {
@@ -892,34 +1125,108 @@
         "a": "bundle:plant/JB-1:io.field",
         "b": "bundle:plant/JB-1:internal"
       },
-      "endpoints": {
-        "a": {
+      "access": [
+        {
+          "io": "a",
           "kind": "terminals",
-          "contacts": {
-            "1": "plant/JB-1/X2/1:a",
-            "2": "plant/JB-1/X2/2:a",
-            "3": "plant/JB-1/X2/3:a",
-            "4": "plant/JB-1/X2/4:a",
-            "5": "plant/JB-1/X2/5:a",
-            "6": "plant/JB-1/X2/6:a",
-            "7": "plant/JB-1/X2/7:a",
-            "8": "plant/JB-1/X2/8:a"
-          }
+          "origin": {
+            "instance": "plant/JB-1/X2",
+            "name": "a"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/JB-1/X2/1:a"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/JB-1/X2/2:a"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/JB-1/X2/3:a"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/JB-1/X2/4:a"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/JB-1/X2/5:a"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/JB-1/X2/6:a"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/JB-1/X2/7:a"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/JB-1/X2/8:a"
+            }
+          ]
         },
-        "b": {
+        {
+          "io": "b",
           "kind": "terminals",
-          "contacts": {
-            "1": "plant/JB-1/X2/1:b",
-            "2": "plant/JB-1/X2/2:b",
-            "3": "plant/JB-1/X2/3:b",
-            "4": "plant/JB-1/X2/4:b",
-            "5": "plant/JB-1/X2/5:b",
-            "6": "plant/JB-1/X2/6:b",
-            "7": "plant/JB-1/X2/7:b",
-            "8": "plant/JB-1/X2/8:b"
-          }
+          "origin": {
+            "instance": "plant/JB-1/X2",
+            "name": "b"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/JB-1/X2/1:b"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/JB-1/X2/2:b"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/JB-1/X2/3:b"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/JB-1/X2/4:b"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/JB-1/X2/5:b"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/JB-1/X2/6:b"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/JB-1/X2/7:b"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/JB-1/X2/8:b"
+            }
+          ]
         }
-      },
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -1900,20 +2207,106 @@
         "cab": "bundle:plant/CAB-1:io.x10",
         "jb": "bundle:plant/JB-1:io.field"
       },
-      "exposures": [
+      "access": [
         {
           "io": "cab",
-          "at": {
+          "kind": "connector",
+          "origin": {
             "instance": "plant/W-FIELD-1/X1",
             "name": "face"
-          }
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/W-FIELD-1/X1/X:face.1"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/W-FIELD-1/X1/X:face.2"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/W-FIELD-1/X1/X:face.3"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/W-FIELD-1/X1/X:face.4"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/W-FIELD-1/X1/X:face.5"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/W-FIELD-1/X1/X:face.6"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/W-FIELD-1/X1/X:face.7"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/W-FIELD-1/X1/X:face.8"
+            }
+          ]
         },
         {
           "io": "jb",
-          "at": {
+          "kind": "leads",
+          "origin": {
             "instance": "plant/W-FIELD-1/E1",
             "name": "b"
-          }
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/W-FIELD-1/E1/1:lead"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/W-FIELD-1/E1/2:lead"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/W-FIELD-1/E1/3:lead"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/W-FIELD-1/E1/4:lead"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/W-FIELD-1/E1/5:lead"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/W-FIELD-1/E1/6:lead"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/W-FIELD-1/E1/7:lead"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/W-FIELD-1/E1/8:lead"
+            }
+          ]
         }
       ],
       "config": {
@@ -1961,21 +2354,58 @@
         "a": "bundle:plant/W-FIELD-1:B",
         "b": "bundle:plant/JB-1:io.field"
       },
-      "endpoints": {
-        "b": {
+      "access": [
+        {
+          "io": "b",
           "kind": "leads",
-          "contacts": {
-            "1": "plant/W-FIELD-1/E1/1:lead",
-            "2": "plant/W-FIELD-1/E1/2:lead",
-            "3": "plant/W-FIELD-1/E1/3:lead",
-            "4": "plant/W-FIELD-1/E1/4:lead",
-            "5": "plant/W-FIELD-1/E1/5:lead",
-            "6": "plant/W-FIELD-1/E1/6:lead",
-            "7": "plant/W-FIELD-1/E1/7:lead",
-            "8": "plant/W-FIELD-1/E1/8:lead"
-          }
+          "origin": {
+            "instance": "plant/W-FIELD-1/E1",
+            "name": "b"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/W-FIELD-1/E1/1:lead"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/W-FIELD-1/E1/2:lead"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/W-FIELD-1/E1/3:lead"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/W-FIELD-1/E1/4:lead"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/W-FIELD-1/E1/5:lead"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/W-FIELD-1/E1/6:lead"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/W-FIELD-1/E1/7:lead"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/W-FIELD-1/E1/8:lead"
+            }
+          ]
         }
-      },
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -2461,34 +2891,108 @@
         "back": "bundle:plant/W-FIELD-1:A",
         "face": "bundle:plant/CAB-1:io.x10"
       },
-      "endpoints": {
-        "back": {
+      "access": [
+        {
+          "io": "face",
           "kind": "connector",
-          "contacts": {
-            "1": "plant/W-FIELD-1/X1/X:back.1",
-            "2": "plant/W-FIELD-1/X1/X:back.2",
-            "3": "plant/W-FIELD-1/X1/X:back.3",
-            "4": "plant/W-FIELD-1/X1/X:back.4",
-            "5": "plant/W-FIELD-1/X1/X:back.5",
-            "6": "plant/W-FIELD-1/X1/X:back.6",
-            "7": "plant/W-FIELD-1/X1/X:back.7",
-            "8": "plant/W-FIELD-1/X1/X:back.8"
-          }
+          "origin": {
+            "instance": "plant/W-FIELD-1/X1",
+            "name": "face"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/W-FIELD-1/X1/X:face.1"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/W-FIELD-1/X1/X:face.2"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/W-FIELD-1/X1/X:face.3"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/W-FIELD-1/X1/X:face.4"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/W-FIELD-1/X1/X:face.5"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/W-FIELD-1/X1/X:face.6"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/W-FIELD-1/X1/X:face.7"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/W-FIELD-1/X1/X:face.8"
+            }
+          ]
         },
-        "face": {
+        {
+          "io": "back",
           "kind": "connector",
-          "contacts": {
-            "1": "plant/W-FIELD-1/X1/X:face.1",
-            "2": "plant/W-FIELD-1/X1/X:face.2",
-            "3": "plant/W-FIELD-1/X1/X:face.3",
-            "4": "plant/W-FIELD-1/X1/X:face.4",
-            "5": "plant/W-FIELD-1/X1/X:face.5",
-            "6": "plant/W-FIELD-1/X1/X:face.6",
-            "7": "plant/W-FIELD-1/X1/X:face.7",
-            "8": "plant/W-FIELD-1/X1/X:face.8"
-          }
+          "origin": {
+            "instance": "plant/W-FIELD-1/X1",
+            "name": "back"
+          },
+          "contacts": [
+            {
+              "label": "1",
+              "field": "loop_p",
+              "port": "plant/W-FIELD-1/X1/X:back.1"
+            },
+            {
+              "label": "2",
+              "field": "loop_n",
+              "port": "plant/W-FIELD-1/X1/X:back.2"
+            },
+            {
+              "label": "3",
+              "field": "fill_out",
+              "port": "plant/W-FIELD-1/X1/X:back.3"
+            },
+            {
+              "label": "4",
+              "field": "fill_ret",
+              "port": "plant/W-FIELD-1/X1/X:back.4"
+            },
+            {
+              "label": "5",
+              "field": "vent_out",
+              "port": "plant/W-FIELD-1/X1/X:back.5"
+            },
+            {
+              "label": "6",
+              "field": "vent_ret",
+              "port": "plant/W-FIELD-1/X1/X:back.6"
+            },
+            {
+              "label": "7",
+              "field": "rtd1_p",
+              "port": "plant/W-FIELD-1/X1/X:back.7"
+            },
+            {
+              "label": "8",
+              "field": "rtd1_n",
+              "port": "plant/W-FIELD-1/X1/X:back.8"
+            }
+          ]
         }
-      },
+      ],
       "config": {
         "ITF": {
           "type": "Field"
@@ -7059,6 +7563,340 @@
         ]
       },
       {
+        "id": "boundary:plant/CAB-1/X1#a@plant/CAB-1/X1:a~terminals",
+        "scope": "plant/CAB-1/X1",
+        "io": "a",
+        "kind": "terminals",
+        "endpoint": {
+          "instance": "plant/CAB-1/X1",
+          "name": "a"
+        },
+        "termination": "terminals",
+        "owners": [
+          "plant/CAB-1/X1/1",
+          "plant/CAB-1/X1/2",
+          "plant/CAB-1/X1/3",
+          "plant/CAB-1/X1/4",
+          "plant/CAB-1/X1/5",
+          "plant/CAB-1/X1/6",
+          "plant/CAB-1/X1/7",
+          "plant/CAB-1/X1/8"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/CAB-1/net:back.loop_p",
+            "port": "plant/CAB-1/X1/1:a",
+            "instance": "plant/CAB-1/X1/1",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/CAB-1/net:back.loop_n",
+            "port": "plant/CAB-1/X1/2:a",
+            "instance": "plant/CAB-1/X1/2",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/CAB-1/net:back.fill_out",
+            "port": "plant/CAB-1/X1/3:a",
+            "instance": "plant/CAB-1/X1/3",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/CAB-1/net:back.fill_ret",
+            "port": "plant/CAB-1/X1/4:a",
+            "instance": "plant/CAB-1/X1/4",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/CAB-1/net:back.vent_out",
+            "port": "plant/CAB-1/X1/5:a",
+            "instance": "plant/CAB-1/X1/5",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/CAB-1/net:back.vent_ret",
+            "port": "plant/CAB-1/X1/6:a",
+            "instance": "plant/CAB-1/X1/6",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/CAB-1/net:back.rtd1_p",
+            "port": "plant/CAB-1/X1/7:a",
+            "instance": "plant/CAB-1/X1/7",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/CAB-1/net:back.rtd1_n",
+            "port": "plant/CAB-1/X1/8:a",
+            "instance": "plant/CAB-1/X1/8",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/CAB-1/X1#b@plant/CAB-1/X1:b~terminals",
+        "scope": "plant/CAB-1/X1",
+        "io": "b",
+        "kind": "terminals",
+        "endpoint": {
+          "instance": "plant/CAB-1/X1",
+          "name": "b"
+        },
+        "termination": "terminals",
+        "owners": [
+          "plant/CAB-1/X1/1",
+          "plant/CAB-1/X1/2",
+          "plant/CAB-1/X1/3",
+          "plant/CAB-1/X1/4",
+          "plant/CAB-1/X1/5",
+          "plant/CAB-1/X1/6",
+          "plant/CAB-1/X1/7",
+          "plant/CAB-1/X1/8"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/CAB-1/net:card.loop_p",
+            "port": "plant/CAB-1/X1/1:b",
+            "instance": "plant/CAB-1/X1/1",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/CAB-1/net:card.loop_n",
+            "port": "plant/CAB-1/X1/2:b",
+            "instance": "plant/CAB-1/X1/2",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/CAB-1/net:card.fill_out",
+            "port": "plant/CAB-1/X1/3:b",
+            "instance": "plant/CAB-1/X1/3",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/CAB-1/net:card.fill_ret",
+            "port": "plant/CAB-1/X1/4:b",
+            "instance": "plant/CAB-1/X1/4",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/CAB-1/net:card.vent_out",
+            "port": "plant/CAB-1/X1/5:b",
+            "instance": "plant/CAB-1/X1/5",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/CAB-1/net:card.vent_ret",
+            "port": "plant/CAB-1/X1/6:b",
+            "instance": "plant/CAB-1/X1/6",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/CAB-1/net:card.rtd1_p",
+            "port": "plant/CAB-1/X1/7:b",
+            "instance": "plant/CAB-1/X1/7",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/CAB-1/net:card.rtd1_n",
+            "port": "plant/CAB-1/X1/8:b",
+            "instance": "plant/CAB-1/X1/8",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/CAB-1/X10#face@plant/CAB-1/X10:face~connector",
+        "scope": "plant/CAB-1/X10",
+        "io": "face",
+        "kind": "connector",
+        "endpoint": {
+          "instance": "plant/CAB-1/X10",
+          "name": "face"
+        },
+        "termination": "connector",
+        "owners": [
+          "plant/CAB-1/X10/X"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/CAB-1/net:io.x10.loop_p",
+            "port": "plant/CAB-1/X10/X:face.1",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/CAB-1/net:io.x10.loop_n",
+            "port": "plant/CAB-1/X10/X:face.2",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/CAB-1/net:io.x10.fill_out",
+            "port": "plant/CAB-1/X10/X:face.3",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/CAB-1/net:io.x10.fill_ret",
+            "port": "plant/CAB-1/X10/X:face.4",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/CAB-1/net:io.x10.vent_out",
+            "port": "plant/CAB-1/X10/X:face.5",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/CAB-1/net:io.x10.vent_ret",
+            "port": "plant/CAB-1/X10/X:face.6",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/CAB-1/net:io.x10.rtd1_p",
+            "port": "plant/CAB-1/X10/X:face.7",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/CAB-1/net:io.x10.rtd1_n",
+            "port": "plant/CAB-1/X10/X:face.8",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/CAB-1/X10#back@plant/CAB-1/X10:back~connector",
+        "scope": "plant/CAB-1/X10",
+        "io": "back",
+        "kind": "connector",
+        "endpoint": {
+          "instance": "plant/CAB-1/X10",
+          "name": "back"
+        },
+        "termination": "connector",
+        "owners": [
+          "plant/CAB-1/X10/X"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/CAB-1/net:back.loop_p",
+            "port": "plant/CAB-1/X10/X:back.1",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/CAB-1/net:back.loop_n",
+            "port": "plant/CAB-1/X10/X:back.2",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/CAB-1/net:back.fill_out",
+            "port": "plant/CAB-1/X10/X:back.3",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/CAB-1/net:back.fill_ret",
+            "port": "plant/CAB-1/X10/X:back.4",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/CAB-1/net:back.vent_out",
+            "port": "plant/CAB-1/X10/X:back.5",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/CAB-1/net:back.vent_ret",
+            "port": "plant/CAB-1/X10/X:back.6",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/CAB-1/net:back.rtd1_p",
+            "port": "plant/CAB-1/X10/X:back.7",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/CAB-1/net:back.rtd1_n",
+            "port": "plant/CAB-1/X10/X:back.8",
+            "instance": "plant/CAB-1/X10/X",
+            "wired": true
+          }
+        ]
+      },
+      {
         "id": "boundary:plant/JB-1#field@plant/JB-1/X2:a~entry",
         "scope": "plant/JB-1",
         "io": "field",
@@ -7140,6 +7978,180 @@
             "field": "rtd1_n",
             "net": "plant/JB-1/net:io.field.rtd1_n",
             "port": "plant/JB-1/X2/8:a",
+            "instance": "plant/JB-1/X2/8",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/JB-1/X2#a@plant/JB-1/X2:a~terminals",
+        "scope": "plant/JB-1/X2",
+        "io": "a",
+        "kind": "terminals",
+        "endpoint": {
+          "instance": "plant/JB-1/X2",
+          "name": "a"
+        },
+        "termination": "terminals",
+        "owners": [
+          "plant/JB-1/X2/1",
+          "plant/JB-1/X2/2",
+          "plant/JB-1/X2/3",
+          "plant/JB-1/X2/4",
+          "plant/JB-1/X2/5",
+          "plant/JB-1/X2/6",
+          "plant/JB-1/X2/7",
+          "plant/JB-1/X2/8"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/JB-1/net:io.field.loop_p",
+            "port": "plant/JB-1/X2/1:a",
+            "instance": "plant/JB-1/X2/1",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/JB-1/net:io.field.loop_n",
+            "port": "plant/JB-1/X2/2:a",
+            "instance": "plant/JB-1/X2/2",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/JB-1/net:io.field.fill_out",
+            "port": "plant/JB-1/X2/3:a",
+            "instance": "plant/JB-1/X2/3",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/JB-1/net:io.field.fill_ret",
+            "port": "plant/JB-1/X2/4:a",
+            "instance": "plant/JB-1/X2/4",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/JB-1/net:io.field.vent_out",
+            "port": "plant/JB-1/X2/5:a",
+            "instance": "plant/JB-1/X2/5",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/JB-1/net:io.field.vent_ret",
+            "port": "plant/JB-1/X2/6:a",
+            "instance": "plant/JB-1/X2/6",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/JB-1/net:io.field.rtd1_p",
+            "port": "plant/JB-1/X2/7:a",
+            "instance": "plant/JB-1/X2/7",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/JB-1/net:io.field.rtd1_n",
+            "port": "plant/JB-1/X2/8:a",
+            "instance": "plant/JB-1/X2/8",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/JB-1/X2#b@plant/JB-1/X2:b~terminals",
+        "scope": "plant/JB-1/X2",
+        "io": "b",
+        "kind": "terminals",
+        "endpoint": {
+          "instance": "plant/JB-1/X2",
+          "name": "b"
+        },
+        "termination": "terminals",
+        "owners": [
+          "plant/JB-1/X2/1",
+          "plant/JB-1/X2/2",
+          "plant/JB-1/X2/3",
+          "plant/JB-1/X2/4",
+          "plant/JB-1/X2/5",
+          "plant/JB-1/X2/6",
+          "plant/JB-1/X2/7",
+          "plant/JB-1/X2/8"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/JB-1/net:io.loop.p",
+            "port": "plant/JB-1/X2/1:b",
+            "instance": "plant/JB-1/X2/1",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/JB-1/net:io.loop.n",
+            "port": "plant/JB-1/X2/2:b",
+            "instance": "plant/JB-1/X2/2",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/JB-1/net:io.do[0].out",
+            "port": "plant/JB-1/X2/3:b",
+            "instance": "plant/JB-1/X2/3",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/JB-1/net:io.do[0].ret",
+            "port": "plant/JB-1/X2/4:b",
+            "instance": "plant/JB-1/X2/4",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/JB-1/net:io.do[1].out",
+            "port": "plant/JB-1/X2/5:b",
+            "instance": "plant/JB-1/X2/5",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/JB-1/net:io.do[1].ret",
+            "port": "plant/JB-1/X2/6:b",
+            "instance": "plant/JB-1/X2/6",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/JB-1/net:io.rtd[0].p",
+            "port": "plant/JB-1/X2/7:b",
+            "instance": "plant/JB-1/X2/7",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/JB-1/net:io.rtd[0].n",
+            "port": "plant/JB-1/X2/8:b",
             "instance": "plant/JB-1/X2/8",
             "wired": true
           }
@@ -7308,6 +8320,253 @@
             "net": "plant/JB-1/net:io.field.rtd1_n",
             "port": "plant/W-FIELD-1/E1/8:lead",
             "instance": "plant/W-FIELD-1/E1/8",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/W-FIELD-1/E1#b@plant/W-FIELD-1/E1:b~leads",
+        "scope": "plant/W-FIELD-1/E1",
+        "io": "b",
+        "kind": "leads",
+        "endpoint": {
+          "instance": "plant/W-FIELD-1/E1",
+          "name": "b"
+        },
+        "termination": "leads",
+        "owners": [
+          "plant/W-FIELD-1/E1/1",
+          "plant/W-FIELD-1/E1/2",
+          "plant/W-FIELD-1/E1/3",
+          "plant/W-FIELD-1/E1/4",
+          "plant/W-FIELD-1/E1/5",
+          "plant/W-FIELD-1/E1/6",
+          "plant/W-FIELD-1/E1/7",
+          "plant/W-FIELD-1/E1/8"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/JB-1/net:io.field.loop_p",
+            "port": "plant/W-FIELD-1/E1/1:lead",
+            "instance": "plant/W-FIELD-1/E1/1",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/JB-1/net:io.field.loop_n",
+            "port": "plant/W-FIELD-1/E1/2:lead",
+            "instance": "plant/W-FIELD-1/E1/2",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/JB-1/net:io.field.fill_out",
+            "port": "plant/W-FIELD-1/E1/3:lead",
+            "instance": "plant/W-FIELD-1/E1/3",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/JB-1/net:io.field.fill_ret",
+            "port": "plant/W-FIELD-1/E1/4:lead",
+            "instance": "plant/W-FIELD-1/E1/4",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/JB-1/net:io.field.vent_out",
+            "port": "plant/W-FIELD-1/E1/5:lead",
+            "instance": "plant/W-FIELD-1/E1/5",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/JB-1/net:io.field.vent_ret",
+            "port": "plant/W-FIELD-1/E1/6:lead",
+            "instance": "plant/W-FIELD-1/E1/6",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/JB-1/net:io.field.rtd1_p",
+            "port": "plant/W-FIELD-1/E1/7:lead",
+            "instance": "plant/W-FIELD-1/E1/7",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/JB-1/net:io.field.rtd1_n",
+            "port": "plant/W-FIELD-1/E1/8:lead",
+            "instance": "plant/W-FIELD-1/E1/8",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/W-FIELD-1/X1#face@plant/W-FIELD-1/X1:face~connector",
+        "scope": "plant/W-FIELD-1/X1",
+        "io": "face",
+        "kind": "connector",
+        "endpoint": {
+          "instance": "plant/W-FIELD-1/X1",
+          "name": "face"
+        },
+        "termination": "connector",
+        "owners": [
+          "plant/W-FIELD-1/X1/X"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/CAB-1/net:io.x10.loop_p",
+            "port": "plant/W-FIELD-1/X1/X:face.1",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/CAB-1/net:io.x10.loop_n",
+            "port": "plant/W-FIELD-1/X1/X:face.2",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/CAB-1/net:io.x10.fill_out",
+            "port": "plant/W-FIELD-1/X1/X:face.3",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/CAB-1/net:io.x10.fill_ret",
+            "port": "plant/W-FIELD-1/X1/X:face.4",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/CAB-1/net:io.x10.vent_out",
+            "port": "plant/W-FIELD-1/X1/X:face.5",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/CAB-1/net:io.x10.vent_ret",
+            "port": "plant/W-FIELD-1/X1/X:face.6",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/CAB-1/net:io.x10.rtd1_p",
+            "port": "plant/W-FIELD-1/X1/X:face.7",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/CAB-1/net:io.x10.rtd1_n",
+            "port": "plant/W-FIELD-1/X1/X:face.8",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          }
+        ]
+      },
+      {
+        "id": "boundary:plant/W-FIELD-1/X1#back@plant/W-FIELD-1/X1:back~connector",
+        "scope": "plant/W-FIELD-1/X1",
+        "io": "back",
+        "kind": "connector",
+        "endpoint": {
+          "instance": "plant/W-FIELD-1/X1",
+          "name": "back"
+        },
+        "termination": "connector",
+        "owners": [
+          "plant/W-FIELD-1/X1/X"
+        ],
+        "contacts": [
+          {
+            "label": "1",
+            "field": "loop_p",
+            "net": "plant/W-FIELD-1/net:A.loop_p",
+            "port": "plant/W-FIELD-1/X1/X:back.1",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "2",
+            "field": "loop_n",
+            "net": "plant/W-FIELD-1/net:A.loop_n",
+            "port": "plant/W-FIELD-1/X1/X:back.2",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "3",
+            "field": "fill_out",
+            "net": "plant/W-FIELD-1/net:A.fill_out",
+            "port": "plant/W-FIELD-1/X1/X:back.3",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "4",
+            "field": "fill_ret",
+            "net": "plant/W-FIELD-1/net:A.fill_ret",
+            "port": "plant/W-FIELD-1/X1/X:back.4",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "5",
+            "field": "vent_out",
+            "net": "plant/W-FIELD-1/net:A.vent_out",
+            "port": "plant/W-FIELD-1/X1/X:back.5",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "6",
+            "field": "vent_ret",
+            "net": "plant/W-FIELD-1/net:A.vent_ret",
+            "port": "plant/W-FIELD-1/X1/X:back.6",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "7",
+            "field": "rtd1_p",
+            "net": "plant/W-FIELD-1/net:A.rtd1_p",
+            "port": "plant/W-FIELD-1/X1/X:back.7",
+            "instance": "plant/W-FIELD-1/X1/X",
+            "wired": true
+          },
+          {
+            "label": "8",
+            "field": "rtd1_n",
+            "net": "plant/W-FIELD-1/net:A.rtd1_n",
+            "port": "plant/W-FIELD-1/X1/X:back.8",
+            "instance": "plant/W-FIELD-1/X1/X",
             "wired": true
           }
         ]

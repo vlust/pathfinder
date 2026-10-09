@@ -17,12 +17,12 @@ Cable = Module("@pf/generics/Cable.star")
 Leads = Module("@hardware/LeadEnds.star")
 A = ITF("A")
 B = ITF("B")
-Connector(name = "X1", ITF = ITF, face = cab, back = A, gender = "male", pinout = pinout)
+X1 = Connector(name = "X1", ITF = ITF, face = cab, back = A, gender = "male", pinout = pinout)
 # The cores are allocated, so their colours are stated here rather than left to
 # the module default: this harness is built to the DIN 47100 core order.
 Cable(name = "W1", ITF = ITF, A = A, B = B, length = length, core_map = core_map,
     core_colours = {str(i + 1): c for i, c in enumerate(din47100(len(ITF.fields)))})
-Leads(name = "E1", ITF = ITF, a = B, b = jb, core_map = core_map)
+E1 = Leads(name = "E1", ITF = ITF, a = B, b = jb, core_map = core_map)
 Harness(name = "W-FIELD-1")
-expose("cab", at = "X1.face")
-expose("jb", at = "E1.b")
+expose("cab", at = X1)
+expose("jb", at = E1)

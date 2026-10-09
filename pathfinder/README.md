@@ -12,7 +12,7 @@ and authoring in the viewer are outside v0.
 See [editing in Zed and authoring conventions](../docs/authoring.md) for the
 project tasks, current editor limitations, and explicit pin-map style.
 The [module boundary interface guide](../docs/module-boundaries.md) describes
-`endpoint(...)` and `expose(...)` for reusable physical access to module IO.
+`expose(...)`, which declares where module IO is physically reached.
 These declarations feed the Assembly boundary/contact view and physical harness
 bundles. See the [roadmap decision inventory](../work/README.md) for unfinished work.
 
@@ -572,6 +572,7 @@ with the standard dialect and these additional globals:
 | `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
 | `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
 | `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
+| `expose(io, *, at=None, kind=None, pins=None, name=None)` | Declare where module IO is physically reached: at ports, a port group, a component, a dict of ports, or a child module's own access |
 | `config(name, type, *, default=..., allowed=...)` | Resolve and validate a module parameter |
 | `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
 | `array(type, n)` | Define a fixed-length array of connections |

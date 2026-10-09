@@ -20,9 +20,9 @@ a = Four("a")
 v = Four("v")
 u = Four("u")
 
-Connector(name = "X1", ITF = Four, face = analog, back = a, gender = "female", pinout = CONTACTS)
-Connector(name = "X2", ITF = Four, face = actuators, back = v, gender = "female", pinout = CONTACTS)
-Connector(name = "X3", ITF = Four, face = auxiliary, back = u, gender = "female", pinout = CONTACTS)
+X1 = Connector(name = "X1", ITF = Four, face = analog, back = a, gender = "female", pinout = CONTACTS)
+X2 = Connector(name = "X2", ITF = Four, face = actuators, back = v, gender = "female", pinout = CONTACTS)
+X3 = Connector(name = "X3", ITF = Four, face = auxiliary, back = u, gender = "female", pinout = CONTACTS)
 EarthStud("SHIELD-BOND", PE = pe)
 w1 = Belden9842("W1", length = mm(6500 if longer else 5500),
     a1 = a.c1, a2 = a.c2, a3 = a.c3, a4 = a.c4,
@@ -33,7 +33,7 @@ w3 = Belden9842("W3", length = mm(5500),
 DrainWire = hookup_wire("GNYE")
 DrainWire("W-D1", a = w1.aD, b = pe, length = mm(200))
 DrainWire("W-D3", a = w3.aD, b = pe, length = mm(200))
-ActuatorCable("W2", length = mm(5500), pins = {
+w2 = ActuatorCable("W2", length = mm(5500), pins = {
     "A.1": v.c1, "A.2": v.c2, "A.3": v.c3, "A.4": v.c4,
     "B.1": jb.fill_out, "B.2": jb.fill_ret, "B.3": jb.vent_out, "B.4": jb.vent_ret,
 })
@@ -42,15 +42,14 @@ ActuatorCable("W2", length = mm(5500), pins = {
 Heatshrink("H1", length = mm(80), diameter = mm(12))
 Harness(name = "W-FIELD-1")
 View(lens = "electrical")
-expose("analog", at = "X1.face")
-expose("actuators", at = "X2.face")
-expose("auxiliary", at = "X3.face")
-endpoint("jb", kind = "leads", contacts = {
-    "W1.1": "W1:B.1", "W1.2": "W1:B.2", "W1.3": "W1:B.3", "W1.4": "W1:B.4",
-    "W2.1": "W2:B.1", "W2.2": "W2:B.2", "W2.3": "W2:B.3", "W2.4": "W2:B.4",
-    "W3.1": "W3:B.1", "W3.2": "W3:B.2", "W3.3": "W3:B.3", "W3.4": "W3:B.4",
+expose("analog", at = X1)
+expose("actuators", at = X2)
+expose("auxiliary", at = X3)
+expose(jb, kind = "leads", at = {
+    name + "." + core: cable.B[core]
+    for name, cable in [("W1", w1), ("W2", w2), ("W3", w3)]
+    for core in ["1", "2", "3", "4"]
 })
-expose("jb", at = "jb")
 
 Layout(placements = {
     "X1": place(at = (0, 40)), "X2": place(at = (0, 160)),

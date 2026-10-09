@@ -62,8 +62,7 @@ fn instance(path: String, parent: Option<String>, module: &str, kind: InstanceKi
         kind,
         assembly: None,
         io: BTreeMap::new(),
-        endpoints: BTreeMap::new(),
-        exposures: vec![],
+        access: vec![],
         config: Attributes::new(),
         tag: None,
         part: None,
@@ -319,6 +318,25 @@ impl Builder {
 
     /// Register a symbol definition once. Two different drawings cannot share
     /// one name: the reference on an instance would be ambiguous.
+    /// Declare where the current module's `io` is physically reached; see
+    /// [`AccessTarget`]. `pins` maps io fields to contact designations and may
+    /// expose a subset; without it every field is matched to the one contact
+    /// on its net. Returns how many access records the call produced.
+    pub fn expose(
+        &mut self,
+        name: Option<&str>,
+        io: &str,
+        kind: Option<&str>,
+        target: &AccessTarget,
+        pins: &BTreeMap<String, String>,
+    ) -> Result<usize, GraphError> {
+        let module = self.current_instance();
+        let found = crate::access::resolve(&self.design, module, name, io, kind, target, pins)?;
+        let count = found.len();
+        self.current_instance_mut().access.extend(found);
+        Ok(count)
+    }
+
     pub fn symbol(&mut self, symbol: Symbol) -> Result<(), GraphError> {
         symbol.check()?;
         match self.design.symbols.iter().find(|s| s.id == symbol.id) {
