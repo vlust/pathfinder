@@ -7,7 +7,9 @@ use std::{
 };
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use pf_graph::{Design, Domain, Level, Outcome};
+use pf_assemblies::Outcome;
+use pf_cli::Built;
+use pf_ir::Design;
 
 mod serve;
 mod watch;
@@ -30,10 +32,6 @@ struct Source {
     /// Override NAME or INSTANCE/PATH.NAME with a JSON value; repeat for multiple keys
     #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
     config: Vec<(String, serde_json::Value)>,
-    /// Merge values supplied from outside the source (a layout, measured
-    /// lengths) before derivation; repeat to apply several in order
-    #[arg(long, value_name = "OVERLAY.JSON")]
-    overlay: Vec<PathBuf>,
 }
 
 #[derive(Args)]
@@ -102,7 +100,7 @@ fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
     Ok((name.into(), value))
 }
 
-fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
+fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
     let mut config = BTreeMap::new();
     for (name, value) in &source.config {
         if config.insert(name.clone(), value.clone()).is_some() {
@@ -110,54 +108,37 @@ fn load(source: &Source) -> Result<Design, Box<dyn Error>> {
         }
     }
     let root = &source.root;
-    let mut design: Design = if root.extension().is_some_and(|ext| ext == "json") {
+    let (design, diagnostics) = if root.extension().is_some_and(|ext| ext == "json") {
         if !config.is_empty() {
             return Err("--config requires a .star source".into());
         }
-        serde_json::from_slice(&fs::read(root)?)?
+        // A saved design is its three records and its types. Whatever was
+        // derived when it was written is dropped here and derived again.
+        let design: Design = serde_json::from_slice(&fs::read(root)?)?;
+        (design, vec![])
     } else {
-        pf_eval::evaluate_with_options(
+        let evaluated = pf_eval::evaluate_with_options(
             root,
             &pf_eval::EvaluateOptions {
                 config,
                 ..Default::default()
             },
-        )?
+        )?;
+        (evaluated.design, evaluated.diagnostics)
     };
-    // Overlays land after evaluation and before derivation, so everything
-    // derived and checked below sees the merged values.
-    for path in &source.overlay {
-        let overlay: pf_graph::Overlay = serde_json::from_slice(&fs::read(path)?)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        design.apply_overlay(&overlay, &path.display().to_string())?;
-    }
-    design.derive_nodes()?;
-    // The offline viewer cannot run the boundary resolver, so each snapshot
-    // carries its own resolved answer. Both sides of a comparison come through
-    // here, and neither is resolved against the other's hardware.
-    design.derive_boundaries()?;
-    design.derive_read();
-    // Harness checks are an optional consumer of the canonical graph. Apply
-    // them here so .star and saved design.json inputs take the same path.
-    pf_harness::review(&mut design);
-    for diagnostic in &design.diagnostics {
+    // Source and saved inputs take the same path from here: the invariants
+    // are checked and everything a consumer reads is derived.
+    let built = pf_cli::derive(design, diagnostics)?;
+    for diagnostic in &built.derived.diagnostics {
         eprintln!(
             "{:?} {}: {}",
             diagnostic.level, diagnostic.at, diagnostic.message
         );
     }
-    let errors = design
-        .diagnostics
-        .iter()
-        .filter(|d| d.level == Level::Error)
-        .count();
-    if errors != 0 {
-        return Err(format!("validation failed with {errors} errors").into());
-    }
-    Ok(design)
+    Ok(built)
 }
 
-fn baseline(build: &Build) -> Result<Option<Design>, Box<dyn Error>> {
+fn baseline(build: &Build) -> Result<Option<Built>, Box<dyn Error>> {
     build
         .against
         .as_ref()
@@ -165,7 +146,6 @@ fn baseline(build: &Build) -> Result<Option<Design>, Box<dyn Error>> {
             load(&Source {
                 root: path.clone(),
                 config: vec![],
-                overlay: vec![],
             })
         })
         .transpose()
@@ -176,29 +156,29 @@ fn build(build: &Build) -> Result<(), Box<dyn Error>> {
     build_against(build, previous.as_ref())
 }
 
-fn build_against(build: &Build, previous: Option<&Design>) -> Result<(), Box<dyn Error>> {
-    let design = load(&build.source)?;
-    if previous.is_some_and(|old| old.root != design.root) {
+fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn Error>> {
+    let built = load(&build.source)?;
+    if previous.is_some_and(|old| old.design.root != built.design.root) {
         return Err("comparison requires designs with the same root instance".into());
     }
-    let json = serde_json::to_string_pretty(&design)? + "\n";
-    let html = pf_cli::render_html_against(&design, previous)?;
+    let json = serde_json::to_string_pretty(&built)? + "\n";
+    let html = pf_cli::render_html_against(&built, previous)?;
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
     publish(&build.output.join("design.json"), &json)?;
     publish_status(&build.output, "ready", None)?;
+    let design = &built.design;
     println!(
-        "built {} instances, {} ports, {} nets, {} links, {} nodes, 0 errors",
+        "built {} instances, {} ports, {} nets, {} nodes, 0 errors",
         design.instances.len(),
         design.ports.len(),
         design.nets.len(),
-        design.links.len(),
-        design.nodes.len()
+        built.derived.nodes.len()
     );
     println!("viewer: {}", build.output.join("index.html").display());
     if let Some(previous) = previous {
-        let delta = pf_graph::diff(previous, &design);
+        let delta = pf_ir::diff(&previous.design, design);
         println!(
             "diff: +{} / -{} / ~{} instances; +{} / -{} / ~{} ports",
             delta.instances.added.len(),
@@ -242,16 +222,16 @@ fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
         Command::Check(source) => {
-            let design = load(&source)?;
-            let tally = design.tally();
-            let count = |outcome| tally.get(&outcome).copied().unwrap_or(0);
+            let built = load(&source)?;
+            let findings = &built.derived.findings;
+            let count = |outcome| findings.iter().filter(|f| f.outcome == outcome).count();
             let (failed, unresolved) = (count(Outcome::Fail), count(Outcome::Insufficient));
             // A rule that could not be applied has not been passed, so a design
             // with open questions is never reported as a validated one.
             let verdict = if failed > 0 {
                 "checks failed"
             } else if unresolved > 0 {
-                "not validated: specifications are missing"
+                "not validated: stated requirements were not checked"
             } else if count(Outcome::Pass) == 0 {
                 "no engineering checks applied"
             } else {
@@ -259,39 +239,38 @@ fn run() -> Result<(), Box<dyn Error>> {
             };
             println!(
                 "checked {}: {} instances, 0 errors\n{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable",
-                design.root,
-                design.instances.len(),
+                built.design.root,
+                built.design.instances.len(),
                 verdict,
                 count(Outcome::Pass),
                 count(Outcome::NotApplicable),
             );
-            for finding in design
-                .findings
+            for finding in findings
                 .iter()
                 .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
             {
                 println!(
                     "  {:?} {} — {}",
                     finding.outcome,
-                    finding.at.join(" "),
+                    finding.subjects.join(" "),
                     finding.message
                 );
             }
         }
         Command::Netlist { source, domain } => {
-            let design = load(&source)?;
+            let built = load(&source)?;
             let domain = match domain {
-                DomainArg::Electrical => Domain::Electrical,
-                DomainArg::Fluidic => Domain::Fluidic,
+                DomainArg::Electrical => pf_assemblies::Domain::Electrical,
+                DomainArg::Fluidic => pf_assemblies::Domain::Fluidic,
             };
             println!(
                 "{}",
-                serde_json::to_string_pretty(&pf_cli::netlist(&design, domain))?
+                serde_json::to_string_pretty(&pf_cli::netlist(&built, domain.as_str()))?
             );
         }
         Command::Findings(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&load(&source)?.findings)?
+            serde_json::to_string_pretty(&load(&source)?.derived.findings)?
         ),
         Command::Bom(source) => println!(
             "{}",

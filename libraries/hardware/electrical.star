@@ -3,18 +3,18 @@
 Pin and attribute declarations live here; assemblies only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
-load("@pf/components.star", "ComponentType", "Attribute", "Pin", "Contact")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
 load("@pf/symbols.star", "Terminal", "Ferrule")
 load("@pf/representations.star", "connector_faces")
 
 SpringTerminal = ComponentType("hardware.SpringTerminal", pins = {"a": Net, "b": Net},
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "spring-terminal"}, part_attributes = {"gauge": "gauge"},
-    links = [Contact("a", "b", kind = "terminal")], symbol = Terminal)
+    nets = [["a", "b"]], symbol = Terminal)
 CrimpFerrule = ComponentType("hardware.CrimpFerrule", pins = {"core": Net, "lead": Net},
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "ferrule"}, part_attributes = {"gauge": "gauge"},
-    links = [Contact("core", "lead", kind = "crimp")], symbol = Ferrule)
+    nets = [["core", "lead"]], symbol = Ferrule)
 CurrentInput = ComponentType("hardware.CurrentInput", pins = {"p": Pin("1", Net), "n": Pin("2", Net)},
     part = Part(kind = "current-input-card"))
 DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {
@@ -33,7 +33,7 @@ def rtd_input(channels):
 Splice3 = ComponentType("hardware.Splice3", pins = {"p1": Pin("1", Net), "p2": Pin("2", Net), "p3": Pin("3", Net)},
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "three-way-splice"}, part_attributes = {"gauge": "gauge"},
-    links = [Contact("1", "2", kind = "splice"), Contact("1", "3", kind = "splice")],
+    nets = [["1", "2", "3"]],
     doc = "Three wire entries joined by one physical splice.")
 EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
 ControlSupply = ComponentType("hardware.ControlSupply",

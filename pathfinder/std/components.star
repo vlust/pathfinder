@@ -1,8 +1,11 @@
 """Reusable leaf component types with closed pin and attribute declarations.
 
 ComponentType returns a callable constructor. Definitions contain no hardware;
-calling one creates exactly one physical Component with fresh unbound pins.
+calling one creates exactly one physical Component. A type is written once to
+the design's types table, whatever number of instances reference it.
 """
+load("@pf/drawing.star", "symbol_uses")
+load("@pf/text.star", "clean")
 
 def _type_name(ty):
     for constructor, name in [(str, "string"), (int, "int"), (float, "float"),
@@ -37,8 +40,8 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
     return {"type": ty, "default": default, "required": required, "allowed": allowed, "doc": doc}
 
 # Python/Starlark keywords and constructor metadata cannot be pin parameters.
-_RESERVED = ["name", "pins", "tag", "purpose", "datasheet", "part", "properties",
-    "symbol", "segments", "representations", "mating", "pin_aliases"]
+_RESERVED = ["name", "pins", "nets", "tag", "purpose", "datasheet", "part", "attributes",
+    "aspects", "symbol", "representations", "mating", "model", "device", "pin_aliases", "type"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
     "if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or", "pass",
@@ -50,59 +53,75 @@ def _identifier(name):
         all([name[i] in letters + "0123456789" for i in range(1, len(name))]) and
         name not in _KEYWORDS)
 
-def Pin(physical, domain, required = False, doc = ""):
+def Pin(physical, domain, required = False, optional = False, doc = ""):
     """A named constructor parameter bound to one physical pin marking.
 
     In ComponentType(pins = {"p": Pin("1", Net)}), p= and component.p refer
-    to physical contact 1. Continuity, symbols, and reports still use "1".
+    to physical contact 1. Nets, symbols, and reports still use "1". A pin
+    that may be left open without anyone having forgotten it, a spare supply
+    point, is `optional`.
     """
     if type(physical) != "string" or not physical.strip() or physical != physical.strip() or any([
         c in physical for c in ["/", ":", "#", "\n", "\r", "\t"]]):
         fail("Pin needs a nonempty physical marking without /, :, #, or control characters")
     if domain not in [Net, Line]:
         fail("Pin domain must be Net or Line")
-    if type(required) != "bool" or type(doc) != "string":
-        fail("Pin required must be bool and doc must be string")
-    return {"physical": physical, "domain": domain, "required": required, "doc": doc}
+    if type(required) != "bool" or type(optional) != "bool" or type(doc) != "string":
+        fail("Pin required and optional must be bool and doc must be string")
+    if required and optional:
+        fail("a pin cannot be both required and optional")
+    return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
 
-def _link(role, a, b, kind, attributes, fixed):
-    if type(a) != "string" or type(b) != "string" or a == b:
-        fail("a link joins two different physical pins of the type, by name")
-    if type(attributes) != "dict" or type(fixed) != "dict":
-        fail("link attributes and fixed values must be dictionaries")
-    return {"a": a, "b": b, "role": role, "kind": kind, "attributes": attributes, "fixed": fixed}
-
-def Conductor(a, b, kind = "wire", attributes = {}, fixed = {}):
-    """Material with a cross-section carrying the medium from pin a to pin b.
-
-    `attributes` maps link attribute names to the type's declared attributes,
-    so each instance's values land on the conductor: {"length": "length"}.
-    `fixed` gives construction data every instance shares.
-    """
-    return _link("conductor", a, b, kind, attributes, fixed)
-
-def Screen(a, b, kind = "shield", attributes = {}, fixed = {}):
-    """A braid or foil enclosing other conductors, from pin a to pin b."""
-    return _link("screen", a, b, kind, attributes, fixed)
-
-def Contact(a, b, kind = "contact", attributes = {}, fixed = {}):
-    """A zero-length path through the part: a contact, a terminal bar, a joint."""
-    return _link("contact", a, b, kind, attributes, fixed)
+def _own_nets(type_name, nets, declared_pins):
+    """A type's own nets: each the physical pins one junction inside the part
+    joins. A bare list is named after its first pin."""
+    checked = []
+    joined = {}
+    for net in nets:
+        record = {"ports": net} if type(net) == "list" else net
+        if type(record) != "dict" or type(record.get("ports")) != "list" or any([key not in ["ports", "name", "when"] for key in record]):
+            fail(type_name + ": a net is a list of pin names, or a record with ports and name")
+        if "when" in record:
+            fail(type_name + ": conditional nets are reserved; this version reads no net with `when`")
+        ports = record["ports"]
+        if len(ports) < 2:
+            fail(type_name + ": a net joins at least two pins")
+        for pin in ports:
+            if pin not in declared_pins:
+                fail(type_name + ": a net names pin %r, which the type does not declare" % pin)
+            if declared_pins[pin] != declared_pins[ports[0]]:
+                fail(type_name + ": a net cannot cross domains")
+            if pin in joined:
+                fail(type_name + ": pin %r is on two nets; one junction is one net" % pin)
+            joined[pin] = True
+        checked.append(net)
+    return checked
 
 def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
-                  symbol = None, doc = None, links = [], purpose = None, part_attributes = {},
-                  representations = [], mating = None):
+                  symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
+                  representations = [], mating = None, model = None, device = None, draw = None,
+                  aspects = {}):
+    """Define a component type.
+
+    `pins` maps a constructor parameter to a domain (`Net`, `Line`) or to a
+    `Pin`. `nets` are the type's own: each a list of the physical pins one
+    junction inside the part joins, in its as-shipped state. `part`, `mating`,
+    `model` and `device` are the aspects of those names; `aspects` carries a
+    library's own, under namespaced keys. `draw` says how a parent drawing shows
+    an instance: `connection` for material that runs somewhere, a wire or a
+    tube, which is drawn as the line it is; `box` for a place.
+    """
     attributes = _copy(attributes)
     part = _copy(part)
-    links = _copy(links)
     part_attributes = _copy(part_attributes)
-    if not type_name.strip():
+    if type(type_name) != "string" or not type_name.strip():
         fail("component type needs a name")
     if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
         fail("datasheet must be an HTTP(S) URL")
     if type(pins) != "dict":
         fail("component pin declarations must be a dictionary")
     declared_pins = {}
+    declared = {}
     parameters = {}
     for parameter, declaration in pins.items():
         explicit = type(declaration) == "dict"
@@ -111,6 +130,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         if physical in declared_pins:
             fail(type_name + ": duplicate physical pin " + physical)
         declared_pins[physical] = field["domain"]
+        declared[physical] = field
         if explicit:
             if not _identifier(parameter) or parameter in _RESERVED or parameter in attributes:
                 fail(type_name + ": invalid or conflicting pin parameter " + str(parameter))
@@ -120,10 +140,6 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     for parameter, field in parameters.items():
         if parameter in declared_pins and field["physical"] != parameter:
             fail(type_name + ": pin parameter shadows physical pin " + parameter)
-    # Physical views belong to the type, beside its pins: every instance of a
-    # part looks the same, and only where it sits belongs to an assembly.
-    if type(representations) != "list":
-        fail("representations must be a list of representation() values")
     for key in attributes:
         if key in _RESERVED:
             fail("reserved component attribute: " + key)
@@ -132,21 +148,74 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         fail("part_attributes requires a part dictionary")
     if not all([field in attributes for field in part_attributes.values()]):
         fail("part_attributes must reference declared attributes")
-    for declared in links:
-        if type(declared) != "dict" or declared.get("role") not in ["conductor", "screen", "contact"]:
-            fail(type_name + ": links must be Conductor(), Screen(), or Contact() declarations")
-        if declared["a"] not in declared_pins or declared["b"] not in declared_pins:
-            fail(type_name + ": link names a pin the type does not declare")
-        if declared_pins[declared["a"]] != declared_pins[declared["b"]]:
-            fail(type_name + ": a link cannot cross domains")
-        if not all([field in attributes for field in declared["attributes"].values()]):
-            fail(type_name + ": link attributes must reference declared attributes")
+    own = _own_nets(type_name, nets, declared_pins)
+    # Drawings belong to the type, beside its pins: every instance of a part
+    # looks the same, and only where it sits belongs to an assembly. An
+    # anchor or a region names a contact, so it is checked against the pins.
+    used = symbol_uses(symbol, declared_pins) if symbol != None else {}
+    if type(representations) != "list":
+        fail("representations must be a list of representation() values")
+    views = {}
+    for view in representations:
+        if type(view) != "dict" or "id" not in view:
+            fail("representations must contain representation() values")
+        if view["id"] in views:
+            fail("%s is attached to this component twice" % view["id"])
+        for region in view.get("regions", []):
+            if region["contact"] not in declared_pins:
+                fail("%s binds pin region %s to %r, which is not one of this component's pins" % (view["id"], region["id"], region["contact"]))
+        views[view["id"]] = view
+    for key in aspects:
+        if "." not in key:
+            fail(type_name + ": a library's own aspect needs a namespaced name such as library.name; got " + key)
+    text = clean(doc)
+    if doc != None and text == None:
+        fail(type_name + ": doc must not be empty")
+
+    # What the type says about every instance, written once per design.
+    named = {field["physical"]: parameter for parameter, field in parameters.items()}
+    record = {
+        "name": type_name,
+        "pins": {physical: {"domain": field["domain"].domain} |
+                     ({"parameter": named[physical]} if named.get(physical, physical) != physical else {}) |
+                     ({"required": True} if field["required"] else {}) |
+                     ({"optional": True} if field["optional"] else {}) |
+                     ({"doc": field["doc"]} if field["doc"] else {})
+                 for physical, field in declared.items()},
+    }
+    if own:
+        record["nets"] = own
+    if schema:
+        record["attributes"] = schema
+    if datasheet != None:
+        record["datasheet"] = datasheet
+    if text != None:
+        record["doc"] = text
+    if used:
+        record["symbols"] = {use["name"]: use["definition"] for use in used.values()}
+    if views:
+        record["representations"] = views
+    if draw not in [None, "box", "connection"]:
+        fail(type_name + ": draw must be box or connection")
+    presentation = {"draw": draw} if draw != None else {}
+    if used:
+        presentation["symbol"] = {view: {"name": use["name"]} | ({"anchors": use["anchors"]} if use["anchors"] else {})
+                                  for view, use in used.items()}
+    if views:
+        presentation["representations"] = list(views)
+    fixed = {}
+    for key, value in [("mating", mating), ("model", model), ("device", device)]:
+        if value != None:
+            fixed[key] = _copy(value)
+    fixed = fixed | _copy(aspects)
 
     def instantiate(name, pins = {}, tag = None, purpose = purpose, **values):
         if type(pins) != "dict":
             fail(type_name + ": pins must be a dictionary")
-        if purpose != None and type(purpose) != "string":
-            fail(type_name + ": purpose must be a string")
+        if purpose != None and (type(purpose) != "string" or not purpose.strip()):
+            fail(type_name + ": purpose must be a nonempty string")
+        if tag != None and type(tag) != "string":
+            fail(type_name + ": tag must be a string")
         unknown = [key for key in values if key not in attributes and key not in parameters]
         if unknown:
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
@@ -179,28 +248,30 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                 fail(type_name + ": attribute " + key + " is not allowed")
             if value != None:
                 resolved[key] = value
-        # An unconnected pin still has a potential, named after the component and
-        # the pin. Net() and Line() are given the parts rather than a joined
-        # string: joining is where a dot in a name has to be kept apart from the
-        # dot that separates the parts, and that is Pathfinder's business.
-        connected = {pin: supplied.get(pin) if supplied.get(pin) != None else domain([name, pin])
-            for pin, domain in declared_pins.items()}
-        # A pin's domain is checked even when the type declares no links. A
-        # port given for a pin connects at that port's net.
-        for pin, value in connected.items():
-            expected = "electrical" if declared_pins[pin] == Net else "fluidic"
-            if type(value) not in ["net", "port"] or value.domain != expected:
-                fail(type_name + ": pin " + pin + " expects " + expected)
-        selected_part = Part(**(part | {key: resolved[field] for key, field in part_attributes.items()})) if type(part) == "dict" else part
+        # A pin given nothing is handed its domain, and gets a net of its own
+        # named after the component and the pin. A pin marked NotConnected()
+        # gets the same net, and the record that nobody forgot it.
+        connected = {}
+        for pin, domain in declared_pins.items():
+            value = supplied.get(pin)
+            if value == None:
+                connected[pin] = domain
+            elif type(value) == "not_connected":
+                connected[pin] = NotConnected(domain)
+            elif type(value) not in ["net", "port"] or value.domain != domain.domain:
+                fail(type_name + ": pin " + pin + " expects " + domain.domain)
+            else:
+                connected[pin] = value
+        stated = dict(fixed)
+        if type(part) == "dict":
+            stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
+        shown = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
+        if shown:
+            stated["presentation"] = shown
         return Component(name, pins = connected,
             pin_aliases = {parameter: field["physical"] for parameter, field in parameters.items() if parameter != field["physical"]},
-            part = selected_part, tag = tag, symbol = symbol,
-            representations = representations, mating = mating,
-            attributes = resolved, purpose = purpose,
-            type = {"name": type_name, "schema": schema} | ({"datasheet": datasheet} if datasheet != None else {}),
-            links = [link(l["a"], l["b"], role = l["role"], kind = l["kind"],
-                **({key: resolved[field] for key, field in l["attributes"].items() if field in resolved} |
-                   l["fixed"])) for l in links],
-            **({"doc": doc} if doc != None else {}))
+            nets = own, type = record,
+            attributes = resolved | ({"tag": tag} if tag != None else {}),
+            aspects = stated)
 
     return instantiate

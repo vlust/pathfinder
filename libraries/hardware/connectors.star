@@ -10,9 +10,9 @@ insulation range say so.
 Replace this with a sourced family and its reviewed drawings before anything
 here is used to buy or build hardware.
 """
-load("@pf/components.star", "ComponentType", "Pin", "Contact")
+load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "connector_faces")
-load("@pf/specs.star", "ContactSpec", "MatingInterface", "interface_id")
+load("@pf/specs.star", "ContactSpec", "Mating", "face_id")
 
 FAMILY = "demo-4"
 CAVITIES = ["1", "2", "3", "4"]
@@ -24,7 +24,7 @@ _SOURCE = "demonstration record; no product selected"
 _STRAIGHT = {"1": "1", "2": "2", "3": "3", "4": "4"}
 
 def _contact(role, insulation):
-    return ContactSpec(role = role, termination = "crimp",
+    return ContactSpec(role = role,
         accepts = [mm2(0.5), mm2(0.75)], insulation = insulation, source = _SOURCE)
 
 def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
@@ -32,7 +32,7 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
     """One housing of the family: a contact per cavity, wires landing behind it.
 
     `face.N` is the mating end of cavity N's contact and `back.N` is its crimp
-    end, joined by one contact segment. Leaving a cavity out of `contacts`
+    end, joined by the contact's own net. Leaving a cavity out of `contacts`
     demonstrates a housing whose contact was never specified.
     """
     opposite = "receptacle" if role == "plug" else "plug"
@@ -44,22 +44,18 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
             "back1": Pin("back.1", Net), "back2": Pin("back.2", Net), "back3": Pin("back.3", Net), "back4": Pin("back.4", Net),
         },
         part = Part(kind = "demo-4-" + role, key = key),
-        links = [
-            Contact("face.1", "back.1", kind = "contact"),
-            Contact("face.2", "back.2", kind = "contact"),
-            Contact("face.3", "back.3", kind = "contact"),
-            Contact("face.4", "back.4", kind = "contact"),
-        ],
+        # One net per contact, named after its cavity: the mating end and the
+        # crimp end. The wire in a cavity is whatever shares a net with the
+        # crimp end, so nothing else has to record it.
+        nets = [{"name": cavity, "ports": ["face." + cavity, "back." + cavity]} for cavity in CAVITIES],
         representations = connector_faces("hardware.Demo4.%s" % role, CAVITIES, 2,
             source = _SOURCE, mating_port = "face.", wire_port = "back."),
-        mating = MatingInterface(
+        mating = Mating(
+            face = ["face." + cavity for cavity in CAVITIES],
             family = FAMILY, role = role, key = key, cavities = CAVITIES,
-            mates_with = [interface_id(FAMILY, opposite, key)],
+            mates_with = [face_id(FAMILY, opposite, key)],
             correspondence = _STRAIGHT,
             contacts = installed,
-            # The wire is crimped into the back of the contact, never into the
-            # mating end. Which port that is has to be recorded, not guessed.
-            terminations = {cavity: "back." + cavity for cavity in installed},
             source = _SOURCE),
         doc = """One %s housing of the demonstration %s family, key %s.
 

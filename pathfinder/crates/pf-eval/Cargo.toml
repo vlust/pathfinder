@@ -4,7 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-pf-graph.workspace = true
+pf-ir.workspace = true
+pf-assemblies.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 starlark.workspace = true
 allocative.workspace = true

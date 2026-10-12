@@ -1,0 +1,7 @@
+{
+  "assembly": "NESTED",
+  "placements": {
+    "BANK/X1": {"at": [0, 0]}
+  },
+  "source": "Partial nested placement: X2 has no recorded position"
+}

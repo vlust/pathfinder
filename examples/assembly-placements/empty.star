@@ -1,3 +1,3 @@
-"""An explicitly empty authored layout is valid data."""
+"""A cabinet with nothing in it. Its layout file, empty.layout.json, is
+explicitly empty: valid data, and different from having no layout at all."""
 Cabinet()
-Layout(source = "Empty cabinet placement sheet")

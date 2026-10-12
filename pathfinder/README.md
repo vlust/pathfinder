@@ -16,6 +16,49 @@ The [module boundary interface guide](../docs/module-boundaries.md) describes
 These declarations feed the Assembly boundary/contact view and physical harness
 bundles. See the [roadmap decision inventory](../work/README.md) for unfinished work.
 
+## Kernel v2
+
+The evaluator, the standard library, the hardware library, the examples, the
+CLI and the viewer's schematic now run on kernel v2. Its whole contract is
+one page, [docs/v2/kernel.md](../docs/v2/kernel.md): three records
+(instance, port, net), four invariants, and two derivations (nodes and
+boundaries). Everything else is an aspect a library owns, a derivation, or a
+consumer. The reasoning is in the [decision log](../docs/v2/decisions.md)
+and the order of work in the [plan](../docs/v2/plan.md).
+
+| Crate | Holds |
+| --- | --- |
+| `pf-ir` | the three records, the invariants, nodes, boundaries, provenance, a diff |
+| `pf-assemblies` | assembly kinds and domains as typed words, the shared aspect types, derived mates |
+| `pf-eval` | the Starlark evaluator, emitting those records |
+| `pf-cli` | `pf build` and the reports; writes the records plus a `derived` section |
+| `pf-graph`, `pf-harness` | kernel v1, kept building beside v2 until the last step of the plan deletes it |
+
+What changed for an author:
+
+| v1 | v2 |
+| --- | --- |
+| `links = [Contact("a", "b")]`, chained for more than two points | `nets = [["a", "b"]]`, one net of any number of pins |
+| a cable is one component with pins `A.1`, `B.1` | a cable is a module of core components `W1/1`, each with ends `a` and `b`; one wire is one component |
+| `expose(...)` says where an io is reached | nothing: the boundary is derived from the ports on the io's net |
+| `mate(x, "male")` | nothing: two faces on the same nets are a pair; a type states its face in its `mating` aspect |
+| `Layout(...)` in the sheet | a formboard or layout file beside the sheet, read by the layout crates when they exist |
+| a pinout disagreement or a wrong gender is an evaluation error | a finding, for a check engine that is separate, optional and not built yet |
+| `x10 = io("x10", Field)` | the same, or `x10 = io(Field)`: a net, interface instance, io or config takes the name of the variable it is assigned to |
+| `Cabinet()`, `Net`, `require()` are builtins | they are std, and every sheet starts with them through `@pf/prelude.star` |
+| `--overlay` | gone; attribute inputs with provenance arrive with their first customer |
+
+`tests/conformance.rs` is the gate: it builds a v1 `pf` from the pinned merge
+of PR #2 and checks that every example and fixture produces the same nodes
+under both kernels, after a small table of port renames.
+
+The sections below from **Physical layout and the loom** onward, and the
+[module boundary guide](../docs/module-boundaries.md), still describe kernel
+v1 where they mention `Layout`, `expose`, `mate`, links, overlays or the
+checks built into the graph crate. They are rewritten when v1 is deleted.
+The viewer's Assembly and Loom drawings are switched off until the layout
+crates read their files.
+
 ## Run
 
 Install stable Rust using rustup, then run from this directory:
@@ -49,8 +92,8 @@ and `loom.js` (the two drawings), `inspector.js` (the selection panel), and
 stand, including valves with ports in both domains, six tubes, a cabinet,
 a junction box, a field harness, and four short field cables. Both enclosures
 land their wiring on terminal strips; the harness plugs into the cabinet and
-arrives at the junction box as crimped lead ends. The default build has 66
-instances, 156 ports, 62 links, and 26 nodes.
+arrives at the junction box as crimped lead ends. The default build has 75
+instances, 156 ports, 141 nets, and 14 nodes.
 The main design uses named circuits and literal pin maps. In the separate
 [`stand-1-configurable`](../examples/stand-1-configurable/README.md) variant,
 pass `--config n_probes=2` to add a probe,

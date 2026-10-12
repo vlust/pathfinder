@@ -8,12 +8,16 @@ name = "pf"
 path = "src/main.rs"
 
 [dependencies]
-pf-graph.workspace = true
+pf-ir.workspace = true
+pf-assemblies.workspace = true
 pf-eval.workspace = true
-pf-harness.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 starlark.workspace = true
 starlark_lsp.workspace = true
+
+[[test]]
+name = "conformance"
+path = "../../tests/conformance.rs"

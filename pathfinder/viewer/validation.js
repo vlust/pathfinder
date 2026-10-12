@@ -104,7 +104,9 @@ const PFValidation = (() => {
     host.appendChild(summary);
     // Drawing coverage is separate from recorded engineering check verdicts.
     const coverage = el("section", undefined, "layout-coverage");
-    for (const instance of ctx.current.design.instances.filter(one => (one.layout || one.kind === "module") && model.within(one.path, ctx.scope))) {
+    // It is reported only while a drawing reads layouts; with none read,
+    // every placement would be missing and the list would say nothing.
+    for (const instance of !ctx.layouts ? [] : ctx.current.design.instances.filter(one => (one.layout || one.kind === "module") && model.within(one.path, ctx.scope))) {
       const capability = PFAssembly.capability({...ctx, snapshotFor: () => ctx.current}, instance.path);
       const missing = capability.unplaced || [], unrouted = capability.loom?.unrouted || [];
       const undeclared = capability.plan?.carriers.filter(carrier => carrier.ends.some(end => !end.access)) || [];

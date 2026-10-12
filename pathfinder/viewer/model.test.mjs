@@ -6,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 const require=createRequire(import.meta.url);
 const PF=require('./model.js');
 const ELK=require('./elk.bundled.js');
-const design=JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url)));
+const design=PF.read(JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url))));
 const idx=PF.index(design);
 
 test('opening a leaf preserves its own component and ports through domain filtering',()=>{
@@ -140,7 +140,9 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert.equal(harnessView.edges.length,24,'8 leads in, 8 cores, 8 crimped ends out');
   assert(harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/E1'),'lead ends are a declared place, not a line');
   const cableSheet=PF.project(idx,'plant/W101');
-  assert(cableSheet.boxes.some(b=>b.id==='plant/W101'),'a component drawn on its own is a box, never folded away');
+  // A cable is a module of cores. Drawn on its own, folding every core away
+  // would leave only the sheet's edges, so its cores stay boxes.
+  assert.deepEqual(cableSheet.boxes.filter(b=>!b.boundary).map(b=>b.id),['plant/W101/1','plant/W101/2']);
   assert(!cableSheet.boxes.some(b=>b.boundary&&!b.sockets.length),'an unused io group is not drawn as an empty box');
 
   const junction=PF.project(idx,'plant/JB-1');
@@ -318,7 +320,35 @@ test('boundary access is indexed by its own identity and by the module it belong
   assert.equal(PF.boundaryName(generic.boundaries.get('g')),'x10');
 });
 
-test('the stand resolves its real boundaries into the identities the drawing uses',()=>{
+test('a build carries where each io is reached and which connectors mate, derived and never declared',()=>{
+  // Nothing in the sheets says where the cabinet's io is reached. The build
+  // derives it: the ports on that net inside the module, and those outside.
+  const reach = (module,field) => idx.reach.find(one=>one.module===module && one.field===field);
+  const x10 = reach('plant/CAB-1','x10.fill_out');
+  assert.deepEqual(x10.inside,['plant/CAB-1/X10:face.3']);
+  assert.deepEqual(x10.outside,['plant/W-FIELD-1/X1:face.3']);
+  assert.equal(idx.ports.get(x10.inside[0]).net,x10.net,'a boundary names the net its ports are actually on');
+  // The junction box is reached at a terminal, and the harness lands a
+  // ferrule on it: the same derivation, with no entry or re-export rule.
+  const field = reach('plant/JB-1','field.fill_out');
+  assert.deepEqual([field.inside,field.outside],[['plant/JB-1/X2/3:a'],['plant/W-FIELD-1/E1/3:lead']]);
+  // The harness sees the cabinet's connector from its own side of that net.
+  assert.deepEqual(reach('plant/W-FIELD-1','cab.fill_out').inside,['plant/W-FIELD-1/X1:face.3']);
+  assert.equal(idx.reach.filter(one=>one.module==='plant/CAB-1').length,8);
+  assert.deepEqual(idx.reach.filter(one=>one.module==='plant'),[],'the root declares no io');
+  // One pair, because two faces sit on the same nets.
+  assert.deepEqual(idx.mates.map(mate=>mate.connectors),[['plant/CAB-1/X10','plant/W-FIELD-1/X1']]);
+  // Inside the cabinet the io net is called what the cabinet calls it.
+  assert.equal(PF.netName(idx,x10.net,'plant/CAB-1'),'x10.fill_out');
+  assert.equal(PF.netName(idx,x10.net,'plant'),'CAB-1.x10.fill_out');
+});
+
+// The next two tests, and the harness-plug one near the end of this file,
+// read declared boundary access, which kernel v2 no longer has: a boundary
+// is derived, and the Assembly drawing that turns one into a connector on a
+// wall returns with the layout crates (docs/v2/plan.md, step 9). They are
+// kept as written and skipped until then.
+test.skip('the stand resolves its real boundaries into the identities the drawing uses',()=>{
   // The reviewed graph carries the resolver's own answer, so these are the
   // contacts the viewer shows rather than ones it worked out for itself.
   const cabinet = PF.boundariesOf(idx,'plant/CAB-1');
@@ -350,7 +380,7 @@ test('the stand resolves its real boundaries into the identities the drawing use
   assert.deepEqual(PF.boundariesOf(idx,'plant/TT-101'),[]);
 });
 
-test('the physical projection makes carriers connections and keeps their membership',()=>{
+test.skip('the physical projection makes carriers connections and keeps their membership',()=>{
   const plan = PF.interconnect(idx,'plant');
   const carrier = name => plan.carriers.find(one=>one.id === `plant/${name}`);
   const body = name => plan.bodies.find(one=>one.id === `plant/${name}`);
@@ -965,7 +995,8 @@ test('Validation scopes diagnostics separately and resolves local route referenc
 });
 
 
-test('all harness plugs land when several ends reach the same enclosure',()=>{
+// Skipped with the Assembly drawing; see the note above the boundary tests.
+test.skip('all harness plugs land when several ends reach the same enclosure',()=>{
   const graph = JSON.parse(JSON.stringify(design));
   // Split each existing cabinet-side access into two disjoint contact groups.
   // Both harness plugs still terminate on CAB-1, through different accesses.
@@ -991,12 +1022,14 @@ test('all harness plugs land when several ends reach the same enclosure',()=>{
 });
 
 test('the read model answers what the records alone would leave to inference',()=>{
-  assert.equal(idx.read?.version,PF.READ_VERSION,'the reviewed graph carries its derived read model');
+  assert.equal(idx.read?.version,PF.READ_VERSION,'the reviewed build carries its derived read model');
   assert.equal(PF.identity(idx.instances.get('plant/JB-1/X2')).type,'Terminal strip');
-  const cabinet=PF.boundariesOf(idx,'plant/CAB-1')[0], harness=PF.boundariesOf(idx,'plant/W-FIELD-1');
-  const cab=harness.find(a=>a.io==='cab'), jb=harness.find(a=>a.io==='jb');
-  assert.equal(PF.mated(idx,cabinet,cab),true,'the derived pair mates');
-  assert.equal(PF.mated(idx,cabinet,jb),false,'lead ends mate with nothing');
+  assert.equal(PF.identity(idx.instances.get('plant/W-FIELD-1/W1')).type,'Cable');
+  assert.equal(PF.identity(idx.instances.get('plant/W-FIELD-1/W1/3')).type,'Core');
+  // Two accesses mate when the build derived a pair between what is behind them.
+  const cabinet={kind:'connector',owners:['plant/CAB-1/X10']};
+  assert.equal(PF.mated(idx,cabinet,{kind:'connector',owners:['plant/W-FIELD-1/X1']}),true,'the derived pair mates');
+  assert.equal(PF.mated(idx,cabinet,{kind:'leads',owners:['plant/W-FIELD-1/E1/3']}),false,'lead ends mate with nothing');
   // Without a read model a viewer can only see two declared connectors.
   const bare=structuredClone(design);delete bare.read;
   const plain=PF.index(bare);
@@ -1005,4 +1038,160 @@ test('the read model answers what the records alone would leave to inference',()
   assert.equal(PF.mated(plain,{kind:'connector'},{kind:'leads'}),false);
   assert.deepEqual(PF.instanceDomains(plain,'plant'),PF.instanceDomains(idx,'plant'),
     'the derived domains agree with what the records say');
+});
+
+// A build as `pf build` writes it: the kernel's three records, the types
+// table, and a derived section. Small enough to read whole.
+function build() {
+  const port=(instance,name,net,domain='electrical')=>({id:`${instance}:${name}`,instance,name,domain,net});
+  return {version:2,root:'p',
+    instances:[
+      {path:'p',parent:null,kind:'module',type:'plant.star',aspects:{assembly:{kind:'skid',name:'S-1'}}},
+      {path:'p/CAB',parent:'p',kind:'module',type:'cab.star',
+        io:{'field.p':'p/net:CAB.field.p','field.n':'p/net:CAB.field.n','spare[0]':'p/net:s0','pe':'p/net:pe'},
+        attributes:{rows:2},
+        aspects:{assembly:{kind:'cabinet'},'pf.io':{field:{type:'Loop'},spare:{type:'array(Net, 1)'},pe:{type:'Net',optional:true}},
+          presentation:{kind:'control cabinet',lens:'electrical'},requirements:[{check:'isolated',at:['p/net:pe']}]}},
+      {path:'p/CAB/K3',parent:'p/CAB',kind:'component',type:'hw.Supply',attributes:{tag:'K-3',rating:24},
+        provenance:{rating:{origin:'derived',tool:'pf-cabinet'}},
+        aspects:{part:{kind:'supply-terminal',mpn:'S-5'},'acme.cooling':{fan:true},
+          presentation:{purpose:'Loop supply',symbol:{default:{name:'hw.supply',anchors:{a:'2'}}},representations:['hw.face','hw.bad']}}},
+      {path:'p/CAB/X10',parent:'p/CAB',kind:'component',type:'pf.Connector',
+        aspects:{mating:{face:['face.1']},presentation:{symbol:{default:{name:'pf.row',
+          definition:{id:'pf.row',width:10,height:10,draw:[{d:'M 0 5 H 10'}],anchors:{face1:[0,5],back1:[10,5]}}}}}}},
+      {path:'p/W1',parent:'p',kind:'component',type:'hw.Wire',attributes:{colour:'RD',length:{value:900,unit:'mm'}},
+        aspects:{part:{kind:'wire'},presentation:{draw:'connection'}}},
+      {path:'p/EVIL',parent:'p',kind:'component',type:'hw.Evil',
+        aspects:{presentation:{symbol:{default:{name:'hw.evil'}}}}},
+    ],
+    ports:[
+      port('p/CAB/K3','+24 V','p/CAB/net:pc24'),port('p/CAB/K3','2','p/CAB/net:K3.2'),
+      port('p/CAB/K3','4','p/CAB/net:K3.4'),port('p/CAB/K3','in','p/net:CAB.field.n'),
+      port('p/CAB/X10','face.1','p/net:CAB.field.p'),port('p/CAB/X10','back.1','p/CAB/net:K3.2'),
+      port('p/W1','a','p/net:CAB.field.p'),port('p/W1','b','p/net:far'),
+      port('p/EVIL','1','p/net:far'),
+    ],
+    nets:[
+      ...['CAB.field.p','CAB.field.n','s0','pe','far'].map(name=>({id:`p/net:${name}`,owner:'p',domain:'electrical',name})),
+      ...['pc24','K3.2','K3.4'].map(name=>({id:`p/CAB/net:${name}`,owner:'p/CAB',domain:'electrical',name})),
+      {id:'p/CAB/K3/net:supply',owner:'p/CAB/K3',domain:'electrical',name:'supply',
+        ports:['p/CAB/K3:+24 V','p/CAB/K3:2','p/CAB/K3:4']},
+      {id:'p/CAB/X10/net:1',owner:'p/CAB/X10',domain:'electrical',name:'1',ports:['p/CAB/X10:face.1','p/CAB/X10:back.1']},
+      {id:'p/W1/net:a',owner:'p/W1',domain:'electrical',name:'a',ports:['p/W1:a','p/W1:b']},
+    ],
+    types:{
+      'cab.star':{doc:'The control cabinet.'},
+      'hw.Supply':{pins:{'2':{domain:'electrical'}},attributes:{rating:{type:'int'}},datasheet:'https://example.com/s5',doc:'A supply terminal.',
+        symbols:{'hw.supply':{id:'hw.supply',width:20,height:20,draw:[{d:'M 0 10 L 20 10',fill:'surface'}],anchors:{a:[0,10]}}},
+        representations:{'hw.face':{id:'hw.face',kind:'wire-entry',label:'Face',units:'mm',width:5,height:5,draw:[{d:'M 0 0 L 5 5'}]},
+          'hw.bad':{id:'hw.bad',kind:'wire-entry',label:'Bad',units:'mm',width:5,height:5,draw:[{d:'M 0 0"/><script>alert(1)</script>'}]}}},
+      'hw.Evil':{symbols:{'hw.evil':{id:'hw.evil',width:5,height:5,draw:[{d:'M 0 0 L 5 5'},{d:'javascript:alert(1)'}],anchors:{}}}},
+    },
+    derived:{
+      nodes:[{id:'node:p/CAB/net:K3.2',domain:'electrical',
+        nets:['p/CAB/K3/net:supply','p/CAB/X10/net:1','p/CAB/net:K3.2','p/CAB/net:K3.4','p/CAB/net:pc24','p/W1/net:a','p/net:CAB.field.p','p/net:far'],
+        ports:['p/CAB/K3:+24 V','p/CAB/K3:2','p/CAB/K3:4','p/CAB/X10:back.1','p/CAB/X10:face.1','p/EVIL:1','p/W1:a','p/W1:b']},
+        {id:'node:p/net:CAB.field.n',domain:'electrical',nets:['p/net:CAB.field.n'],ports:['p/CAB/K3:in']},
+        {id:'node:p/net:pe',domain:'electrical',nets:['p/net:pe'],ports:[]},
+        {id:'node:p/net:s0',domain:'electrical',nets:['p/net:s0'],ports:[]}],
+      boundaries:[{module:'p/CAB',field:'field.p',net:'p/net:CAB.field.p',inside:['p/CAB/X10:face.1'],outside:['p/W1:a']}],
+      mates:[],
+      findings:[{id:'isolated:p/CAB#0',check:'isolated',outcome:'insufficient',subjects:['p/net:pe'],
+        message:'no check engine present implements it',coverage:['p'],domains:['electrical']}],
+      diagnostics:[{level:'warning',at:'cab.star:3:1-10',message:'pin 4 is spare'}],
+    }};
+}
+
+test('a build is read as records the drawings use, and a read model is left as it is',()=>{
+  const raw=build(), before=PF.stable(raw), model=PF.read(raw);
+  assert.equal(PF.stable(raw),before,'reading never edits the build');
+  assert.equal(PF.read(model),model,'a read model is not read twice');
+  assert.equal(PF.read(null),null);
+  assert.deepEqual(PF.kinds.filter(kind=>!Array.isArray(model[kind])),[],'every kind the drawings index is there');
+  const idx=PF.index(model), at=path=>idx.instances.get(path);
+
+  // Nets between parts stay nets, and say which ports are on them.
+  assert.equal(idx.nets.size,8);
+  assert.deepEqual(idx.nets.get('p/net:CAB.field.p').ports,['p/CAB/X10:face.1','p/W1:a']);
+  // A component's own net is the links between its ports. One net of three
+  // points is one junction: its first point reaching each of the others.
+  assert.deepEqual(model.links.filter(l=>l.component==='p/CAB/K3').map(l=>[l.id,l.a,l.b,l.role]),[
+    ['p/CAB/K3/net:supply#1','p/CAB/K3:+24 V','p/CAB/K3:2','contact'],
+    ['p/CAB/K3/net:supply#2','p/CAB/K3:+24 V','p/CAB/K3:4','contact']]);
+  // Whether a net is material that runs somewhere is what the presentation
+  // says; the kernel has no such word.
+  const wire=idx.links.get('p/W1/net:a');
+  assert.deepEqual([wire.role,wire.kind,wire.attrs.colour],['conductor','wire','RD']);
+  assert.deepEqual(PF.linkNets(idx,wire),['p/net:CAB.field.p','p/net:far']);
+  assert.deepEqual(idx.links.get('p/CAB/X10/net:1').attrs,{},'a contact has no colour of its own');
+  // A node keeps its identity and lists the nets between parts.
+  const node=idx.netNode.get('p/net:far');
+  assert.equal(node.id,'node:p/CAB/net:K3.2');
+  assert.deepEqual(node.nets,['p/CAB/net:K3.2','p/CAB/net:K3.4','p/CAB/net:pc24','p/net:CAB.field.p','p/net:far']);
+  assert.equal(node.ports.length,8);
+
+  // Made only of conducting material, or a place: a wire is the first, a
+  // terminal with a pin on no net of its own and a connector are the second.
+  assert.deepEqual(['p/W1','p/CAB/K3','p/CAB/X10','p/EVIL'].map(path=>at(path).edge),[true,false,false,false]);
+  const view=PF.project(idx,'p');
+  assert(!view.boxes.some(box=>box.id==='p/W1'),'so the wire is drawn as the connection it is');
+  assert.equal(view.edges.find(edge=>edge.carrier==='p/W1').label,'W1');
+
+  // Aspects, attributes and the type record land where the panels read them.
+  const k3=at('p/CAB/K3');
+  assert.deepEqual([k3.tag,k3.part.mpn,k3.doc,k3.module],['K-3','S-5','A supply terminal.','cab.star']);
+  assert.deepEqual(k3.type,{name:'hw.Supply',schema:{rating:{type:'int'}},datasheet:'https://example.com/s5'});
+  assert.deepEqual(k3.presentation,{purpose:'Loop supply'});
+  assert.deepEqual(k3.extensions,{'acme.cooling':{fan:true}});
+  assert.deepEqual(k3.provenance,{rating:{origin:'derived',tool:'pf-cabinet'}});
+  const cab=at('p/CAB');
+  assert.deepEqual([cab.assembly.kind,cab.doc,cab.module,cab.presentation.lens],['Cabinet','The control cabinet.','cab.star','electrical']);
+  assert.deepEqual(at('p').assembly,{kind:'Skid',attrs:{name:'S-1'}});
+  assert.deepEqual([...PF.initialDomains(idx,'p/CAB')],['electrical']);
+  assert.equal(PF.identity(cab).type,'Control cabinet');
+  assert.deepEqual(PF.search(idx,'k-3').map(found=>found.id),['p/CAB/K3']);
+
+  // A flat io is read back in the shape it was declared in.
+  assert.deepEqual(cab.io,{field:'bundle:p/CAB:field',pe:'p/net:pe',spare:['p/net:s0']});
+  assert.deepEqual(idx.bundles.get('bundle:p/CAB:field'),
+    {id:'bundle:p/CAB:field',interface:'Loop',fields:{p:'p/net:CAB.field.p',n:'p/net:CAB.field.n'}});
+  assert.deepEqual(PF.bindingNets(idx,cab.io.field).sort(),['p/net:CAB.field.n','p/net:CAB.field.p']);
+  assert.equal(PF.netName(idx,'p/net:CAB.field.p','p/CAB'),'field.p');
+  assert.equal(PF.netName(idx,'p/net:s0','p/CAB'),'spare[0]');
+  assert.equal(PF.netName(idx,'p/net:CAB.field.p','p'),'CAB.field.p');
+  const inside=PF.project(idx,'p/CAB');
+  assert.deepEqual(inside.boxes.filter(box=>box.boundary).map(box=>box.field),['field']);
+
+  // A type carries its drawings once; one made for a single instance comes
+  // with that instance.
+  assert.deepEqual(model.symbols.map(symbol=>symbol.id),['hw.supply','pf.row']);
+  assert.deepEqual(PF.symbolFor(idx,k3,'electrical').bindings,{a:'2'});
+  assert.equal(PF.symbolFor(idx,at('p/CAB/X10'),'electrical').def.width,10);
+  assert.deepEqual(PF.views(idx,'p/CAB/K3').map(view=>[view.id,!!view.missing]),[['hw.face',false],['hw.bad',true]]);
+  // Path data is drawing data or it is not drawn: nothing else reaches the page.
+  const evil=PF.symbolFor(idx,at('p/EVIL'),'electrical');
+  assert.equal(evil.def,null);
+  assert.equal(PF.placeSymbol(evil,[{id:'s',name:'1'}]).missing,true,'and the part falls back to a labelled box');
+
+  // What was derived is carried, not recomputed.
+  assert.deepEqual(idx.reach[0].inside,['p/CAB/X10:face.1']);
+  const [finding]=PF.findings(idx,'p');
+  assert.deepEqual([finding.outcome,PF.findingInfo(idx,finding).subjects[0].kind],['insufficient','nets']);
+  assert.equal(PF.verdict(PF.findings(idx,'p')).state,'insufficient');
+  assert.equal(model.diagnostics[0].message,'pin 4 is spare');
+});
+
+test('two builds compare record by record after both are read',()=>{
+  const before=PF.read(build()), next=build();
+  next.instances.find(one=>one.path==='p/W1').attributes.colour='BK';
+  next.types['hw.Supply'].symbols['hw.supply'].draw=[{d:'M 0 0 L 1 1'}];
+  next.nets=next.nets.filter(net=>net.id!=='p/CAB/X10/net:1');
+  const after=PF.read(next), changes=PF.compare(before,after);
+  assert.equal(changes.instances.get('p/W1'),'changed');
+  assert.equal(changes.links.get('p/W1/net:a'),'changed','a wire carries its own colour');
+  assert.equal(changes.instances.get('p/CAB/K3'),'changed','a redrawn symbol marks what uses it');
+  assert.equal(changes.links.get('p/CAB/X10/net:1'),'removed');
+  assert.equal(changes.instances.get('p/CAB'),undefined);
+  const merged=PF.index(PF.union(before,after));
+  assert(merged.links.has('p/CAB/X10/net:1'),'what was removed stays readable beside what replaced it');
 });

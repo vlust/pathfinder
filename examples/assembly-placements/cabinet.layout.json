@@ -1,0 +1,11 @@
+{
+  "assembly": "CAB-1",
+  "placements": {
+    "X1": {"at": [-180, 0], "rotation": 90},
+    "V1": {"at": [80, 0]},
+    "FRAME": {"at": [-180, 210]},
+    "PCB-1": {"at": [80, 210]}
+  },
+  "source": "Authored placement proof; drawing coordinates only",
+  "doc": "UNPLACED is real hardware with no recorded position. The completed variant of the review places it at [80, 420]."
+}

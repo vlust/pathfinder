@@ -90,10 +90,12 @@ The main [stand](../examples/stand-1/README.md) follows this style. Its original
 to demonstrate probe-count overrides and stable identities as hardware is added.
 They are separate examples; apply intended shared hardware changes to both.
 
-See [module boundary interfaces](module-boundaries.md) for `expose(...)`:
-where a module's io is physically reached, at actual ports or through a child
-module's own access. The viewer resolves them into Assembly access points,
-contact tables and harness interconnections.
+Where a module's io is physically reached is not declared. Under
+[kernel v2](v2/kernel.md) it is derived: the ports on an io field's net inside
+the module, and the ports on it outside. A connector among them is recognised
+by its `mating` aspect, and two connectors whose faces sit on the same nets
+are a mated pair. Sheets written for kernel v1 lose their `expose(...)` and
+`mate(...)` lines and nothing else.
 
 ## What to take from Zener
 
@@ -102,8 +104,13 @@ requires ordinary nets to have a name, either explicitly supplied or inferred fr
 an assignment, and identifies modules as its primary hierarchical design mechanism.
 Its component examples use explicit pin-to-net maps. These support a similar
 direction here: named connections, visible allocations, and module composition.
-The specification does not establish a blanket ban on loops. Pathfinder also
-does not currently adopt Zener's assignment-based net naming or unnamed-net rule.
+The specification does not establish a blanket ban on loops. Pathfinder
+follows Zener's naming rule exactly: a net, interface instance, io or config
+assigned to a top-level variable takes that variable's name, an explicit name
+wins, and a net with no name from either source is an error. A net made
+inside a function or a loop takes an explicit name. `NotConnected()` marks a
+pin left open on purpose, and `check()`, `warn()` and `error()` are the
+in-source assertions.
 
 ## The next editor boundary
 

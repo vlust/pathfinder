@@ -16,4 +16,3 @@ Presentation(kind = "lead ends", purpose = "%d crimped cores" % len(ITF.fields),
 
 ferrules = {f: CrimpFerrule(assigned[f], core = a[f], lead = b[f], gauge = gauge) for f in ITF.fields}
 
-expose(b, kind = "leads", at = {assigned[f]: ferrules[f].lead for f in ITF.fields})

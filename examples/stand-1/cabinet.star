@@ -29,4 +29,3 @@ DigitalOutput(
 )
 CabinetEnclosure("ENCLOSURE")
 Cabinet(name = "CAB-1")
-expose("x10", at = X10.face, kind = "connector")

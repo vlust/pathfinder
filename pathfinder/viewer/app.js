@@ -13,8 +13,8 @@
     document.documentElement.dataset.theme = $("theme").value;
     try { localStorage.setItem("pf-theme", $("theme").value); } catch (_) { /* Storage is optional. */ }
   });
-  let design = JSON.parse($("design").textContent);
-  const previous = JSON.parse($("previous").textContent);
+  let design = PF.read(JSON.parse($("design").textContent));
+  const previous = PF.read(JSON.parse($("previous").textContent));
   let current, old, merged, changes, affected;
   let scope = design.root, selected = {kind: "instances", id: design.root};
   let drawingSnapshot = null;
@@ -24,6 +24,11 @@
   // domains answer it. Both belong to the reader rather than to a scope: moving
   // into a cabinet changes the object under study, never the question.
   const VIEWS = {connectivity: "Connectivity", assembly: "Assembly", bom: "BOM", validation:"Validation"};
+  // The Assembly and Loom drawings show where hardware sits, and that is a
+  // formboard or layout file beside a sheet, not part of the design. Until
+  // the layout crates read those files the drawing stays in the toolbar and
+  // says why it cannot be opened.
+  const UNAVAILABLE = {assembly: "Assembly and Loom drawings return when formboard and layout files are read"};
   const reportProviders = {bom:PFBom, validation:PFValidation};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
@@ -101,7 +106,7 @@
     item.title = id;
     return item;
   }
-  const netLabel = id => merged.nets.get(id)?.name || localName(id);
+  const netLabel = id => PF.netName(merged, id, scope);
   function badge(kind, id) {
     const state = mark(kind, id);
     return el("span", state ? `${STATES[state]} ${state}` : "", `diff-mark ${state}`);
@@ -162,6 +167,8 @@
     get freshness() { return freshness; },
     get lastDrawing() { return lastDrawing; },
     get changesOnly() { return changesOnly; },
+    // Whether any drawing reads a layout. None does until the files are read.
+    get layouts() { return !Object.hasOwn(UNAVAILABLE, "assembly"); },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, links: highlightLinks,
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
@@ -460,7 +467,7 @@
   // Changing the view changes the question, never the answer already found: the
   // selection and the followed potential are the reader's place in the design.
   function setView(name) {
-    if (!Object.hasOwn(VIEWS, name) || name === view) return;
+    if (!Object.hasOwn(VIEWS, name) || Object.hasOwn(UNAVAILABLE, name) || name === view) return;
     rememberViewport();
     view = name;
     if (!isReportView(name)) lastDrawing = name;
@@ -601,6 +608,7 @@
       const choice = button(label, () => setView(name), "toolbar-choice");
       choice.dataset.viewChoice = name;
       choice.setAttribute("aria-pressed", String(view === name));
+      if (Object.hasOwn(UNAVAILABLE, name)) { choice.disabled = true; choice.title = UNAVAILABLE[name]; }
       return choice;
     }));
     for(const name of Object.keys(reportProviders))
@@ -702,6 +710,9 @@
   }
   $("clear").addEventListener("click",clearHighlight);
   document.addEventListener("keydown",event=>{
+    // A key pressed between two clicks makes them two clicks: releasing a
+    // trace and choosing the same wire again is not asking to open it.
+    lastRelease = null;
     if (event.key === "Escape" && !event.target.matches("input,select,textarea")) clearHighlight();
   });
   $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
@@ -814,7 +825,7 @@
         const before=await readStatus();
         const response=await fetch(new URL("design.json",location.href),{cache:"no-store"});
         if(!response.ok)throw new Error(`HTTP ${response.status}`);
-        const next=await response.json();
+        const next=PF.read(await response.json());
         if(next.root!==design.root || !PF.kinds.every(kind=>Array.isArray(next[kind])))throw new Error("Invalid design graph");
         const after=before ? await readStatus() : null;
         if(before && (!after || before.revision!==after.revision)) {

@@ -9,7 +9,6 @@ Both halves are real products, so the pin numbers here are the manufacturers'
 own and not this sheet's invention. Which point a circuit is put on still is.
 """
 load("//lib/interfaces.star", "Dc24V", "DigitalIn24V", "Four", "CONTACTS")
-load("@pf/routing.star", "place")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL3204", "EL9187", "EL9011")
 load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2002_1207",
@@ -125,7 +124,6 @@ Connector = Module("@hardware/Phoenix4.star")
 analog = io("analog", Four)
 analog_back = Four("analog_back")
 X10 = Connector(name = "X10", ITF = Four, face = analog, back = analog_back, gender = "male", pinout = CONTACTS)
-expose("analog", at = X10)
 Signal("W-X10-1", a = analog_back.c1, b = temperature.p, length = mm(250))
 Signal("W-X10-2", a = analog_back.c2, b = temperature.n, length = mm(250))
 Signal("W-X10-3", a = analog_back.c3, b = pressure.p, length = mm(250))
@@ -133,7 +131,6 @@ Signal("W-X10-4", a = analog_back.c4, b = pressure.n, length = mm(250))
 actuators = io("actuators", Four)
 actuators_back = Four("actuators_back")
 X11 = Connector(name = "X11", ITF = Four, face = actuators, back = actuators_back, gender = "male", pinout = CONTACTS)
-expose("actuators", at = X11)
 Signal("W-X11-1", a = actuators_back.c1, b = valve.out, length = mm(250))
 Signal("W-X11-2", a = actuators_back.c2, b = valve.ret, length = mm(250))
 Signal("W-X11-3", a = actuators_back.c3, b = vent.out, length = mm(250))
@@ -141,38 +138,8 @@ Signal("W-X11-4", a = actuators_back.c4, b = vent.ret, length = mm(250))
 auxiliary = io("auxiliary", Four)
 auxiliary_back = Four("auxiliary_back")
 X12 = Connector(name = "X12", ITF = Four, face = auxiliary, back = auxiliary_back, gender = "male", pinout = CONTACTS)
-expose("auxiliary", at = X12)
 Signal("W-X12-1", a = auxiliary_back.c1, b = temperature2.p, length = mm(250))
 Signal("W-X12-2", a = auxiliary_back.c2, b = temperature2.n, length = mm(250))
 Signal("W-X12-3", a = auxiliary_back.c3, b = position.feed, length = mm(250))
 Signal("W-X12-4", a = auxiliary_back.c4, b = position.sig, length = mm(250))
 
-Layout(placements = {
-    "K1": place(at = (80, 80)), "K2": place(at = (200, 80)),
-    "K3": place(at = (320, 80)), "K4": place(at = (440, 80)),
-    "K5": place(at = (560, 80)), "K6": place(at = (680, 80)),
-    "K7": place(at = (800, 80)),
-    "X10/X": place(at = (200, 470)), "X11/X": place(at = (440, 470)),
-    "X12/X": place(at = (680, 470)),
-    "X1.1": place(at = (60, 250)),
-    "X1.2": place(at = (130, 250)),
-    "X1.3": place(at = (200, 250)),
-    "X1.4": place(at = (270, 250)),
-    "X1.5": place(at = (340, 250)),
-    "X1.6": place(at = (410, 250)),
-    "X1.7": place(at = (480, 250)),
-    "X1.8": place(at = (550, 250)),
-    "X1.9": place(at = (620, 250)),
-    "X1.10": place(at = (690, 250)),
-    "X1.11": place(at = (760, 250)),
-    "X1.12": place(at = (830, 250)),
-    "X1.PE": place(at = (60, 360)),
-    "X1.F1": place(at = (130, 360)),
-    "X1.L": place(at = (200, 360)),
-    "X1.N1": place(at = (270, 360)),
-    "X1.N2": place(at = (340, 360)),
-    "X1.N3": place(at = (410, 360)),
-    "X1.N4": place(at = (480, 360)),
-    "X1.N5": place(at = (550, 360)),
-    "X1.J": place(at = (620, 360)),
-}, source = "Authored cabinet arrangement; wire ducts, rail hardware and enclosure geometry are not modelled")

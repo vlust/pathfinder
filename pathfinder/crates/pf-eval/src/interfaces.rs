@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt};
 
 use allocative::Allocative;
 use anyhow::{anyhow, bail, ensure};
-use pf_graph::{Attributes, Binding, Domain};
+use pf_ir::Attributes;
 use starlark::{
     environment::Globals,
     eval::{Arguments, Evaluator},
@@ -21,13 +21,14 @@ use starlark::{
 
 use crate::{
     globals,
-    values::{NetValue, PartValue, PortValue},
+    values::{NetType, NetValue, PortValue},
     Store,
 };
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TypeSpec {
-    Net(Domain),
+    /// A net of one domain.
+    Net(String),
     Interface(Box<InterfaceSpec>),
     Array(Box<TypeSpec>, usize),
     Scalar(String),
@@ -59,19 +60,38 @@ impl IoValue {
         }
     }
 
-    pub fn binding(&self) -> Binding {
+    /// Every net this connection is made of, by its field path under `name`:
+    /// `x10.loop_p`, `rtd[0].p`. A module's io is recorded this way, each
+    /// field its own net.
+    pub fn fields(&self, name: &str, out: &mut Vec<(String, NetValue)>) {
         match self {
-            Self::Net(net) => Binding::Ref(net.id.clone()),
-            Self::Bundle(bundle) => Binding::Ref(bundle.id.clone()),
-            Self::Array(values) => Binding::Array(values.iter().map(Self::binding).collect()),
+            Self::Net(net) => out.push((name.to_owned(), net.clone())),
+            Self::Bundle(bundle) => {
+                for (field, value) in &bundle.fields {
+                    value.fields(&format!("{name}.{field}"), out);
+                }
+            }
+            Self::Array(values) => {
+                for (i, value) in values.iter().enumerate() {
+                    value.fields(&format!("{name}[{i}]"), out);
+                }
+            }
         }
     }
 
-    pub fn nets(&self) -> Vec<String> {
+    /// The net ids, in the shape the connection has: a bundle as a record of
+    /// its fields, an array as a list.
+    pub fn json(&self) -> serde_json::Value {
         match self {
-            Self::Net(net) => vec![net.id.clone()],
-            Self::Bundle(bundle) => bundle.fields.values().flat_map(Self::nets).collect(),
-            Self::Array(values) => values.iter().flat_map(Self::nets).collect(),
+            Self::Net(net) => net.id.clone().into(),
+            Self::Bundle(bundle) => serde_json::Value::Object(
+                bundle
+                    .fields
+                    .iter()
+                    .map(|(field, value)| (field.clone(), value.json()))
+                    .collect(),
+            ),
+            Self::Array(values) => values.iter().map(Self::json).collect(),
         }
     }
 
@@ -108,13 +128,14 @@ impl TypeSpec {
         if let Some(array) = value.downcast_ref::<ArrayType>() {
             return Ok(Self::Array(Box::new(array.element.clone()), array.len));
         }
+        if let Some(net) = value.downcast_ref::<NetType>() {
+            return Ok(Self::Net(net.domain.clone()));
+        }
         for (name, native) in globals.iter() {
             if value.ptr_eq(native.to_value()) {
                 return match name {
-                    "Net" => Ok(Self::Net(Domain::Electrical)),
-                    "Line" => Ok(Self::Net(Domain::Fluidic)),
                     "str" | "int" | "float" | "bool" | "list" | "dict" | "mm" | "mm2" | "awg"
-                    | "bar" | "DN" | "Interface" | "Part" => Ok(Self::Scalar(name.into())),
+                    | "bar" | "DN" | "Interface" => Ok(Self::Scalar(name.into())),
                     _ => Err(anyhow!("{name} is not a supported declaration type")),
                 };
             }
@@ -131,15 +152,15 @@ impl TypeSpec {
                 element: *element.clone(),
                 len: *len,
             }),
-            Self::Net(domain) => global(
-                globals,
-                if *domain == Domain::Electrical {
-                    "Net"
-                } else {
-                    "Line"
-                },
-            ),
-            Self::Scalar(name) => global(globals, name),
+            Self::Net(domain) => heap.alloc(NetType {
+                domain: domain.clone(),
+            }),
+            Self::Scalar(name) => globals
+                .iter()
+                .find(|(n, _)| n == name)
+                .expect("only registered type names are stored")
+                .1
+                .to_value(),
         }
     }
 
@@ -164,8 +185,11 @@ impl TypeSpec {
 
     pub fn label(&self, store: &Store) -> String {
         match self {
-            Self::Net(Domain::Electrical) => "Net".into(),
-            Self::Net(Domain::Fluidic) => "Line".into(),
+            Self::Net(domain) => match domain.as_str() {
+                "electrical" => "Net".into(),
+                "fluidic" => "Line".into(),
+                other => format!("net({other:?})"),
+            },
             Self::Scalar(name) => name.clone(),
             Self::Interface(spec) => store
                 .interface_names
@@ -178,20 +202,12 @@ impl TypeSpec {
     }
 }
 
-fn global<'v>(globals: &Globals, name: &str) -> Value<'v> {
-    globals
-        .iter()
-        .find(|(n, _)| *n == name)
-        .expect("only registered type names are stored")
-        .1
-        .to_value()
-}
-
+/// One instance of an interface: a net per field. It is a value in the sheet
+/// and nothing in the design; each of its nets is a net like any other.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
 pub(crate) struct BundleValue {
-    pub id: String,
     #[allocative(skip)]
     pub spec: InterfaceSpec,
     #[allocative(skip)]
@@ -200,7 +216,7 @@ pub(crate) struct BundleValue {
 starlark_simple_value!(BundleValue);
 impl fmt::Display for BundleValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "bundle({})", self.id)
+        write!(f, "bundle({})", self.spec.field_order.join(", "))
     }
 }
 #[starlark_value(type = "bundle")]
@@ -219,9 +235,7 @@ impl<'v> StarlarkValue<'v> for BundleValue {
             .ok_or_else(|| starlark::Error::new_other(anyhow!("unknown interface field {name}")))
     }
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
-        Ok(other
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self.id == other.id))
+        Ok(other.downcast_ref::<Self>() == Some(self))
     }
 }
 
@@ -276,13 +290,31 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
                 .collect::<Vec<_>>();
             ensure!(
                 positions.len() <= 1,
-                "interface construction accepts at most one positional bundle name"
+                "an interface instance takes at most one positional argument, its name"
             );
+            // A string is the author's name for the instance; a list is the
+            // parts of a name Pathfinder composes, as for a net.
             let name = positions
                 .first()
-                .map(|v| {
-                    v.unpack_str()
-                        .ok_or_else(|| anyhow!("bundle name must be a string"))
+                .map(|v| -> anyhow::Result<String> {
+                    if let Some(text) = v.unpack_str() {
+                        return Ok(pf_ir::escape(text));
+                    }
+                    let parts = ListRef::from_value(*v).filter(|parts| !parts.is_empty());
+                    let parts = parts.ok_or_else(|| {
+                        anyhow!(
+                            "an interface instance's name must be a string or a list of name parts"
+                        )
+                    })?;
+                    Ok(parts
+                        .iter()
+                        .map(|part| {
+                            part.unpack_str()
+                                .map(pf_ir::escape)
+                                .ok_or_else(|| anyhow!("name parts must be strings"))
+                        })
+                        .collect::<anyhow::Result<Vec<_>>>()?
+                        .join("."))
                 })
                 .transpose()?;
             let mut fields = BTreeMap::new();
@@ -291,10 +323,10 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
             }
             let store = globals::store(eval)?;
             store.require_instance()?;
-            let name = name
-                .map(globals::implicit_name)
-                .unwrap_or_else(|| store.next_bundle_name());
-            store.construct_bundle(&self.spec, &name, fields)
+            // Naming follows assignment: an explicit name wins. An instance
+            // given every field has no net of its own to name and needs none.
+            let name = name.or_else(|| store.assigned_name(eval).map(|name| pf_ir::escape(&name)));
+            store.construct_bundle(&self.spec, name.as_deref(), fields, false)
         })();
         result
             .map(|bundle| eval.heap().alloc(bundle))
@@ -323,7 +355,6 @@ pub(crate) enum Argument {
     Json(serde_json::Value),
     Type(TypeSpec),
     Io(IoValue),
-    Part(Attributes),
     List(Vec<Argument>),
     Tuple(Vec<Argument>),
     Map(BTreeMap<String, Argument>),
@@ -344,9 +375,6 @@ impl Argument {
             || value.downcast_ref::<BundleValue>().is_some()
         {
             return Ok(Self::Io(IoValue::from_value(value)?));
-        }
-        if let Some(part) = value.downcast_ref::<PartValue>() {
-            return Ok(Self::Part(part.attrs.clone()));
         }
         if let Some(list) = ListRef::from_value(value) {
             return list
@@ -383,7 +411,7 @@ impl Argument {
                 .collect::<anyhow::Result<_>>()
                 .map(Self::Struct);
         }
-        Ok(Self::Json(globals::metadata(value, depth)?))
+        Ok(Self::Json(globals::metadata(value, depth, false)?))
     }
 
     pub fn alloc<'v>(&self, heap: Heap<'v>, globals: &Globals) -> Value<'v> {
@@ -391,9 +419,6 @@ impl Argument {
             Self::Json(value) => alloc_json(value, heap, false),
             Self::Type(ty) => ty.alloc(heap, globals),
             Self::Io(io) => io.alloc(heap),
-            Self::Part(attrs) => heap.alloc(PartValue {
-                attrs: attrs.clone(),
-            }),
             Self::List(values) => heap.alloc(
                 values
                     .iter()
@@ -420,8 +445,7 @@ impl Argument {
         match self {
             Self::Json(value) => value.clone(),
             Self::Type(ty) => serde_json::json!({"type": ty.label(store)}),
-            Self::Io(value) => serde_json::to_value(value.binding()).expect("binding serializes"),
-            Self::Part(attrs) => serde_json::to_value(attrs).expect("attributes serialize"),
+            Self::Io(value) => value.json(),
             Self::List(values) | Self::Tuple(values) => {
                 serde_json::Value::Array(values.iter().map(|v| v.json(store)).collect())
             }

@@ -9,8 +9,9 @@ def contacts():
 
 contacts()
 Component("V1", pins = {"coil": Net("coil"), "in": Line("supply"), "out": Line("outlet")},
-    part = Part(kind = "solenoid-valve", specification = "Generic dual-domain valve"), tag = "FV-101")
-Component("FLOW", pins = {"in": Line("sensor_in")}, part = Part(kind = "flow-sensor"))
-Component("BOLT", pins = {}, part = Part(kind = "bolt", specification = "M6"))
+    attributes = {"tag": "FV-101"},
+    aspects = {"part": Part(kind = "solenoid-valve", specification = "Generic dual-domain valve")})
+Component("FLOW", pins = {"in": Line("sensor_in")}, aspects = {"part": Part(kind = "flow-sensor")})
+Component("BOLT", aspects = {"part": Part(kind = "bolt", specification = "M6")})
 Materials(name = "W-1", count = count)
 Cabinet()

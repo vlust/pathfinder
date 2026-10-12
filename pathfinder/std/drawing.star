@@ -1,0 +1,204 @@
+"""Drawn geometry as data: schematic symbols and physical views.
+
+Geometry is presentation only. It never implies continuity, flow or
+behaviour, and the kernel stores it unread inside a `presentation` aspect or
+a type record; the viewer is what reads path data, and what refuses any that
+is not path commands and numbers. What is checked here is what an author can
+get wrong in a sheet: a size, a fill, an anchor outside its own drawing.
+"""
+load("@pf/text.star", "clean")
+
+VIEWS = ["default", "overview", "electrical", "fluidic"]
+_FILLS = ["none", "surface", "ink"]
+_KINDS = {"schematic": "Schematic", "mating-face": "Mating face",
+          "wire-entry": "Wire entry", "footprint": "Footprint"}
+_NAME = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_"
+
+def _number(value):
+    return type(value) in ["int", "float"]
+
+def _point(value, label):
+    if type(value) not in ["list", "tuple"] or len(value) != 2 or not _number(value[0]) or not _number(value[1]):
+        fail(label + " must be two numbers")
+    return [value[0], value[1]]
+
+def _name(name, what):
+    if type(name) != "string" or not name or len(name) > 64 or not all([c in _NAME for c in name.elems()]):
+        fail(what + " name must be 1 to 64 characters of letters, digits, '.', '-', or '_'")
+
+def _size(size, what, unit = ""):
+    width, height = _point(size, what + " size")
+    for label, value in [("width", width), ("height", height)]:
+        if value <= 0 or value > 2000:
+            fail("%s %s must be 0 to 2000%s" % (what, label, unit))
+    return width, height
+
+def _strokes(draw, limit):
+    if type(draw) != "list" or not draw or len(draw) > limit:
+        fail("draw needs 1 to %d paths" % limit)
+    strokes = []
+    for path in draw:
+        if type(path) == "string":
+            strokes.append({"d": path})
+        elif type(path) == "dict" and type(path.get("d")) == "string" and all([key in ["d", "fill"] for key in path]):
+            fill = path.get("fill", "none")
+            if fill not in _FILLS:
+                fail("unknown fill %r; expected none, surface, or ink" % fill)
+            strokes.append({"d": path["d"]} | ({"fill": fill} if fill != "none" else {}))
+        else:
+            fail("draw takes path strings or {\"d\": ..., \"fill\": ...} dictionaries")
+    return strokes
+
+def symbol(name, size, draw, anchors, doc = None):
+    """Define a drawn symbol. Paths are path data in the symbol's own
+    coordinate space, and an anchor says where a connection reaches the
+    drawing, on its border.
+
+    The result is used by calling it, which is also where anchors are bound
+    to contacts: `Valve()` reaches the contacts that carry its anchors' own
+    names, and `Valve(a = "inlet")` says anchor `a` reaches pin `inlet`.
+    Where a symbol is wanted, the definition itself stands for `Valve()`.
+    """
+    _name(name, "symbol")
+    width, height = _size(size, "symbol")
+    if type(anchors) != "dict" or len(anchors) > 64:
+        fail("anchors must be a dictionary of at most 64 points")
+    points = {}
+    for anchor, at in anchors.items():
+        if type(anchor) != "string" or not anchor:
+            fail("symbol anchor names must not be empty")
+        x, y = _point(at, "anchor " + anchor)
+        if x < 0 or y < 0 or x > width or y > height:
+            fail("anchor %s lies outside the symbol's own %s by %s area" % (anchor, width, height))
+        points[anchor] = [x, y]
+    definition = {"id": name, "width": width, "height": height,
+                  "draw": _strokes(draw, 64), "anchors": points}
+    text = clean(doc)
+    if doc != None and text == None:
+        fail("symbol doc must not be empty")
+    if text != None:
+        definition["doc"] = text
+
+    def use(**bound):
+        for anchor, contact in bound.items():
+            if anchor not in points:
+                fail("%s has no anchor %r; it declares %s" % (name, anchor, ", ".join(sorted(points))))
+            if type(contact) != "string":
+                fail("anchor %r must be bound to a contact name" % anchor)
+        return {"name": name, "anchors": bound, "definition": definition}
+
+    return use
+
+def symbol_uses(value, contacts = None):
+    """One drawing, or one per lens: `symbol = Valve`, or
+    `symbol = {"fluidic": Valve, "electrical": Coil}`. Returns each view's use.
+    With `contacts`, a bound anchor has to reach one of them, so a mistyped
+    pin is an error in the sheet and not a silent fallback in the viewer.
+    """
+    def one(item):
+        used = item() if type(item) == "function" else item
+        if type(used) != "dict" or "definition" not in used:
+            fail("symbol must be a symbol() value, or a dictionary of them")
+        if contacts != None:
+            for anchor, contact in used["anchors"].items():
+                if contact not in contacts:
+                    fail("%s binds anchor %s to %r, which is not one of this component's pins" % (used["name"], anchor, contact))
+        return used
+
+    if type(value) != "dict" or "definition" in value:
+        return {"default": one(value)}
+    if not value:
+        fail("symbol needs at least one drawing")
+    for view in value:
+        if view not in VIEWS:
+            fail("unknown symbol view %r; expected %s" % (view, ", ".join(VIEWS)))
+    return {view: one(item) for view, item in value.items()}
+
+def representation(name, kind, size, draw, label = None, units = "mm",
+                   regions = {}, landmarks = {}, source = None, doc = None):
+    """Define a physical view of a component type: what one face of the real
+    part looks like, in declared units, with a clickable area per contact.
+    Geometry is presentation; the contact names are the identity.
+    """
+    _name(name, "representation")
+    if kind not in _KINDS:
+        fail("unknown view kind %r; expected %s" % (kind, ", ".join(_KINDS)))
+    label = label if label != None else _KINDS[kind]
+    if type(label) != "string" or not label.strip() or len(label) > 64:
+        fail("a view needs a label of 1 to 64 characters")
+    # A drawing with no stated unit cannot be measured against a contact
+    # specified in one, so the unit is required rather than assumed.
+    if units != "mm":
+        fail("unsupported view units %r; only \"mm\" is supported" % units)
+    width, height = _size(size, "view", " mm")
+
+    def inside(x, y):
+        return x >= 0 and y >= 0 and x <= width and y <= height
+
+    if type(regions) != "dict" or len(regions) > 256:
+        fail("regions must be a dictionary of at most 256 entries keyed by region ID")
+    declared = []
+    for id, spec in regions.items():
+        if type(spec) != "dict":
+            fail("region %s must be a dictionary" % id)
+        for key in spec:
+            if key not in ["contact", "label", "circle", "rect"]:
+                fail("region %s: undeclared field %r" % (id, key))
+        # A region's contact defaults to its own ID, so the common case of one
+        # area per contact needs saying only once.
+        contact = spec.get("contact", id)
+        if type(contact) != "string" or not contact or not id:
+            fail("region %s: a pin region needs an ID and a contact" % id)
+        region = {"id": id, "contact": contact}
+        circle, rect = spec.get("circle"), spec.get("rect")
+        if (circle == None) == (rect == None):
+            fail("region %s needs exactly one of circle or rect" % id)
+        fits = False
+        if circle != None:
+            if type(circle) not in ["list", "tuple"] or len(circle) != 3 or not all([_number(v) for v in circle]):
+                fail("region %s: circle is (cx, cy, r)" % id)
+            cx, cy, r = circle
+            fits = r > 0 and inside(cx - r, cy - r) and inside(cx + r, cy + r)
+            region = region | {"shape": "circle", "cx": cx, "cy": cy, "r": r}
+        else:
+            if type(rect) not in ["list", "tuple"] or len(rect) != 4 or not all([_number(v) for v in rect]):
+                fail("region %s: rect is (x, y, width, height)" % id)
+            x, y, w, h = rect
+            fits = w > 0 and h > 0 and inside(x, y) and inside(x + w, y + h)
+            region = region | {"shape": "rect", "x": x, "y": y, "width": w, "height": h}
+        # A region reaching past the drawing is a region nobody can click.
+        if not fits:
+            fail("pin region %s must be a positive shape inside the view's own %s by %s mm area" % (id, width, height))
+        if "label" in spec:
+            if type(spec["label"]) != "string":
+                fail("region %s: label must be a string" % id)
+            region["label"] = spec["label"]
+        declared.append(region)
+    if type(landmarks) != "dict" or len(landmarks) > 32:
+        fail("landmarks must be a dictionary of at most 32 entries keyed by landmark ID")
+    named = []
+    for id, spec in landmarks.items():
+        if type(spec) != "dict" or any([key not in ["label", "at"] for key in spec]):
+            fail("landmark %s is a dictionary of label and at" % id)
+        if type(spec.get("label")) != "string" or not spec["label"].strip() or not id:
+            fail("landmark %s needs a label" % id)
+        if "at" not in spec:
+            fail("landmark %s needs a point" % id)
+        x, y = _point(spec["at"], "landmark " + id)
+        if not inside(x, y):
+            fail("landmark %s lies outside the view" % id)
+        named.append({"id": id, "label": spec["label"], "at": [x, y]})
+    view = {"id": name, "kind": kind, "label": label, "units": units,
+            "width": width, "height": height, "draw": _strokes(draw, 256)}
+    if named:
+        view["landmarks"] = named
+    if declared:
+        view["regions"] = declared
+    if source != None:
+        view["source"] = source
+    text = clean(doc)
+    if doc != None and text == None:
+        fail("representation doc must not be empty")
+    if text != None:
+        view["doc"] = text
+    return view

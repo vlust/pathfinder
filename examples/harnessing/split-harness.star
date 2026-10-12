@@ -1,9 +1,9 @@
 """A branched harness: one trunk, a breakout, a splice, and two legs.
 
-The layout is the second thing this sheet says. The first is what is connected
-to what, which is the same story the schematic tells; the layout adds where the
-hardware sits and which run of harness carries which cable, and the two share
-one set of instances, ports, and conductors.
+This sheet says what is connected to what. Where the hardware sits and which
+run of harness carries which wire is the formboard, a file of its own beside
+this one (split-harness.formboard.json) that names these instances by path and
+can never create a connection.
 
 B1 is a breakout: the bundle divides there and the conductors do not. W4 enters
 it from the trunk and leaves it towards X2 as the same wire. SP1 is a splice,
@@ -16,7 +16,6 @@ W6 is real hardware nobody has routed, so where it runs is simply not recorded.
 """
 load("@hardware/cables.star", "RedWire", "BlackWire", "ThinWire", "UnmeasuredWire")
 load("@hardware/electrical.star", "TestConnector4", "Splice3")
-load("@pf/routing.star", "place", "branch", "section")
 
 x1 = TestConnector4("X1")
 x2 = TestConnector4("X2")
@@ -34,28 +33,3 @@ UnmeasuredWire("W6", a = x1.p4, b = x2.p3, length = mm(1100))
 
 Harness(name = "SPLIT-HARNESS")
 Presentation(lens = "electrical")
-
-Layout(
-    placements = {
-        "X1": place(at = (0, 150), label = "Controller end"),
-        "X2": place(at = (760, 60)),
-        "X3": place(at = (760, 250)),
-        "SP1": place(at = (470, 300)),
-    },
-    branches = {"B1": branch(at = (420, 150), label = "Breakout")},
-    sections = {
-        "S1": section("X1", "B1", length = mm(600), carries = ["W1", "W4", "W5"],
-                      label = "Trunk"),
-        "S2": section("B1", "X2", length = mm(400), carries = ["W2", "W4"]),
-        "S3": section("B1", "X3", length = mm(500), carries = ["W3", "W5"]),
-        "S4": section("B1", "SP1", length = mm(60), carries = ["W1", "W2", "W3"],
-                      label = "Splice stub"),
-    },
-    source = "authored flattened layout; the sheet is not to scale",
-    doc = """A trunk from X1 to the breakout, two legs, and a splice on a stub.
-
-    The drawing is a diagram: its coordinates order the sheet and are not
-    measured. Every dimension here is the authored length of a route section,
-    and none of them is a cable's cut length.
-    """,
-)

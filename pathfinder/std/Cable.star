@@ -1,0 +1,65 @@
+"""A cable: a module with one component per conductor, from end A to end B.
+
+A core has a colour, a gauge, a cut length and a row in a continuity test, so
+it is a component, and the thing that owns several of them is a module. Each
+core joins its two ends with a net of its own; nothing joins one core to
+another, so a circuit that enters on one core leaves on the same one.
+
+A screen is a component too, and where it has a drain wire the drain is a
+core lying against it: both ends of the two sit on one net, because that is
+one potential, and the cable exposes it once. Landing the drain on earth is
+landing the screen end.
+
+Call this through `Cable` in @pf/generics.star for a generic cable sized by
+an interface, or through `CableType` in @pf/harness.star for a product.
+"""
+ITF = config(Interface)
+conductors = config(dict)
+length = config(mm)
+part = config(dict, default = {})
+purpose = config(str, default = None)
+tag = config(str, default = None)
+screen = config(dict, default = None)
+A = io(ITF)
+B = io(ITF)
+
+# An overall screen that is not one of the interface's circuits has ends of
+# its own, declared only when the cable has one.
+aS = io(Net, optional = True) if screen != None else None
+bS = io(Net, optional = True) if screen != None else None
+
+_PINS = {"a": {"domain": "electrical"}, "b": {"domain": "electrical"}}
+_CORE = {"name": "pf.Core", "pins": _PINS, "nets": [["a", "b"]],
+         "doc": "One insulated conductor of a cable or a harness, end a to end b."}
+_SCREEN = {"name": "pf.Screen", "pins": _PINS, "nets": [["a", "b"]],
+           "doc": "A braid or foil enclosing other conductors, end a to end b."}
+
+def _one(spec, a, b):
+    kind = spec.get("kind", "core")
+    if kind not in ["core", "screen"]:
+        fail("a cable conductor is a core or a screen, not " + str(kind))
+    Component(spec["id"], pins = {"a": a, "b": b}, nets = [["a", "b"]],
+        type = _SCREEN if kind == "screen" else _CORE,
+        attributes = {key: value for key, value in spec.items() if key not in ["id", "kind", "drain"]} |
+                     {"length": length},
+        aspects = {"presentation": {"kind": kind, "draw": "connection"}})
+
+def _conductor(spec, a, b):
+    _one(spec, a, b)
+    # The drain lies against the screen for its whole length: one potential
+    # at each end, so the drain's ends are the screen's.
+    drain = spec.get("drain")
+    if drain != None:
+        _one({"kind": "core", "shield": spec["id"]} | drain, a, b)
+
+def _build():
+    for field in ITF.fields:
+        if field not in conductors:
+            fail("no conductor is stated for " + field)
+        _conductor(conductors[field], A[field], B[field])
+    if screen != None:
+        _conductor({"kind": "screen"} | screen, aS, bS)
+
+_build()
+aspect("part", {"kind": "cable"} | part)
+Presentation(kind = "cable", purpose = purpose)

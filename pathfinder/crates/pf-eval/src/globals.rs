@@ -1,14 +1,11 @@
 // starlark_module emits wrappers for the public Component keyword signature.
 #![allow(clippy::too_many_arguments)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use anyhow::{anyhow, bail, ensure, Context};
-use pf_graph::{
-    Attributes, Domain, Fill, InstanceKind, Landmark, LinkRole, Mating, MatingInterface, Part,
-    PinRegion, Presentation, Representation, Shape, Stroke, Symbol, SymbolRef, TypeAspect,
-    ViewKind,
-};
+use pf_assemblies::Domain;
+use pf_ir::Attributes;
 use starlark::{
     environment::GlobalsBuilder,
     eval::Evaluator,
@@ -16,6 +13,7 @@ use starlark::{
     values::{
         dict::DictRef,
         list::ListRef,
+        none::NoneType,
         structs::{AllocStruct, StructRef},
         tuple::TupleRef,
         Heap, Value, ValueLike,
@@ -23,14 +21,12 @@ use starlark::{
 };
 
 use crate::{
-    values::{
-        ComponentValue, LinkValue, NetValue, PartValue, PortValue, RepresentationValue, SymbolValue,
-    },
-    Store,
+    build::{check_aspect_name, ComponentSpec, OwnNet, PinNet},
+    interfaces::BundleValue,
+    modules::ModuleValue,
+    values::{ComponentValue, NetType, NetValue, NotConnectedValue, PortGroupValue, PortValue},
+    Diagnostic, EvalError, Level, Store,
 };
-
-/// The drawing lenses a symbol attachment may name, alongside "default".
-pub(crate) const LENSES: [&str; 3] = ["overview", "electrical", "fluidic"];
 
 pub(crate) fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a Store> {
     eval.extra
@@ -38,55 +34,50 @@ pub(crate) fn store<'a>(eval: &'a Evaluator<'_, '_, '_>) -> anyhow::Result<&'a S
         .ok_or_else(|| anyhow!("Pathfinder evaluator context is missing"))
 }
 
-/// A net is named either by the author, in their own words, or by the parts
-/// Pathfinder joins itself — an instance and its pin, an io lead and its field.
-/// Joining is where the separator escaping belongs, so a composed name reads
-/// back the way it was written while its ID keeps what makes it unique.
-enum NetName {
-    Authored(String),
-    Composed(String),
+pub(crate) fn location(eval: &Evaluator) -> String {
+    eval.call_stack_top_location()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "<native>".into())
 }
 
-fn net_name(value: Option<Value>, label: &str) -> anyhow::Result<Option<NetName>> {
-    let Some(value) = value.filter(|v| !v.is_none()) else {
-        return Ok(None);
-    };
-    if let Some(text) = value.unpack_str() {
-        return Ok(Some(NetName::Authored(text.to_owned())));
-    }
-    let parts = ListRef::from_value(value)
-        .ok_or_else(|| anyhow!("{label} must be a string, a list of name parts, or None"))?;
-    ensure!(!parts.is_empty(), "{label} needs at least one part");
-    let joined = parts
-        .iter()
-        .map(|part| {
-            part.unpack_str()
-                .map(implicit_name)
-                .ok_or_else(|| anyhow!("{label} parts must be strings"))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?
-        .join(".");
-    Ok(Some(NetName::Composed(joined)))
-}
-
-fn net(domain: Domain, name: Option<Value>, eval: &Evaluator) -> anyhow::Result<NetValue> {
+/// Make a net in the module being evaluated. A string is the author's own
+/// name; a list is the parts of a name Pathfinder composes, escaped before
+/// they are joined; with neither, the net takes the name of the top-level
+/// variable it is assigned to, and a net nothing names is an error.
+pub(crate) fn net(domain: &str, name: Option<Value>, eval: &Evaluator) -> anyhow::Result<NetValue> {
     let store = store(eval)?;
     store.require_instance()?;
-    let label = net_name(
-        name,
-        if domain == Domain::Electrical {
-            "net name"
-        } else {
-            "line name"
-        },
-    )?;
-    let mut state = store.state.borrow_mut();
-    let id = match label {
-        None => state.builder.net(domain, None)?,
-        Some(NetName::Authored(value)) => state.builder.net(domain, Some(&value))?,
-        Some(NetName::Composed(value)) => state.builder.composed_net(domain, &value)?,
+    let name = name.filter(|v| !v.is_none());
+    let assigned = if name.is_none() {
+        Some(store.assigned_name(eval).ok_or_else(|| {
+            anyhow!("a net needs a name: assign it to a top-level variable or pass one; a net made in a function or a loop takes an explicit name")
+        })?)
+    } else {
+        None
     };
-    Ok(NetValue { id, domain })
+    let mut state = store.state.borrow_mut();
+    match (name, assigned) {
+        (_, Some(assigned)) => state.build.authored_net(domain, &assigned),
+        (Some(value), None) => {
+            if let Some(text) = value.unpack_str() {
+                return state.build.authored_net(domain, text);
+            }
+            let parts = ListRef::from_value(value)
+                .ok_or_else(|| anyhow!("a net name must be a string or a list of name parts"))?;
+            ensure!(!parts.is_empty(), "a net name needs at least one part");
+            let joined = parts
+                .iter()
+                .map(|part| {
+                    part.unpack_str()
+                        .map(pf_ir::escape)
+                        .ok_or_else(|| anyhow!("net name parts must be strings"))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?
+                .join(".");
+            state.build.composed_net(domain, &joined)
+        }
+        (None, None) => unreachable!("an unnamed net was refused above"),
+    }
 }
 
 /// A connection is made to a net, and a port stands for the net it is on.
@@ -96,27 +87,21 @@ pub(crate) fn net_value(value: Value) -> anyhow::Result<NetValue> {
     }
     value.downcast_ref::<NetValue>().cloned().ok_or_else(|| {
         anyhow!(
-            "expected a Net, Line, or component port; got {}",
+            "expected a net or a component port; got {}",
             value.get_type()
         )
     })
 }
 
-fn optional_string(value: Option<Value>, label: &str) -> anyhow::Result<Option<String>> {
-    value
-        .filter(|v| !v.is_none())
-        .map(|value| {
-            value
-                .unpack_str()
-                .map(str::to_owned)
-                .ok_or_else(|| anyhow!("{label} must be a string or None"))
-        })
-        .transpose()
-}
-
 /// Bound recursion so cyclic or excessively nested metadata produces a source
 /// error. Check numbers and dict keys before JSON can coerce them to null/string.
-pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json::Value> {
+/// With `handles`, a net, port, component or module in the data is written as
+/// its id, so an aspect can name what it is about.
+pub(crate) fn metadata(
+    value: Value,
+    depth: usize,
+    handles: bool,
+) -> anyhow::Result<serde_json::Value> {
     ensure!(
         depth < 64,
         "metadata is cyclic or exceeds 64 nesting levels"
@@ -132,16 +117,36 @@ pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json:
     if let Some(list) = ListRef::from_value(value) {
         return list
             .iter()
-            .map(|v| metadata(v, depth + 1))
+            .map(|v| metadata(v, depth + 1, handles))
             .collect::<anyhow::Result<Vec<_>>>()
             .map(serde_json::Value::Array);
     }
     if let Some(tuple) = TupleRef::from_value(value) {
         return tuple
             .iter()
-            .map(|v| metadata(v, depth + 1))
+            .map(|v| metadata(v, depth + 1, handles))
             .collect::<anyhow::Result<Vec<_>>>()
             .map(serde_json::Value::Array);
+    }
+    if handles {
+        if let Some(net) = value.downcast_ref::<NetValue>() {
+            return Ok(net.id.clone().into());
+        }
+        if let Some(port) = value.downcast_ref::<PortValue>() {
+            return Ok(port.id.clone().into());
+        }
+        if let Some(component) = value.downcast_ref::<ComponentValue>() {
+            return Ok(component.path.clone().into());
+        }
+        if let Some(module) = value.downcast_ref::<ModuleValue>() {
+            return Ok(module.path.clone().into());
+        }
+        if let Some(group) = value.downcast_ref::<PortGroupValue>() {
+            return Ok(group.ports.values().map(|port| port.id.clone()).collect());
+        }
+        if let Some(bundle) = value.downcast_ref::<BundleValue>() {
+            return Ok(crate::interfaces::IoValue::Bundle(bundle.clone()).json());
+        }
     }
     let mut result = serde_json::Map::new();
     if let Some(dict) = DictRef::from_value(value) {
@@ -149,11 +154,11 @@ pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json:
             let key = key
                 .unpack_str()
                 .ok_or_else(|| anyhow!("metadata dictionary keys must be strings"))?;
-            result.insert(key.into(), metadata(value, depth + 1)?);
+            result.insert(key.into(), metadata(value, depth + 1, handles)?);
         }
     } else if let Some(fields) = StructRef::from_value(value) {
         for (key, value) in fields.iter() {
-            result.insert(key.as_str().into(), metadata(value, depth + 1)?);
+            result.insert(key.as_str().into(), metadata(value, depth + 1, handles)?);
         }
     } else {
         bail!("{} is not JSON data or a quantity", value.get_type());
@@ -161,7 +166,12 @@ pub(crate) fn metadata(value: Value, depth: usize) -> anyhow::Result<serde_json:
     Ok(serde_json::Value::Object(result))
 }
 
-pub(crate) fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<Attributes> {
+/// A dictionary of JSON values under string keys.
+pub(crate) fn record(
+    value: Option<Value>,
+    label: &str,
+    handles: bool,
+) -> anyhow::Result<Attributes> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
         return Ok(Attributes::new());
     };
@@ -171,7 +181,7 @@ pub(crate) fn attributes(value: Option<Value>, label: &str) -> anyhow::Result<At
             let key = key
                 .unpack_str()
                 .ok_or_else(|| anyhow!("{label} keys must be strings"))?;
-            let value = metadata(value, 0)
+            let value = metadata(value, 0, handles)
                 .with_context(|| format!("{label}.{key} must be JSON data or a quantity"))?;
             Ok((key.into(), value))
         })
@@ -190,359 +200,99 @@ fn quantity<'v>(value: Value<'v>, unit: &str, heap: Heap<'v>) -> anyhow::Result<
     Ok(heap.alloc(AllocStruct([("value", value), ("unit", heap.alloc(unit))])))
 }
 
-/// Dots separate the component and pin in implicit net names; escape authored
-/// dots and percent signs so `a.b:c` and `a:b.c` cannot produce the same net ID.
-/// The graph reads the escaping back off the composed name, so it stays an
-/// identity mechanism and never reaches a drawing or a report.
-pub(crate) fn implicit_name(value: &str) -> String {
-    pf_graph::escape(value)
+fn strings(value: Value, label: &str) -> anyhow::Result<Vec<String>> {
+    let list =
+        ListRef::from_value(value).ok_or_else(|| anyhow!("{label} must be a list of pin names"))?;
+    list.iter()
+        .map(|item| {
+            item.unpack_str()
+                .map(str::to_owned)
+                .ok_or_else(|| anyhow!("{label} must be a list of pin names"))
+        })
+        .collect()
 }
 
-pub(crate) fn number(value: &serde_json::Value, label: &str) -> anyhow::Result<f64> {
-    value
-        .as_f64()
-        .ok_or_else(|| anyhow!("{label} must be a number"))
-}
-
-pub(crate) fn point(value: &serde_json::Value, label: &str) -> anyhow::Result<[f64; 2]> {
-    let pair = value
-        .as_array()
-        .filter(|values| values.len() == 2)
-        .ok_or_else(|| anyhow!("{label} must be two numbers"))?;
-    Ok([number(&pair[0], label)?, number(&pair[1], label)?])
-}
-
-/// A symbol attachment is one drawing, or one drawing per lens or connection
-/// domain: `symbol = Valve` or `symbol = {"default": Valve, "electrical": Coil}`.
-/// The viewer prefers the active lens, then that lens's domain, then "default".
-pub(crate) fn symbol_views(value: Value) -> anyhow::Result<Vec<(String, SymbolValue)>> {
-    let one = |value: Value| {
-        value
-            .downcast_ref::<SymbolValue>()
-            .cloned()
-            .ok_or_else(|| anyhow!("symbol must be a symbol() value, or a dictionary of them"))
+/// A component's own nets: each a list of its pin names, or a record with
+/// `ports` and a `name`. A bare list is named after its first pin.
+fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
+    let Some(value) = value.filter(|v| !v.is_none()) else {
+        return Ok(vec![]);
     };
-    if let Some(dict) = DictRef::from_value(value) {
-        let mut views = vec![];
-        for (key, value) in dict.iter() {
-            let key = key
-                .unpack_str()
-                .ok_or_else(|| anyhow!("symbol keys must be strings"))?;
-            ensure!(
-                key == "default" || LENSES.contains(&key),
-                "unknown symbol view {key:?}; expected default, {}",
-                LENSES.join(", ")
-            );
-            views.push((key.to_owned(), one(value)?));
-        }
-        ensure!(!views.is_empty(), "symbol needs at least one drawing");
-        Ok(views)
-    } else {
-        Ok(vec![("default".to_owned(), one(value)?)])
-    }
-}
-
-/// Register the drawings an instance uses and record its references. Contacts,
-/// when the caller knows them, are checked here so a mistyped pin is a source
-/// error rather than a silent fallback in the viewer.
-pub(crate) fn attach_symbol(
-    store: &Store,
-    value: Value,
-    contacts: Option<&BTreeSet<String>>,
-) -> anyhow::Result<BTreeMap<String, SymbolRef>> {
-    let mut refs = BTreeMap::new();
-    for (view, used) in symbol_views(value)? {
-        if let Some(contacts) = contacts {
-            for (anchor, contact) in &used.anchors {
-                ensure!(
-                    contacts.contains(contact),
-                    "{} binds anchor {anchor} to {contact:?}, which is not one of this component's pins",
-                    used.symbol.id
-                );
-            }
-        }
-        let name = used.symbol.id.clone();
-        store.state.borrow_mut().builder.symbol(used.symbol)?;
-        refs.insert(
-            view,
-            SymbolRef {
-                name,
-                anchors: used.anchors,
-            },
-        );
-    }
-    Ok(refs)
-}
-
-/// Register the physical views a component declares and record its references.
-/// A region names a contact, so the contacts are checked here: a mistyped pin
-/// is a source error rather than an unclickable shape in the viewer.
-pub(crate) fn attach_representations(
-    store: &Store,
-    value: Value,
-    contacts: &BTreeSet<String>,
-) -> anyhow::Result<Vec<String>> {
-    let list = ListRef::from_value(value)
-        .ok_or_else(|| anyhow!("representations must be a list of representation() values"))?;
-    let mut ids = vec![];
-    for value in list.iter() {
-        let used = value
-            .downcast_ref::<RepresentationValue>()
-            .ok_or_else(|| anyhow!("representations must contain representation() values"))?;
-        for region in &used.view.regions {
-            ensure!(
-                contacts.contains(&region.contact),
-                "{} binds pin region {} to {:?}, which is not one of this component's pins",
-                used.view.id,
-                region.id,
-                region.contact
-            );
-        }
-        ensure!(
-            !ids.contains(&used.view.id),
-            "{} is attached to this component twice",
-            used.view.id
-        );
-        ids.push(used.view.id.clone());
-        store
-            .state
-            .borrow_mut()
-            .builder
-            .representation(used.view.clone())?;
-    }
-    Ok(ids)
-}
-
-/// Read the drawn paths shared by symbols and physical views.
-fn strokes(value: Value, label: &str) -> anyhow::Result<Vec<Stroke>> {
-    let paths = metadata(value, 0)?;
-    let paths = paths
-        .as_array()
-        .ok_or_else(|| anyhow!("{label} must be a list of paths"))?;
-    let mut strokes = vec![];
-    for path in paths {
-        let (d, fill) = match path {
-            serde_json::Value::String(d) => (d.clone(), Fill::None),
-            serde_json::Value::Object(fields) => (
-                fields
-                    .get("d")
-                    .and_then(|d| d.as_str())
-                    .ok_or_else(|| anyhow!("a drawn path needs d = \"...\""))?
-                    .to_owned(),
-                match fields.get("fill").and_then(|f| f.as_str()) {
-                    None | Some("none") => Fill::None,
-                    Some("surface") => Fill::Surface,
-                    Some("ink") => Fill::Ink,
-                    Some(other) => {
-                        bail!("unknown fill {other:?}; expected none, surface, or ink")
+    let list = ListRef::from_value(value).ok_or_else(|| {
+        anyhow!("nets must be a list, each net a list of this component's pin names")
+    })?;
+    list.iter()
+        .map(|net| {
+            let Some(fields) = DictRef::from_value(net) else {
+                return Ok(OwnNet {
+                    name: None,
+                    pins: strings(net, "a net")?,
+                });
+            };
+            let mut declared = OwnNet {
+                name: None,
+                pins: vec![],
+            };
+            for (key, value) in fields.iter() {
+                match key.unpack_str() {
+                    Some("ports") => declared.pins = strings(value, "a net's ports")?,
+                    Some("name") => {
+                        declared.name = Some(
+                            value
+                                .unpack_str()
+                                .ok_or_else(|| anyhow!("a net's name must be a string"))?
+                                .to_owned(),
+                        )
                     }
-                },
-            ),
-            _ => bail!("{label} takes path strings or {{\"d\": ..., \"fill\": ...}} dictionaries"),
-        };
-        strokes.push(Stroke { d, fill });
-    }
-    Ok(strokes)
+                    // The slot for relay contacts, valves and fuses. It is
+                    // reserved, so it is refused rather than dropped.
+                    Some("when") => bail!(
+                        "conditional nets are reserved: this version reads no net with `when`"
+                    ),
+                    _ => bail!("a net is a list of pin names, or a record with ports and name"),
+                }
+            }
+            Ok(declared)
+        })
+        .collect()
 }
 
 #[starlark_module]
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
-    /// Define a drawn representation. Geometry is presentation only: paths are
-    /// path data in the symbol's own coordinate space, and an anchor merely says
-    /// where a connection reaches the drawing.
-    fn symbol(
-        name: &str,
-        #[starlark(require = named)] size: Value,
-        #[starlark(require = named)] draw: Value,
-        #[starlark(require = named)] anchors: Value,
-        #[starlark(require = named)] doc: Option<&str>,
-    ) -> anyhow::Result<SymbolValue> {
-        let [width, height] = point(&metadata(size, 0)?, "symbol size")?;
-        let strokes = strokes(draw, "draw")?;
-        let mut points = BTreeMap::new();
-        let anchors = metadata(anchors, 0)?;
-        for (anchor, value) in anchors
-            .as_object()
-            .ok_or_else(|| anyhow!("anchors must be a dictionary of points"))?
-        {
-            points.insert(anchor.clone(), point(value, &format!("anchor {anchor}"))?);
-        }
-        let doc = doc
-            .map(|text| {
-                crate::clean_doc(text).ok_or_else(|| anyhow!("symbol doc must not be empty"))
+    /// The nets of one domain. `net("electrical")` is the type std calls
+    /// `Net`: it declares an io, an interface field or a pin, and calling it
+    /// makes a net. `net("electrical", "PE")` makes one directly.
+    fn net<'v>(
+        domain: &str,
+        name: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let domain = Domain::try_from(domain)
+            .map_err(|e| anyhow!("{}", e.message))?
+            .as_str();
+        Ok(match name.filter(|v| !v.is_none()) {
+            Some(name) => eval.heap().alloc(self::net(domain, Some(name), eval)?),
+            None => eval.heap().alloc(NetType {
+                domain: domain.into(),
+            }),
+        })
+    }
+
+    /// Mark a pin left open on purpose: `K3(supply3 = NotConnected())`. The
+    /// pin still gets its own net; what changes is that nobody forgot it.
+    fn NotConnected(domain: Option<Value>) -> anyhow::Result<NotConnectedValue> {
+        let domain = domain
+            .filter(|v| !v.is_none())
+            .map(|value| {
+                value
+                    .downcast_ref::<NetType>()
+                    .map(|ty| ty.domain.clone())
+                    .ok_or_else(|| {
+                        anyhow!("NotConnected takes a net type such as Net or Line, or nothing")
+                    })
             })
             .transpose()?;
-        let symbol = Symbol {
-            id: name.to_owned(),
-            width,
-            height,
-            draw: strokes,
-            anchors: points,
-            doc,
-        };
-        symbol.check()?;
-        Ok(SymbolValue {
-            symbol,
-            anchors: BTreeMap::new(),
-        })
-    }
-
-    /// Define a physical view of a component type: what one face of the real
-    /// part looks like, in declared units, with an explicit clickable area per
-    /// contact. Geometry is presentation; the contact names are the identity.
-    fn representation(
-        name: &str,
-        #[starlark(require = named)] kind: &str,
-        #[starlark(require = named)] size: Value,
-        #[starlark(require = named)] draw: Value,
-        #[starlark(require = named)] label: Option<&str>,
-        #[starlark(require = named)] units: Option<&str>,
-        #[starlark(require = named)] regions: Option<Value>,
-        #[starlark(require = named)] landmarks: Option<Value>,
-        #[starlark(require = named)] source: Option<&str>,
-        #[starlark(require = named)] doc: Option<&str>,
-    ) -> anyhow::Result<RepresentationValue> {
-        let kind = match kind {
-            "schematic" => ViewKind::Schematic,
-            "mating-face" => ViewKind::MatingFace,
-            "wire-entry" => ViewKind::WireEntry,
-            "footprint" => ViewKind::Footprint,
-            other => bail!(
-                "unknown view kind {other:?}; expected schematic, mating-face, wire-entry, or footprint"
-            ),
-        };
-        let [width, height] = point(&metadata(size, 0)?, "representation size")?;
-        let mut declared = vec![];
-        if let Some(regions) = regions.filter(|v| !v.is_none()) {
-            let regions = metadata(regions, 0)?;
-            let regions = regions
-                .as_object()
-                .ok_or_else(|| anyhow!("regions must be a dictionary keyed by region ID"))?;
-            for (id, spec) in regions {
-                let spec = spec
-                    .as_object()
-                    .ok_or_else(|| anyhow!("region {id} must be a dictionary"))?;
-                for key in spec.keys() {
-                    ensure!(
-                        matches!(key.as_str(), "contact" | "label" | "circle" | "rect"),
-                        "region {id}: undeclared field {key:?}"
-                    );
-                }
-                // A region's contact defaults to its own ID, so the common case
-                // of one area per contact needs saying only once.
-                let contact = match spec.get("contact") {
-                    None => id.clone(),
-                    Some(value) => value
-                        .as_str()
-                        .ok_or_else(|| anyhow!("region {id}: contact must be a string"))?
-                        .to_owned(),
-                };
-                let shape = match (spec.get("circle"), spec.get("rect")) {
-                    (Some(circle), None) => {
-                        let values = circle
-                            .as_array()
-                            .filter(|v| v.len() == 3)
-                            .ok_or_else(|| anyhow!("region {id}: circle is (cx, cy, r)"))?;
-                        Shape::Circle {
-                            cx: number(&values[0], "circle cx")?,
-                            cy: number(&values[1], "circle cy")?,
-                            r: number(&values[2], "circle r")?,
-                        }
-                    }
-                    (None, Some(rect)) => {
-                        let values = rect
-                            .as_array()
-                            .filter(|v| v.len() == 4)
-                            .ok_or_else(|| anyhow!("region {id}: rect is (x, y, width, height)"))?;
-                        Shape::Rect {
-                            x: number(&values[0], "rect x")?,
-                            y: number(&values[1], "rect y")?,
-                            width: number(&values[2], "rect width")?,
-                            height: number(&values[3], "rect height")?,
-                        }
-                    }
-                    _ => bail!("region {id} needs exactly one of circle or rect"),
-                };
-                declared.push(PinRegion {
-                    id: id.clone(),
-                    contact,
-                    shape,
-                    label: spec
-                        .get("label")
-                        .map(|v| {
-                            v.as_str()
-                                .map(str::to_owned)
-                                .ok_or_else(|| anyhow!("region {id}: label must be a string"))
-                        })
-                        .transpose()?,
-                });
-            }
-        }
-        let mut named = vec![];
-        if let Some(landmarks) = landmarks.filter(|v| !v.is_none()) {
-            let landmarks = metadata(landmarks, 0)?;
-            let landmarks = landmarks
-                .as_object()
-                .ok_or_else(|| anyhow!("landmarks must be a dictionary keyed by landmark ID"))?;
-            for (id, spec) in landmarks {
-                let spec = spec
-                    .as_object()
-                    .ok_or_else(|| anyhow!("landmark {id} must be a dictionary"))?;
-                for key in spec.keys() {
-                    ensure!(
-                        matches!(key.as_str(), "label" | "at"),
-                        "landmark {id}: undeclared field {key:?}"
-                    );
-                }
-                named.push(Landmark {
-                    id: id.clone(),
-                    label: spec
-                        .get("label")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| anyhow!("landmark {id} needs a label"))?
-                        .to_owned(),
-                    at: point(
-                        spec.get("at")
-                            .ok_or_else(|| anyhow!("landmark {id} needs a point"))?,
-                        &format!("landmark {id}"),
-                    )?,
-                });
-            }
-        }
-        let view = Representation {
-            id: name.to_owned(),
-            kind,
-            label: label.unwrap_or_else(|| kind.label()).to_owned(),
-            units: units.unwrap_or("mm").to_owned(),
-            width,
-            height,
-            draw: strokes(draw, "draw")?,
-            landmarks: named,
-            regions: declared,
-            source: source.map(str::to_owned),
-            doc: doc
-                .map(|text| {
-                    crate::clean_doc(text)
-                        .ok_or_else(|| anyhow!("representation doc must not be empty"))
-                })
-                .transpose()?,
-        };
-        view.check()?;
-        Ok(RepresentationValue { view })
-    }
-
-    fn Net(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
-        net(Domain::Electrical, name, eval)
-    }
-
-    fn Line(name: Option<Value>, eval: &mut Evaluator) -> anyhow::Result<NetValue> {
-        net(Domain::Fluidic, name, eval)
-    }
-
-    fn Part(#[starlark(kwargs)] kwargs: Value) -> anyhow::Result<PartValue> {
-        Ok(PartValue {
-            attrs: attributes(Some(kwargs), "Part")?,
-        })
+        Ok(NotConnectedValue { domain })
     }
 
     fn mm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
@@ -565,118 +315,56 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         quantity(value, "DN", heap)
     }
 
-    /// Declare a link between two of a component's own pins, by the names the
-    /// component gives them: `link("A.1", "B.1", role = "conductor", kind =
-    /// "core", gauge = mm2(0.5))`. The role is what the link physically is —
-    /// `conductor`, `screen` or `contact` — and `kind` describes it for a
-    /// reader. Pass it to `Component(links = [...])`; it is data until then.
-    fn link(
-        a: &str,
-        b: &str,
-        #[starlark(require = named, default = "conductor")] role: &str,
-        #[starlark(require = named)] kind: Option<&str>,
-        #[starlark(kwargs)] kwargs: Value,
-    ) -> anyhow::Result<LinkValue> {
-        let role = match role {
-            "conductor" => LinkRole::Conductor,
-            "screen" => LinkRole::Screen,
-            "contact" => LinkRole::Contact,
-            other => bail!("unknown link role {other:?}; expected conductor, screen, or contact"),
-        };
-        ensure!(
-            kind.is_none_or(|kind| !kind.trim().is_empty()),
-            "link kind must not be blank"
-        );
-        ensure!(
-            a != b,
-            "a link joins two pins; {a:?} cannot be both of its ends"
-        );
-        Ok(LinkValue {
-            a: a.to_owned(),
-            b: b.to_owned(),
-            role,
-            kind: kind.map(|kind| kind.trim().to_owned()),
-            attrs: attributes(Some(kwargs), "link")?,
-        })
-    }
-
+    /// One component: its pins and the net each sits on, its own nets, the
+    /// library record it was made from, its attributes and its aspects.
+    ///
+    /// A pin is given a net or another component's port to join it; a net
+    /// type (`Net`, `Line`) or `None` to get a fresh net of its own; or
+    /// `NotConnected()` to say it is open on purpose. `nets` are the
+    /// component's own: each a list of the pins it joins. `type` is a name,
+    /// or a record with a `name` that is written once to the design's types.
     fn Component(
         name: &str,
         #[starlark(require = named)] pins: Option<Value>,
-        #[starlark(require = named)] pin_aliases: Option<Value>,
-        #[starlark(require = named)] part: Option<Value>,
-        #[starlark(require = named)] links: Option<Value>,
-        #[starlark(require = named)] attributes: Option<Value>,
+        #[starlark(require = named)] nets: Option<Value>,
         #[starlark(require = named)] r#type: Option<Value>,
-        #[starlark(require = named)] purpose: Option<Value>,
-        #[starlark(require = named)] tag: Option<Value>,
-        #[starlark(require = named)] doc: Option<&str>,
-        #[starlark(require = named)] symbol: Option<Value>,
-        #[starlark(require = named)] representations: Option<Value>,
-        #[starlark(require = named)] mating: Option<Value>,
+        #[starlark(require = named)] attributes: Option<Value>,
+        #[starlark(require = named)] aspects: Option<Value>,
+        #[starlark(require = named)] pin_aliases: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
-        let attributes = self::attributes(attributes, "attributes")?;
-        // The `type` aspect is what a ComponentType states about every
-        // instance; a hand-written component has none.
-        let component_type = r#type
-            .filter(|v| !v.is_none())
-            .map(|value| -> anyhow::Result<TypeAspect> {
-                serde_json::from_value(metadata(value, 0)?)
-                    .context("type must be a dictionary of name, schema, and datasheet")
-            })
-            .transpose()?;
-        let presentation = optional_string(purpose, "purpose")?
-            .map(|purpose| -> anyhow::Result<Presentation> {
-                ensure!(!purpose.trim().is_empty(), "purpose must not be empty");
-                Ok(Presentation {
-                    purpose: Some(purpose.trim().into()),
-                    ..Presentation::default()
-                })
-            })
-            .transpose()?;
-        let tag = optional_string(tag, "tag")?;
-        let doc = doc
-            .map(|text| {
-                crate::clean_doc(text).ok_or_else(|| anyhow!("Component doc must not be empty"))
-            })
-            .transpose()?;
-        let part = part
-            .filter(|v| !v.is_none())
-            .map(|v| {
-                v.downcast_ref::<PartValue>()
-                    .map(|p| Part {
-                        attrs: p.attrs.clone(),
-                    })
-                    .ok_or_else(|| anyhow!("part must be a Part or None"))
-            })
-            .transpose()?;
+        let attributes = record(attributes, "attributes", false)?;
+        let aspects = record(aspects, "aspects", true)?;
         let mut pin_nets = BTreeMap::new();
         if let Some(pins) = pins.filter(|v| !v.is_none()) {
-            if let Some(dict) = DictRef::from_value(pins) {
-                for (key, value) in dict.iter() {
-                    let key = key
-                        .unpack_str()
-                        .ok_or_else(|| anyhow!("pin names must be strings"))?;
-                    pin_nets.insert(
-                        key.to_owned(),
-                        if value.is_none() {
-                            None
-                        } else {
-                            Some(net_value(value)?)
-                        },
-                    );
-                }
-            } else if let Some(list) = ListRef::from_value(pins) {
-                for value in list.iter() {
-                    let key = value
-                        .unpack_str()
-                        .ok_or_else(|| anyhow!("pin names must be strings"))?;
-                    ensure!(!pin_nets.contains_key(key), "duplicate pin: {key}");
-                    pin_nets.insert(key.to_owned(), None);
-                }
-            } else {
-                bail!("pins must be a dictionary of nets or a list of pin names");
+            let dict = DictRef::from_value(pins)
+                .ok_or_else(|| anyhow!("pins must be a dictionary of pin name to net"))?;
+            for (key, value) in dict.iter() {
+                let key = key
+                    .unpack_str()
+                    .ok_or_else(|| anyhow!("pin names must be strings"))?;
+                let on = if value.is_none() {
+                    PinNet::Fresh {
+                        domain: Domain::Electrical.as_str().into(),
+                        open: false,
+                    }
+                } else if let Some(ty) = value.downcast_ref::<NetType>() {
+                    PinNet::Fresh {
+                        domain: ty.domain.clone(),
+                        open: false,
+                    }
+                } else if let Some(open) = value.downcast_ref::<NotConnectedValue>() {
+                    PinNet::Fresh {
+                        domain: open
+                            .domain
+                            .clone()
+                            .unwrap_or_else(|| Domain::Electrical.as_str().into()),
+                        open: true,
+                    }
+                } else {
+                    PinNet::On(net_value(value).map_err(|e| anyhow!("pin {key}: {e}"))?)
+                };
+                pin_nets.insert(key.to_owned(), on);
             }
         }
         let mut aliases = BTreeMap::new();
@@ -710,109 +398,112 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 }
             }
         }
-        let mut declared_links = vec![];
-        if let Some(links) = links.filter(|v| !v.is_none()) {
-            let list = ListRef::from_value(links)
-                .ok_or_else(|| anyhow!("links must be a list of link() declarations"))?;
-            for value in list.iter() {
-                let link = value
-                    .downcast_ref::<LinkValue>()
-                    .ok_or_else(|| anyhow!("links must contain link() declarations"))?
-                    .clone();
-                for end in [&link.a, &link.b] {
-                    ensure!(
-                        pin_nets.contains_key(end),
-                        "link names pin {end:?}, which is not one of this component's pins"
-                    );
-                }
-                declared_links.push(link);
-            }
-        }
+        let nets = own_nets(nets)?;
         let store = store(eval)?;
         store.require_instance()?;
-        let contacts: BTreeSet<String> = pin_nets.keys().cloned().collect();
-        let symbol = symbol
-            .filter(|v| !v.is_none())
-            .map(|value| attach_symbol(store, value, Some(&contacts)))
-            .transpose()?
-            .unwrap_or_default();
-        let representations = representations
-            .filter(|v| !v.is_none())
-            .map(|value| attach_representations(store, value, &contacts))
-            .transpose()?
-            .unwrap_or_default();
-        // A cavity is a hole in a housing, not an electrical connection. Only
-        // the termination record crosses between them, so only it is checked
-        // against this component's pins.
-        let mating = mating
-            .filter(|v| !v.is_none())
-            .map(|value| -> anyhow::Result<MatingInterface> {
-                let mating: MatingInterface = serde_json::from_value(metadata(value, 0)?)
-                    .context("mating must be a MatingInterface() record")?;
-                for (cavity, port) in &mating.terminations {
-                    ensure!(
-                        contacts.contains(port),
-                        "mating interface {} terminates cavity {cavity} at {port:?}, which is not one of this component's pins",
-                        mating.id()
-                    );
-                }
-                Ok(mating)
-            })
-            .transpose()?;
-        let filename = store.contexts.borrow().last().unwrap().label.clone();
         let mut state = store.state.borrow_mut();
-        let path = state
-            .builder
-            .begin_instance(name, &filename, InstanceKind::Component)?;
-        {
-            let instance = state.builder.current_instance_mut();
-            instance.part = part;
-            instance.attributes = attributes;
-            instance.component_type = component_type;
-            instance.presentation = presentation;
-            instance.tag = tag;
-            instance.doc = doc;
-            instance.symbol = symbol;
-            instance.representations = representations;
-            instance.mating = mating.map(|interface| Mating::new(Some(interface)));
-        }
-        let mut pins = BTreeMap::new();
-        for (pin, supplied) in pin_nets {
-            let net = match supplied {
-                Some(net) => net,
-                None => NetValue {
-                    id: state.builder.composed_net(
-                        Domain::Electrical,
-                        &format!("{}.{}", implicit_name(name), implicit_name(&pin)),
-                    )?,
-                    domain: Domain::Electrical,
-                },
-            };
-            let id = state.builder.port(&pin, &net.id)?;
-            pins.insert(
-                pin.clone(),
-                PortValue {
-                    id,
-                    component: path.clone(),
-                    name: pin,
-                    net,
-                },
-            );
-        }
-        for link in declared_links {
-            state.builder.link(
-                &link.a,
-                &link.b,
-                link.role,
-                link.kind.as_deref(),
-                link.attrs,
-            )?;
-        }
-        state.builder.end_instance()?;
+        let ty = match r#type.filter(|v| !v.is_none()) {
+            None => None,
+            Some(value) => Some(match value.unpack_str() {
+                Some(name) => name.to_owned(),
+                None => {
+                    let mut record = self::record(Some(value), "type", false)
+                        .context("type must be a name, or a record with a name")?;
+                    let name = record
+                        .remove("name")
+                        .and_then(|name| name.as_str().map(str::to_owned))
+                        .ok_or_else(|| anyhow!("a type record needs a name"))?;
+                    let record = serde_json::Value::Object(record.into_iter().collect());
+                    state.build.declare_type(&name, record)?;
+                    name
+                }
+            }),
+        };
+        let built = state.build.component(ComponentSpec {
+            name: name.to_owned(),
+            pins: pin_nets,
+            nets,
+            ty,
+            attributes,
+            aspects,
+        })?;
         Ok(ComponentValue {
-            path,
-            pins,
+            pins: built
+                .ports
+                .into_iter()
+                .map(|(pin, (id, net))| {
+                    let port = PortValue {
+                        id,
+                        component: built.path.clone(),
+                        name: pin.clone(),
+                        net,
+                    };
+                    (pin, port)
+                })
+                .collect(),
+            path: built.path,
             pin_aliases: aliases,
         })
+    }
+
+    /// State an aspect of the module being evaluated: typed data under a
+    /// name, owned by the library that reads it. The kernel stores it unread.
+    /// A net, port, component or module in the value is written as its id.
+    /// With `append`, the aspect is a list and the value joins it, which is
+    /// how a module states several requirements.
+    fn aspect<'v>(
+        name: &str,
+        value: Value<'v>,
+        #[starlark(require = named, default = false)] append: bool,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let store = store(eval)?;
+        store.require_instance()?;
+        check_aspect_name(name)?;
+        let value = metadata(value, 0, true)
+            .with_context(|| format!("aspect {name:?} must be JSON data"))?;
+        let mut state = store.state.borrow_mut();
+        let instance = state.build.current_mut();
+        let path = instance.path.clone();
+        match (instance.aspects.get_mut(name), append) {
+            (None, false) => {
+                instance.aspects.insert(name.into(), value);
+            }
+            (None, true) => {
+                instance
+                    .aspects
+                    .insert(name.into(), serde_json::json!([value]));
+            }
+            (Some(serde_json::Value::Array(items)), true) => items.push(value),
+            (Some(_), true) => {
+                bail!("{path} states {name:?} as one value; it cannot be appended to")
+            }
+            (Some(_), false) => bail!("{path} already states its {name:?} aspect"),
+        }
+        Ok(NoneType)
+    }
+
+    /// Stop the evaluation with `message` unless `condition` holds.
+    fn check(condition: bool, message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
+        if !condition {
+            return Err(EvalError::new(location(eval), message).into());
+        }
+        Ok(NoneType)
+    }
+
+    /// Stop the evaluation with `message`.
+    fn error(message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
+        Err(EvalError::new(location(eval), message).into())
+    }
+
+    /// Report `message` and carry on: the design still builds.
+    fn warn(message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
+        let store = store(eval)?;
+        store.state.borrow_mut().diagnostics.push(Diagnostic {
+            level: Level::Warning,
+            at: location(eval),
+            message: message.to_owned(),
+        });
+        Ok(NoneType)
     }
 }

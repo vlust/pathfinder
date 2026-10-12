@@ -1174,14 +1174,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "pf-assemblies"
+version = "0.1.0"
+dependencies = [
+ "pf-ir",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pf-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "pf-assemblies",
  "pf-eval",
- "pf-graph",
- "pf-harness",
+ "pf-ir",
  "serde",
  "serde_json",
  "starlark",
@@ -1194,7 +1203,9 @@ version = "0.1.0"
 dependencies = [
  "allocative",
  "anyhow",
- "pf-graph",
+ "pf-assemblies",
+ "pf-ir",
+ "serde",
  "serde_json",
  "starlark",
  "thiserror",
@@ -1214,6 +1225,14 @@ name = "pf-harness"
 version = "0.1.0"
 dependencies = [
  "pf-graph",
+ "serde_json",
+]
+
+[[package]]
+name = "pf-ir"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

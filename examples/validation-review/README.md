@@ -1,5 +1,13 @@
 # Reviewing scoped Validation
 
+> **Status under kernel v2.** Checks are a separate, optional layer that is
+> built after the kernel ([checks](../../docs/v2/checks.md)). No check engine
+> is present yet, so these sheets build and their Validation view reports no
+> recorded coverage: the mating and contact findings in the table below are
+> what the manufacturing check will report when it exists. The pair itself is
+> derived from the wiring, with no `mate()` call. The viewer's own tests
+> exercise this view by handing it findings in the shape an engine writes.
+
 Build from the repository root, then open the [viewer](../../out/validation-review/index.html)
 and choose **Validation**:
 

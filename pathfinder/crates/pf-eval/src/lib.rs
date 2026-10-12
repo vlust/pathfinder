@@ -1,22 +1,25 @@
-//! Starlark modules and graph evaluation. Each hardware instantiation has a
-//! fresh heap; owned arguments and IO handles cross instance boundaries.
+//! Starlark modules evaluated into the kernel's three records. Each hardware
+//! instantiation has a fresh heap; owned arguments and IO handles cross
+//! instance boundaries.
 
-mod access;
+mod build;
 mod globals;
 mod interfaces;
 mod modules;
 mod values;
 
 use anyhow::{anyhow, ensure};
+use build::Build;
 use interfaces::{Argument, BundleValue, InterfaceSpec, IoValue, TypeSpec};
 use modules::ModuleValue;
-use pf_graph::{Attributes, Builder, Design, Diagnostic, Gender, Level};
+use pf_ir::{Attributes, Design};
+use serde::{Deserialize, Serialize};
 use starlark::{
     any::ProvidesStaticType,
     environment::{FrozenModule, Globals, GlobalsBuilder, Module},
     eval::{Evaluator, FileLoader},
     syntax::{
-        ast::{AstLiteral, AstStmt, Expr, Stmt},
+        ast::{AssignTargetP, AstExpr, AstLiteral, AstStmt, Expr, Stmt},
         AstModule, Dialect,
     },
 };
@@ -27,7 +30,21 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 use thiserror::Error;
-use values::NetValue;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Error,
+    Warning,
+}
+
+/// Something a sheet said about itself while it evaluated, and where.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Diagnostic {
+    pub level: Level,
+    pub at: String,
+    pub message: String,
+}
 
 #[derive(Debug, Clone, Error)]
 #[error("{}: {}", diagnostic.at, diagnostic.message)]
@@ -74,6 +91,21 @@ impl EvalError {
     }
 }
 
+/// An evaluated design and what its sheets warned about on the way. It reads
+/// as the design it carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Evaluation {
+    pub design: Design,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl std::ops::Deref for Evaluation {
+    type Target = Design;
+    fn deref(&self) -> &Design {
+        &self.design
+    }
+}
+
 /// Resolver roots may be supplied by applications embedding the evaluator.
 #[derive(Debug, Clone, Default)]
 pub struct EvaluateOptions {
@@ -84,18 +116,9 @@ pub struct EvaluateOptions {
     /// JSON overrides: root config names or root-relative instance/path.config names.
     pub config: Attributes,
 }
-struct RequiredIo {
-    owner: String,
-    name: String,
-    nets: Vec<String>,
-    at: String,
-}
 struct State {
-    builder: Builder,
-    required: Vec<RequiredIo>,
-    /// Where each connector half was declared to mate, for diagnostics.
-    mate_sites: BTreeMap<String, String>,
-    bundle_ordinals: BTreeMap<String, usize>,
+    build: Build,
+    diagnostics: Vec<Diagnostic>,
 }
 struct Context {
     path: PathBuf,
@@ -104,7 +127,9 @@ struct Context {
     args: BTreeMap<String, Argument>,
     declared: BTreeSet<String>,
     exports: BTreeMap<String, IoValue>,
-    declaration_sites: BTreeSet<String>,
+    /// Where a top-level statement assigns the result of a call to one
+    /// variable, and that variable's name: what naming by assignment reads.
+    assignments: BTreeMap<String, String>,
     called_at: String,
 }
 #[derive(ProvidesStaticType)]
@@ -113,6 +138,11 @@ struct Store {
     contexts: RefCell<Vec<Context>>,
     interface_names: RefCell<BTreeMap<String, String>>,
     globals: Globals,
+    /// `@pf/prelude.star`, whose names every other file starts with.
+    prelude: RefCell<Option<FrozenModule>>,
+    /// Loaded files, by path. A file loaded for its definitions makes no
+    /// hardware, so one evaluation of it serves every `load()` of a build.
+    loaded: RefCell<BTreeMap<PathBuf, FrozenModule>>,
     roots: ModuleRoots,
     config_overrides: RefCell<Attributes>,
 }
@@ -136,9 +166,6 @@ fn absolute(path: &Path) -> PathBuf {
         }
     }
     result
-}
-pub fn evaluate(path: &Path) -> Result<Design, EvalError> {
-    evaluate_with_options(path, &EvaluateOptions::default())
 }
 /// The bundled standard-library directory, also watched by CLI callers.
 pub fn standard_root() -> PathBuf {
@@ -210,7 +237,13 @@ pub fn library_roots(
     }
     Ok(libraries)
 }
-pub fn evaluate_with_options(path: &Path, options: &EvaluateOptions) -> Result<Design, EvalError> {
+pub fn evaluate(path: &Path) -> Result<Evaluation, EvalError> {
+    evaluate_with_options(path, &EvaluateOptions::default())
+}
+pub fn evaluate_with_options(
+    path: &Path,
+    options: &EvaluateOptions,
+) -> Result<Evaluation, EvalError> {
     let source = fs::read_to_string(path).map_err(|e| {
         EvalError::new(
             path.display().to_string(),
@@ -219,11 +252,14 @@ pub fn evaluate_with_options(path: &Path, options: &EvaluateOptions) -> Result<D
     })?;
     run(&path.to_string_lossy(), &source, options)
 }
-pub fn evaluate_source(filename: &str, source: &str) -> Result<Design, EvalError> {
+pub fn evaluate_source(filename: &str, source: &str) -> Result<Evaluation, EvalError> {
     run(filename, source, &EvaluateOptions::default())
 }
 
-fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design, EvalError> {
+/// The file whose names every other file starts with, when std has one.
+const PRELUDE: &str = "prelude.star";
+
+fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evaluation, EvalError> {
     let path = absolute(Path::new(filename));
     let root = path
         .file_stem()
@@ -241,26 +277,13 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         .unwrap_or(&path)
         .to_string_lossy()
         .into_owned();
-    let builder =
-        Builder::new(root, &label).map_err(|e| EvalError::new(filename, e.to_string()))?;
-    let globals = globals();
-    let store = Store {
-        state: RefCell::new(State {
-            builder,
-            required: vec![],
-            mate_sites: BTreeMap::new(),
-            bundle_ordinals: BTreeMap::new(),
-        }),
-        contexts: RefCell::new(vec![]),
-        interface_names: RefCell::new(BTreeMap::new()),
-        globals,
-        roots: ModuleRoots {
-            project_root,
-            std_root,
-            libraries: library_roots(&path, options)?,
-        },
-        config_overrides: RefCell::new(options.config.clone()),
+    let build = Build::new(root, &label).map_err(|e| EvalError::new(filename, e.to_string()))?;
+    let roots = ModuleRoots {
+        project_root,
+        std_root,
+        libraries: library_roots(&path, options)?,
     };
+    let store = Store::new(build, roots, options.config.clone(), filename)?;
     store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
     if let Some(name) = store.config_overrides.borrow().keys().next() {
         return Err(EvalError::new(
@@ -269,6 +292,53 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Design
         ));
     }
     store.finish(filename)
+}
+
+/// Every top-level statement of the form `name = call(...)`, by where the
+/// call is. A net, an interface instance, an io or a config made by that call
+/// takes `name`; nothing made anywhere else is named for it.
+fn assignments(ast: &AstModule) -> BTreeMap<String, String> {
+    fn visit(stmt: &AstStmt, ast: &AstModule, out: &mut BTreeMap<String, String>) {
+        match &stmt.node {
+            Stmt::Statements(stmts) => {
+                for stmt in stmts {
+                    visit(stmt, ast, out);
+                }
+            }
+            Stmt::Assign(assign) => {
+                if let AssignTargetP::Identifier(name) = &assign.lhs.node {
+                    calls(&assign.rhs, ast, &name.node.ident, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    /// The call that is the whole value, or each branch of `a if c else b`,
+    /// which is how a module declares an io it only sometimes has.
+    fn calls(expr: &AstExpr, ast: &AstModule, name: &str, out: &mut BTreeMap<String, String>) {
+        match &expr.node {
+            Expr::Call(..) => {
+                out.insert(ast.file_span(expr.span).to_string(), name.to_owned());
+            }
+            Expr::If(branches) => {
+                calls(&branches.1, ast, name, out);
+                calls(&branches.2, ast, name, out);
+            }
+            _ => {}
+        }
+    }
+    let mut result = BTreeMap::new();
+    visit(ast.statement(), ast, &mut result);
+    result
+}
+
+/// Every name a design can use without loading it, documented: the globals the
+/// evaluator runs with, shared so an editor offers exactly what will evaluate.
+pub fn globals() -> Globals {
+    GlobalsBuilder::standard()
+        .with(globals::definitions)
+        .with(modules::definitions)
+        .build()
 }
 
 /// A module's documentation is its own leading string literal, exactly as in
@@ -314,40 +384,6 @@ pub(crate) fn clean_doc(raw: &str) -> Option<String> {
         out.remove(0);
     }
     (!out.is_empty()).then(|| out.join("\n"))
-}
-
-fn declaration_sites(ast: &AstModule) -> BTreeSet<String> {
-    fn visit(stmt: &AstStmt, ast: &AstModule, out: &mut BTreeSet<String>) {
-        match &stmt.node {
-            Stmt::Statements(stmts) => {
-                for stmt in stmts {
-                    visit(stmt, ast, out);
-                }
-            }
-            Stmt::Assign(assign) => {
-                if let Expr::Call(callee, _) = &assign.rhs.node {
-                    if let Expr::Identifier(id) = &callee.node {
-                        if matches!(id.ident.as_str(), "io" | "config") {
-                            out.insert(ast.file_span(assign.rhs.span).to_string());
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut result = BTreeSet::new();
-    visit(ast.statement(), ast, &mut result);
-    result
-}
-/// Every name a design can use without loading it, documented: the globals the
-/// evaluator runs with, shared so an editor offers exactly what will evaluate.
-pub fn globals() -> Globals {
-    GlobalsBuilder::standard()
-        .with(globals::definitions)
-        .with(modules::definitions)
-        .with(access::definitions)
-        .build()
 }
 
 /// Where module paths point. `load()` and `Module()` resolve through this one
@@ -475,7 +511,59 @@ impl FileLoader for Loader {
     }
 }
 
+/// Every name a file may use without loading it: the builtins, and what the
+/// standard library's prelude adds. An editor uses it to report as undefined
+/// exactly what a build would.
+pub fn ambient_names() -> Result<Vec<String>, EvalError> {
+    let std_root = absolute(&standard_root());
+    let build = Build::new("names", "names").map_err(|e| EvalError::new("names", e.to_string()))?;
+    let roots = ModuleRoots {
+        project_root: std_root.clone(),
+        std_root,
+        libraries: BTreeMap::new(),
+    };
+    let store = Store::new(build, roots, Attributes::new(), PRELUDE)?;
+    let mut names: Vec<String> = store
+        .globals
+        .names()
+        .map(|name| name.as_str().to_owned())
+        .collect();
+    if let Some(prelude) = store.prelude.borrow().as_ref() {
+        names.extend(prelude.names().map(|name| name.as_str().to_owned()));
+    }
+    Ok(names)
+}
+
 impl Store {
+    /// A store ready to evaluate, with the prelude loaded. The prelude and
+    /// what it loads see the builtins alone; every file after it starts with
+    /// its names as well.
+    fn new(
+        build: Build,
+        roots: ModuleRoots,
+        config: Attributes,
+        called_at: &str,
+    ) -> Result<Self, EvalError> {
+        let prelude = roots.std_root.join(PRELUDE);
+        let store = Store {
+            state: RefCell::new(State {
+                build,
+                diagnostics: vec![],
+            }),
+            contexts: RefCell::new(vec![]),
+            interface_names: RefCell::new(BTreeMap::new()),
+            globals: globals(),
+            prelude: RefCell::new(None),
+            loaded: RefCell::new(BTreeMap::new()),
+            roots,
+            config_overrides: RefCell::new(config),
+        };
+        if prelude.is_file() {
+            let module = store.load_library(&prelude, called_at)?;
+            *store.prelude.borrow_mut() = Some(module);
+        }
+        Ok(store)
+    }
     fn require_instance(&self) -> anyhow::Result<()> {
         ensure!(!self.contexts.borrow().last().expect("active evaluation").library, "hardware declarations are not allowed at load() time; use Module(path) to instantiate hardware");
         Ok(())
@@ -526,7 +614,32 @@ impl Store {
         }
         Ok(Loader { modules })
     }
+    /// Give a file about to be evaluated the prelude's names, as if it had
+    /// loaded each of them.
+    fn start(&self, module: &Module) {
+        if let Some(prelude) = self.prelude.borrow().as_ref() {
+            for name in prelude.names() {
+                if let Ok(value) = prelude.get(name.as_str()) {
+                    // SAFETY: the module's own frozen heap is handed over to
+                    // keep the prelude's alive, and the value is stored only
+                    // in that module.
+                    let value = unsafe { value.owned_frozen_value(module.frozen_heap()) };
+                    module.set(name.as_str(), value.to_value());
+                }
+            }
+        }
+    }
     fn load_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
+        if let Some(module) = self.loaded.borrow().get(path) {
+            return Ok(module.clone());
+        }
+        let module = self.evaluate_library(path, called_at)?;
+        self.loaded
+            .borrow_mut()
+            .insert(path.to_owned(), module.clone());
+        Ok(module)
+    }
+    fn evaluate_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
         let filename = path.to_string_lossy();
         let source = fs::read_to_string(path).map_err(|e| {
             EvalError::new(called_at, format!("cannot read {}: {e}", path.display()))
@@ -540,12 +653,13 @@ impl Store {
             args: BTreeMap::new(),
             declared: BTreeSet::new(),
             exports: BTreeMap::new(),
-            declaration_sites: BTreeSet::new(),
+            assignments: BTreeMap::new(),
             called_at: called_at.into(),
         })?;
         let result = (|| {
             let loader = self.loader(&ast, path)?;
             Module::with_temp_heap(|module| {
+                self.start(&module);
                 {
                     let mut eval = Evaluator::new(&module);
                     eval.extra = Some(self);
@@ -571,22 +685,35 @@ impl Store {
     ) -> Result<ModuleValue, EvalError> {
         let ast = AstModule::parse(filename, source.into(), &Dialect::Standard)
             .map_err(|e| EvalError::starlark(e, filename))?;
-        let sites = declaration_sites(&ast);
-        let doc = module_docstring(&ast);
+        let label = self.label(path);
         self.push_context(Context {
             path: path.into(),
-            label: self.label(path),
+            label: label.clone(),
             library: false,
             args,
             declared: BTreeSet::new(),
             exports: BTreeMap::new(),
-            declaration_sites: sites,
+            assignments: assignments(&ast),
             called_at: called_at.into(),
         })?;
-        self.state.borrow_mut().builder.current_instance_mut().doc = doc;
         let result = (|| {
+            // A module instance's type is the file it was made from, and the
+            // record of that type is what the file says about itself.
+            let record = match module_docstring(&ast) {
+                Some(doc) => serde_json::json!({ "doc": doc }),
+                None => serde_json::json!({}),
+            };
+            {
+                let mut state = self.state.borrow_mut();
+                state.build.current_mut().ty = Some(label.clone());
+                state
+                    .build
+                    .declare_type(&label, record)
+                    .map_err(|e| EvalError::new(called_at, e.to_string()))?;
+            }
             let loader = self.loader(&ast, path)?;
             Module::with_temp_heap(|module| {
+                self.start(&module);
                 let mut eval = Evaluator::new(&module);
                 eval.extra = Some(self);
                 eval.set_loader(&loader);
@@ -607,39 +734,38 @@ impl Store {
                 ));
             }
             Ok(ModuleValue {
-                path: self.state.borrow().builder.current_instance().path.clone(),
+                path: self.state.borrow().build.current().path.clone(),
                 io: context.exports.clone(),
             })
         })();
         self.contexts.borrow_mut().pop();
         result
     }
-    fn next_bundle_name(&self) -> String {
-        let mut state = self.state.borrow_mut();
-        let owner = state.builder.current_instance().path.clone();
-        let ordinal = state.bundle_ordinals.entry(owner).or_default();
-        let name = format!("bundle_{ordinal}");
-        *ordinal += 1;
-        name
+    /// The variable the call being evaluated is assigned to, when the call is
+    /// the whole right-hand side of a top-level assignment in the module.
+    fn assigned_name(&self, eval: &Evaluator) -> Option<String> {
+        let at = eval.call_stack_top_location()?.to_string();
+        self.contexts.borrow().last()?.assignments.get(&at).cloned()
     }
-    fn fresh_io(&self, ty: &TypeSpec, name: &str) -> anyhow::Result<IoValue> {
+    /// Make the nets of a connection nobody supplied. `name` is already a
+    /// composed, escaped path. An io's nets belong to whoever instantiated
+    /// the module; anything else's belong to the module itself.
+    fn fresh_io(&self, ty: &TypeSpec, name: &str, io: bool) -> anyhow::Result<IoValue> {
         match ty {
             TypeSpec::Net(domain) => {
-                let id = self
-                    .state
-                    .borrow_mut()
-                    .builder
-                    .composed_net(*domain, name)?;
-                Ok(IoValue::Net(NetValue {
-                    id,
-                    domain: *domain,
-                }))
+                let mut state = self.state.borrow_mut();
+                let net = if io {
+                    state.build.io_net(domain, name)?
+                } else {
+                    state.build.composed_net(domain, name)?
+                };
+                Ok(IoValue::Net(net))
             }
             TypeSpec::Interface(spec) => self
-                .construct_bundle(spec, name, BTreeMap::new())
+                .construct_bundle(spec, Some(name), BTreeMap::new(), io)
                 .map(IoValue::Bundle),
             TypeSpec::Array(element, len) => (0..*len)
-                .map(|i| self.fresh_io(element, &format!("{name}[{i}]")))
+                .map(|i| self.fresh_io(element, &format!("{name}[{i}]"), io))
                 .collect::<anyhow::Result<Vec<_>>>()
                 .map(IoValue::Array),
             TypeSpec::Scalar(_) => Err(anyhow!("io requires Net, Line, interface, or array")),
@@ -648,8 +774,9 @@ impl Store {
     fn construct_bundle(
         &self,
         spec: &InterfaceSpec,
-        name: &str,
+        name: Option<&str>,
         mut fields: BTreeMap<String, IoValue>,
+        io: bool,
     ) -> anyhow::Result<BundleValue> {
         for field in fields.keys() {
             ensure!(
@@ -665,89 +792,35 @@ impl Store {
                     ty.label(self)
                 );
             } else {
+                let name = name.ok_or_else(|| {
+                    anyhow!("an interface instance needs a name for the nets it makes: assign it to a top-level variable or pass one; field {field} was given no net")
+                })?;
                 fields.insert(
                     field.clone(),
                     // `name` is already a composed, escaped path: escape only the
                     // authored field, so Pathfinder's own separators stay readable.
-                    self.fresh_io(ty, &format!("{name}.{}", globals::implicit_name(field)))?,
+                    self.fresh_io(ty, &format!("{name}.{}", pf_ir::escape(field)), io)?,
                 );
             }
         }
-        let bindings = fields
-            .iter()
-            .map(|(k, v)| (k.clone(), v.binding()))
-            .collect();
-        let id = self
-            .state
-            .borrow_mut()
-            .builder
-            .bundle(name, &spec.key, bindings)?;
         Ok(BundleValue {
-            id,
             spec: spec.clone(),
             fields,
         })
     }
-    fn finish(self, filename: &str) -> Result<Design, EvalError> {
-        let State {
-            builder,
-            required,
-            mate_sites,
-            ..
-        } = self.state.into_inner();
-        let mut design = builder
-            .finish()
+    fn finish(self, filename: &str) -> Result<Evaluation, EvalError> {
+        let State { build, diagnostics } = self.state.into_inner();
+        let mut design = build.design;
+        design.canonicalize();
+        design
+            .validate()
             .map_err(|e| EvalError::new(filename, e.to_string()))?;
-        // A stated mating face mates with exactly one other: the face on the
-        // same nets, of the opposite gender.
-        for group in design.mating_faces() {
-            let count = |gender| {
-                group
-                    .iter()
-                    .filter(|i| i.mating.as_ref().and_then(|m| m.gender) == Some(gender))
-                    .count()
-            };
-            if group.len() != 2 || count(Gender::Male) != 1 || count(Gender::Female) != 1 {
-                let paths: Vec<&str> = group.iter().map(|i| i.path.as_str()).collect();
-                let at = mate_sites
-                    .get(paths[0])
-                    .map(String::as_str)
-                    .unwrap_or(filename);
-                return Err(EvalError::new(
-                    at,
-                    format!(
-                        "connector face of {} requires exactly one male and one female; found {}",
-                        paths.join(" and "),
-                        group.len()
-                    ),
-                ));
-            }
-        }
-        let names = self.interface_names.into_inner();
-        for bundle in &mut design.bundles {
-            if let Some(name) = names.get(&bundle.interface) {
-                bundle.interface = name.clone();
-            }
-        }
-        let nodes: BTreeMap<_, _> = design
-            .nodes
-            .iter()
-            .flat_map(|n| n.nets.iter().map(move |id| (id.as_str(), n)))
-            .collect();
-        let ports: BTreeMap<_, _> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
-        for io in required {
-            for net in &io.nets {
-                let node = nodes[net.as_str()];
-                let prefix = format!("{}/", io.owner);
-                let external = node
-                    .ports
-                    .iter()
-                    .any(|p| !ports[p.as_str()].instance.starts_with(&prefix));
-                if !external {
-                    return Err(EvalError::new(&io.at, format!("dangling required io {:?} on {}: {net} has no connection outside the module; supply it at the call or connect the exported handle", io.name, io.owner)));
-                }
-            }
-        }
-        Ok(design)
+        // The kernel reads no aspect. The crate that owns the shared ones
+        // does, so a sheet that writes one it cannot read is told here.
+        pf_assemblies::check(&design).map_err(|e| EvalError::new(filename, e.to_string()))?;
+        Ok(Evaluation {
+            design,
+            diagnostics,
+        })
     }
 }

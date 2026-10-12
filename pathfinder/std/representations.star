@@ -8,6 +8,7 @@ What these helpers generate is an authored layout in a stated pitch, not a
 manufacturer drawing. A real product's own cavity layout takes precedence over
 anything here, and a generated face says so in its `source`.
 """
+load("@pf/drawing.star", "representation")
 
 def _n(value):
     """Path data carries numbers, so a trailing .0 is noise rather than detail."""

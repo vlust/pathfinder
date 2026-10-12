@@ -15,7 +15,7 @@ Nothing here selects the end and intermediate plates, marking strips, or end
 stops a built strip needs. A strip that is going to be assembled is not
 complete as a list of blocks.
 """
-load("@pf/components.star", "ComponentType", "Pin", "Contact")
+load("@pf/components.star", "ComponentType", "Pin")
 
 def _conductors(push_in_solid):
     """The family's clamping range. Only the push-in minimum varies by block."""
@@ -24,7 +24,7 @@ def _conductors(push_in_solid):
     solid conductor has to be at least %s mm²; anything thinner, and any
     fine-stranded conductor without a ferrule, needs the tool.""" % push_in_solid
 
-def _block(mpn, kind, points, colour, doc, datasheet, joined = True):
+def _block(mpn, kind, points, colour, doc, datasheet):
     """A through block: its points, and the block that joins them.
 
     The points are numbered here in the order a strip is read. The part itself
@@ -36,7 +36,7 @@ def _block(mpn, kind, points, colour, doc, datasheet, joined = True):
         part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
             series = "TOPJOB S", colour = colour),
         datasheet = datasheet,
-        links = [Contact(str(i + 2), "1", kind = "terminal") for i in range(points - 1)] if joined else [],
+        nets = [[str(i + 1) for i in range(points)]],
         doc = doc)
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201
@@ -111,15 +111,15 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
     """ % _conductors("0.75"))
 
 # Source: https://www.jprelec.co.uk/pdffiles/Data_Sheet2002-1611_30.01.2020%20(1).pdf
-TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", joined = False,
+TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray",
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
     doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
 
-    Its two points are not one node, and this type declares no continuity
-    between them. The fuse and the holder sit in between, so the block is
-    closed only while the holder is down and the fuse is intact — which is the
-    entire reason to fit one. A holder that can be swung open is not a
-    connection a drawing may assume.
+    Its two points are joined by the fuse, and a component's own net is its
+    as-shipped state: the holder down and the fuse intact. So the supply
+    reaches everything behind the block, which is what "where does this
+    supply reach" has to answer. A blown fuse or an open holder is a
+    condition on that net, and conditions are not modelled yet.
 
     The block itself is rated 250 V and 6.3 A and comes with its end plate;
     what the circuit behind it is actually rated for is decided by the fuse
@@ -137,7 +137,7 @@ TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
     part = Part(kind = "jumper-bar", manufacturer = "WAGO", mpn = "2002-405",
         series = "TOPJOB S", colour = "light gray", ways = 5),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405",
-    links = [Contact(str(i + 2), "1", kind = "jumper") for i in range(4)],
+    nets = [["1", "2", "3", "4", "5"]],
     doc = """5-way insulated jumper bar, commoning five adjacent 2002-series blocks.
 
     Pushed into the jumper slot of five blocks standing side by side, it makes

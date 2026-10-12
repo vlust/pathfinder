@@ -45,7 +45,3 @@ Cable(name = "W-S", ITF = NODE, A = leg_spare, B = s_back, length = mm(1100),
       core_map = node_pinout, core_colours = CORES)
 
 Harness(name = "W-TRUNK-1")
-expose("ctrl", at = X1.face, kind = "connector")
-expose("a", at = X2.face, kind = "connector")
-expose("b", at = X3.face, kind = "connector")
-expose("spare", at = E4)

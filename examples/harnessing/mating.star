@@ -32,8 +32,6 @@ socket = DemoReceptacle(
     face3 = M.c3,
     face4 = M.c4,
 )
-mate(plug, "male")
-mate(socket, "female")
 
 ThinWire("W1", length = mm(400), a = plug.back1)
 ThickWire("W2", length = mm(400), a = plug.back2)
@@ -55,8 +53,6 @@ other = DemoReceptacle(
     face3 = Wrong.c3,
     face4 = Wrong.c4,
 )
-mate(keyed, "male")
-mate(other, "female")
 
 Harness(name = "MATED-PAIR")
 Presentation(lens = "electrical")

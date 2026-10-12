@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pf-graph", "crates/pf-eval", "crates/pf-harness", "crates/pf-cli"]
+members = ["crates/pf-ir", "crates/pf-assemblies", "crates/pf-graph", "crates/pf-eval", "crates/pf-harness", "crates/pf-cli"]
 resolver = "2"
 
 [workspace.package]
@@ -7,6 +7,8 @@ version = "0.1.0"
 edition = "2021"
 
 [workspace.dependencies]
+pf-ir = { path = "crates/pf-ir" }
+pf-assemblies = { path = "crates/pf-assemblies" }
 pf-graph = { path = "crates/pf-graph" }
 pf-eval = { path = "crates/pf-eval" }
 pf-harness = { path = "crates/pf-harness" }

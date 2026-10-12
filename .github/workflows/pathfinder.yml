@@ -13,7 +13,17 @@ jobs:
       run:
         working-directory: pathfinder
     steps:
+      # The conformance test builds kernel v1 from a pinned commit of main and
+      # compares it with this tree, so the checkout needs that commit, and the
+      # build of it is kept between runs.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Keep the pinned kernel v1 build
+        uses: actions/cache@v4
+        with:
+          path: pathfinder/target/conformance
+          key: kernel-v1-8063e20864839e9eaed39b62c45648a79320a134-${{ runner.os }}
       - name: Install Rust checks
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Check formatting

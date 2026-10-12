@@ -1,7 +1,7 @@
-"""Placing one child of an ordinary module does not place its other children."""
-load("@pf/routing.star", "place")
+"""Placing one child of an ordinary module does not place its other children.
+
+nested-cabinet.layout.json places BANK/X1 and says nothing of BANK/X2.
+"""
 Bank = Module("terminal-bank.star")
 Bank(name = "BANK")
 Cabinet()
-Layout(placements = {"BANK/X1": place((0, 0))},
-    source = "Partial nested placement: X2 has no recorded position")

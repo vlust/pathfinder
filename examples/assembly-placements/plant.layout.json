@@ -1,0 +1,10 @@
+{
+  "assembly": "plant",
+  "placements": {
+    "CAB-1": {"at": [0, 0]},
+    "NESTED": {"at": [260, 0]},
+    "PCB-PLACED": {"at": [0, 180]},
+    "EMPTY": {"at": [260, 180]}
+  },
+  "source": "Review sheet: authored arrangement, not measured positions"
+}

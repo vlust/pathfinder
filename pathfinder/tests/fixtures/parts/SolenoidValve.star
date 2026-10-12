@@ -1,7 +1,7 @@
 """Reduced normally closed solenoid valve: two coil pins, two fluid ports.
 
-No unconditional segment joins the coil or the fluid ports. Behaviour and
-fittings will be introduced in later language phases.
+No net of the valve's own joins the coil or the fluid ports: as shipped it is
+closed, and the coil is not part of the process path.
 """
 
 valve = Component(
@@ -12,7 +12,6 @@ valve = Component(
         "a": Line("inlet"),
         "b": Line("outlet"),
     },
-    part = Part(manufacturer = "Bürkert", mpn = "6013-A-2,0-FKM-MS-G1/4-24VDC"),
-    tag = "FV-101",
-    attributes = {"normally_closed": True, "pn": bar(16), "dn": DN(2)},
+    attributes = {"tag": "FV-101", "normally_closed": True, "pn": bar(16), "dn": DN(2)},
+    aspects = {"part": Part(manufacturer = "Bürkert", mpn = "6013-A-2,0-FKM-MS-G1/4-24VDC")},
 )

@@ -12,6 +12,7 @@ Anchors sit on the symbol's own border with a short stub drawn in to the body,
 so the viewer can place a contact and its label without covering the shape.
 An instance whose contacts do not all reach an anchor keeps its labelled box.
 """
+load("@pf/drawing.star", "symbol")
 
 Terminal = symbol(
     "pf.terminal", size = (72, 32),

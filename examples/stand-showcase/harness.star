@@ -8,7 +8,6 @@ load("//lib/interfaces.star", "Field", "Four", "CONTACTS")
 load("@hardware/cables.star", "Belden9842", "hookup_wire")
 load("@hardware/electrical.star", "EarthStud", "Heatshrink")
 load("@hardware/showcase-cables.star", "ActuatorCable")
-load("@pf/routing.star", "place", "branch", "section")
 analog = io("analog", Four)
 actuators = io("actuators", Four)
 auxiliary = io("auxiliary", Four)
@@ -24,15 +23,20 @@ X1 = Connector(name = "X1", ITF = Four, face = analog, back = a, gender = "femal
 X2 = Connector(name = "X2", ITF = Four, face = actuators, back = v, gender = "female", pinout = CONTACTS)
 X3 = Connector(name = "X3", ITF = Four, face = auxiliary, back = u, gender = "female", pinout = CONTACTS)
 EarthStud("SHIELD-BOND", PE = pe)
+# A screen end and its drain wire are one junction, so a cable exposes it
+# once, as aS. Each is landed at the cabinet end only, through a short lead
+# to the bond stud.
+screen1 = Net()
+screen3 = Net()
 w1 = Belden9842("W1", length = mm(6500 if longer else 5500),
     a1 = a.c1, a2 = a.c2, a3 = a.c3, a4 = a.c4,
-    b1 = jb.rtd1_p, b2 = jb.rtd1_n, b3 = jb.loop_p, b4 = jb.loop_n, aD = Net("screen1"))
+    b1 = jb.rtd1_p, b2 = jb.rtd1_n, b3 = jb.loop_p, b4 = jb.loop_n, aS = screen1)
 w3 = Belden9842("W3", length = mm(5500),
     a1 = u.c1, a2 = u.c2, a3 = u.c3, a4 = u.c4,
-    b1 = jb.rtd2_p, b2 = jb.rtd2_n, b3 = jb.switch_feed, b4 = jb.switch_sig, aD = Net("screen3"))
+    b1 = jb.rtd2_p, b2 = jb.rtd2_n, b3 = jb.switch_feed, b4 = jb.switch_sig, aS = screen3)
 DrainWire = hookup_wire("GNYE")
-DrainWire("W-D1", a = w1.aD, b = pe, length = mm(200))
-DrainWire("W-D3", a = w3.aD, b = pe, length = mm(200))
+DrainWire("W-D1", a = screen1, b = pe, length = mm(200))
+DrainWire("W-D3", a = screen3, b = pe, length = mm(200))
 w2 = ActuatorCable("W2", length = mm(5500), pins = {
     "A.1": v.c1, "A.2": v.c2, "A.3": v.c3, "A.4": v.c4,
     "B.1": jb.fill_out, "B.2": jb.fill_ret, "B.3": jb.vent_out, "B.4": jb.vent_ret,
@@ -42,29 +46,3 @@ w2 = ActuatorCable("W2", length = mm(5500), pins = {
 Heatshrink("H1", length = mm(80), diameter = mm(12))
 Harness(name = "W-FIELD-1")
 Presentation(lens = "electrical")
-expose("analog", at = X1)
-expose("actuators", at = X2)
-expose("auxiliary", at = X3)
-expose(jb, kind = "leads", at = {
-    name + "." + core: cable.B[core]
-    for name, cable in [("W1", w1), ("W2", w2), ("W3", w3)]
-    for core in ["1", "2", "3", "4"]
-})
-
-Layout(placements = {
-    "X1": place(at = (0, 40)), "X2": place(at = (0, 160)),
-    "X3": place(at = (0, 280)), "W1": place(at = (900, 40)),
-    "W2": place(at = (900, 160)), "W3": place(at = (900, 280)),
-    "SHIELD-BOND": place(at = (0, 400)), "H1": place(at = (430, 240)),
-}, branches = {
-    "B1": branch(at = (240, 160), label = "Cabinet fan-in"),
-    "B2": branch(at = (660, 160), label = "JB fan-out"),
-}, sections = {
-    "S1": section("X1", "B1", length = mm(400), carries = ["W1"]),
-    "S2": section("X2", "B1", length = mm(400), carries = ["W2"]),
-    "S3": section("X3", "B1", length = mm(400), carries = ["W3"]),
-    "TRUNK": section("B1", "B2", length = mm(4200), carries = ["W1", "W2", "W3"]),
-    "S4": section("B2", "W1", length = mm(400), carries = ["W1"], label = "Analog leads"),
-    "S5": section("B2", "W2", length = mm(400), carries = ["W2"], label = "Valve leads"),
-    "S6": section("B2", "W3", length = mm(400), carries = ["W3"], label = "Auxiliary leads"),
-}, source = "Authored flattened harness layout; cable placements denote flying-lead ends, not separate hardware")

@@ -183,6 +183,147 @@ const PF = (() => {
   // The derived read model this viewer understands; any other is ignored.
   const READ_VERSION = 1;
   const readModel = design => design?.read?.version === READ_VERSION ? design.read : null;
+  // The IR version this viewer reads. A build writes the kernel's three
+  // records, the types table, and a `derived` section; everything else the
+  // drawings need is projected from those, here and nowhere else.
+  const IR_VERSION = 2;
+  // Path data is drawing geometry, never markup: only path commands and
+  // numbers are accepted, so a symbol cannot carry anything else onto the
+  // page. The kernel stores geometry unread, so this is where it is checked.
+  const pathData = d => typeof d === "string" && d.length > 0 && d.length <= 2000 &&
+    /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,+\-eE ]*$/.test(d);
+  const drawable = def => !!def && Array.isArray(def.draw) && def.draw.length > 0 &&
+    def.draw.every(stroke => pathData(stroke?.d));
+  // An io is recorded flat, `x10.loop_p` and `rtd[0].p` each naming a net. A
+  // drawing wants it back in the shape it was declared in: one lead per net,
+  // grouped under the io it belongs to.
+  function ioShape(path, flat, declared) {
+    const names = new Set(Object.keys(declared || {}));
+    for (const key of Object.keys(flat)) names.add(key.split(/[.[]/)[0]);
+    const io = {}, bundles = [];
+    for (const name of [...names].sort()) {
+      const entries = Object.entries(flat).filter(([key]) =>
+        key === name || key.startsWith(name + ".") || key.startsWith(name + "["));
+      if (!entries.length) continue;
+      if (entries.length === 1 && entries[0][0] === name) { io[name] = entries[0][1]; continue; }
+      let shape;
+      for (const [key, net] of entries) {
+        const steps = key.slice(name.length).match(/\.[^.[]+|\[\d+\]/g) || [];
+        const keys = steps.map(step => step[0] === "[" ? Number(step.slice(1, -1)) : step.slice(1));
+        shape ??= typeof keys[0] === "number" ? [] : {};
+        let at = shape;
+        keys.forEach((step, i) => {
+          if (i === keys.length - 1) at[step] = net;
+          else at = at[step] ??= typeof keys[i + 1] === "number" ? [] : {};
+        });
+      }
+      if (Array.isArray(shape)) { io[name] = shape; continue; }
+      const id = `bundle:${path}:${name}`;
+      bundles.push({id, interface: declared?.[name]?.type || name, fields: shape});
+      io[name] = id;
+    }
+    return {io, bundles};
+  }
+  // Project a build onto the records the drawings read. A component's own
+  // net becomes the links between its ports; whether those are material that
+  // runs somewhere or a junction inside a part is what the instance's
+  // presentation says, because the kernel has no such word. A design that is
+  // already in this shape, as the tests build them, is returned as it is.
+  function read(design) {
+    if (!design || design.version !== IR_VERSION || Array.isArray(design.links)) return design;
+    const types = design.types || {}, derived = design.derived || {};
+    const byPath = new Map(design.instances.map(i => [i.path, i]));
+    const isComponent = path => byPath.get(path)?.kind === "component";
+    const portsOf = new Map(), onNet = new Map();
+    for (const port of design.ports) {
+      if (!portsOf.has(port.instance)) portsOf.set(port.instance, []);
+      portsOf.get(port.instance).push(port);
+      if (!onNet.has(port.net)) onNet.set(port.net, []);
+      onNet.get(port.net).push(port.id);
+    }
+    const nets = design.nets.filter(net => !isComponent(net.owner))
+      .map(net => ({...net, ports: onNet.get(net.id) || []}));
+    const moduleNets = new Set(nets.map(net => net.id));
+    const links = [], joined = new Map();
+    for (const net of design.nets.filter(net => isComponent(net.owner))) {
+      const owner = byPath.get(net.owner), shown = owner.aspects?.presentation || {};
+      const role = shown.draw !== "connection" ? "contact" : shown.kind === "screen" ? "screen" : "conductor";
+      if (!joined.has(net.owner)) joined.set(net.owner, new Set());
+      for (const port of net.ports) joined.get(net.owner).add(port);
+      // One net of several points is drawn as its first point reaching each
+      // of the others: one junction, however many pins it has.
+      net.ports.slice(1).forEach((port, i) => links.push({
+        id: net.ports.length === 2 ? net.id : `${net.id}#${i + 1}`, net: net.id, component: net.owner,
+        a: net.ports[0], b: port, role, kind: shown.kind || owner.aspects?.part?.kind || net.name,
+        attrs: role === "contact" ? {} : owner.attributes || {}}));
+    }
+    const symbols = new Map(), representations = new Map(), bundles = [];
+    const sourceOf = instance => {
+      for (let at = instance; at; at = byPath.get(at.parent)) if (at.kind === "module") return at.type;
+      return undefined;
+    };
+    const cap = word => typeof word === "string" && word ? word[0].toUpperCase() + word.slice(1) : word;
+    const instances = design.instances.map(instance => {
+      const aspects = instance.aspects || {}, shown = aspects.presentation || {};
+      const type = types[instance.type] || {}, attributes = instance.attributes || {};
+      const symbol = {};
+      for (const [view, use] of Object.entries(shown.symbol || {})) {
+        const def = use.definition || type.symbols?.[use.name];
+        // A drawing that is not drawing data is not drawn: the instance keeps
+        // its reference and falls back to a labelled box.
+        if (drawable(def)) symbols.set(use.name, {...def, id: use.name});
+        symbol[view] = {name: use.name, ...(use.anchors ? {anchors: use.anchors} : {})};
+      }
+      for (const id of shown.representations || []) {
+        const view = type.representations?.[id];
+        if (drawable(view)) representations.set(id, {...view, id});
+      }
+      const shaped = ioShape(instance.path, instance.io || {}, aspects["pf.io"]);
+      bundles.push(...shaped.bundles);
+      const own = portsOf.get(instance.path) || [], ends = joined.get(instance.path);
+      const {assembly, part, mating, requirements, presentation: _shown, ...rest} = aspects;
+      const {kind: assemblyKind, ...assemblyAttrs} = assembly || {};
+      const result = {
+        path: instance.path, parent: instance.parent ?? null, kind: instance.kind,
+        module: sourceOf(instance), io: shaped.io, attributes,
+        // Made only of conducting material: every port is an end of one of
+        // its own nets. A connector is a place two harnesses meet, however
+        // it is built inside.
+        edge: instance.kind === "component" && !mating && !!ends && own.length > 0 &&
+          own.every(port => ends.has(port.id)),
+      };
+      if (assembly) result.assembly = {kind: cap(assemblyKind), attrs: assemblyAttrs};
+      if (part) result.part = part;
+      if (attributes.tag !== undefined) result.tag = attributes.tag;
+      const doc = type.doc || part?.doc;
+      if (doc) result.doc = doc;
+      if (Object.keys(symbol).length) result.symbol = symbol;
+      if (shown.representations?.length) result.representations = shown.representations;
+      if (mating) result.mating = mating;
+      const {symbol: _s, representations: _r, ...presentation} = shown;
+      if (Object.keys(presentation).length) result.presentation = presentation;
+      if (instance.kind === "component" && instance.type) result.type = {name: instance.type,
+        ...(type.attributes ? {schema: type.attributes} : {}), ...(type.datasheet ? {datasheet: type.datasheet} : {})};
+      if (requirements) result.requirements = requirements;
+      if (Object.keys(rest).length) result.extensions = rest;
+      if (instance.provenance && Object.keys(instance.provenance).length) result.provenance = instance.provenance;
+      return result;
+    });
+    const sorted = map => [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
+    return {
+      version: IR_VERSION, root: design.root, instances, ports: design.ports, nets, bundles, links,
+      // A node is named and listed by the nets between parts; the nets inside
+      // a part are its links here.
+      nodes: (derived.nodes || []).map(node => ({...node, nets: node.nets.filter(id => moduleNets.has(id))})),
+      symbols: sorted(symbols), representations: sorted(representations),
+      findings: (derived.findings || []).map(finding => ({...finding, at: finding.subjects || []})),
+      diagnostics: derived.diagnostics || [],
+      // Where each io is reached, inside and outside, as the kernel derived it.
+      reach: derived.boundaries || [],
+      read: {version: READ_VERSION, mates: derived.mates || [], instances: {}},
+      types,
+    };
+  }
   function index(design) {
     const result = {design};
     for (const kind of kinds) result[kind] = new Map(design[kind].map(record => [key(kind, record), record]));
@@ -210,6 +351,10 @@ const PF = (() => {
       if (!result.boundaryScopes.has(access.scope)) result.boundaryScopes.set(access.scope, []);
       result.boundaryScopes.get(access.scope).push(access);
     }
+    // Each module's io nets by the field that names them there.
+    result.ioFields = new Map(design.instances.map(instance =>
+      [instance.path, new Map(ioLeads(result, instance).map(lead => [lead.net, lead.name]))]));
+    result.reach = design.reach || [];
     result.read = readModel(design);
     result.mates = result.read?.mates || [];
     if (result.read) for (const instance of design.instances) {
@@ -397,11 +542,11 @@ const PF = (() => {
   // The individual conductors a connection carries, with the physical facts the
   // graph already holds. A connection never invents continuity: rows come from
   // its own links, or from its nets when nothing physical carries them.
-  function conductors(idx, edge) {
-    const label = net => (idx.nets.get(net)?.name || net).replace(/^io\./, "");
+  function conductors(idx, edge, scope) {
+    const label = net => netName(idx, net, scope).replace(/^io\./, "");
     if (edge.links.length) return edge.links.map(id => {
       const link = idx.links.get(id), nets = linkNets(idx, link);
-      return {name: circuitName(idx, nets.map(label), nets),
+      return {name: circuitName(idx, nets.map(label), nets, scope),
         link: id, kind: link.kind || link.role, role: link.role, attrs: link.attrs || {}, nets, owner: link.component};
     });
     return edge.nets.map(net => ({name: label(net), link: null, kind: null, role: null, attrs: {}, nets: [net], owner: null}));
@@ -443,11 +588,16 @@ const PF = (() => {
   // The circuit a conductor belongs to: the field both of its contacts agree on,
   // so `back.rtd1_p` meeting `a.rtd1_p` reads as `rtd1_p`. Contacts that disagree
   // fall back to the net's own name rather than inventing a shared circuit.
-  function circuitName(idx, contacts, nets) {
+  function circuitName(idx, contacts, nets, scope) {
     const [a, b] = contacts.map(name => String(name).split(".").at(-1));
     if (a && a === b) return a;
-    const named = idx.nets.get(nets[0])?.name;
-    return named ? named.replace(/^io\./, "") : nets[0];
+    return netName(idx, nets[0], scope).replace(/^io\./, "");
+  }
+  // What a net is called where it is being read. A net a module was handed,
+  // or had made for its io, is inside that module the io field it is:
+  // `x10.loop_p` in the cabinet, whatever its owner calls it one level up.
+  function netName(idx, net, scope) {
+    return (scope && idx.ioFields?.get(scope)?.get(net)) || idx.nets.get(net)?.name || net;
   }
   // Project one module onto immediate children. Wires, cables and tubes can
   // fold into connections. Internal continuity alone does not make hardware a
@@ -788,7 +938,7 @@ const PF = (() => {
     const carried = new Map();
     for (const item of edges.values()) if (item.carrier) carried.set(item.carrier, (carried.get(item.carrier) || 0) + 1);
     for (const item of edges.values()) {
-      const circuit = circuitName(idx, item.contacts, item.nets), name = item.carrier ? localName(item.carrier) : null;
+      const circuit = circuitName(idx, item.contacts, item.nets, scope), name = item.carrier ? localName(item.carrier) : null;
       const a = sockets.get(item.a), b = sockets.get(item.b);
       const interfaceName = a.name === b.name ? a.name : null;
       if (item.conductors > 1) item.label = [name || interfaceName, `${item.conductors} connections`].filter(Boolean).join(" · ");
@@ -918,6 +1068,6 @@ const PF = (() => {
     return adjacent.length===1 ? wireColour(adjacent[0].attrs?.colour)
       : {colours:[],label:adjacent.length ? 'Multiple adjacent conductors' : 'Net connection — no conductor authored',logical:!adjacent.length};
   }
-  return {kinds, key, within, stable, index, linkNets, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, mated, READ_VERSION, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
+  return {kinds, key, within, stable, read, IR_VERSION, index, netName, linkNets, compare, union, bindingNets, search, project, DOMAINS, domainSet, BOUNDARY_VERSION, boundariesOf, boundaryName, accessKind, mated, READ_VERSION, exposedContacts, interconnect, symbolViewForDomains, initialDomains, projectConnectivity, identity, instanceDomains, paragraphs, changedKeys, conductors, circuitName, symbolFor, placeSymbol, anchorSide, views, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom};
 })();
 if (typeof module !== "undefined") module.exports = PF;

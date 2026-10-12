@@ -19,8 +19,3 @@ Presentation(kind = "terminal strip", lens = "electrical")
 used = {assigned[f]: SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields}
 spares = {p: SpringTerminal(p, purpose = "Spare") for p in available if p not in used}
 terminals = used | spares
-
-# Each side is reached at every terminal of the strip, spares included, so a
-# drawing of the strip shows the free positions next to the used ones.
-expose(a, kind = "terminals", at = {p: terminals[p].a for p in available})
-expose(b, kind = "terminals", at = {p: terminals[p].b for p in available})

@@ -237,16 +237,22 @@ const PFInspector = (() => {
     }
     factsTable(panel,"Part",["manufacturer","mpn","supplier","spn"].filter(key=>record.part?.[key])
       .map(key=>[key === "mpn" ? "Part number" : key,record.part[key]]));
-    factsTable(panel,"Attributes",Object.entries(record.kind === "component" ? record.attributes || {} : {}));
+    // A component's attributes are its type's. A module's are its config,
+    // which carries whole tables as well as values: the values are shown, so
+    // a cable says its length without listing every core beside it.
+    const plain = value => value !== null && (typeof value !== "object" || !!quantity(value));
+    factsTable(panel,"Attributes",Object.entries(record.attributes || {})
+      .filter(([,value]) => record.kind === "component" || plain(value)));
     // Values the source did not write say where they came from.
     factsTable(panel,"Provenance",Object.entries(record.provenance || {})
-      .map(([key,from])=>[key,`${from.origin === "overlay" ? "Overlay" : "Derived"} · ${from.by}`]));
+      .map(([key,from])=>[key,`${from.origin === "input" ? "Input" : "Derived"} · ${from.source || from.tool || from.by}`]));
     const spec=record.part?.spec;
     // Where a core's colour came from. A product states its own construction;
     // a generic cable borrows an order from a named scheme, and has to say so.
     if (spec?.colour_scheme) factsTable(panel,"Core colours",[["Scheme",spec.colour_scheme]]);
     if (spec?.pairs) factsTable(panel,"Twisted pairs",Object.entries(spec.pairs).map(([pair,cores])=>[pair,Array.isArray(cores) ? cores.join(" / ") : cores]));
-    if (spec?.shields) factsTable(panel,"Shields",Object.entries(spec.shields).map(([screen,value])=>[
+    const screens=spec?.screens || spec?.shields;
+    if (screens) factsTable(panel,"Shields",Object.entries(screens).map(([screen,value])=>[
       screen,Array.isArray(value?.layers) && Array.isArray(value?.cores)
         ? `${value.layers.join(" + ")} · cores ${value.cores.join(", ")}${value.drain ? ` · drain ${value.drain}` : ""}` : value]));
   }
@@ -298,7 +304,7 @@ const PFInspector = (() => {
       if (carrier.kind === "module") panel.appendChild(button("Open connection drawing", ()=>ctx.enter(carrier.path)));
       routeOf(ctx, panel, carrier.path);
     }
-    const rows = PF.conductors(merged, edge);
+    const rows = PF.conductors(merged, edge, ctx.scope);
     panel.appendChild(el("h3", `${unit[0].toUpperCase()}${unit.slice(1)}s (${rows.length})`));
     const list = el("ul", undefined, "record-list");
     for (const row of rows) list.appendChild(conductorRow(ctx, row));

@@ -20,7 +20,7 @@ Belden9842(
     b2 = b.p2,
     b3 = b.p4,
     b4 = b.p3,
-    aD = earth.PE,
+    aS = earth.PE,
 )
 Harness(name = "DATA-LINK")
 Presentation(lens = "electrical")

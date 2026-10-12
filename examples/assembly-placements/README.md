@@ -1,5 +1,13 @@
 # Reviewing detailed Assembly views
 
+> **Status under kernel v2.** Where hardware sits is no longer part of the
+> design. It is a file beside each sheet, the `*.layout.json` files in this
+> directory, which the cabinet and harness crates will read
+> ([plan](../../docs/v2/plan.md), steps 7 to 9). Until they do, the viewer
+> shows the Assembly drawing in its toolbar switched off, and the walkthrough
+> below describes what comes back with it. The sheets build, and their
+> Connectivity, BOM and Validation views work as before.
+
 Start with the [normal showcase](../../out/assembly-placements/index.html).
 Choose **Assembly**, then use the arrow next to an instance in the tree to open
 it. Clicking its name selects it for inspection. Double-clicking a placed body
@@ -64,15 +72,14 @@ Run from the repository root:
 ```sh
 cargo build --locked --offline --manifest-path pathfinder/Cargo.toml -p pf-cli
 pathfinder/target/debug/pf build examples/assembly-placements/plant.star -o out/assembly-placements
-pathfinder/target/debug/pf build examples/assembly-placements/plant.star --config complete_layout=true --against out/assembly-placements/design.json -o out/assembly-placements-complete
 pathfinder/target/debug/pf build examples/assembly-placements/plant.star --config include_cabinet=false --against out/assembly-placements/design.json -o out/assembly-placements-removed
 pathfinder/target/debug/pf build examples/harnessing/plant.star -o out/harnessing
 pathfinder/target/debug/pf build examples/branched-harness/plant.star -o out/branched-harness
 ```
 
-The normal cabinet needs no harness sections or harness checks. Its extra
-placement in the completed variant is still an authored drawing coordinate,
-not a measured installation position.
+The normal cabinet needs no harness sections or harness checks. The completed
+variant, which also places UNPLACED, was a source configuration under kernel
+v1; its position is recorded in `cabinet.layout.json` for the layout crate.
 
 ## Coordinate and provider contract
 

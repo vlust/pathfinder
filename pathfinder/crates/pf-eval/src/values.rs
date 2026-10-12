@@ -2,7 +2,6 @@ use std::{collections::BTreeMap, fmt};
 
 use allocative::Allocative;
 use anyhow::anyhow;
-use pf_graph::{Attributes, Domain, LinkRole, Representation, Symbol};
 use starlark::{
     eval::{Arguments, Evaluator},
     starlark_simple_value,
@@ -12,15 +11,16 @@ use starlark::{
     },
 };
 
+use crate::globals;
+
 // These immutable handles contain no Starlark heap references. Heap paging is
-// not enabled by this embedding; graph data is exported through the IR instead.
+// not enabled by this embedding; the design is exported through the IR instead.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
 pub(crate) struct NetValue {
     pub id: String,
-    #[allocative(skip)]
-    pub domain: Domain,
+    pub domain: String,
 }
 starlark_simple_value!(NetValue);
 
@@ -33,12 +33,15 @@ impl fmt::Display for NetValue {
 #[starlark_value(type = "net")]
 impl<'v> StarlarkValue<'v> for NetValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        (attribute == "domain").then(|| {
-            heap.alloc(match self.domain {
-                Domain::Electrical => "electrical",
-                Domain::Fluidic => "fluidic",
-            })
-        })
+        match attribute {
+            "domain" => Some(heap.alloc(self.domain.as_str())),
+            "id" => Some(heap.alloc(self.id.as_str())),
+            _ => None,
+        }
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        vec!["domain".into(), "id".into()]
     }
 
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
@@ -46,9 +49,57 @@ impl<'v> StarlarkValue<'v> for NetValue {
     }
 }
 
+/// The nets of one domain, as a type and as a constructor: `net("electrical")`
+/// is what std calls `Net`. As a type it declares an io, an interface field
+/// or a pin; called, it makes a net in the module being evaluated, named by
+/// its argument or by the top-level variable it is assigned to.
+#[derive(
+    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct NetType {
+    pub domain: String,
+}
+starlark_simple_value!(NetType);
+
+impl fmt::Display for NetType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "net({:?})", self.domain)
+    }
+}
+
+#[starlark_value(type = "net_type")]
+impl<'v> StarlarkValue<'v> for NetType {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        (attribute == "domain").then(|| heap.alloc(self.domain.as_str()))
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other.downcast_ref::<Self>() == Some(self))
+    }
+
+    fn invoke(
+        &self,
+        _me: Value<'v>,
+        args: &Arguments<'v, '_>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let result = (|| -> anyhow::Result<NetValue> {
+            args.no_named_args().map_err(|e| e.into_anyhow())?;
+            let positions: Vec<_> = args
+                .positions(eval.heap())
+                .map_err(|e| e.into_anyhow())?
+                .collect();
+            anyhow::ensure!(positions.len() <= 1, "a net takes at most a name");
+            globals::net(&self.domain, positions.first().copied(), eval)
+        })();
+        result
+            .map(|net| eval.heap().alloc(net))
+            .map_err(starlark::Error::new_other)
+    }
+}
+
 /// One contact of a component. A port is wherever a net is wanted, because a
-/// connection is made at a contact; where identity matters, as in `expose`, it
-/// is the contact itself rather than whatever else shares its net.
+/// connection is made at a contact.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
@@ -71,15 +122,16 @@ impl<'v> StarlarkValue<'v> for PortValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         match attribute {
             "net" => Some(heap.alloc(self.net.clone())),
-            "domain" => self.net.get_attr("domain", heap),
+            "domain" => Some(heap.alloc(self.net.domain.as_str())),
             "name" => Some(heap.alloc(self.name.as_str())),
             "component" => Some(heap.alloc(self.component.as_str())),
+            "id" => Some(heap.alloc(self.id.as_str())),
             _ => None,
         }
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        ["net", "domain", "name", "component"]
+        ["net", "domain", "name", "component", "id"]
             .map(str::to_owned)
             .to_vec()
     }
@@ -93,7 +145,7 @@ impl<'v> StarlarkValue<'v> for PortValue {
 
 /// The ports of one component whose physical names share a prefix: `x.face`
 /// for pins `face.1` and `face.2`. A group is a set of contacts, keyed by what
-/// follows the prefix, never a new object in the graph.
+/// follows the prefix, never a new object in the design.
 #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct PortGroupValue {
     pub component: String,
@@ -123,10 +175,10 @@ impl<'v> StarlarkValue<'v> for PortGroupValue {
 
     fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
         let key = index.unpack_str().ok_or_else(|| {
-            starlark::Error::new_other(anyhow::anyhow!("contact designation must be a string"))
+            starlark::Error::new_other(anyhow!("contact designation must be a string"))
         })?;
         self.get_attr(key, heap).ok_or_else(|| {
-            starlark::Error::new_other(anyhow::anyhow!(
+            starlark::Error::new_other(anyhow!(
                 "{}: no contact {}.{key}",
                 self.component,
                 self.prefix
@@ -197,131 +249,30 @@ impl<'v> StarlarkValue<'v> for ComponentValue {
     }
 
     fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
-        let pin = index.unpack_str().ok_or_else(|| {
-            starlark::Error::new_other(anyhow::anyhow!("pin name must be a string"))
-        })?;
-        self.get_attr(pin, heap).ok_or_else(|| {
-            starlark::Error::new_other(anyhow::anyhow!("{}: unknown pin {pin}", self.path))
-        })
+        let pin = index
+            .unpack_str()
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("pin name must be a string")))?;
+        self.get_attr(pin, heap)
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("{}: unknown pin {pin}", self.path)))
     }
 }
 
-#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub(crate) struct PartValue {
-    #[allocative(skip)]
-    pub attrs: Attributes,
-}
-starlark_simple_value!(PartValue);
-
-impl fmt::Display for PartValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Part({:?})", self.attrs)
-    }
-}
-
-#[starlark_value(type = "part")]
-impl<'v> StarlarkValue<'v> for PartValue {}
-
-/// A link declaration: two of a component's own pins, named as the component
-/// declares them, and what joins them. It is data until a component adopts it.
-#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub(crate) struct LinkValue {
-    pub a: String,
-    pub b: String,
-    #[allocative(skip)]
-    pub role: LinkRole,
-    pub kind: Option<String>,
-    #[allocative(skip)]
-    pub attrs: Attributes,
-}
-starlark_simple_value!(LinkValue);
-
-impl fmt::Display for LinkValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "link({}, {})", self.a, self.b)
-    }
-}
-
-#[starlark_value(type = "link")]
-impl<'v> StarlarkValue<'v> for LinkValue {}
-
-/// A symbol definition together with the anchor bindings chosen where it is
-/// used. Calling a symbol binds anchors to contacts: `Valve(A1 = "coil_p")`
-/// says the A1 anchor reaches the pin named `coil_p`. Unbound anchors reach
-/// the contact that already carries their own name.
-#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub(crate) struct SymbolValue {
-    #[allocative(skip)]
-    pub symbol: Symbol,
-    #[allocative(skip)]
-    pub anchors: BTreeMap<String, String>,
-}
-starlark_simple_value!(SymbolValue);
-
-impl fmt::Display for SymbolValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "symbol({})", self.symbol.id)
-    }
-}
-
-/// A physical view definition. Unlike a symbol it carries no per-instance
-/// binding: its regions name contacts the defining type already declares, so
-/// there is nothing left for a use site to rebind.
+/// A pin left open on purpose. Given for a pin, it makes the fresh net the
+/// pin would get anyway and records that nobody forgot it. Its domain is the
+/// pin's; a hand-written component with no declared domains says which.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
-pub(crate) struct RepresentationValue {
-    #[allocative(skip)]
-    pub view: Representation,
+pub(crate) struct NotConnectedValue {
+    pub domain: Option<String>,
 }
-starlark_simple_value!(RepresentationValue);
+starlark_simple_value!(NotConnectedValue);
 
-impl fmt::Display for RepresentationValue {
+impl fmt::Display for NotConnectedValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "representation({})", self.view.id)
+        write!(f, "NotConnected()")
     }
 }
 
-#[starlark_value(type = "representation")]
-impl<'v> StarlarkValue<'v> for RepresentationValue {}
-
-#[starlark_value(type = "symbol")]
-impl<'v> StarlarkValue<'v> for SymbolValue {
-    fn invoke(
-        &self,
-        _me: Value<'v>,
-        args: &Arguments<'v, '_>,
-        eval: &mut Evaluator<'v, '_, '_>,
-    ) -> starlark::Result<Value<'v>> {
-        args.no_positional_args(eval.heap())?;
-        let result = (|| -> anyhow::Result<SymbolValue> {
-            let mut anchors = self.anchors.clone();
-            for (key, value) in args.names_map().map_err(|e| e.into_anyhow())? {
-                let anchor = key.as_str();
-                if !self.symbol.anchors.contains_key(anchor) {
-                    return Err(anyhow!(
-                        "{} has no anchor {anchor:?}; it declares {}",
-                        self.symbol.id,
-                        self.symbol
-                            .anchors
-                            .keys()
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                }
-                let contact = value
-                    .unpack_str()
-                    .ok_or_else(|| anyhow!("anchor {anchor:?} must be bound to a contact name"))?;
-                anchors.insert(anchor.to_owned(), contact.to_owned());
-            }
-            Ok(SymbolValue {
-                symbol: self.symbol.clone(),
-                anchors,
-            })
-        })();
-        result
-            .map(|v| eval.heap().alloc(v))
-            .map_err(starlark::Error::new_other)
-    }
-}
+#[starlark_value(type = "not_connected")]
+impl<'v> StarlarkValue<'v> for NotConnectedValue {}

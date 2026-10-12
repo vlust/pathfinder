@@ -1,9 +1,13 @@
-"""Positions on a drawing, not manufacturing dimensions or inferred wiring routes."""
+"""Positions on a drawing, not manufacturing dimensions or inferred wiring routes.
+
+Where the hardware sits is cabinet.layout.json, a file of its own beside this
+sheet: it names these instances by path and can never create a connection.
+"""
 load("@hardware/electrical.star", "TestConnector4")
-load("@pf/routing.star", "place")
+load("@pf/components.star", "ComponentType")
+load("@pf/drawing.star", "representation")
 
 BoardModule = Module("board.star")
-complete_layout = config("complete_layout", bool, default = False)
 x = TestConnector4("X1")
 face = representation("placement.valve", kind = "wire-entry", label = "Valve contacts",
     size = (24, 18),
@@ -11,15 +15,9 @@ face = representation("placement.valve", kind = "wire-entry", label = "Valve con
     regions = {"coil": {"contact": "E", "circle": (6, 9, 3)},
                "flow": {"contact": "F", "circle": (18, 9, 3)}},
     source = "Illustrative contact positions; no selected product")
-Component("V1", pins = {"E": x.p1, "F": Line("flow")}, representations = [face])
-Component("FRAME", pins = {}, part = Part(kind = "mounting-frame"))
+Valve = ComponentType("placement.Valve", pins = {"E": Net, "F": Line}, representations = [face])
+Valve("V1", E = x.p1, F = Line("flow"))
+Component("FRAME", aspects = {"part": Part(kind = "mounting-frame")})
 Component("UNPLACED", pins = {"1": x.p2})
 BoardModule(name = "PCB-1")
 Cabinet()
-Layout(placements = {
-    "X1": place((-180, 0), rotation = 90),
-    "V1": place((80, 0)),
-    "FRAME": place((-180, 210)),
-    "PCB-1": place((80, 210)),
-} | ({"UNPLACED": place((80, 420))} if complete_layout else {}),
-    source = "Authored placement proof; drawing coordinates only")

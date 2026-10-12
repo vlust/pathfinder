@@ -47,11 +47,16 @@ pub struct Context {
 impl Context {
     pub fn new() -> Self {
         let globals = pf_eval::globals();
-        Self {
-            names: globals
+        // The builtins, and the std names every sheet starts with. A prelude
+        // that does not evaluate leaves the builtins, and a build says why.
+        let names = pf_eval::ambient_names().unwrap_or_else(|_| {
+            globals
                 .names()
                 .map(|name| name.as_str().to_owned())
-                .collect(),
+                .collect()
+        });
+        Self {
+            names: names.into_iter().collect(),
             docs: globals.documentation(),
         }
     }

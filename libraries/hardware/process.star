@@ -1,5 +1,5 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
-load("@pf/components.star", "ComponentType", "Attribute", "Pin", "Conductor")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
@@ -38,8 +38,22 @@ def tank_type(wells):
     return ComponentType("hardware.Tank%d" % wells,
         pins = {"N1": Line, "N2": Line, "N4": Line} | {"well%d" % (i + 1): Line for i in range(wells)},
         attributes = {"volume_l": Attribute(int, default = 50), "pn": Attribute(bar, default = bar(40))},
-        part = {"kind": "tank"}, part_attributes = {"volume_l": "volume_l", "pn": "pn"}, symbol = tank(wells))
+        part = {"kind": "tank"}, part_attributes = {"volume_l": "volume_l", "pn": "pn"}, symbol = tank(wells),
+        # The vessel is one volume with several nozzles on it. A thermowell
+        # is a closed pocket in the wall, so it is not part of that volume.
+        nets = [{"name": "volume", "ports": ["N1", "N2", "N4"]}],
+        doc = """A pressure vessel: one volume reached through nozzles N1, N2 and N4.
+
+        What is on one nozzle sees the pressure at the others, so an
+        instrument on N2 measures the tank. Each well is a pocket a probe
+        reaches into and joins nothing.
+        """)
 Tube = ComponentType("hardware.Tube", pins = {"a": Line, "b": Line},
     attributes = {"length": Attribute(mm, required = True), "pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
     part = {"kind": "tube"}, part_attributes = {"dn": "dn", "pn": "pn"},
-    links = [Conductor("a", "b", kind = "tube", attributes = {"length": "length"})])
+    nets = [["a", "b"]], draw = "connection")
+Tee = ComponentType("hardware.Tee", pins = {"p1": Pin("1", Line), "p2": Pin("2", Line), "p3": Pin("3", Line)},
+    attributes = {"pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
+    part = {"kind": "tee"}, part_attributes = {"dn": "dn", "pn": "pn"},
+    nets = [["1", "2", "3"]],
+    doc = "A three-way fitting: three branches on one connected volume.")

@@ -1,12 +1,15 @@
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use pf_graph::Design;
+use pf_assemblies::{mates, Assembly};
+use pf_cli::Built;
+use pf_ir::{Design, Node};
+use serde_json::{json, Value};
 
 struct Output(PathBuf);
 
@@ -35,34 +38,104 @@ impl Drop for Output {
     }
 }
 
-#[test]
-fn stand_build_writes_matching_json_and_self_contained_html() {
-    let out = Output::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .arg("build")
-        .arg(stand())
-        .arg("-o")
-        .arg(&out.0)
+fn example(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../examples")
+        .join(name)
+}
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(name)
+}
+
+fn stand() -> PathBuf {
+    example("stand-1-configurable/plant.star")
+}
+
+fn cli(args: &[&str], source: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(args)
+        .arg(source)
         .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let design: Design =
-        serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(design.instances.len(), 59);
-    design.validate().unwrap();
-    let html = fs::read_to_string(out.0.join("index.html")).unwrap();
+        .unwrap()
+}
+
+fn build(source: &Path, out: &Path, extra: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("build")
+        .arg(source)
+        .arg("-o")
+        .arg(out)
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+/// Evaluate and derive the way the CLI does.
+fn built(source: &Path, config: &[(&str, Value)]) -> Built {
+    let options = pf_eval::EvaluateOptions {
+        config: config
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()))
+            .collect(),
+        ..Default::default()
+    };
+    let evaluated =
+        pf_eval::evaluate_with_options(source, &options).unwrap_or_else(|error| panic!("{error}"));
+    pf_cli::derive(evaluated.design, evaluated.diagnostics).unwrap()
+}
+
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+/// The JSON a build inlined into the viewer under `id`.
+fn inlined(html: &str, id: &str) -> Value {
     let data = html
-        .split("id=\"design\">")
+        .split(&format!("id=\"{id}\">"))
         .nth(1)
         .unwrap()
         .split("</script>")
         .next()
         .unwrap();
-    assert_eq!(serde_json::from_str::<Design>(data).unwrap(), design);
+    serde_json::from_str(data).unwrap()
+}
+
+fn connected(built: &Built, a: &str, b: &str) -> bool {
+    built
+        .derived
+        .nodes
+        .iter()
+        .any(|n| n.ports.iter().any(|p| p == a) && n.ports.iter().any(|p| p == b))
+}
+
+#[test]
+fn stand_build_writes_matching_json_and_self_contained_html() {
+    let out = Output::new();
+    let result = build(&stand(), &out.0, &[]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stdout)
+        .contains("built 75 instances, 156 ports, 141 nets, 14 nodes, 0 errors"));
+    let saved = read(&out.0.join("design.json"));
+    assert_eq!(saved["version"], 2);
+    // One file: the three records and the types, and what was derived.
+    for key in ["instances", "ports", "nets", "types", "derived"] {
+        assert!(saved.get(key).is_some(), "{key}");
+    }
+    for key in ["nodes", "boundaries", "mates", "findings"] {
+        assert!(saved["derived"][key].is_array(), "{key}");
+    }
+    let design: Design = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(design.instances.len(), 75);
+    design.validate().unwrap();
+    let html = fs::read_to_string(out.0.join("index.html")).unwrap();
+    assert_eq!(inlined(&html, "design"), saved);
     assert!(!html.contains("__PF_"));
     assert!(!html.contains("<script src="));
     assert!(html.contains("id=\"canvas\""));
@@ -70,26 +143,23 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
 
 #[test]
 fn html_cannot_be_terminated_by_authored_data() {
-    let mut design: Design =
-        serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
+    let mut design = built(&stand(), &[]);
     // The template's own script count is the baseline; authored data must not add one.
     let expected = pf_cli::render_html(&design)
         .unwrap()
         .matches("</script>")
         .count();
     let payload = "</script><script>alert('injected')</script>&\u{2028}__PF_APP_JS__";
-    design.instances[0].tag = Some(payload.into());
+    design.design.instances[0]
+        .attributes
+        .insert("tag".into(), payload.into());
     let html = pf_cli::render_html(&design).unwrap();
     assert!(!html.contains("<script>alert"));
     assert_eq!(html.matches("</script>").count(), expected);
-    let data = html
-        .split("id=\"design\">")
-        .nth(1)
-        .unwrap()
-        .split("</script>")
-        .next()
-        .unwrap();
-    assert_eq!(serde_json::from_str::<Design>(data).unwrap(), design);
+    assert_eq!(
+        inlined(&html, "design"),
+        serde_json::to_value(&design).unwrap()
+    );
 }
 
 #[test]
@@ -105,21 +175,19 @@ fn help_and_argument_validation_are_available() {
         .output()
         .unwrap();
     assert!(!missing.status.success());
-    let conflict = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .args(["build", "plant.star", "--demo"])
-        .output()
-        .unwrap();
-    assert!(!conflict.status.success());
+    for unknown in ["--demo", "--overlay"] {
+        let conflict = Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(["build", "plant.star", unknown])
+            .output()
+            .unwrap();
+        assert!(!conflict.status.success());
+    }
 }
 
 #[test]
 fn missing_source_fails_without_writing_artifacts() {
     let out = Output::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .args(["build", "plant.star", "-o"])
-        .arg(&out.0)
-        .output()
-        .unwrap();
+    let result = build(Path::new("plant.star"), &out.0, &[]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("cannot read source"));
     assert!(!out.0.exists());
@@ -128,66 +196,40 @@ fn missing_source_fails_without_writing_artifacts() {
 #[test]
 fn starlark_build_writes_the_evaluated_graph_and_viewer() {
     let out = Output::new();
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/parts/SolenoidValve.star");
-    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .arg("build")
-        .arg(source)
-        .arg("-o")
-        .arg(&out.0)
-        .output()
-        .unwrap();
+    let result = build(&fixture("parts/SolenoidValve.star"), &out.0, &[]);
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let graph: Design =
-        serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(graph.ports.len(), 4);
-    assert_eq!(graph.nodes.len(), 4);
+    let saved = read(&out.0.join("design.json"));
+    assert_eq!(saved["ports"].as_array().unwrap().len(), 4);
+    assert_eq!(saved["derived"]["nodes"].as_array().unwrap().len(), 4);
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
-    let data = html
-        .split("id=\"design\">")
-        .nth(1)
-        .unwrap()
-        .split("</script>")
-        .next()
-        .unwrap();
-    assert_eq!(serde_json::from_str::<Design>(data).unwrap(), graph);
+    assert_eq!(inlined(&html, "design"), saved);
     assert!(html.contains("id=\"components\""));
 }
 
 #[test]
 fn multi_file_plant_build_includes_assemblies_and_mated_faces() {
     let out = Output::new();
-    let source =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/modules/plant.star");
-    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .arg("build")
-        .arg(source)
-        .arg("-o")
-        .arg(&out.0)
-        .output()
-        .unwrap();
+    let result = build(&fixture("modules/plant.star"), &out.0, &[]);
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let graph: Design =
-        serde_json::from_slice(&fs::read(out.0.join("design.json")).unwrap()).unwrap();
-    assert_eq!(graph.mates().len(), 2);
-    assert_eq!(
-        graph
-            .instances
-            .iter()
-            .filter(|i| i.assembly.is_some())
-            .count(),
-        4
-    );
-    let node = graph
-        .nodes
+    let saved = read(&out.0.join("design.json"));
+    assert_eq!(saved["derived"]["mates"].as_array().unwrap().len(), 2);
+    let design: Design = serde_json::from_value(saved.clone()).unwrap();
+    let assemblies = design
+        .instances
+        .iter()
+        .filter(|i| i.aspects.contains_key("assembly"))
+        .count();
+    assert_eq!(assemblies, 4);
+    let nodes: Vec<Node> = serde_json::from_value(saved["derived"]["nodes"].clone()).unwrap();
+    let node = nodes
         .iter()
         .find(|n| n.ports.contains(&"plant/TT-101/TT:1".into()))
         .unwrap();
@@ -206,20 +248,14 @@ fn failed_evaluation_preserves_existing_build_artifacts() {
     let source = out.0.join("broken.star");
     fs::write(
         &source,
-        "a = Net()\nb = Line()\nComponent('X', pins = {'a': a, 'b': b}, links = [link('a', 'b')])\n",
+        "a = Net()\nb = Line()\nComponent('X', pins = {'a': a, 'b': b}, nets = [['a', 'b']])\n",
     )
     .unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .arg("build")
-        .arg(source)
-        .arg("-o")
-        .arg(&out.0)
-        .output()
-        .unwrap();
+    let result = build(&source, &out.0, &[]);
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("broken.star:3:"), "{stderr}");
-    assert!(stderr.contains("different domains"));
+    assert!(stderr.contains("cannot join fluidic pin"));
     assert_eq!(
         fs::read_to_string(out.0.join("design.json")).unwrap(),
         "previous graph"
@@ -230,44 +266,24 @@ fn failed_evaluation_preserves_existing_build_artifacts() {
     );
 }
 
-fn stand() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../examples/stand-1-configurable/plant.star")
-}
-
-fn cli(args: &[&str], source: &std::path::Path) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_pf"))
-        .args(args)
-        .arg(source)
-        .output()
-        .unwrap()
-}
-
 #[test]
 fn explicit_and_configurable_stands_preserve_physical_connectivity() {
-    let explicit =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star");
-    let explicit = pf_eval::evaluate(&explicit).unwrap();
-    let configurable = pf_eval::evaluate(&stand()).unwrap();
+    let explicit = built(&example("stand-1/plant.star"), &[]);
+    let configurable = built(&stand(), &[]);
 
-    let port_ids = |design: &Design| {
-        let mut ids: Vec<_> = design.ports.iter().map(|port| port.id.clone()).collect();
-        ids.sort();
-        ids
+    let port_ids = |design: &Design| -> Vec<String> {
+        design.ports.iter().map(|port| port.id.clone()).collect()
     };
-    assert_eq!(port_ids(&explicit), port_ids(&configurable));
+    assert_eq!(port_ids(&explicit.design), port_ids(&configurable.design));
 
     // Authored interface names may change net IDs. Connected physical port
     // membership is the stable electrical behavior consumers rely on.
-    let groups = |design: &Design| {
-        let mut groups: Vec<_> = design
+    let groups = |built: &Built| {
+        let mut groups: Vec<_> = built
+            .derived
             .nodes
             .iter()
-            .map(|node| {
-                let mut ports = node.ports.clone();
-                ports.sort();
-                ports
-            })
+            .map(|n| n.ports.clone())
             .collect();
         groups.sort();
         groups
@@ -277,114 +293,60 @@ fn explicit_and_configurable_stands_preserve_physical_connectivity() {
 }
 
 #[test]
-fn harness_findings_match_for_source_and_saved_graph_inputs() {
-    let source =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
-    let out = Output::new();
-    let built = Command::new(env!("CARGO_BIN_EXE_pf"))
-        .args(["build", source.to_str().unwrap(), "-o"])
-        .arg(&out.0)
-        .output()
-        .unwrap();
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-
-    let from_source = cli(&["findings"], &source);
-    let from_json = cli(&["findings"], &out.0.join("design.json"));
-    assert!(from_source.status.success());
-    assert!(
-        from_json.status.success(),
-        "{}",
-        String::from_utf8_lossy(&from_json.stderr)
-    );
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&from_source.stdout).unwrap(),
-        serde_json::from_slice::<serde_json::Value>(&from_json.stdout).unwrap()
-    );
-}
-
-#[test]
 fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
-    let before = pf_eval::evaluate(&stand()).unwrap();
-    let after = pf_eval::evaluate_with_options(
-        &stand(),
-        &pf_eval::EvaluateOptions {
-            config: [("n_probes".into(), serde_json::json!(2))].into(),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(before.instances.len(), 59);
-    assert_eq!(before.mates().len(), 1);
+    let before = built(&stand(), &[]);
+    let after = built(&stand(), &[("n_probes", json!(2))]);
+    assert_eq!(before.design.instances.len(), 75);
+    assert_eq!(before.derived.mates.len(), 1);
     assert_eq!(
         before
+            .design
             .instances
             .iter()
-            .filter(|i| i.assembly.is_some())
+            .filter(|i| i.aspects.contains_key("assembly"))
             .count(),
         4
     );
     for name in ["W101", "W102", "W103", "W104"] {
-        assert!(before
-            .instances
-            .iter()
-            .any(|i| i.path == format!("plant/{name}")));
+        assert!(before.design.instance(&format!("plant/{name}")).is_some());
     }
-    let delta = pf_graph::diff(&before, &after);
+    let delta = pf_ir::diff(&before.design, &after.design);
     assert!(delta.instances.removed.is_empty());
     assert!(delta.ports.removed.is_empty());
     for path in [
         "plant/TT-102",
         "plant/W105",
+        "plant/W105/1",
+        "plant/W-FIELD-1/W1/9",
         "plant/CAB-1/X1/9",
         "plant/JB-1/X2/10",
     ] {
         assert!(delta.instances.added.contains(&path.into()), "{path}");
     }
     assert!(delta.ports.added.contains(&"plant/CAB-1/A_RTD:3".into()));
+    let node = |built: &Built, port: &str| -> Node {
+        let found = built
+            .derived
+            .nodes
+            .iter()
+            .find(|n| n.ports.iter().any(|p| p == port));
+        found.unwrap().clone()
+    };
     for pin in ["1", "2"] {
         let port = format!("plant/CAB-1/A_RTD:{pin}");
-        let old = before
-            .nodes
-            .iter()
-            .find(|n| n.ports.contains(&port))
-            .unwrap();
-        let new = after
-            .nodes
-            .iter()
-            .find(|n| n.ports.contains(&port))
-            .unwrap();
-        assert_eq!(old, new);
+        assert_eq!(node(&before, &port), node(&after, &port));
     }
-    let added = after
-        .nodes
-        .iter()
-        .find(|n| n.ports.contains(&"plant/TT-102:1".into()))
-        .unwrap();
+    let added = node(&after, "plant/TT-102:1");
     assert!(added.ports.contains(&"plant/CAB-1/A_RTD:3".into()));
     assert_eq!(added.ports.len(), 16);
     // The fill valve has no unconditional path between inlet and outlet.
-    let inlet = before
-        .nodes
-        .iter()
-        .find(|n| n.ports.contains(&"plant/FV-201:a".into()))
-        .unwrap();
+    let inlet = node(&before, "plant/FV-201:a");
     assert!(inlet.ports.contains(&"plant/PR-100:outlet".into()));
     assert!(!inlet.ports.contains(&"plant/FV-201:b".into()));
-    assert_eq!(
-        after,
-        pf_eval::evaluate_with_options(
-            &stand(),
-            &pf_eval::EvaluateOptions {
-                config: [("n_probes".into(), serde_json::json!(2))].into(),
-                ..Default::default()
-            }
-        )
-        .unwrap()
-    );
+    // The tank is one volume: what is on one nozzle sees the others.
+    assert!(connected(&before, "plant/PT-101:process", "plant/FV-201:b"));
+    assert!(!connected(&before, "plant/TT-101:well", "plant/FV-201:b"));
+    assert_eq!(after, built(&stand(), &[("n_probes", json!(2))]));
 }
 
 #[test]
@@ -411,17 +373,16 @@ fn check_and_exports_share_validation_and_config() {
         &stand(),
     );
     assert!(!duplicate.status.success());
-    let graph = pf_eval::evaluate(&stand()).unwrap();
-    for (label, domain) in [
-        ("electrical", pf_graph::Domain::Electrical),
-        ("fluidic", pf_graph::Domain::Fluidic),
-    ] {
-        let result = cli(&["netlist", "--domain", label], &stand());
+    let graph = built(&stand(), &[]);
+    for domain in ["electrical", "fluidic"] {
+        let result = cli(&["netlist", "--domain", domain], &stand());
         assert!(result.status.success());
-        let nodes: Vec<pf_graph::Node> = serde_json::from_slice(&result.stdout).unwrap();
+        let nodes: Vec<Node> = serde_json::from_slice(&result.stdout).unwrap();
+        assert!(!nodes.is_empty());
         assert_eq!(
             nodes,
             graph
+                .derived
                 .nodes
                 .iter()
                 .filter(|n| n.domain == domain)
@@ -431,7 +392,7 @@ fn check_and_exports_share_validation_and_config() {
     }
     let result = cli(&["bom"], &stand());
     assert!(result.status.success());
-    let bom: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let bom: Value = serde_json::from_slice(&result.stdout).unwrap();
     let groups = bom.as_array().unwrap();
     assert_eq!(groups.len(), 4);
     let mut counted = Vec::new();
@@ -457,45 +418,85 @@ fn check_and_exports_share_validation_and_config() {
     assert_eq!(
         counted,
         graph
+            .design
             .instances
             .iter()
-            .filter(|i| i.part.is_some())
+            .filter(|i| i.aspects.contains_key("part"))
             .map(|i| i.path.clone())
             .collect::<Vec<_>>()
     );
+    // A cable is one line of the bill; its cores are what it is made of.
+    assert!(counted.contains(&"plant/W-FIELD-1/W1".to_owned()));
+    assert!(!counted
+        .iter()
+        .any(|path| path.starts_with("plant/W-FIELD-1/W1/")));
 }
 
 #[test]
-fn json_inputs_rederive_nodes_and_fail_on_diagnostics_or_invalid_references() {
+fn json_inputs_rederive_everything_and_fail_on_invalid_references() {
     let out = Output::new();
     fs::create_dir_all(&out.0).unwrap();
     let path = out.0.join("design.json");
-    let mut graph = pf_eval::evaluate(&stand()).unwrap();
-    graph.nodes.clear();
-    fs::write(&path, serde_json::to_vec(&graph).unwrap()).unwrap();
-    let result = cli(&["netlist"], &path);
-    assert!(result.status.success());
-    let nodes: Vec<pf_graph::Node> = serde_json::from_slice(&result.stdout).unwrap();
-    assert!(!nodes.is_empty());
+    let graph = built(&stand(), &[]);
+    // Only the records are read back: a saved design with no derived section,
+    // or a stale or invented one, derives the same answers.
+    let mut saved = serde_json::to_value(&graph).unwrap();
+    for derived in [
+        Value::Null,
+        json!({"nodes": [{"id": "node:invented"}], "findings": "stale"}),
+    ] {
+        saved["derived"] = derived;
+        fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let result = cli(&["netlist"], &path);
+        assert!(result.status.success());
+        let nodes: Vec<Node> = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(nodes.len(), 8);
+    }
     assert!(!cli(&["check", "--config", "n_probes=2"], &path)
         .status
         .success());
-    graph.diagnostics.push(pf_graph::Diagnostic {
-        level: pf_graph::Level::Warning,
-        at: "fixture".into(),
-        message: "example warning".into(),
-    });
-    fs::write(&path, serde_json::to_vec(&graph).unwrap()).unwrap();
-    let warning = cli(&["check"], &path);
-    assert!(warning.status.success());
-    assert!(String::from_utf8_lossy(&warning.stderr).contains("example warning"));
-    graph.diagnostics[0].level = pf_graph::Level::Error;
-    fs::write(&path, serde_json::to_vec(&graph).unwrap()).unwrap();
-    assert!(!cli(&["check"], &path).status.success());
-    graph.diagnostics.clear();
-    graph.ports[0].net = "missing".into();
-    fs::write(&path, serde_json::to_vec(&graph).unwrap()).unwrap();
-    assert!(!cli(&["bom"], &path).status.success());
+    let mut design = graph.design.clone();
+    design.ports[0].net = "missing".into();
+    fs::write(&path, serde_json::to_vec(&design).unwrap()).unwrap();
+    let broken = cli(&["bom"], &path);
+    assert!(!broken.status.success());
+    assert!(String::from_utf8_lossy(&broken.stderr).contains("unknown net missing"));
+    // A design written by kernel v1 says so, and says what to do about it.
+    let mut old = serde_json::to_value(&graph.design).unwrap();
+    old["version"] = json!(1);
+    fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let stale = cli(&["check"], &path);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("rebuild the design from its source"));
+}
+
+#[test]
+fn a_sheets_warnings_are_printed_and_carried_to_the_viewer() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let source = out.0.join("plant.star");
+    fs::write(
+        &source,
+        "Component('C')\nwarn('pin 3 is still unassigned')\n",
+    )
+    .unwrap();
+    let result = build(&source, &out.0.join("out"), &[]);
+    assert!(result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("Warning") && stderr.contains("pin 3 is still unassigned"),
+        "{stderr}"
+    );
+    let saved = read(&out.0.join("out/design.json"));
+    assert_eq!(saved["derived"]["diagnostics"][0]["level"], "warning");
+    assert_eq!(
+        saved["derived"]["diagnostics"][0]["message"],
+        "pin 3 is still unassigned"
+    );
+    fs::write(&source, "check(False, 'not ready')\n").unwrap();
+    let failed = cli(&["check"], &source);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("not ready"));
 }
 
 struct Watcher(std::process::Child);
@@ -530,7 +531,7 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     let baseline = pf_eval::evaluate_source("plant.star", "Component('baseline')").unwrap();
     fs::write(
         output.join("design.json"),
-        serde_json::to_vec(&baseline).unwrap(),
+        serde_json::to_vec(&baseline.design).unwrap(),
     )
     .unwrap();
     let errors = project.0.join("errors.log");
@@ -554,13 +555,13 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     let previous = fs::read(&json).unwrap();
     fs::write(
         &child,
-        "Component('X', pins = {'a': Net(), 'b': Line()}, links = [link('a', 'b')])\n",
+        "Component('X', pins = {'a': Net('a'), 'b': Line('b')}, nets = [['a', 'b']])\n",
     )
     .unwrap();
     wait_until(|| {
         fs::read_to_string(&errors)
             .unwrap()
-            .contains("different domains")
+            .contains("cannot join fluidic pin")
     });
     assert_eq!(fs::read(&json).unwrap(), previous);
     fs::write(&child, "Component('second')\n").unwrap();
@@ -573,14 +574,8 @@ fn watch_rebuilds_dependencies_and_recovers_from_broken_and_deleted_files() {
     fs::write(&child, "Component('third')\n").unwrap();
     wait_until(|| fs::read_to_string(&json).is_ok_and(|s| s.contains("plant/C/third")));
     let html = fs::read_to_string(output.join("index.html")).unwrap();
-    let previous = html
-        .split("id=\"previous\">")
-        .nth(1)
-        .unwrap()
-        .split("</script>")
-        .next()
-        .unwrap();
-    assert_eq!(serde_json::from_str::<Design>(previous).unwrap(), baseline);
+    let previous: Design = serde_json::from_value(inlined(&html, "previous")).unwrap();
+    assert_eq!(previous, baseline.design);
     drop(watcher);
 }
 
@@ -647,7 +642,7 @@ fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
     assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
     assert!(head.contains("Content-Type: application/json"), "{head}");
     let served: Design = serde_json::from_slice(&body).unwrap();
-    assert!(served.instances.iter().any(|i| i.path == "plant/first"));
+    assert!(served.instance("plant/first").is_some());
 
     // The output directory is not a web root: nothing outside it is reachable.
     for target in [
@@ -660,7 +655,7 @@ fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
         assert!(head.starts_with("HTTP/1.1 404"), "{target}: {head}");
     }
 
-    let status = || -> serde_json::Value {
+    let status = || -> Value {
         let (_, body) = request(&address, "/build-status.json");
         serde_json::from_slice(&body).unwrap()
     };
@@ -670,13 +665,13 @@ fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
     assert!(status()["error"].as_str().is_some_and(|s| !s.is_empty()));
     let (_, body) = request(&address, "/design.json");
     let stale: Design = serde_json::from_slice(&body).unwrap();
-    assert!(stale.instances.iter().any(|i| i.path == "plant/first"));
+    assert!(stale.instance("plant/first").is_some());
 
     fs::write(&root, "Component('second')\n").unwrap();
     wait_until(|| {
         let (_, body) = request(&address, "/design.json");
         serde_json::from_slice::<Design>(&body)
-            .is_ok_and(|design| design.instances.iter().any(|i| i.path == "plant/second"))
+            .is_ok_and(|design| design.instance("plant/second").is_some())
             && status()["state"] == "ready"
     });
     drop(watcher);
@@ -713,43 +708,29 @@ fn watch_without_serving_still_rebuilds() {
 
 #[test]
 fn stand_matches_reviewed_golden_graph() {
-    let actual = pf_eval::evaluate(&stand()).unwrap();
-    // After reviewing an intended graph change, regenerate the golden with
+    let actual = built(&stand(), &[]);
+    // After reviewing an intended change, regenerate the golden with
     // PF_UPDATE_GOLDEN=1 and review its diff like any other source change.
-    // The saved golden also carries the derived boundary read model, which the
-    // viewer's tests read; loading ignores it, so the comparison below does too.
+    // The golden is a build's whole output, records and derivations, because
+    // the viewer's tests read it too.
+    let path = fixture("stand-1.json");
     if std::env::var_os("PF_UPDATE_GOLDEN").is_some() {
-        let path =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/stand-1.json");
-        let mut saved = actual.clone();
-        saved.derive_boundaries().unwrap();
-        saved.derive_read();
-        fs::write(path, serde_json::to_string_pretty(&saved).unwrap() + "\n").unwrap();
+        fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
     }
-    let golden: Design =
-        serde_json::from_str(include_str!("../../../tests/fixtures/stand-1.json")).unwrap();
     assert_eq!(
-        actual, golden,
-        "review the graph delta before updating tests/fixtures/stand-1.json"
+        serde_json::to_value(&actual).unwrap(),
+        read(&path),
+        "review the delta before updating tests/fixtures/stand-1.json"
     );
 }
 
 #[test]
 fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baseline() {
     let out = Output::new();
-    let invoke = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_pf"))
-            .arg("build")
-            .arg(stand())
-            .arg("-o")
-            .arg(&out.0)
-            .args(extra)
-            .output()
-            .unwrap()
-    };
+    let invoke = |extra: &[&str]| build(&stand(), &out.0, extra);
     assert!(invoke(&[]).status.success());
     let baseline_path = out.0.join("design.json");
-    let baseline: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
+    let baseline = read(&baseline_path);
     let result = invoke(&[
         "--config",
         "n_probes=2",
@@ -761,45 +742,36 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +8"));
+    // Two terminals, two ferrules, two cores, a probe, a cable and its two.
+    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +12"));
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
-    let old = html
-        .split("id=\"previous\">")
-        .nth(1)
-        .unwrap()
-        .split("</script>")
-        .next()
-        .unwrap();
-    assert_eq!(serde_json::from_str::<Design>(old).unwrap(), baseline);
-    let current: Design = serde_json::from_slice(&fs::read(&baseline_path).unwrap()).unwrap();
-    assert_eq!(current.instances.len(), 67);
+    assert_eq!(inlined(&html, "previous"), baseline);
+    let current = read(&baseline_path);
+    assert_eq!(current["instances"].as_array().unwrap().len(), 87);
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
-    let expected = pf_cli::render_html_against(&current, Some(&baseline))
+    let current_built = built(&stand(), &[("n_probes", json!(2))]);
+    let mut hostile = built(&stand(), &[]);
+    let expected = pf_cli::render_html_against(&current_built, Some(&hostile))
         .unwrap()
         .matches("</script>")
         .count();
-    let mut hostile = baseline.clone();
-    hostile.instances[0].tag = Some("</script><script>alert(1)</script>__PF_DESIGN_JSON__".into());
-    let safe = pf_cli::render_html_against(&current, Some(&hostile)).unwrap();
+    hostile.design.instances[0].attributes.insert(
+        "tag".into(),
+        "</script><script>alert(1)</script>__PF_DESIGN_JSON__".into(),
+    );
+    let safe = pf_cli::render_html_against(&current_built, Some(&hostile)).unwrap();
     assert_eq!(safe.matches("</script>").count(), expected);
-    let old = safe
-        .split("id=\"previous\">")
-        .nth(1)
-        .unwrap()
-        .split("</script>")
-        .next()
-        .unwrap();
-    assert_eq!(serde_json::from_str::<Design>(old).unwrap(), hostile);
+    assert_eq!(
+        inlined(&safe, "previous"),
+        serde_json::to_value(&hostile).unwrap()
+    );
     assert!(
         !invoke(&["--against", out.0.join("missing.json").to_str().unwrap()])
             .status
             .success()
     );
     assert_eq!(fs::read_to_string(out.0.join("index.html")).unwrap(), html);
-    assert_eq!(
-        serde_json::from_slice::<Design>(&fs::read(&baseline_path).unwrap()).unwrap(),
-        current
-    );
+    assert_eq!(read(&baseline_path), current);
 }
 
 #[test]
@@ -840,14 +812,14 @@ fn scoped_config_reports_terminal_allocation_at_source() {
 
 #[test]
 fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
-    let graph = pf_eval::evaluate(&stand()).unwrap();
+    let graph = built(&stand(), &[]);
     let output = cli(&["connections"], &stand());
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report, pf_cli::connections(&graph));
     let connection = report["connections"]
         .as_array()
@@ -863,20 +835,26 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         .map(|p| p["port"].as_str().unwrap())
         .collect();
     assert_eq!(ports, ["plant/CAB-1/X1/3:a", "plant/CAB-1/X10:back.3"]);
+    // A net a component owns is not a connection between parts.
+    assert!(report["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| !row["net"].as_str().unwrap().starts_with("plant/CAB-1/X10/")));
     let core = report["conductors"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["component"] == "plant/W-FIELD-1/W1" && row["attributes"]["core"] == "3")
+        .find(|row| row["component"] == "plant/W-FIELD-1/W1/3")
         .unwrap();
     // Each end is the one port the core reaches, not a list of candidates.
-    assert_eq!(core["role"], "conductor");
-    assert_eq!(core["a"]["pin"], "A.3");
-    assert_eq!(core["b"]["pin"], "B.3");
+    assert_eq!(core["type"], "pf.Core");
+    assert_eq!(core["a"]["port"], "plant/W-FIELD-1/W1/3:a");
+    assert_eq!(core["b"]["pin"], "b");
     assert_eq!(core["attributes"]["circuit"], "fill_out");
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();
-    let report = pf_cli::connections(&branch);
+    let report = pf_cli::connections(&pf_cli::derive(branch.design, vec![]).unwrap());
     assert_eq!(report["connections"].as_array().unwrap().len(), 1);
     assert_eq!(
         report["connections"][0]["status"],
@@ -894,35 +872,22 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
 
 #[test]
 fn strip_positions_and_connector_pins_can_be_allocated_independently() {
-    let positions = serde_json::json!({"loop_p":"3", "loop_n":"2", "fill_out":"1", "fill_ret":"4", "vent_out":"5", "vent_ret":"6", "rtd1_p":"7", "rtd1_n":"8"});
-    let graph = pf_eval::evaluate_with_options(
-        &stand(),
-        &pf_eval::EvaluateOptions {
-            config: [("CAB-1.positions".into(), positions.clone())].into(),
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let positions = json!({"loop_p":"3", "loop_n":"2", "fill_out":"1", "fill_ret":"4", "vent_out":"5", "vent_ret":"6", "rtd1_p":"7", "rtd1_n":"8"});
+    let graph = built(&stand(), &[("CAB-1.positions", positions.clone())]);
+    let net_of = |port: &str| -> String {
+        let found = graph.design.ports.iter().find(|p| p.id == port).unwrap();
+        found.net.clone()
+    };
     assert_eq!(
-        graph
-            .ports
-            .iter()
-            .find(|p| p.id == "plant/CAB-1/X1/1:a")
-            .unwrap()
-            .net,
+        net_of("plant/CAB-1/X1/1:a"),
         "plant/CAB-1/net:back.fill_out"
     );
     assert_eq!(
-        graph
-            .ports
-            .iter()
-            .find(|p| p.id == "plant/CAB-1/X10:back.3")
-            .unwrap()
-            .net,
+        net_of("plant/CAB-1/X10:back.3"),
         "plant/CAB-1/net:back.fill_out"
     );
     let mut positions = positions;
-    positions["fill_out"] = serde_json::json!("10");
+    positions["fill_out"] = json!("10");
     let mut options = pf_eval::EvaluateOptions {
         config: [("CAB-1.positions".into(), positions)].into(),
         ..Default::default()
@@ -931,14 +896,13 @@ fn strip_positions_and_connector_pins_can_be_allocated_independently() {
         .unwrap_err()
         .to_string()
         .contains("outside strip capacity"));
-    options
-        .config
-        .insert("CAB-1.n_terminals".into(), serde_json::json!(10));
+    options.config.insert("CAB-1.n_terminals".into(), json!(10));
     let graph = pf_eval::evaluate_with_options(&stand(), &options).unwrap();
+    let nodes = graph.nodes().unwrap();
     for spare in ["1", "9"] {
         let a = format!("plant/CAB-1/X1/{spare}:a");
         let b = format!("plant/CAB-1/X1/{spare}:b");
-        let node = graph.nodes.iter().find(|n| n.ports.contains(&a)).unwrap();
+        let node = nodes.iter().find(|n| n.ports.contains(&a)).unwrap();
         assert_eq!(
             node.ports,
             [a, b],
@@ -949,9 +913,8 @@ fn strip_positions_and_connector_pins_can_be_allocated_independently() {
 
 #[test]
 fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths() {
-    let source =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
-    let graph = pf_eval::evaluate(&source).unwrap();
+    let source = example("harnessing/plant.star");
+    let graph = built(&source, &[]);
     let cuts = pf_cli::cutlist(&graph);
     let rows = cuts.as_array().unwrap();
     assert_eq!(rows.len(), 16); // two cables, thirteen loose wires, one sleeve
@@ -960,29 +923,17 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
             .find(|row| row["instance"] == path)
             .unwrap_or_else(|| panic!("no cut for {path}"))
     };
+    // A cable is cut once. Its cores, screen and drain repeat its length and
+    // are not cuts of their own.
     let cable = row("plant/DATA-LINK/W1");
-    assert_eq!(
-        cable["length"],
-        serde_json::json!({"value":2500,"unit":"mm"})
-    );
-    assert!(cable["route"].is_null(), "nobody routed DATA-LINK");
-    // A cut is what someone orders and a route is what the harness has to
-    // cross. Both are reported, and neither is derived from the other: W5 is
-    // cut short of its own run, and the cut list says both numbers plainly.
+    assert_eq!(cable["length"], json!({"value":2500,"unit":"mm"}));
+    assert_eq!(cable["part"]["mpn"], "9842");
+    assert!(rows.iter().all(|row| !row["instance"]
+        .as_str()
+        .unwrap()
+        .starts_with("plant/DATA-LINK/W1/")));
     let short = row("plant/SPLIT-HARNESS/W5");
-    assert_eq!(
-        short["length"],
-        serde_json::json!({"value":900,"unit":"mm"})
-    );
-    assert_eq!(
-        short["route"],
-        serde_json::json!({"assembly": "plant/SPLIT-HARNESS", "sections": ["S1", "S3"],
-            "length": {"value": 1100.0, "unit": "mm"}})
-    );
-    assert!(
-        row("plant/SPLIT-HARNESS/W6")["route"].is_null(),
-        "hardware no section carries has no route to report"
-    );
+    assert_eq!(short["length"], json!({"value":900,"unit":"mm"}));
     let parts = pf_cli::bom(&graph);
     let breakout = parts
         .as_array()
@@ -996,23 +947,22 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
         .iter()
         .find(|item| item["quantity"] == 3)
         .unwrap();
-    assert_eq!(
-        red["total_length"],
-        serde_json::json!({"value":1200.0,"unit":"mm"})
-    );
+    assert_eq!(red["total_length"], json!({"value":1200.0,"unit":"mm"}));
     let connections = pf_cli::connections(&graph);
-    let kinds: Vec<_> = connections["conductors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["kind"].as_str().unwrap())
-        .collect();
-    assert!(kinds.contains(&"shield"));
-    assert!(kinds.contains(&"drain"));
+    let conductors = connections["conductors"].as_array().unwrap();
+    let of = |path: &str| {
+        conductors
+            .iter()
+            .find(|row| row["component"] == path)
+            .unwrap_or_else(|| panic!("no conductor {path}"))
+    };
+    assert_eq!(of("plant/DATA-LINK/W1/S")["type"], "pf.Screen");
+    assert_eq!(of("plant/DATA-LINK/W1/D")["attributes"]["shield"], "S");
+    assert_eq!(of("plant/SPLIT-HARNESS/W5")["type"], "hardware.DemoWire05");
     let output = cli(&["cutlist"], &source);
     assert!(output.status.success());
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
         cuts
     );
 }
@@ -1055,9 +1005,10 @@ fn watch_rebuilds_when_a_shared_library_changes() {
             .and_then(|bytes| serde_json::from_slice::<Design>(&bytes).ok())
             .is_some_and(|graph| {
                 graph.instances.iter().any(|instance| {
-                    instance.part.as_ref().is_some_and(|part| {
-                        part.attrs.get("kind") == Some(&serde_json::json!(kind))
-                    })
+                    instance
+                        .aspects
+                        .get("part")
+                        .is_some_and(|part| part["kind"] == kind)
                 })
             })
     };
@@ -1075,77 +1026,65 @@ fn watch_rebuilds_when_a_shared_library_changes() {
 
 #[test]
 fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
-    let source =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
+    // A requirement nobody checks is never a pass.
+    let source = example("cabinet-io/plant.star");
     let output = cli(&["check"], &source);
-    assert!(output.status.success(), "an incomplete design still builds");
+    assert!(output.status.success(), "an unchecked design still builds");
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("checks failed"), "{text}");
-    assert!(text.contains("insufficient"), "{text}");
-    // The wrong key is refused even though the contact counts and genders line up.
     assert!(
-        text.contains("demo-4/plug/B does not state that it mates with"),
+        text.contains("not validated: stated requirements were not checked"),
         "{text}"
     );
-    // Gauge alone does not clear a contact.
     assert!(
-        text.contains("the conductor states no insulation diameter"),
+        text.contains("0 passed, 0 failed, 3 insufficient"),
         "{text}"
     );
-
-    // The stand states no mating interfaces at all. That is not a pass.
-    let stand = cli(&["check"], &stand());
-    let text = String::from_utf8(stand.stdout).unwrap();
     assert!(
-        text.contains("not validated: specifications are missing"),
+        text.contains("plant states \"voltage-drop\", and no check engine present implements it"),
         "{text}"
     );
     assert!(!text.contains("all applicable checks passed"), "{text}");
 
+    // A design that states nothing has had nothing applied to it, which is
+    // not a pass either. Connector fit and wire fit are checks; no check
+    // engine is part of this build.
+    for quiet in ["harnessing/plant.star", "stand-1-configurable/plant.star"] {
+        let text = String::from_utf8(cli(&["check"], &example(quiet)).stdout).unwrap();
+        assert!(text.contains("no engineering checks applied"), "{text}");
+        assert!(!text.contains("all applicable checks passed"), "{text}");
+    }
     let findings = cli(&["findings"], &source);
-    let rows: serde_json::Value = serde_json::from_slice(&findings.stdout).unwrap();
-    assert!(rows
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|row| row["outcome"] == "not-applicable"));
+    let rows: Value = serde_json::from_slice(&findings.stdout).unwrap();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row["outcome"] == "insufficient"));
+    assert_eq!(rows[0]["subjects"].as_array().unwrap().len(), 4);
+    assert_eq!(rows[1]["domains"], json!(["electrical"]));
 }
 
 #[test]
-fn source_and_saved_graph_rebuild_the_same_harness_findings() {
-    let source =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/harnessing/plant.star");
-    let mut design = pf_eval::evaluate(&source).unwrap();
+fn source_and_saved_design_rebuild_the_same_findings() {
+    let source = example("cabinet-io/plant.star");
+    let out = Output::new();
+    let result = build(&source, &out.0, &[]);
     assert!(
-        design
-            .findings
-            .iter()
-            .all(|f| !f.check.starts_with("route-")),
-        "the standalone evaluator does not depend on harness analysis"
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
     );
     let expected = cli(&["findings"], &source);
     assert!(expected.status.success());
-    let expected: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
-    assert!(expected
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|f| f["check"] == "route-length"));
+    let expected: Value = serde_json::from_slice(&expected.stdout).unwrap();
+    assert_eq!(
+        read(&out.0.join("design.json"))["derived"]["findings"],
+        expected
+    );
 
-    // Serialized derived findings are untrusted; stale records must be replaced.
-    design.findings = vec![pf_graph::Finding {
-        id: "route-length:stale".into(),
-        check: "route-length".into(),
-        outcome: pf_graph::Outcome::Pass,
-        at: vec![],
-        message: "stale finding".into(),
-        subjects: vec![],
-        coverage: vec![],
-        domains: vec![],
-    }];
-    let temp = Output::new();
-    fs::create_dir_all(&temp.0).unwrap();
-    let saved = temp.0.join("design.json");
+    // Saved findings are untrusted; stale records are replaced, not read.
+    let saved = out.0.join("design.json");
+    let mut design = read(&saved);
+    design["derived"]["findings"] = json!([{"id": "isolated:stale", "check": "isolated",
+        "outcome": "pass", "subjects": [], "message": "stale finding"}]);
     fs::write(&saved, serde_json::to_vec(&design).unwrap()).unwrap();
     let actual = cli(&["findings"], &saved);
     assert!(
@@ -1153,21 +1092,14 @@ fn source_and_saved_graph_rebuild_the_same_harness_findings() {
         "{}",
         String::from_utf8_lossy(&actual.stderr)
     );
-    let actual: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
+    let actual: Value = serde_json::from_slice(&actual.stdout).unwrap();
     assert_eq!(actual, expected);
 }
 
 #[test]
 fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../examples/stand-showcase/plant.star");
-    let before = pf_eval::evaluate(&source).unwrap();
-    let connected = |design: &Design, a: &str, b: &str| {
-        design
-            .nodes
-            .iter()
-            .any(|n| n.ports.iter().any(|p| p == a) && n.ports.iter().any(|p| p == b))
-    };
+    let source = example("stand-showcase/plant.star");
+    let before = built(&source, &[]);
     for (field, card) in [
         ("plant/TT-101:1", "plant/CAB-1/K2:1"),
         ("plant/TT-101:2", "plant/CAB-1/K2:2"),
@@ -1181,107 +1113,67 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
     }
     assert!(!connected(&before, "plant/FV-201:a", "plant/FV-201:b"));
     assert!(!connected(&before, "plant/TT-101:1", "plant/TT-101:2"));
-    assert!(!connected(
+    // A fuse conducts as shipped, so the supply reaches what is behind it.
+    assert!(connected(
         &before,
         "plant/CAB-1/X1.F1:1",
         "plant/CAB-1/X1.F1:2"
     ));
-    assert!(before
-        .findings
-        .iter()
-        .all(|f| f.outcome != pf_graph::Outcome::Fail));
-    assert_eq!(before.mates().len(), 3);
+    assert!(connected(
+        &before,
+        "plant/PS-1:+",
+        "plant/CAB-1/K1:Up +24 V"
+    ));
+    // Each Belden screen is landed at the cabinet end on the bond stud, and
+    // its far end is at that potential with nothing else on it.
+    assert!(connected(
+        &before,
+        "plant/W-FIELD-1/W1/S:b",
+        "plant/W-FIELD-1/SHIELD-BOND:PE"
+    ));
+    assert_eq!(before.derived.mates.len(), 3);
+    assert_eq!(mates(&before.design).unwrap(), before.derived.mates);
 
-    let added = pf_eval::evaluate_with_options(
-        &source,
-        &pf_eval::EvaluateOptions {
-            config: [("second_probe".into(), serde_json::json!(true))].into(),
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let added = built(&source, &[("second_probe", json!(true))]);
     assert!(connected(&added, "plant/TT-102:1", "plant/CAB-1/K2:5"));
     assert!(connected(&added, "plant/TT-102:2", "plant/CAB-1/K2:6"));
     let original_rtd = before
+        .derived
         .nodes
         .iter()
         .find(|n| n.ports.contains(&"plant/TT-101:1".into()))
         .unwrap();
-    assert!(added.nodes.iter().any(|n| n.ports == original_rtd.ports));
+    assert!(added
+        .derived
+        .nodes
+        .iter()
+        .any(|n| n.ports == original_rtd.ports));
 
-    let revised = pf_eval::evaluate_with_options(
+    let revised = built(
         &source,
-        &pf_eval::EvaluateOptions {
-            config: [
-                ("include_position".into(), serde_json::json!(false)),
-                ("CAB-1.vent_channel".into(), serde_json::json!(3)),
-                ("W-FIELD-1.longer".into(), serde_json::json!(true)),
-                ("larger_tank".into(), serde_json::json!(true)),
-            ]
-            .into(),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(!revised.instances.iter().any(|i| i.path == "plant/ZS-201"));
+        &[
+            ("include_position", json!(false)),
+            ("CAB-1.vent_channel", json!(3)),
+            ("W-FIELD-1.longer", json!(true)),
+            ("larger_tank", json!(true)),
+        ],
+    );
+    assert!(revised.design.instance("plant/ZS-201").is_none());
     assert!(!revised
+        .design
         .instances
         .iter()
         .any(|i| i.path.starts_with("plant/W106")));
     assert!(connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:2"));
     assert!(!connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:5"));
-    assert!(revised
-        .findings
-        .iter()
-        .all(|f| f.outcome != pf_graph::Outcome::Fail));
     assert_ne!(pf_cli::bom(&before), pf_cli::bom(&revised));
-}
-
-#[test]
-fn an_overlay_merges_before_derivation_and_records_its_source() {
-    let out = Output::new();
-    fs::create_dir_all(&out.0).unwrap();
-    let overlay = out.0.join("bench.json");
-    fs::write(
-        &overlay,
-        r#"{"source": "bench measurement", "instances": {"W-FIELD-1/W1": {"attributes": {"length": {"value": 17500, "unit": "mm"}}}}}"#,
+    let cable = revised.design.instance("plant/W-FIELD-1/W1").unwrap();
+    assert_eq!(cable.attributes["length"]["value"], 6500);
+    let assembly: Assembly = pf_assemblies::aspect(
+        revised.design.instance("plant/W-FIELD-1").unwrap(),
+        "assembly",
     )
+    .unwrap()
     .unwrap();
-    let build = |name: &str| {
-        Command::new(env!("CARGO_BIN_EXE_pf"))
-            .arg("build")
-            .arg(stand())
-            .arg("--overlay")
-            .arg(&overlay)
-            .arg("-o")
-            .arg(out.0.join(name))
-            .output()
-            .unwrap()
-    };
-    let result = build("site");
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let design: Design =
-        serde_json::from_slice(&fs::read(out.0.join("site/design.json")).unwrap()).unwrap();
-    let cable = design
-        .instances
-        .iter()
-        .find(|i| i.path == "plant/W-FIELD-1/W1")
-        .unwrap();
-    assert_eq!(cable.attributes["length"]["value"], 17500);
-    assert_eq!(
-        cable.provenance["attributes.length"].by,
-        "bench measurement"
-    );
-    fs::write(
-        &overlay,
-        r#"{"instances": {"NOWHERE": {"attributes": {"x": 1}}}}"#,
-    )
-    .unwrap();
-    let result = build("bad");
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("overlay instance"));
+    assert_eq!(assembly.kind, pf_assemblies::AssemblyKind::Harness);
 }

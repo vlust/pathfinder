@@ -1,10 +1,84 @@
-"""Assembly declarations on the module being evaluated."""
-load("@pf/_builtins", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness", _Skid = "Skid", _Layout = "Layout")
-Board = _Board
-Cabinet = _Cabinet
-Harness = _Harness
-Skid = _Skid
+"""What a module says about itself: the assembly it is built as, how a viewer
+names and draws it, and the constraints it states.
 
-# Where an assembly's hardware sits and how it is routed, as opposed to what it
-# is connected to. See @pf/routing.star for the helpers that author one.
-Layout = _Layout
+Each of these is an aspect of the module being evaluated. The kernel stores
+an aspect under its name and reads none of it; the crate that owns one does.
+"""
+load("@pf/drawing.star", "symbol_uses")
+
+def _assembly(kind, attrs):
+    aspect("assembly", {"kind": kind} | attrs)
+
+def Board(**attrs):
+    """This module is built as one printed circuit board."""
+    _assembly("board", attrs)
+
+def Cabinet(**attrs):
+    """This module is built as one cabinet or enclosure."""
+    _assembly("cabinet", attrs)
+
+def Harness(**attrs):
+    """This module is built as one harness."""
+    _assembly("harness", attrs)
+
+def Skid(**attrs):
+    """This module is built as one skid or stand."""
+    _assembly("skid", attrs)
+
+_LENSES = ["overview", "electrical", "fluidic"]
+
+def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol = None):
+    """How a viewer names and draws this module: what it is called (`kind`),
+    what it is for, the drawing it opens on (`lens`), whether a parent draws
+    it as a `box` or a `connection`, and its symbol.
+    """
+    stated = {}
+    for key, value in [("kind", kind), ("purpose", purpose), ("lens", lens), ("draw", draw)]:
+        if value != None:
+            if type(value) != "string" or not value.strip():
+                fail("Presentation %s must not be empty" % key)
+            stated[key] = value.strip()
+    if "draw" in stated and stated["draw"] not in ["box", "connection"]:
+        fail("unknown Presentation draw %r; expected box or connection" % draw)
+    if "lens" in stated and stated["lens"] not in _LENSES:
+        fail("unknown Presentation lens %r; expected %s" % (lens, ", ".join(_LENSES)))
+    if symbol != None:
+        # A module's contacts are its io, which the drawing resolves; an
+        # anchor that reaches nothing falls back to a labelled box.
+        stated["symbol"] = symbol_uses(symbol)
+    if not stated:
+        fail("Presentation needs kind, purpose, lens, draw, or symbol")
+    aspect("presentation", stated)
+
+_SUBJECTS = ["component", "module_instance", "port", "net"]
+
+def require(check, at, **params):
+    """State a requirement on this module: a named check, what it is about
+    (components, modules, ports, port groups, or nets), and its parameters.
+    A check engine verifies it; a check nobody implements is reported
+    insufficient rather than passed.
+    """
+    if type(check) != "string" or not check.strip():
+        fail("require needs a check name")
+    subjects = []
+    pending = [at]
+    for _ in range(10000):
+        if not pending:
+            break
+        item = pending.pop(0)
+        if type(item) == "list":
+            pending = item + pending
+        elif type(item) == "port_group":
+            subjects.extend([item[key] for key in dir(item)])
+        elif type(item) in _SUBJECTS:
+            subjects.append(item)
+        else:
+            fail("require at= takes components, modules, ports, port groups, or nets; got " + type(item))
+    if not subjects:
+        fail("require needs at least one subject")
+    aspect("requirements", {"check": check.strip(), "at": subjects} |
+           ({"params": params} if params else {}), append = True)
+
+def Part(**fields):
+    """Purchased-part identity: the `part` aspect of a component, as data."""
+    return fields

@@ -1,0 +1,251 @@
+//! The typed layer one step above the kernel: the words the kernel stores
+//! and never enumerates, the aspect types every tool shares, and the mated
+//! pairs the viewer draws from.
+//!
+//! The kernel keeps an aspect as JSON under a name and reads none of it. The
+//! types here are what that JSON means. Each parses with `TryFrom<&Value>`
+//! and fails loudly on what it does not understand.
+
+mod findings;
+mod mating;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use pf_ir::{Attributes, Design, Instance};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
+pub use mating::{
+    mates, ContactRole, ContactSpec, Face, Gender, HousingRole, Mate, Mating, Quantity,
+};
+
+/// An aspect that does not say what its owner expects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AspectError {
+    /// The aspect, and the instance once the caller knows it.
+    pub at: String,
+    pub message: String,
+}
+
+impl AspectError {
+    pub(crate) fn new(at: impl Into<String>, message: impl fmt::Display) -> Self {
+        Self {
+            at: at.into(),
+            message: message.to_string(),
+        }
+    }
+
+    fn on(mut self, instance: &str) -> Self {
+        self.at = format!("{instance}: {}", self.at);
+        self
+    }
+}
+
+impl fmt::Display for AspectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.at, self.message)
+    }
+}
+
+impl std::error::Error for AspectError {}
+
+/// A closed set of words, serialised lowercase: the kernel stores the word
+/// and a Rust consumer gets the variant.
+macro_rules! words {
+    ($(#[$doc:meta])* $name:ident, $what:literal { $($variant:ident => $word:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        #[non_exhaustive]
+        pub enum $name { $($variant),+ }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$variant => $word),+ }
+            }
+        }
+
+        impl TryFrom<&str> for $name {
+            type Error = AspectError;
+            fn try_from(word: &str) -> Result<Self, AspectError> {
+                match word {
+                    $($word => Ok($name::$variant),)+
+                    other => Err(AspectError::new(
+                        $what,
+                        format!("unknown {} {other:?}; expected {}", $what, [$($word),+].join(", ")),
+                    )),
+                }
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+words! {
+    /// Which physical unit a module is built as.
+    AssemblyKind, "assembly kind" {
+        Board => "board", Cabinet => "cabinet", Harness => "harness", Skid => "skid",
+    }
+}
+
+words! {
+    /// What a port carries. The kernel only ever compares these for equality.
+    Domain, "domain" {
+        Electrical => "electrical", Fluidic => "fluidic",
+    }
+}
+
+/// The drawing lenses a presentation may open on or attach a symbol to.
+pub const LENSES: [&str; 3] = ["overview", "electrical", "fluidic"];
+
+fn parse<T: serde::de::DeserializeOwned>(aspect: &str, value: &Value) -> Result<T, AspectError> {
+    T::deserialize(value).map_err(|error| AspectError::new(aspect, error))
+}
+
+/// The `part` aspect: purchased-part identity. Fields stay open, because a
+/// purchased part and a generic cable specification say different things.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Part(pub Attributes);
+
+impl Part {
+    pub fn kind(&self) -> Option<&str> {
+        self.0.get("kind")?.as_str()
+    }
+}
+
+impl TryFrom<&Value> for Part {
+    type Error = AspectError;
+    fn try_from(value: &Value) -> Result<Self, AspectError> {
+        parse("part", value)
+    }
+}
+
+/// The `assembly` aspect: the module is built as one physical unit of `kind`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Assembly {
+    pub kind: AssemblyKind,
+    /// What the unit's own sheet says about it: its name, anything else.
+    #[serde(flatten)]
+    pub attrs: Attributes,
+}
+
+impl TryFrom<&Value> for Assembly {
+    type Error = AspectError;
+    fn try_from(value: &Value) -> Result<Self, AspectError> {
+        parse("assembly", value)
+    }
+}
+
+/// How a parent drawing shows an instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Draw {
+    Box,
+    Connection,
+}
+
+/// An instance's use of a drawn symbol. The geometry itself is the viewer's
+/// to read and to check: it is found under this name in the instance's type
+/// record, or given here when the drawing was made for this instance alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SymbolUse {
+    pub name: String,
+    /// Which contact each anchor reaches. An anchor with no entry reaches
+    /// the contact of its own name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub anchors: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<Value>,
+}
+
+/// The `presentation` aspect: how a viewer names and draws an instance. Every
+/// field is optional and a viewer falls back to what the records say.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Presentation {
+    /// What the instance is called in prose: "terminal strip", "cable".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// The drawing a module opens on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<Draw>,
+    /// Symbols by "default" or by the lens they apply to.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub symbol: BTreeMap<String, SymbolUse>,
+    /// Physical views of the instance's type, by name in the type record.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub representations: Vec<String>,
+}
+
+impl TryFrom<&Value> for Presentation {
+    type Error = AspectError;
+    fn try_from(value: &Value) -> Result<Self, AspectError> {
+        let presentation: Presentation = parse("presentation", value)?;
+        let known = |view: &str| LENSES.contains(&view);
+        if let Some(lens) = presentation.lens.as_deref().filter(|lens| !known(lens)) {
+            return Err(AspectError::new(
+                "presentation",
+                format!("unknown lens {lens:?}; expected {}", LENSES.join(", ")),
+            ));
+        }
+        if let Some(view) = presentation
+            .symbol
+            .keys()
+            .find(|view| *view != "default" && !known(view))
+        {
+            return Err(AspectError::new(
+                "presentation",
+                format!(
+                    "unknown symbol view {view:?}; expected default, {}",
+                    LENSES.join(", ")
+                ),
+            ));
+        }
+        Ok(presentation)
+    }
+}
+
+/// Read one aspect of an instance as its owner's type. Absent is `None`; a
+/// value its owner cannot read is an error that names the instance.
+pub fn aspect<'a, T>(instance: &'a Instance, name: &str) -> Result<Option<T>, AspectError>
+where
+    T: TryFrom<&'a Value, Error = AspectError>,
+{
+    instance
+        .aspects
+        .get(name)
+        .map(|value| T::try_from(value).map_err(|error| error.on(&instance.path)))
+        .transpose()
+}
+
+/// Parse every aspect this crate owns, on every instance, and say where the
+/// first one that does not read is. The kernel never looks; a build that
+/// wants loud failures calls this.
+pub fn check(design: &Design) -> Result<(), AspectError> {
+    for instance in &design.instances {
+        aspect::<Part>(instance, "part")?;
+        if aspect::<Assembly>(instance, "assembly")?.is_some()
+            && instance.kind != pf_ir::InstanceKind::Module
+        {
+            return Err(AspectError::new("assembly", "an assembly is a module").on(&instance.path));
+        }
+        aspect::<Presentation>(instance, "presentation")?;
+        aspect::<Requirements>(instance, "requirements")?;
+    }
+    mates(design).map(|_| ())
+}

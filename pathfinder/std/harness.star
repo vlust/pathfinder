@@ -1,10 +1,16 @@
 """Physical cable definitions: cores, twist groups, screens, and drain wires.
 
-Pairs describe construction, never electrical continuity. Shield and drain
-segments are real conductors with separately connectable ends.
+A cable with several conductors is a module of core components, built by
+@pf/Cable.star; a single wire is one component with one net. Pairs describe
+construction, never electrical continuity. A screen and its drain wire are
+real conductors, at one potential along their whole length: the cable exposes
+each screen end once, and the drain is internal to it.
 """
-load("@pf/components.star", "ComponentType", "Attribute", "Pin", "Conductor", "Screen", "Contact")
+load("@pf/components.star", "ComponentType", "Attribute")
 load("@pf/colours.star", _colour = "colour")
+load("@pf/text.star", "clean")
+
+_Cable = Module("@pf/Cable.star")
 
 def Core(colour, gauge, insulation = None):
     # A core states a code the viewer can actually paint, so an unreadable
@@ -19,7 +25,33 @@ def Core(colour, gauge, insulation = None):
         fail("core insulation diameter must be a positive mm value")
     return {"colour": checked, "gauge": gauge} | ({"insulation": insulation} if insulation != None else {})
 
-def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}, datasheet = None, doc = None, pin_names = {}):
+def _wire(type_name, core, part, datasheet, doc):
+    """One conductor and nothing else: a component, with one net."""
+    fixed = {"colour": Attribute(str, default = core["colour"], allowed = [core["colour"]]),
+             "gauge": Attribute(awg if core["gauge"].unit == "AWG" else mm2,
+                                default = core["gauge"], allowed = [core["gauge"]])}
+    if "insulation" in core:
+        fixed["insulation"] = Attribute(mm, default = core["insulation"], allowed = [core["insulation"]])
+    Constructor = ComponentType(type_name, pins = {"a": Net, "b": Net}, nets = [["a", "b"]],
+        attributes = {"length": Attribute(mm, required = True)} | fixed,
+        part = part, datasheet = datasheet, doc = doc, draw = "connection")
+
+    def instantiate(name, length = None, tag = None, a = None, b = None):
+        if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
+            fail(type_name + ": length must be positive mm")
+        ends = {key: value for key, value in [("a", a), ("b", b)] if value != None}
+        return Constructor(name, length = length, tag = tag, **ends)
+
+    return instantiate
+
+def CableType(type_name, cores, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None, pin_names = {}):
+    """Define a cable product: its cores, how they are twisted and screened.
+
+    The result is a constructor. `pin_names` gives each conductor end a
+    parameter, `{"a1": "A.1", "b1": "B.1", "aS": "A.S"}`, so a sheet connects
+    `a1 = ...`; an end with no parameter is reached through `pins = {"A.1":
+    ...}`. A cable of one core and no screen is a wire, with ends `a` and `b`.
+    """
     if not cores:
         fail("a cable needs at least one core")
     pair_for = {}
@@ -30,57 +62,68 @@ def CableType(type_name, cores, pairs = {}, shields = {}, jacket = "", part = {}
             if core not in cores or core in pair_for:
                 fail("unknown or multiply paired core: " + core)
             pair_for[core] = pair
-    all_ids = list(cores)
-    for screen, spec in shields.items():
-        if any([key not in ["cores", "layers", "drain", "drain_gauge"] for key in spec]):
-            fail("undeclared shield construction attribute")
-        if screen in all_ids:
-            fail("duplicate cable conductor: " + screen)
-        all_ids.append(screen)
-        if not spec.get("cores") or not all([core in cores for core in spec["cores"]]):
-            fail("shield must identify the cores it encloses")
-        if not spec.get("layers") or not all([layer in ["foil", "braid"] for layer in spec["layers"]]):
-            fail("shield layers must be foil or braid")
-        drain = spec.get("drain")
-        if drain != None:
-            if drain in all_ids:
-                fail("duplicate cable conductor: " + drain)
-            all_ids.append(drain)
-            Core("SN", spec.get("drain_gauge"))
-    if not all([type(pin) == "string" and pin and not any([c in pin for c in ["/", ":", ".", "#"]]) for pin in all_ids]):
-        fail("cable conductor IDs must be simple nonempty strings")
-    links = []
+    conductors = {}
+    drains = []
     for core, spec in cores.items():
-        checked = Core(spec["colour"], spec["gauge"])
-        links.append(Conductor("A." + core, "B." + core, kind = "core", attributes = {"length": "length"},
-            fixed = {"core": core, "colour": checked["colour"], "gauge": spec["gauge"]} |
-            ({"insulation": spec["insulation"]} if "insulation" in spec else {}) |
-            ({"pair": pair_for[core]} if core in pair_for else {})))
-    for screen, spec in shields.items():
-        links.append(Screen("A." + screen, "B." + screen, attributes = {"length": "length"},
-            fixed = {"shield": screen, "layers": spec["layers"], "cores": spec["cores"]}))
+        checked = Core(spec["colour"], spec["gauge"], spec.get("insulation"))
+        conductors[core] = {"id": core, "kind": "core"} | checked | ({"pair": pair_for[core]} if core in pair_for else {})
+    for screen, spec in screens.items():
+        if any([key not in ["cores", "layers", "drain", "drain_gauge"] for key in spec]):
+            fail("undeclared screen construction attribute")
+        if screen in conductors or screen in drains:
+            fail("duplicate cable conductor: " + screen)
+        if not spec.get("cores") or not all([core in cores for core in spec["cores"]]):
+            fail("a screen must identify the cores it encloses")
+        if not spec.get("layers") or not all([layer in ["foil", "braid"] for layer in spec["layers"]]):
+            fail("screen layers must be foil or braid")
+        conductors[screen] = {"id": screen, "kind": "screen", "layers": spec["layers"], "cores": spec["cores"]}
         drain = spec.get("drain")
         if drain != None:
-            links.append(Conductor("A." + drain, "B." + drain, kind = "drain", attributes = {"length": "length"},
-                fixed = {"core": drain, "shield": screen, "gauge": spec["drain_gauge"]}))
-            links.append(Contact("A." + screen, "A." + drain, kind = "shield-bond"))
-    physical_pins = [end + "." + pin for end in ["A", "B"] for pin in all_ids]
+            if drain in conductors or drain in drains:
+                fail("duplicate cable conductor: " + drain)
+            drains.append(drain)
+            conductors[screen]["drain"] = {"id": drain} | Core("SN", spec.get("drain_gauge"))
+    if not all([type(id) == "string" and id and not any([c in id for c in ["/", ":", ".", "#"]]) for id in list(conductors) + drains]):
+        fail("cable conductor IDs must be simple nonempty strings")
+    spec = {"cores": cores, "pairs": pairs, "screens": screens, "jacket": jacket}
+    stated = {"kind": "cable", "type": type_name, "spec": spec} | part | \
+             ({"datasheet": datasheet} if datasheet != None else {}) | \
+             ({"doc": clean(doc)} if clean(doc) != None else {})
+    if len(conductors) == 1 and not screens:
+        if pin_names:
+            fail(type_name + ": a single wire's ends are a and b; it takes no pin_names")
+        return _wire(type_name, list(cores.values())[0], {"kind": "cable", "spec": spec} | part, datasheet, doc)
+
+    ends = [end + "." + id for end in ["A", "B"] for id in conductors]
     names = dict(pin_names)
-    if any([physical not in physical_pins for physical in names.values()]):
-        fail("cable pin_names refers to an unknown physical pin")
+    if any([physical not in ends for physical in names.values()]):
+        fail("cable pin_names refers to an unknown conductor end; a drain is internal to its screen")
     if len(names.values()) != len({physical: True for physical in names.values()}):
-        fail("cable pin_names assigns a physical pin more than once")
-    # Leave unaliased markings available through the physical pins dictionary.
-    if any([parameter in physical_pins for parameter in names]):
-        fail("cable pin_names must not shadow physical markings")
-    declared = {physical: Net for physical in physical_pins if physical not in names.values()} | {
-        parameter: Pin(physical, Net) for parameter, physical in names.items()}
-    Constructor = ComponentType(type_name, pins = declared,
-        attributes = {"length": Attribute(mm, required = True)},
-        part = {"kind": "cable", "spec": {"cores": cores, "pairs": pairs, "shields": shields, "jacket": jacket}} | part,
-        datasheet = datasheet, doc = doc, links = links)
+        fail("cable pin_names assigns a conductor end more than once")
+    if any([parameter in ends or parameter in ["name", "pins", "length", "tag"] for parameter in names]):
+        fail("cable pin_names must not shadow conductor ends or constructor parameters")
+    Ends = interface(**{id: Net for id in conductors})
+
     def instantiate(name, pins = {}, length = None, tag = None, **connections):
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
-        return Constructor(name, pins = pins, length = length, tag = tag, **connections)
+        landed = {"A": {}, "B": {}}
+        for parameter, value in connections.items():
+            if parameter not in names:
+                fail(type_name + ": unknown parameter " + parameter + "; expected " + ", ".join(sorted(names)))
+            if names[parameter] in pins:
+                fail(type_name + ": " + names[parameter] + " supplied through both pins and " + parameter)
+        for physical, value in list(pins.items()) + [(names[p], v) for p, v in connections.items()]:
+            if physical not in ends:
+                fail(type_name + ": unknown conductor end " + str(physical))
+            end, id = physical.split(".", 1)
+            landed[end][id] = value
+        # An end nobody landed still has a potential of its own, named after
+        # the cable, the end and the conductor.
+        return _Cable(name, ITF = Ends, conductors = conductors, length = length,
+            A = Ends([name, "A"], **landed["A"]), B = Ends([name, "B"], **landed["B"]),
+            part = stated, tag = tag,
+            purpose = ("%d cores" % len(cores)) + (", screened" if screens else "") +
+                      (", %s jacket" % jacket if jacket else ""))
+
     return instantiate

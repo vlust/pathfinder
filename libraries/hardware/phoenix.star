@@ -5,9 +5,9 @@ IC is the inverted pin-contact counterpart to the MSTB socket-contact plug.
 Cavities 1..4 are assembly-applied position IDs, not claimed moulded markings.
 Faces are schematic grids: orientation and outline are not production drawings.
 """
-load("@pf/components.star", "ComponentType", "Pin", "Contact")
+load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "connector_faces")
-load("@pf/specs.star", "ContactSpec", "MatingInterface", "interface_id")
+load("@pf/specs.star", "ContactSpec", "Mating", "face_id")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
@@ -19,18 +19,19 @@ def _housing(mpn, role, contact_role, url):
                {"back" + c: Pin("back." + c, Net) for c in _CAVITIES},
         part = Part(kind = "pluggable-terminal", manufacturer = "Phoenix Contact", mpn = mpn),
         datasheet = url,
-        links = [Contact("face." + c, "back." + c, kind = "contact") for c in _CAVITIES],
+        nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _CAVITIES],
         representations = connector_faces("phoenix." + mpn, _CAVITIES, 4,
             pitch = 5.08, keyed = False, mating_port = "face.", wire_port = "back.",
             source = "Schematic grid at catalogue pitch; assembly position IDs 1..4; not a manufacturer orientation drawing"),
-        mating = MatingInterface(family = _FAMILY, role = role, cavities = _CAVITIES,
-            mates_with = [interface_id(_FAMILY, opposite)],
+        mating = Mating(face = ["face." + c for c in _CAVITIES],
+            family = _FAMILY, role = role, cavities = _CAVITIES,
+            mates_with = [face_id(_FAMILY, opposite)],
             correspondence = {c: c for c in _CAVITIES},
-            contacts = {c: ContactSpec(role = contact_role, termination = "screw",
+            contacts = {c: ContactSpec(role = contact_role,
                 # Selected sizes within the catalogue's AWG 24..12 and
                 # flexible 0.2..2.5 mm2 ranges, not a complete acceptance list.
                 accepts = [awg(24), mm2(0.5)], source = url) for c in _CAVITIES},
-            terminations = {c: "back." + c for c in _CAVITIES}, source = url),
+            source = url),
         doc = """Four-position screw connector for a free-hanging cable/cable joint.
         Apply position labels 1..4 consistently to the mating pair. The model
         records electrical correspondence, not mounting or strain relief.

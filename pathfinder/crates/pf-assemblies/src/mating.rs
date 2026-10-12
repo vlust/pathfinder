@@ -1,0 +1,258 @@
+//! The `mating` aspect and the mated pairs derived from it. A component states
+//! which of its ports are a mating face; two faces whose ports sit on the same
+//! nets are a pair as wired. Nothing about a pair is authored, so a pair can
+//! never disagree with the wiring it describes. Whether the two are a pair as
+//! products (family, key, gender, correspondence) is a check, not a rule here.
+use std::collections::BTreeMap;
+
+use pf_ir::Design;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{aspect, AspectError};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Gender {
+    Male,
+    Female,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HousingRole {
+    Plug,
+    Receptacle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContactRole {
+    Pin,
+    Socket,
+}
+
+/// A measured value in the unit it was supplied in. Units are never converted:
+/// numerical equivalence between two units does not prove that a commercial
+/// wire size is approved for a contact specified in the other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quantity {
+    pub value: f64,
+    pub unit: String,
+}
+
+/// What a contact accepts, as its manufacturer states it. An empty accepted
+/// size list means nobody has said, which is different from accepting nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContactSpec {
+    pub role: ContactRole,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepts: Vec<Quantity>,
+    /// Smallest and largest insulation diameter the contact will close over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insulation: Option<[Quantity; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// One mating face of a component: the ports that meet another connector,
+/// and what the product states about itself. Absence means unstated, never
+/// "mates with anything".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Face {
+    /// The component's own pins on this face, by name.
+    pub ports: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gender: Option<Gender>,
+    /// Circuit field to contact designation, as allocated.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinout: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<HousingRole>,
+    /// Polarisation variant. Two housings of one family in different keys do
+    /// not mate, so this is part of the identity rather than a note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    /// The housing's cavities, one per face port and in the same order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cavities: Vec<String>,
+    /// Face identities, `family/role/key`, this housing is stated to mate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mates_with: Vec<String>,
+    /// This housing's cavity to the mating housing's cavity.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub correspondence: BTreeMap<String, String>,
+    /// The contact installed in each cavity. A cavity with no entry has no
+    /// stated contact, which is different from having no contact.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contacts: BTreeMap<String, ContactSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl Face {
+    /// Family, role and key together: what a compatible housing has to name.
+    pub fn id(&self) -> Option<String> {
+        let role = match self.role? {
+            HousingRole::Plug => "plug",
+            HousingRole::Receptacle => "receptacle",
+        };
+        Some(format!(
+            "{}/{role}/{}",
+            self.family.as_deref()?,
+            self.key.as_deref().unwrap_or("-")
+        ))
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.ports.is_empty() {
+            return Err("a mating face names at least one pin".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        if let Some(pin) = self.ports.iter().find(|pin| !seen.insert(pin.as_str())) {
+            return Err(format!("pin {pin} is on the face twice"));
+        }
+        if self.cavities.is_empty() {
+            let named = self
+                .correspondence
+                .keys()
+                .chain(self.contacts.keys())
+                .next();
+            return named.map_or(Ok(()), |cavity| {
+                Err(format!(
+                    "cavity {cavity} is named, but the face lists no cavities"
+                ))
+            });
+        }
+        if self.cavities.len() != self.ports.len() {
+            return Err(format!(
+                "{} cavities for {} face pins; a face has one cavity per pin, in order",
+                self.cavities.len(),
+                self.ports.len()
+            ));
+        }
+        let unknown = self
+            .correspondence
+            .keys()
+            .chain(self.contacts.keys())
+            .find(|cavity| !self.cavities.contains(cavity));
+        unknown.map_or(Ok(()), |cavity| {
+            Err(format!(
+                "cavity {cavity} is named, but the housing does not have it"
+            ))
+        })
+    }
+}
+
+/// The `mating` aspect. Written with one face as `{"face": [pins], ...}` and
+/// with several, a bulkhead connector's two sides, as `{"faces": [{"ports":
+/// [pins], ...}, ...]}`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mating {
+    pub faces: Vec<Face>,
+}
+
+impl TryFrom<&Value> for Mating {
+    type Error = AspectError;
+    fn try_from(value: &Value) -> Result<Self, AspectError> {
+        let fail = |message: String| AspectError::new("mating", message);
+        let record = value
+            .as_object()
+            .ok_or_else(|| fail("expected a record".into()))?;
+        let faces = if let Some(faces) = record.get("faces") {
+            if record.len() != 1 {
+                return Err(fail(
+                    "`faces` is the only field when a component has several".into(),
+                ));
+            }
+            Vec::<Face>::deserialize(faces).map_err(|error| fail(error.to_string()))?
+        } else {
+            let mut one = record.clone();
+            let ports = one
+                .remove("face")
+                .ok_or_else(|| fail("a mating aspect needs `face`, the pins that mate".into()))?;
+            one.insert("ports".into(), ports);
+            vec![Face::deserialize(Value::Object(one)).map_err(|error| fail(error.to_string()))?]
+        };
+        for face in &faces {
+            face.check().map_err(fail)?;
+        }
+        Ok(Self { faces })
+    }
+}
+
+/// Two components with a mating face each on the same nets: derived from the
+/// design, never authored. `connectors` are the component paths, sorted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mate {
+    pub id: String,
+    pub connectors: Vec<String>,
+    pub nets: Vec<String>,
+    /// Each connector's face ports, in the order of `connectors`.
+    pub faces: Vec<Vec<String>>,
+}
+
+/// Mated pairs: two faces of different components whose ports sit on exactly
+/// the same module nets. The derivation keys on face ports, so a housing with
+/// a net of its own that joins several contacts still mates. A face nothing
+/// else shares, or one three components share, forms no pair.
+pub fn mates(design: &Design) -> Result<Vec<Mate>, AspectError> {
+    let nets: BTreeMap<&str, &str> = design
+        .ports
+        .iter()
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    let mut groups: BTreeMap<Vec<&str>, Vec<(&str, Vec<String>)>> = BTreeMap::new();
+    for instance in &design.instances {
+        let Some(mating) = aspect::<Mating>(instance, "mating")? else {
+            continue;
+        };
+        if instance.kind != pf_ir::InstanceKind::Component {
+            return Err(AspectError::new(
+                format!("{}: mating", instance.path),
+                "a mating face belongs to a component",
+            ));
+        }
+        for face in &mating.faces {
+            let ports: Vec<String> = face
+                .ports
+                .iter()
+                .map(|pin| format!("{}:{pin}", instance.path))
+                .collect();
+            let mut on = vec![];
+            for port in &ports {
+                on.push(*nets.get(port.as_str()).ok_or_else(|| {
+                    AspectError::new(
+                        format!("{}: mating", instance.path),
+                        format!("the face names {port}, which the component does not have"),
+                    )
+                })?);
+            }
+            on.sort_unstable();
+            on.dedup();
+            groups.entry(on).or_default().push((&instance.path, ports));
+        }
+    }
+    let mut mates: Vec<Mate> = groups
+        .into_iter()
+        .filter(|(_, faces)| faces.len() == 2 && faces[0].0 != faces[1].0)
+        .map(|(nets, mut faces)| {
+            faces.sort();
+            Mate {
+                id: format!("mate:{}+{}", faces[0].0, faces[1].0),
+                connectors: faces.iter().map(|(path, _)| (*path).to_owned()).collect(),
+                nets: nets.into_iter().map(str::to_owned).collect(),
+                faces: faces.into_iter().map(|(_, ports)| ports).collect(),
+            }
+        })
+        .collect();
+    mates.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(mates)
+}

@@ -34,8 +34,8 @@ fn every_path_form_names_the_file_a_build_loads() {
     );
     // The bundled standard library.
     assert_eq!(
-        resolved(&context, "@pf/routing.star", junction),
-        Path::new("pathfinder/std/routing.star")
+        resolved(&context, "@pf/drawing.star", junction),
+        Path::new("pathfinder/std/drawing.star")
     );
     // A project path, without knowing which entry file the build starts from.
     assert_eq!(
