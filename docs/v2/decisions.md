@@ -613,6 +613,55 @@ from the records and the derived section, in `index` and `loom`.
   showcase with lead ends instead of editing an access record, since access
   is no longer stored in the build.
 
+## 14 Oct · Wires by rule, typed nets, terminations at joints
+
+Started from "is a ferrule the wire's or the terminal's?" and ended at how
+little a design should have to author. Worked out on paper in
+[13](paper/13-wired-by-rule.md) and [14](paper/14-twin-ferrule.md).
+
+**Implicit to author, explicit in the IR.** EPLAN generates wires from
+drawn connections and keeps the connection a line property; Capital
+synthesises wiring from logic by rule. Pathfinder takes the second idea and
+not the first: a derived wire is the same `ConductorType` component an
+authored one is, so no consumer needs a second code path. Fewer primitives
+is what makes every derivation free for every consumer.
+
+**Derivation is lowering.** L1 (logical nets) → L2 (conductors and joints)
+→ L3 (lengths, terminations). Each level is a whole design under the four
+invariants; each pass is checked by node equivalence with the level above.
+Authored beats derived, for instances as for attributes: a pass only fills
+what the sheet left open. `pf lock` pins a pass's output as `input` so a
+rule or catalogue change becomes a finding and a diff, never a silent
+change.
+
+**Typed nets: decided.** The net record gains an optional `class`, a word
+the kernel stores and never reads, stated with `net(domain, class = …)` and
+carried by typed interface fields. A field and not an aspect because it
+travels with the net's type into whichever module owns the net, like
+`domain`. A class belongs to a potential; two in one is a finding. Not yet
+in [kernel.md](kernel.md); it goes in with the first pass that reads it.
+
+**Potentials and groups.** Derived in `pf-assemblies` beside mates. A
+potential is a node split at component nets whose type `separates` (a
+fuse). A group is ports joined without a conductor: interchangeable landing
+points.
+
+**Terminations live at the joint: decided 30 Oct, from 14.** A termination is a
+set of parts applied to a set of conductor ends, optionally at a contact,
+stored in a `terminations` aspect. A twin ferrule decides it: no attribute
+on one end or one contact can hold two ends in one part, and the netlist of
+a twin ferrule and of double clamping is identical, so it is not
+connectivity. It is stated in the module that sees all its ends, selected
+from the contact's landing table by a generic engine, and billed to the
+lowest common assembly of its ends. `CrimpFerrule` and `LeadEnds` go,
+and so does O10's "wire with ferrules is a module" row.
+
+**Library modules shown as components: proposed, not designed.** Folding is
+viewer policy, not a kernel kind: modules from an external package fold by
+default, a library explorer shows each definition once, and a finding
+inside a folded module surfaces on the fold. With terminations off the wire,
+wires no longer need it.
+
 ## 29 Oct · Back to v1's feature set
 
 Every example's reports were compared with the pinned v1's, check by
@@ -635,18 +684,76 @@ check and message by message.
 - **`--overlay` stays gone.** Layout files took its layout half; measured
   lengths wait for attribute inputs, which are still not built.
 
+## 30 Oct · Direction after kernel v2
+
+Four calls, made on a decision board that set out the open questions of
+designs 13 and 14 and of the contract. Everything smaller was settled with
+them and is listed after.
+
+**How options are judged.** This project is exploratory and nothing
+depends on it. The size of a change, a migration or a tedious rewrite is
+never a reason against an option; how well it serves the end goal is the
+argument. Recorded for every session in `CLAUDE.md`.
+
+- **Design 13 is built, in six stages.** Typed nets; potentials and groups
+  in `pf-assemblies`; landing tables for the WAGO strip and the Beckhoff
+  terminals; `pf-wiring` realize, equal to the design on every existing
+  example; `pf lock` and the input path; the terminate pass. The acceptance
+  test is cabinet-io's thirteen wires, re-derived.
+- **A tool can create records, and the record says so.** Instances and nets
+  gain an optional `origin`, the same shape as an attribute's provenance,
+  stored and never read by the kernel. `clear_derived(tool)` drops a tool's
+  records as well as its values, and `pf lock` turns `derived` into
+  `input`. One design file per build. This goes into [kernel.md](kernel.md)
+  with the first pass that writes records.
+- **One landing table says what a contact takes.** It lives on the type,
+  per contact port, in the shape design 14 gives it. The checks verify
+  against it and the terminate pass chooses from it. `ContactSpec` in the
+  mating aspect and the `accepts` sketch in [checks.md](checks.md) are
+  replaced by it.
+- **Terminations live at the joint** (above, 14 Oct), and with them the rule
+  for what an instance is: something with connectivity of its own, or
+  something traced or tested. A BOM line alone is not enough. Ferrules,
+  crimps and cavity plugs are parts on a `terminations` entry.
+
+Settled with them:
+
+| | Question | Decision |
+|---|---|---|
+| K2 | A derived wire's name across rebuilds | Policy numbering, pinned by the lock, keyed on the wire's two end points; parallel wires take an ordinal. |
+| K3 | Who reads type data | Each key of a type record has one owning crate and a typed parser, as aspects do. |
+| K5 | Trace through a fuse | Tracing and `connected`/`isolated` stay on nodes. Potentials drive class, colour and gauge rules; the viewer marks where a separating part splits one. |
+| K6, O4, O9 | Interface typing in the IR | The interface name and each net's class. Nominal typing stays in the evaluator. |
+| K7 | `when`, device, model | Decided with their examples: 07, 08, 11. |
+| W2 | Wire colour | From the potential's class; an interface field may state a colour that wins, so a 4–20 mA loop stays white. |
+| W3 | Which point a wire lands on | The nearest free point by layout distance where the cabinet has a measured layout, sheet order where it has none; the lock pins the result. |
+| W4, O13 | One file or one per level | One design, with a `realized` aspect for the logical lens. |
+| W5 | Library facts | `separates`, `construction` ports, and a jumper slot of its own on TOPJOB S. |
+| W6 | Policy scope | One per project, inherited from the nearest ancestor, overridable per assembly. |
+| T2 | Module conductors | Removed; their only user was the wire with ferrules. |
+| T3 | Unterminated ends | A finding where an end lands on a contact with a landing table, or sits in an assembly with a wiring policy. |
+| T4 | Termination parts on the BOM | The BOM reads `terminations` and bills each part to the lowest common assembly of its ends. |
+| T5 | Naming a wire end in a sheet | `to =` a far point for derived wires, `ends =` a port for authored ones; records store port ids. |
+| T6 | Where a termination is stated | Any module containing all its ends; an end covered twice is a finding. |
+| T7 | A termination's origin | Inside the entry, defined by `pf-assemblies`. |
+| T8 | Folding library modules | With the first example that uses one. |
+| H1 | Values from outside the build | Built with the lock; `--input` on the same code. |
+| H2 | The conformance test | Each example's node sets frozen as goldens; the pinned v1 build leaves CI. |
+| H3 | Viewer leftovers | A mate between two bodies is drawn on the Assembly sheet; the new empty states stay. |
+| H4 | CI runner | Unpinned with the Playwright upgrade that supports Ubuntu 26.04. |
+
 ## Open
 
 | | Question | Where it is decided |
 |---|---|---|
 | O2 | Conditional bonds: the `when` expression language | after v2, with the relay example (07) |
 | O3 | The device aspect's exact fields | the device crate, with design 08 |
-| O4 | Does interface typing survive into the IR beyond a name | step 3 of the plan |
-| O5 | Check engines: one generic `accepts` engine for the manufacturing bucket, Starlark or crates for the functional bucket | after the kernel; [checks.md](checks.md) |
+| O5 | Check engines for the functional bucket: Starlark or crates. The manufacturing bucket reads the landing table (30 Oct) | after the kernel; [checks.md](checks.md) |
 | O6 | The model aspect's shape | the simulation crate, with design 11 |
 | O7 | Instance count from cable-as-module (stand-1: 59 to about 75) | accepted unless the viewer tree suffers |
 | O8 | P&ID practice: line numbering, spec breaks, fittings with identity | ask someone who draws them |
-| O9 | Nominal interface typing in the evaluator | kept, lean yes |
+| O11 | Entry contact of an io net with several contacts inside the module | design 15, cabinet entry |
+| O12 | Gauge sizing either side of a protective device under one class | with the first stated fuse rating |
 
 ## Environment notes
 

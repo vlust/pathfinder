@@ -145,6 +145,8 @@ is a module.
 | [10](paper/10-gn2-skid.md) | GN2 skid P&ID with a line list | Fluidic nets, tees, tank volume, isolation | Nothing new. Isolation analysis falls out of nodes plus conditional nets. |
 | [11](paper/11-spice-loop.md) | SPICE export of the 4-20 mA loop | Model aspect substituting for an instance's inside | Nothing new in the kernel. Four exporter rules, one aspect shape. |
 | [12](paper/12-cabinet-layout.md) | Two DIN rails, placements, a duct | Cabinet layout file, derived wire lengths, back-annotation | Nothing new in the kernel. The back-annotation question becomes concrete here. |
+| [13](paper/13-wired-by-rule.md) | Cabinet IO, wired by rule | Typed nets, a wiring policy, conductors derived from logical nets, node equivalence | One optional `class` on the net record. The thirteen wires re-derive; one colour disagrees with the sheet. |
+| [14](paper/14-twin-ferrule.md) | Twin ferrules, and where a termination lives | Two ends in one part, double clamping, a harness lead sharing a ferrule, pre-crimped leads | Nothing in the kernel. A termination is an aspect record at the joint; `CrimpFerrule` and `LeadEnds` go. |
 
 ## What the set found
 
