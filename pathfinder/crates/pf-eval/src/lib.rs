@@ -97,6 +97,10 @@ impl EvalError {
 pub struct Evaluation {
     pub design: Design,
     pub diagnostics: Vec<Diagnostic>,
+    /// The file each module type was evaluated from, by the type's name. A
+    /// tool that keeps a file of its own beside a sheet, a formboard or a
+    /// layout, finds it from here.
+    pub sheets: BTreeMap<String, PathBuf>,
 }
 
 impl std::ops::Deref for Evaluation {
@@ -119,6 +123,10 @@ pub struct EvaluateOptions {
 struct State {
     build: Build,
     diagnostics: Vec<Diagnostic>,
+    /// Where a sheet stated each module's aspect, by "instance: aspect", so
+    /// that an owner which refuses one after evaluation can say which line.
+    aspect_sites: BTreeMap<String, String>,
+    sheets: BTreeMap<String, PathBuf>,
 }
 struct Context {
     path: PathBuf,
@@ -549,6 +557,8 @@ impl Store {
             state: RefCell::new(State {
                 build,
                 diagnostics: vec![],
+                aspect_sites: BTreeMap::new(),
+                sheets: BTreeMap::new(),
             }),
             contexts: RefCell::new(vec![]),
             interface_names: RefCell::new(BTreeMap::new()),
@@ -706,6 +716,7 @@ impl Store {
             {
                 let mut state = self.state.borrow_mut();
                 state.build.current_mut().ty = Some(label.clone());
+                state.sheets.insert(label.clone(), path.to_owned());
                 state
                     .build
                     .declare_type(&label, record)
@@ -809,7 +820,12 @@ impl Store {
         })
     }
     fn finish(self, filename: &str) -> Result<Evaluation, EvalError> {
-        let State { build, diagnostics } = self.state.into_inner();
+        let State {
+            build,
+            diagnostics,
+            aspect_sites,
+            sheets,
+        } = self.state.into_inner();
         let mut design = build.design;
         design.canonicalize();
         design
@@ -817,10 +833,16 @@ impl Store {
             .map_err(|e| EvalError::new(filename, e.to_string()))?;
         // The kernel reads no aspect. The crate that owns the shared ones
         // does, so a sheet that writes one it cannot read is told here.
-        pf_assemblies::check(&design).map_err(|e| EvalError::new(filename, e.to_string()))?;
+        // It can only say so once the whole design exists, so the line the
+        // aspect was stated on is looked up from when it was.
+        pf_assemblies::check(&design).map_err(|e| {
+            let at = aspect_sites.get(&e.at).map_or(filename, String::as_str);
+            EvalError::new(at, e.to_string())
+        })?;
         Ok(Evaluation {
             design,
             diagnostics,
+            sheets,
         })
     }
 }

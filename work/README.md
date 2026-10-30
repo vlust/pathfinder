@@ -119,7 +119,7 @@ for inspection and eventual removal; Git also preserves their history.
 | `docs/vision.md` | Unchanged | Lasting product vision; not a delivery commitment |
 | `docs/pathfinder.md` | Unchanged | Conceptual architecture and explicit future design questions |
 | `docs/authoring.md` | Unchanged | Current authoring conventions and editor limitations |
-| `docs/module-boundaries.md` | Unchanged | Implemented authoring API and graph/read-model contract |
+| `docs/module-boundaries.md` | Deleted with kernel v1 | `expose()` is gone; a boundary is derived ([kernel](../docs/v2/kernel.md)) |
 | `docs/plan.md` | [work/archive/plan.md](archive/plan.md) | Completed milestone history |
 | `docs/viewer-component-review.md` | [work/archive/viewer-component-review.md](archive/viewer-component-review.md) | Completed dated review |
 | `doc/viewer-views-handover.md` | [work/archive/viewer-views-handover.md](archive/viewer-views-handover.md) | Superseded session handover |

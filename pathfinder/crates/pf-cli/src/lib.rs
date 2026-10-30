@@ -1,7 +1,11 @@
 pub mod lsp;
-use pf_assemblies::{aspect, mates, unverified, AspectError, Assembly, Finding, Mate, Part};
+use pf_assemblies::{
+    aspect, conductors, mates, unverified, AspectError, Assembly, Conductor, Finding, Mate, Part,
+};
+use pf_cabinet::{Arrangement, Layout, LayoutError};
 use pf_eval::Diagnostic;
-use pf_ir::{Boundary, Design, InstanceKind, IrError, Node, Port};
+use pf_harness::{Formboard, FormboardError, Harness};
+use pf_ir::{Boundary, Design, IrError, Node};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -15,8 +19,18 @@ pub struct Derived {
     pub nodes: Vec<Node>,
     /// Where each module's io is reached, inside and outside.
     pub boundaries: Vec<Boundary>,
+    /// Every instance that says it is a conductor, with what each of its
+    /// two ends lands on.
+    pub conductors: Vec<Conductor>,
     /// Mated connector pairs, as the wiring has them.
     pub mates: Vec<Mate>,
+    /// Each cabinet, board or skid that has a layout, with its positions
+    /// resolved and the lengths its wires have to cover.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arrangements: Vec<Arrangement>,
+    /// Each harness that has a formboard, with the route of everything in it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<Harness>,
     /// What every check engine present concluded. With none present, that is
     /// each stated requirement, reported as not verified.
     pub findings: Vec<Finding>,
@@ -30,13 +44,53 @@ pub struct Derived {
 pub struct Built {
     #[serde(flatten)]
     pub design: Design,
+    /// The layout files read beside the sheets, as authored. They are input
+    /// like the records are, so a saved build derives the same answers.
+    #[serde(skip_serializing_if = "Layouts::is_empty")]
+    pub layouts: Layouts,
     pub derived: Derived,
+}
+
+/// What a build read that is not in the design, by the module type each
+/// file lies beside: a harness sheet's formboard, and the layout of any
+/// other assembly's sheet.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layouts {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub formboards: BTreeMap<String, Formboard>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<String, Layout>,
+}
+
+impl Layouts {
+    pub fn is_empty(&self) -> bool {
+        self.formboards.is_empty() && self.placements.is_empty()
+    }
+}
+
+fn beside(sheet: &str, suffix: &str) -> String {
+    format!("{}{suffix}", sheet.strip_suffix(".star").unwrap_or(sheet))
+}
+
+/// The formboard file of a sheet: `harness.star` has `harness.formboard.json`.
+pub fn formboard_name(sheet: &str) -> String {
+    beside(sheet, pf_harness::FILE_SUFFIX)
+}
+
+/// The layout file of a sheet: `cabinet.star` has `cabinet.layout.json`.
+pub fn layout_name(sheet: &str) -> String {
+    beside(sheet, pf_cabinet::FILE_SUFFIX)
 }
 
 #[derive(Debug)]
 pub enum BuildError {
     Ir(IrError),
     Aspect(AspectError),
+    /// A formboard that does not fit its harness, with the file's name.
+    Formboard(String, FormboardError),
+    /// A layout that does not fit its assembly, with the file's name.
+    Layout(String, LayoutError),
 }
 
 impl std::fmt::Display for BuildError {
@@ -44,27 +98,158 @@ impl std::fmt::Display for BuildError {
         match self {
             BuildError::Ir(error) => error.fmt(f),
             BuildError::Aspect(error) => error.fmt(f),
+            BuildError::Formboard(file, error) => write!(f, "{file}: {error}"),
+            BuildError::Layout(file, error) => write!(f, "{file}: {error}"),
         }
     }
 }
 
 impl std::error::Error for BuildError {}
 
+/// Read the layout file beside each sheet that has one: a formboard for a
+/// sheet built as a harness, a layout for any other assembly. A sheet
+/// without one is not an error.
+pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
+    let mut layouts = Layouts::default();
+    let design = &evaluated.design;
+    let beside = |instance: &pf_ir::Instance, suffix: &str| {
+        let (sheet, path) = evaluated.sheets.get_key_value(instance.ty.as_ref()?)?;
+        let name = beside(&path.file_name()?.to_string_lossy(), suffix);
+        let file = path.with_file_name(name);
+        file.is_file().then(|| (sheet.clone(), file))
+    };
+    let read = |file: &std::path::Path| std::fs::read_to_string(file).map_err(|e| e.to_string());
+    for harness in pf_harness::harnesses(design) {
+        let Some((sheet, file)) = beside(harness, pf_harness::FILE_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.formboards.entry(sheet) {
+            let board = read(&file)
+                .map_err(FormboardError)
+                .and_then(|text| Formboard::parse(&text))
+                .map_err(|error| BuildError::Formboard(file.display().to_string(), error))?;
+            slot.insert(board);
+        }
+    }
+    for assembly in pf_cabinet::assemblies(design) {
+        let Some((sheet, file)) = beside(assembly, pf_cabinet::FILE_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.placements.entry(sheet) {
+            let layout = read(&file)
+                .map_err(LayoutError)
+                .and_then(|text| Layout::parse(&text))
+                .map_err(|error| BuildError::Layout(file.display().to_string(), error))?;
+            slot.insert(layout);
+        }
+    }
+    Ok(layouts)
+}
+
+/// A layout file names something its assembly was built without. That is a
+/// warning and not an error: the same file serves every configuration of
+/// its sheet.
+fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: &[String]) {
+    diagnostics.extend(messages.iter().map(|message| Diagnostic {
+        level: pf_eval::Level::Warning,
+        at: file.clone(),
+        message: message.clone(),
+    }));
+}
+
+/// Check a design against the kernel's invariants and derive everything a
+/// consumer reads from it, with no layout files.
+pub fn derive(design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, BuildError> {
+    derive_with(design, diagnostics, Layouts::default())
+}
+
 /// Check a design against the kernel's invariants and derive everything a
 /// consumer reads from it. An evaluated design and a loaded one take this
 /// same path.
-pub fn derive(mut design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, BuildError> {
+pub fn derive_with(
+    mut design: Design,
+    mut diagnostics: Vec<Diagnostic>,
+    layouts: Layouts,
+) -> Result<Built, BuildError> {
     design.canonicalize();
     let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
     pf_assemblies::check(&design).map_err(BuildError::Aspect)?;
+    let mut findings = vec![];
+    // Each assembly with a layout is read against it. A wire the sheet gives
+    // no length takes the one its layout estimates, so that value is
+    // forgotten first and written again: a saved build carries it, and it is
+    // never its own input. The conductors are then read with it in place.
+    design.clear_derived(pf_cabinet::TOOL);
+    let stated = conductors(&design).map_err(BuildError::Aspect)?;
+    let mut arrangements = vec![];
+    for assembly in pf_cabinet::assemblies(&design) {
+        let sheet = assembly.ty.as_deref().unwrap_or_default();
+        if let Some(layout) = layouts.placements.get(sheet) {
+            let (arranged, found) =
+                pf_cabinet::arrange(&design, &stated, &assembly.path, layout)
+                    .map_err(|error| BuildError::Layout(layout_name(sheet), error))?;
+            absent(&mut diagnostics, layout_name(sheet), &arranged.absent);
+            arrangements.push(arranged);
+            findings.extend(found);
+        }
+    }
+    pf_cabinet::annotate(&mut design, &arrangements);
+    let conductors = conductors(&design).map_err(BuildError::Aspect)?;
+    // What the sheets require comes first, in the order they stated it: the
+    // requirements an engine here verifies, and the rest as not verified.
+    // They are read once every length is in place, so a limit is held
+    // against a derived length as it is against an authored one.
+    let mut required = unverified(&design, &pf_checks::IMPLEMENTED).map_err(BuildError::Aspect)?;
+    required.extend(pf_checks::requirements(&design, &nodes).map_err(BuildError::Aspect)?);
+    required.sort_by_key(|finding| {
+        let stated = finding.id.split_once(':').map_or("", |(_, stated)| stated);
+        let (module, nth) = stated.rsplit_once('#').unwrap_or((stated, "0"));
+        (module.to_owned(), nth.parse::<usize>().unwrap_or(0))
+    });
+    required.append(&mut findings);
+    let mut findings = required;
+    // Mated housings as products, then the wire in each of their contacts.
+    let mates = mates(&design).map_err(BuildError::Aspect)?;
+    findings.extend(pf_checks::mating(&design, &mates).map_err(BuildError::Aspect)?);
+    findings.extend(pf_checks::contacts(&design, &conductors).map_err(BuildError::Aspect)?);
+    // Each harness is read against the formboard beside its sheet. One
+    // without a board is not an error: where its wires run is not recorded,
+    // and a finding says so.
+    let mut harnesses = vec![];
+    for harness in pf_harness::harnesses(&design) {
+        let sheet = harness.ty.as_deref().unwrap_or_default();
+        let file = formboard_name(sheet);
+        match layouts.formboards.get(sheet) {
+            Some(board) => {
+                let (routed, found) = pf_harness::route(&design, &conductors, &harness.path, board)
+                    .map_err(|error| BuildError::Formboard(file.clone(), error))?;
+                absent(&mut diagnostics, file, &routed.absent);
+                harnesses.push(routed);
+                findings.extend(found);
+            }
+            None => findings.extend(pf_harness::unrouted(
+                &design,
+                &conductors,
+                &harness.path,
+                &file,
+            )),
+        }
+    }
     let derived = Derived {
         nodes,
         boundaries,
-        mates: mates(&design).map_err(BuildError::Aspect)?,
-        findings: unverified(&design, &[]).map_err(BuildError::Aspect)?,
+        conductors,
+        mates,
+        arrangements,
+        harnesses,
+        findings,
         diagnostics,
     };
-    Ok(Built { design, derived })
+    Ok(Built {
+        design,
+        layouts,
+        derived,
+    })
 }
 
 /// Flat connectivity, including isolated nets, in one domain.
@@ -81,66 +266,17 @@ fn part(instance: &pf_ir::Instance) -> Option<Part> {
     aspect::<Part>(instance, "part").ok().flatten()
 }
 
-/// Material lengths explicitly authored on purchased instances: a cable, a
-/// wire, a tube, a sleeve. A cable is cut once, so its cores, which repeat
-/// its length, are not rows of their own; no assembly allowance is inferred.
+/// What to cut: every purchased instance with an authored length, and the
+/// run its harness gives it.
 pub fn cutlist(built: &Built) -> serde_json::Value {
-    let rows: Vec<_> = built
-        .design
-        .instances
-        .iter()
-        .filter_map(|instance| {
-            let length = instance.attributes.get("length")?;
-            let part = part(instance)?;
-            Some(serde_json::json!({
-                "instance": instance.path,
-                "part": part,
-                "length": length
-            }))
-        })
-        .collect();
-    serde_json::json!(rows)
+    pf_harness::cutlist(&built.design, &built.derived.harnesses)
 }
 
-/// Direct connection requirements, not transitive node membership or a cut list.
-/// Keep fan-outs explicit: a shared net does not specify a wire routing topology.
+/// The connection table: what has to be joined, and the conductors that
+/// join it, each with the run of its harness it takes.
 pub fn connections(built: &Built) -> serde_json::Value {
-    use serde_json::json;
-    let design = &built.design;
-    let endpoint = |port: &Port| {
-        json!({
-            "port": port.id, "instance": port.instance, "pin": port.name
-        })
-    };
-    let index = design.index();
-    let component = |path: &str| index.is(path, InstanceKind::Component);
-    let connections: Vec<_> = design.nets.iter()
-        .filter(|net| net.domain == "electrical" && !component(&net.owner))
-        .map(|net| {
-            let endpoints: Vec<_> = design.ports.iter().filter(|port| port.net == net.id).map(&endpoint).collect();
-            json!({"net": net.id, "circuit": net.name,
-                "status": match endpoints.len() { 0 | 1 => "unconnected", 2 => "point_to_point", _ => "junction_requires_routing" },
-                "endpoints": endpoints})
-        }).collect();
-    // A conductor is a component with a length whose own net joins its two
-    // ends: a core, a screen, a wire. The net names both ports, so each end
-    // is exact.
-    let ports: BTreeMap<&str, &Port> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
-    let conductors: Vec<_> = design
-        .nets
-        .iter()
-        .filter(|net| net.domain == "electrical" && net.ports.len() == 2 && component(&net.owner))
-        .filter_map(|net| {
-            let owner = index.instance(&net.owner)?;
-            owner.attributes.get("length")?;
-            Some(
-                json!({"net": net.id, "component": owner.path, "type": owner.ty,
-                "a": endpoint(ports[net.ports[0].as_str()]),
-                "b": endpoint(ports[net.ports[1].as_str()]), "attributes": owner.attributes}),
-            )
-        })
-        .collect();
-    json!({"connections": connections, "conductors": conductors})
+    let derived = &built.derived;
+    pf_harness::connections(&built.design, &derived.conductors, &derived.harnesses)
 }
 
 /// Count each instance's part once under its nearest assembly (or the root).

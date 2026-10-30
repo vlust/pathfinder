@@ -273,7 +273,7 @@ existing schematic renderer just to introduce provider dispatch.
 ### 4.3 Resolved boundary data for offline use
 
 The committed `endpoint(...)` / `expose(...)` declarations are authoritative
-metadata; [the contract](../docs/module-boundaries.md) remains the authoring API.
+metadata; the contract (`docs/module-boundaries.md`, deleted with kernel v1) remains the authoring API.
 
 The offline browser cannot directly call Rust's `Design::external_interfaces()`.
 Prefer serializing a versioned, derived viewer read model from that resolver,

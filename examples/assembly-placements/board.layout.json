@@ -1,8 +1,7 @@
 {
-  "assembly": "PCB-PLACED",
   "placements": {
     "P1": {"at": [0, 0], "rotation": 180}
   },
   "source": "Authored component placement only; no imported board geometry",
-  "doc": "Under kernel v1 this placement applied to the PCB-PLACED instance only and CAB-1/PCB-1 had none. A layout file belongs to a sheet, so which instances it applies to is decided with the layout crates."
+  "doc": "A layout file belongs to a sheet, so this placement applies to every instance of board.star: PCB-PLACED and CAB-1/PCB-1 alike. Under kernel v1 only the first had it."
 }

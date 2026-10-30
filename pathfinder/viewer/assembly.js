@@ -26,7 +26,7 @@ const PFAssembly = (() => {
     const loom = PF.loom(idx, scope);
     if (loom) {
       const routed = loom.sections.length || loom.points.some(point => point.kind === "branch") ||
-        instance.assembly?.kind === "Harness";
+        instance.aspects?.assembly?.kind === "harness";
       const placed = loom.points.filter(point => point.kind === "placement");
       const unplaced = [];
       const omitted = parent => {
@@ -42,17 +42,22 @@ const PFAssembly = (() => {
       omitted(scope);
       const partial = unplaced.length > 0 || (routed && loom.unrouted.length > 0);
       return {provider: routed ? "loom" : "placements", availability: partial ? "partial" : "ready",
-        label: routed ? "Loom layout" : instance.assembly?.kind === "Cabinet" ? "Cabinet layout · component placements"
-          : "Component placements", provenance: loom.layout.source || "Authored Layout", loom, unplaced, idx};
+        label: routed ? "Loom layout" : instance.aspects?.assembly?.kind === "cabinet" ? "Cabinet layout · component placements"
+          : "Component placements", provenance: loom.source || "Authored Layout", loom, unplaced, idx};
     }
     const representation = PF.views(idx, scope).find(one => !one.missing);
     if (instance.kind === "component" && representation)
       return {provider: "component", availability: "ready", label: representation.label,
         provenance: representation.source || "Authored component representation", representation, idx};
     // Component faces and electrical edges do not establish board geometry.
-    if (instance.assembly?.kind === "Board")
+    if (instance.aspects?.assembly?.kind === "board")
       return {provider: "none", availability: "unavailable", label: "Board layout not available",
         reason: "Board layout not available. No board placement, pad, track, or layer mapping has been imported."};
+    // A cable is what runs between places and is not one itself: it has no
+    // assembly to open, and what it is made of is its connectivity.
+    if (PF.carries(idx, scope))
+      return {provider: "none", availability: "unavailable", label: "No assembly of its own",
+        reason: `${localName(scope)} is conducting material and nothing else; its conductors are in its connectivity.`};
     // What physically stands here and what runs between it. A scope with
     // nothing to connect has no interconnections to show.
     const plan = PF.interconnect(ctx.merged, scope);
@@ -160,17 +165,17 @@ const PFAssembly = (() => {
         graph.children.push({id: `branch:${carrier.id}`, width: BRANCH * 2, height: BRANCH * 2,
           layoutOptions: {"elk.portConstraints": "FREE"},
           ports: carrier.ends.map(end => ({id: `hub:${end.id}`, width: 6, height: 6}))});
-      carrier.links.forEach((link, n) => {
-        const ends = link.ends.map(id => endOf.get(id)).filter(Boolean);
+      carrier.runs.forEach((run, n) => {
+        const ends = run.ends.map(id => endOf.get(id)).filter(Boolean);
         if (ends.length < 2) return;
         if (ends.length === 2) {
-          graph.edges.push({id: `route:${carrier.id}#${n}`, carrier, link,
-            labels: [caption(carrier, link)],
+          graph.edges.push({id: `route:${carrier.id}#${n}`, carrier, run,
+            labels: [caption(carrier)],
             sources: [endpointId(ends[0])], targets: [endpointId(ends[1])]});
           return;
         }
         for (const end of ends) graph.edges.push({id: `route:${carrier.id}#${n}:${end.id}`,
-          carrier, link, sources: [`hub:${end.id}`], targets: [endpointId(end)]});
+          carrier, run, sources: [`hub:${end.id}`], targets: [endpointId(end)]});
       });
     }
     // ELK mutates its input, including edge sections. Each pass needs a fresh
@@ -202,7 +207,7 @@ const PFAssembly = (() => {
 
     // Routes first, so the hardware they run between sits on top of them.
     for (const edge of laid.edges || []) {
-      const {carrier, link} = graph.edges.find(one => one.id === edge.id);
+      const {carrier, run} = graph.edges.find(one => one.id === edge.id);
       // A bundle bends on a wider arc than a single conductor, as it does in
       // the cabinet: the radius follows the weight of what is being bent.
       const d = (edge.sections || []).map(section => PFUI.roundedPath(
@@ -212,7 +217,7 @@ const PFAssembly = (() => {
       const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
       // Only the members this end actually carries count as followed. A trunk
       // that carries none of them is not on the potential being traced.
-      const followed = !quiet && carries(ctx, link);
+      const followed = !quiet && carries(ctx, run);
       const state = ctx.mark("instances", carrier.id);
       const chosen = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
       const made = material(ctx, carrier);
@@ -227,8 +232,8 @@ const PFAssembly = (() => {
       // and leaves the potential being followed exactly where it was.
       activate(hit, () => ctx.select("instances", carrier.id));
       hit.dataset.open = carrier.id;
-      hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier, link)}`);
-      group.append(hit, svg("title", {}, `${carrier.id}\n${runLabel(carrier, link)}`));
+      hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier)}`);
+      group.append(hit, svg("title", {}, `${carrier.id}\n${runLabel(carrier)}`));
       const placedLabel = (edge.labels || [])[0];
       if (placedLabel) {
         const text = svg("text", {x: placedLabel.x + placedLabel.width / 2,
@@ -298,7 +303,7 @@ const PFAssembly = (() => {
       const group = svg("g", {"data-equipment": body.id, transform: `translate(${node.x},${node.y})`,
         class: followed || selected ? "on-trace" : ""});
       const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 5,
-        class: `box ${body.instance.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
+        class: `box ${body.instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
           ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(shape, () => ctx.select("instances", body.id));
       shape.setAttribute("aria-label", `${body.id} · ${identity.type}`);
@@ -384,8 +389,8 @@ const PFAssembly = (() => {
   // A run names its carrier. The layouter is told the caption's size
   // so it keeps that room clear
   // instead of printing over a body.
-  function caption(carrier, link) {
-    const text = short(`${localName(carrier.id)} · ${runLabel(carrier, link)}`, 46);
+  function caption(carrier) {
+    const text = short(`${localName(carrier.id)} · ${runLabel(carrier)}`, 46);
     return {id: `caption:${carrier.id}`, text, width: text.length * 5.9, height: 13};
   }
   // An end is named the way every other access is named. That nothing is landed
@@ -424,9 +429,9 @@ const PFAssembly = (() => {
   // Whether the followed potential runs through this particular run. Each run
   // answers for itself, so returning to a parent scope highlights the branches
   // that actually carry what is followed and leaves the others alone.
-  function carries(ctx, link) {
-    if ([...ctx.highlight.ports].some(id => link.ports.has(id))) return true;
-    return [...ctx.highlight.nets].some(id => link.nets.has(id));
+  function carries(ctx, run) {
+    if ([...ctx.highlight.ports].some(id => run.ports.has(id))) return true;
+    return [...ctx.highlight.nets].some(id => run.nets.has(id));
   }
 
   // Each kind of access gets its own mark, so a connector is not read as a set

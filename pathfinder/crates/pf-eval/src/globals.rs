@@ -462,9 +462,15 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         check_aspect_name(name)?;
         let value = metadata(value, 0, true)
             .with_context(|| format!("aspect {name:?} must be JSON data"))?;
+        // The statement in the sheet, not the std helper it went through.
+        let stack = eval.call_stack();
+        let site = (stack.frames.iter())
+            .find_map(|frame| frame.location.as_ref())
+            .map_or_else(|| location(eval), ToString::to_string);
         let mut state = store.state.borrow_mut();
+        let path = state.build.current_mut().path.clone();
+        state.aspect_sites.insert(format!("{path}: {name}"), site);
         let instance = state.build.current_mut();
-        let path = instance.path.clone();
         match (instance.aspects.get_mut(name), append) {
             (None, false) => {
                 instance.aspects.insert(name.into(), value);

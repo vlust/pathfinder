@@ -23,9 +23,10 @@ pub const IR_VERSION: u32 = 2;
 
 /// Aspect names the kernel knows. Any other aspect needs a namespaced key,
 /// `library.name`, so it says which library owns it. Contents are never read.
-pub const ASPECTS: [&str; 7] = [
+pub const ASPECTS: [&str; 8] = [
     "part",
     "assembly",
+    "conductor",
     "mating",
     "presentation",
     "model",
@@ -87,6 +88,22 @@ impl Instance {
             provenance: BTreeMap::new(),
             aspects: BTreeMap::new(),
         }
+    }
+
+    /// Record a value a tool computed, with the tool as its source. A value
+    /// that was authored or supplied as input stands, and the tool's is not
+    /// written: resolution is authored, else input, else derived. Says
+    /// whether it was written.
+    pub fn derive(&mut self, attribute: &str, value: Value, tool: &str) -> bool {
+        let derived = Provenance::Derived { tool: tool.into() };
+        if self.attributes.contains_key(attribute)
+            && self.provenance.get(attribute) != Some(&derived)
+        {
+            return false;
+        }
+        self.attributes.insert(attribute.into(), value);
+        self.provenance.insert(attribute.into(), derived);
+        true
     }
 
     /// The last part of the path: the name the parent gave this instance.
@@ -155,6 +172,21 @@ impl Design {
         self.instances.sort_by(|a, b| a.path.cmp(&b.path));
         self.ports.sort_by(|a, b| a.id.cmp(&b.id));
         self.nets.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    /// Forget every value `tool` derived, before it derives them again. A
+    /// saved design carries them, and a tool's answer is never its own input.
+    pub fn clear_derived(&mut self, tool: &str) {
+        for instance in &mut self.instances {
+            let attributes = &mut instance.attributes;
+            instance.provenance.retain(|attribute, source| {
+                let stale = matches!(source, Provenance::Derived { tool: by } if by == tool);
+                if stale {
+                    attributes.remove(attribute);
+                }
+                !stale
+            });
+        }
     }
 
     /// One instance by path, found by scanning. Anything that asks more than

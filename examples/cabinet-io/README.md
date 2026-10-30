@@ -56,9 +56,13 @@ use is a pin it should not have.
 The EtherCAT topology. The coupler's two RJ45 ports are not pins — a port is
 eight conductors and a screen, not one potential — so nothing here records
 which controller the block is on or in what order the terminals communicate.
-The block's build order is likewise absent: these terminals sit on a rail in a
-sequence that decides which power contacts reach what, and the graph records
-the potentials rather than the positions.
+The sheet does not say where anything sits either. That is
+[`cabinet.layout.json`](cabinet.layout.json), a file of its own beside the
+cabinet's sheet: two rails, a duct, the EtherCAT block on one rail in bus
+order and strip X1 on the other. Because it is measured, `pf check` holds
+each wire's stated length against the way it has to go, and adds up each
+rail from the parts' datasheet widths. The end cap states no width, so its
+rail's fill is reported as not known.
 
 Nor does it select the strip's accessories. A built strip needs end and
 intermediate plates, marking strips, and end stops, and the parts list here has

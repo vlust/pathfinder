@@ -123,7 +123,7 @@ const PFLoom = (() => {
   };
   function glyphOf(merged, point, body) {
     const placed = merged.instances.get(point.instance);
-    const kind = [PF.identity(placed).type, placed?.part?.kind, placed?.properties?.viewer?.kind]
+    const kind = [PF.identity(placed).type, placed?.aspects?.part?.kind]
       .filter(Boolean).join(" ").toLowerCase();
     if (/splice/.test(kind)) return "splice";
     if (/ring|lug|eyelet|spade|fork|stud|earth|ground/.test(kind)) return "ring";
@@ -192,7 +192,7 @@ const PFLoom = (() => {
     const canvas = PFUI.$("canvas"), merged = capability.idx, scope = ctx.scope;
     const provider = capability.provider;
     const loom = capability.loom || {points: [{kind: "placement", instance: scope, at: [0, 0]}],
-      bounds: {minX: 0, maxX: 0, minY: 0, maxY: 0}, sections: [], routed: [], unrouted: [], layout: {}};
+      bounds: {minX: 0, maxX: 0, minY: 0, maxY: 0}, sections: [], routed: [], unrouted: []};
     const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
     const sameSnapshot = traced === merged;
     const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
@@ -226,8 +226,8 @@ const PFLoom = (() => {
       const chosen = ctx.selected.kind === "section" && ctx.selected.id === section.id;
       // A disabled domain quietens its overlay; the bundle it runs inside is
       // physical and stays exactly where it is drawn.
-      const carried = section.conductors.filter(({link}) => sameSnapshot && ctx.highlight.links.has(link.id));
-      const followed = carried.filter(({nets}) => ctx.domains.has(merged.nets.get(nets[0])?.domain));
+      const carried = section.conductors.filter(one => sameSnapshot && ctx.highlight.conductors.has(one.instance));
+      const followed = carried.filter(one => ctx.domains.has(merged.nets.get(one.a.net)?.domain));
       hiddenConductors += carried.length - followed.length;
       const group = svg("g", {"data-section": section.id, "data-carries": (section.carries || []).join(" "),
         class: followed.length || chosen ? "on-trace" : ""});
@@ -236,8 +236,8 @@ const PFLoom = (() => {
       // Only the followed conductors are exposed, spread across the width of
       // the bundle they run inside. They keep their own colour: a route does
       // not recolour a wire, it only says where the wire goes.
-      followed.forEach(({owner, link}, i) => {
-        const colour = PF.wireColour(link.attrs?.colour);
+      followed.forEach((conductor, i) => {
+        const colour = PF.wireColour(conductor.attributes?.colour);
         const offset = (i - (followed.length - 1) / 2) * (BAND / Math.max(followed.length, 1));
         const [dx, dy] = [normal[0] * offset, normal[1] * offset];
         const path = `M ${x1 + dx} ${y1 + dy} L ${x2 + dx} ${y2 + dy}`;
@@ -246,8 +246,8 @@ const PFLoom = (() => {
         // neighbours, and the casing is what carries contrast there.
         group.appendChild(svg("path", {d: path, class: "route-conductor-casing"}));
         const line = svg("path", {d: path, class: "route-conductor",
-          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-link-id": link.id});
-        line.appendChild(svg("title", {}, `${localName(owner)} · ${colour.label}`));
+          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-conductor": conductor.instance});
+        line.appendChild(svg("title", {}, `${localName(conductor.instance)} · ${colour.label}`));
         group.appendChild(line);
         (colour.inks || []).slice(1).forEach((stripe, n) => group.appendChild(svg("path", {d: path,
           class: "route-conductor route-stripe", style: `stroke:${stripe}`,

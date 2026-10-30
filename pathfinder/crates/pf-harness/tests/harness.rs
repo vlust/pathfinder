@@ -1,372 +1,547 @@
-use std::collections::BTreeMap;
+use pf_assemblies::{conductors, Finding, Outcome};
+use pf_harness::{route, unrouted, Formboard, Harness};
+use pf_ir::{Design, Instance, InstanceKind, Net, Port};
+use serde_json::{json, Value};
 
-use pf_graph::{
-    Assembly, AssemblyKind, Attributes, Branch, Builder, Design, Domain, Finding, InstanceKind,
-    Layout, LinkRole, Outcome, Placement, Quantity, RouteSection,
-};
-use serde_json::json;
+const H: &str = "plant/H";
 
-const HARNESS: &str = "plant/H";
-const WIRE: &str = "plant/H/W1";
-const X1: &str = "plant/H/X1";
-const X2: &str = "plant/H/X2";
-
-fn section(id: &str, a: &str, b: &str, length: Option<f64>) -> RouteSection {
-    RouteSection {
-        id: id.into(),
-        a: a.into(),
-        b: b.into(),
-        length: length.map(|value| Quantity {
-            value,
-            unit: "mm".into(),
-        }),
-        carries: vec![WIRE.into()],
-        label: None,
-    }
+fn module(design: &mut Design, path: &str, aspects: Value) {
+    let parent = path.rsplit_once('/').unwrap().0;
+    let mut instance = Instance::new(path, Some(parent), InstanceKind::Module);
+    instance.aspects = serde_json::from_value(aspects).unwrap();
+    design.instances.push(instance);
 }
 
-fn design(sections: Vec<RouteSection>, cut: Option<f64>) -> Design {
-    let mut builder = Builder::new("plant", "plant.star").unwrap();
-    builder
-        .begin_instance("H", "harness.star", InstanceKind::Module)
-        .unwrap();
-    builder.current_instance_mut().assembly = Some(Assembly {
-        kind: AssemblyKind::Harness,
-        attrs: Attributes::new(),
+fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
+    let id = format!("{owner}/net:{name}");
+    design.nets.push(Net {
+        id: id.clone(),
+        owner: owner.into(),
+        domain: "electrical".into(),
+        name: name.into(),
+        ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
+        when: None,
     });
-    let a = builder.net(Domain::Electrical, Some("a")).unwrap();
-    let b = builder.net(Domain::Electrical, Some("b")).unwrap();
-    for (name, net) in [("X1", &a), ("X2", &b)] {
-        builder
-            .begin_instance(name, "connector.star", InstanceKind::Component)
-            .unwrap();
-        builder.port("1", net).unwrap();
-        builder.end_instance().unwrap();
-    }
-    builder
-        .begin_instance("W1", "wire.star", InstanceKind::Component)
-        .unwrap();
-    builder.port("a", &a).unwrap();
-    builder.port("b", &b).unwrap();
-    builder
-        .link("a", "b", LinkRole::Conductor, Some("wire"), BTreeMap::new())
-        .unwrap();
-    if let Some(cut) = cut {
-        builder
-            .current_instance_mut()
-            .attributes
-            .insert("length".into(), json!({"value": cut, "unit": "mm"}));
-    }
-    builder.end_instance().unwrap();
-    builder.end_instance().unwrap();
-    let mut design = builder.finish().unwrap();
+    id
+}
+
+/// A component with one pin per given net name, each net owned by the
+/// harness and made on first use.
+fn part(design: &mut Design, path: &str, pins: &[(&str, &str)]) {
+    let parent = path.rsplit_once('/').unwrap().0;
     design
         .instances
-        .iter_mut()
-        .find(|instance| instance.path == HARNESS)
-        .unwrap()
-        .layout = Some(Layout {
-        units: "mm".into(),
-        placements: [X1, X2]
-            .into_iter()
-            .enumerate()
-            .map(|(index, instance)| Placement {
-                instance: instance.into(),
-                at: [index as f64 * 100.0, 0.0],
-                rotation: 0.0,
-                label: None,
-            })
-            .collect(),
-        branches: ["B1", "B2"]
-            .into_iter()
-            .enumerate()
-            .map(|(index, id)| Branch {
-                id: id.into(),
-                at: [40.0 + index as f64 * 20.0, 0.0],
-                label: None,
-            })
-            .collect(),
-        sections,
-        source: None,
-        doc: None,
-    });
-    design.derive_nodes().unwrap();
+        .push(Instance::new(path, Some(parent), InstanceKind::Component));
+    for (name, on) in pins {
+        let id = format!("{H}/net:{on}");
+        if !design.nets.iter().any(|net| net.id == id) {
+            net(design, H, on, &[]);
+        }
+        design.ports.push(Port {
+            id: format!("{path}:{name}"),
+            instance: path.into(),
+            name: (*name).into(),
+            domain: "electrical".into(),
+            net: id,
+        });
+    }
+}
+
+/// A conductor from net `a` to net `b`, cut to `length` mm when given one.
+fn wire(design: &mut Design, path: &str, a: &str, b: &str, length: Option<f64>) {
+    part(design, path, &[("a", a), ("b", b)]);
+    net(design, path, "a", &["a", "b"]);
+    let instance = design.instances.last_mut().unwrap();
+    instance
+        .aspects
+        .insert("conductor".into(), json!({"a": "a", "b": "b"}));
+    if let Some(length) = length {
+        instance
+            .attributes
+            .insert("length".into(), json!({"value": length, "unit": "mm"}));
+    }
+}
+
+/// Three connectors and a splice on one harness, wired as the branched
+/// example is: three cuts joined at the splice and three that pass the
+/// breakout unchanged.
+fn split() -> Design {
+    let mut design = Design::new("plant");
+    module(
+        &mut design,
+        H,
+        json!({"assembly": {"kind": "harness", "name": "SPLIT"}}),
+    );
+    part(
+        &mut design,
+        "plant/H/X1",
+        &[("1", "x1.1"), ("2", "x1.2"), ("3", "x1.3"), ("4", "x1.4")],
+    );
+    part(
+        &mut design,
+        "plant/H/X2",
+        &[("1", "x2.1"), ("2", "x2.2"), ("3", "x2.3")],
+    );
+    part(&mut design, "plant/H/X3", &[("1", "x3.1"), ("2", "x3.2")]);
+    part(
+        &mut design,
+        "plant/H/SP1",
+        &[("1", "sp.1"), ("2", "sp.2"), ("3", "sp.3")],
+    );
+    net(&mut design, "plant/H/SP1", "1", &["1", "2", "3"]);
+    wire(&mut design, "plant/H/W1", "x1.1", "sp.1", Some(700.0));
+    wire(&mut design, "plant/H/W2", "sp.2", "x2.1", Some(500.0));
+    wire(&mut design, "plant/H/W3", "sp.3", "x3.1", Some(600.0));
+    wire(&mut design, "plant/H/W4", "x1.2", "x2.2", Some(1100.0));
+    wire(&mut design, "plant/H/W5", "x1.3", "x3.2", Some(900.0));
+    wire(&mut design, "plant/H/W6", "x1.4", "x2.3", None);
+    design.validate().unwrap();
     design
 }
 
-fn finding<'a>(findings: &'a [Finding], check: &str) -> &'a Finding {
+fn board(extra: Value) -> Formboard {
+    let mut file = json!({"assembly": "SPLIT", "units": "mm",
+        "nodes": {
+            "X1": {"instance": "X1", "at": [0, 150], "label": "Controller end"},
+            "X2": {"instance": "X2", "at": [760, 60]},
+            "X3": {"instance": "X3", "at": [760, 250]},
+            "SP1": {"instance": "SP1", "at": [470, 300]},
+            "B1": {"at": [420, 150], "label": "Breakout"}},
+        "segments": {
+            "S1": {"from": "X1", "to": "B1", "length": 600, "label": "Trunk"},
+            "S2": {"from": "B1", "to": "X2", "length": 400},
+            "S3": {"from": "B1", "to": "X3", "length": 500},
+            "S4": {"from": "B1", "to": "SP1", "length": 60}}});
+    for (section, records) in extra.as_object().unwrap() {
+        for (id, record) in records.as_object().unwrap() {
+            file[section][id] = record.clone();
+        }
+    }
+    Formboard::parse(&file.to_string()).unwrap()
+}
+
+fn routed(design: &Design, board: &Formboard) -> (Harness, Vec<Finding>) {
+    route(design, &conductors(design).unwrap(), H, board).unwrap()
+}
+
+fn finding<'a>(findings: &'a [Finding], check: &str, carrier: &str) -> &'a Finding {
+    let id = format!("{check}:{H}/{carrier}");
     findings
         .iter()
-        .find(|finding| finding.check == check)
-        .unwrap_or_else(|| panic!("no {check} finding in {findings:?}"))
+        .find(|f| f.id == id)
+        .unwrap_or_else(|| panic!("no finding {id}"))
+}
+
+fn said(findings: &[Finding], check: &str, carrier: &str) -> (Outcome, String) {
+    let finding = finding(findings, check, carrier);
+    (finding.outcome, finding.message.clone())
 }
 
 #[test]
-fn graph_derivation_is_independent_and_harness_review_is_idempotent() {
-    let mut design = design(
-        vec![
-            section("S1", X1, "B1", Some(250.0)),
-            section("S2", "B1", X2, Some(250.0)),
-        ],
-        Some(600.0),
-    );
-    assert!(
-        design
-            .findings
+fn a_route_is_derived_from_where_a_conductors_ends_land() {
+    let design = split();
+    let (harness, findings) = routed(&design, &board(json!({})));
+    // No segment was told what it carries. Each wire's ends land on placed
+    // hardware, and the board has one run between any two of its nodes.
+    let route = |wire: &str| {
+        let route = harness
+            .routes
             .iter()
-            .all(|finding| !finding.check.starts_with("route-")),
-        "pf-graph does not implicitly run harness policy"
-    );
-
-    pf_harness::review(&mut design);
-    assert_eq!(
-        finding(&design.findings, "route-membership").outcome,
-        Outcome::Pass
-    );
-    assert_eq!(
-        finding(&design.findings, "route-continuity").outcome,
-        Outcome::Pass
-    );
-    let length = finding(&design.findings, "route-length");
-    assert_eq!(length.outcome, Outcome::Pass);
-    assert!(length.message.contains("not an authored"));
-
-    let once = design.findings.clone();
-    pf_harness::review(&mut design);
-    assert_eq!(design.findings, once);
-}
-
-#[test]
-fn route_policy_reports_discontinuity_branching_and_missing_dimensions() {
-    let disconnected = design(
-        vec![
-            section("S1", X1, "B1", Some(200.0)),
-            section("S2", "B2", X2, Some(200.0)),
-        ],
-        Some(500.0),
-    );
-    // Use analysis directly here: callers that already own finding storage do
-    // not have to mutate the graph.
-    let findings = pf_harness::analyze(&disconnected);
-    assert_eq!(
-        finding(&findings, "route-continuity").outcome,
-        Outcome::Fail
-    );
-    assert!(finding(&findings, "route-continuity")
-        .message
-        .contains("do not meet"));
-
-    let split = design(
-        vec![
-            section("S1", X1, "B1", Some(100.0)),
-            section("S2", "B1", X2, Some(100.0)),
-            section("S3", "B1", X1, Some(100.0)),
-        ],
-        Some(500.0),
-    );
-    let findings = pf_harness::analyze(&split);
-    assert!(finding(&findings, "route-continuity")
-        .message
-        .contains("a breakout divides a bundle, not a conductor"));
-
-    let unmeasured = design(
-        vec![
-            section("S1", X1, "B1", Some(100.0)),
-            section("S2", "B1", X2, None),
-        ],
-        Some(500.0),
-    );
-    assert_eq!(
-        finding(&pf_harness::analyze(&unmeasured), "route-length").outcome,
-        Outcome::Insufficient
-    );
-}
-
-#[test]
-fn only_explicit_harness_assemblies_are_analyzed() {
-    let mut cabinet = design(vec![], None);
-    cabinet
-        .instances
-        .iter_mut()
-        .find(|instance| instance.path == HARNESS)
-        .unwrap()
-        .assembly
-        .as_mut()
-        .unwrap()
-        .kind = AssemblyKind::Cabinet;
-    assert!(pf_harness::analyze(&cabinet).is_empty());
-    assert!(pf_harness::analyze_assembly(&cabinet, HARNESS).is_empty());
-
-    let harness = design(vec![], None);
-    assert_eq!(pf_harness::analyze_assembly(&harness, HARNESS).len(), 3);
-    assert!(pf_harness::analyze_assembly(&harness, "plant/missing").is_empty());
-
-    // A root harness may contain another harness. Its prefix includes the
-    // nested conductors, but the nearest assembly owns them and is the only
-    // scope that may report them.
-    let mut nested = design(
-        vec![
-            section("S1", X1, "B1", Some(250.0)),
-            section("S2", "B1", X2, Some(250.0)),
-        ],
-        Some(600.0),
-    );
-    let root = nested
-        .instances
-        .iter_mut()
-        .find(|instance| instance.path == "plant")
-        .unwrap();
-    root.assembly = Some(Assembly {
-        kind: AssemblyKind::Harness,
-        attrs: Attributes::new(),
-    });
-    root.layout = Some(Layout {
-        units: "mm".into(),
-        placements: vec![],
-        branches: vec![],
-        sections: vec![],
-        source: None,
-        doc: None,
-    });
-    nested.validate().unwrap();
-    assert!(pf_harness::analyze_assembly(&nested, "plant").is_empty());
-    assert_eq!(pf_harness::analyze(&nested).len(), 3);
-}
-
-#[test]
-fn route_summary_is_scoped_to_the_owning_harness() {
-    let design = design(
-        vec![
-            section("S1", X1, "B1", Some(250.0)),
-            section("S2", "B1", X2, Some(250.0)),
-        ],
-        Some(600.0),
-    );
-    assert_eq!(
-        pf_harness::route_summary(&design, WIRE),
-        Some(json!({
-            "assembly": HARNESS,
-            "sections": ["S1", "S2"],
-            "length": {"value": 500.0, "unit": "mm"}
-        }))
-    );
-    assert_eq!(pf_harness::route_summary(&design, X1), None);
-}
-
-#[test]
-fn route_must_reach_its_terminations_and_distinguish_missing_placement() {
-    let mut graph = design(vec![section("S1", X1, "B1", Some(200.0))], None);
-    let findings = pf_harness::analyze(&graph);
-    let continuity = finding(&findings, "route-continuity");
-    assert_eq!(continuity.outcome, Outcome::Fail);
-    assert!(continuity.message.contains("X2"));
-
-    graph
-        .instances
-        .iter_mut()
-        .find(|i| i.path == HARNESS)
-        .unwrap()
-        .layout
-        .as_mut()
-        .unwrap()
-        .placements
-        .retain(|p| p.instance != X2);
-    graph.validate().unwrap();
-    let findings = pf_harness::analyze(&graph);
-    let continuity = finding(&findings, "route-continuity");
-    assert_eq!(continuity.outcome, Outcome::Insufficient);
-    assert!(continuity.message.contains("does not place"));
-
-    let findings = pf_harness::analyze(&design(vec![], None));
-    assert_eq!(
-        finding(&findings, "route-membership").outcome,
-        Outcome::Insufficient
-    );
-    assert_eq!(
-        finding(&findings, "route-continuity").outcome,
-        Outcome::NotApplicable
-    );
-    assert_eq!(
-        finding(&findings, "route-length").outcome,
-        Outcome::NotApplicable
-    );
-}
-
-#[test]
-fn route_lengths_do_not_infer_cuts_or_complete_missing_measurements() {
-    for (cut, measured, outcome) in [
-        (Some(600.0), Some(250.0), Outcome::Pass),
-        (Some(400.0), Some(250.0), Outcome::Fail),
-        (None, Some(250.0), Outcome::Insufficient),
-        (Some(600.0), None, Outcome::Insufficient),
-    ] {
-        let graph = design(
-            vec![
-                section("S1", X1, "B1", Some(250.0)),
-                section("S2", "B1", X2, measured),
-            ],
-            cut,
-        );
-        let findings = pf_harness::analyze(&graph);
-        let length = finding(&findings, "route-length");
-        assert_eq!(length.outcome, outcome);
-        if outcome == Outcome::Fail {
-            assert!(length.message.contains("has to run 500 mm"));
-        }
-        let summary = pf_harness::route_summary(&graph, WIRE).unwrap();
-        assert_eq!(
-            summary["length"],
-            if measured.is_some() {
-                json!({"value": 500.0, "unit": "mm"})
-            } else {
-                json!(null)
-            }
-        );
-    }
-}
-
-#[test]
-fn reviewing_removed_layout_clears_only_harness_findings() {
-    let mut graph = design(vec![], None);
-    let external = Finding {
-        id: "other-engine:check".into(),
-        check: "other-engine".into(),
-        outcome: Outcome::Insufficient,
-        at: vec![HARNESS.into()],
-        message: "A finding from another analysis engine".into(),
-        subjects: vec![],
-        coverage: vec![],
-        domains: vec![],
+            .find(|r| r.carrier == format!("{H}/{wire}"))
+            .unwrap();
+        (
+            route.from.clone().unwrap(),
+            route.to.clone().unwrap(),
+            route.segments.join(" "),
+            route.length,
+        )
     };
-    graph.findings.push(external.clone());
-    pf_harness::review(&mut graph);
-    assert_eq!(graph.findings.len(), 4);
-    graph
-        .instances
-        .iter_mut()
-        .find(|i| i.path == HARNESS)
-        .unwrap()
-        .layout = None;
-    pf_harness::review(&mut graph);
-    assert!(graph.findings.contains(&external));
-    let missing = finding(&graph.findings, "route-membership");
-    assert_eq!(missing.outcome, Outcome::Insufficient);
-    assert_eq!(missing.coverage, vec![WIRE.to_owned()]);
-    assert!(!graph.findings.iter().any(|f| f.check == "route-length"));
+    assert_eq!(
+        route("W1"),
+        ("X1".into(), "SP1".into(), "S1 S4".into(), Some(660.0))
+    );
+    assert_eq!(
+        route("W2"),
+        ("SP1".into(), "X2".into(), "S4 S2".into(), Some(460.0))
+    );
+    assert_eq!(
+        route("W5"),
+        ("X1".into(), "X3".into(), "S1 S3".into(), Some(1100.0))
+    );
+    assert_eq!(
+        harness.segments["S1"].carries,
+        ["plant/H/W1", "plant/H/W4", "plant/H/W5", "plant/H/W6"],
+        "what a segment carries is an answer, for the drawing"
+    );
+    assert_eq!(
+        harness.segments["S4"].carries,
+        ["plant/H/W1", "plant/H/W2", "plant/H/W3"]
+    );
+    assert_eq!(harness.nodes["X1"].instance.as_deref(), Some("plant/H/X1"));
+    assert_eq!(harness.nodes["B1"].instance, None);
+
+    // Cut length is the wire's and routed length is the board's.
+    assert_eq!(
+        said(&findings, "route-membership", "W1"),
+        (
+            Outcome::Pass,
+            "W1 runs from X1 to SP1 through S1, S4".into()
+        )
+    );
+    assert_eq!(
+        said(&findings, "route-length", "W4"),
+        (
+            Outcome::Pass,
+            "W4 is cut 1100 mm and routed 1000 mm: 100 mm to spare".into()
+        )
+    );
+    assert_eq!(
+        said(&findings, "route-length", "W5"),
+        (
+            Outcome::Fail,
+            "W5 is cut 900 mm and routed 1100 mm: 200 mm short".into()
+        )
+    );
+    // A wire nobody gave a length is routed all the same; only the cut is
+    // missing, and the board cannot supply it.
+    assert_eq!(
+        said(&findings, "route-length", "W6"),
+        (
+            Outcome::Insufficient,
+            "W6 is routed 1000 mm and has no cut length".into()
+        )
+    );
+    let finding = finding(&findings, "route-length", "W5");
+    assert_eq!(finding.subjects, ["plant/H/W5"]);
+    assert_eq!(finding.coverage, ["plant/H/W5"]);
+    assert!(findings.iter().all(|f| f.check != "route-continuity"));
+    assert_eq!(findings.len(), 12);
 }
 
 #[test]
-fn route_findings_record_exact_carrier_coverage_and_scoped_sections() {
-    let graph = design(vec![section("run", X1, X2, Some(100.0))], Some(200.0));
-    let results = pf_harness::analyze(&graph);
-    for result in results {
-        assert_eq!(result.coverage, vec![WIRE.to_owned()]);
-        assert_eq!(result.domains, vec![Domain::Electrical]);
-        assert!(result
-            .subjects
+fn a_segment_says_what_it_carries_only_to_send_it_another_way() {
+    let design = split();
+    // A second way from X1 to X2, longer than the trunk and the leg.
+    let loop_ = json!({"segments": {"S9": {"from": "X1", "to": "X2", "length": 1500}}});
+    let (harness, _) = routed(&design, &board(loop_.clone()));
+    let of = |harness: &Harness, wire: &str| {
+        let route = harness
+            .routes
             .iter()
-            .any(|subject| subject.kind == pf_graph::SubjectKind::Sections
-                && subject.id == "run"
-                && subject.scope.as_deref() == Some(HARNESS)));
-    }
+            .find(|r| r.carrier == format!("{H}/{wire}"))
+            .unwrap();
+        (route.segments.join(" "), route.length)
+    };
+    assert_eq!(
+        of(&harness, "W4"),
+        ("S1 S2".into(), Some(1000.0)),
+        "the shorter run"
+    );
+
+    let mut sent = loop_.clone();
+    sent["segments"]["S9"]["carries"] = json!(["W4"]);
+    let (harness, findings) = routed(&design, &board(sent));
+    assert_eq!(of(&harness, "W4"), ("S9".into(), Some(1500.0)));
+    assert_eq!(
+        of(&harness, "W6"),
+        ("S1 S2".into(), Some(1000.0)),
+        "and nothing else moved"
+    );
+    assert_eq!(harness.segments["S9"].carries, ["plant/H/W4"]);
+    assert_eq!(
+        said(&findings, "route-continuity", "W4"),
+        (
+            Outcome::Pass,
+            "W4 is sent through S9, one unbroken run from X1 to X2".into()
+        )
+    );
+    assert_eq!(said(&findings, "route-length", "W4").0, Outcome::Fail);
+
+    // Sent through segments that do not reach, it is not routed at all.
+    let broken = json!({"segments": {"S1": {"from": "X1", "to": "B1", "length": 600, "carries": ["W4"]},
+        "S3": {"from": "B1", "to": "X3", "length": 500, "carries": ["W4"]}}});
+    let (harness, findings) = routed(&design, &board(broken));
+    assert_eq!(of(&harness, "W4"), (String::new(), None));
+    assert_eq!(
+        said(&findings, "route-continuity", "W4"),
+        (
+            Outcome::Fail,
+            "W4 is sent through S1, S3, which is not one unbroken run from X1 to X2".into()
+        )
+    );
+    assert_eq!(
+        said(&findings, "route-membership", "W4").0,
+        Outcome::Insufficient
+    );
+    assert_eq!(
+        said(&findings, "route-length", "W4").0,
+        Outcome::NotApplicable
+    );
+}
+
+#[test]
+fn what_the_board_does_not_say_is_reported_and_never_guessed() {
+    let design = split();
+    // X3 is not on the board: what lands there is not routed.
+    let mut file = serde_json::to_value(board(json!({}))).unwrap();
+    file["nodes"].as_object_mut().unwrap().remove("X3");
+    file["segments"].as_object_mut().unwrap().remove("S3");
+    let without = Formboard::parse(&file.to_string()).unwrap();
+    let (harness, findings) = routed(&design, &without);
+    assert_eq!(
+        said(&findings, "route-membership", "W5"),
+        (
+            Outcome::Insufficient,
+            "end b of W5 lands on nothing the formboard places, so where it runs is not recorded"
+                .into()
+        )
+    );
+    assert_eq!(
+        said(&findings, "route-length", "W5"),
+        (Outcome::NotApplicable, "W5 is not routed".into())
+    );
+    let route = harness
+        .routes
+        .iter()
+        .find(|r| r.carrier == "plant/H/W5")
+        .unwrap();
+    assert_eq!(
+        (route.from.as_deref(), route.segments.len(), route.cut),
+        (None, 0, Some(900.0))
+    );
+
+    // Placed, with no segment that reaches it: the board is broken there.
+    file["nodes"]["X3"] = json!({"instance": "X3", "at": [1, 1]});
+    let (_, findings) = routed(&design, &Formboard::parse(&file.to_string()).unwrap());
+    assert_eq!(
+        said(&findings, "route-membership", "W5"),
+        (
+            Outcome::Fail,
+            "W5 runs from X1 to X3, and no segments join them".into()
+        )
+    );
+
+    // A segment nobody measured gives no routed length to compare.
+    let unmeasured = json!({"segments": {"S2": {"from": "B1", "to": "X2"}}});
+    let (harness, findings) = routed(&design, &board(unmeasured));
+    assert_eq!(
+        said(&findings, "route-length", "W4"),
+        (
+            Outcome::Insufficient,
+            "W4 runs through S2, which has no length".into()
+        )
+    );
+    assert_eq!(
+        harness
+            .routes
+            .iter()
+            .find(|r| r.carrier == "plant/H/W4")
+            .unwrap()
+            .length,
+        None
+    );
+    assert_eq!(said(&findings, "route-length", "W1").0, Outcome::Pass);
+}
+
+/// A screened two-core cable from X1 with a flying-lead end, its screen
+/// bonded through a short lead to a stud.
+fn cabled() -> Design {
+    let mut design = Design::new("plant");
+    module(&mut design, H, json!({"assembly": {"kind": "harness"}}));
+    part(&mut design, "plant/H/X1", &[("1", "a.1"), ("2", "a.2")]);
+    part(&mut design, "plant/H/PE", &[("1", "pe")]);
+    module(
+        &mut design,
+        "plant/H/W1",
+        json!({"part": {"kind": "cable"}}),
+    );
+    design
+        .instances
+        .last_mut()
+        .unwrap()
+        .attributes
+        .insert("length".into(), json!({"value": 900, "unit": "mm"}));
+    wire(&mut design, "plant/H/W1/1", "a.1", "b.1", Some(900.0));
+    wire(&mut design, "plant/H/W1/2", "a.2", "b.2", Some(900.0));
+    wire(&mut design, "plant/H/W1/S", "screen", "b.s", Some(900.0));
+    wire(&mut design, "plant/H/W-D", "screen", "pe", Some(120.0));
+    design.validate().unwrap();
+    design
+}
+
+#[test]
+fn a_cable_is_routed_as_one_and_a_free_end_is_where_the_cable_is_placed() {
+    let design = cabled();
+    let file = json!({"units": "mm",
+        "nodes": {"X1": {"instance": "X1", "at": [0, 0]}, "PE": {"instance": "PE", "at": [0, 50]},
+            "LEADS": {"instance": "W1", "at": [500, 0], "label": "Flying leads"}},
+        "segments": {"S1": {"from": "X1", "to": "LEADS", "length": 800},
+            "S2": {"from": "X1", "to": "PE", "length": 100}}});
+    let (harness, findings) = routed(&design, &Formboard::parse(&file.to_string()).unwrap());
+    // Three conductors, one route: the screen rides with the cores, and the
+    // end that lands on nothing is at the node that places the cable.
+    let cable = harness
+        .routes
+        .iter()
+        .find(|r| r.carrier == "plant/H/W1")
+        .unwrap();
+    assert_eq!(
+        cable.conductors,
+        ["plant/H/W1/1", "plant/H/W1/2", "plant/H/W1/S"]
+    );
+    assert_eq!(
+        (cable.from.as_deref(), cable.to.as_deref()),
+        (Some("X1"), Some("LEADS"))
+    );
+    assert_eq!((cable.length, cable.cut), (Some(800.0), Some(900.0)));
+    assert_eq!(harness.segments["S1"].carries, cable.conductors);
+    assert_eq!(said(&findings, "route-length", "W1").0, Outcome::Pass);
+    // The bond lead lands on the screen, which is no place: its end is
+    // where the screen's end is.
+    assert_eq!(
+        said(&findings, "route-membership", "W-D"),
+        (Outcome::Pass, "W-D runs from X1 to PE through S2".into())
+    );
+    assert_eq!(findings.len(), 4, "one cable and one wire, two checks each");
+
+    // Land the cores on two different connectors and the cable is routed
+    // core by core.
+    let mut parted = cabled();
+    part(&mut parted, "plant/H/X2", &[("1", "b.2")]);
+    part(&mut parted, "plant/H/X3", &[("1", "b.1")]);
+    let mut file = file.clone();
+    file["nodes"]["X2"] = json!({"instance": "X2", "at": [500, 80]});
+    file["nodes"]["X3"] = json!({"instance": "X3", "at": [500, -80]});
+    file["segments"]["S3"] = json!({"from": "LEADS", "to": "X2", "length": 300});
+    file["segments"]["S4"] = json!({"from": "LEADS", "to": "X3", "length": 50});
+    let (harness, findings) = routed(&parted, &Formboard::parse(&file.to_string()).unwrap());
+    let carriers: Vec<_> = harness.routes.iter().map(|r| r.carrier.as_str()).collect();
+    assert_eq!(
+        carriers,
+        [
+            "plant/H/W-D",
+            "plant/H/W1/1",
+            "plant/H/W1/2",
+            "plant/H/W1/S"
+        ]
+    );
+    assert_eq!(
+        said(&findings, "route-length", "W1/2"),
+        (
+            Outcome::Fail,
+            "W1/2 is cut 900 mm and routed 1100 mm: 200 mm short".into()
+        )
+    );
+    assert_eq!(said(&findings, "route-length", "W1/1").0, Outcome::Pass);
+    // On its own the screen lands only on its bond lead, and the lead only
+    // on the screen: neither says where that end is, and nothing guesses.
+    assert_eq!(
+        said(&findings, "route-membership", "W1/S").0,
+        Outcome::Insufficient
+    );
+}
+
+#[test]
+fn a_harness_is_its_own_unit_and_one_without_a_board_says_so() {
+    let mut design = split();
+    // A harness inside the harness is laid out on its own board.
+    module(
+        &mut design,
+        "plant/H/SUB",
+        json!({"assembly": {"kind": "harness"}}),
+    );
+    wire(&mut design, "plant/H/SUB/W9", "x1.1", "x2.1", Some(10.0));
+    module(
+        &mut design,
+        "plant/CAB",
+        json!({"assembly": {"kind": "cabinet"}}),
+    );
+    let found = conductors(&design).unwrap();
+    let (harness, _) = route(&design, &found, H, &board(json!({}))).unwrap();
+    assert!(harness.routes.iter().all(|r| r.carrier != "plant/H/SUB/W9"));
+    assert_eq!(
+        pf_harness::harnesses(&design)
+            .iter()
+            .map(|i| i.path.as_str())
+            .collect::<Vec<_>>(),
+        ["plant/H", "plant/H/SUB"]
+    );
+    let finding = unrouted(&design, &found, "plant/H/SUB", "sub.formboard.json").unwrap();
+    assert_eq!(
+        (finding.outcome, finding.message.as_str(), finding.id.as_str()),
+        (Outcome::Insufficient,
+            "plant/H/SUB has no formboard (sub.formboard.json), so where its 1 conductors run is not recorded",
+            "route-membership:plant/H/SUB")
+    );
+    module(
+        &mut design,
+        "plant/EMPTY",
+        json!({"assembly": {"kind": "harness"}}),
+    );
+    assert_eq!(
+        unrouted(&design, &found, "plant/EMPTY", "e.formboard.json"),
+        None
+    );
+    assert!(route(&design, &found, "plant/CAB", &board(json!({})))
+        .unwrap_err()
+        .0
+        .contains("is not a harness"));
+}
+
+#[test]
+fn a_board_that_does_not_read_or_does_not_fit_is_refused() {
+    let file = |edit: &dyn Fn(&mut Value)| {
+        let mut file = serde_json::to_value(board(json!({}))).unwrap();
+        edit(&mut file);
+        Formboard::parse(&file.to_string())
+    };
+    let refused = |edit: &dyn Fn(&mut Value)| file(edit).unwrap_err().0;
+    assert!(refused(&|f| f["units"] = json!("in")).contains("a formboard is in mm"));
+    assert!(refused(&|f| f["sections"] = json!({})).contains("unknown field `sections`"));
+    assert!(refused(&|f| f["segments"]["S1"]["to"] = json!("B7"))
+        .contains("segment S1 ends at B7, which is not a node"));
+    assert!(refused(&|f| f["segments"]["S1"]["to"] = json!("X1"))
+        .contains("segment S1 starts and ends at X1"));
+    assert!(refused(&|f| f["segments"]["S1"]["length"] = json!(0))
+        .contains("segment S1 needs a positive length"));
+    assert!(refused(&|f| f["nodes"]["B1"]["instance"] = json!("X1"))
+        .contains("X1 is placed twice, at B1 and at X1"));
+    assert!(refused(&|f| f["nodes"]["B1"]["at"] = json!([1])).contains("at"));
+
+    // Read, and then held against the harness it lies beside.
+    let design = split();
+    let found = conductors(&design).unwrap();
+    let unfit = |edit: &dyn Fn(&mut Value)| {
+        route(&design, &found, H, &file(edit).unwrap())
+            .unwrap_err()
+            .0
+    };
+    assert_eq!(
+        unfit(&|f| f["assembly"] = json!("OTHER")),
+        "the formboard is for \"OTHER\", and plant/H is \"SPLIT\""
+    );
+    // A board serves every configuration of its sheet, so naming what
+    // this build left out is not an error. It is said, and the rest stands.
+    let partial = file(&|f| {
+        f["nodes"]["X9"] = json!({"instance": "X9", "at": [0, 0]});
+        f["segments"]["S1"]["carries"] = json!(["W77"]);
+    });
+    let (harness, findings) = route(&design, &found, H, &partial.unwrap()).unwrap();
+    assert_eq!(
+        harness.absent,
+        [
+            "node X9 places X9, which plant/H does not contain",
+            "segment S1 carries W77, which plant/H does not contain"
+        ]
+    );
+    assert_eq!(harness.nodes["X9"].instance, None);
+    assert_eq!(findings.len(), 12);
+    // The name is the harness's own, or the name its parent gave it.
+    assert!(route(
+        &design,
+        &found,
+        H,
+        &file(&|f| f["assembly"] = json!("H")).unwrap()
+    )
+    .is_ok());
 }

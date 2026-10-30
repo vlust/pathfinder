@@ -25,12 +25,26 @@ def Skid(**attrs):
     """This module is built as one skid or stand."""
     _assembly("skid", attrs)
 
+def Conductor(a, b):
+    """This module is one conductor: one circuit between its io `a` and `b`.
+
+    A wire with a ferrule at each end is a module, and is still one line in
+    a drawing and one row in a connection table. Pass the module's two io,
+    `Conductor(a = A, b = B)`: its only two, each a single net, joined
+    through what the module contains. A cable carries several circuits and
+    is not one.
+    """
+    for end in [a, b]:
+        if type(end) != "net":
+            fail("Conductor takes the module's two io, each one net: Conductor(a = A, b = B); got a " + type(end))
+    aspect("conductor", {"a": a, "b": b})
+
 _LENSES = ["overview", "electrical", "fluidic"]
 
 def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol = None):
     """How a viewer names and draws this module: what it is called (`kind`),
-    what it is for, the drawing it opens on (`lens`), whether a parent draws
-    it as a `box` or a `connection`, and its symbol.
+    what it is for, the drawing it opens on (`lens`), its symbol, and `draw`,
+    which overrides whether a parent draws it as a `box` or a `connection`.
     """
     stated = {}
     for key, value in [("kind", kind), ("purpose", purpose), ("lens", lens), ("draw", draw)]:

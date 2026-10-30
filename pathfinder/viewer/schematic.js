@@ -93,7 +93,7 @@ const PFSchematic = (() => {
     const column = east => Math.max(0, ...[...at.values()].filter(p => p.east === east).map(p => east ? placed.width - p.x : p.x));
     const [left, right] = [column(false), placed.width - column(true)];
     const root = new Map(), find = id => { while (root.get(id) !== id) id = root.get(id); return id; };
-    for (const {a, b} of box.internalLinks) {
+    for (const {a, b} of box.joins) {
       for (const id of [a.id, b.id]) if (!root.has(id)) root.set(id, id);
       root.set(find(a.id), find(b.id));
     }
@@ -107,9 +107,9 @@ const PFSchematic = (() => {
     const spread = [...nodes].filter(([, pins]) => pins.some(pin => pin.y !== pins[0].y))
       .sort((a, b) => Math.min(...a[1].map(p => p.y)) - Math.min(...b[1].map(p => p.y)));
     const spine = new Map(spread.map(([node], i) => [node, left + (right - left) * (i + 1) / (spread.length + 1)]));
-    return new Map(box.internalLinks.map(({link, a, b}) => {
+    return new Map(box.joins.map(({id, a, b}) => {
       const from = at.get(a.id), to = at.get(b.id), x = spine.get(find(a.id));
-      return [link.id, x === undefined
+      return [id, x === undefined
         ? `M ${from.x} ${from.y} L ${to.x} ${to.y}`
         // A pin level with its spine still names the spine it meets.
         : from.y === to.y ? `M${from.x},${from.y} L${x},${from.y} L${to.x},${to.y}`
@@ -142,7 +142,7 @@ const PFSchematic = (() => {
       // A meeting of two corners alone has no through wire to join.
       if (!room(h,p) && !room(v,p)) continue;
       const connected = a.edge.domain === b.edge.domain && !a.edge.bundle && !b.edge.bundle &&
-        a.edge.conductors === 1 && b.edge.conductors === 1 && a.edge.nets.some(n=>b.edge.nets.includes(n));
+        a.edge.count === 1 && b.edge.count === 1 && a.edge.nets.some(n=>b.edge.nets.includes(n));
       if (!connected) continue;
       const key = `${p.x},${p.y}`;
       if (!junctions.has(key)) junctions.set(key, {...p, edge:room(h,p) >= room(v,p) ? h.edge : v.edge});
@@ -193,15 +193,19 @@ const PFSchematic = (() => {
         merged.nets.get(net)?.name?.split('.').at(-1) === box.identity.purpose));
       box.purposeLines = !box.boundary && box.identity?.purpose && !circuitPurpose ? wrapText(box.identity.purpose,38) : [];
       box.headerHeight = 56 + box.purposeLines.length * 14;
-      // A link names its two ports, so each end finds the contact drawn for
-      // that port; a contact drawn only by net is found by the net it carries.
-      const socketFor = (port, net) => box.sockets.find(s=>s.ports.includes(port)) || box.sockets.find(s=>s.nets.includes(net));
-      box.internalLinks = !box.symbol?.drawn && box.instance?.kind === "component"
-        ? merged.design.links.filter(link=>link.component===box.id).map(link=>{
-            const [netA, netB] = PF.linkNets(merged, link);
-            return {link, a:socketFor(link.a, netA), b:socketFor(link.b, netB)};
-          }).filter(link=>link.a && link.b && link.a.id!==link.b.id) : [];
-      if (box.internalLinks.length) box.headerHeight += 12;
+      // A part's own net joins its pins, so each pin finds the contact drawn
+      // for it; a contact drawn only by net is found by the net it carries.
+      // One net of several pins is drawn from its first pin to each of the
+      // others: one junction, however many pins it has.
+      const socketFor = port => box.sockets.find(s=>s.ports.includes(port)) ||
+        box.sockets.find(s=>s.nets.includes(merged.ports.get(port)?.net));
+      box.joins = !box.symbol?.drawn && box.instance?.kind === "component"
+        ? [...merged.joins.keys()].filter(id=>merged.nets.get(id).owner===box.id).flatMap(id=>{
+            const [first, ...others] = merged.nets.get(id).ports || [];
+            return others.map((port, i)=>({id: others.length === 1 ? id : `${id}#${i + 1}`, net: id,
+              a: socketFor(first), b: socketFor(port)}));
+          }).filter(join=>join.a && join.b && join.a.id!==join.b.id) : [];
+      if (box.joins.length) box.headerHeight += 12;
     }
     // Contacts face the box they connect to, so a wire leaves one side and
     // arrives on the other instead of doubling back around its own box. Which
@@ -261,7 +265,7 @@ const PFSchematic = (() => {
           .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
         const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min((p.socket.label || p.socket.name).length,28)*6));
-        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.internalLinks.length?36+Math.max(64,box.internalLinks.length*12):48),
+        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.joins.length?36+Math.max(64,box.joins.length*12):48),
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
         const height=box.boundary ? Math.max(24,rows*24) : box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
         box.width=width; box.height=height;
@@ -322,7 +326,7 @@ const PFSchematic = (() => {
       const crossing = crossings(layout.edges || [], edgeMap);
       // A connection is on the focus when it carries one of its conductors or
       // runs on one of its nets, and it is the subject when it was chosen.
-      const carrying = edge => edge.links.some(id=>ctx.highlight.links.has(id)) ||
+      const carrying = edge => edge.conductors.some(id=>ctx.highlight.conductors.has(id)) ||
         edge.nets.some(id=>ctx.highlight.nets.has(id));
       const chosen = edge => ctx.selected.kind==="connection" && ctx.selected.id===edge.id;
       const onEdgeFocus = edge => carrying(edge) || chosen(edge);
@@ -338,7 +342,7 @@ const PFSchematic = (() => {
       for(const route of layout.edges || []) {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
         const onFocus=onEdgeFocus(edge);
-        const group=svg("g",{"data-edge-id":edge.id,"data-links":edge.links.join(" "),
+        const group=svg("g",{"data-edge-id":edge.id,"data-conductors":edge.conductors.join(" "),
           class:onFocus?"on-trace":""});
         const ink=svg("g");
         group.appendChild(ink);
@@ -346,7 +350,7 @@ const PFSchematic = (() => {
           const d=crossing.paths.get(section), classes=edgeClasses(edge);
           if(electrical && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge),coloured);
           else ink.append(svg("path",{d,class:classes}));
-          const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.conductors} ${edge.conductors>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`});
+          const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.count} ${edge.count>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`});
           if(coloured) hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
           activate(hit,()=>ctx.selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
         }
@@ -355,7 +359,7 @@ const PFSchematic = (() => {
           text.addEventListener("click",()=>ctx.selectConnection(edge)); openable(text,edge); group.appendChild(text);
         }
         const facts=[edge.carrier?`Carried by ${edge.carrier}`:null, edge.bundle?`Interface ${edge.bundle}`:null,
-          `${edge.conductors} ${edge.conductors>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
+          `${edge.count} ${edge.count>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
         group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`));
         if(onFocus) raised.push(group); else canvas.appendChild(group);
       }
@@ -381,7 +385,7 @@ const PFSchematic = (() => {
         // Hardware is on the focus when one of its own contacts is, or when it
         // is the subject. Everything else on the sheet stands back.
         const onFocus=!!count || (selected.kind==="instances"&&selected.id===path) ||
-          box.internalLinks.some(({link})=>ctx.highlight.links.has(link.id)) ||
+          box.joins.some(join=>ctx.highlight.nets.has(join.net)) ||
           box.sockets.some(socket=>socket.nets.some(net=>ctx.highlight.nets.has(net)));
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,
           "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-trace":""});
@@ -399,7 +403,7 @@ const PFSchematic = (() => {
           }
           canvas.appendChild(group); continue;
         }
-        const rect=box.junction ? null : svg("rect",{width:placed.width,height:placed.height,rx:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
+        const rect=box.junction ? null : svg("rect",{width:placed.width,height:placed.height,rx:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(rect && path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.dataset.open=path; }
         if(rect) group.appendChild(rect);
         // Pins of one node share their spine, so a followed or changed link
@@ -408,15 +412,19 @@ const PFSchematic = (() => {
         // internal connection begins.
         const labelOf=socket=>short(socket.label || socket.name,28);
         const routes=internalRoutes(box,placed,id=>18+labelOf(sockets.get(id)).length*6);
-        const attention=({link})=>(mark("links",link.id)?1:0)+(ctx.highlight.links.has(link.id)?2:0);
-        for (const {link,a,b} of [...box.internalLinks].sort((x,y)=>attention(x)-attention(y))) {
-          const d=routes.get(link.id);
-          const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("links",link.id)} ${ctx.highlight.links.has(link.id)?"highlight":""}`,"data-link-id":link.id});
-          const hit=svg("path",{d,class:"edge-hit","aria-label":`${link.kind || link.role} · ${a.name} to ${b.name}`});
-          activate(hit,()=>ctx.select("links",link.id));
+        const attention=({net})=>(mark("nets",net)?1:0)+(ctx.highlight.nets.has(net)?2:0);
+        // A conductor drawn on its own is coloured as its insulation; a
+        // junction inside any other part is named by what that part is.
+        const colour = !box.joins.length ? null : merged.conductors.has(path)
+          ? PF.edgeColour(merged,{count:1,conductors:[path],nets:[]}) : {colours:[],label:box.identity.type};
+        for (const {id,net,a,b} of [...box.joins].sort((x,y)=>attention(x)-attention(y))) {
+          const d=routes.get(id);
+          const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("nets",net)} ${ctx.highlight.nets.has(net)?"highlight":""}`,"data-net-id":net,"data-join":id});
+          const hit=svg("path",{d,class:"edge-hit","aria-label":`${box.identity.type} · ${a.name} to ${b.name}`});
+          activate(hit,()=>ctx.select("nets",net));
           if(electrical && a.domain==='electrical') {
-            paintWire(group,d,wire.getAttribute('class'),PF.edgeColour(merged,{links:[link.id],nets:PF.linkNets(merged,link),conductors:1}),coloured,{'data-link-id':link.id});
-            hit.appendChild(svg('title',{},PF.wireColour(link.attrs?.colour).label));
+            paintWire(group,d,wire.getAttribute('class'),colour,coloured,{'data-net-id':net,'data-join':id});
+            hit.appendChild(svg('title',{},colour.label));
             group.appendChild(hit);
           } else group.append(wire,hit);
         }
@@ -464,7 +472,7 @@ const PFSchematic = (() => {
         if(!symbol && !box.junction)
           rows.slice(1).forEach((y,i)=>group.appendChild(svg("path",{class:"node-rule pin-rule",d:`M0,${(rows[i]+y)/2} H${placed.width}`})));
         if(box.junction) {
-          const colour=coloured && box.sockets[0]?.domain==="electrical" ? PF.edgeColour(merged,{links:[],nets:box.sockets[0].nets,conductors:1}) : null;
+          const colour=coloured && box.sockets[0]?.domain==="electrical" ? PF.edgeColour(merged,{count:1,conductors:[],nets:box.sockets[0].nets}) : null;
           const active=box.sockets.some(socket=>socket.nets.some(n=>ctx.highlight.nets.has(n)));
           const state=stateOf("nets",box.sockets.flatMap(s=>s.nets));
           group.appendChild(svg("circle",{cx:placed.width/2,cy:placed.height/2,r:4,

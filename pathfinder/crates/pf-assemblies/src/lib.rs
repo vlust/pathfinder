@@ -1,11 +1,12 @@
 //! The typed layer one step above the kernel: the words the kernel stores
-//! and never enumerates, the aspect types every tool shares, and the mated
-//! pairs the viewer draws from.
+//! and never enumerates, the aspect types every tool shares, the conductors
+//! of a design, and the mated pairs the viewer draws from.
 //!
 //! The kernel keeps an aspect as JSON under a name and reads none of it. The
 //! types here are what that JSON means. Each parses with `TryFrom<&Value>`
 //! and fails loudly on what it does not understand.
 
+mod conductor;
 mod findings;
 mod mating;
 
@@ -16,6 +17,7 @@ use pf_ir::{Attributes, Design, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use conductor::{conductors, Conductor, ConductorEnds, End};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
 pub use mating::{
     mates, ContactRole, ContactSpec, Face, Gender, HousingRole, Mate, Mating, Quantity,
@@ -247,5 +249,6 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
         aspect::<Presentation>(instance, "presentation")?;
         aspect::<Requirements>(instance, "requirements")?;
     }
+    conductors(design)?;
     mates(design).map(|_| ())
 }

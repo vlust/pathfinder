@@ -2,11 +2,13 @@
 
 > **Status under kernel v2.** Where hardware sits is no longer part of the
 > design. It is a file beside each sheet, the `*.layout.json` files in this
-> directory, which the cabinet and harness crates will read
-> ([plan](../../docs/v2/plan.md), steps 7 to 9). Until they do, the viewer
-> shows the Assembly drawing in its toolbar switched off, and the walkthrough
-> below describes what comes back with it. The sheets build, and their
-> Connectivity, BOM and Validation views work as before.
+> directory, which the cabinet crate reads and the Assembly drawing shows.
+> The walkthrough below works as written, with two differences from v1. A
+> layout belongs to a sheet, so both instances of the board share
+> `board.layout.json` and CAB-1 / PCB-1 shows the same placement as
+> PCB-PLACED. And the completed and removed variants are no longer source
+> configurations of the layout: the completed one is this directory with
+> UNPLACED added to `cabinet.layout.json`.
 
 Start with the [normal showcase](../../out/assembly-placements/index.html).
 Choose **Assembly**, then use the arrow next to an instance in the tree to open

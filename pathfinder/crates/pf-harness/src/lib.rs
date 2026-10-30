@@ -1,473 +1,699 @@
-//! Harness-specific route analysis over Pathfinder's graph IR.
+//! A harness on its formboard: where its hardware sits, which run of the
+//! board each conductor takes, and whether it was cut long enough to get
+//! there.
 //!
-//! The graph crate owns the shared records and structural validation. This crate
-//! consumes those records without participating in graph construction, so a
-//! producer may derive and validate a graph without enabling harness policy.
+//! The design says what is connected to what. The formboard is a file of its
+//! own beside the harness's sheet, `<sheet>.formboard.json`: nodes, some of
+//! them placing an instance of the harness, and the segments between them
+//! with their lengths. It names instances by path and can never create a
+//! connection. Nothing here is in the kernel, and a design builds without it.
 //!
-//! Public analysis and report functions expect a structurally valid `Design`,
-//! checked with `Design::validate` or produced by `Design::derive_nodes`.
-//! Carriers belong to their nearest assembly, including through ordinary
-//! modules; a nested assembly establishes a separate analysis scope.
+//! Which segments carry which conductor is derived. A conductor's two ends
+//! land on hardware, that hardware sits at nodes, and the route is the
+//! shortest run of segments between the two. A segment lists what it
+//! `carries` only to send a conductor another way on purpose.
 
-use std::collections::BTreeMap;
+mod reports;
 
-use pf_graph::{AssemblyKind, Design, Finding, Layout, Outcome, Quantity, RouteSection};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
 
-const ROUTE_CHECKS: [&str; 3] = ["route-membership", "route-continuity", "route-length"];
+use pf_assemblies::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
+use pf_ir::{within, Design, Index, Instance, InstanceKind};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-fn quantity(value: Option<&serde_json::Value>) -> Option<Quantity> {
-    serde_json::from_value(value?.clone()).ok()
+pub use reports::{connections, cutlist};
+
+/// What a formboard file is called, after the stem of its sheet.
+pub const FILE_SUFFIX: &str = ".formboard.json";
+
+/// The three things this crate concludes about a routed carrier.
+pub const CHECKS: [&str; 3] = ["route-membership", "route-continuity", "route-length"];
+
+/// A formboard file that cannot be read, or does not fit its harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormboardError(pub String);
+
+impl fmt::Display for FormboardError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
-struct Review<'a> {
-    design: &'a Design,
-    findings: Vec<Finding>,
+impl std::error::Error for FormboardError {}
+
+fn refuse<T>(message: impl Into<String>) -> Result<T, FormboardError> {
+    Err(FormboardError(message.into()))
 }
 
-impl Review<'_> {
-    fn report(
-        &mut self,
-        check: &str,
-        id: String,
-        outcome: Outcome,
-        at: Vec<String>,
-        message: impl Into<String>,
-    ) {
-        let mut finding = self.design.finding(check, id, outcome, at, message);
-        // Route references are local to a layout. Record that scope explicitly;
-        // the owning assembly is context, not coverage of unrelated siblings.
-        if let Some(carrier) = finding.coverage.first().cloned() {
-            if let Some(owner) = owning_assembly(self.design, &carrier) {
-                if let Some(layout) = self
-                    .design
-                    .instances
-                    .iter()
-                    .find(|i| i.path == owner)
-                    .and_then(|i| i.layout.as_ref())
-                {
-                    for section in &layout.sections {
-                        if section.carries.contains(&carrier) {
-                            finding.subjects.push(pf_graph::FindingSubject {
-                                kind: pf_graph::SubjectKind::Sections,
-                                id: section.id.clone(),
-                                scope: Some(owner.to_owned()),
-                            });
-                        }
-                    }
+/// A point of the board. With an `instance` it is where that part of the
+/// harness sits; without one it is a breakout, where the bundle divides and
+/// no conductor does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Node {
+    /// A path below the harness: a connector, a splice, or a cable or wire
+    /// whose free end is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
+    /// Where the drawing puts it. The sheet is a diagram and not to scale.
+    pub at: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// A run of the board between two nodes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Segment {
+    pub from: String,
+    pub to: String,
+    /// Its measured length. Without one, nothing routed through it has a
+    /// routed length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Instances sent through this segment on purpose. Anything named in
+    /// any segment takes exactly the segments that name it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<String>,
+}
+
+/// A formboard file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Formboard {
+    /// The name the harness gives itself, `Harness(name = …)`. When stated
+    /// it has to match, so a file copied beside the wrong sheet says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly: Option<String>,
+    pub units: String,
+    pub nodes: BTreeMap<String, Node>,
+    pub segments: BTreeMap<String, Segment>,
+    /// Where the dimensions came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
+}
+
+impl Formboard {
+    /// Read a file and check everything that can be checked without the
+    /// design: units, references between its own records, dimensions.
+    pub fn parse(text: &str) -> Result<Self, FormboardError> {
+        let board: Formboard =
+            serde_json::from_str(text).map_err(|error| FormboardError(error.to_string()))?;
+        if board.units != "mm" {
+            return refuse(format!("units are {:?}; a formboard is in mm", board.units));
+        }
+        let mut placed = BTreeMap::new();
+        for (id, node) in &board.nodes {
+            if !node.at.iter().all(|c| c.is_finite()) {
+                return refuse(format!("node {id} is not at a finite position"));
+            }
+            if let Some(instance) = &node.instance {
+                if let Some(other) = placed.insert(instance, id) {
+                    return refuse(format!(
+                        "{instance} is placed twice, at {other} and at {id}"
+                    ));
                 }
             }
         }
-        self.findings.push(finding);
+        for (id, segment) in &board.segments {
+            for end in [&segment.from, &segment.to] {
+                if !board.nodes.contains_key(end) {
+                    return refuse(format!("segment {id} ends at {end}, which is not a node"));
+                }
+            }
+            if segment.from == segment.to {
+                return refuse(format!("segment {id} starts and ends at {}", segment.from));
+            }
+            if segment.length.is_some_and(|l| !l.is_finite() || l <= 0.0) {
+                return refuse(format!("segment {id} needs a positive length"));
+            }
+        }
+        Ok(board)
+    }
+}
+
+/// The run of the board one carrier takes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Route {
+    /// What is routed as one thing: a cable, or a conductor on its own.
+    pub carrier: String,
+    /// The conductors it is made of. A wire is its own only one.
+    pub conductors: Vec<String>,
+    /// The nodes its two ends are at, when the board places them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// The segments it runs through, in order from `from`.
+    pub segments: Vec<String>,
+    /// Their lengths added up, in mm, when every one of them has a length.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// The length it is cut to, in mm, as the design states it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<f64>,
+}
+
+/// A harness with its board read against the design: what a drawing of the
+/// formboard and a cut list are made from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Harness {
+    pub assembly: String,
+    /// The board as authored, with instances as paths of the design.
+    pub nodes: BTreeMap<String, Node>,
+    /// The board's segments. `carries` is here the conductors that run
+    /// through each, derived.
+    pub segments: BTreeMap<String, Segment>,
+    pub routes: Vec<Route>,
+    /// What the board names that this build of the harness does not
+    /// contain, said in words. A configured sheet leaves things out; a
+    /// misspelt path looks the same, so it is never silent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub absent: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
+}
+
+fn is_harness(instance: &Instance) -> bool {
+    aspect::<Assembly>(instance, "assembly")
+        .ok()
+        .flatten()
+        .is_some_and(|assembly| assembly.kind == AssemblyKind::Harness)
+}
+
+/// The modules a design builds as harnesses, in path order.
+pub fn harnesses(design: &Design) -> Vec<&Instance> {
+    let mut found: Vec<_> = design.instances.iter().filter(|i| is_harness(i)).collect();
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+/// The nearest assembly an instance is part of. A nested assembly is its
+/// own unit, laid out by its own tool.
+fn owner<'a>(index: &Index<'a>, path: &str) -> Option<&'a str> {
+    let mut at = index.instance(path)?;
+    while let Some(parent) = at.parent.as_deref() {
+        at = index.instance(parent)?;
+        if at.aspects.contains_key("assembly") {
+            return Some(&at.path);
+        }
+    }
+    None
+}
+
+fn millimetres(value: Option<&Value>) -> Option<f64> {
+    let value = value?;
+    (value.get("unit")?.as_str()? == "mm").then(|| value.get("value")?.as_f64())?
+}
+
+fn mm(value: f64) -> String {
+    format!("{} mm", (value * 1000.0).round() / 1000.0)
+}
+
+/// What is routed as one thing, before it is routed.
+struct Carrier<'a> {
+    path: String,
+    members: Vec<&'a Conductor>,
+    /// The nodes each end's conductors land at, for end a and end b.
+    ends: [BTreeSet<&'a str>; 2],
+}
+
+/// Where one end of a carrier is, or why that is not known.
+enum At<'a> {
+    Node(&'a str),
+    Unplaced(String),
+}
+
+struct Board<'a> {
+    harness: &'a str,
+    board: &'a Formboard,
+    /// Each placed instance, as a path of the design, and its node.
+    placed: Vec<(String, &'a str)>,
+}
+
+impl<'a> Board<'a> {
+    fn named(&self, path: &str) -> String {
+        path.strip_prefix(self.harness)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(path)
+            .to_owned()
     }
 
-    fn routes(&mut self, assembly: &pf_graph::Instance) {
-        let prefix = format!("{}/", assembly.path);
-        let inside = |path: &str| path.starts_with(&prefix);
-        let named = |path: &str| path.strip_prefix(&prefix).unwrap_or(path).to_owned();
-        let mut carriers: Vec<&str> = self
-            .design
-            .links
-            .iter()
-            .filter(|link| {
-                link.role.is_routed()
-                    && inside(&link.component)
-                    && owning_assembly(self.design, &link.component) == Some(assembly.path.as_str())
+    /// The node that places `path` or the nearest thing it is part of.
+    fn node_of(&self, path: &str) -> Option<&'a str> {
+        (self.placed.iter())
+            .filter(|(instance, _)| within(path, instance))
+            .max_by_key(|(instance, _)| instance.len())
+            .map(|(_, node)| *node)
+    }
+
+    /// The shortest run of segments between two nodes: by length, and by
+    /// the number of segments where lengths do not decide.
+    fn path(&self, from: &str, to: &str) -> Option<Vec<&'a str>> {
+        let mut best: BTreeMap<&str, (f64, usize, Vec<&'a str>)> = BTreeMap::new();
+        best.insert(from, (0.0, 0, vec![]));
+        let mut done = BTreeSet::new();
+        loop {
+            let (at, (length, hops, via)) = (best.iter())
+                .filter(|(node, _)| !done.contains(*node))
+                .min_by(|a, b| (a.1 .0, a.1 .1).partial_cmp(&(b.1 .0, b.1 .1)).unwrap())
+                .map(|(node, cost)| (*node, cost.clone()))?;
+            if at == to {
+                return Some(via);
+            }
+            done.insert(at);
+            for (id, segment) in &self.board.segments {
+                let next = match (segment.from == at, segment.to == at) {
+                    (true, _) => segment.to.as_str(),
+                    (_, true) => segment.from.as_str(),
+                    _ => continue,
+                };
+                let cost = (length + segment.length.unwrap_or(0.0), hops + 1);
+                if best.get(next).is_none_or(|old| cost < (old.0, old.1)) {
+                    let mut via = via.clone();
+                    via.push(id.as_str());
+                    best.insert(next, (cost.0, cost.1, via));
+                }
+            }
+        }
+    }
+
+    /// Put the segments that name a carrier in order from one node to the
+    /// other. They are a route only if they are one unbroken run.
+    fn stated(&self, mut left: BTreeSet<&'a str>, from: &str, to: &str) -> Option<Vec<&'a str>> {
+        let (mut at, mut run) = (from, vec![]);
+        while at != to || !left.is_empty() {
+            let mut next = left.iter().filter_map(|id| {
+                let segment = &self.board.segments[*id];
+                match (segment.from == at, segment.to == at) {
+                    (true, _) => Some((*id, segment.to.as_str())),
+                    (_, true) => Some((*id, segment.from.as_str())),
+                    _ => None,
+                }
+            });
+            let (id, node) = next.next()?;
+            if next.next().is_some() {
+                return None;
+            }
+            left.remove(id);
+            run.push(id);
+            at = node;
+        }
+        Some(run)
+    }
+}
+
+/// Read a formboard against the harness it belongs to. The result is the
+/// board with every carrier's route, and one finding per carrier and check.
+/// A board made for another harness is refused. An instance it names that
+/// this build does not contain is listed and otherwise left out.
+pub fn route(
+    design: &Design,
+    conductors: &[Conductor],
+    assembly: &str,
+    board: &Formboard,
+) -> Result<(Harness, Vec<Finding>), FormboardError> {
+    let index = design.index();
+    let Some(harness) = index.instance(assembly).filter(|i| is_harness(i)) else {
+        return refuse(format!("{assembly} is not a harness"));
+    };
+    let stated = aspect::<Assembly>(harness, "assembly").ok().flatten();
+    let name = stated.as_ref().and_then(|a| a.attrs.get("name")?.as_str());
+    if let Some(expected) = board.assembly.as_deref() {
+        if Some(expected) != name && expected != harness.name() {
+            return refuse(format!(
+                "the formboard is for {expected:?}, and {assembly} is {:?}",
+                name.unwrap_or(harness.name())
+            ));
+        }
+    }
+    let absolute = |path: &str| format!("{assembly}/{path}");
+    let mut absent = vec![];
+    let mut placed = vec![];
+    for (id, node) in &board.nodes {
+        if let Some(instance) = &node.instance {
+            let path = absolute(instance);
+            // A sheet that is configured builds without some of what the
+            // board places. The node is still a point of the board, and the
+            // build says what it found nothing for.
+            if index.instance(&path).is_none() {
+                absent.push(format!(
+                    "node {id} places {instance}, which {assembly} does not contain"
+                ));
+                continue;
+            }
+            placed.push((path, id.as_str()));
+        }
+    }
+    let on = Board {
+        harness: assembly,
+        board,
+        placed,
+    };
+
+    // The conductors this harness is built from. One that is part of another
+    // is routed with it, and one inside a nested assembly is that unit's.
+    let mine: Vec<&Conductor> = (conductors.iter())
+        .filter(|c| c.inside.is_none() && owner(&index, &c.instance) == Some(assembly))
+        .collect();
+    let instance_of: HashMap<&str, &str> = (design.ports.iter())
+        .map(|port| (port.id.as_str(), port.instance.as_str()))
+        .collect();
+    // What an end lands on that is hardware: another conductor is not a
+    // place, and where it is comes from that conductor's own ends, below.
+    let conducting: BTreeSet<&str> = conductors.iter().map(|c| c.instance.as_str()).collect();
+    let landed = |end: &pf_assemblies::End| -> BTreeSet<&str> {
+        (end.lands.iter())
+            .filter_map(|port| instance_of.get(port.as_str()))
+            .filter(|instance| !conducting.contains(*instance))
+            .filter_map(|instance| on.node_of(instance))
+            .collect()
+    };
+    // The cores of one cable are carried together, so a cable is routed as
+    // one thing wherever its cores agree on where its two ends are.
+    let mut groups: BTreeMap<&str, Vec<&Conductor>> = BTreeMap::new();
+    for conductor in &mine {
+        let parent = index
+            .instance(&conductor.instance)
+            .and_then(|i| i.parent.as_deref());
+        let cable = parent.filter(|path| {
+            *path != assembly
+                && index.instance(path).is_some_and(|i| {
+                    i.kind == InstanceKind::Module
+                        && aspect::<Part>(i, "part").ok().flatten().is_some()
+                })
+        });
+        groups
+            .entry(cable.unwrap_or(&conductor.instance))
+            .or_default()
+            .push(conductor);
+    }
+    let mut carriers = vec![];
+    for (path, members) in groups {
+        let ends = [0, 1].map(|end| {
+            let of = |c: &&Conductor| landed(if end == 0 { &c.a } else { &c.b });
+            members.iter().flat_map(of).collect::<BTreeSet<_>>()
+        });
+        if members.len() > 1 && ends.iter().any(|nodes| nodes.len() > 1) {
+            // A cable whose cores part ways is routed core by core.
+            for member in members {
+                carriers.push(Carrier {
+                    path: member.instance.clone(),
+                    members: vec![member],
+                    ends: [landed(&member.a), landed(&member.b)],
+                });
+            }
+        } else {
+            carriers.push(Carrier {
+                path: path.to_owned(),
+                members,
+                ends,
+            });
+        }
+    }
+
+    // An end that lands on nothing placed may land on another conductor,
+    // a drain lead on a screen, and is then where that one's end is.
+    let end_of: HashMap<String, (usize, usize)> = (carriers.iter().enumerate())
+        .flat_map(|(i, carrier)| {
+            carrier.members.iter().flat_map(move |c| {
+                [(&c.a, 0), (&c.b, 1)]
+                    .map(|(end, n)| (format!("{}:{}", c.instance, end.name), (i, n)))
             })
-            .map(|link| link.component.as_str())
-            .collect();
-        carriers.sort_unstable();
-        carriers.dedup();
-        for carrier in carriers {
-            let Some(layout) = &assembly.layout else {
-                self.report(
-                    "route-membership",
-                    carrier.to_owned(),
-                    Outcome::Insufficient,
-                    vec![carrier.to_owned()],
-                    format!(
-                        "{} has no authored layout; routing of {} is not recorded",
-                        assembly.path, carrier
-                    ),
-                );
+        })
+        .collect();
+    let direct: Vec<[BTreeSet<&str>; 2]> = carriers.iter().map(|c| c.ends.clone()).collect();
+    for carrier in &mut carriers {
+        for end in 0..2 {
+            if !carrier.ends[end].is_empty() {
                 continue;
-            };
-            let sections: Vec<&RouteSection> = layout
-                .sections
-                .iter()
-                .filter(|section| section.carries.iter().any(|id| id == carrier))
+            }
+            let lands =
+                (carrier.members.iter())
+                    .flat_map(|c| if end == 0 { &c.a.lands } else { &c.b.lands });
+            carrier.ends[end] = lands
+                .filter_map(|port| end_of.get(port.as_str()))
+                .flat_map(|(other, at)| direct[*other][*at].iter().copied())
                 .collect();
-            let at = vec![carrier.to_owned()];
-            let names = |sections: &[&RouteSection]| {
-                sections
-                    .iter()
-                    .map(|section| section.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            if sections.is_empty() {
-                self.report(
-                    "route-membership",
-                    carrier.to_owned(),
-                    Outcome::Insufficient,
-                    at.clone(),
-                    format!(
-                        "no route section of {} carries {}, so where it runs is not recorded",
-                        assembly.path,
-                        named(carrier)
-                    ),
-                );
-                for check in ["route-continuity", "route-length"] {
-                    self.report(
-                        check,
-                        carrier.to_owned(),
-                        Outcome::NotApplicable,
-                        at.clone(),
-                        format!("{} is not on any route section", named(carrier)),
-                    );
+        }
+    }
+
+    let overridden = |carrier: &Carrier| -> BTreeSet<&str> {
+        let mut through = BTreeSet::new();
+        for (id, segment) in &board.segments {
+            for entry in &segment.carries {
+                let path = absolute(entry);
+                if within(&carrier.path, &path)
+                    || carrier.members.iter().any(|c| c.instance == path)
+                {
+                    through.insert(id.as_str());
                 }
-                continue;
             }
-            self.report(
-                "route-membership",
-                carrier.to_owned(),
-                Outcome::Pass,
-                at.clone(),
-                format!(
-                    "{} runs through {} of {}",
-                    named(carrier),
-                    names(&sections),
-                    assembly.path
-                ),
-            );
-            let (outcome, message) = self.continuity(layout, carrier, &prefix, &sections);
-            self.report(
-                "route-continuity",
-                carrier.to_owned(),
+        }
+        through
+    };
+
+    let mut routes = vec![];
+    let mut findings = vec![];
+    let mut carried: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for carrier in &carriers {
+        let name = on.named(&carrier.path);
+        let mut report = |check: &str, outcome, message: String| {
+            findings.push(Finding::new(
+                &index,
+                check,
+                &carrier.path,
                 outcome,
-                at.clone(),
+                vec![carrier.path.clone()],
                 message,
-            );
-            let (outcome, message) = self.length(carrier, &prefix, &sections);
-            self.report("route-length", carrier.to_owned(), outcome, at, message);
-        }
-    }
-
-    fn continuity(
-        &self,
-        layout: &Layout,
-        carrier: &str,
-        prefix: &str,
-        sections: &[&RouteSection],
-    ) -> (Outcome, String) {
-        let named = |path: &str| path.strip_prefix(prefix).unwrap_or(path).to_owned();
-        let name = named(carrier);
-        let mut degree: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for section in sections {
-            degree
-                .entry(section.a.as_str())
-                .or_default()
-                .push(section.id.as_str());
-            degree
-                .entry(section.b.as_str())
-                .or_default()
-                .push(section.id.as_str());
-        }
-        for (point, through) in &degree {
-            if through.len() > 2 {
-                return (
-                    Outcome::Fail,
-                    format!(
-                        "{name} is carried into {} sections ({}) at {}; a breakout divides a bundle, not a conductor, so a conductor that divides needs a splice with ports of its own",
-                        through.len(),
-                        through.join(", "),
-                        named(point)
-                    ),
+            ));
+        };
+        // A free end, a flying lead, is where the board places the carrier
+        // itself. Only one end can be: two free ends are nowhere.
+        let free = on.node_of(&carrier.path);
+        let at =
+            |end: usize| match carrier.ends[end].iter().collect::<Vec<_>>()[..] {
+                [node] => At::Node(node),
+                [] => match free.filter(|_| !carrier.ends[1 - end].is_empty()) {
+                    Some(node) => At::Node(node),
+                    None => At::Unplaced(format!(
+                        "end {} of {name} lands on nothing the formboard places",
+                        ["a", "b"][end]
+                    )),
+                },
+                ref several => {
+                    At::Unplaced(format!(
+                "end {} of {name} lands at {}, and which of them it runs to is not recorded",
+                ["a", "b"][end],
+                several.iter().map(|n| **n).collect::<Vec<_>>().join(" and ")
+            ))
+                }
+            };
+        let cut = index
+            .instance(&carrier.path)
+            .and_then(|i| millimetres(i.attributes.get("length")))
+            .or_else(|| millimetres(carrier.members.first()?.attributes.get("length")));
+        let mut found = Route {
+            carrier: carrier.path.clone(),
+            conductors: carrier.members.iter().map(|c| c.instance.clone()).collect(),
+            from: None,
+            to: None,
+            segments: vec![],
+            length: None,
+            cut,
+        };
+        let (from, to) = match (at(0), at(1)) {
+            (At::Node(from), At::Node(to)) => (from, to),
+            (At::Unplaced(why), _) | (_, At::Unplaced(why)) => {
+                report(
+                    "route-membership",
+                    Outcome::Insufficient,
+                    format!("{why}, so where it runs is not recorded"),
                 );
-            }
-        }
-        let mut reached: Vec<&str> = vec![sections[0].a.as_str()];
-        let mut visited: Vec<&str> = vec![];
-        while let Some(point) = reached.pop() {
-            if visited.contains(&point) {
+                report(
+                    "route-length",
+                    Outcome::NotApplicable,
+                    format!("{name} is not routed"),
+                );
+                routes.push(found);
                 continue;
             }
-            visited.push(point);
-            for section in sections {
-                for (own, other) in [
-                    (section.a.as_str(), section.b.as_str()),
-                    (section.b.as_str(), section.a.as_str()),
-                ] {
-                    if own == point {
-                        reached.push(other);
-                    }
-                }
-            }
-        }
-        let stranded: Vec<&str> = sections
-            .iter()
-            .filter(|section| !visited.contains(&section.a.as_str()))
-            .map(|section| section.id.as_str())
-            .collect();
-        if !stranded.is_empty() {
-            return (
-                Outcome::Fail,
-                format!(
-                    "{name} is carried by sections that do not meet: {} is separate from the run through {}",
-                    stranded.join(", "),
-                    sections[0].id
-                ),
-            );
-        }
-        let placed = |path: &str| {
-            layout
-                .placements
-                .iter()
-                .map(|placement| placement.instance.as_str())
-                .filter(|instance| path == *instance || path.starts_with(&format!("{instance}/")))
-                .max_by_key(|instance| instance.len())
         };
-        let routed_ends: Vec<&str> = self
-            .design
-            .links
-            .iter()
-            .filter(|link| link.component == carrier && link.role.is_routed())
-            .flat_map(|link| [link.a.as_str(), link.b.as_str()])
-            .collect();
-        let nets: Vec<&str> = self
-            .design
-            .ports
-            .iter()
-            .filter(|port| routed_ends.contains(&port.id.as_str()))
-            .map(|port| port.net.as_str())
-            .collect();
-        let mut ends: Vec<&str> = self
-            .design
-            .ports
-            .iter()
-            .filter(|port| port.instance != carrier && nets.contains(&port.net.as_str()))
-            .map(|port| port.instance.as_str())
-            .collect();
-        ends.sort_unstable();
-        ends.dedup();
-        let mut unplaced: Vec<&str> = vec![];
-        let mut unreached: Vec<String> = vec![];
-        for end in &ends {
-            match placed(end) {
-                None => unplaced.push(end),
-                Some(placement) if !visited.contains(&placement) => {
-                    unreached.push(if placement == *end {
-                        named(placement)
-                    } else {
-                        format!("{} in {}", named(end), named(placement))
-                    });
-                }
-                Some(_) => {}
+        found.from = Some(from.to_owned());
+        found.to = Some(to.to_owned());
+        let through = overridden(carrier);
+        let run = if through.is_empty() {
+            on.path(from, to)
+        } else {
+            let run = on.stated(through.clone(), from, to);
+            let listed = through.iter().copied().collect::<Vec<_>>().join(", ");
+            match &run {
+                Some(_) => report("route-continuity", Outcome::Pass,
+                    format!("{name} is sent through {listed}, one unbroken run from {from} to {to}")),
+                None => report("route-continuity", Outcome::Fail,
+                    format!("{name} is sent through {listed}, which is not one unbroken run from {from} to {to}")),
             }
-        }
-        if !unreached.is_empty() {
-            return (
-                Outcome::Fail,
-                format!(
-                    "{name} is terminated at {}, which no section carrying it reaches",
-                    unreached.join(", ")
-                ),
+            run
+        };
+        let Some(run) = run else {
+            if through.is_empty() {
+                report(
+                    "route-membership",
+                    Outcome::Fail,
+                    format!("{name} runs from {from} to {to}, and no segments join them"),
+                );
+            } else {
+                report(
+                    "route-membership",
+                    Outcome::Insufficient,
+                    format!("where {name} runs between {from} and {to} is not one route"),
+                );
+            }
+            report(
+                "route-length",
+                Outcome::NotApplicable,
+                format!("{name} is not routed"),
             );
+            routes.push(found);
+            continue;
+        };
+        let lengths: Option<Vec<f64>> = run.iter().map(|id| board.segments[*id].length).collect();
+        found.segments = run.iter().map(|id| (*id).to_owned()).collect();
+        found.length = lengths.map(|lengths| lengths.iter().sum());
+        for id in &run {
+            carried
+                .entry(id)
+                .or_default()
+                .extend(found.conductors.iter().cloned());
         }
-        if !unplaced.is_empty() {
-            return (
+        report(
+            "route-membership",
+            Outcome::Pass,
+            match run.len() {
+                0 => format!("{name} stays at {from}"),
+                _ => format!("{name} runs from {from} to {to} through {}", run.join(", ")),
+            },
+        );
+        match (found.length, cut) {
+            (None, _) => report(
+                "route-length",
                 Outcome::Insufficient,
                 format!(
-                    "{name} is terminated at {}, which this layout does not place, so whether its route reaches them is unknown",
-                    unplaced
-                        .iter()
-                        .map(|end| named(end))
+                    "{name} runs through {}, which has no length",
+                    run.iter()
+                        .filter(|id| board.segments[**id].length.is_none())
+                        .copied()
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-            );
-        }
-        (
-            Outcome::Pass,
-            format!(
-                "{name} runs as one length of harness reaching {}",
-                if ends.is_empty() {
-                    "no terminated end".to_owned()
-                } else {
-                    ends.iter()
-                        .map(|end| named(end))
-                        .collect::<Vec<_>>()
-                        .join(" and ")
-                }
             ),
-        )
-    }
-
-    fn length(&self, carrier: &str, prefix: &str, sections: &[&RouteSection]) -> (Outcome, String) {
-        let name = carrier.strip_prefix(prefix).unwrap_or(carrier);
-        let unmeasured: Vec<&str> = sections
-            .iter()
-            .filter(|section| section.length.is_none())
-            .map(|section| section.id.as_str())
-            .collect();
-        if !unmeasured.is_empty() {
-            return (
+            (Some(routed), None) => report(
+                "route-length",
                 Outcome::Insufficient,
-                format!(
-                    "{name} runs through {}, which state no route dimension",
-                    unmeasured.join(", ")
-                ),
-            );
-        }
-        let unit = sections[0]
-            .length
-            .as_ref()
-            .expect("measured section")
-            .unit
-            .clone();
-        let routed: f64 = sections
-            .iter()
-            .map(|section| section.length.as_ref().expect("measured section").value)
-            .sum();
-        let cut = self
-            .design
-            .instances
-            .iter()
-            .find(|instance| instance.path == carrier)
-            .and_then(authored_length);
-        let Some(cut) = cut else {
-            return (
-                Outcome::Insufficient,
-                format!("{name} is routed {routed} {unit}, but no cut length is authored for it"),
-            );
-        };
-        if cut.unit != unit {
-            return (
-                Outcome::Insufficient,
-                format!(
-                    "{name} is routed {routed} {unit} and cut to {} {}; the two are not stated in one unit",
-                    cut.value, cut.unit
-                ),
-            );
-        }
-        if routed > cut.value {
-            return (
+                format!("{name} is routed {} and has no cut length", mm(routed)),
+            ),
+            (Some(routed), Some(cut)) if cut < routed => report(
+                "route-length",
                 Outcome::Fail,
                 format!(
-                    "{name} is cut to {} {unit} and has to run {routed} {unit} through {}",
-                    cut.value,
-                    sections
-                        .iter()
-                        .map(|section| section.id.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    "{name} is cut {} and routed {}: {} short",
+                    mm(cut),
+                    mm(routed),
+                    mm(routed - cut)
                 ),
-            );
+            ),
+            (Some(routed), Some(cut)) => report(
+                "route-length",
+                Outcome::Pass,
+                format!(
+                    "{name} is cut {} and routed {}: {} to spare",
+                    mm(cut),
+                    mm(routed),
+                    mm(cut - routed)
+                ),
+            ),
         }
-        (
-            Outcome::Pass,
+        routes.push(found);
+    }
+    for (id, segment) in &board.segments {
+        for entry in &segment.carries {
+            if index.instance(&absolute(entry)).is_none() {
+                absent.push(format!(
+                    "segment {id} carries {entry}, which {assembly} does not contain"
+                ));
+            }
+        }
+    }
+
+    let nodes = (board.nodes.iter())
+        .map(|(id, node)| {
+            let instance = node.instance.as_deref().map(absolute);
+            let instance = instance.filter(|path| index.instance(path).is_some());
+            (
+                id.clone(),
+                Node {
+                    instance,
+                    ..node.clone()
+                },
+            )
+        })
+        .collect();
+    let segments = (board.segments.iter())
+        .map(|(id, segment)| {
+            let mut carries = carried.remove(id.as_str()).unwrap_or_default();
+            carries.sort();
+            (
+                id.clone(),
+                Segment {
+                    carries,
+                    ..segment.clone()
+                },
+            )
+        })
+        .collect();
+    let harness = Harness {
+        assembly: assembly.to_owned(),
+        nodes,
+        segments,
+        routes,
+        absent,
+        source: board.source.clone(),
+        doc: board.doc.clone(),
+    };
+    Ok((harness, findings))
+}
+
+/// A harness nobody has laid out: one finding that says so, and says how
+/// many conductors that leaves without a route. A harness with nothing to
+/// route has nothing to report.
+pub fn unrouted(
+    design: &Design,
+    conductors: &[Conductor],
+    assembly: &str,
+    expected: &str,
+) -> Option<Finding> {
+    let index = design.index();
+    let count = (conductors.iter())
+        .filter(|c| c.inside.is_none() && owner(&index, &c.instance) == Some(assembly))
+        .count();
+    (count > 0).then(|| {
+        Finding::new(
+            &index,
+            "route-membership",
+            assembly,
+            Outcome::Insufficient,
+            vec![assembly.to_owned()],
             format!(
-                "the {} {unit} cut covers the {routed} {unit} route; the remaining {} {unit} is spare material, not an authored termination or service allowance",
-                cut.value,
-                cut.value - routed
+                "{assembly} has no formboard ({expected}), so where its {count} conductors run is not recorded"
             ),
         )
-    }
-}
-
-fn authored_length(instance: &pf_graph::Instance) -> Option<Quantity> {
-    quantity(instance.attributes.get("length"))
-}
-
-/// Evaluate route checks for harness assemblies without changing the graph.
-pub fn analyze(design: &Design) -> Vec<Finding> {
-    let mut findings: Vec<_> = design
-        .instances
-        .iter()
-        .filter(|instance| is_harness_assembly(instance))
-        .flat_map(|instance| analyze_assembly(design, &instance.path))
-        .collect();
-    findings.sort_by(|a, b| a.id.cmp(&b.id));
-    findings
-}
-
-/// Evaluate one explicitly selected harness assembly. Missing paths and other
-/// assembly kinds are outside this engine's scope and produce no findings.
-pub fn analyze_assembly(design: &Design, assembly_path: &str) -> Vec<Finding> {
-    let Some(assembly) = design
-        .instances
-        .iter()
-        .find(|instance| instance.path == assembly_path && is_harness_assembly(instance))
-    else {
-        return vec![];
-    };
-    let mut review = Review {
-        design,
-        findings: vec![],
-    };
-    review.routes(assembly);
-    review.findings.sort_by(|a, b| a.id.cmp(&b.id));
-    review.findings
-}
-
-fn is_harness_assembly(instance: &pf_graph::Instance) -> bool {
-    instance
-        .assembly
-        .as_ref()
-        .is_some_and(|record| record.kind == AssemblyKind::Harness)
-}
-
-fn owning_assembly<'a>(design: &'a Design, instance_path: &str) -> Option<&'a str> {
-    let instances: BTreeMap<_, _> = design
-        .instances
-        .iter()
-        .map(|instance| (instance.path.as_str(), instance))
-        .collect();
-    let mut current = instances.get(instance_path).copied()?;
-    loop {
-        if current.assembly.is_some() {
-            return Some(&current.path);
-        }
-        current = instances.get(current.parent.as_deref()?).copied()?;
-    }
-}
-
-/// Rebuild harness findings while preserving findings owned by other engines.
-/// This is idempotent, making it suitable for both fresh evaluator output and
-/// saved `design.json` input.
-pub fn review(design: &mut Design) {
-    let route_findings = analyze(design);
-    design
-        .findings
-        .retain(|finding| !ROUTE_CHECKS.contains(&finding.check.as_str()));
-    design.findings.extend(route_findings);
-    design.findings.sort_by(|a, b| a.id.cmp(&b.id));
-}
-
-/// Summarize an instance's authored route inside its owning harness assembly.
-/// This is the harness-specific enrichment used by generic material reports.
-pub fn route_summary(design: &Design, path: &str) -> Option<serde_json::Value> {
-    let owner = owning_assembly(design, path)?;
-    let assembly = design
-        .instances
-        .iter()
-        .find(|instance| instance.path == owner && is_harness_assembly(instance))?;
-    let layout = assembly.layout.as_ref()?;
-    let sections: Vec<&RouteSection> = layout
-        .sections
-        .iter()
-        .filter(|section| section.carries.iter().any(|id| id == path))
-        .collect();
-    if sections.is_empty() {
-        return None;
-    }
-    let ids: Vec<&str> = sections.iter().map(|section| section.id.as_str()).collect();
-    let measured: Option<f64> = sections
-        .iter()
-        .map(|section| section.length.as_ref().map(|length| length.value))
-        .sum();
-    Some(serde_json::json!({
-        "assembly": assembly.path,
-        "sections": ids,
-        "length": measured.map(|value| serde_json::json!({"value": value, "unit": layout.units})),
-    }))
+    })
 }

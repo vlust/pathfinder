@@ -1,5 +1,8 @@
 # Pathfinder goals in my words
 
+> Archived with kernel v1. The contract it refers to, `docs/kernel.md`, is
+> deleted; the kernel as built is [docs/v2/kernel.md](../../docs/v2/kernel.md).
+
 Only what I said in the kernel conversation on 8–9 October 2026, plus my own
 `notes.md`. Quotes are verbatim, including spelling. None of the answers,
 decisions or opinions from that conversation are here. Use the checkboxes to

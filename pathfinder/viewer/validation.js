@@ -8,7 +8,7 @@ const PFValidation = (() => {
   const unresolved = finding => finding && ["fail","insufficient"].includes(finding.outcome);
   function snapshot(idx, scope) {
     const findings = model.findings(idx,scope);
-    const diagnostics = idx ? (idx.design.diagnostics || []).filter(one=>scope===idx.design.root ||
+    const diagnostics = idx ? idx.diagnostics.filter(one=>scope===idx.design.root ||
       model.subject(idx,one.at).owners.some(owner=>model.within(owner,scope))) : [];
     return {findings, verdict:model.verdict(findings), diagnostics};
   }
@@ -73,7 +73,7 @@ const PFValidation = (() => {
       where.appendChild(line);
     }
     item.appendChild(where);
-    const sources=[...new Set(info.coverage.map(path=>idx.instances.get(path)?.module).filter(Boolean))];
+    const sources=[...new Set(info.coverage.map(path=>model.sourceOf(idx,path)).filter(Boolean))];
     if (sources.length) item.appendChild(el("p",`Source: ${sources.join(", ")}`,"hint"));
     return item;
   }
@@ -106,7 +106,7 @@ const PFValidation = (() => {
     const coverage = el("section", undefined, "layout-coverage");
     // It is reported only while a drawing reads layouts; with none read,
     // every placement would be missing and the list would say nothing.
-    for (const instance of !ctx.layouts ? [] : ctx.current.design.instances.filter(one => (one.layout || one.kind === "module") && model.within(one.path, ctx.scope))) {
+    for (const instance of !ctx.layouts ? [] : ctx.current.design.instances.filter(one => (model.laidOut(ctx.current, one.path) || one.kind === "module") && model.within(one.path, ctx.scope))) {
       const capability = PFAssembly.capability({...ctx, snapshotFor: () => ctx.current}, instance.path);
       const missing = capability.unplaced || [], unrouted = capability.loom?.unrouted || [];
       const undeclared = capability.plan?.carriers.filter(carrier => carrier.ends.some(end => !end.access)) || [];

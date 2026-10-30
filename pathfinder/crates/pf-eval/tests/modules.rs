@@ -1,4 +1,4 @@
-use pf_assemblies::{aspect, mates, Assembly, AssemblyKind, Gender, Mating};
+use pf_assemblies::{aspect, conductors, mates, Assembly, AssemblyKind, Gender, Mating};
 use pf_eval::{evaluate, evaluate_with_options, EvalError, EvaluateOptions, Evaluation};
 use pf_ir::Design;
 use serde_json::json;
@@ -728,4 +728,87 @@ fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
         .unwrap_err()
         .to_string()
         .contains("unknown root config or instance config \"typo\""));
+}
+
+const LEAD_TYPES: &str = r#"
+load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
+Wire = ConductorType("test.Wire", attributes = {
+    "colour": Attribute(str, default = "BU"), "length": Attribute(mm, required = True)})
+Ferrule = ComponentType("test.Ferrule", pins = {"tip": Net, "crimp": Net}, nets = [["tip", "crimp"]])
+"#;
+
+const LEAD: &str = r#"
+load("types.star", "Wire", "Ferrule", "ConductorType")
+length = config(mm)
+A = io(Net)
+B = io(Net)
+crimp_a = Net()
+crimp_b = Net()
+Ferrule("FA", tip = A, crimp = crimp_a)
+Ferrule("FB", tip = B, crimp = crimp_b)
+"#;
+
+#[test]
+fn a_wire_is_a_conductor_and_so_is_a_module_that_carries_one_circuit() {
+    let lead = format!(
+        "{LEAD}Wire(\"W\", a = crimp_a, b = crimp_b, length = length)\nConductor(a = A, b = B)"
+    );
+    let plant = "load('types.star', 'Wire')\nLead = Module('lead.star')\n\
+        n1 = Net()\nn2 = Net()\nn3 = Net()\n\
+        Component('X1', pins = {'1': n1, '2': n3}, nets = [['1', '2']])\n\
+        Component('X2', pins = {'1': n2})\n\
+        Lead('W1', A = n1, B = n2, length = mm(300))\n\
+        Wire('W2', a = n2, b = n3, length = mm(50), colour = 'RD')";
+    let project = Project::new(&[
+        ("types.star", LEAD_TYPES),
+        ("lead.star", &lead),
+        ("plant.star", plant),
+    ]);
+    let design = project.design();
+    // The type states its two pins, the net between them and the aspect.
+    let wire = design.instance("plant/W2").unwrap();
+    assert_eq!(wire.aspects["conductor"], json!({"a": "a", "b": "b"}));
+    assert!(!wire.aspects.contains_key("presentation"));
+    assert_eq!(design.types["test.Wire"]["nets"], json!([["a", "b"]]));
+    assert_eq!(
+        design.instance("plant/W1").unwrap().aspects["conductor"],
+        json!({"a": "plant/net:n1", "b": "plant/net:n2"}),
+        "a module's ends are the nets of the io it passed"
+    );
+    let found = conductors(&design).unwrap();
+    let row = |path: &str| found.iter().find(|c| c.instance == path).unwrap();
+    assert_eq!(
+        found.len(),
+        3,
+        "a terminal and a ferrule are not conductors"
+    );
+    // The lead lands on the terminals; the wire inside it lands on ferrules
+    // and gives the lead its colour.
+    let lead = row("plant/W1");
+    assert_eq!(lead.a.lands, ["plant/X1:1"]);
+    assert_eq!(lead.b.lands, ["plant/W2:a", "plant/X2:1"]);
+    assert_eq!(lead.attributes["colour"], "BU");
+    assert_eq!(row("plant/W1/W").inside.as_deref(), Some("plant/W1"));
+    assert_eq!(row("plant/W2").b.lands, ["plant/X1:2"]);
+
+    // A lead with no wire in it conducts nothing and does not evaluate. That
+    // is only known once the design exists, and is still reported on the
+    // line that said it was a conductor.
+    project.write("lead.star", &format!("{LEAD}Conductor(a = A, b = B)"));
+    let error =
+        project.fails("plant/W1: conductor: nothing inside joins A to B, so nothing is conducted");
+    assert!(error.diagnostic.at.contains("lead.star:10:1-24"), "{error}");
+    // A net inside the module is not one of its ends.
+    project.write("lead.star", &format!("{LEAD}Conductor(a = A, b = crimp_b)"));
+    let error = project.fails("which is not one of this module's io nets");
+    assert!(error.diagnostic.at.contains("lead.star:10:"), "{error}");
+    for (call, expected) in [
+        ("Conductor(a = \"A\", b = \"B\")", "Conductor takes the module's two io, each one net: Conductor(a = A, b = B); got a string"),
+        ("Conductor(a = A, b = Ferrule)", "got a function"),
+        ("ConductorType(\"t.W\", pins = {\"x\": Net})", "a conductor's pins are its two ends, a and b"),
+    ] {
+        project.write("lead.star", &format!("{LEAD}{call}"));
+        let error = project.fails(expected);
+        assert!(error.diagnostic.at.contains("lead.star:10:"), "{error}");
+    }
 }

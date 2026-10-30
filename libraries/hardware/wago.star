@@ -24,7 +24,7 @@ def _conductors(push_in_solid):
     solid conductor has to be at least %s mm²; anything thinner, and any
     fine-stranded conductor without a ferrule, needs the tool.""" % push_in_solid
 
-def _block(mpn, kind, points, colour, doc, datasheet):
+def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2):
     """A through block: its points, and the block that joins them.
 
     The points are numbered here in the order a strip is read. The part itself
@@ -33,8 +33,9 @@ def _block(mpn, kind, points, colour, doc, datasheet):
     """
     return ComponentType("wago.TopJobS_%s" % mpn.replace("-", "_"),
         pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(points)},
+        # How much rail the block takes, which a cabinet layout adds up.
         part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
-            series = "TOPJOB S", colour = colour),
+            series = "TOPJOB S", colour = colour, width = mm(width)),
         datasheet = datasheet,
         nets = [[str(i + 1) for i in range(points)]],
         doc = doc)
@@ -111,7 +112,7 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
     """ % _conductors("0.75"))
 
 # Source: https://www.jprelec.co.uk/pdffiles/Data_Sheet2002-1611_30.01.2020%20(1).pdf
-TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray",
+TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2,
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
     doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
 

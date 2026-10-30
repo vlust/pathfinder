@@ -52,9 +52,13 @@ fn valve_has_four_separate_ports_in_two_domains() {
         serde_json::from_str::<Design>(&serde_json::to_string(&graph.design).unwrap()).unwrap(),
         graph.design
     );
+    // Where a sheet lies is not part of the design it describes. It is
+    // reported beside it, for a tool that keeps a file of its own there.
+    let elsewhere = evaluate_source("/different/directory/SolenoidValve.star", VALVE).unwrap();
+    assert_eq!(elsewhere.design, graph.design);
     assert_eq!(
-        evaluate_source("/different/directory/SolenoidValve.star", VALVE).unwrap(),
-        graph
+        elsewhere.sheets["SolenoidValve.star"],
+        std::path::Path::new("/different/directory/SolenoidValve.star")
     );
 }
 

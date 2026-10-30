@@ -17,12 +17,18 @@ load("@hardware/cables.star", "hookup_wire")
 load("@hardware/mechanical.star", "CabinetEnclosure")
 
 supply = io("supply", Dc24V)
-temperature = io("temperature", Rtd2Wire)
-pressure = io("pressure", Loop420)
-valve = io("valve", DigitalOut24V)
-position = io("position", DigitalIn24V)
-temperature2 = io("temperature2", Rtd2Wire)
-vent = io("vent", DigitalOut24V)
+
+# The cabinet is reached from outside at its supply and its three wall
+# connectors, declared where they are built below. The field circuits are
+# named here and stay inside: each is the field side of strip X1, which the
+# connector wiring lands on. An io is what a module shows the outside, so
+# these are not io.
+temperature = Rtd2Wire("temperature")
+pressure = Loop420("pressure")
+valve = DigitalOut24V("valve")
+position = DigitalIn24V("position")
+temperature2 = Rtd2Wire("temperature2")
+vent = DigitalOut24V("vent")
 vent_channel = config("vent_channel", int, default = 2, allowed = [2, 3])
 Presentation(kind = "control cabinet", lens = "electrical")
 

@@ -17,15 +17,14 @@ const PFBom = (() => {
       }
     };
     for (const port of idx.ports.values()) add(port.instance, port.domain);
-    for (const link of idx.links.values()) for (const net of model.linkNets(idx, link))
-      add(link.component, idx.nets.get(net)?.domain);
-    for (const instance of idx.instances.values()) for (const binding of Object.values(instance.io || {}))
-      for (const net of model.bindingNets(idx, binding)) add(instance.path, idx.nets.get(net)?.domain);
-    const items = [...idx.instances.values()].filter(instance => instance.part != null).map(instance => {
+    for (const id of idx.joins.keys()) add(idx.nets.get(id).owner, idx.nets.get(id).domain);
+    for (const instance of idx.instances.values()) for (const net of Object.values(instance.io || {}))
+      add(instance.path, idx.nets.get(net)?.domain);
+    const items = [...idx.instances.values()].filter(instance => instance.aspects?.part != null).map(instance => {
       let owner = instance;
-      while (!owner.assembly && owner.parent) owner = idx.instances.get(owner.parent);
-      return {path: instance.path, assembly: owner.path, part: instance.part,
-        tag: instance.tag || instance.path.split("/").at(-1),
+      while (!owner.aspects?.assembly && owner.parent) owner = idx.instances.get(owner.parent);
+      return {path: instance.path, assembly: owner.path, part: instance.aspects.part,
+        tag: instance.attributes?.tag || instance.path.split("/").at(-1),
         domains: [...domains.get(instance.path)].sort(), length: lengthOf(instance)};
     });
     cache.set(idx, items); return items;
@@ -54,6 +53,10 @@ const PFBom = (() => {
         ...summarize(row.items.sort((a,b) => a.path.localeCompare(b.path)))}))};
   }
   const title = part => [part.manufacturer, part.mpn, part.kind].filter(Boolean).join(" · ") || "Recorded part";
+  // A catalogue part carries its prose and its datasheet link with it. Both
+  // describe the part and neither specifies it, so a row and its export state
+  // what is ordered; the whole record stays in the selection panel.
+  const specification = ({doc, datasheet, ...ordered}) => model.stable(ordered);
   function report(current, previous, scope, domains = model.DOMAINS) {
     const now = snapshot(current, scope, domains), before = snapshot(previous, scope, domains);
     const rows = new Map(), empty = () => summarize([]);
@@ -97,7 +100,7 @@ const PFBom = (() => {
     const records = rows.map(row => {
       const current = row.current, previous = row.previous;
       const domains = [...new Set([...current.items, ...previous.items].flatMap(item => item.domains.length ? item.domains : ["unclassified"]))].sort();
-      const values = [row.assembly, title(row.part), model.stable(row.part), current.quantity,
+      const values = [row.assembly, title(row.part), specification(row.part), current.quantity,
         current.total_length?.value, current.known_length?.value, current.missing_lengths, domains.join("; "),
         current.instances.join("; "), current.items.map(item => item.tag).join("; ")];
       if (data.comparison) values.push(previous.quantity, row.delta, previous.total_length?.value,
@@ -175,7 +178,7 @@ const PFBom = (() => {
         if (ctx.selected.kind === "bom" && ctx.selected.id === row.id) tr.classList.add("selected");
         const name = el("td"), select = button(title(row.part), () => ctx.selectBom(row), "link");
         select.dataset.reportFocus = row.id; select.setAttribute("aria-pressed",String(ctx.selected.kind === "bom" && ctx.selected.id === row.id));
-        name.append(select, el("div", model.stable(row.part), "bom-spec"));
+        name.append(select, el("div", specification(row.part), "bom-spec"));
         const neutral = [...row.current.items, ...row.previous.items].some(item => !item.domains.length);
         const domains = [...new Set([...row.current.items, ...row.previous.items].flatMap(item => item.domains))];
         name.appendChild(el("div", [...domains.map(PFUI.domainLabel), ...(neutral ? ["Unclassified material"] : [])].join(" · "), "hint"));

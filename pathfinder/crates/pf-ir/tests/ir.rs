@@ -360,3 +360,29 @@ fn deriving_a_large_design_looks_each_owner_up_once() {
     assert_eq!(derived.nodes[0].ports.len(), 8000);
     assert_eq!(derived.nodes[0].id, "node:plant/net:K0.spare");
 }
+
+#[test]
+fn a_tool_writes_what_nobody_authored_and_forgets_it_before_writing_again() {
+    let mut design = cabinet();
+    let derived = |tool: &str| Provenance::Derived { tool: tool.into() };
+    let wire = &mut design.instances[2];
+    wire.attributes.insert("colour".into(), json!("RD"));
+    // An authored value stands. One nobody stated is written, with its source.
+    assert!(!wire.derive("colour", json!("BU"), "layout"));
+    assert!(wire.derive("length", json!(120), "layout"));
+    assert_eq!(wire.attributes["colour"], "RD");
+    assert_eq!(wire.provenance["length"], derived("layout"));
+    // The tool may revise its own value, and another tool's stands.
+    assert!(wire.derive("length", json!(130), "layout"));
+    assert!(!wire.derive("length", json!(1), "other"));
+    assert_eq!(wire.attributes["length"], 130);
+    design.validate().unwrap();
+
+    design.clear_derived("other");
+    assert_eq!(design.instances[2].attributes["length"], 130);
+    design.clear_derived("layout");
+    let wire = &design.instances[2];
+    assert_eq!(wire.attributes.get("length"), None);
+    assert!(wire.provenance.is_empty());
+    assert_eq!(wire.attributes["colour"], "RD");
+}

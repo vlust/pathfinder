@@ -33,16 +33,19 @@ Open `out/harnessing/index.html` and enter one of the assemblies:
   different keys; they are still a pair as wired. Whether a pair fits and a
   wire fits are findings of the manufacturing check, a separate and optional
   layer that is not built yet ([checks](../../docs/v2/checks.md)), so the
-  design builds and `pf check` says that no engineering checks were applied.
+  design builds and `pf check` has nothing to say about them.
 - **SPLIT-HARNESS:** a trunk from X1 to a breakout, two legs to X2 and X3, and
   a three-way splice on a short stub. The sheet says what is connected; where
   the hardware sits and which run carries which wire is the formboard,
   [`split-harness.formboard.json`](split-harness.formboard.json), a file of
-  its own that names these instances by path. The harness crate that reads
-  it, and the Assembly drawing that shows it, follow the kernel. W1, W2, and
-  W3 divide at SP1, which is a component with ports of its own. The cut
-  lengths and the route dimensions are separate quantities: W5 is cut 900 mm
-  with 1100 mm of harness to cross, which is what the formboard check will say.
+  its own that names these instances by path. No segment lists what it
+  carries: each wire's ends land on placed hardware, and its route is the run
+  of segments between the two. The drawing that shows the board follows. W1,
+  W2, and W3 divide at SP1, which is a component with ports of its own. The
+  cut lengths and the route dimensions are separate quantities: W5 is cut
+  900 mm with 1100 mm of harness to cross, and `pf check` reports it 200 mm
+  short. The other four harnesses here have no formboard, and each is
+  reported once as not laid out.
 - **SCHEME-CABLE:** a twelve-core generic cable with no manufacturer and no
   stated construction, so it takes its core order from DIN 47100 and records
   the scheme it borrowed. Cores 1–10 are solid; 11 (grey/pink) and 12

@@ -41,7 +41,8 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 
 # Python/Starlark keywords and constructor metadata cannot be pin parameters.
 _RESERVED = ["name", "pins", "nets", "tag", "purpose", "datasheet", "part", "attributes",
-    "aspects", "symbol", "representations", "mating", "model", "device", "pin_aliases", "type"]
+    "aspects", "symbol", "representations", "mating", "model", "device", "conductor",
+    "pin_aliases", "type"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
     "if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or", "pass",
@@ -100,16 +101,17 @@ def _own_nets(type_name, nets, declared_pins):
 def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
-                  aspects = {}):
+                  conductor = None, aspects = {}):
     """Define a component type.
 
     `pins` maps a constructor parameter to a domain (`Net`, `Line`) or to a
     `Pin`. `nets` are the type's own: each a list of the physical pins one
     junction inside the part joins, in its as-shipped state. `part`, `mating`,
     `model` and `device` are the aspects of those names; `aspects` carries a
-    library's own, under namespaced keys. `draw` says how a parent drawing shows
-    an instance: `connection` for material that runs somewhere, a wire or a
-    tube, which is drawn as the line it is; `box` for a place.
+    library's own, under namespaced keys. `conductor` names the two pins a
+    conductor runs between; `ConductorType` states it, with the pins and the
+    net, so that the three cannot disagree. `draw` overrides how a parent
+    drawing shows an instance, as a `box` or as a `connection`.
     """
     attributes = _copy(attributes)
     part = _copy(part)
@@ -204,7 +206,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     if views:
         presentation["representations"] = list(views)
     fixed = {}
-    for key, value in [("mating", mating), ("model", model), ("device", device)]:
+    for key, value in [("mating", mating), ("model", model), ("device", device), ("conductor", conductor)]:
         if value != None:
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
@@ -275,3 +277,19 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
             aspects = stated)
 
     return instantiate
+
+def ConductorType(type_name, domain = Net, **described):
+    """Define a conductor: one circuit between two ends, `a` and `b`.
+
+    A hook-up wire, a core, a screen, a tube. Its two ends are in different
+    places, which is what makes it a line in a drawing and a row in a
+    connection table, where a two-point terminal is a box. The pins, the net
+    that joins them and the statement that this is a conductor are declared
+    together here. Everything else is `ComponentType`'s: attributes, part,
+    datasheet, doc.
+    """
+    for key in ["pins", "nets", "conductor"]:
+        if key in described:
+            fail(type_name + ": a conductor's %s are its two ends, a and b; they are not stated" % key)
+    return ComponentType(type_name, pins = {"a": domain, "b": domain}, nets = [["a", "b"]],
+        conductor = {"a": "a", "b": "b"}, **described)

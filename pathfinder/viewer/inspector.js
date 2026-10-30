@@ -85,7 +85,7 @@ const PFInspector = (() => {
   // The colour of the conductor that lands on a net, where exactly one does.
   // Several conductors, or none, is not a colour and is not given one.
   const landingColour = (ctx, net) =>
-    PF.edgeColour(ctx.merged, {conductors: 1, links: [], nets: [net]});
+    PF.edgeColour(ctx.merged, {count: 1, conductors: [], nets: [net]});
   // A boundary access is where a module is reached from outside. It is not a
   // component: the contacts belong to hardware that already exists, and this
   // table links back to that hardware rather than restating it.
@@ -224,8 +224,9 @@ const PFInspector = (() => {
     }
     table.appendChild(body);panel.appendChild(table);
   }
-  function componentFacts(panel, record) {
-    const datasheet = record.type?.datasheet || record.part?.datasheet;
+  function componentFacts(ctx, panel, record) {
+    const part = record.aspects?.part;
+    const datasheet = ctx.merged.design.types?.[record.type]?.datasheet || part?.datasheet;
     if (typeof datasheet === "string") {
       try {
         const url = new URL(datasheet);
@@ -235,18 +236,25 @@ const PFInspector = (() => {
         }
       } catch { /* Saved legacy metadata may not be a URL. */ }
     }
-    factsTable(panel,"Part",["manufacturer","mpn","supplier","spn"].filter(key=>record.part?.[key])
-      .map(key=>[key === "mpn" ? "Part number" : key,record.part[key]]));
+    factsTable(panel,"Part",["manufacturer","mpn","supplier","spn"].filter(key=>part?.[key])
+      .map(key=>[key === "mpn" ? "Part number" : key,part[key]]));
     // A component's attributes are its type's. A module's are its config,
     // which carries whole tables as well as values: the values are shown, so
     // a cable says its length without listing every core beside it.
+    // Its purpose is the line under its name already, not a row beside it.
     const plain = value => value !== null && (typeof value !== "object" || !!quantity(value));
+    const purpose = PF.identity(record).purpose;
     factsTable(panel,"Attributes",Object.entries(record.attributes || {})
-      .filter(([,value]) => record.kind === "component" || plain(value)));
+      .filter(([key,value]) => (record.kind === "component" || plain(value)) && !(key === "purpose" && value === purpose)));
     // Values the source did not write say where they came from.
     factsTable(panel,"Provenance",Object.entries(record.provenance || {})
       .map(([key,from])=>[key,`${from.origin === "input" ? "Input" : "Derived"} · ${from.source || from.tool || from.by}`]));
-    const spec=record.part?.spec;
+    const spec=part?.spec;
+    // A generic cable is specified rather than catalogued: its core count,
+    // gauge and jacket are what it is. The gauge lives on every core as well,
+    // but a reader asks the cable. Tables below say the structured rest.
+    const STRUCTURED=["pairs","screens","shields","colour_scheme"];
+    factsTable(panel,"Specification",Object.entries(spec || {}).filter(([key,value]) => !STRUCTURED.includes(key) && plain(value)));
     // Where a core's colour came from. A product states its own construction;
     // a generic cable borrows an order from a named scheme, and has to say so.
     if (spec?.colour_scheme) factsTable(panel,"Core colours",[["Scheme",spec.colour_scheme]]);
@@ -267,22 +275,22 @@ const PFInspector = (() => {
     const nets = el("span", undefined, "conductor-nets");
     for (const net of row.nets) nets.append(ctx.link("nets", net, ctx.netLabel(net)), ctx.badge("nets", net));
     item.appendChild(nets);
-    if (row.link) item.appendChild(ctx.badge("links", row.link));
+    if (row.conductor) item.appendChild(ctx.badge("instances", row.conductor));
     return item;
   }
   function renderConnectionDetail(ctx, panel) {
     const merged = ctx.merged, edge = ctx.selected.edge;
     const carrier = edge.carrier ? merged.instances.get(edge.carrier) : null;
-    const unit = edge.conductors > 1 ? "connection" : edge.domain === "fluidic" ? "line" : "conductor";
+    const unit = edge.count > 1 ? "connection" : edge.domain === "fluidic" ? "line" : "conductor";
     const plural = count => `${count} ${count === 1 ? unit : unit + "s"}`;
     panel.replaceChildren();
     PFUI.$("detail-title").textContent = edge.label;
-    const state = [...edge.links.map(id=>ctx.mark("links",id)), ...edge.nets.map(id=>ctx.mark("nets",id))].find(Boolean) || "";
+    const state = [...edge.conductors.map(id=>ctx.mark("instances",id)), ...edge.nets.map(id=>ctx.mark("nets",id))].find(Boolean) || "";
     panel.appendChild(el("span", state ? `${STATES[state]} ${state}` : "", `diff-mark ${state}`));
-    panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.conductors)}`, "detail-identity"));
+    panel.appendChild(el("p", `${carrier ? PF.identity(carrier).type : edge.bundle ? "Bundle" : "Connection"} · ${domainLabel(edge.domain)} · ${plural(edge.count)}`, "detail-identity"));
     if(ctx.domains.has('electrical')) panel.appendChild(el('p',PF.edgeColour(merged,edge).label,'hint'));
-    if (carrier?.doc) for (const paragraph of PF.paragraphs(carrier.doc)) panel.appendChild(el("p", paragraph, "doc-text"));
-    if (carrier) componentFacts(panel,carrier);
+    if (carrier) for (const paragraph of PF.paragraphs(PF.doc(merged, carrier))) panel.appendChild(el("p", paragraph, "doc-text"));
+    if (carrier) componentFacts(ctx, panel, carrier);
     for (const [label, socketId] of [["From", edge.a], ["To", edge.b]]) {
       const socket = ctx.projection()?.sockets.get(socketId);
       if (!socket) continue;
@@ -364,13 +372,17 @@ const PFInspector = (() => {
     panel.appendChild(carried);
     panel.appendChild(el("h3", `Conductors (${section.conductors.length})`));
     const list = el("ul", undefined, "record-list");
-    for (const {owner, link, nets} of section.conductors) {
-      const colour = PF.wireColour(link.attrs?.colour);
-      const row = {name: `${localName(owner)} · ${link.attrs?.core || link.kind || link.role}`,
-        link: link.id, kind: link.kind || link.role, attrs: link.attrs || {}, nets};
+    for (const conductor of section.conductors) {
+      const attrs = conductor.attributes || {}, kind = PF.conductorKind(ctx.merged, conductor.instance);
+      // A core is named with its cable, the way it is marked on the bench: a
+      // run carries three `1`s, one in each cable.
+      const cable = PF.cableOf(ctx.merged, conductor.instance, ctx.scope);
+      const row = {name: (cable !== conductor.instance ? [localName(cable), localName(conductor.instance)]
+        : [localName(conductor.instance), attrs.core || kind]).filter(Boolean).join(" · "),
+        conductor: conductor.instance, kind, attrs, nets: [conductor.a.net, conductor.b.net]};
       const item = conductorRow(ctx, row);
-      item.prepend(swatch(colour));
-      item.appendChild(button("Follow", () => ctx.select("links", link.id)));
+      item.prepend(swatch(PF.wireColour(attrs.colour)));
+      item.appendChild(button("Follow", () => ctx.followNet(conductor.a.net)));
       list.appendChild(item);
     }
     panel.appendChild(list);
@@ -536,25 +548,31 @@ const PFInspector = (() => {
       // Electrical and fluidic contacts are separate hardware on one object; a
       // single mixed list forces the reader to sort them by name. Each domain
       // gets its own heading, and an object in one domain sees only that one.
-      const exposed = selected.boundary ? new Set(Object.values(record.io || {}).flatMap(binding=>PF.bindingNets(merged,binding))) : null;
+      const exposed = selected.boundary ? new Set(Object.values(record.io || {})) : null;
       const ports = merged.design.ports.filter(port=>PF.within(port.instance,id) && (!exposed || exposed.has(port.net)));
       for (const domain of ["electrical","fluidic"]) {
         const inDomain = ports.filter(port=>port.domain === domain);
         pinTable(ctx, panel,`${domainLabel(domain)} pins (${inDomain.length})`,inDomain);
       }
-      if (!record.layout) routeOf(ctx, panel, id);
+      if (!PF.laidOut(merged, id)) routeOf(ctx, panel, id);
       // What a part is stays open: a manufacturer and a number are identity,
       // not commentary. Prose folds away, because a paragraph between the
       // reader and the next contact is a paragraph in the way.
-      aside(panel, "Part and specification", body => componentFacts(body, record), true);
+      aside(panel, "Part and specification", body => componentFacts(ctx, body, record), true);
       aside(panel, "Documentation", body => {
-        if (record.doc) for (const paragraph of PF.paragraphs(record.doc)) body.appendChild(el("p",paragraph,"doc-text"));
+        for (const paragraph of PF.paragraphs(PF.doc(merged, record))) body.appendChild(el("p",paragraph,"doc-text"));
       });
     } else if (kind === "ports") {
       panel.appendChild(ctx.link("instances",record.instance));
       pinTable(ctx, panel,"Pin-to-net connection",[record]);
     } else if (kind === "nets") {
       const idx = ctx.snapshotFor(kind,id), node = idx.netNode.get(id);
+      // A part's own net is inside that part: it says which, and where the
+      // part runs when it is a conductor.
+      if (idx.joins.has(id)) {
+        refs(ctx, panel,"Inside","instances",[record.owner]);
+        routeOf(ctx, panel, record.owner);
+      }
       if (node) {
         refs(ctx, panel,"Node","nodes",[node.id]);
         pinTable(ctx, panel,`Connected pins (${node.ports.length})`,node.ports.map(id=>idx.ports.get(id)).filter(Boolean));
@@ -562,23 +580,15 @@ const PFInspector = (() => {
     } else if (kind === "nodes") {
       refs(ctx, panel,"Member nets","nets",record.nets);
       pinTable(ctx, panel,"Pin-to-net connections",record.ports.map(id=>ctx.snapshotFor(kind,record.id).ports.get(id)).filter(Boolean));
-    } else if (kind === "links") {
-      // A link's ends are two of its own component's ports, so they are named
-      // exactly; the nets say what each end is connected to.
-      refs(ctx, panel,"Ends","ports",[record.a,record.b]);
-      refs(ctx, panel,"Nets","nets",PF.linkNets(ctx.snapshotFor(kind,record.id),record));
-      refs(ctx, panel,"Component","instances",[record.component]);
-      factsTable(panel,{conductor:"Conductor",screen:"Screen",contact:"Contact"}[record.role] || "Link",
-        Object.entries({kind: record.kind, ...(record.attrs || {})}).filter(([,value])=>value != null));
-      routeOf(ctx, panel, record.component);
     }
     aside(panel, "Technical details", body => body.appendChild(el("pre",JSON.stringify(record,null,2))));
     if (ctx.mark(kind,id) === "changed") {
       const fields = PF.changedKeys(ctx.old[kind].get(id),record);
-      const geometryChanged = kind === "instances" && Object.values(record.symbol || {}).some(ref=>
-        PF.stable(ctx.old.symbols.get(ref.name)) !== PF.stable(ctx.current.symbols.get(ref.name)));
+      const was = kind === "instances" ? PF.presented(ctx.old.design, ctx.old.instances.get(id)) : null;
+      const now = kind === "instances" ? PF.presented(ctx.current.design, record) : null;
+      const geometryChanged = !!was && PF.stable([was.symbols, was.views]) !== PF.stable([now.symbols, now.views]);
       if (geometryChanged) panel.appendChild(el("p","Symbol geometry changed." + (!fields.length ? " Ports, nets, and connections are unchanged." : ""),"hint"));
-      if (!geometryChanged && fields.length && fields.every(field=>field === "doc"))
+      if (!geometryChanged && !fields.length && was && was.doc !== now.doc)
         panel.appendChild(el("p","Only the documentation changed. Ports, nets, and connections are unchanged.","hint"));
       const details = el("details"), summary = el("summary","Previous value"); details.append(summary,el("pre",JSON.stringify(ctx.old[kind].get(id),null,2))); panel.appendChild(details);
     }

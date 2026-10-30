@@ -90,13 +90,11 @@ async function domains(page,...active) {
   assert.equal(await page.locator('#canvas').getAttribute('data-domains'),
     ['electrical','fluidic'].filter(d=>active.includes(d)).join('+') || 'none');
 }
-// The Assembly and Loom drawings are switched off while the viewer reads
-// kernel v2: where hardware sits is a formboard or layout file beside a
-// sheet, and the crates that read those files come after the kernel
-// (docs/v2/plan.md, steps 7 to 9). Every test of those drawings below is
-// kept as it was written and marked `test.skip`; they come back with the
-// drawings. What the toolbar says meanwhile is tested where the two views
-// are offered.
+// The Assembly and Loom drawings read where hardware sits, which under
+// kernel v2 is a formboard or layout file beside a sheet, and where a module
+// is reached, which is derived. The tests of those drawings below are the
+// ones written for kernel v1, changed only where the answer is now derived
+// and no longer authored.
 before(async()=>{
   temp=mkdtempSync(join(tmpdir(),'pf-browser-'));
   execFileSync(pf,['build',join(root,'examples/stand-showcase/plant.star'),'-o',join(temp,'showcase')]);
@@ -110,7 +108,18 @@ before(async()=>{
   execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'removed-placements'),
     '--config','include_cabinet=false',
     '--against',artifact('placements','design.json')]);
-  execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'complete-placements'),
+  // The completed review places the one part the example leaves out. Where
+  // hardware sits is a file beside the sheet, so the variant is a copy of the
+  // example with that file completed.
+  const completed=join(temp,'complete-source');
+  cpSync(join(root,'examples/assembly-placements'),completed,{recursive:true});
+  const cabinetLayout=JSON.parse(readFileSync(join(completed,'cabinet.layout.json'),'utf8'));
+  cabinetLayout.placements.UNPLACED={at:[80,420]};
+  writeFileSync(join(completed,'cabinet.layout.json'),JSON.stringify(cabinetLayout));
+  const manifest=JSON.parse(readFileSync(join(root,'pathfinder.json'),'utf8'));
+  for (const name of Object.keys(manifest.libraries||{})) manifest.libraries[name]=resolve(root,manifest.libraries[name]);
+  writeFileSync(join(completed,'pathfinder.json'),JSON.stringify(manifest));
+  execFileSync(pf,['build',join(completed,'plant.star'),'-o',join(temp,'complete-placements'),
     '--against',artifact('placements','design.json')]);
   const validation=join(root,'examples/validation-review/plant.star');
   execFileSync(pf,['build',validation,'-o',join(temp,'validation')]);
@@ -135,9 +144,9 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
 
-test.skip('authored cabinet placements retain hardware, contact identities, and partial data across domains and scopes',async()=>{
-  const graph=PF.read(JSON.parse(readFileSync(artifact('placements','design.json'),'utf8')));
-  assert(!(graph.findings || []).some(one=>one.check.startsWith('route-')),
+test('authored cabinet placements retain hardware, contact identities, and partial data across domains and scopes',async()=>{
+  const graph=JSON.parse(readFileSync(artifact('placements','design.json'),'utf8'));
+  assert(!(graph.derived.findings || []).some(one=>one.check.startsWith('route-')),
     'a placement-only cabinet never triggers harness route checks');
   const {page,errors}=await open('placements');
   await enter(page,'plant/CAB-1');await view(page,'assembly');
@@ -178,10 +187,12 @@ test.skip('authored cabinet placements retain hardware, contact identities, and 
   assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1/X1"]').count(),1);
   assert.equal(await page.locator('#canvas rect.socket[data-port-id]').count(),4);
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
+  // A layout belongs to a sheet, so this board has the placement its sheet's
+  // other instance has. Circuit edges still do not stand in for tracks.
   await view(page,'assembly');await enter(page,'plant/CAB-1/PCB-1');
-  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
-  assert.match(await page.locator('#view-empty').textContent(),/Board layout not available/);
-  assert.equal(await page.locator('#canvas path').count(),0,'circuit edges cannot stand in for board tracks');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  assert.equal(await page.locator('#canvas [data-placed="plant/CAB-1/PCB-1/P1"]').count(),1);
+  assert.equal(await page.locator('#canvas path.edge').count(),0,'circuit edges cannot stand in for board tracks');
   await enter(page,'plant/CAB-1/PCB-1/P1');
   const pad=page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/PCB-1/P1:1"]');
   await pad.click();await ready(page);
@@ -198,7 +209,7 @@ test.skip('authored cabinet placements retain hardware, contact identities, and 
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test.skip('removed placement scopes use their previous contacts and never overlay them on a current layout',async()=>{
+test('removed placement scopes use their previous contacts and never overlay them on a current layout',async()=>{
   const {page,errors}=await open('removed-placements');
   await view(page,'assembly');await enter(page,'plant/CAB-1');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
@@ -216,7 +227,7 @@ test.skip('removed placement scopes use their previous contacts and never overla
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test.skip('review examples distinguish completed placements, partial nested modules, and placed board components',async()=>{
+test('review examples distinguish completed placements, partial nested modules, and placed board components',async()=>{
   const {page,errors}=await open('complete-placements');
   await enter(page,'plant/CAB-1');await view(page,'assembly');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
@@ -247,15 +258,15 @@ test.skip('review examples distinguish completed placements, partial nested modu
 });
 
 test('cabinet I/O example exposes every sourced library product and traces a terminal face to the field',async()=>{
-  const graph=PF.read(JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8')));
+  const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
   const expected=['EK1100','EL1008','EL2008','EL3054','EL3204','EL9187','EL9011',
     '2002-1201','2002-1204','2002-1207','2002-1401','2002-1611','2002-405'];
-  const products=new Map(graph.instances.filter(instance=>['Beckhoff','WAGO'].includes(instance.part?.manufacturer))
-    .map(instance=>[instance.part.mpn,instance]));
+  const products=new Map(graph.instances.filter(instance=>['Beckhoff','WAGO'].includes(instance.aspects?.part?.manufacturer))
+    .map(instance=>[instance.aspects.part.mpn,instance]));
   assert.deepEqual([...products.keys()].sort(),expected.sort(),'the example includes the whole added product catalogue');
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');
-  for (const instance of graph.instances.filter(instance=>instance.part?.manufacturer==='WAGO')) {
+  for (const instance of graph.instances.filter(instance=>instance.aspects?.part?.manufacturer==='WAGO')) {
     const body=page.locator(`#canvas g[data-instance="${instance.path}"]`);
     assert.equal(await body.count(),1,`${instance.path}: terminal hardware keeps its own visible body`);
     assert.equal(await body.locator('rect.socket').count(),graph.ports.filter(port=>port.instance===instance.path).length);
@@ -276,7 +287,7 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
   await page.locator('#search').fill('');
   assert.equal(await page.locator('#preview-canvas .pin-region').count(),8);
   await page.locator('#preview-canvas .pin-region[data-contact="1"]').click();await ready(page);
-  const circuit=graph.nodes.find(node=>node.ports.includes(`${rtd.path}:1`));
+  const circuit=graph.derived.nodes.find(node=>node.ports.includes(`${rtd.path}:1`));
   assert(circuit.ports.includes('plant/TT-101:1'),'the contact reaches the field probe through its wires and terminal block');
   assert.equal(Number(await page.locator('#canvas').getAttribute('data-highlighted')),circuit.ports.length);
   await page.screenshot({path:join(root,'out/viewer-cabinet-io-contact.png')});
@@ -286,10 +297,10 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
 test('continuity inside a component is drawn as the node it is, not as a fan of wires',async()=>{
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');
-  // One entry per link: the electrical lens paints a casing and a colour
-  // over the same route, and both carry the link they belong to.
-  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-link-id]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.linkId,node.getAttribute('d')])));
+  // One entry per pin a part's net joins: the electrical lens paints a
+  // casing and a colour over the same route, and both carry the join.
+  const routes=id=>page.locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-join]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>[node.dataset.join,node.getAttribute('d')])));
   // A spine turns on eased corners; the control point of each turn is the
   // corner itself, so the two controls name the spine and the row it reaches.
   const spineOf=d=>{
@@ -300,7 +311,7 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
     return corners.length===2 && corners[0].x===corners[1].x ? {x:corners[0].x,y:corners[1].y,end:Number(end[1])} : null;
   };
   // A jumper bar is one node. Its pins reach one spine rather than converging
-  // on whichever of them the links happen to name.
+  // on whichever of them its net happens to list first.
   const jumper=Object.values(await routes('plant/CAB-IO/X1.J'));
   assert.equal(jumper.length,4);
   assert(jumper.every(d=>spineOf(d)),`a node is drawn orthogonally: ${jumper}`);
@@ -323,15 +334,15 @@ test('continuity inside a component is drawn as the node it is, not as a fan of 
   const mated=await open('harness');
   await enter(mated.page,'plant/MATED-PAIR');
   const contacts=Object.values(await (async id=>mated.page
-    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-link-id]`)
-    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.linkId,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
+    .locator(`#canvas g[data-instance="${id}"] path.internal-connection[data-join]`)
+    .evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.join,n.getAttribute('d')]))))('plant/MATED-PAIR/X1'));
   assert.equal(contacts.length,4,'every cavity of the housing spans its own contact');
   assert(contacts.every(d=>spineOf(d)===null),`separate contacts stay separate lines: ${contacts}`);
   assert.deepEqual(errors,[]);assert.deepEqual(mated.errors,[]);await mated.page.close();
 });
 
 test('a name Pathfinder composed reads back the way it was written',async()=>{
-  const graph=PF.read(JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8')));
+  const graph=JSON.parse(readFileSync(artifact('cabinet-io','design.json'),'utf8'));
   // X1.N5 has a dot in its own name, so the separator between the instance and
   // the pin is escaped to keep the ID unique. That escaping is identity, not
   // language, and it must not reach anything anyone reads.
@@ -1050,8 +1061,11 @@ test('shared cable details show datasheet, declared length, pairs, and shield co
 
 test('Validation owns check results and keeps component details focused on the component',async()=>{
   // This one reads a build as `pf build` wrote it. The sheet states three
-  // requirements and no check engine is present, so all three are open:
-  // a requirement nobody verified is never shown as met.
+  // requirements. Two are verified from the design; nothing computes a
+  // voltage drop, so the third is open: a requirement nobody verified is
+  // never shown as met. Beside them is what
+  // the cabinet's layout concluded: thirteen wires long enough, one rail
+  // within its length, and one whose end cap states no width.
   const {page,errors}=await open('cabinet-io');
   const detail=()=>page.locator('#detail').innerText();
   assert.doesNotMatch(await detail(),/Checks:/,'component details leave validation to its dedicated view');
@@ -1059,25 +1073,29 @@ test('Validation owns check results and keeps component details focused on the c
   assert.equal(await page.locator('.inspector').isHidden(),true);
   assert.equal(await page.locator('.workspace').evaluate(node=>node.classList.contains('validation-focus')),true);
   assert.equal(await page.locator('.validation-counts').getAttribute('aria-label'),
-    '0 failed · 3 insufficient · 0 passed · 0 not applicable');
+    '0 failed · 2 insufficient · 16 passed · 0 not applicable');
   assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'insufficient');
-  assert.deepEqual(await page.locator('#report .validation-outcome').allTextContents(),
-    ['Insufficient information','Insufficient information','Insufficient information']);
+  assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
+    ['Insufficient information']);
   const text=await page.locator('#report').innerText();
-  for (const check of ['max-length','isolated','voltage-drop'])
-    assert.match(text,new RegExp(`plant states "${check}", and no check engine present implements it`));
-  assert.doesNotMatch(text,/Layout coverage/,'no drawing reads a layout, so none is reported missing');
+  assert.match(text,/plant states "voltage-drop", and no check engine present implements it/);
+  assert.match(text,/every subject is at most 5000 mm/);
+  assert.match(text,/no two subjects are connected/);
   // A finding expands in the report, where its links reach the hardware it is about.
   await page.locator('[data-finding-row]').filter({hasText:'voltage-drop'}).locator('button').click();await ready(page);
   assert.equal(await page.locator('.validation-detail-row').count(),1);
   await page.locator('#report .finding.insufficient [data-locate-subject="plant/W103"]').click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W103');
   assert.doesNotMatch(await detail(),/Checks:/);
-  // Inside the cabinet nothing was stated, and nothing is claimed.
+  // Inside the cabinet nothing was stated. What is there is what its layout
+  // was held to, and the one thing it could not conclude keeps it open.
   await enter(page,'plant/CAB-IO');
   await view(page,'validation');
-  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'none');
-  assert.match(await page.locator('#report').innerText(),/No engineering checks recorded in this scope/);
+  assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'insufficient');
+  const inside=await page.locator('#report').innerText();
+  assert.match(inside,/W-K1 is 180 mm and has 153 mm to cover between X1\.L and K1: 27 mm to spare/);
+  assert.match(inside,/K7 is on rail R1 and its part states no width/);
+  assert.doesNotMatch(inside,/no check engine/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -1236,29 +1254,32 @@ test('electrical wires paint physical colours on their own and the domain colour
 // The view and the domains are the reader's, not the scope's: every scope can
 // be asked either question, in any combination of domains, and the answer never
 // silently becomes a different question or loses the potential being followed.
-test('connectivity is selectable at every scope, the assembly drawing says why it is not, and the four domain states all hold',async()=>{
+test('both views are selectable at every scope, and the four domain states all hold',async()=>{
   const {page,errors}=await open('one');
   const state=async()=>page.locator('#canvas').evaluate(canvas=>({...canvas.dataset}));
   const pressed=name=>page.locator(`button[data-view-choice="${name}"]`).getAttribute('aria-pressed');
   assert.deepEqual([(await state()).view,(await state()).domains],['connectivity','electrical+fluidic'],
     'a design opens on connectivity with both domains');
 
-  // Both views stay in the toolbar at the root and inside a cabinet. The
-  // Assembly drawing reads where hardware sits, which is a file the layout
-  // crates do not read yet, so it is offered, switched off, and says why:
-  // a control that vanished would hide the question as well as the answer.
+  // Both views are offered at the root and inside a cabinet that has no
+  // layout at all: missing data is a state inside the view, never a
+  // reason to take the control away or answer a different question.
   for (const scope of ['plant','plant/CAB-1']) {
     if (scope !== 'plant') await enter(page,scope);
-    const assembly=page.locator('button[data-view-choice="assembly"]');
-    assert.equal(await assembly.count(),1,`${scope} still names the assembly drawing`);
-    assert.equal(await assembly.isEnabled(),false);
-    assert.match(await assembly.getAttribute('title'),/return when formboard and layout files are read/);
-    assert.equal(await pressed('assembly'),'false');
-    assert.equal(await page.locator('button[data-view-choice="connectivity"]').isEnabled(),true);
-    assert.equal(await pressed('connectivity'),'true');
-    assert.equal((await state()).scope,scope);
-    assert.equal((await state()).view,'connectivity');
+    for (const name of ['assembly','connectivity']) {
+      assert.equal(await page.locator(`button[data-view-choice="${name}"]`).isEnabled(),true,
+        `${scope} can still be asked for ${name}`);
+      await view(page,name);
+      assert.equal(await pressed(name),'true');
+      assert.equal((await state()).scope,scope,'asking a different question never moves the reader');
+    }
   }
+  await view(page,'assembly');
+  // The cabinet has no layout, but its connector and terminal strip are
+  // each reached somewhere, so there is equipment to draw.
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready',
+    'a cabinet without a layout still shows where its contents are reached');
+  await view(page,'connectivity');
 
   // A followed potential is not a casualty of a filter. It survives the domain
   // that carries it being switched off, and comes back when it is switched on.
@@ -1294,7 +1315,7 @@ test('connectivity is selectable at every scope, the assembly drawing says why i
 // Increment B's acceptance exercise: reach a cabinet's connector from the stand
 // root, follow one contact without entering the cabinet, and read an entry that
 // terminates on terminals inside without claiming they are mounted on the wall.
-test.skip('equipment shows where it is reached from outside, and a contact traces from there',async()=>{
+test('equipment shows where it is reached from outside, and a contact traces from there',async()=>{
   const {page,errors}=await open('explicit');
   await view(page,'assembly');
   const canvas=()=>page.locator('#canvas');
@@ -1308,7 +1329,9 @@ test.skip('equipment shows where it is reached from outside, and a contact trace
   // Equipment carries the access marks. A harness is a carrier here, so its own
   // ends are the ends of its route rather than points on a body.
   const points=page.locator('#canvas [data-boundary][data-access-side="equipment"]');
-  assert.deepEqual((await points.evaluateAll(ns=>ns.map(n=>n.dataset.accessKind))).sort(),
+  // The cabinet is reached at a connector. The box is reached at entries:
+  // from the field, and from each of its instruments.
+  assert.deepEqual([...new Set(await points.evaluateAll(ns=>ns.map(n=>n.dataset.accessKind)))].sort(),
     ['connector','entry']);
 
   // The cabinet's connector, from the stand root.
@@ -1334,8 +1357,8 @@ test.skip('equipment shows where it is reached from outside, and a contact trace
 
   // Contact identity is the graph's, not the drawing's: the ports the table
   // names are the same ports the schematic highlighted.
-  const graph=PF.read(JSON.parse(readFileSync(artifact('explicit','design.json'),'utf8')));
-  const access=graph.boundaries.access.find(a=>a.scope==='plant/CAB-1');
+  const graph=JSON.parse(readFileSync(artifact('explicit','design.json'),'utf8'));
+  const access=[...PF.index(graph).boundaries.values()].find(a=>a.scope==='plant/CAB-1');
   const ports=await rows.evaluateAll(ns=>ns.map(n=>n.dataset.portId));
   assert(access.contacts.every(contact=>ports.includes(contact.port)),
     'the component includes every exposed contact');
@@ -1371,7 +1394,7 @@ test.skip('equipment shows where it is reached from outside, and a contact trace
 
 // Increment C's acceptance exercise: a harness is a connection in the drawing
 // above it — thick, openable in place, and carrying exactly what it carries.
-test.skip('a harness is drawn as the connection it is, and opens where it is drawn',async()=>{
+test('a harness is drawn as the connection it is, and opens where it is drawn',async()=>{
   const {page,errors}=await open('explicit');
   await view(page,'assembly');
   const route=page.locator('#canvas [data-carrier="plant/W-FIELD-1"]');
@@ -1419,7 +1442,7 @@ test.skip('a harness is drawn as the connection it is, and opens where it is dra
 
 // A carrier is coloured by what it physically is, read from the nets its own
 // conductors sit on. The key beside the sheet names only what the sheet draws.
-test.skip('pipes, cables and harnesses are told apart by ink as well as by weight',async()=>{
+test('pipes, cables and harnesses are told apart by ink as well as by weight',async()=>{
   const {page,errors}=await open('showcase');
   await view(page,'assembly');
   const material=id=>page.locator(`#canvas [data-carrier="${id}"]`).first().getAttribute('data-carrier-material');
@@ -1449,7 +1472,7 @@ test.skip('pipes, cables and harnesses are told apart by ink as well as by weigh
 // Placement coordinates order the sheet; they are not measured. What is drawn
 // on them has a size, so a body authored at rail pitch is drawn small rather
 // than drawn over its neighbour.
-test.skip('bodies placed at rail pitch are drawn side by side, never on top of each other',async()=>{
+test('bodies placed at rail pitch are drawn side by side, never on top of each other',async()=>{
   const {page,errors}=await open('showcase');
   await enter(page,'plant/CAB-1');await view(page,'assembly');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
@@ -1477,7 +1500,7 @@ test.skip('bodies placed at rail pitch are drawn side by side, never on top of e
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test.skip('a branched harness keeps one identity and highlights only the leg that carries',async()=>{
+test('a branched harness keeps one identity and highlights only the leg that carries',async()=>{
   const {page,errors}=await open('branched');
   await view(page,'assembly');
   // The harness is the connection, so it is drawn as one: no body and no hub.
@@ -1529,7 +1552,7 @@ test.skip('a branched harness keeps one identity and highlights only the leg tha
 // Milestone 3's acceptance exercise: follow one pin through a split harness,
 // keep the selection when the drawing changes, tell a mechanical split from a
 // splice, and read the cut and the route as two numbers.
-test.skip('a loom is another drawing of the same harness, not a second set of objects',async()=>{
+test('a loom is another drawing of the same harness, not a second set of objects',async()=>{
   const page=(await browser.newPage({viewport:{width:1600,height:1000}}));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(artifact('harness','index.html')).href);await ready(page);
@@ -1541,9 +1564,11 @@ test.skip('a loom is another drawing of the same harness, not a second set of ob
   assert.equal(await page.locator('#canvas g[data-branch="B1"]').count(),1,'one breakout');
   assert.equal(await page.locator('#canvas g[data-placed="plant/SPLIT-HARNESS/SP1"]').count(),1,
     'a splice is placed hardware, not a point in the route');
+  // No segment lists what it carries. Every wire's route is derived from
+  // where its ends land, W6's too, so none is left without one.
   assert.doesNotMatch(await page.locator('#view-notice').innerText(),/W6/);
   await view(page,'validation');
-  assert.match(await page.locator('.layout-coverage').innerText(),/No route section recorded for:.*W6/);
+  assert.doesNotMatch(await page.locator('#report').innerText(),/No route section recorded for/);
   await view(page,'assembly');
 
   // One pin, followed in the schematic, is the same conductor in the loom.
@@ -1553,7 +1578,7 @@ test.skip('a loom is another drawing of the same harness, not a second set of ob
   await view(page,'assembly');
   assert.equal(await page.locator('#detail-title').textContent(),'plant/SPLIT-HARNESS/X1',
     'switching drawings never changes what is selected');
-  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-link-id="plant/SPLIT-HARNESS/W4/link#0"]`).count();
+  const exposed=section=>page.locator(`#canvas g[data-section="${section}"] path.route-conductor[data-conductor="plant/SPLIT-HARNESS/W4"]`).count();
   assert.equal(await exposed('S1'),1,'the followed wire is exposed through the trunk');
   assert.equal(await exposed('S2'),1,'and through the leg it actually takes');
   assert.equal(await exposed('S3'),0,'and nowhere it does not go');
@@ -1589,9 +1614,9 @@ test.skip('a loom is another drawing of the same harness, not a second set of ob
   await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/W5"]').click();
   const wire=await page.locator('#detail').innerText();
   assert.match(wire,/Routed 1100 mm · cut 900 mm/);
-  assert.doesNotMatch(wire,/is cut to 900 mm and has to run/);
+  assert.doesNotMatch(wire,/is cut 900 mm and routed 1100 mm/);
   await view(page,'validation');
-  assert.match(await page.locator('#report').innerText(),/is cut to 900 mm and has to run 1100 mm through S1, S3/);
+  assert.match(await page.locator('#report').innerText(),/W5 is cut 900 mm and routed 1100 mm: 200 mm short/);
   await view(page,'assembly');
   const passing=await page.locator('#instances button[data-instance="plant/SPLIT-HARNESS/W4"]');
   await passing.click();
@@ -1618,7 +1643,7 @@ test.skip('a loom is another drawing of the same harness, not a second set of ob
 // about the hardware, so the same graph is put through both.
 test('the viewer BOM and `pf bom` count the same hardware on the same graph',async()=>{
   for (const name of ['bom','harness','placements','branched']) {
-    const file=artifact(name,'design.json'), graph=PF.read(JSON.parse(readFileSync(file,'utf8')));
+    const file=artifact(name,'design.json'), graph=JSON.parse(readFileSync(file,'utf8'));
     const cli=JSON.parse(execFileSync(pf,['bom',file],{encoding:'utf8'}));
     const rows=PFBom.snapshot(PF.index(graph),graph.root).rows;
     // The CLI lists every assembly, including ones holding no recorded part.
@@ -1629,12 +1654,12 @@ test('the viewer BOM and `pf bom` count the same hardware on the same graph',asy
     assert.deepEqual(actual.map(String).sort(),expected.map(String).sort(),`${name} parity`);
     // Nothing but a real Part instance is counted: no endpoint proxy, no
     // logical bundle, and no extra copy of a cable per core it carries.
-    const parts=graph.instances.filter(one=>one.part);
+    const parts=graph.instances.filter(one=>one.aspects?.part);
     assert.equal(rows.reduce((sum,row)=>sum+row.quantity,0),parts.length,`${name} counts each Part instance once`);
     assert.equal(new Set(rows.flatMap(row=>row.instances)).size,parts.length);
   }
   // A twelve-core cable is one length of cable, not twelve.
-  const cable=PFBom.snapshot(PF.index(PF.read(JSON.parse(readFileSync(artifact('harness','design.json'),'utf8')))),
+  const cable=PFBom.snapshot(PF.index(JSON.parse(readFileSync(artifact('harness','design.json'),'utf8'))),
     'plant/SCHEME-CABLE').rows.find(row=>row.part.kind==='cable');
   assert.equal(cable.quantity,1);
   assert.deepEqual(cable.total_length,{value:1500,unit:'mm'});
@@ -2057,7 +2082,7 @@ test('Validation is usable in light, dark and narrow layouts and cannot be overw
 });
 
 
-test.skip('showcase harness exposes connector pinouts without routine UI commentary',async()=>{
+test('showcase harness exposes connector pinouts without routine UI commentary',async()=>{
   const {page,errors}=await open('showcase');
   assert.doesNotMatch(await page.locator('#summary').textContent(),/instances|ports|nodes/);
   assert.equal(await page.locator('.tree-hint').count(),0);
@@ -2083,8 +2108,43 @@ test.skip('showcase harness exposes connector pinouts without routine UI comment
   assert.deepEqual(errors,[]);await page.close();
 });
 
+// The field harness bonds its drains to the supply's earth, which PS-1 and
+// CAB-1 share. The bond is made where the harness lands, so the sheet draws
+// its three runs and no fourth one out to the supply.
+test('a harness end on a shared earth lands where the harness already goes',async()=>{
+  const {page,errors}=await open('showcase');
+  await view(page,'assembly');
+  const routes=await page.evaluate(()=>[...document.querySelectorAll('#canvas [data-carrier="plant/W-FIELD-1"]')].map(g=>g.dataset.route));
+  assert.deepEqual(routes,[0,1,2].map(n=>`route:plant/W-FIELD-1#${n}`));
+  assert.deepEqual(errors,[]);await page.close();
+});
 
-test.skip('double-clicking a part on the loom opens a drawing of it, never an empty page',async()=>{
+// A cable is a module of its cores, and the formboard routes the cores. On the
+// loom it is still one cable: it has a route and a cut, and a run lists it once.
+test('a cable on the loom has its route and cut, and a run names its cores with it',async()=>{
+  const {page,errors}=await open('showcase');
+  await enter(page,'plant/W-FIELD-1');await view(page,'assembly');
+  await page.locator('#instances button[data-instance="plant/W-FIELD-1/W1"]').click();await ready(page);
+  assert.deepEqual(await page.locator('#detail h3').filter({hasText:/^Route$/}).locator('+ ul button').allTextContents(),
+    ['S1','S4','TRUNK'],'the runs its cores take');
+  assert.match(await page.locator('#detail').innerText(),/Routed 5000 mm · cut 5500 mm/,'route and cut, named as two');
+  await page.locator('#canvas g[data-section="TRUNK"] path.route-hit').click();await ready(page);
+  const detail=await page.locator('#detail').innerText();
+  assert.match(detail,/Cables and wires \(3\)/,'three cables run through the trunk, not sixteen cores');
+  assert.deepEqual(await page.locator('#detail h3:has-text("Cables and wires") + ul li a, #detail h3:has-text("Cables and wires") + ul li button')
+    .allTextContents(),['W1','W2','W3']);
+  assert.deepEqual((await page.locator('#detail .conductor-name').allTextContents()).slice(0,6),
+    ['W1 · 1','W1 · 2','W1 · 3','W1 · 4','W1 · D','W1 · S'],'a core is named with its cable');
+  // A generic cable says what it is made of, once, and its purpose once.
+  await page.locator('#instances button[data-instance="plant/W101"]').click();await ready(page);
+  const facts=table=>page.locator(`#detail table:has(caption:text-is("${table}")) tr`).evaluateAll(rows=>
+    rows.map(row=>[row.querySelector('th').textContent,row.querySelector('td').textContent]));
+  assert.deepEqual(await facts('Specification'),[['cores','2'],['gauge','0.5 mm2'],['jacket','PUR'],['twisted','true']]);
+  assert.deepEqual(await facts('Attributes'),[['length','2500 mm']],'the purpose is the line under its name');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('double-clicking a part on the loom opens a drawing of it, never an empty page',async()=>{
   const {page,errors}=await open('showcase');
   await enter(page,'plant/W-FIELD-1');await view(page,'assembly');
   const scope=()=>page.locator('#canvas').getAttribute('data-scope');
@@ -2112,7 +2172,12 @@ test.skip('double-clicking a part on the loom opens a drawing of it, never an em
     await page.locator('#fit').click();await ready(page);
     const at=await page.locator(`#canvas ${target}`).first().evaluate(node=>{
       if (node.tagName==='path') { const p=node.getPointAtLength(node.getTotalLength()*.3).matrixTransform(node.getScreenCTM()); return {x:p.x,y:p.y}; }
-      const box=node.getBoundingClientRect(); return {x:box.x+10,y:box.y+box.height-10};
+      // Somewhere on the body itself: its edges carry the marks of where it
+      // is reached, and a click on one of those selects that instead.
+      const box=node.getBoundingClientRect();
+      for (let y=box.y+box.height-10;y>box.y;y-=8) for (let x=box.x+10;x<box.right;x+=8)
+        if (document.elementFromPoint(x,y)===node) return {x,y};
+      return {x:box.x+10,y:box.y+box.height-10};
     });
     await page.mouse.click(at.x,at.y);await page.waitForTimeout(120);await page.mouse.click(at.x,at.y);
     await page.waitForFunction(id=>document.getElementById('canvas').dataset.scope===id,into);
@@ -2120,7 +2185,7 @@ test.skip('double-clicking a part on the loom opens a drawing of it, never an em
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test.skip('system assembly places connector halves on their owning sides and selects each component',async()=>{
+test('system assembly places connector halves on their owning sides and selects each component',async()=>{
   const {page,errors}=await open('showcase');
   await view(page,'assembly');
   const cabinet=page.locator('#canvas [data-equipment="plant/CAB-1"]');
@@ -2152,7 +2217,7 @@ test.skip('system assembly places connector halves on their owning sides and sel
 });
 
 
-test.skip('assembly routes stay orthogonal and connector halves meet at the wall',async()=>{
+test('assembly routes stay orthogonal and connector halves meet at the wall',async()=>{
   const {page,errors}=await open('showcase');
   await view(page,'assembly');
   const inspect=()=>page.evaluate(()=>{
@@ -2202,16 +2267,23 @@ test.skip('assembly routes stay orthogonal and connector halves meet at the wall
 });
 
 
-test.skip('a connector facing flying leads keeps a dashed gap instead of a connector pair',async()=>{
-  const dir=join(temp,'connector-leads');cpSync(join(temp,'showcase'),dir,{recursive:true});
-  const graph=PF.read(JSON.parse(readFileSync(join(dir,'design.json'),'utf8')));
-  const access=graph.boundaries.access.find(a=>a.scope==='plant/W-FIELD-1' && a.io==='actuators');
-  access.kind='leads';access.termination='leads';
-  // Flying leads do not mate, so the graph derives no pair for them either.
-  graph.read.mates=graph.read.mates.filter(mate=>!mate.connectors.includes('plant/W-FIELD-1/X2/X'));
-  const html=readFileSync(join(dir,'index.html'),'utf8').replace(/(<script type="application\/json" id="design">)[\s\S]*?(<\/script>)/,
-    (_,start,end)=>start+JSON.stringify(graph).replaceAll('<','\\u003c')+end);
-  writeFileSync(join(dir,'index.html'),html);
+test('a connector facing flying leads keeps a dashed gap instead of a connector pair',async()=>{
+  // The showcase harness, with its actuator plug replaced by crimped lead
+  // ends. Flying leads do not mate, so the build derives no pair for them.
+  const sheet=join(temp,'connector-leads-source');
+  cpSync(join(root,'examples/stand-showcase'),sheet,{recursive:true});
+  const harness=readFileSync(join(sheet,'harness.star'),'utf8')
+    .replace('X2 = Connector(name = "X2", ITF = Four, face = actuators, back = v, gender = "female", pinout = CONTACTS)',
+      'X2 = Module("@hardware/LeadEnds.star")(name = "X2", ITF = Four, a = v, b = actuators, core_map = CONTACTS)');
+  assert.match(harness,/LeadEnds/);writeFileSync(join(sheet,'harness.star'),harness);
+  const manifest=JSON.parse(readFileSync(join(root,'pathfinder.json'),'utf8'));
+  for (const name of Object.keys(manifest.libraries||{})) manifest.libraries[name]=resolve(root,manifest.libraries[name]);
+  writeFileSync(join(sheet,'pathfinder.json'),JSON.stringify(manifest));
+  execFileSync(pf,['build',join(sheet,'plant.star'),'-o',join(temp,'connector-leads')]);
+  const graph=JSON.parse(readFileSync(artifact('connector-leads','design.json'),'utf8'));
+  const access=[...PF.index(graph).boundaries.values()].find(a=>a.scope==='plant/W-FIELD-1' && a.io==='actuators');
+  assert.equal(access.kind,'leads');
+  assert(!graph.derived.mates.some(mate=>mate.connectors.some(path=>path.startsWith('plant/W-FIELD-1/X2'))));
   const {page,errors}=await open('connector-leads');await view(page,'assembly');
   const cabinet=page.locator('[data-equipment="plant/CAB-1"]');
   const gap=cabinet.locator('.boundary-unresolved[data-attachment]');
@@ -2224,7 +2296,7 @@ test.skip('a connector facing flying leads keeps a dashed gap instead of a conne
 });
 
 
-test.skip('ordinary assembly attachments use component sides and exposed leads introduce no extra hardware',async()=>{
+test('ordinary assembly attachments use component sides and exposed leads introduce no extra hardware',async()=>{
   for(const example of ['showcase','explicit','branched']) {
     const {page,errors}=await open(example);await view(page,'assembly');
     const corners=await page.evaluate(()=>{

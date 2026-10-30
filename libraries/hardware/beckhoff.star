@@ -42,7 +42,9 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
     pins = {parameter: Pin(point, Net) for parameter, point in points.items()}
     return ComponentType("beckhoff." + mpn,
         pins = pins | (_power_contacts() if contacts else {}),
-        part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn),
+        # The width is the housing's, which is what the terminal takes of
+        # the rail.
+        part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn, width = mm(housing[0])),
         datasheet = datasheet, nets = nets, doc = doc,
         representations = [terminal_face("beckhoff." + mpn, order, housing,
             source = "terminal point numbering from the Beckhoff documentation; " +
@@ -58,7 +60,7 @@ EK1100 = ComponentType("beckhoff.EK1100",
         "us_p": Pin("Us +24 V", Net), "us_n": Pin("Us 0 V", Net),
         "up_p": Pin("Up +24 V", Net), "up_n": Pin("Up 0 V", Net),
     } | _power_contacts(),
-    part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100"),
+    part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100", width = mm(44)),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/ek1xxx-bus-coupler/ek1100.html",
     nets = [["Up +24 V", "+24 V"], ["Up 0 V", "0 V"]],
     doc = """EtherCAT Bus Coupler, 24 V DC, feeding the power contacts of the block to its right.

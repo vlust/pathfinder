@@ -6,7 +6,7 @@ construction, never electrical continuity. A screen and its drain wire are
 real conductors, at one potential along their whole length: the cable exposes
 each screen end once, and the drain is internal to it.
 """
-load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/components.star", "ConductorType", "Attribute")
 load("@pf/colours.star", _colour = "colour")
 load("@pf/text.star", "clean")
 
@@ -32,9 +32,9 @@ def _wire(type_name, core, part, datasheet, doc):
                                 default = core["gauge"], allowed = [core["gauge"]])}
     if "insulation" in core:
         fixed["insulation"] = Attribute(mm, default = core["insulation"], allowed = [core["insulation"]])
-    Constructor = ComponentType(type_name, pins = {"a": Net, "b": Net}, nets = [["a", "b"]],
+    Constructor = ConductorType(type_name,
         attributes = {"length": Attribute(mm, required = True)} | fixed,
-        part = part, datasheet = datasheet, doc = doc, draw = "connection")
+        part = part, datasheet = datasheet, doc = doc)
 
     def instantiate(name, length = None, tag = None, a = None, b = None):
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:

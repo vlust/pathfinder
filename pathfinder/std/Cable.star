@@ -1,5 +1,8 @@
 """A cable: a module with one component per conductor, from end A to end B.
 
+A cable carries several circuits, so it is not itself a conductor: it is a
+bundle of them, bought as one part.
+
 A core has a colour, a gauge, a cut length and a row in a continuity test, so
 it is a component, and the thing that owns several of them is a module. Each
 core joins its two ends with a net of its own; nothing joins one core to
@@ -42,7 +45,7 @@ def _one(spec, a, b):
         type = _SCREEN if kind == "screen" else _CORE,
         attributes = {key: value for key, value in spec.items() if key not in ["id", "kind", "drain"]} |
                      {"length": length},
-        aspects = {"presentation": {"kind": kind, "draw": "connection"}})
+        aspects = {"presentation": {"kind": kind}, "conductor": {"a": "a", "b": "b"}})
 
 def _conductor(spec, a, b):
     _one(spec, a, b)

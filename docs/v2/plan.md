@@ -81,26 +81,30 @@ loader, interface typing, config and `Module()` machinery stay.
 
 ### 7. `pf-harness` reads a formboard file
 
+- Done, 10 October. What was settled while writing it is in [decisions.md](decisions.md), "Found while writing the harness crate".
 - `*.formboard.json` beside the sheet: nodes, segments with lengths, optional `carries` override.
-- Before anything else: implement what was agreed for O10 in [decisions.md](decisions.md), the `conductor` aspect and the one function in `pf-assemblies` that the viewer, `pf connections` and this crate all read.
+- Done first: what was agreed for O10 in [decisions.md](decisions.md). An instance says it is a conductor with the `conductor` aspect, std states it through `ConductorType` and `Conductor()`, and `pf_assemblies::conductors` is the one function the viewer, `pf connections` and this crate read. `presentation.draw` is only a drawing override again.
 - Derives carries from the segment tree, routed length per wire, cut list, segment contents; checks cut length against routed length; reports unrouted wires as insufficient (design 04).
 - `pf cutlist` and `pf connections` move here.
 - The `layout` aspect and `route_summary` are deleted.
 
 ### 8. `pf-cabinet`
 
+- Done, 12 October, except the autolayout. What was settled, and why the autolayout waits, is in [decisions.md](decisions.md), "Found while writing the cabinet crate".
 - `*.layout.json`: enclosure, rails, ducts, placements by instance path (design 12).
 - Derives rail fill, estimated wire length with provenance `derived`, panel drawing data; checks estimated against authored length. This is the first customer of the attribute input path, which is built here, not before.
 - A trivial autolayout: bus order on one rail, io order on the other.
 
 ### 9. Viewer, loom and assembly views
 
+- Done, 14 October. The Assembly and Loom drawings came back on 12 October with no test skipped; see [decisions.md](decisions.md), "Found while bringing the drawings back". The adapter went on 14 October; see "Removing the adapter".
 - Assembly and loom views read the formboard and layout files when present and draw boundaries from the derived section; the skipped tests from step 5 come back.
 - Browser tests run with `PF_BROWSER` where Playwright cannot install Chromium.
-- Remove the adapter: `PF.read` in `viewer/model.js` stops rebuilding v1's links, roles and bundles, the drawings read nets, nodes and boundaries directly, and the pass-through for designs that already carry `links` goes with it. The model tests that feed v1-shaped fixtures are rewritten on v2 builds.
+- The adapter is removed. `PF.read` is gone: the viewer indexes a build as `pf build` writes it, and the drawings read nets, nodes, conductors and boundaries directly. The model tests that fed v1-shaped fixtures are written as v2 builds.
 
 ### 10. Delete v1
 
+- Done, 12 October. The conformance test and its pinned v1 build are kept for now; see [decisions.md](decisions.md), "Deleting v1".
 - Remove `pf-graph`; `pf-cli` and tests depend on `pf-ir`, `pf-assemblies`, `pf-harness`, `pf-cabinet`.
 - `docs/kernel.md` is replaced by `docs/v2/kernel.md`; `module-boundaries.md` is deleted; `kernel-v1-review.md` and `goals-in-my-words.md` move to `work/archive/`; the implementation reference in `pathfinder/README.md` is rewritten for the new surface.
 - IR version 1 files no longer load; the message says to rebuild from source.
@@ -147,17 +151,13 @@ done:
 
 | Feature in v1 | State after this PR | Comes back with |
 |---|---|---|
-| Assembly view | off, tests skipped | step 9 |
-| Loom view | off, tests skipped | step 9 |
-| Mating and contact-fit findings | gone | step 11, manufacturing bucket |
-| `connected`, `isolated`, `max-length` requirements | every requirement reports insufficient | step 11, and step 7 for length |
-| `--overlay` | gone | not planned; attribute inputs arrive with step 8 |
-| Routed lengths in `pf cutlist` and `pf connections` | no route data | step 7 |
-| Findings in the validation-review and mated-pair examples | none shown | step 11 |
-
-`pf-harness` and `pf-graph` stay in the workspace as v1 code that `pf-cli`
-no longer uses, until step 7 rewrites the first and step 10 deletes the
-second.
+| Assembly view | back | done |
+| Loom view | back | done |
+| Mating and contact-fit findings | verified again, by `pf-checks`; which wire is in a cavity is read from the contact's own net | done |
+| `connected`, `isolated`, `max-length` requirements | verified again, by `pf-checks` | done |
+| `--overlay` | gone | not planned; a tool's derived values arrived with step 8, values from outside the build are not built |
+| Routed lengths in `pf cutlist` and `pf connections` | back, from the formboard | done |
+| Findings in the validation-review and mated-pair examples | the same as v1, message for message | done |
 
 ## Risks
 

@@ -9,11 +9,11 @@
     "B1": {"at": [420, 150], "label": "Breakout"}
   },
   "segments": {
-    "S1": {"from": "X1", "to": "B1", "length": 600, "label": "Trunk", "carries": ["W1", "W4", "W5"]},
-    "S2": {"from": "B1", "to": "X2", "length": 400, "carries": ["W2", "W4"]},
-    "S3": {"from": "B1", "to": "X3", "length": 500, "carries": ["W3", "W5"]},
-    "S4": {"from": "B1", "to": "SP1", "length": 60, "label": "Splice stub", "carries": ["W1", "W2", "W3"]}
+    "S1": {"from": "X1", "to": "B1", "length": 600, "label": "Trunk"},
+    "S2": {"from": "B1", "to": "X2", "length": 400},
+    "S3": {"from": "B1", "to": "X3", "length": 500},
+    "S4": {"from": "B1", "to": "SP1", "length": 60, "label": "Splice stub"}
   },
   "source": "authored flattened layout; the sheet is not to scale",
-  "doc": "A trunk from X1 to the breakout, two legs, and a splice on a stub.\n\nThe drawing is a diagram: its coordinates order the sheet and are not measured. Every dimension here is the authored length of a segment, and none of them is a wire's cut length. The carries lists are as authored under kernel v1, which is why W6 is in none of them; the harness crate derives them from the segment tree and keeps a list only where a wire is deliberately routed the long way."
+  "doc": "A trunk from X1 to the breakout, two legs, and a splice on a stub.\n\nThe drawing is a diagram: its coordinates order the sheet and are not measured. Every dimension here is the authored length of a segment, and none of them is a wire's cut length. No segment lists what it carries: each wire's ends land on placed hardware, and its route is the run of segments between the two."
 }

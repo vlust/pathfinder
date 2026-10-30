@@ -108,14 +108,22 @@ fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
         }
     }
     let root = &source.root;
-    let (design, diagnostics) = if root.extension().is_some_and(|ext| ext == "json") {
+    let (design, diagnostics, layouts) = if root.extension().is_some_and(|ext| ext == "json") {
         if !config.is_empty() {
             return Err("--config requires a .star source".into());
         }
         // A saved design is its three records and its types. Whatever was
         // derived when it was written is dropped here and derived again.
-        let design: Design = serde_json::from_slice(&fs::read(root)?)?;
-        (design, vec![])
+        // The layout files it was built with are input, and are kept.
+        #[derive(serde::Deserialize)]
+        struct Saved {
+            #[serde(flatten)]
+            design: Design,
+            #[serde(default)]
+            layouts: pf_cli::Layouts,
+        }
+        let saved: Saved = serde_json::from_slice(&fs::read(root)?)?;
+        (saved.design, vec![], saved.layouts)
     } else {
         let evaluated = pf_eval::evaluate_with_options(
             root,
@@ -124,11 +132,12 @@ fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
                 ..Default::default()
             },
         )?;
-        (evaluated.design, evaluated.diagnostics)
+        let layouts = pf_cli::layouts(&evaluated)?;
+        (evaluated.design, evaluated.diagnostics, layouts)
     };
     // Source and saved inputs take the same path from here: the invariants
     // are checked and everything a consumer reads is derived.
-    let built = pf_cli::derive(design, diagnostics)?;
+    let built = pf_cli::derive_with(design, diagnostics, layouts)?;
     for diagnostic in &built.derived.diagnostics {
         eprintln!(
             "{:?} {}: {}",
@@ -231,7 +240,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             let verdict = if failed > 0 {
                 "checks failed"
             } else if unresolved > 0 {
-                "not validated: stated requirements were not checked"
+                "not validated: some checks could not conclude"
             } else if count(Outcome::Pass) == 0 {
                 "no engineering checks applied"
             } else {

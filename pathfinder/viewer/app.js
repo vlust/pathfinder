@@ -13,8 +13,8 @@
     document.documentElement.dataset.theme = $("theme").value;
     try { localStorage.setItem("pf-theme", $("theme").value); } catch (_) { /* Storage is optional. */ }
   });
-  let design = PF.read(JSON.parse($("design").textContent));
-  const previous = PF.read(JSON.parse($("previous").textContent));
+  let design = JSON.parse($("design").textContent);
+  const previous = JSON.parse($("previous").textContent);
   let current, old, merged, changes, affected;
   let scope = design.root, selected = {kind: "instances", id: design.root};
   let drawingSnapshot = null;
@@ -24,11 +24,10 @@
   // domains answer it. Both belong to the reader rather than to a scope: moving
   // into a cabinet changes the object under study, never the question.
   const VIEWS = {connectivity: "Connectivity", assembly: "Assembly", bom: "BOM", validation:"Validation"};
-  // The Assembly and Loom drawings show where hardware sits, and that is a
-  // formboard or layout file beside a sheet, not part of the design. Until
-  // the layout crates read those files the drawing stays in the toolbar and
-  // says why it cannot be opened.
-  const UNAVAILABLE = {assembly: "Assembly and Loom drawings return when formboard and layout files are read"};
+  // A drawing that cannot be opened stays in the toolbar and says why. None
+  // is switched off: where hardware sits comes from the formboard or layout
+  // file beside a sheet, and a scope without one says so itself.
+  const UNAVAILABLE = {};
   const reportProviders = {bom:PFBom, validation:PFValidation};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
@@ -92,7 +91,7 @@
   // followed, which marks it on every sheet at once. Keeping them apart is
   // what makes a trace readable: a drawing where choosing anything lights
   // something up has no highlight left to spend on the thing being traced.
-  let highlightNets = new Set(), highlightPorts = new Set(), highlightLinks = new Set();
+  let highlightNets = new Set(), highlightPorts = new Set(), highlightConductors = new Set();
   let highlightInstances = new Set(), followed = null;
   let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, shownZoom = 1, settleZoom, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
@@ -115,14 +114,14 @@
     const states=ids.map(id=>mark(kind,id));
     return states.includes("added") ? "added" : states.includes("removed") ? "removed" : states.includes("changed") ? "changed" : "";
   }
-  const edgeState = edge => stateOf("links",edge.links) || stateOf("nets",edge.nets) ||
+  const edgeState = edge => stateOf("instances",edge.conductors) || stateOf("nets",edge.nets) ||
     stateOf("nodes",edge.nets.map(n=>current.netNode.get(n)?.id || old?.netNode.get(n)?.id));
   // The nearest assembly around some hardware that has authored a layout: the
   // one that can say where this piece of it runs.
   function assemblyWithLayout(path) {
     let at = merged.instances.get(path)?.parent;
     while (at) {
-      if (merged.instances.get(at)?.layout) return at;
+      if (PF.laidOut(merged, at)) return at;
       at = merged.instances.get(at)?.parent;
     }
     return null;
@@ -169,7 +168,7 @@
     get changesOnly() { return changesOnly; },
     // Whether any drawing reads a layout. None does until the files are read.
     get layouts() { return !Object.hasOwn(UNAVAILABLE, "assembly"); },
-    get highlight() { return {nets: highlightNets, ports: highlightPorts, links: highlightLinks,
+    get highlight() { return {nets: highlightNets, ports: highlightPorts, conductors: highlightConductors,
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor, status,
@@ -201,7 +200,7 @@
     affected = new Set();
     for (const kind of PF.kinds) for (const id of changes[kind].keys()) {
       const record = merged[kind].get(id);
-      const owners = kind === "instances" ? [id] : kind === "ports" ? [record.instance] : kind === "links" ? [record.component] : record.owner ? [record.owner] :
+      const owners = kind === "instances" ? [id] : kind === "ports" ? [record.instance] : record.owner ? [record.owner] :
         kind === "nodes" ? record.ports.map(p => merged.ports.get(p)?.instance) : [];
       for (let path of owners.filter(Boolean)) while (path) {
         affected.add(path); path = merged.instances.get(path)?.parent;
@@ -244,7 +243,7 @@
       return selected.edge?.carrier || box;
     }
     const record = merged[selected.kind]?.get(selected.id);
-    return selected.kind === "instances" ? selected.id : record?.instance || record?.component || record?.owner ||
+    return selected.kind === "instances" ? selected.id : record?.instance || record?.owner ||
       merged.ports.get(record?.ports?.[0])?.instance;
   }
   function revealAncestors(path, includeSelf = false) {
@@ -262,9 +261,9 @@
   function inspectInDrawing(kind, id) {
     rememberViewport();drawingSnapshot=null;lastProjection=null;
     const record = merged[kind].get(id);
-    scope = kind === "instances" ? record.parent || id : record.component || record.owner || scope;
+    scope = kind === "instances" ? record.parent || id : record.owner || scope;
     // A search result must be locatable even when the comparison filter hid it.
-    if (changesOnly && !affected.has(kind === "instances" ? id : record.component || record.owner)) {
+    if (changesOnly && !affected.has(kind === "instances" ? id : record.owner)) {
       changesOnly = false; $("changes-only").checked = false;
     }
     select(kind, id);
@@ -295,7 +294,7 @@
         return node;
       }
       const choose = control(undefined, () => inspectInDrawing("instances", instance.path),
-        `tree-select ${instance.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select", `Select ${instance.path}`);
+        `tree-select ${instance.aspects?.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select", `Select ${instance.path}`);
       choose.dataset.instance = instance.path;
       choose.setAttribute("aria-pressed", String(selectedPath === instance.path));
       choose.append(el("span", name, "tree-name"), badge("instances", instance.path));
@@ -360,7 +359,7 @@
   function snapshotFor(kind, id) { return drawingSnapshot==="previous" && old?.[kind]?.has(id) ? old : mark(kind,id) === "removed" ? old : current; }
   // The drawing at rest: nothing followed, nothing standing back.
   function resetTrace() {
-    highlightNets = new Set(); highlightPorts = new Set(); highlightLinks = new Set();
+    highlightNets = new Set(); highlightPorts = new Set(); highlightConductors = new Set();
     highlightInstances = new Set(); followed = null;
   }
   // Following a potential: everything the node reaches, wherever it goes. A
@@ -371,24 +370,24 @@
   // what it is called.
   function nodeHighlight(idx, nets) {
     highlightSnapshot = idx === old ? "previous" : "current";
-    highlightNets = new Set(); highlightPorts = new Set(); highlightLinks = new Set();
+    highlightNets = new Set(); highlightPorts = new Set(); highlightConductors = new Set();
     highlightInstances = new Set();
     for (const net of nets) {
       const node = idx.netNode.get(net);
       for (const n of node?.nets || []) highlightNets.add(n);
       for (const p of node?.ports || []) highlightPorts.add(p);
     }
-    for (const link of idx.design.links)
-      if (PF.linkNets(idx, link).every(net => highlightNets.has(net))) highlightLinks.add(link.id);
+    for (const conductor of idx.conductors.values())
+      if (highlightNets.has(conductor.a.net) && highlightNets.has(conductor.b.net)) highlightConductors.add(conductor.instance);
     const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
     for (const id of highlightPorts) reach(idx.ports.get(id)?.instance);
-    for (const id of highlightLinks) reach(idx.links.get(id)?.component);
+    for (const path of highlightConductors) reach(path);
     followed = highlightNets.size ? nets[0] || null : null;
   }
-  // A connection is a view-level object: the physical link a drawing shows,
-  // rather than one arbitrary net or link inside it.
+  // A connection is a view-level object: the physical run a drawing shows,
+  // rather than one arbitrary net or conductor inside it.
   function selectConnection(edge) {
-    const removed = edge.nets.some(id => mark("nets",id) === "removed") || edge.links.some(id => mark("links",id) === "removed");
+    const removed = edge.nets.some(id => mark("nets",id) === "removed") || edge.conductors.some(id => mark("instances",id) === "removed");
     selected = {kind:"connection", id:edge.id, edge};
     // Following a connection follows its whole potential, through every module,
     // assembly, and component it reaches.
@@ -442,7 +441,7 @@
     selected = {kind,id,boundary}; const idx = snapshotFor(kind,id);
     const record = idx?.[kind].get(id);
     if (record && kind !== "instances") {
-      const nets = kind === "ports" ? [record.net] : kind === "nets" ? [id] : kind === "links" ? PF.linkNets(idx,record) : kind === "nodes" ? record.nets : [];
+      const nets = kind === "ports" ? [record.net] : kind === "nets" ? [id] : kind === "nodes" ? record.nets : [];
       nodeHighlight(idx,nets);
     }
     // Choosing hardware changes what the panel describes and nothing else. The
@@ -825,8 +824,9 @@
         const before=await readStatus();
         const response=await fetch(new URL("design.json",location.href),{cache:"no-store"});
         if(!response.ok)throw new Error(`HTTP ${response.status}`);
-        const next=PF.read(await response.json());
-        if(next.root!==design.root || !PF.kinds.every(kind=>Array.isArray(next[kind])))throw new Error("Invalid design graph");
+        const next=await response.json();
+        if(next.version!==PF.IR_VERSION || next.root!==design.root || !["instances","ports","nets"].every(kind=>Array.isArray(next[kind])))
+          throw new Error("Invalid design graph");
         const after=before ? await readStatus() : null;
         if(before && (!after || before.revision!==after.revision)) {
           setFreshness({state:"building"});return;
@@ -834,7 +834,7 @@
         const fingerprint=PF.stable(next);
         if(fingerprint!==content && (!after || after.state==="ready")) {
           design=next;content=fingerprint;rememberViewport();refreshIndex();renderTree();renderSearch();
-          highlightNets.clear();highlightPorts.clear();highlightLinks.clear();renderDetail();renderCanvas();
+          highlightNets.clear();highlightPorts.clear();highlightConductors.clear();renderDetail();renderCanvas();
         }
         setFreshness(after || {state:"unknown"});
         $("live").textContent=after?.state==="failed" ? "Live · build failed" : "Live · checking every second";

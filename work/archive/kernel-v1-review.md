@@ -1,5 +1,8 @@
 # Kernel v1 review
 
+> Archived with kernel v1. The contract it refers to, `docs/kernel.md`, is
+> deleted; the kernel as built is [docs/v2/kernel.md](../../docs/v2/kernel.md).
+
 Every change request in PR #2, one section each: the problem it fixes, the code
 before and after, what the graph stores, and what it means for authors. CR8,
 CR9 and CR10 have step-by-step walkthroughs. Base `3da3301`, head `53920ff`.

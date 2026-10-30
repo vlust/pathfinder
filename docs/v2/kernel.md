@@ -4,8 +4,7 @@ Pathfinder is a connectivity engine: a source of truth for what connects to
 what, in any physical domain, with the path preserved. This page is the whole
 contract of its kernel. It is one page on purpose. Anything that does not fit
 on it is a library, a derivation, or a consumer, and must not need the kernel
-to change. It replaces [kernel.md](../kernel.md) when the v2 crate lands; the
-[paper designs](README.md) are its evidence.
+to change. The [paper designs](README.md) are its evidence.
 
 ## Three records
 
@@ -135,12 +134,20 @@ attached to an instance, stored by the kernel unread.
 |---|---|---|
 | `part` | BOM | purchased-part identity, datasheet, dimensions |
 | `assembly` | assemblies crate | which physical unit a module is built as |
+| `conductor` | assemblies crate | the two ends one circuit runs between: two pins of a component by name, or two io of a module by their nets |
 | `mating` | connector library | face ports, gender, family, key, cavities |
 | `presentation` | viewer | display kind, symbol, lens |
 | `model` | simulation crate | what to put in place of the instance's inside |
 | `device` | device crate | channels, their bound ports, transport, encoding |
 | `requirements` | check engines | constraints stated with `require()` |
 | `library.name` | any library | anything, under a namespaced key |
+
+To the kernel a wire and a two-point terminal are the same thing: two ports
+and a net of their own. That the wire's ends are in different places, so
+that it is a line in a drawing and a row in a connection table, is the
+`conductor` aspect. Its owner refuses one whose two ends are not joined
+through the instance. A cable carries several circuits and is not a
+conductor; it is a module of them.
 
 The kernel checks that an aspect name is known or namespaced, and nothing
 about its contents. The crate that owns an aspect defines its Rust type,
@@ -161,7 +168,7 @@ words for equality and never enumerates them.
 ```
 pf-ir          the three records, invariants, nodes, boundaries, provenance
 pf-assemblies  AssemblyKind, Domain, the aspect types every tool shares, mates
-pf-std         the Starlark library: ComponentType, Cable, Connector, Harness(), require()
+pf-std         the Starlark library: ComponentType, ConductorType, Cable, Connector, Harness(), Conductor(), require()
 pf-harness     formboard file, routed lengths, cut list
 pf-cabinet     rail layout file, estimated lengths, panel drawing
 pf-sim         model aspect, experiments, SPICE export

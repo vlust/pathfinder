@@ -1034,6 +1034,10 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "part": {
           "dn": {
             "unit": "DN",
@@ -1044,9 +1048,6 @@
             "unit": "bar",
             "value": 250
           }
-        },
-        "presentation": {
-          "draw": "connection"
         }
       }
     },
@@ -1070,6 +1071,10 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "part": {
           "dn": {
             "unit": "DN",
@@ -1080,9 +1085,6 @@
             "unit": "bar",
             "value": 250
           }
-        },
-        "presentation": {
-          "draw": "connection"
         }
       }
     },
@@ -1106,6 +1108,10 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "part": {
           "dn": {
             "unit": "DN",
@@ -1116,9 +1122,6 @@
             "unit": "bar",
             "value": 40
           }
-        },
-        "presentation": {
-          "draw": "connection"
         }
       }
     },
@@ -1142,6 +1145,10 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "part": {
           "dn": {
             "unit": "DN",
@@ -1152,9 +1159,6 @@
             "unit": "bar",
             "value": 40
           }
-        },
-        "presentation": {
-          "draw": "connection"
         }
       }
     },
@@ -1178,6 +1182,10 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "part": {
           "dn": {
             "unit": "DN",
@@ -1188,9 +1196,6 @@
             "unit": "bar",
             "value": 40
           }
-        },
-        "presentation": {
-          "draw": "connection"
         }
       }
     },
@@ -1214,6 +1219,10 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "part": {
           "dn": {
             "unit": "DN",
@@ -1224,9 +1233,6 @@
             "unit": "bar",
             "value": 40
           }
-        },
-        "presentation": {
-          "draw": "connection"
         }
       }
     },
@@ -1896,8 +1902,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -1920,8 +1929,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -1944,8 +1956,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -1968,8 +1983,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -1992,8 +2010,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2016,8 +2037,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2040,8 +2064,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2064,8 +2091,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2370,8 +2400,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2394,8 +2427,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2503,8 +2539,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2527,8 +2566,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2636,8 +2678,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2660,8 +2705,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2769,8 +2817,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -2793,8 +2844,11 @@
         }
       },
       "aspects": {
+        "conductor": {
+          "a": "a",
+          "b": "b"
+        },
         "presentation": {
-          "draw": "connection",
           "kind": "core"
         }
       }
@@ -5003,7 +5057,7 @@
       "doc": "Terminal strip: one spring terminal per circuit, plus unused spares.\n\nA terminal joins two separate connections into one node. The wire arriving on\nside a and the wire leaving on side b keep their own identity and their own\nnames; the terminal gives them the same potential."
     },
     "@pf/Cable.star": {
-      "doc": "A cable: a module with one component per conductor, from end A to end B.\n\nA core has a colour, a gauge, a cut length and a row in a continuity test, so\nit is a component, and the thing that owns several of them is a module. Each\ncore joins its two ends with a net of its own; nothing joins one core to\nanother, so a circuit that enters on one core leaves on the same one.\n\nA screen is a component too, and where it has a drain wire the drain is a\ncore lying against it: both ends of the two sit on one net, because that is\none potential, and the cable exposes it once. Landing the drain on earth is\nlanding the screen end.\n\nCall this through `Cable` in @pf/generics.star for a generic cable sized by\nan interface, or through `CableType` in @pf/harness.star for a product."
+      "doc": "A cable: a module with one component per conductor, from end A to end B.\n\nA cable carries several circuits, so it is not itself a conductor: it is a\nbundle of them, bought as one part.\n\nA core has a colour, a gauge, a cut length and a row in a continuity test, so\nit is a component, and the thing that owns several of them is a module. Each\ncore joins its two ends with a net of its own; nothing joins one core to\nanother, so a circuit that enters on one core leaves on the same one.\n\nA screen is a component too, and where it has a drain wire the drain is a\ncore lying against it: both ends of the two sit on one net, because that is\none potential, and the cable exposes it once. Landing the drain on earth is\nlanding the screen end.\n\nCall this through `Cable` in @pf/generics.star for a generic cable sized by\nan interface, or through `CableType` in @pf/harness.star for a product."
     },
     "cabinet.star": {
       "doc": "Control cabinet: field connector, terminal strip, and IO cards.\n\nField circuits arrive on connector X10, cross terminal strip X1, and continue\nto the card pins. Each crossing keeps two named connections at one potential."
@@ -7498,6 +7552,658 @@
         ]
       }
     ],
+    "conductors": [
+      {
+        "instance": "plant/L-001",
+        "a": {
+          "name": "a",
+          "net": "plant/net:supply",
+          "lands": [
+            "plant/GN2-SUPPLY:port"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:hv_a",
+          "lands": [
+            "plant/HV-001:a"
+          ]
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 1500
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 250
+          }
+        }
+      },
+      {
+        "instance": "plant/L-002",
+        "a": {
+          "name": "a",
+          "net": "plant/net:hv_b",
+          "lands": [
+            "plant/HV-001:b"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:reg_in",
+          "lands": [
+            "plant/PR-100:inlet"
+          ]
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 400
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 250
+          }
+        }
+      },
+      {
+        "instance": "plant/L-003",
+        "a": {
+          "name": "a",
+          "net": "plant/net:reg_out",
+          "lands": [
+            "plant/PR-100:outlet"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:fill_a",
+          "lands": [
+            "plant/FV-201:a"
+          ]
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 600
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      },
+      {
+        "instance": "plant/L-004",
+        "a": {
+          "name": "a",
+          "net": "plant/net:fill_b",
+          "lands": [
+            "plant/FV-201:b"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:tank_in",
+          "lands": [
+            "plant/TK-100:N1"
+          ]
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 800
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      },
+      {
+        "instance": "plant/L-005",
+        "a": {
+          "name": "a",
+          "net": "plant/net:tank_out",
+          "lands": [
+            "plant/TK-100:N4"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:vent_a",
+          "lands": [
+            "plant/VV-202:a"
+          ]
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "length": {
+            "unit": "mm",
+            "value": 500
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      },
+      {
+        "instance": "plant/L-006",
+        "a": {
+          "name": "a",
+          "net": "plant/net:vent_b",
+          "lands": [
+            "plant/VV-202:b"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:vent_boundary",
+          "lands": [
+            "plant/VENT:port"
+          ]
+        },
+        "attributes": {
+          "dn": {
+            "unit": "DN",
+            "value": 10
+          },
+          "length": {
+            "unit": "mm",
+            "value": 3000
+          },
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/1",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.loop_p",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.1"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.loop_p",
+          "lands": [
+            "plant/W-FIELD-1/E1/1:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "loop_p",
+          "colour": "WH",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/2",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.loop_n",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.2"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.loop_n",
+          "lands": [
+            "plant/W-FIELD-1/E1/2:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "loop_n",
+          "colour": "BN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/3",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.fill_out",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.3"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.fill_out",
+          "lands": [
+            "plant/W-FIELD-1/E1/3:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "fill_out",
+          "colour": "GN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/4",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.fill_ret",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.4"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.fill_ret",
+          "lands": [
+            "plant/W-FIELD-1/E1/4:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "fill_ret",
+          "colour": "YE",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/5",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.vent_out",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.5"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.vent_out",
+          "lands": [
+            "plant/W-FIELD-1/E1/5:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "vent_out",
+          "colour": "GY",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/6",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.vent_ret",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.6"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.vent_ret",
+          "lands": [
+            "plant/W-FIELD-1/E1/6:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "vent_ret",
+          "colour": "PK",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/7",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.rtd1_p",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.7"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.rtd1_p",
+          "lands": [
+            "plant/W-FIELD-1/E1/7:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "rtd1_p",
+          "colour": "BU",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W-FIELD-1/W1/8",
+        "a": {
+          "name": "a",
+          "net": "plant/W-FIELD-1/net:A.rtd1_n",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.8"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/W-FIELD-1/net:B.rtd1_n",
+          "lands": [
+            "plant/W-FIELD-1/E1/8:core"
+          ]
+        },
+        "attributes": {
+          "circuit": "rtd1_n",
+          "colour": "RD",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "instance": "plant/W101/1",
+        "a": {
+          "name": "a",
+          "net": "plant/net:rtd1.p",
+          "lands": [
+            "plant/TT-101:1"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.rtd[0].p",
+          "lands": [
+            "plant/JB-1/X2/7:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "p",
+          "colour": "WH",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 2500
+          }
+        }
+      },
+      {
+        "instance": "plant/W101/2",
+        "a": {
+          "name": "a",
+          "net": "plant/net:rtd1.n",
+          "lands": [
+            "plant/TT-101:2"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.rtd[0].n",
+          "lands": [
+            "plant/JB-1/X2/8:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "n",
+          "colour": "BN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 2500
+          }
+        }
+      },
+      {
+        "instance": "plant/W102/1",
+        "a": {
+          "name": "a",
+          "net": "plant/net:pressure.p",
+          "lands": [
+            "plant/PT-101:1"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.loop.p",
+          "lands": [
+            "plant/JB-1/X2/1:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "p",
+          "colour": "WH",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 2000
+          }
+        }
+      },
+      {
+        "instance": "plant/W102/2",
+        "a": {
+          "name": "a",
+          "net": "plant/net:pressure.n",
+          "lands": [
+            "plant/PT-101:2"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.loop.n",
+          "lands": [
+            "plant/JB-1/X2/2:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "n",
+          "colour": "BN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 2000
+          }
+        }
+      },
+      {
+        "instance": "plant/W103/1",
+        "a": {
+          "name": "a",
+          "net": "plant/net:fill.out",
+          "lands": [
+            "plant/FV-201:A1"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.do[0].out",
+          "lands": [
+            "plant/JB-1/X2/3:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "out",
+          "colour": "WH",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 2000
+          }
+        }
+      },
+      {
+        "instance": "plant/W103/2",
+        "a": {
+          "name": "a",
+          "net": "plant/net:fill.ret",
+          "lands": [
+            "plant/FV-201:A2"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.do[0].ret",
+          "lands": [
+            "plant/JB-1/X2/4:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "ret",
+          "colour": "BN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 2000
+          }
+        }
+      },
+      {
+        "instance": "plant/W104/1",
+        "a": {
+          "name": "a",
+          "net": "plant/net:vent_coil.out",
+          "lands": [
+            "plant/VV-202:A1"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.do[1].out",
+          "lands": [
+            "plant/JB-1/X2/5:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "out",
+          "colour": "WH",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 3000
+          }
+        }
+      },
+      {
+        "instance": "plant/W104/2",
+        "a": {
+          "name": "a",
+          "net": "plant/net:vent_coil.ret",
+          "lands": [
+            "plant/VV-202:A2"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "net": "plant/net:JB-1.do[1].ret",
+          "lands": [
+            "plant/JB-1/X2/6:b"
+          ]
+        },
+        "attributes": {
+          "circuit": "ret",
+          "colour": "BN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 3000
+          }
+        }
+      }
+    ],
     "mates": [
       {
         "id": "mate:plant/CAB-1/X10+plant/W-FIELD-1/X1",
@@ -7539,6 +8245,39 @@
         ]
       }
     ],
-    "findings": []
+    "findings": [
+      {
+        "id": "mating-interface:plant/CAB-1/X10+plant/W-FIELD-1/X1",
+        "check": "mating-interface",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/W-FIELD-1/X1"
+        ],
+        "message": "no mating interface is stated for plant/CAB-1/X10 and plant/W-FIELD-1/X1, so whether these housings mate is unknown",
+        "coverage": [
+          "plant/CAB-1/X10",
+          "plant/W-FIELD-1/X1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "route-membership:plant/W-FIELD-1",
+        "check": "route-membership",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1"
+        ],
+        "message": "plant/W-FIELD-1 has no formboard (harness.formboard.json), so where its 8 conductors run is not recorded",
+        "coverage": [
+          "plant/W-FIELD-1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      }
+    ]
   }
 }

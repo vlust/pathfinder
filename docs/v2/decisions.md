@@ -261,7 +261,22 @@ Rust suite and the conformance gate were rerun and pass. In short:
 ## 10 Oct · O10: a conductor is an instance with two ends
 
 Agreed on 10 October, after three drafts. It is implemented as the first
-commit of the layout PR, because step 7 is what needs it.
+commit of the layout PR, because step 7 is what needs it. Four things were
+settled while writing it:
+
+- A component conductor has exactly two pins. A third pin, however it is
+  joined, makes it a splice. A module conductor has exactly two io fields.
+- `Conductor(a = A, b = B)` takes the two io themselves, not their names,
+  so a wrong argument fails on that line. The aspect therefore stores a
+  module's ends as the nets of those io, which is how any net in an aspect
+  is written; the derived conductor gives each end its io name back.
+- The evaluator remembers the line each module aspect was stated on. An
+  owner that refuses one after evaluation, when the whole design exists,
+  reports it on that line and not just against the file.
+- The evaluator already runs `pf-assemblies`' check, so a conductor that
+  does not conduct fails the build with the instance's path.
+- The derived list is written into a build's `derived` section, beside
+  nodes, boundaries and mates.
 
 **Today there are three rules.** The viewer reads
 `presentation.draw == "connection"`. `pf connections` lists as a conductor
@@ -324,7 +339,7 @@ lets them make it.
 
 ```jsonc
 "aspects": {"conductor": {"a": "a", "b": "b"}}        // a component: two pins
-"aspects": {"conductor": {"a": "A", "b": "B"}}        // a module: two io fields
+"aspects": {"conductor": {"a": "plant/net:n1", "b": "plant/net:n2"}}   // a module: the nets of two io
 ```
 
 It is an aspect and not a field of the type record because a module must be
@@ -341,7 +356,7 @@ that does not conduct does not evaluate.
 
 **Authoring.** `ConductorType(name, …)` is `ComponentType` for the common
 case: it declares pins `a` and `b`, the net between them, and the aspect, so
-an author cannot state them inconsistently. `Conductor(a = a, b = b)` is
+an author cannot state them inconsistently. `Conductor(a = A, b = B)` is
 what a module calls, beside `Harness()` and `Cabinet()`.
 
 **Bought by length is a different question** and needs no new fact: "has a
@@ -374,6 +389,251 @@ the outer one. If the module contains exactly one conductor, the row reads
 that one's attributes through, colour, gauge and length, so the author
 states them once; an attribute the module states itself wins. With two or
 more inside, nothing is read through and the module states its own.
+
+## 10 Oct · Found while writing the harness crate
+
+Step 7. `pf-harness` is rewritten over the v2 records and no longer uses
+`pf-graph`.
+
+- **A formboard belongs to a sheet.** `harness.star` has
+  `harness.formboard.json` beside it, and every instance of that sheet is
+  read against it. Its `assembly` field is optional; when stated it has to
+  match the name the harness gives itself, so a file copied beside the wrong
+  sheet says so.
+- **The board is input and is kept in the build.** A build's output carries
+  `layouts.formboards` beside the records, by sheet, so a saved build
+  derives the same routes with no file to find. The evaluator reports which
+  file each module type came from; it knows nothing about formboards.
+- **Routes are derived.** A conductor's end is at the node that places the
+  hardware it lands on. The route is the shortest run of segments between
+  its two ends, so a board with a loop still has an answer. A segment's
+  `carries` is only an override, and what is named in any segment takes
+  exactly the segments that name it. Both example boards lost their lists.
+- **A cable is routed as one thing.** A module with a `part` aspect whose
+  conductors agree on where its two ends are gets one route and one pair of
+  findings. Where its cores part ways it is routed core by core.
+- **A free end is where the board places the conductor itself.** A node may
+  name a cable or a wire, and its end that lands on nothing inside the
+  harness, a flying lead, is there. An end that lands only on another
+  conductor, a bond lead on a screen, is where that conductor's end is.
+- **Three checks, one finding each per carrier.** `route-membership` says
+  where it runs, or that the board does not say. `route-length` compares
+  the cut length with the routed length. `route-continuity` appears only
+  for an overridden route. A harness with no formboard gets one
+  insufficient finding, not one per wire.
+- **A board that does not read fails the build**, with the file's name: an
+  unknown field, units other than mm, a board made for another harness. A
+  node that places an instance this build does not contain is a warning,
+  because one board serves every configuration of its sheet (settled with
+  step 8, below).
+- **`pf check` no longer says "stated requirements were not checked"** for
+  an open question, because a harness nobody laid out is one too. It says
+  some checks could not conclude.
+- **`pf cutlist` and `pf connections` live in `pf-harness`** and give each
+  row its route and routed length where there is one.
+- The showcase board gained two short segments to the screen bond stud.
+  Without them the two bond leads had nowhere to run, which the first build
+  reported.
+
+Not done here: a route's bundle diameter, and a formboard for
+`branched-harness`, which never had a layout.
+
+## 12 Oct · Found while writing the cabinet crate
+
+Step 8. `pf-cabinet` is a new crate over the v2 records.
+
+- **A layout belongs to a sheet**, like a formboard: `cabinet.star` has
+  `cabinet.layout.json`, read for every instance of the sheet. It serves a
+  cabinet, a board or a skid; a harness has a formboard instead. The board
+  example's file lost its `assembly` field, because one board sheet built
+  twice is one layout.
+- **A layout is a drawing or a measurement.** Without `units` its positions
+  order a drawing and nothing is computed from them, which is what the
+  showcase and placement examples' files are. With `"units": "mm"` it may
+  have an enclosure, rails and ducts, a part sits on a rail at an offset,
+  and distances are lengths. Rails and ducts without units are refused.
+- **A part's width is its `part` aspect's `width`**, from the datasheet. The
+  WAGO blocks and Beckhoff terminals state theirs. The EL9011 end cap's is
+  not stated, so its rail's fill is reported insufficient and not guessed.
+- **Two checks.** `rail-fill`: every part on the rail has a width, none
+  overlaps the next, and the last ends on the rail. `wire-length`: a wire
+  between two placed parts has a length to cover, straight along a rail the
+  two share and through the nearest duct otherwise, held against the length
+  the sheet states. No allowance is added.
+- **A length nobody stated is derived.** The estimate becomes the wire's
+  `length`, with provenance `derived` by `pf-cabinet`, so the cut list and
+  the connection table read it like any other. An authored length stands;
+  it is the constraint. `Instance::derive` in `pf-ir` is how a tool writes
+  such a value, and `Design::clear_derived` forgets a tool's values before
+  it derives them again, so a saved build is never its own input.
+- **Hardware a layout does not mention is listed, not reported.** It is
+  real and has no position. That is a notice for the drawing in step 9, as
+  it was in v1, and not a finding. A cabinet with no layout file gets no
+  finding either.
+- **A layout serves every configuration of its sheet.** The placement
+  example removes a cabinet by config, and a build that fails because its
+  layout still places it is wrong. An instance a layout or a formboard
+  names that the build does not contain is a warning with the file's name.
+  A misspelt path gives the same warning, so it is never silent.
+- `cabinet-io` has a measured layout as in design 12: two rails, a duct,
+  the EtherCAT block in bus order and strip X1 in sheet order.
+
+Not built, and why:
+
+- **The trivial autolayout.** It places by bus order and io order, and the
+  records keep neither: instances are sorted by path. It needs a decision
+  on recording instantiation order, or on what else orders a rail.
+- **Values from outside the build** (`input` provenance, a CLI file of
+  attribute values). Nothing needs it yet; the derived path is the one the
+  cabinet crate needed.
+- **Duct fill.** It needs insulation diameters, which only some cores state.
+
+## 12 Oct · Found while bringing the drawings back
+
+Step 9, by the short road: the goal was the application as it was before
+the kernel changed, on the new kernel. The drawings are unchanged. The
+adapter at the viewer's edge, `PF.read`, now also rebuilds the two records
+they were written for, and stays until someone removes it.
+
+- **A layout record per assembly**, from `derived.harnesses` and
+  `derived.arrangements`: placed instances, the points a bundle divides at,
+  runs with their lengths and what each carries.
+- **Where a module is reached is derived, and so is what kind of place that
+  is.** v1 had `expose(io, at = ..., kind = ...)`. v2 has the kernel's
+  derived boundary: the ports inside on each io net. One access per io,
+  with a contact per field. Its kind follows from what the ports belong to:
+  contacts of a mating housing are a connector, ends of conductors are
+  leads, anything else is an entry. A module reached through one of its
+  children is reached the way that child is, which is how a junction box is
+  an entry that terminates on its strip's terminals.
+- **Two words come from what a module calls itself.** A module whose
+  presentation kind says terminal strip is reached at terminals, and one
+  that says lead ends at leads. Nothing else in the records says so. This
+  is a heuristic in the adapter and the first thing to replace when access
+  kinds get a proper home.
+- **Every io with something inside is a way in**, landed or not. v1 showed
+  only what a sheet chose to expose, so cabinets now show more: the
+  showcase cabinet's six field io nobody lands on, a junction box's
+  instrument side. A harness's built and unlanded third leg is drawn
+  because of the same rule.
+- **A cable has no assembly of its own.** It was a component in v1 and
+  opened on its connectivity. It is a module now, and still does.
+- **Tests.** All fifteen browser tests and three model tests that were
+  skipped run again. Changed in them: ids of links, the wording of route
+  findings, W6 being routed, the board instances sharing one layout, and
+  the completed-placement variant being a copied directory with a
+  completed layout file, because a layout is no longer configurable from
+  the sheet.
+
+Known rough edge: a harness whose `pe` io is bonded to the cabinet's earth
+is drawn with a leg towards whatever else is on that net, the supply in the
+showcase. It is true to the nets and reads oddly.
+
+## 12 Oct · The three requirement checks v1 verified
+
+`pf-checks` is a small engine for the requirements that need nothing but
+the design: `connected` and `isolated` are read off the derived nodes, and
+`max-length` off the subject's `length`, whoever supplied it. They run
+after the cabinet crate has written its derived lengths. A build passes the
+engine's list to `unverified`, so a requirement is reported once: verified
+here, or not verified. `voltage-drop` and anything else stay insufficient.
+This is the first piece of the optional check layer in
+[checks.md](checks.md) and not the engines it describes.
+
+Still missing from what v1 reported: whether a mated pair fits, and
+whether a wire fits its contact.
+
+## 12 Oct · Deleting v1
+
+Step 10. `pf-graph` is removed; nothing depended on it since the harness
+crate was rewritten. `docs/kernel.md` and `docs/module-boundaries.md` are
+deleted, and `kernel-v1-review.md` and `goals-in-my-words.md` are in
+`work/archive/`. `pathfinder/README.md` is rewritten for the surface as it
+is: the builtins, std, the layout files, the checks, the records. Its
+examples were evaluated before they were written down. A design file the
+first kernel wrote is refused with a message to rebuild it from source.
+
+- **The conformance test stays for now.** It builds the first kernel from a
+  pinned commit, not from this tree, so deleting the crate does not touch
+  it. It ties every example's nodes to what v1 produced, which was the
+  point while the kernel was being proven and becomes a brake once examples
+  change for their own reasons. Removing it, and its minute of CI, is a
+  decision to make when the first such change arrives.
+- **An io is what a module shows the outside.** The showcase cabinet
+  declared six field circuits as io that nothing outside ever lands on;
+  they are the field side of its own terminal strip. v1 hid this, because
+  only an `expose()` made an io a place in a drawing. They are plain
+  interface instances now. Nodes are unchanged; the cabinet has four ways
+  in, its supply and three connectors, where it showed ten.
+
+## 14 Oct · Removing the adapter
+
+The last of step 9. `PF.read` is gone, and with it the pass-through for
+designs that already carried `links`. `PF.index` takes the build as `pf
+build` writes it. What a drawing needs that no record states, such as what
+kind of place a module is reached at or the points of a loom, is derived
+from the records and the derived section, in `index` and `loom`.
+
+- **A part's own nets are nets.** v1's pairwise links with a role are gone.
+  A component's net of n pins is drawn inside its box from its first pin to
+  each of the others, as the links were. Following a potential now lights
+  those nets too, because the derived node lists them; the stand's probe
+  node is eight nets between parts and fifteen in all.
+- **What runs somewhere is `derived.conductors`**, the records `pf
+  connections` reads. A conductor is drawn whole between the nets its ends
+  sit on, so a wire with ferrules is one run as its module conductor and
+  needs no special case. An edge carries the conductors it is made of and a
+  count of circuits.
+- **io is read flat.** A lead is named as the io records it (`x10.loop_p`,
+  `spare[0]`), and the interface name comes from the `pf.io` aspect. The
+  `bundle:` records are gone.
+- **Aspects are read where they are.** `instance.aspects.part`,
+  `.assembly`, `.presentation`; assembly kinds are compared lowercase, as
+  the build writes them. A symbol resolves through the instance's type, or
+  its own `definition`.
+- **Documentation belongs to the type.** Rewriting a type's doc changes no
+  instance record, so a comparison also compares what an instance is shown
+  with: its drawings and its type's doc.
+- **A union of two builds stays honest.** Access is resolved in each build
+  and kept whole. Removed hardware whose type was redrawn keeps its old
+  symbol, written into the instance as `definition`; the `previous.N`
+  aliases are gone.
+- **A termination stub takes the colour of the one adjacent conductor that
+  records one.** v1 excluded screens by their role. A screen records no
+  colour, so a drain beside it still colours the stub.
+- **A loom reads the routes the harness crate derived.** A segment's
+  conductors are the routes along it. Routed and unrouted name each
+  outermost conductor, matching what a segment's `carries` lists.
+- **Checked by parity before the tests.** Every scope of nine example builds
+  was projected by the old viewer through its adapter and by the new one:
+  boxes, edges with labels, counts and colours, symbols, carriers, access,
+  looms, views, domains and identity. They are identical.
+- **Tests.** 50 model tests, one fewer: the read-model version gate it
+  tested is gone. The flying-leads browser test builds a real variant of the
+  showcase with lead ends instead of editing an access record, since access
+  is no longer stored in the build.
+
+## 29 Oct · Back to v1's feature set
+
+Every example's reports were compared with the pinned v1's, check by
+check and message by message.
+
+- **Mating and contact fit are verified again**, in `pf-checks` beside the
+  requirements, and say what v1 said. Only one input changed: v1's
+  `terminations` map, cavity to crimp port, is gone, as design 06 said it
+  could be. The wire in a cavity is the outermost conductor with an end on
+  a net the contact joins its face port to. Two there is insufficient, as
+  v1's "several conductors share the potential" was.
+- **Route findings stay as step 7 made them.** v1 reported continuity for
+  every routed wire and membership per wire of an unrouted harness; v2
+  derives routes, so continuity is only a question for an overridden
+  `carries`, and an unrouted harness is said once. Fewer findings, same
+  questions answered.
+- **A sheet built on its own takes the layout beside it.** It is the root
+  and is named after its file, so the layout's assembly name is only held
+  against an assembly below the root.
+- **`--overlay` stays gone.** Layout files took its layout half; measured
+  lengths wait for attribute inputs, which are still not built.
 
 ## Open
 

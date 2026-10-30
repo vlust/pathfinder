@@ -6,8 +6,20 @@ import {runInNewContext} from 'node:vm';
 const require=createRequire(import.meta.url);
 const PF=require('./model.js');
 const ELK=require('./elk.bundled.js');
-const design=PF.read(JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url))));
+const design=JSON.parse(readFileSync(new URL('../tests/fixtures/stand-1.json',import.meta.url)));
 const idx=PF.index(design);
+// A build written by hand, shaped as `pf build` writes it: the kernel's three
+// records, the types table, and the derived section. Every instance gets the
+// fields every instance record has.
+function written({root='p',instances=[],ports=[],nets=[],types={},derived={}}={}) {
+  return {version:2,root,
+    instances:instances.map(one=>({parent:null,attributes:{},io:{},aspects:{},...one})),
+    ports,nets,types,
+    derived:{nodes:[],boundaries:[],conductors:[],mates:[],findings:[],...derived}};
+}
+// A conductor as the build derives it: both ends resolved to the nets they sit on.
+const conductor=(instance,a,b,attributes={},inside)=>({instance,
+  a:{name:'a',net:a,lands:[]},b:{name:'b',net:b,lands:[]},attributes,...(inside?{inside}:{})});
 
 test('opening a leaf preserves its own component and ports through domain filtering',()=>{
   const leaf = design.instances.find(one => one.kind === 'component' && idx.instancePorts.get(one.path)?.length);
@@ -24,10 +36,9 @@ test('Assembly distinguishes placement data, route data, an empty layout and mis
   const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./assembly.js',import.meta.url),'utf8'),context);
   const {capability} = context.module.exports;
-  const graph = {root:'p', instances:[{path:'p',kind:'module',assembly:{kind:'Cabinet'},
-    layout:{units:'mm',placements:[{instance:'p/X',at:[-20,30],rotation:90}]}},
+  const graph = written({instances:[{path:'p',kind:'module',aspects:{assembly:{kind:'cabinet'}}},
     {path:'p/X',parent:'p',kind:'component'}, {path:'p/M',parent:'p',kind:'component'}],
-    ports:[],nets:[],links:[],nodes:[],bundles:[],faces:[]};
+    derived:{arrangements:[{assembly:'p',measured:true,placed:{'p/X':{at:[-20,30],rotation:90}}}]}});
   const choose = () => {
     const current = PF.index(graph);
     return capability({merged:idx,snapshotFor:()=>current},'p');
@@ -39,15 +50,15 @@ test('Assembly distinguishes placement data, route data, an empty layout and mis
   assert.equal(result.loom.points[0].rotation,90);
   graph.instances.push({path:'p/M/A',parent:'p/M',kind:'component'},
     {path:'p/M/B',parent:'p/M',kind:'component'});
-  graph.instances[0].layout.placements.push({instance:'p/M/A',at:[80,0]});
+  graph.derived.arrangements[0].placed['p/M/A']={at:[80,0]};
   assert.deepEqual(Array.from(choose().unplaced,one=>one.path),['p/M/B'],
     'placing one child of a module does not silently place its siblings');
-  graph.instances[0].assembly.kind='Harness';
+  graph.instances[0].aspects.assembly.kind='harness';
   assert.equal(choose().provider,'loom');
-  graph.instances[0].assembly.kind='Cabinet';
-  graph.instances.splice(1);graph.instances[0].layout.placements=[];
+  graph.instances[0].aspects.assembly.kind='cabinet';
+  graph.instances.splice(1);graph.derived.arrangements[0].placed={};
   assert.equal(choose().availability,'ready','explicit empty data is still available');
-  graph.instances[0].assembly.kind='Board';delete graph.instances[0].layout;
+  graph.instances[0].aspects.assembly.kind='board';graph.derived.arrangements=[];
   result=choose();
   assert.equal(result.availability,'unavailable');
   assert.match(result.reason,/Board layout not available/);
@@ -57,7 +68,7 @@ test('crossings mark authored joins with dots and leave every other crossing pla
   const context = {PFUI:{cachedLayout:()=>null}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);
   const {crossings} = context.module.exports;
-  const edge = (id,nets) => ({id,nets,domain:'electrical',conductors:1});
+  const edge = (id,nets) => ({id,nets,domain:'electrical',count:1});
   const a = edge('a',['shared']), b = edge('b',['other']);
   const route = (id,points) => ({id,sections:[{startPoint:points[0],bendPoints:points.slice(1,-1),endPoint:points.at(-1)}]});
   const horizontal = route('a',[{x:0,y:20},{x:80,y:20}]);
@@ -80,14 +91,15 @@ test('crossings mark authored joins with dots and leave every other crossing pla
   assert.match(crossings([bend,vertical],map).paths.get(bend.sections[0]),/L32,20 Q40,20 40,28/,'a corner is eased');
 });
 
-// A potential is the derived node: every net a physical link joins. The
+// A potential is the derived node: every net a part's own net joins. The
 // viewer follows one by clicking, so what it highlights is exactly this set.
 test('derived potentials span cabinet, contacts, harness, terminals, and field cable',()=>{
   const node=id=>idx.netNode.get(idx.ports.get(id).net);
   const probe=node('plant/TT-101:1');
   assert.equal(probe.id,node('plant/CAB-1/A_RTD:1').id,'probe wiring reaches the card');
   assert.equal(probe.ports.length,16);
-  assert.equal(probe.nets.length,8);
+  assert.equal(probe.nets.filter(net=>!idx.joins.has(net)).length,8,'eight nets between parts');
+  assert.equal(probe.nets.length,15,'and the nets inside the parts it runs through');
   assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:b').id,'closed equipment is not continuity');
   assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:A1').id,'domains never share a potential');
   assert.equal(node('plant/PR-100:outlet').id,node('plant/FV-201:a').id,'a tube joins the ports at its ends');
@@ -99,9 +111,9 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert(!view.boxes.some(b=>b.id==='plant/W101'),'a cable linking exactly two things folds into a connection');
   assert(!view.boxes.some(b=>b.id==='plant/L-001'));
   for(const e of view.edges) assert(view.sockets.has(e.a)&&view.sockets.has(e.b));
-  const harness=view.edges.filter(e=>e.bundle==='Field' && e.conductors===8);
+  const harness=view.edges.filter(e=>e.bundle==='Field' && e.count===8);
   assert.equal(harness.length,2,'cabinet and junction box each reach the harness as one bundled connection');
-  assert.deepEqual([harness[0].conductors,harness[0].bundle],[8,'Field']);
+  assert.deepEqual([harness[0].count,harness[0].bundle],[8,'Field']);
   // Every field cable lands on component pins at both ends, so each is drawn
   // wire by wire and named after the interface field it carries. A bundle is
   // re-formed only where a connection reaches a product drawn elsewhere, as the
@@ -109,18 +121,18 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   for(const carrier of ['plant/W101','plant/W102','plant/W103','plant/W104']) {
     const wires=view.edges.filter(e=>e.carrier===carrier);
     assert.equal(wires.length,2,`${carrier} draws both of its wires`);
-    assert(wires.every(e=>e.conductors===1&&e.label.startsWith(carrier.split('/')[1]+' · ')));
+    assert(wires.every(e=>e.count===1&&e.label.startsWith(carrier.split('/')[1]+' · ')));
     for (const wire of wires) for (const id of [wire.a,wire.b])
       assert.equal(view.sockets.get(id).nets.length,1,`${carrier}: separate conductors never share a bundled pin`);
     assert.equal(new Set(wires.flatMap(wire=>[wire.a,wire.b])).size,4,`${carrier}: each of the two wires has its own endpoints`);
   }
   const tube=view.edges.find(e=>e.carrier==='plant/L-001');
-  assert.deepEqual([tube.label,tube.conductors,tube.domain],['L-001',1,'fluidic']);
+  assert.deepEqual([tube.label,tube.count,tube.domain],['L-001',1,'fluidic']);
 
   const cabinet=PF.project(idx,'plant/CAB-1');
   assert(cabinet.boxes.some(b=>b.boundary));
   assert(cabinet.boxes.some(b=>b.id==='plant/CAB-1/X1'),'a terminal strip is a place, not a connection');
-  assert(cabinet.edges.every(e=>e.conductors===1),'cabinet wiring is drawn conductor by conductor');
+  assert(cabinet.edges.every(e=>e.count===1),'cabinet wiring is drawn conductor by conductor');
   assert(cabinet.edges.every(e=>!e.bundle&&!/wires/.test(e.label)),'individual wires never carry an interface name');
   // A connector's physical pin (`face.7`) names no circuit, so every wire
   // reaching one is named after its net; on either side of a terminal the two
@@ -136,7 +148,7 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert(!harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/W1'));
   const cores=harnessView.edges.filter(e=>e.carrier==='plant/W-FIELD-1/W1');
   assert.equal(cores.length,8,'every core of the harness cable is its own line');
-  assert(cores.every(e=>e.conductors===1&&e.label.startsWith('W1 · ')));
+  assert(cores.every(e=>e.count===1&&e.label.startsWith('W1 · ')));
   assert.equal(harnessView.edges.length,24,'8 leads in, 8 cores, 8 crimped ends out');
   assert(harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/E1'),'lead ends are a declared place, not a line');
   const cableSheet=PF.project(idx,'plant/W101');
@@ -147,7 +159,7 @@ test('drawings unfold conductors inside a product and bundle only where a connec
 
   const junction=PF.project(idx,'plant/JB-1');
   assert(junction.boxes.some(b=>b.id==='plant/JB-1/X2'),'a strip wired only to the sheet edge stays a box');
-  assert(junction.edges.every(e=>e.conductors===1));
+  assert(junction.edges.every(e=>e.count===1));
 });
 
 test('a connection lists the physical conductors it carries',()=>{
@@ -158,10 +170,10 @@ test('a connection lists the physical conductors it carries',()=>{
   assert.equal(rows[0].attrs.gauge.unit,'mm2');
   assert(rows[0].attrs.colour);
   assert(rows.every(r=>r.nets.length===2&&r.nets.every(net=>idx.nets.has(net))));
-  const bundleOnly=view.edges.find(e=>e.bundle==='Field' && e.conductors===8);
+  const bundleOnly=view.edges.find(e=>e.bundle==='Field' && e.count===8);
   const bundled=PF.conductors(idx,bundleOnly);
   assert.equal(bundled.length,8,'a bundle without physical carriers lists its nets');
-  assert(bundled.every(r=>r.link===null&&r.nets.length===1));
+  assert(bundled.every(r=>r.conductor===null&&r.nets.length===1));
   assert(bundled.some(r=>r.name.endsWith('rtd1_p')));
 });
 
@@ -169,7 +181,7 @@ test('diff preserves removed records and compares object data independent of key
   const after=structuredClone(design);
   const victim=after.instances.find(i=>i.path==='plant/FRAME');
   after.instances=after.instances.filter(i=>i!==victim);
-  after.instances.find(i=>i.path==='plant/PT-101').tag='changed';
+  after.instances.find(i=>i.path==='plant/PT-101').attributes.tag='changed';
   after.instances.push({...victim,path:'plant/NEW'});
   const diff=PF.compare(design,after);
   assert.equal(diff.instances.get('plant/FRAME'),'removed');
@@ -182,7 +194,7 @@ test('diff preserves removed records and compares object data independent of key
 
 test('search finds instance names, tags, part numbers, and named nets',()=>{
   const data=structuredClone(design);
-  data.instances.find(i=>i.path==='plant/FRAME').part.mpn='FRAME-123';
+  data.instances.find(i=>i.path==='plant/FRAME').aspects.part.mpn='FRAME-123';
   assert(PF.search(PF.index(data),'frame-123').some(x=>x.id==='plant/FRAME'));
   assert(PF.search(idx,'tt-101').some(x=>x.id==='plant/TT-101'));
   assert(PF.search(idx,'tank_pressure').some(x=>x.kind==='nets'));
@@ -204,23 +216,23 @@ test('identity uses authored metadata and never borrows a wrapper child type',()
   // A wrapper module with its presentation cleared is a module, whatever its
   // children are.
   const leads=structuredClone(idx.instances.get('plant/W-FIELD-1/E1'));
-  delete leads.presentation;
+  delete leads.aspects.presentation;
   assert.equal(PF.identity(leads).type,'Module');
-  leads.presentation={kind:'connector',purpose:'Male field connector'};
+  leads.aspects.presentation={kind:'connector',purpose:'Male field connector'};
   assert.deepEqual(PF.identity(leads),{type:'Connector',purpose:'Male field connector'});
   // A generic connector is a component and says what it is through its part.
   assert.deepEqual(PF.identity(idx.instances.get('plant/W-FIELD-1/X1')),{type:'Connector',purpose:'male mating connector'});
-  assert.equal(PF.identity({kind:'component',presentation:{kind:4,purpose:[]}}).type,'Component');
-  assert.equal(PF.identity({kind:'module',assembly:{kind:'Board'}}).type,'PCB');
+  assert.equal(PF.identity({kind:'component',aspects:{presentation:{kind:4,purpose:[]}}}).type,'Component');
+  assert.equal(PF.identity({kind:'module',aspects:{assembly:{kind:'board'}}}).type,'PCB');
 });
 
 test('legacy authored domains seed initialization without assembly-based resets',()=>{
   const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
-  delete root.presentation;
+  delete root.aspects.presentation;
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
-  root.presentation={lens:'fluidic'};
+  root.aspects.presentation={lens:'fluidic'};
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],['fluidic']);
-  root.presentation.lens='__proto__';root.assembly.kind='Board';
+  root.aspects.presentation.lens='__proto__';root.aspects.assembly.kind='board';
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
 });
 
@@ -274,56 +286,66 @@ test('a domain set filters presentation only, and all four states are meaningful
 test('a design opens on both domains unless its author named one',()=>{
   assert.deepEqual([...PF.initialDomains(idx,'plant')],PF.DOMAINS,'no declaration is not a preference');
   const data=structuredClone(design), root=data.instances.find(i=>i.path==='plant');
-  root.presentation={lens:'fluidic'};
+  root.aspects.presentation={lens:'fluidic'};
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],['fluidic']);
-  root.presentation.lens='__proto__';
+  root.aspects.presentation.lens='__proto__';
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
   // An assembly kind says where hardware lives. It seeded a lens once; it is
   // not a standing instruction about which domains a reader may see.
-  root.presentation={};
-  root.assembly.kind='Cabinet';
+  root.aspects.presentation={};
+  root.aspects.assembly.kind='cabinet';
   assert.deepEqual([...PF.initialDomains(PF.index(data),'plant')],PF.DOMAINS);
 });
 
-// The boundary read model is resolved by the graph, because the browser cannot
-// run the resolver. These tests are about reading it honestly: an unknown
-// shape is not half-read, and two snapshots are never resolved against each
-// other.
-const boundaryDesign = (version, access, extra = {}) => ({
-  version: 1, root: 'plant',
-  instances: [{path:'plant',parent:null,module:'m',kind:'module',io:{}},
-    {path:'plant/CAB-1',parent:'plant',module:'m',kind:'module',io:{}}],
-  ports: [], nets: [], bundles: [], links: [], nodes: [], faces: [], diagnostics: [],
-  boundaries: {version, access}, ...extra,
-});
-const access = (id, over = {}) => ({id, scope:'plant/CAB-1', io:'x10', kind:'connector',
-  endpoint:{instance:'plant/CAB-1/X10', name:'face'}, termination:'connector',
-  owners:['plant/CAB-1/X10/X'],
-  contacts:[{label:'1',field:'p',net:'n1',port:'p1',instance:'plant/CAB-1/X10/X',wired:true},
-    {label:'2',net:'n2',port:'p2',instance:'plant/CAB-1/X10/X',wired:false}], ...over});
+// Where a module's io is reached is derived by the build: the ports on each
+// side of the net. What kind of place that is, and what to call it, the
+// viewer reads from what those ports belong to. These tests are about that
+// reading, and about two builds never being resolved against each other.
+const reached = ({io={}, housings=['plant/CAB-1/X10'], ports=[], boundaries=[]}) => {
+  const port=(path,net)=>{const [instance,name]=path.split(':');return {id:path,instance,name,net,domain:'electrical'};};
+  const nets=[...new Set([...Object.values(io),...ports.map(([,net])=>net)])];
+  return written({root:'plant',instances:[{path:'plant',kind:'module'},
+      {path:'plant/CAB-1',parent:'plant',kind:'module',io},
+      ...housings.map(path=>({path,parent:'plant/CAB-1',kind:'component',aspects:{mating:{face:['face']}}})),
+      {path:'plant/CAB-1/K1',parent:'plant/CAB-1',kind:'component'},
+      {path:'plant/W',parent:'plant',kind:'component'}],
+    ports:ports.map(([path,net])=>port(path,net)),
+    nets:nets.map(id=>({id,owner:'plant',domain:'electrical',name:id})),
+    derived:{boundaries}});
+};
+const reach = (field,net,inside,outside=[]) => ({module:'plant/CAB-1',field,net,inside,outside});
+const twoWays = () => reached({io:{'x10.p':'n1','x10.q':'n2','spare.p':'n4'},
+  ports:[['plant/CAB-1/X10:face.1','n1'],['plant/CAB-1/X10:face.2','n2'],['plant/W:1','n1']],
+  boundaries:[reach('x10.p','n1',['plant/CAB-1/X10:face.1'],['plant/W:1']),
+    reach('x10.q','n2',['plant/CAB-1/X10:face.2']),reach('spare.p','n4',[])]});
 
 test('boundary access is indexed by its own identity and by the module it belongs to',()=>{
-  const idx = PF.index(boundaryDesign(PF.BOUNDARY_VERSION,[access('a'),access('b',{io:'other'})]));
+  const idx = PF.index(twoWays());
   assert.equal(idx.boundaries.size,2);
-  assert.deepEqual(PF.boundariesOf(idx,'plant/CAB-1').map(a=>a.id),['a','b']);
+  assert.deepEqual(PF.boundariesOf(idx,'plant/CAB-1').map(a=>a.io),['spare','x10']);
   assert.deepEqual(PF.boundariesOf(idx,'plant'),[],'a boundary belongs to one module only');
-  assert.equal(PF.boundaryName(idx.boundaries.get('a')),'X10.face');
+  const x10 = PF.boundariesOf(idx,'plant/CAB-1').find(a=>a.io==='x10');
+  assert.equal(idx.boundaries.get(x10.id),x10);
+  // Contacts of a mating housing are a connector, reached at that housing.
+  assert.equal(x10.kind,'connector');
+  assert.equal(PF.boundaryName(x10),'X10.face');
+  assert.deepEqual(x10.owners,['plant/CAB-1/X10']);
+  // Every field is a contact, whether or not anything outside lands on it.
+  assert.deepEqual(x10.contacts.map(c=>[c.field,c.port,c.wired]),
+    [['p','plant/CAB-1/X10:face.1',true],['q','plant/CAB-1/X10:face.2',false]]);
+  assert.deepEqual(PF.exposedContacts(x10).map(c=>c.label),['1','2']);
+  // An io nothing inside reaches is still a way in, named by the io itself.
+  const spare = PF.boundariesOf(idx,'plant/CAB-1').find(a=>a.io==='spare');
+  assert.equal(spare.kind,'interface');
+  assert.equal(PF.boundaryName(spare),'CAB-1.spare');
+  assert.equal(PF.accessKind(spare.kind),'Interface');
   assert.equal(PF.accessKind('entry'),'Entry');
-  // The contact this access does not carry stays in the group and out of the
-  // exposed set: a two-way connector is not a one-way one.
-  assert.deepEqual(PF.exposedContacts(idx.boundaries.get('a')).map(c=>c.label),['1']);
-  assert.equal(idx.boundaries.get('a').contacts.length,2);
-  // A generic access is named by its interface, never by a connector nobody
-  // declared.
-  const generic = PF.index(boundaryDesign(PF.BOUNDARY_VERSION,
-    [access('g',{endpoint:undefined,termination:undefined,owners:[]})]));
-  assert.equal(PF.boundaryName(generic.boundaries.get('g')),'x10');
 });
 
 test('a build carries where each io is reached and which connectors mate, derived and never declared',()=>{
   // Nothing in the sheets says where the cabinet's io is reached. The build
   // derives it: the ports on that net inside the module, and those outside.
-  const reach = (module,field) => idx.reach.find(one=>one.module===module && one.field===field);
+  const reach = (module,field) => design.derived.boundaries.find(one=>one.module===module && one.field===field);
   const x10 = reach('plant/CAB-1','x10.fill_out');
   assert.deepEqual(x10.inside,['plant/CAB-1/X10:face.3']);
   assert.deepEqual(x10.outside,['plant/W-FIELD-1/X1:face.3']);
@@ -334,8 +356,8 @@ test('a build carries where each io is reached and which connectors mate, derive
   assert.deepEqual([field.inside,field.outside],[['plant/JB-1/X2/3:a'],['plant/W-FIELD-1/E1/3:lead']]);
   // The harness sees the cabinet's connector from its own side of that net.
   assert.deepEqual(reach('plant/W-FIELD-1','cab.fill_out').inside,['plant/W-FIELD-1/X1:face.3']);
-  assert.equal(idx.reach.filter(one=>one.module==='plant/CAB-1').length,8);
-  assert.deepEqual(idx.reach.filter(one=>one.module==='plant'),[],'the root declares no io');
+  assert.equal(design.derived.boundaries.filter(one=>one.module==='plant/CAB-1').length,8);
+  assert.deepEqual(design.derived.boundaries.filter(one=>one.module==='plant'),[],'the root declares no io');
   // One pair, because two faces sit on the same nets.
   assert.deepEqual(idx.mates.map(mate=>mate.connectors),[['plant/CAB-1/X10','plant/W-FIELD-1/X1']]);
   // Inside the cabinet the io net is called what the cabinet calls it.
@@ -343,14 +365,13 @@ test('a build carries where each io is reached and which connectors mate, derive
   assert.equal(PF.netName(idx,x10.net,'plant'),'CAB-1.x10.fill_out');
 });
 
-// The next two tests, and the harness-plug one near the end of this file,
-// read declared boundary access, which kernel v2 no longer has: a boundary
-// is derived, and the Assembly drawing that turns one into a connector on a
-// wall returns with the layout crates (docs/v2/plan.md, step 9). They are
-// kept as written and skipped until then.
-test.skip('the stand resolves its real boundaries into the identities the drawing uses',()=>{
-  // The reviewed graph carries the resolver's own answer, so these are the
-  // contacts the viewer shows rather than ones it worked out for itself.
+// Kernel v2 has no declared access: where a module's io is reached is
+// derived, and what kind of place that is follows from what is reached. The
+// next two tests, and the harness-plug one near the end of this file, read
+// that derived answer.
+test('the stand resolves its real boundaries into the identities the drawing uses',()=>{
+  // The reviewed build carries the kernel's derived boundaries, so these
+  // contacts are the design's own ports and none the viewer invented.
   const cabinet = PF.boundariesOf(idx,'plant/CAB-1');
   assert.equal(cabinet.length,1);
   assert.equal(PF.boundaryName(cabinet[0]),'X10.face');
@@ -364,7 +385,11 @@ test.skip('the stand resolves its real boundaries into the identities the drawin
   }
   // An entry is how the box is reached; the terminals are what is behind it,
   // and they belong to eight separate blocks rather than one invented object.
-  const junction = PF.boundariesOf(idx,'plant/JB-1')[0];
+  // The box is reached from the field side and from the instruments' side;
+  // every io something outside lands on is a way in.
+  const ways = PF.boundariesOf(idx,'plant/JB-1');
+  assert.deepEqual(ways.map(way=>way.io),['do','field','loop','rtd']);
+  const junction = ways.find(way=>way.io==='field');
   assert.equal(junction.kind,'entry');
   assert.equal(junction.termination,'terminals');
   assert.equal(junction.owners.length,8);
@@ -375,12 +400,12 @@ test.skip('the stand resolves its real boundaries into the identities the drawin
   const shared = new Set(PF.boundariesOf(idx,'plant/W-FIELD-1')[0].contacts.map(c=>c.port));
   assert(!cabinet[0].contacts.some(c=>shared.has(c.port)),
     'two halves on one net are still two pieces of hardware');
-  // Nothing is a boundary that was not declared one.
+  // What has no io has no boundary.
   assert.deepEqual(PF.boundariesOf(idx,'plant'),[]);
   assert.deepEqual(PF.boundariesOf(idx,'plant/TT-101'),[]);
 });
 
-test.skip('the physical projection makes carriers connections and keeps their membership',()=>{
+test('the physical projection makes carriers connections and keeps their membership',()=>{
   const plan = PF.interconnect(idx,'plant');
   const carrier = name => plan.carriers.find(one=>one.id === `plant/${name}`);
   const body = name => plan.bodies.find(one=>one.id === `plant/${name}`);
@@ -409,7 +434,7 @@ test.skip('the physical projection makes carriers connections and keeps their me
 
   // Membership is the carrier's own subtree, not everything on its potentials.
   const members = carrier('W-FIELD-1').members;
-  assert.equal(members.conductors,8);
+  assert.equal(members.conductors.length,8);
   assert([...members.ports].every(id=>PF.within(idx.ports.get(id).instance,'plant/W-FIELD-1')));
   const cabinetPort = idx.design.ports.find(port=>PF.within(port.instance,'plant/CAB-1'));
   assert(!members.ports.has(cabinetPort.id),
@@ -418,55 +443,49 @@ test.skip('the physical projection makes carriers connections and keeps their me
   assert.deepEqual(carrier('W101').ends.map(end=>end.at),['plant/TT-101','plant/JB-1']);
 });
 
-test('a read model the viewer does not know is read as no boundaries at all',()=>{
-  for (const version of [0, PF.BOUNDARY_VERSION + 1, undefined]) {
-    const idx = PF.index(boundaryDesign(version,[access('a')]));
-    assert.equal(idx.boundaries.size,0,`version ${version} is not read in halves`);
-  }
-  const legacy = PF.index(boundaryDesign(PF.BOUNDARY_VERSION,[],{boundaries:undefined}));
-  assert.equal(legacy.boundaries.size,0,'a graph saved before boundaries existed still loads');
-});
 
 test('comparison keeps each snapshot resolved on its own instead of merging them',()=>{
-  const before = boundaryDesign(PF.BOUNDARY_VERSION,
-    [access('kept',{contacts:[{label:'1',field:'p',net:'old',port:'old-port',wired:true}]}),
-     access('removed')]);
-  const after = boundaryDesign(PF.BOUNDARY_VERSION,
-    [access('kept',{contacts:[{label:'1',field:'p',net:'new',port:'new-port',wired:true}]}),
-     access('added')]);
+  // X10 is replaced by X20 on the same io; Y stays and gains a contact.
+  const before = reached({io:{'x10.p':'n1','other.p':'n3'},housings:['plant/CAB-1/X10','plant/CAB-1/Y'],
+    ports:[['plant/CAB-1/X10:face.1','n1'],['plant/CAB-1/Y:face.1','n3']],
+    boundaries:[reach('x10.p','n1',['plant/CAB-1/X10:face.1']),reach('other.p','n3',['plant/CAB-1/Y:face.1'])]});
+  const after = reached({io:{'x10.p':'n1','other.p':'n3','other.q':'n5'},housings:['plant/CAB-1/X20','plant/CAB-1/Y'],
+    ports:[['plant/CAB-1/X20:face.1','n1'],['plant/CAB-1/Y:face.1','n3'],['plant/CAB-1/Y:face.2','n5']],
+    boundaries:[reach('x10.p','n1',['plant/CAB-1/X20:face.1']),reach('other.p','n3',['plant/CAB-1/Y:face.1']),
+      reach('other.q','n5',['plant/CAB-1/Y:face.2'])]});
   const merged = PF.index(PF.union(before,after));
-  assert.deepEqual([...merged.boundaries.keys()].sort(),['added','kept','removed']);
+  const named = idx => Object.fromEntries([...idx.boundaries.values()].map(a=>[PF.boundaryName(a),a]));
+  assert.deepEqual(Object.keys(named(merged)).sort(),['X10.face','X20.face','Y.face']);
   // A removed connector resolves to its own old ports rather than borrowing
   // the ports of whatever now stands in its place.
-  assert.equal(merged.boundaries.get('removed').contacts[0].port,'p1');
-  assert.equal(merged.boundaries.get('kept').contacts[0].port,'new-port',
-    'where both snapshots resolve it, the current answer is the one shown');
-  assert.equal(PF.index(before).boundaries.get('kept').contacts[0].port,'old-port',
-    'and each snapshot keeps its own membership independently');
-  // Two shapes that were never comparable are not spliced together.
-  const stale = PF.union(boundaryDesign(PF.BOUNDARY_VERSION - 1,[access('gone')]),after);
-  assert.deepEqual([...PF.index(stale).boundaries.keys()].sort(),['added','kept']);
+  assert.deepEqual(named(merged)['X10.face'].contacts.map(c=>c.port),['plant/CAB-1/X10:face.1']);
+  assert.equal(named(merged)['Y.face'].contacts.length,2,
+    'where both builds resolve it, the current answer is the one shown');
+  assert.equal(named(PF.index(before))['Y.face'].contacts.length,1,
+    'and each build keeps its own membership independently');
 });
 
 test('authored documentation reaches the graph as plain paragraphs',()=>{
   const valve=idx.instances.get('plant/FV-201'),harness=idx.instances.get('plant/W-FIELD-1');
-  assert.match(valve.doc,/^Normally closed solenoid valve/);
-  assert.equal(PF.paragraphs(valve.doc).length,2);
-  assert.match(PF.paragraphs(valve.doc)[1],/A1 and A2 are the 24 V coil\. The\ntwo domains/,'authored line breaks survive');
-  assert.equal(PF.paragraphs(harness.doc).length,2);
-  assert.deepEqual(PF.paragraphs(idx.instances.get('plant/HV-001').doc),[],'undocumented objects render nothing');
+  assert.match(PF.doc(idx,valve),/^Normally closed solenoid valve/);
+  assert.equal(PF.paragraphs(PF.doc(idx,valve)).length,2);
+  assert.match(PF.paragraphs(PF.doc(idx,valve))[1],/A1 and A2 are the 24 V coil\. The\ntwo domains/,'authored line breaks survive');
+  assert.equal(PF.paragraphs(PF.doc(idx,harness)).length,2);
+  assert.deepEqual(PF.paragraphs(PF.doc(idx,idx.instances.get('plant/HV-001'))),[],'undocumented objects render nothing');
   assert.deepEqual(PF.paragraphs('one\n\n  \n two \n\nthree'),['one',' two ','three']);
 });
 
 test('documentation-only edits are distinguishable from connectivity changes',()=>{
-  const before=structuredClone(idx.instances.get('plant/FV-201'));
-  const after=structuredClone(before);after.doc='Rewritten description.';
-  assert.deepEqual(PF.changedKeys(before,after),['doc']);
-  after.tag='FV-202';
-  assert.deepEqual(PF.changedKeys(before,after),['doc','tag']);
-  assert.deepEqual(PF.changedKeys(before,structuredClone(before)),[]);
-  const documented=structuredClone(before);delete documented.doc;
-  assert.deepEqual(PF.changedKeys(documented,before),['doc'],'adding documentation is a documentation change');
+  // Documentation belongs to the type. Rewriting it marks every instance of
+  // that type as changed, and changes no field of their records.
+  const after=structuredClone(design), valve=after.instances.find(i=>i.path==='plant/FV-201');
+  after.types[valve.type].doc='Rewritten description.';
+  assert.equal(PF.compare(design,after).instances.get('plant/FV-201'),'changed');
+  assert.deepEqual(PF.changedKeys(idx.instances.get('plant/FV-201'),valve),[]);
+  assert.notEqual(PF.presented(design,valve).doc,PF.presented(after,valve).doc);
+  valve.attributes={...valve.attributes,tag:'FV-202'};
+  assert.deepEqual(PF.changedKeys(idx.instances.get('plant/FV-201'),valve),['attributes']);
+  assert.deepEqual(PF.changedKeys(valve,structuredClone(valve)),[]);
 });
 
 test('domain symbols share identity but keep geometry, bindings, and connectivity independent',()=>{
@@ -490,6 +509,8 @@ test('domain symbols share identity but keep geometry, bindings, and connectivit
   assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:b'));
 });
 
+// The symbols a build's types carry, by name.
+const symbolsOf = data => new Map(Object.values(data.types||{}).flatMap(type=>Object.entries(type.symbols||{})));
 // The stand is the reviewed example, so a component that still falls back to a
 // labelled box there is a gap in the symbol library rather than a design choice.
 test('every connected component in the stand is drawn as a schematic symbol',()=>{
@@ -501,7 +522,7 @@ test('every connected component in the stand is drawn as a schematic symbol',()=
       assert(drawn(box),`${box.id} falls back to a labelled box`);
     }
   }
-  const named=new Set(idx.design.symbols.map(s=>s.id));
+  const named=symbolsOf(design);
   for(const id of ['pf.regulator','pf.hand-valve','pf.supply','pf.vent','pf.transmitter','pf.loop.2wire','pf.rtd','pf.well'])
     assert(named.has(id),`${id} is missing from the library`);
   // The two field instruments are the same kind of thing and are drawn the same
@@ -514,14 +535,12 @@ test('every connected component in the stand is drawn as a schematic symbol',()=
   }
 });
 
-// An anchor says where a connection reaches the drawing, so it has to sit on
-// the drawing's edge: a contact placed inside the shape would cover it.
 test('every symbol places its anchors on its own border',()=>{
-  for(const def of idx.design.symbols) {
-    assert(def.width>0&&def.height>0,`${def.id} has no size`);
+  for(const [id,def] of symbolsOf(design)) {
+    assert(def.width>0&&def.height>0,`${id} has no size`);
     for(const [name,[x,y]] of Object.entries(def.anchors)) {
-      assert(x===0||y===0||x===def.width||y===def.height,`${def.id} anchor ${name} is not on the border`);
-      assert(x>=0&&y>=0&&x<=def.width&&y<=def.height,`${def.id} anchor ${name} is outside the symbol`);
+      assert(x===0||y===0||x===def.width||y===def.height,`${id} anchor ${name} is not on the border`);
+      assert(x>=0&&y>=0&&x<=def.width&&y<=def.height,`${id} anchor ${name} is outside the symbol`);
     }
   }
 });
@@ -529,8 +548,8 @@ test('every symbol places its anchors on its own border',()=>{
 test('missing or incomplete symbols retain every contact with independent domain fallbacks',()=>{
   for(const failure of ['missing','incomplete']) {
     const data=structuredClone(design);
-    if(failure==='missing') data.symbols=data.symbols.filter(s=>s.id!=='pf.coil');
-    else data.instances.find(i=>i.path==='plant/FV-201').symbol.electrical.anchors={A1:'absent'};
+    if(failure==='missing') for(const type of Object.values(data.types)) delete type.symbols?.['pf.coil'];
+    else data.instances.find(i=>i.path==='plant/FV-201').aspects.presentation.symbol.electrical.anchors={A1:'absent'};
     const index=PF.index(data);
     const box=PF.projectConnectivity(index,'plant',PF.DOMAINS).boxes.find(b=>b.id==='plant/FV-201');
     assert(box.symbol.grouped);
@@ -544,20 +563,20 @@ test('missing or incomplete symbols retain every contact with independent domain
     assert(!pure.symbol.drawn);
     assert.equal(pure.sockets.length,2);
   }
-  const legacy=structuredClone(design);
-  delete legacy.symbols;
-  for(const instance of legacy.instances) delete instance.symbol;
-  const legacyView=PF.projectConnectivity(PF.index(legacy),'plant',PF.DOMAINS);
-  assert(legacyView.boxes.every(b=>!b.symbol || b.symbol.parts.every(p=>!p.symbol)));
-  assert.equal(legacyView.boxes.find(b=>b.id==='plant/FV-201').symbol.anchors.size,4);
+  const plain=structuredClone(design);
+  for(const type of Object.values(plain.types)) delete type.symbols;
+  for(const instance of plain.instances) delete instance.aspects.presentation?.symbol;
+  const plainView=PF.projectConnectivity(PF.index(plain),'plant',PF.DOMAINS);
+  assert(plainView.boxes.every(b=>!b.symbol || b.symbol.parts.every(p=>!p.symbol)));
+  assert.equal(plainView.boxes.find(b=>b.id==='plant/FV-201').symbol.anchors.size,4);
 });
 
 test('project symbols use explicit anchors and lens overrides without new topology',()=>{
   // The overview is the one lens whose name is not a connection domain, so it
   // is where a drawing can differ from the one its own domain sheet uses.
   const data=structuredClone(design), valve=data.instances.find(i=>i.path==='plant/HV-001');
-  data.symbols.push({id:'project.actuator',width:80,height:40,draw:[{d:'M 0 20 H 80'}],anchors:{inlet:[0,20],outlet:[80,20]}});
-  valve.symbol.overview={name:'project.actuator',anchors:{inlet:'a',outlet:'b'}};
+  data.types[valve.type].symbols['project.actuator']={id:'project.actuator',width:80,height:40,draw:[{d:'M 0 20 H 80'}],anchors:{inlet:[0,20],outlet:[80,20]}};
+  valve.aspects.presentation.symbol.overview={name:'project.actuator',anchors:{inlet:'a',outlet:'b'}};
   const idx2=PF.index(data);
   const box=PF.projectConnectivity(idx2,'plant',PF.DOMAINS).boxes.find(b=>b.id===valve.path);
   assert(box.symbol.drawn);
@@ -570,7 +589,7 @@ test('project symbols use explicit anchors and lens overrides without new topolo
 
 test('symbol geometry changes mark users and removed objects retain their previous drawing',()=>{
   const before=structuredClone(design),after=structuredClone(design);
-  after.symbols.find(s=>s.id==='pf.coil').draw=[{d:'M 0 24 H 96'}];
+  for(const type of Object.values(after.types)) if(type.symbols?.['pf.coil']) type.symbols['pf.coil'].draw=[{d:'M 0 24 H 96'}];
   after.instances=after.instances.filter(i=>i.path!=='plant/VV-202');
   const changes=PF.compare(before,after);
   assert.equal(changes.instances.get('plant/FV-201'),'changed');
@@ -580,8 +599,8 @@ test('symbol geometry changes mark users and removed objects retain their previo
   const current=PF.symbolFor(merged,merged.instances.get('plant/FV-201'),'electrical');
   const previous=PF.symbolFor(merged,merged.instances.get('plant/VV-202'),'electrical');
   assert.deepEqual(current.def.draw,[{d:'M 0 24 H 96'}]);
-  assert.deepEqual(previous.def.draw,idx.symbols.get('pf.coil').draw);
-  assert.notEqual(current.name,previous.name);
+  assert.deepEqual(previous.def.draw,PF.symbolFor(idx,idx.instances.get('plant/VV-202'),'electrical').def.draw,
+    'removed hardware keeps the drawing it had');
   assert.equal(PF.stable(before),PF.stable(design));
 });
 
@@ -594,7 +613,7 @@ test('domain filtering removes empty boundary boxes and keeps the matching paren
     'a lens no contact reaches draws no boundary box at all');
 });
 
-test('through-links and anchors orient both ends without changing the projected graph',()=>{
+test("a part's own nets and anchors orient both ends without changing the projected graph",()=>{
   for(const scope of ['plant/W101','plant/W-FIELD-1/W1','plant/CAB-1/X1','plant/W-FIELD-1/E1','plant/CAB-1/X10']) {
     const view=PF.projectConnectivity(idx,scope,['electrical']);
     const original=PF.stable(design);
@@ -635,21 +654,21 @@ test('wire colours preserve stripe order and reject unknown metadata safely',()=
   for(const value of [null,{},'','BUX','url(https://example.com)']) assert.deepEqual(PF.wireColour(value).colours,[]);
 });
 
-test('conductor colour follows physical links, never transitive potentials or bundles',()=>{
-  // Each link joins two ports of its own component; the nets are what those
-  // ports sit on, which is what an edge is drawn between.
-  const link=(id,component,a,b,role,attrs={})=>({id,component,a:`${component}:${a}`,b:`${component}:${b}`,role,kind:role==='contact'?'terminal':'wire',attrs});
+test('conductor colour follows the conductor, never transitive potentials or bundles',()=>{
+  // R and K are wires and T is a terminal between them. Each conductor's ends
+  // sit on the nets an edge is drawn between.
   const port=(component,name,net)=>({id:`${component}:${name}`,instance:component,name,net,domain:'electrical'});
-  const idx=PF.index({instances:[],nets:[],bundles:[],nodes:[],faces:[],
-    ports:[port('R','1','a'),port('R','2','b'),port('T','1','b'),port('T','2','c'),port('K','1','c'),port('K','2','d')],
-    links:[link('red','R','1','2','conductor',{colour:'RD'}),link('terminal','T','1','2','contact'),
-      link('black','K','1','2','conductor',{colour:'BK'})]});
-  const edge=(nets,ids=[])=>({nets,links:ids,conductors:1});
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      ...['R','T','K'].map(name=>({path:`p/${name}`,parent:'p',kind:'component'}))],
+    ports:[port('p/R','1','a'),port('p/R','2','b'),port('p/T','1','b'),port('p/T','2','c'),port('p/K','1','c'),port('p/K','2','d')],
+    nets:['a','b','c','d'].map(id=>({id,owner:'p',domain:'electrical',name:id})),
+    derived:{conductors:[conductor('p/R','a','b',{colour:'RD'}),conductor('p/K','c','d',{colour:'BK'})]}}));
+  const edge=(nets,conductors=[])=>({nets,conductors,count:1});
   assert.equal(PF.edgeColour(idx,edge(['a'])).label,'RD');
   assert.equal(PF.edgeColour(idx,edge(['d'])).label,'BK');
-  assert.deepEqual(PF.edgeColour(idx,edge(['b','c'])).colours,[]);
-  assert.deepEqual(PF.edgeColour(idx,edge(['b','c'],['terminal'])).colours,[]);
-  assert.deepEqual(PF.edgeColour(idx,{...edge(['a'],['red']),conductors:2}).colours,[]);
+  assert.deepEqual(PF.edgeColour(idx,edge(['b','c'])).colours,[],'a terminal between two wires is neither colour');
+  assert.equal(PF.edgeColour(idx,edge(['b'],['p/R'])).label,'RD','a conductor drawn as itself is its own colour');
+  assert.deepEqual(PF.edgeColour(idx,{...edge(['a'],['p/R']),count:2}).colours,[]);
   // A connection with no conductor behind it is continuity the design states,
   // not a wire whose colour was left out, and it says so.
   const logical=PF.edgeColour(idx,edge(['missing']));
@@ -659,105 +678,143 @@ test('conductor colour follows physical links, never transitive potentials or bu
 });
 
 test('physical views come from the type, in authored order, and report a missing one',()=>{
-  const design={version:1,root:"p",instances:[
-      {path:"p",parent:null,module:"p.star",kind:"module"},
-      {path:"p/X1",parent:"p",module:"p.star",kind:"component",
-        representations:["face.mating","face.entry","face.gone"]}],
-    ports:[],nets:[],bundles:[],links:[],nodes:[],faces:[],diagnostics:[],
-    representations:[
-      {id:"face.entry",kind:"wire-entry",label:"Wire entry",units:"mm",width:10,height:10,draw:[]},
-      {id:"face.mating",kind:"mating-face",label:"Mating face",units:"mm",width:10,height:10,draw:[]}]};
-  const idx=PF.index(design);
-  // Authored order, not the order the graph happens to store definitions in.
-  assert.deepEqual(PF.views(idx,"p/X1").map(v=>v.id),["face.mating","face.entry","face.gone"]);
-  assert.equal(PF.views(idx,"p/X1")[0].label,"Mating face");
-  assert.equal(PF.views(idx,"p/X1")[2].missing,true);
-  assert.deepEqual(PF.views(idx,"p"),[]);
+  const face=(id,label)=>({id,kind:'mating-face',label,units:'mm',width:10,height:10,draw:[{d:'M 0 0 L 10 10'}]});
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/X1',parent:'p',kind:'component',type:'x.Plug',
+        aspects:{presentation:{representations:['face.mating','face.entry','face.gone']}}}],
+    types:{'x.Plug':{representations:{'face.entry':face('face.entry','Wire entry'),'face.mating':face('face.mating','Mating face')}}}}));
+  // Authored order, not the order the type happens to store definitions in.
+  assert.deepEqual(PF.views(idx,'p/X1').map(v=>v.id),['face.mating','face.entry','face.gone']);
+  assert.equal(PF.views(idx,'p/X1')[0].label,'Mating face');
+  assert.equal(PF.views(idx,'p/X1')[2].missing,true);
+  assert.deepEqual(PF.views(idx,'p'),[]);
 });
 
 test('redrawing a face marks the components that use it, not every component',()=>{
-  const base=(d)=>({version:1,root:"p",instances:[
-      {path:"p",parent:null,module:"p.star",kind:"module"},
-      {path:"p/X1",parent:"p",module:"p.star",kind:"component",representations:["face"]},
-      {path:"p/X2",parent:"p",module:"p.star",kind:"component"}],
-    ports:[],nets:[],bundles:[],links:[],nodes:[],faces:[],diagnostics:[],
-    representations:[{id:"face",kind:"mating-face",label:"Mating face",units:"mm",width:10,height:10,draw:[{d}]}]});
-  const changes=PF.compare(base("M 0 0 L 10 0"),base("M 0 0 L 10 10"));
-  assert.equal(changes.instances.get("p/X1"),"changed");
-  assert.equal(changes.instances.get("p/X2"),undefined);
-  // Both snapshots stay resolvable, so a removed component still has a face.
-  assert.equal(PF.union(base("M 0 0 L 10 0"),base("M 0 0 L 10 10")).representations.length,1);
+  const base=d=>written({instances:[{path:'p',kind:'module'},
+      {path:'p/X1',parent:'p',kind:'component',type:'x.Plug',aspects:{presentation:{representations:['face']}}},
+      {path:'p/X2',parent:'p',kind:'component',type:'x.Plug'}],
+    types:{'x.Plug':{representations:{face:{id:'face',kind:'mating-face',label:'Mating face',units:'mm',width:10,height:10,draw:[{d}]}}}}});
+  const changes=PF.compare(base('M 0 0 L 10 0'),base('M 0 0 L 10 10'));
+  assert.equal(changes.instances.get('p/X1'),'changed');
+  assert.equal(changes.instances.get('p/X2'),undefined);
+  assert.equal(PF.views(PF.index(PF.union(base('M 0 0 L 10 0'),base('M 0 0 L 10 10'))),'p/X1')[0].missing,undefined,
+    'both builds together still resolve the face');
 });
 
 test('findings reach the hardware they are about, and an open question is never a pass',()=>{
-  const design={version:1,root:"p",instances:[
-      {path:"p",parent:null,module:"p.star",kind:"module"},
-      {path:"p/A",parent:"p",module:"p.star",kind:"module"},
-      {path:"p/A/X1",parent:"p/A",module:"p.star",kind:"component"},
-      {path:"p/B",parent:"p",module:"p.star",kind:"module"}],
-    ports:[],nets:[],bundles:[],links:[],nodes:[],faces:[],diagnostics:[],
-    findings:[
-      {id:"c:1",check:"contact-wire",outcome:"pass",at:["p/A/X1"],message:"fine"},
-      {id:"c:2",check:"contact-wire",outcome:"insufficient",at:["p/A/X1:back.1","p/A/W1/seg#0"],message:"unknown"},
-      {id:"c:3",check:"contact-wire",outcome:"not-applicable",at:["p/B"],message:"nothing"}]};
-  design.ports.push({id:"p/A/X1:back.1",instance:"p/A/X1",net:"n",domain:"electrical"});
-  const idx=PF.index(design);
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/A',parent:'p',kind:'module'},{path:'p/A/X1',parent:'p/A',kind:'component'},{path:'p/B',parent:'p',kind:'module'}],
+    ports:[{id:'p/A/X1:back.1',instance:'p/A/X1',name:'back.1',net:'n',domain:'electrical'}],
+    nets:[{id:'n',owner:'p/A',domain:'electrical',name:'n'}],
+    derived:{findings:[
+      {id:'c:1',check:'contact-wire',outcome:'pass',subjects:['p/A/X1'],message:'fine'},
+      {id:'c:2',check:'contact-wire',outcome:'insufficient',subjects:['p/A/X1:back.1','p/A/W1/seg#0'],message:'unknown'},
+      {id:'c:3',check:'contact-wire',outcome:'not-applicable',subjects:['p/B'],message:'nothing'}]}}));
   // Actual indexed ports establish ownership; ID spelling is not evidence.
-  assert.deepEqual(PF.findings(idx,"p/A/X1").map(f=>f.id),["c:1","c:2"]);
-  assert.deepEqual(PF.findings(idx,"p/A").map(f=>f.id),["c:1","c:2"]);
-  assert.deepEqual(PF.findings(idx,"p").map(f=>f.id),["c:1","c:2","c:3"]);
-  assert.deepEqual(PF.findings(idx,"p/B").map(f=>f.id),["c:3"]);
+  assert.deepEqual(PF.findings(idx,'p/A/X1').map(f=>f.id),['c:1','c:2']);
+  assert.deepEqual(PF.findings(idx,'p/A').map(f=>f.id),['c:1','c:2']);
+  assert.deepEqual(PF.findings(idx,'p').map(f=>f.id),['c:1','c:2','c:3']);
+  assert.deepEqual(PF.findings(idx,'p/B').map(f=>f.id),['c:3']);
   // One unresolved check outweighs any number of passes.
-  assert.equal(PF.verdict(PF.findings(idx,"p")).state,"insufficient");
-  assert.equal(PF.verdict(PF.findings(idx,"p/A/X1")).state,"insufficient");
-  assert.equal(PF.verdict([{outcome:"pass"},{outcome:"not-applicable"}]).state,"pass");
-  assert.equal(PF.verdict([{outcome:"pass"},{outcome:"fail"},{outcome:"insufficient"}]).state,"fail");
-  assert.equal(PF.verdict([]).state,"none");
+  assert.equal(PF.verdict(PF.findings(idx,'p')).state,'insufficient');
+  assert.equal(PF.verdict(PF.findings(idx,'p/A/X1')).state,'insufficient');
+  assert.equal(PF.verdict([{outcome:'pass'},{outcome:'not-applicable'}]).state,'pass');
+  assert.equal(PF.verdict([{outcome:'pass'},{outcome:'fail'},{outcome:'insufficient'}]).state,'fail');
+  assert.equal(PF.verdict([]).state,'none');
 });
 
-// A loom is a projection of the layout an assembly already carries. It adds no
+// A loom is a drawing of the formboard the build read and routed. It adds no
 // instances, ports, or conductors of its own: every one it names comes from
 // the same records the schematic is drawn from.
-test('a loom projects the authored layout onto the hardware the schematic already has',()=>{
-  const wire=(id,owner)=>({id:`${owner}/link#${id}`,component:owner,a:`${owner}:A`,b:`${owner}:B`,role:"conductor",kind:"core",attrs:{colour:"RD"}});
-  const end=(owner,name,net)=>({id:`${owner}:${name}`,instance:owner,name,net,domain:"electrical"});
-  const design={version:1,root:"p",instances:[
-      {path:"p",parent:null,module:"p.star",kind:"module"},
-      {path:"p/H",parent:"p",module:"h.star",kind:"module",assembly:{kind:"Harness"},layout:{
-        units:"mm",
-        placements:[{instance:"p/H/X1",at:[0,100]},{instance:"p/H/X2",at:[600,100],rotation:180}],
-        branches:[{id:"B1",at:[300,100],label:"Breakout"}],
-        sections:[
-          {id:"S1",a:"p/H/X1",b:"B1",length:{value:300,unit:"mm"},carries:["p/H/W1"]},
-          {id:"S2",a:"B1",b:"p/H/X2",length:{value:300,unit:"mm"},carries:["p/H/W1"]},
-          {id:"S3",a:"B1",b:"p/H/X2",carries:[]}]}},
-      {path:"p/H/X1",parent:"p/H",module:"c.star",kind:"component"},
-      {path:"p/H/X2",parent:"p/H",module:"c.star",kind:"component"},
-      {path:"p/H/W1",parent:"p/H",module:"w.star",kind:"component"},
-      {path:"p/H/W2",parent:"p/H",module:"w.star",kind:"component"}],
-    ports:[end("p/H/W1","A","n1"),end("p/H/W1","B","n2"),end("p/H/W2","A","n3"),end("p/H/W2","B","n4")],
-    nets:[],bundles:[],nodes:[],faces:[],diagnostics:[],
-    links:[wire(0,"p/H/W1"),wire(0,"p/H/W2")]};
-  const idx=PF.index(design);
-  assert.equal(PF.loom(idx,"p"),null,"an assembly with no layout has no loom");
-  const loom=PF.loom(idx,"p/H");
-  assert.deepEqual(loom.points.map(p=>p.id),["p/H/X1","p/H/X2","B1"]);
-  assert.equal(loom.points.find(p=>p.kind==="branch").label,"Breakout");
-  assert.equal(loom.points.find(p=>p.id==="p/H/X2").rotation,180,"orientation is drawing data");
-  // A section reaches its endpoints and the conductors of what it carries; the
-  // conductors are the cable's own links, never new ones.
-  const trunk=loom.sections.find(s=>s.id==="S1");
-  assert.equal(trunk.from.id,"p/H/X1");
-  assert.equal(trunk.to.id,"B1");
-  assert.deepEqual(trunk.conductors.map(c=>c.link.id),["p/H/W1/link#0"]);
-  assert.deepEqual(trunk.conductors[0].nets,["n1","n2"],"a conductor reaches the nets its own ports sit on");
-  assert.deepEqual(loom.carried.get("p/H/W1"),["S1","S2"]);
+test('a loom projects the formboard onto the hardware the schematic already has',()=>{
+  const end=(owner,name,net)=>({id:`${owner}:${name}`,instance:owner,name,net,domain:'electrical'});
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/H',parent:'p',kind:'module',aspects:{assembly:{kind:'harness'}}},
+      ...['X1','X2'].map(name=>({path:`p/H/${name}`,parent:'p/H',kind:'component'})),
+      ...['W1','W2'].map(name=>({path:`p/H/${name}`,parent:'p/H',kind:'component',aspects:{conductor:{a:'A',b:'B'}}})),
+      {path:'p/C',parent:'p',kind:'module',aspects:{assembly:{kind:'cabinet'}}},
+      {path:'p/C/K',parent:'p/C',kind:'component'}],
+    ports:[end('p/H/W1','A','n1'),end('p/H/W1','B','n2'),end('p/H/W2','A','n3'),end('p/H/W2','B','n4')],
+    nets:['n1','n2','n3','n4'].map(id=>({id,owner:'p/H',domain:'electrical',name:id})),
+    derived:{conductors:[conductor('p/H/W1','n1','n2',{colour:'RD'}),conductor('p/H/W2','n3','n4',{colour:'RD'})],
+      harnesses:[{assembly:'p/H',
+        nodes:{X1:{instance:'p/H/X1',at:[0,100]},X2:{instance:'p/H/X2',at:[600,100]},B1:{at:[300,100],label:'Breakout'}},
+        segments:{S1:{from:'X1',to:'B1',length:300,carries:['p/H/W1']},S2:{from:'B1',to:'X2',length:300,carries:['p/H/W1']},
+          S3:{from:'B1',to:'X2',carries:[]}},
+        routes:[{carrier:'p/H/W1',conductors:['p/H/W1'],from:'X1',to:'X2',segments:['S1','S2'],length:600}]}],
+      arrangements:[{assembly:'p/C',measured:false,placed:{'p/C/K':{at:[0,0],rotation:180}}}]}}));
+  assert.equal(PF.loom(idx,'p'),null,'an assembly with no formboard or arrangement has no loom');
+  const loom=PF.loom(idx,'p/H');
+  assert.deepEqual(loom.points.map(p=>p.id),['p/H/X1','p/H/X2','B1']);
+  assert.equal(loom.points.find(p=>p.kind==='branch').label,'Breakout');
+  assert.equal(PF.loom(idx,'p/C').points[0].rotation,180,'orientation is drawing data');
+  // A section reaches its endpoints and the conductors routed along it; the
+  // conductors are the build's own, never new ones.
+  const trunk=loom.sections.find(s=>s.id==='S1');
+  assert.equal(trunk.from.id,'p/H/X1');
+  assert.equal(trunk.to.id,'B1');
+  assert.deepEqual(trunk.conductors.map(c=>c.instance),['p/H/W1']);
+  assert.deepEqual([trunk.conductors[0].a.net,trunk.conductors[0].b.net],['n1','n2'],'a conductor reaches the nets its ends sit on');
+  assert.deepEqual(trunk.length,{value:300,unit:'mm'});
+  assert.deepEqual(loom.carried.get('p/H/W1'),['S1','S2']);
   // A run nobody measured states no length rather than borrowing one from the
   // drawing, and hardware nobody routed is named rather than left out.
-  assert.equal(loom.sections.find(s=>s.id==="S3").length,undefined);
-  assert.deepEqual(loom.routed,["p/H/W1"]);
-  assert.deepEqual(loom.unrouted,["p/H/W2"]);
+  assert.equal(loom.sections.find(s=>s.id==='S3').length,undefined);
+  assert.deepEqual(loom.routed,['p/H/W1']);
+  assert.deepEqual(loom.unrouted,['p/H/W2']);
   assert.deepEqual(loom.bounds,{minX:0,maxX:600,minY:100,maxY:100});
+});
+
+test('a run carries cables, and a cable finds its route through its cores',()=>{
+  const end=(owner,name,net)=>({id:`${owner}:${name}`,instance:owner,name,net,domain:'electrical'});
+  const core=path=>({path,parent:path.slice(0,path.lastIndexOf('/')),kind:'component',aspects:{conductor:{a:'a',b:'b'}}});
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/H',parent:'p',kind:'module',aspects:{assembly:{kind:'harness'}}},
+      ...['X1','X2'].map(name=>({path:`p/H/${name}`,parent:'p/H',kind:'component'})),
+      {path:'p/H/C',parent:'p/H',kind:'module',aspects:{part:{kind:'cable'}}},core('p/H/C/1'),core('p/H/C/2'),core('p/H/W')],
+    ports:[end('p/H/C/1','a','n1'),end('p/H/C/1','b','n2'),end('p/H/C/2','a','n3'),end('p/H/C/2','b','n4'),
+      end('p/H/W','a','n5'),end('p/H/W','b','n6')],
+    nets:['n1','n2','n3','n4','n5','n6'].map(id=>({id,owner:'p/H',domain:'electrical',name:id})),
+    derived:{conductors:[conductor('p/H/C/1','n1','n2'),conductor('p/H/C/2','n3','n4'),conductor('p/H/W','n5','n6')],
+      harnesses:[{assembly:'p/H',nodes:{X1:{instance:'p/H/X1',at:[0,0]},X2:{instance:'p/H/X2',at:[600,0]},B1:{at:[300,0]}},
+        segments:{S1:{from:'X1',to:'B1',length:300,carries:['p/H/C/1','p/H/C/2','p/H/W']},
+          S2:{from:'B1',to:'X2',length:200,carries:['p/H/C/1','p/H/C/2']}},
+        routes:[{conductors:['p/H/C/1','p/H/C/2'],segments:['S1','S2']},{conductors:['p/H/W'],segments:['S1']}]}]}}));
+  assert.equal(PF.cableOf(idx,'p/H/C/1','p/H'),'p/H/C','a core is its cable on a run');
+  assert.equal(PF.cableOf(idx,'p/H/W','p/H'),'p/H/W','a loose wire is itself');
+  assert.equal(PF.cableOf(idx,'p/H/C/1','p/H/C'),'p/H/C/1','and inside the cable a core is a core');
+  const loom=PF.loom(idx,'p/H');
+  assert.deepEqual(loom.sections.map(s=>s.carries),[['p/H/C','p/H/W'],['p/H/C']],
+    'a run lists one cable once, not each of its cores');
+  assert.deepEqual(loom.sections[1].conductors.map(c=>c.instance),['p/H/C/1','p/H/C/2'],'the cores are still what is routed');
+  assert.deepEqual(loom.carried.get('p/H/C'),['S1','S2'],'the cable takes the runs its cores take');
+  assert.deepEqual(loom.carried.get('p/H/C/2'),['S1','S2']);
+  assert.deepEqual(loom.routed,['p/H/C/1','p/H/C/2','p/H/W']);
+});
+
+test('a wire to a flying lead runs nowhere on the assembly sheet',()=>{
+  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
+  runInNewContext(readFileSync(new URL('./assembly.js',import.meta.url),'utf8'),context);
+  const {capability} = context.module.exports;
+  const port=(instance,name,net)=>({id:`${instance}:${name}`,instance,name,net,domain:'electrical'});
+  const graph=written({instances:[{path:'p',kind:'module',aspects:{assembly:{kind:'harness'}}},
+      {path:'p/X',parent:'p',kind:'component',aspects:{mating:{}}},
+      {path:'p/W',parent:'p',kind:'component',aspects:{conductor:{a:'a',b:'b'}}}],
+    ports:[port('p/X','1','p/net:x'),port('p/W','a','p/net:x'),port('p/W','b','p/net:lead')],
+    nets:[{id:'p/net:x',owner:'p',domain:'electrical',name:'x'},{id:'p/net:lead',owner:'p',domain:'electrical',name:'lead'},
+      {id:'p/W/net:a',owner:'p/W',domain:'electrical',name:'a',ports:['p/W:a','p/W:b']}],
+    derived:{conductors:[conductor('p/W','p/net:x','p/net:lead')]}});
+  const choose=()=>{const current=PF.index(graph);return capability({merged:current,snapshotFor:()=>current},'p');};
+  let result=choose();
+  assert.equal(PF.interconnect(PF.index(graph),'p').carriers.length,0,'one end on the sheet is no run');
+  assert.equal(result.provider,'none','a sheet of boxes with nothing between them is not offered');
+  assert.match(result.reason,/nothing it contains declares how it is connected/);
+  graph.instances.push({path:'p/Y',parent:'p',kind:'component',aspects:{mating:{}}});
+  graph.ports.push(port('p/Y','1','p/net:lead'));
+  result=choose();
+  assert.equal(result.provider,'interconnections','a wire between two things here is drawn between them');
+  assert.deepEqual(result.plan.carriers.map(c=>c.id),['p/W']);
 });
 
 const PFBom=require('./bom.js');
@@ -765,37 +822,35 @@ const PFBom=require('./bom.js');
 // Part records actually written into the graph and nothing else: no endpoint
 // proxy, no logical bundle, and no purchased item invented for an assembly
 // nobody gave a part number to.
-const bomGraph=()=>({version:1,root:"p",
-  instances:[
-    {path:"p",parent:null,module:"p.star",kind:"module",assembly:{kind:"Skid"}},
-    {path:"p/FRAME",parent:"p",module:"f.star",kind:"component",part:{kind:"frame"}},
-    {path:"p/SPARE",parent:"p",module:"f.star",kind:"component"},
+const bomGraph=()=>{
+  const part=(kind,more={})=>({part:{kind,...more}});
+  const component=(path,aspects={},attributes={})=>({path,parent:path.slice(0,path.lastIndexOf('/')),kind:'component',aspects,attributes});
+  const port=(instance,name,net,domain='electrical')=>({id:`${instance}:${name}`,instance,name,net,domain});
+  return written({instances:[
+    {path:'p',kind:'module',aspects:{assembly:{kind:'skid'}}},
+    component('p/FRAME',part('frame')),
+    component('p/SPARE'),
     // An assembly may carry its own recorded part. It is grouped under itself
     // rather than under its parent, exactly as `pf bom` groups it.
-    {path:"p/CAB",parent:"p",module:"c.star",kind:"module",assembly:{kind:"Cabinet"},part:{kind:"enclosure"}},
-    {path:"p/CAB/X1",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"},tag:"X1"},
-    {path:"p/CAB/X2",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"},tag:"FIELD"},
-    {path:"p/CAB/V1",parent:"p/CAB",module:"v.star",kind:"component",part:{kind:"valve",specification:"dual"}},
-    {path:"p/CAB/FT",parent:"p/CAB",module:"t.star",kind:"component",part:{kind:"transmitter"}},
-    {path:"p/CAB/BOLT",parent:"p/CAB",module:"b.star",kind:"component",part:{kind:"bolt"}},
-    {path:"p/CAB/W",parent:"p/CAB",module:"w.star",kind:"module",assembly:{kind:"Harness"}},
-    {path:"p/CAB/W/W1",parent:"p/CAB/W",module:"s.star",kind:"component",
-      part:{kind:"wire",specification:"0.5"},attributes:{length:{value:100,unit:"mm"}}},
-    {path:"p/CAB/W/W2",parent:"p/CAB/W",module:"s.star",kind:"component",part:{kind:"wire",specification:"0.5"}},
-    {path:"p/CAB/W/W3",parent:"p/CAB/W",module:"s.star",kind:"component",part:{kind:"wire",specification:"1.0"}},
-    {path:"p/CAB/W/SLEEVE",parent:"p/CAB/W",module:"s.star",kind:"component",
-      part:{kind:"sleeve"},attributes:{length:{value:30,unit:"mm"}}}],
-  ports:[{id:"p/CAB/X1:1",instance:"p/CAB/X1",net:"n1",domain:"electrical"},
-    {id:"p/CAB/X2:1",instance:"p/CAB/X2",net:"n1",domain:"electrical"},
-    {id:"p/CAB/V1:E",instance:"p/CAB/V1",net:"n1",domain:"electrical"},
-    {id:"p/CAB/V1:F",instance:"p/CAB/V1",net:"n2",domain:"fluidic"},
-    {id:"p/CAB/FT:F",instance:"p/CAB/FT",net:"n2",domain:"fluidic"},
-    // W1's two ends land on one net; the link still names which end is which.
-    {id:"p/CAB/W/W1:A",instance:"p/CAB/W/W1",net:"n3",domain:"electrical"},
-    {id:"p/CAB/W/W1:B",instance:"p/CAB/W/W1",net:"n3",domain:"electrical"}],
-  nets:[{id:"n1",domain:"electrical"},{id:"n2",domain:"fluidic"},{id:"n3",domain:"electrical"}],
-  links:[{id:"p/CAB/W/W1/link#0",component:"p/CAB/W/W1",a:"p/CAB/W/W1:A",b:"p/CAB/W/W1:B",role:"conductor",kind:"core"}],
-  nodes:[],bundles:[],faces:[],diagnostics:[]});
+    {path:'p/CAB',parent:'p',kind:'module',aspects:{assembly:{kind:'cabinet'},...part('enclosure')}},
+    component('p/CAB/X1',part('connector'),{tag:'X1'}),
+    component('p/CAB/X2',part('connector'),{tag:'FIELD'}),
+    component('p/CAB/V1',part('valve',{specification:'dual'})),
+    component('p/CAB/FT',part('transmitter')),
+    component('p/CAB/BOLT',part('bolt')),
+    {path:'p/CAB/W',parent:'p/CAB',kind:'module',aspects:{assembly:{kind:'harness'}}},
+    component('p/CAB/W/W1',{...part('wire',{specification:'0.5'}),conductor:{a:'A',b:'B'}},{length:{value:100,unit:'mm'}}),
+    component('p/CAB/W/W2',part('wire',{specification:'0.5'})),
+    component('p/CAB/W/W3',part('wire',{specification:'1.0'})),
+    component('p/CAB/W/SLEEVE',part('sleeve'),{length:{value:30,unit:'mm'}})],
+  ports:[port('p/CAB/X1','1','n1'),port('p/CAB/X2','1','n1'),port('p/CAB/V1','E','n1'),
+    port('p/CAB/V1','F','n2','fluidic'),port('p/CAB/FT','F','n2','fluidic'),
+    // W1's two ends land on one net; its own net still names which end is which.
+    port('p/CAB/W/W1','A','n3'),port('p/CAB/W/W1','B','n3')],
+  nets:[{id:'n1',owner:'p/CAB',domain:'electrical',name:'n1'},{id:'n2',owner:'p/CAB',domain:'fluidic',name:'n2'},
+    {id:'n3',owner:'p/CAB/W',domain:'electrical',name:'n3'},
+    {id:'p/CAB/W/W1/net:A',owner:'p/CAB/W/W1',domain:'electrical',name:'A',ports:['p/CAB/W/W1:A','p/CAB/W/W1:B']}]});
+};
 const bomRow=(data,assembly,kind)=>data.rows.find(row=>row.assembly===assembly&&row.part.kind===kind);
 const bomNames=data=>data.rows.flatMap(row=>row.items.map(item=>item.path.split("/").at(-1))).sort();
 
@@ -873,7 +928,7 @@ test('a BOM comparison keeps each snapshot to its own membership, quantities and
   const previous=bomGraph(), current=bomGraph();
   current.instances=current.instances.filter(one=>!["p/CAB/X2","p/CAB/BOLT"].includes(one.path));
   current.instances.find(one=>one.path==="p/CAB/W/W2").attributes={length:{value:70,unit:"mm"}};
-  current.instances.push({path:"p/CAB/SPARE-X",parent:"p/CAB",module:"x.star",kind:"component",part:{kind:"connector"}});
+  current.instances.push({path:"p/CAB/SPARE-X",parent:"p/CAB",kind:"component",attributes:{},io:{},aspects:{part:{kind:"connector"}}});
   const data=PFBom.report(PF.index(current),PF.index(previous),"p");
   assert.equal(data.comparison,true);
   const row=kind=>data.rows.find(one=>one.assembly==="p/CAB"&&one.part.kind===kind);
@@ -923,21 +978,33 @@ test('BOM ordering and CSV export describe exactly the rows the table shows',()=
   assert(csv.every(line=>!/^[=+\-@]/.test(line)),"every exported cell is quoted, so no cell can become a formula");
 });
 
+test('a BOM row states what is ordered, not the catalogue prose that came with it',()=>{
+  const part={kind:'cable',manufacturer:'Belden',mpn:'9842',spec:{cores:4},
+    datasheet:'https://example.com/9842.pdf',doc:'Two pairs, screened.\n\nThe drain lies against the foil.'};
+  const graph=written({instances:[{path:'p',kind:'module',aspects:{assembly:{kind:'harness'}}},
+    ...['W1','W2'].map(name=>({path:`p/${name}`,parent:'p',kind:'module',aspects:{part}}))]});
+  const data=PFBom.report(PF.index(graph),null,'p');
+  assert.equal(data.rows.length,1,'one catalogue part is one row');
+  const csv=PFBom.csv(data,data.rows).split('\r\n');
+  assert.match(csv[1],/""mpn"":""9842""/);
+  assert.doesNotMatch(csv[1],/drain lies|datasheet/,'the prose and the link describe the part and do not specify it');
+  assert.equal(data.rows[0].part.doc,part.doc,'the record itself is unchanged');
+});
+
 const PFValidation=require('./validation.js');
 function validationFixture() {
-  return {root:'p',instances:[{path:'p',kind:'module'},
+  return written({instances:[{path:'p',kind:'module'},
     {path:'p/A',parent:'p',kind:'module'}, {path:'p/B',parent:'p',kind:'module'},
     {path:'p/A/X',parent:'p/A',kind:'component'}, {path:'p/A/unrelated',parent:'p/A',kind:'component'},
     {path:'p/B/Y',parent:'p/B',kind:'component'}],
-    ports:[{id:'opaque-contact',instance:'p/A/X',net:'opaque-net',domain:'electrical'},
-      {id:'other-contact',instance:'p/B/Y',net:'opaque-net',domain:'electrical'}],
-    nets:[{id:'opaque-net',owner:'p',domain:'electrical',ports:['opaque-contact','other-contact']}],
-    bundles:[{id:'bundle:escaped%2Ename',fields:{a:'opaque-net'}}],links:[],nodes:[],faces:[],
-    diagnostics:[], findings:[
-      {id:'cross',check:'mating-interface',outcome:'fail',at:['opaque-contact','other-contact'],message:'Wrong key'},
-      {id:'assembly',check:'layout',outcome:'insufficient',at:['p/A'],coverage:['p/A/X'],domains:['electrical'],message:'Length missing'},
-      {id:'neutral',check:'mechanical',outcome:'pass',at:['p/B'],domains:[],message:'Recorded'},
-      {id:'unknown',check:'old-rule',outcome:'not-applicable',at:['looks/like/p/A:not-real'],message:'Old reference'}]};
+    ports:[{id:'opaque-contact',instance:'p/A/X',name:'1',net:'opaque-net',domain:'electrical'},
+      {id:'other-contact',instance:'p/B/Y',name:'1',net:'opaque-net',domain:'electrical'}],
+    nets:[{id:'opaque-net',owner:'p',domain:'electrical',name:'escaped%2Ename'}],
+    derived:{findings:[
+      {id:'cross',check:'mating-interface',outcome:'fail',subjects:['opaque-contact','other-contact'],message:'Wrong key'},
+      {id:'assembly',check:'layout',outcome:'insufficient',subjects:['p/A'],coverage:['p/A/X'],domains:['electrical'],message:'Length missing'},
+      {id:'neutral',check:'mechanical',outcome:'pass',subjects:['p/B'],domains:[],message:'Recorded'},
+      {id:'unknown',check:'old-rule',outcome:'not-applicable',subjects:['looks/like/p/A:not-real'],message:'Old reference'}]}});
 }
 test('Validation uses indexed subjects and explicit coverage, with no prefix guessing or sibling leakage',()=>{
   const graph=validationFixture(), idx=PF.index(graph), frozen=PF.stable(graph);
@@ -945,9 +1012,9 @@ test('Validation uses indexed subjects and explicit coverage, with no prefix gue
   assert.deepEqual(PF.findings(idx,'p/A/unrelated'),[]);
   assert.deepEqual(PF.findings(idx,'p/B/Y').map(f=>f.id),['cross']);
   assert.equal(PF.findings(idx,'p').filter(f=>f.id==='cross').length,1);
-  const bundle=PF.subject(idx,'bundle:escaped%2Ename');
-  assert.deepEqual(bundle.owners,['p','p/A/X','p/B/Y']);
-  assert.deepEqual(bundle.domains,['electrical']);
+  const net=PF.subject(idx,'opaque-net');
+  assert.deepEqual(net.owners,['p','p/A/X','p/B/Y']);
+  assert.deepEqual(net.domains,['electrical']);
   assert.equal(PF.subject(idx,'looks/like/p/A:not-real').resolved,false);
   assert.equal(PF.verdict(PF.findings(idx,'p/A/unrelated')).state,'none');
   assert.equal(PF.verdict([{outcome:'not-applicable'}]).state,'not-applicable');
@@ -967,11 +1034,11 @@ test('Validation filters never narrow full-scope verdicts, retain neutral checks
   assert.equal(PFValidation.ordered(data,['electrical']).length,4);
 });
 test('Validation comparisons distinguish resolved, removed, changed and new without unioning verdicts',()=>{
-  const before=validationFixture(), after=structuredClone(before);
-  after.findings=after.findings.filter(f=>!['assembly','unknown'].includes(f.id));
-  after.findings[0].outcome='pass';after.findings[0].message='Correct key';
-  after.findings[1].message='Updated evidence';
-  after.findings.push({id:'new',check:'new-rule',outcome:'not-applicable',at:['p/B'],message:'Not applicable'});
+  const before=validationFixture(), after=structuredClone(before), found=after.derived;
+  found.findings=found.findings.filter(f=>!['assembly','unknown'].includes(f.id));
+  found.findings[0].outcome='pass';found.findings[0].message='Correct key';
+  found.findings[1].message='Updated evidence';
+  found.findings.push({id:'new',check:'new-rule',outcome:'not-applicable',subjects:['p/B'],message:'Not applicable'});
   const data=PFValidation.report(PF.index(after),PF.index(before),'p');
   assert.equal(data.current.verdict.state,'pass');assert.equal(data.previous.verdict.state,'fail');
   assert.deepEqual(Object.fromEntries(data.rows.map(r=>[r.id,r.change])),
@@ -983,29 +1050,27 @@ test('Validation comparisons distinguish resolved, removed, changed and new with
 });
 test('Validation scopes diagnostics separately and resolves local route references in their own snapshots',()=>{
   const graph=validationFixture();
-  graph.instances[1].layout={sections:[{id:'run',carries:['p/A/X']}],branches:[{id:'split'}]};
-  graph.diagnostics=[{level:'warning',at:'opaque-contact',message:'Source warning'},
+  graph.derived.harnesses=[{assembly:'p/A',nodes:{split:{at:[0,0]}},segments:{run:{from:'split',to:'split',carries:['p/A/X']}}}];
+  graph.derived.diagnostics=[{level:'warning',at:'opaque-contact',message:'Source warning'},
     {level:'error',at:'p/B/Y',message:'Graph error'}];
   const idx=PF.index(graph), ref=PF.subject(idx,{kind:'sections',id:'run',scope:'p/A'});
   assert.deepEqual(ref.owners,['p/A/X']);assert.equal(ref.resolved,true);
   assert.equal(PF.subject(idx,{kind:'sections',id:'run',scope:'p/B'}).resolved,false);
+  assert.equal(PF.subject(idx,{kind:'branches',id:'split',scope:'p/A'}).resolved,true);
   const data=PFValidation.snapshot(idx,'p/A');
   assert.equal(data.diagnostics.length,1);assert.equal(data.diagnostics[0].level,'warning');
   assert.equal(data.verdict.state,'fail');
 });
 
 
-// Skipped with the Assembly drawing; see the note above the boundary tests.
-test.skip('all harness plugs land when several ends reach the same enclosure',()=>{
-  const graph = JSON.parse(JSON.stringify(design));
-  // Split each existing cabinet-side access into two disjoint contact groups.
-  // Both harness plugs still terminate on CAB-1, through different accesses.
-  for (const scope of ['plant/CAB-1','plant/W-FIELD-1']) {
-    const original = graph.boundaries.access.find(a=>a.scope===scope && a.kind==='connector');
-    const second = {...original,id:original.id+'-second',io:original.io+'-second',
-      contacts:original.contacts.slice(4)};
-    original.contacts = original.contacts.slice(0,4);
-    graph.boundaries.access.push(second);
+test('all harness plugs land when several ends reach the same enclosure',()=>{
+  const graph = structuredClone(design);
+  // Split the cabinet's connector io, and the harness's, into two io of four
+  // fields each. Both harness plugs still land on CAB-1, through different
+  // accesses.
+  for (const [module,io] of [['plant/CAB-1','x10'],['plant/W-FIELD-1','cab']]) {
+    const fields = graph.derived.boundaries.filter(one=>one.module===module && one.field.startsWith(io+'.'));
+    for (const one of fields.slice(4)) one.field = one.field.replace(io+'.',io+'-second.');
   }
   const plan = PF.interconnect(PF.index(graph),'plant');
   const harness = plan.carriers.find(c=>c.id==='plant/W-FIELD-1');
@@ -1016,13 +1081,12 @@ test.skip('all harness plugs land when several ends reach the same enclosure',()
   assert.equal(new Set(plugs.map(e=>e.atAccess)).size,2);
   for (const plug of plugs) {
     assert(plan.facing.get(plug.atAccess).some(f=>f.end.id===plug.id));
-    assert(harness.links.some(link=>link.ends.includes(plug.id)));
+    assert(harness.runs.some(run=>run.ends.includes(plug.id)));
   }
   assert(!harness.ends.some(e=>e.undeclared && e.at==='plant/CAB-1'));
 });
 
-test('the read model answers what the records alone would leave to inference',()=>{
-  assert.equal(idx.read?.version,PF.READ_VERSION,'the reviewed build carries its derived read model');
+test('what a part is and which connectors mate come from the build',()=>{
   assert.equal(PF.identity(idx.instances.get('plant/JB-1/X2')).type,'Terminal strip');
   assert.equal(PF.identity(idx.instances.get('plant/W-FIELD-1/W1')).type,'Cable');
   assert.equal(PF.identity(idx.instances.get('plant/W-FIELD-1/W1/3')).type,'Core');
@@ -1030,23 +1094,15 @@ test('the read model answers what the records alone would leave to inference',()
   const cabinet={kind:'connector',owners:['plant/CAB-1/X10']};
   assert.equal(PF.mated(idx,cabinet,{kind:'connector',owners:['plant/W-FIELD-1/X1']}),true,'the derived pair mates');
   assert.equal(PF.mated(idx,cabinet,{kind:'leads',owners:['plant/W-FIELD-1/E1/3']}),false,'lead ends mate with nothing');
-  // Without a read model a viewer can only see two declared connectors.
-  const bare=structuredClone(design);delete bare.read;
-  const plain=PF.index(bare);
-  assert.equal(plain.read,null);
-  assert.equal(PF.mated(plain,{kind:'connector'},{kind:'connector'}),true);
-  assert.equal(PF.mated(plain,{kind:'connector'},{kind:'leads'}),false);
-  assert.deepEqual(PF.instanceDomains(plain,'plant'),PF.instanceDomains(idx,'plant'),
-    'the derived domains agree with what the records say');
+  // Two connectors the build derived no pair for do not mate, whatever they are called.
+  assert.equal(PF.mated(idx,{kind:'connector',owners:['a']},{kind:'connector',owners:['b']}),false);
 });
 
-// A build as `pf build` writes it: the kernel's three records, the types
-// table, and a derived section. Small enough to read whole.
 function build() {
   const port=(instance,name,net,domain='electrical')=>({id:`${instance}:${name}`,instance,name,domain,net});
-  return {version:2,root:'p',
+  return written({
     instances:[
-      {path:'p',parent:null,kind:'module',type:'plant.star',aspects:{assembly:{kind:'skid',name:'S-1'}}},
+      {path:'p',kind:'module',type:'plant.star',aspects:{assembly:{kind:'skid',name:'S-1'}}},
       {path:'p/CAB',parent:'p',kind:'module',type:'cab.star',
         io:{'field.p':'p/net:CAB.field.p','field.n':'p/net:CAB.field.n','spare[0]':'p/net:s0','pe':'p/net:pe'},
         attributes:{rows:2},
@@ -1060,7 +1116,7 @@ function build() {
         aspects:{mating:{face:['face.1']},presentation:{symbol:{default:{name:'pf.row',
           definition:{id:'pf.row',width:10,height:10,draw:[{d:'M 0 5 H 10'}],anchors:{face1:[0,5],back1:[10,5]}}}}}}},
       {path:'p/W1',parent:'p',kind:'component',type:'hw.Wire',attributes:{colour:'RD',length:{value:900,unit:'mm'}},
-        aspects:{part:{kind:'wire'},presentation:{draw:'connection'}}},
+        aspects:{part:{kind:'wire'},conductor:{a:'a',b:'b'}}},
       {path:'p/EVIL',parent:'p',kind:'component',type:'hw.Evil',
         aspects:{presentation:{symbol:{default:{name:'hw.evil'}}}}},
     ],
@@ -1095,77 +1151,63 @@ function build() {
         {id:'node:p/net:pe',domain:'electrical',nets:['p/net:pe'],ports:[]},
         {id:'node:p/net:s0',domain:'electrical',nets:['p/net:s0'],ports:[]}],
       boundaries:[{module:'p/CAB',field:'field.p',net:'p/net:CAB.field.p',inside:['p/CAB/X10:face.1'],outside:['p/W1:a']}],
-      mates:[],
+      conductors:[{instance:'p/W1',a:{name:'a',net:'p/net:CAB.field.p',lands:['p/CAB/X10:face.1']},
+        b:{name:'b',net:'p/net:far',lands:['p/EVIL:1']},attributes:{colour:'RD',length:{value:900,unit:'mm'}}}],
       findings:[{id:'isolated:p/CAB#0',check:'isolated',outcome:'insufficient',subjects:['p/net:pe'],
         message:'no check engine present implements it',coverage:['p'],domains:['electrical']}],
       diagnostics:[{level:'warning',at:'cab.star:3:1-10',message:'pin 4 is spare'}],
-    }};
+    }});
 }
 
-test('a build is read as records the drawings use, and a read model is left as it is',()=>{
-  const raw=build(), before=PF.stable(raw), model=PF.read(raw);
-  assert.equal(PF.stable(raw),before,'reading never edits the build');
-  assert.equal(PF.read(model),model,'a read model is not read twice');
-  assert.equal(PF.read(null),null);
-  assert.deepEqual(PF.kinds.filter(kind=>!Array.isArray(model[kind])),[],'every kind the drawings index is there');
-  const idx=PF.index(model), at=path=>idx.instances.get(path);
+test('a build is read as it is written, and nothing is reshaped on the way in',()=>{
+  const raw=build(), before=PF.stable(raw), idx=PF.index(raw), at=path=>idx.instances.get(path);
+  assert.equal(PF.stable(raw),before,'indexing never edits the build');
 
-  // Nets between parts stay nets, and say which ports are on them.
-  assert.equal(idx.nets.size,8);
-  assert.deepEqual(idx.nets.get('p/net:CAB.field.p').ports,['p/CAB/X10:face.1','p/W1:a']);
-  // A component's own net is the links between its ports. One net of three
-  // points is one junction: its first point reaching each of the others.
-  assert.deepEqual(model.links.filter(l=>l.component==='p/CAB/K3').map(l=>[l.id,l.a,l.b,l.role]),[
-    ['p/CAB/K3/net:supply#1','p/CAB/K3:+24 V','p/CAB/K3:2','contact'],
-    ['p/CAB/K3/net:supply#2','p/CAB/K3:+24 V','p/CAB/K3:4','contact']]);
-  // Whether a net is material that runs somewhere is what the presentation
-  // says; the kernel has no such word.
-  const wire=idx.links.get('p/W1/net:a');
-  assert.deepEqual([wire.role,wire.kind,wire.attrs.colour],['conductor','wire','RD']);
-  assert.deepEqual(PF.linkNets(idx,wire),['p/net:CAB.field.p','p/net:far']);
-  assert.deepEqual(idx.links.get('p/CAB/X10/net:1').attrs,{},'a contact has no colour of its own');
-  // A node keeps its identity and lists the nets between parts.
+  // Every net is a net: the nets between parts, and a part's own nets, which
+  // join its pins. One net of three pins is one junction.
+  assert.equal(idx.nets.size,11);
+  assert.deepEqual(PF.portsOn(idx,'p/net:CAB.field.p'),['p/CAB/X10:face.1','p/W1:a']);
+  assert.deepEqual(PF.portsOn(idx,'p/CAB/K3/net:supply'),['p/CAB/K3:+24 V','p/CAB/K3:2','p/CAB/K3:4']);
+  assert.deepEqual(idx.joins.get('p/CAB/K3/net:supply'),['p/CAB/net:pc24','p/CAB/net:K3.2','p/CAB/net:K3.4']);
+  // What runs somewhere is what the build derived as a conductor.
+  assert.deepEqual([...idx.conductors.keys()],['p/W1']);
+  assert.equal(idx.conductors.get('p/W1').attributes.colour,'RD');
+  // A node keeps its identity and every net it spans, inside parts too.
   const node=idx.netNode.get('p/net:far');
   assert.equal(node.id,'node:p/CAB/net:K3.2');
-  assert.deepEqual(node.nets,['p/CAB/net:K3.2','p/CAB/net:K3.4','p/CAB/net:pc24','p/net:CAB.field.p','p/net:far']);
+  assert.equal(idx.netNode.get('p/CAB/K3/net:supply'),node);
   assert.equal(node.ports.length,8);
 
-  // Made only of conducting material, or a place: a wire is the first, a
-  // terminal with a pin on no net of its own and a connector are the second.
-  assert.deepEqual(['p/W1','p/CAB/K3','p/CAB/X10','p/EVIL'].map(path=>at(path).edge),[true,false,false,false]);
+  // A wire is drawn as the connection it is; a supply terminal and a
+  // connector are places.
   const view=PF.project(idx,'p');
   assert(!view.boxes.some(box=>box.id==='p/W1'),'so the wire is drawn as the connection it is');
-  assert.equal(view.edges.find(edge=>edge.carrier==='p/W1').label,'W1');
+  const wire=view.edges.find(edge=>edge.carrier==='p/W1');
+  assert.deepEqual([wire.label,wire.conductors],['W1',['p/W1']]);
+  assert.deepEqual(PF.project(idx,'p/CAB').boxes.filter(box=>!box.boundary).map(box=>box.id),['p/CAB/K3','p/CAB/X10']);
 
-  // Aspects, attributes and the type record land where the panels read them.
-  const k3=at('p/CAB/K3');
-  assert.deepEqual([k3.tag,k3.part.mpn,k3.doc,k3.module],['K-3','S-5','A supply terminal.','cab.star']);
-  assert.deepEqual(k3.type,{name:'hw.Supply',schema:{rating:{type:'int'}},datasheet:'https://example.com/s5'});
-  assert.deepEqual(k3.presentation,{purpose:'Loop supply'});
-  assert.deepEqual(k3.extensions,{'acme.cooling':{fan:true}});
-  assert.deepEqual(k3.provenance,{rating:{origin:'derived',tool:'pf-cabinet'}});
-  const cab=at('p/CAB');
-  assert.deepEqual([cab.assembly.kind,cab.doc,cab.module,cab.presentation.lens],['Cabinet','The control cabinet.','cab.star','electrical']);
-  assert.deepEqual(at('p').assembly,{kind:'Skid',attrs:{name:'S-1'}});
+  // Aspects, attributes and the type record are read where they are.
+  const k3=at('p/CAB/K3'), cab=at('p/CAB');
+  assert.deepEqual([k3.attributes.tag,k3.aspects.part.mpn,PF.doc(idx,k3),PF.sourceOf(idx,'p/CAB/K3')],
+    ['K-3','S-5','A supply terminal.','cab.star']);
+  assert.deepEqual([PF.doc(idx,cab),PF.sourceOf(idx,'p/CAB')],['The control cabinet.','cab.star']);
   assert.deepEqual([...PF.initialDomains(idx,'p/CAB')],['electrical']);
   assert.equal(PF.identity(cab).type,'Control cabinet');
+  assert.equal(PF.identity(at('p')).type,'Skid');
   assert.deepEqual(PF.search(idx,'k-3').map(found=>found.id),['p/CAB/K3']);
+  assert.deepEqual(PF.search(idx,'supply').map(found=>found.id),['p/CAB/K3'],'a part\'s own net is found through the part');
 
-  // A flat io is read back in the shape it was declared in.
-  assert.deepEqual(cab.io,{field:'bundle:p/CAB:field',pe:'p/net:pe',spare:['p/net:s0']});
-  assert.deepEqual(idx.bundles.get('bundle:p/CAB:field'),
-    {id:'bundle:p/CAB:field',interface:'Loop',fields:{p:'p/net:CAB.field.p',n:'p/net:CAB.field.n'}});
-  assert.deepEqual(PF.bindingNets(idx,cab.io.field).sort(),['p/net:CAB.field.n','p/net:CAB.field.p']);
+  // A flat io names one net per field, and a field is named as recorded.
+  assert.deepEqual(PF.ioNets(cab,'field').sort(),['p/net:CAB.field.n','p/net:CAB.field.p']);
   assert.equal(PF.netName(idx,'p/net:CAB.field.p','p/CAB'),'field.p');
   assert.equal(PF.netName(idx,'p/net:s0','p/CAB'),'spare[0]');
   assert.equal(PF.netName(idx,'p/net:CAB.field.p','p'),'CAB.field.p');
-  const inside=PF.project(idx,'p/CAB');
-  assert.deepEqual(inside.boxes.filter(box=>box.boundary).map(box=>box.field),['field']);
+  assert.deepEqual(PF.project(idx,'p/CAB').boxes.filter(box=>box.boundary).map(box=>box.field),['field']);
 
   // A type carries its drawings once; one made for a single instance comes
   // with that instance.
-  assert.deepEqual(model.symbols.map(symbol=>symbol.id),['hw.supply','pf.row']);
   assert.deepEqual(PF.symbolFor(idx,k3,'electrical').bindings,{a:'2'});
+  assert.equal(PF.symbolFor(idx,k3,'electrical').def.width,20);
   assert.equal(PF.symbolFor(idx,at('p/CAB/X10'),'electrical').def.width,10);
   assert.deepEqual(PF.views(idx,'p/CAB/K3').map(view=>[view.id,!!view.missing]),[['hw.face',false],['hw.bad',true]]);
   // Path data is drawing data or it is not drawn: nothing else reaches the page.
@@ -1173,25 +1215,69 @@ test('a build is read as records the drawings use, and a read model is left as i
   assert.equal(evil.def,null);
   assert.equal(PF.placeSymbol(evil,[{id:'s',name:'1'}]).missing,true,'and the part falls back to a labelled box');
 
-  // What was derived is carried, not recomputed.
-  assert.deepEqual(idx.reach[0].inside,['p/CAB/X10:face.1']);
+  // What was derived is read, not recomputed.
+  assert.deepEqual(PF.boundariesOf(idx,'p/CAB').map(access=>access.contacts.map(c=>c.port)),[['p/CAB/X10:face.1']]);
   const [finding]=PF.findings(idx,'p');
   assert.deepEqual([finding.outcome,PF.findingInfo(idx,finding).subjects[0].kind],['insufficient','nets']);
   assert.equal(PF.verdict(PF.findings(idx,'p')).state,'insufficient');
-  assert.equal(model.diagnostics[0].message,'pin 4 is spare');
+  assert.equal(idx.diagnostics[0].message,'pin 4 is spare');
 });
 
-test('two builds compare record by record after both are read',()=>{
-  const before=PF.read(build()), next=build();
-  next.instances.find(one=>one.path==='p/W1').attributes.colour='BK';
-  next.types['hw.Supply'].symbols['hw.supply'].draw=[{d:'M 0 0 L 1 1'}];
-  next.nets=next.nets.filter(net=>net.id!=='p/CAB/X10/net:1');
-  const after=PF.read(next), changes=PF.compare(before,after);
-  assert.equal(changes.instances.get('p/W1'),'changed');
-  assert.equal(changes.links.get('p/W1/net:a'),'changed','a wire carries its own colour');
+test('two builds compare record by record',()=>{
+  const before=build(), after=build();
+  after.instances.find(one=>one.path==='p/W1').attributes.colour='BK';
+  after.types['hw.Supply'].symbols['hw.supply'].draw=[{d:'M 0 0 L 1 1'}];
+  after.nets=after.nets.filter(net=>net.id!=='p/CAB/X10/net:1');
+  const changes=PF.compare(before,after);
+  assert.equal(changes.instances.get('p/W1'),'changed','a wire carries its own colour');
   assert.equal(changes.instances.get('p/CAB/K3'),'changed','a redrawn symbol marks what uses it');
-  assert.equal(changes.links.get('p/CAB/X10/net:1'),'removed');
+  assert.equal(changes.nets.get('p/CAB/X10/net:1'),'removed');
   assert.equal(changes.instances.get('p/CAB'),undefined);
   const merged=PF.index(PF.union(before,after));
-  assert(merged.links.has('p/CAB/X10/net:1'),'what was removed stays readable beside what replaced it');
+  assert(merged.nets.has('p/CAB/X10/net:1'),'what was removed stays readable beside what replaced it');
+  assert(merged.joins.has('p/CAB/X10/net:1'));
+});
+
+test('a conductor is drawn as a line, component or module, and a terminal is not',()=>{
+  const port=(instance,name,net)=>({id:`${instance}:${name}`,instance,name,domain:'electrical',net});
+  const two=(path,a,b)=>({id:`${path}/net:${a}`,owner:path,domain:'electrical',name:a,ports:[`${path}:${a}`,`${path}:${b}`]});
+  const component=(path,aspects={},attributes={})=>({path,parent:path.slice(0,path.lastIndexOf('/')),kind:'component',aspects,attributes});
+  const ends={a:'a',b:'b'};
+  const raw=written({
+    instances:[{path:'p',kind:'module'},
+      component('p/A'),component('p/B'),component('p/C'),
+      component('p/K1'),
+      component('p/W1',{conductor:ends},{colour:'RD'}),
+      {path:'p/W2',parent:'p',kind:'module',io:{A:'p/net:n3',B:'p/net:n4'},aspects:{conductor:{a:'A',b:'B'}}},
+      component('p/W2/FA'),component('p/W2/FB'),
+      component('p/W2/W',{conductor:ends},{colour:'BU'})],
+    ports:[port('p/A','1','p/net:n1'),port('p/B','1','p/net:n2'),port('p/B','2','p/net:n3'),port('p/C','1','p/net:n4'),
+      port('p/C','2','p/net:n6'),
+      port('p/W1','a','p/net:n1'),port('p/W1','b','p/net:n2'),
+      port('p/K1','a','p/net:n5'),port('p/K1','b','p/net:n6'),port('p/A','2','p/net:n5'),
+      port('p/W2/FA','a','p/net:n3'),port('p/W2/FA','b','p/W2/net:ca'),
+      port('p/W2/FB','a','p/net:n4'),port('p/W2/FB','b','p/W2/net:cb'),
+      port('p/W2/W','a','p/W2/net:ca'),port('p/W2/W','b','p/W2/net:cb')],
+    nets:[...['n1','n2','n3','n4','n5','n6'].map(name=>({id:`p/net:${name}`,owner:'p',domain:'electrical',name})),
+      ...['ca','cb'].map(name=>({id:`p/W2/net:${name}`,owner:'p/W2',domain:'electrical',name})),
+      ...['p/W1','p/K1','p/W2/FA','p/W2/FB','p/W2/W'].map(path=>two(path,'a','b'))],
+    // The wire inside a wire with ferrules is part of that one conductor.
+    derived:{conductors:[conductor('p/W1','p/net:n1','p/net:n2',{colour:'RD'}),
+      conductor('p/W2','p/net:n3','p/net:n4',{colour:'BU'}),
+      conductor('p/W2/W','p/W2/net:ca','p/W2/net:cb',{colour:'BU'},'p/W2')]}});
+  const idx=PF.index(raw);
+  assert.deepEqual(['p/W1','p/K1','p/W2','p/W2/FA','p/W2/W'].map(path=>PF.carries(idx,path)),[true,false,true,false,true],
+    'what conducts is what says it does');
+  const view=PF.project(idx,'p'), boxes=view.boxes.map(box=>box.id);
+  assert(!boxes.includes('p/W1'),'a wire is a line');
+  assert(boxes.includes('p/K1'),'a terminal between the same two things is still a place');
+  assert(!boxes.includes('p/W2'),'a wire with its ferrules is one line too');
+  const lead=view.edges.find(edge=>edge.carrier==='p/W2');
+  assert.deepEqual([lead.count,lead.conductors,lead.nets],[1,['p/W2'],['p/net:n3','p/net:n4']],
+    'between its two ends, as the one conductor it is');
+  assert(!view.boxes.some(box=>box.junction),'with no stop at a ferrule');
+  assert.equal(PF.edgeColour(idx,lead).colours.length,1,'whose colour it is drawn in');
+  // What the author says about the drawing still wins over what the thing is.
+  raw.instances.find(i=>i.path==='p/W1').aspects.presentation={draw:'box'};
+  assert(PF.project(PF.index(raw),'p').boxes.some(box=>box.id==='p/W1'));
 });

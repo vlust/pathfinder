@@ -1,5 +1,5 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
-load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+load("@pf/components.star", "ComponentType", "ConductorType", "Attribute", "Pin")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
@@ -48,10 +48,9 @@ def tank_type(wells):
         instrument on N2 measures the tank. Each well is a pocket a probe
         reaches into and joins nothing.
         """)
-Tube = ComponentType("hardware.Tube", pins = {"a": Line, "b": Line},
+Tube = ConductorType("hardware.Tube", domain = Line,
     attributes = {"length": Attribute(mm, required = True), "pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
-    part = {"kind": "tube"}, part_attributes = {"dn": "dn", "pn": "pn"},
-    nets = [["a", "b"]], draw = "connection")
+    part = {"kind": "tube"}, part_attributes = {"dn": "dn", "pn": "pn"})
 Tee = ComponentType("hardware.Tee", pins = {"p1": Pin("1", Line), "p2": Pin("2", Line), "p3": Pin("3", Line)},
     attributes = {"pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
     part = {"kind": "tee"}, part_attributes = {"dn": "dn", "pn": "pn"},

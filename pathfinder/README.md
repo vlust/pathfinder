@@ -1,63 +1,54 @@
 # Pathfinder
 
-Implementation of [the v0 plan](../work/archive/plan.md). Phases 0–6 are complete:
-the Rust evaluator and graph IR, CLI reports and watch, the executable
-`stand-1` example, and a self-contained interactive viewer with assembly
-navigation, connection tracing, search, and visual comparison.
+A connectivity engine for hardware: a source of truth for what connects to
+what, electrically and fluidically, with the path preserved. Designs are
+written as Starlark sheets, evaluated into three kinds of record, and read
+by a command-line tool and a self-contained interactive viewer.
 
 The broader [design notes](../docs/pathfinder.md) cover future directions.
-Software channels, behaviour simulation, CAD, overlays, dimensional units,
-and authoring in the viewer are outside v0.
-
 See [editing in Zed and authoring conventions](../docs/authoring.md) for the
-project tasks, current editor limitations, and explicit pin-map style.
-The [module boundary interface guide](../docs/module-boundaries.md) describes
-`expose(...)`, which declares where module IO is physically reached.
-These declarations feed the Assembly boundary/contact view and physical harness
-bundles. See the [roadmap decision inventory](../work/README.md) for unfinished work.
+project tasks and editor limitations, and the
+[roadmap decision inventory](../work/README.md) for unfinished work.
 
-## Kernel v2
+## The kernel
 
-The evaluator, the standard library, the hardware library, the examples, the
-CLI and the viewer's schematic now run on kernel v2. Its whole contract is
-one page, [docs/v2/kernel.md](../docs/v2/kernel.md): three records
-(instance, port, net), four invariants, and two derivations (nodes and
-boundaries). Everything else is an aspect a library owns, a derivation, or a
-consumer. The reasoning is in the [decision log](../docs/v2/decisions.md)
-and the order of work in the [plan](../docs/v2/plan.md).
+The whole contract of the kernel is one page,
+[docs/v2/kernel.md](../docs/v2/kernel.md): three records (instance, port,
+net), four invariants, and two derivations (nodes and boundaries).
+Everything else is an aspect a library owns, a derivation, or a consumer.
+The reasoning is in the [decision log](../docs/v2/decisions.md).
 
 | Crate | Holds |
 | --- | --- |
 | `pf-ir` | the three records, the invariants, nodes, boundaries, provenance, a diff |
-| `pf-assemblies` | assembly kinds and domains as typed words, the shared aspect types, derived mates |
+| `pf-assemblies` | assembly kinds and domains as typed words, the shared aspect types, conductors, derived mates, the shape of a finding |
 | `pf-eval` | the Starlark evaluator, emitting those records |
-| `pf-cli` | `pf build` and the reports; writes the records plus a `derived` section |
-| `pf-graph`, `pf-harness` | kernel v1, kept building beside v2 until the last step of the plan deletes it |
+| `pf-harness` | a harness's formboard file: routes, routed lengths, the cut list and the connection table |
+| `pf-cabinet` | a cabinet's, board's or skid's layout file: placements, rail fill, wire lengths |
+| `pf-checks` | the requirement checks that need nothing but the design |
+| `pf-cli` | `pf build` and the reports; writes the records, the layout files it read, and a `derived` section |
 
-What changed for an author:
+The layout crates and the check crate are optional layers. The kernel reads
+none of what they own, and a design builds without them.
 
-| v1 | v2 |
+For a reader who knew the first kernel, this is what changed for an author:
+
+| Before | Now |
 | --- | --- |
 | `links = [Contact("a", "b")]`, chained for more than two points | `nets = [["a", "b"]]`, one net of any number of pins |
+| a link's `role` says it is a conductor | the instance says so: `ConductorType(...)`, or `Conductor(a = A, b = B)` in a module |
 | a cable is one component with pins `A.1`, `B.1` | a cable is a module of core components `W1/1`, each with ends `a` and `b`; one wire is one component |
-| `expose(...)` says where an io is reached | nothing: the boundary is derived from the ports on the io's net |
+| `expose(...)` says where an io is reached | nothing: an io is what a module shows the outside, and where it is reached is derived from the ports on its net |
 | `mate(x, "male")` | nothing: two faces on the same nets are a pair; a type states its face in its `mating` aspect |
-| `Layout(...)` in the sheet | a formboard or layout file beside the sheet, read by the layout crates when they exist |
+| `Layout(...)` in the sheet | a formboard or layout file beside the sheet |
+| `--overlay` | gone; a tool that derives a value writes it with its source recorded |
 | a pinout disagreement or a wrong gender is an evaluation error | a finding, for a check engine that is separate, optional and not built yet |
 | `x10 = io("x10", Field)` | the same, or `x10 = io(Field)`: a net, interface instance, io or config takes the name of the variable it is assigned to |
 | `Cabinet()`, `Net`, `require()` are builtins | they are std, and every sheet starts with them through `@pf/prelude.star` |
-| `--overlay` | gone; attribute inputs with provenance arrive with their first customer |
 
-`tests/conformance.rs` is the gate: it builds a v1 `pf` from the pinned merge
-of PR #2 and checks that every example and fixture produces the same nodes
-under both kernels, after a small table of port renames.
-
-The sections below from **Physical layout and the loom** onward, and the
-[module boundary guide](../docs/module-boundaries.md), still describe kernel
-v1 where they mention `Layout`, `expose`, `mate`, links, overlays or the
-checks built into the graph crate. They are rewritten when v1 is deleted.
-The viewer's Assembly and Loom drawings are switched off until the layout
-crates read their files.
+`tests/conformance.rs` builds the first kernel's `pf` from a pinned commit
+and checks that every example and fixture produces the same nodes under both,
+after a small table of port renames.
 
 ## Run
 
@@ -191,8 +182,8 @@ documentation, the details say so, because connectivity did not change. Ports an
 to their own details and derived nodes.
 
 The centre shows the current module's children using vendored ELK layered
-layout. Child modules and assemblies expose IO sockets. Cables, tubes, wires,
-and other components marked `edge` become labelled edges; a bundle is labelled
+layout. Child modules and assemblies expose IO sockets. Wires, tubes and
+cables, which are conductors or made only of them, become labelled lines; a bundle is labelled
 with its interface and the number of conductors it carries. Electrical and
 fluidic connections have different colours and the same weight — a domain is
 not more important than the other, and weight is reserved for the followed
@@ -220,10 +211,11 @@ which interface they belong to. Each io group of the drawn module gets its own
 `to parent` box at the sheet edge, and contacts sit on the side facing whatever
 they connect to, so the layout runs left to right.
 
-Edge-only hardware that links exactly two things folds into its connection: a
-cable, tube, wire, or terminal becomes a labelled line rather than a box. Other
-hardware stays a box, so a terminal strip remains a place where two named
-connections meet at one potential. `Presentation(draw=)` overrides that choice, and a
+A conductor is drawn as the line it is, whether it is one component or a
+module such as a wire with ferrules. A cable, a module made only of
+conductors, becomes a line where it links exactly two things. Other hardware
+stays a box: a terminal has the same two pins and one net as a wire, and
+remains a place where two named connections meet at one potential. `Presentation(draw=)` overrides that choice, and a
 drawing never folds away everything it contains, so opening a cable still shows
 the cable. An io group with nothing attached is not drawn.
 
@@ -401,66 +393,93 @@ lives in the artwork.
 
 ### Physical layout and the loom
 
-A schematic says what is connected. A *layout* says where the hardware sits and
-which run of harness carries what. `Layout()` declares one on the assembly it
-belongs to — a component sits in a loom, it does not contain one — and
-`@pf/routing.star` supplies the helpers that author it.
+A sheet says what is connected. Where the hardware sits is a file of its own
+beside the sheet, in the format of the assembly it describes. It names
+instances by path and can never create a connection.
 
-```python
-load("@pf/routing.star", "place", "branch", "section")
-Harness(name = "SPLIT-HARNESS")
-Layout(
-    placements = {"X1": place(at = (0, 150)), "X2": place(at = (760, 60), rotation = 180)},
-    branches = {"B1": branch(at = (420, 150), label = "Breakout")},
-    sections = {
-        "S1": section("X1", "B1", length = mm(600), carries = ["W1", "W4"]),
-        "S2": section("B1", "X2", length = mm(400), carries = ["W4"]),
-    },
-    source = "authored flattened layout; the sheet is not to scale")
+A sheet built with `Harness()` has a **formboard**: `harness.star` has
+`harness.formboard.json` beside it.
+
+```json
+{"assembly": "SPLIT-HARNESS", "units": "mm",
+ "nodes": {
+   "X1": {"instance": "X1", "at": [0, 150], "label": "Controller end"},
+   "X2": {"instance": "X2", "at": [760, 60]},
+   "B1": {"at": [420, 150], "label": "Breakout"}},
+ "segments": {
+   "S1": {"from": "X1", "to": "B1", "length": 600, "label": "Trunk"},
+   "S2": {"from": "B1", "to": "X2", "length": 400}},
+ "source": "authored flattened layout; the sheet is not to scale"}
 ```
 
-Names are written the way the assembly's own sheet writes them and resolved
-against it, so a layout and a schematic name one set of parts. A section ends at
-placed hardware or at a branch point; the two share one namespace, and a name
-that is neither is refused at the source.
+A node with an `instance` is where that part of the harness sits; one
+without is a breakout. **Node positions are drawing coordinates.** They order
+the sheet, they are not measured, and nothing reads a length back out of
+them. Every dimension is the `length` of a segment, in mm. A segment nobody
+measured states none, and the checks report that.
 
-**Placement coordinates are drawing coordinates.** They order the sheet, they
-are not measured, and nothing reads a length back out of them. Every dimension
-is the authored `length` of a section, in the layout's declared `units` — `mm`,
-because a route dimension with no stated unit could not be compared with a cut
-length stated in one. A section nobody measured states no length, and the checks
-report that rather than completing the sum from the drawing.
+**Routes are derived.** A conductor's two ends land on hardware, that
+hardware sits at nodes, and the route is the shortest run of segments
+between the two. A segment lists what it `carries` only to send something
+another way on purpose; what is named in any segment takes exactly the
+segments that name it. A cable is routed as one thing, cores, screen and
+drain together. A node may place a cable or a wire itself, and its end that
+lands on nothing inside the harness, a flying lead, is there.
 
-A **breakout** is mechanical. The conductors leaving it are the conductors that
-arrived, and none of them is joined to another; a conductor that actually
-divides is a splice, which is a component with ports of its own. `carries` names
-cable and wire instances, and their conductors come from those instances — a
-route never invents a conductor.
-
-Three checks join the engine described below:
+A **breakout** is mechanical. The conductors leaving it are the conductors
+that arrived, and none of them is joined to another; a conductor that
+actually divides is a splice, which is a component with ports of its own.
 
 | Check | What it asks |
 | --- | --- |
-| `route-membership` | Is this cable on a route section at all? |
-| `route-continuity` | Do the sections carrying it meet, and do they reach everything it is terminated at? |
+| `route-membership` | Where does this cable or wire run? |
+| `route-continuity` | For a route stated with `carries`: are those segments one unbroken run between its ends? |
 | `route-length` | Does its cut length cover the run it has to make? |
 
-A conductor carried into three sections at one point fails `route-continuity`
-with that reason: a breakout divides a bundle, not a conductor. Sections that
-never meet fail as two pieces of harness. Hardware the layout does not place is
-reported as insufficient rather than unreached, because nobody has said where it
-is. `route-length` fails a cut shorter than its route, and where the cut is
-longer it says the difference is spare material, not an allowance anybody
-authored. `pf cutlist` reports the same two quantities side by side: `length` is
-the cut, `route` names the sections and their total.
+An end on hardware the board does not place is reported as insufficient,
+because nobody has said where it is. Two placed ends with no segments
+between them fail. `route-length` fails a cut shorter than its route, and
+where the cut is longer says how much is to spare. A harness with no
+formboard file gets one insufficient finding. `pf cutlist` and
+`pf connections` report the cut and the route side by side.
 
-Both the evaluator and saved-graph validation reject a layout on something that
-is not an assembly, a placement or a carried instance outside it, a section that
-starts and ends at the same point, a duplicate route point, a rotation outside
-0–360, an unknown unit, and a section length in a unit the layout did not
-declare.
+A sheet built with `Cabinet()`, `Board()` or `Skid()` has a **layout**:
+`cabinet.star` has `cabinet.layout.json`.
 
-### Requirements and overlays
+```json
+{"units": "mm",
+ "enclosure": {"width": 600, "height": 400},
+ "rails": {"R1": {"at": [50, 100], "length": 500}, "R2": {"at": [50, 200], "length": 500}},
+ "ducts": {"D1": {"from": [50, 150], "to": [550, 150], "width": 40}},
+ "placements": {
+   "K1": {"rail": "R1", "offset": 0}, "K2": {"rail": "R1", "offset": 44},
+   "X1.1": {"rail": "R2", "offset": 0}}}
+```
+
+A layout is a drawing or a measurement. Without `units` a placement is
+`{"at": [x, y], "rotation": degrees}` and only orders a drawing; nothing is
+computed from it. With `"units": "mm"` it may have an enclosure, rails and
+ducts, a part sits on a rail at an offset, and distances are lengths.
+Placing a module places what it contains. Hardware a layout does not mention
+is listed as unplaced; no position is invented.
+
+| Check | What it asks |
+| --- | --- |
+| `rail-fill` | Does every part on the rail state a width, does none overlap the next, and does the last end on the rail? A part's width is its `part` aspect's `width`. |
+| `wire-length` | Does a wire's stated length cover the way between the two placed parts it joins: straight along a rail the two share, through the nearest duct otherwise? |
+
+A wire the sheet gives no length takes the estimate as its `length`, with
+provenance `derived` by `pf-cabinet`, which the inspector shows. An authored
+length always stands; it is the constraint the estimate is held against.
+
+Both kinds of file belong to the sheet, so every instance of the sheet is
+read against the same one, and one file serves every configuration of it:
+an instance the file names that this build does not contain is a warning
+with the file's name. A file that does not read, an unknown field or a unit
+other than mm, fails the build. The files a build read are kept in its
+`design.json` under `layouts`, so a saved build derives the same answers.
+
+### Requirements
 
 A requirement is a stated constraint, and it is a check, not an invariant:
 
@@ -472,76 +491,40 @@ require("voltage-drop", at = W103, max_percent = 3)
 
 `require(check, at, **params)` stores the constraint in the module's
 `requirements` aspect; `at` takes components, modules, ports, port groups or
-nets. Each build reports one finding per requirement. The engine implements
-`connected` and `isolated` (ports or nets, through links) and `max-length`
-(instances whose `length` attribute is in mm); any other check is reported
-`insufficient` with the message that nothing implements it, so a requirement
-can never read as met by default.
+nets. Each build reports one finding per requirement. `pf-checks` verifies
+`connected` and `isolated` (ports or nets, read off the derived nodes) and
+`max-length` (instances whose `length` is in mm, whoever supplied it). Any
+other check is reported `insufficient` with the message that nothing
+implements it, so a requirement can never read as met by default.
 
-An overlay supplies values from outside the source, keyed by instance path
-relative to the root (`""` is the root):
+### Specification records and findings
 
-```json
-{"source": "formboard export 2026-10-01",
- "instances": {"W-FIELD-1": {"layout": {"units": "mm", "placements": []}},
-               "W-FIELD-1/W1": {"attributes": {"length": {"value": 17500, "unit": "mm"}}}}}
-```
-
-`pf build plant.star --overlay formboard.json` merges it after evaluation and
-before derivation (repeat `--overlay` to apply several in order), so the
-checks run on the merged values. An overlay can set attributes, replace a
-module's `layout`, and set extension aspects. Each value it supplies records
-`overlay` provenance with its source, which the inspector shows; values without
-provenance are authored.
-
-### Specification records and engineering checks
-
-`@pf/specs.star` records what a manufacturer states, in the units it states it.
-`MatingInterface()` goes on a connector housing's `ComponentType`, and
+`@pf/specs.star` records what a manufacturer states, in the units it states
+it. `Mating()` is the `mating` aspect of a connector type, and
 `ContactSpec()` describes one contact's accepted wire.
 
 ```python
-MatingInterface(family = "demo-4", role = "plug", key = "A",
+Mating(face = ["face.1", "face.2", "face.3", "face.4"],
+    family = "demo-4", role = "plug", key = "A",
     cavities = ["1", "2", "3", "4"],
-    mates_with = [interface_id("demo-4", "receptacle", "A")],
+    mates_with = [face_id("demo-4", "receptacle", "A")],
     correspondence = {"1": "1", "2": "2", "3": "3", "4": "4"},
-    contacts = {"1": ContactSpec(role = "pin", termination = "crimp",
-        accepts = [mm2(0.5), mm2(0.75)], insulation = (mm(1.3), mm(2.1)))},
-    terminations = {"1": "back.1"})
+    contacts = {"1": ContactSpec(role = "pin",
+        accepts = [mm2(0.5), mm2(0.75)], insulation = (mm(1.3), mm(2.1)))})
 ```
 
-An interface ID is `family/role/key`. Two housings mate because both records
-say so and say how their cavities correspond — never because they have the
-same contact count and opposite genders. A cavity is a hole in a housing and a
-port is an electrical connection; `terminations` is the only record joining
-them, naming the port whose wire is crimped into each cavity's contact.
+A face identity is `family/role/key`. Which pin a wire is crimped to needs no
+record of its own: the contact's net joins its face pin to the pin a wire
+lands on. Two connectors whose faces sit on the same nets are a mated pair,
+and a build derives those pairs. Whether a pair is stated to mate and whether
+a wire fits its contact are findings of a manufacturing check that is
+separate, optional and not built yet ([checks](../docs/v2/checks.md)); the
+records are stored so that it can be.
 
-`pf-graph` owns the shared records, structural validation, connectivity, and
-generic connector mating/contact checks. `Design::review()` rebuilds those
-generic checks with `derive_nodes`; they apply in cabinets and other assemblies
-as well as harnesses.
-
-`pf-harness` depends on `pf-graph` and adds harness route membership, continuity,
-and length checks. The CLI explicitly runs `pf_harness::review()` after graph
-derivation for both source evaluation and saved JSON, including watch builds and
-comparison baselines. Harness processing is not a dependency of `pf-graph` or
-`pf-eval`. Embedders that need harness findings call it after evaluation too.
-`analyze_assembly()` reviews one harness; `analyze()` reviews all harnesses without
-mutating the design. Each carrier belongs to its nearest assembly, so nested
-assemblies do not produce duplicate route findings. Without a layout, each
-routable carrier has an insufficient `route-membership` finding. Continuity and
-length checks need authored sections. These rules apply to `Harness` assemblies;
-placement-only cabinets and boards do not acquire harness checks.
-
-Generic BOM, connection, and material-length reports remain in the CLI library;
-`pf_harness::route_summary()` enriches cut-list rows with their harness routes.
-Hardware identities are shared across reports and drawings. Findings retain
-`at` for older consumers and add typed `subjects`, exact affected-instance
-`coverage`, and `domains`. Layout references carry their assembly scope explicitly.
-Coverage does not imply every descendant of a named assembly was checked.
-Old graphs without this metadata remain readable; the browser resolves legacy
-subjects through actual record indexes, while loading through the CLI recomputes
-the findings. Findings are rebuilt, never authored. Each reports one of four outcomes:
+Every check engine answers in one shape, a finding: which check, about what,
+with what outcome, and why. A build collects them into `derived.findings`;
+`pf findings SOURCE` prints them as JSON. Findings are rebuilt on every
+build, never authored. Each reports one of four outcomes:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -551,21 +534,12 @@ the findings. Findings are rebuilt, never authored. Each reports one of four out
 | `not-applicable` | There is nothing here for the rule to judge |
 
 **A rule that could not be applied has not been passed.** `pf check` reports
-"not validated: specifications are missing" whenever anything is insufficient,
-however many checks passed, and never prints a green summary in that case.
-Nothing here fails a build: an incomplete design stays explorable, and
-`pf findings SOURCE` prints every finding as JSON.
+"not validated: some checks could not conclude" whenever anything is
+insufficient, however many checks passed, and never prints a green summary
+in that case. Nothing here fails a build: an incomplete design stays
+explorable.
 
-`mating-interface` checks each mated face; `contact-wire` checks each cavity.
-A contact judges conductor size and insulation diameter separately, because a
-wire can be the right gauge and still be too thickly insulated to fit. Sizes
-are compared in the unit they were supplied in: equal areas in two unit systems
-are reported as insufficient evidence rather than converted, since numerical
-equivalence does not prove a commercial size is approved for a contact. A
-conductor's `insulation` diameter comes from `Core(colour, gauge, insulation)`
-and stays absent unless a datasheet supplies it.
-
-Every finding's `at` lists the instances, ports, and conductors it is about,
+Every finding's `subjects` list the instances, ports and nets it is about,
 and the inspector renders those as links, so a finding is a way into the
 hardware rather than a line of text about it.
 
@@ -598,19 +572,19 @@ is the old repeating ten-colour palette for fixtures and is not a standard;
 A scheme decides nothing about a pinout, and a manufacturer's own construction
 always takes precedence over one.
 
-The node is the whole potential: every net joined by a physical link, with
-its branches. Components never implicitly join their own ports, so a closed
-valve is two potentials, not one. The stand's `plant/TT-101:1` reaches
-`plant/CAB-1/A_RTD:1` over 16 ports through probe cable, junction-box
-terminal, harness cable, crimped lead end, harness connector, cabinet
-connector, and cabinet terminal.
+The node is the whole potential: every net joined through the nets
+components declare inside themselves, with its branches. A component never
+joins its own ports unless it declares a net that does, so a closed valve is
+two potentials, not one. The stand's `plant/TT-101:1` reaches the RTD card
+through probe cable, junction-box terminal, harness core, crimped lead end,
+harness connector, cabinet connector, and cabinet terminal.
 
 The viewer answers what is connected to what and what changed; it deliberately
 stops there. Ordered path finding between two chosen ports, and anything else
 that needs a workflow of its own, belongs in a tool built on `design.json`
-rather than in this lens on it. That is what the published graph is for: nodes,
-links, and ports are all there, and nothing here is privileged over what
-another tool can compute from the same file.
+rather than in this lens on it. That is what the published design is for: the
+records and everything derived from them are all there, and nothing here is
+privileged over what another tool can compute from the same file.
 
 `pf build ... --against previous.json` embeds the validated previous graph
 alongside the new one. Added records are green, removed records red/dashed,
@@ -634,116 +608,113 @@ when it points at the output file. HTTP polling preserves the open module,
 search, and comparison filter. A highlight clears on live rebuild to avoid
 showing stale wiring.
 
-## Implemented Starlark subset
+## The Starlark surface
 
 The evaluator uses [starlark-rust](https://docs.rs/starlark/0.14.2/starlark/)
-with the standard dialect and these additional globals:
+with the standard dialect. Its own globals are few:
 
-| Declaration | Meaning |
+| Builtin | Meaning |
 |---|---|
-| `Net(name=None)` | Create an electrical net |
-| `Line(name=None)` | Create a fluidic net |
-| `Component(name, *, pins=None, pin_aliases=None, part=None, links=None, properties=None, tag=None, prefix=None, doc=None)` | Declare a leaf component and return its ports; `pin_aliases` maps source names to existing physical pins, an optional prefix is recorded in properties, and `doc` documents this component |
-| `Part(**fields)` | Capture arbitrary JSON part metadata |
-| `link(a, b, *, role="conductor", kind=None, **attrs)` | Declare a path between two of a component's own pins, by name; `role` is `conductor`, `screen`, or `contact` |
-| `mm(value)`, `mm2(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
-| `Module(path)(name=..., **arguments)` | Evaluate hardware under a new child instance |
-| `io(name, type, *, optional=False)` | Declare a module connection and export its handle |
-| `mate(component, gender, *, face="face", pinout=None)` | State that a component is one half of a mating pair: its pins named `face.*` mate with the opposite-gender half whose face sits on the same nets. Pairs are derived (`Design::mates()`), never named |
-| `require(check, at, **params)` | State a constraint on this module for a check engine to verify; unimplemented checks are reported insufficient |
-| `conforms(value, type)` | Whether a value is a connection of `type` (Net, Line, interface, or array), as `io()` checks its argument |
-| `expose(io, *, at=None, kind=None, pins=None, name=None)` | Declare where module IO is physically reached: at ports, a port group, a component, a dict of ports, or a child module's own access |
-| `config(name, type, *, default=..., allowed=...)` | Resolve and validate a module parameter |
+| `net(domain)` | The nets of one domain, as a type and as a constructor. Std calls `net("electrical")` `Net` and `net("fluidic")` `Line` |
+| `Component(name, *, pins, nets=None, type=None, attributes=None, aspects=None, pin_aliases=None)` | Declare a leaf component and return its ports |
+| `Module(path)(name, **arguments)` | Evaluate a sheet under a new child instance |
+| `io(type, *, optional=False)` or `io(name, type, ...)` | Declare what this module shows the outside, and return its handle |
+| `config(type, *, default=..., allowed=...)` or `config(name, type, ...)` | Resolve and validate a module parameter |
 | `interface(**fields)` | Define an interface type, with connection fields and optional metadata |
 | `array(type, n)` | Define a fixed-length array of connections |
-| `Board(**attrs)`, `Cabinet(**attrs)`, `Harness(**attrs)`, `Skid(**attrs)` | Declare the current module's assembly |
-| `Presentation(*, kind=None, purpose=None, lens=None, draw=None, symbol=None)` | Describe how the current module is presented (its `presentation` aspect): its physical type, a short purpose, a preferred drawing lens, and whether it is drawn as a `box` or a `connection` |
+| `conforms(value, type)` | Whether a value is a connection of `type`, as `io()` checks its argument |
+| `aspect(name, value, *, append=False)` | State an aspect of the module being evaluated; a net, port, component or module in the value is written as its id |
+| `NotConnected()` | Mark a pin left open on purpose |
+| `check(condition, message)`, `error(message)`, `warn(message)` | Stop the evaluation, or report and carry on |
+| `mm(value)`, `mm2(value)`, `awg(value)`, `bar(value)`, `DN(value)` | Create an immutable value with `value` and `unit` fields |
 
-`pins` accepts either a dictionary of net handles or a list of electrical pin
-names. A dictionary entry with `None` also declares an unbound electrical pin.
-Use `Line()` for fluidic pins. Declared unbound pins receive a fresh net when
-the component is created, including pins that are never accessed; every IR
-port must reference a net. Their net names derive from component and pin
-names, with dots and percent signs escaped in the ID to keep it unambiguous.
+Everything else an author calls is the standard library. `@pf/prelude.star`
+gives every sheet the names it would otherwise load on its first line:
+`Net`, `Line`, `Board`, `Cabinet`, `Harness`, `Skid`, `Conductor`,
+`Presentation`, `require` and `Part`.
 
 ```python
-source = Component("X1", pins=["positive", "return"])
-sink = Component("X2", pins={"1": None, "2": None})
-Component(
-    "W1",
-    pins={"a": source.positive, "b": sink["1"]},
-    links=[link("a", "b", kind="wire", gauge=mm2(0.5))],
-    part=Part(kind="wire"),
-)
+source = Component("X1", pins = {"positive": None, "return": None})
+sink = Component("X2", pins = {"1": None, "2": None})
+Component("W1",
+    pins = {"a": source.positive, "b": sink["1"]},
+    nets = [["a", "b"]],
+    type = {"name": "demo.Wire", "doc": "A wire."},
+    attributes = {"gauge": mm2(0.5)},
+    aspects = {"part": Part(kind = "wire"), "conductor": {"a": "a", "b": "b"}})
 ```
 
-`component.pin` and `component["pin"]` return the same **port**: one contact of
-that component, with `.net`, `.domain`, `.name` and `.component`. A port is
-accepted wherever a net is, because a connection is made at a contact, so
-`pins={"a": source.positive}` connects W1's `a` to the net X1's `positive` is
+`pins` is a dictionary of pin name to what the pin is on: a net, a port, or
+`None` for a pin given nothing, which gets a net of its own named after the
+component and the pin. Use a `Line` for a fluidic pin. `NotConnected()`
+gives the same net and records that nobody forgot it.
+
+`component.pin` and `component["pin"]` return the same **port**: one contact
+of that component, with `.net`, `.domain`, `.name` and `.component`. A port
+is accepted wherever a net is, because a connection is made at a contact, so
+`pins = {"a": source.positive}` puts W1's `a` on the net X1's `positive` is
 on. Two ports compare equal only when they are the same contact; compare
-`.net` to ask whether two contacts are connected. Indexing supports
-numeric-looking or dotted pin names; unknown pins are errors. Nets cannot be
-forged by passing strings. Pins sharing a dotted prefix form a group:
-`connector.face` holds `face.1`, `face.2`, … keyed by what follows the dot.
+`.net` to ask whether two contacts are connected. Pins sharing a dotted
+prefix form a group: `connector.face` holds `face.1`, `face.2`, … keyed by
+what follows the dot.
 
-A link joins two of its own component's pins, named as the component declares
-them, and belongs to that component; there are no links outside a component,
-and a jumper is a component too. Its `role` is what it physically is, and
-every consumer branches on the role, never on `kind`:
+A component's own `nets` are the junctions inside the part, in its
+as-shipped state: each a list of the pins it joins, two or more. A terminal
+with two points is one net of two pins and a jumper bar one net of five.
+There is nothing between components but nets a module owns, so a wire is a
+component too. What makes a wire a line in a drawing and a row in a
+connection table, where a terminal with the same two pins is a box, is that
+it says it is a conductor: the `conductor` aspect names its two ends. An
+instance that claims one and does not join its ends fails the build. Write
+`ConductorType(...)` for a wire, a core or a tube, and
+`Conductor(a = A, b = B)` in a module that is one, such as a wire with a
+ferrule on each end. A cable carries several circuits and is not a
+conductor; it is a module of them.
 
-| Role | Use for | Routed | Crimped | Coloured |
-|---|---|---|---|---|
-| `conductor` | wire, core, drain wire, tube, hose | yes | yes | yes |
-| `screen` | braid or foil shield | yes | no | no |
-| `contact` | connector contact, terminal bar, splice joint, shield bond | no | no | no |
+A net, an interface instance, an io and a config take the name of the
+top-level variable they are assigned to, `pe = Net()`, or an explicit name,
+`Net("pe")`. A net made inside a function or a loop takes an explicit name,
+and a net nothing names is an error. Names compose from the declaration
+that made them: a cabinet's io `x10` of an interface with a field `loop_p`
+is the net `plant/net:CAB-1.x10.loop_p`, owned by the module that
+instantiated the cabinet. Only authored text is escaped: a dot or percent
+sign inside a name the author wrote becomes `%2E` or `%25` in the id, so two
+different names cannot collide, and the net's name reads back the way it was
+written. `Net(["X1.N5", "1"])` takes the parts as a list and joins them.
 
-Implicit net names compose from the declaration that created them: a module's
-io `rtd` becomes `io.rtd`, an array element `io.rtd[0]`, and an interface field
-`io.rtd[0].p`, giving `plant/JB-1/net:io.rtd[0].p`. Only authored text is
-escaped — a dot or percent sign inside a name the author wrote becomes `%2E` or
-`%25`, so `a.b:c` and `a:b.c` cannot collide — and Pathfinder's own separators
-stay readable.
+Quantities serialize as `{"value": 2500, "unit": "mm"}`. They support
+equality and field access, without dimensional arithmetic or conversion.
+Attributes and aspects capture JSON data at declaration time, including
+nested quantities. Dictionary keys must be strings and numbers must be
+finite. Cycles or nesting beyond 64 levels are rejected.
 
-That escaping is identity, not language. The **ID** keeps it, which is what
-makes it unique; the net's **name** reads back the way the author wrote it, so
-a component called `X1.N5` is reported as `X1.N5.1` and never as `X1%2EN5.1`.
-Joining is where the two dots have to be told apart, so `Net()` and `Line()`
-take the parts as a list — `Net(["X1.N5", "1"])` — and escape and join them
-themselves. A single string is a name the author chose and is left alone.
-
-Quantities serialize as `{"value": 2500, "unit": "mm"}`. They support equality
-and field access, without dimensional arithmetic or conversion. Part fields,
-properties, and link attributes capture JSON data at declaration time,
-including nested quantities. Metadata dictionary keys must be strings and
-numbers must be finite. Cycles or nesting beyond 64 levels are rejected.
-
-Functions, comprehensions, lists, dictionaries, and standard Starlark builtins
-work in source files and loaded helpers. Behaviours, fittings, dimensional
-units, channels, and overlays remain outside the implemented language.
-Evaluation errors include their source file and span. A failed evaluation
+Functions, comprehensions, lists, dictionaries, and standard Starlark
+builtins work in sheets and loaded helpers. Evaluation errors include their
+source file and span, and report a failure inside a library at the line of
+the sheet that made the call. An aspect its owner refuses once the whole
+design exists is reported on the line that stated it. A failed evaluation
 leaves previous build artifacts intact.
 
 `pf_eval::evaluate(path)` reads a file; `evaluate_source(filename, source)`
-supports in-memory callers with dependencies resolved relative to that filename.
-Both return a canonical `Design` or an `EvalError` carrying a graph `Diagnostic`.
-The root instance name comes from the file stem. Source module paths in the IR
-are relative to the project root, or start with `@pf/` for standard modules.
+supports in-memory callers with dependencies resolved relative to that
+filename. Both return an `Evaluation`: the canonical `Design`, the warnings
+its sheets raised, and the file each module type came from. The root
+instance name comes from the file stem. A module's type is its sheet's path
+relative to the project root, or starts with `@pf/` for standard modules.
 
 ## Modules, interfaces, and assemblies
 
 Each `Module(path)` call evaluates in a fresh Starlark environment. Values
 passed as config and config defaults are copied into the new environment;
-mutable lists and dictionaries are not shared between instances. Connections
-keep their net/bundle IDs across those environments. The returned module
-handle exposes its declared IO as `instance.x` or `instance["x"]`.
+mutable lists and dictionaries are not shared between instances. The
+returned handle exposes the module's io as `instance.x` or `instance["x"]`.
 
 For example, `endpoint.star` can contain:
 
 ```python
-n = config("n", int, default=2)
-x = io("x", array(Net, n))
-Component("X", pins={str(i): x[i] for i in range(n)})
+n = config(int, default = 2)
+x = io(array(Net, n))
+Component("X", pins = {str(i): x[i] for i in range(n)})
 Board()
 ```
 
@@ -751,29 +722,33 @@ Its parent can instantiate and connect two copies:
 
 ```python
 Endpoint = Module("endpoint.star")
-a = Endpoint(name="A", n=2)
-Endpoint(name="B", n=2, x=a.x)
+a = Endpoint(name = "A", n = 2)
+Endpoint(name = "B", n = 2, x = a.x)
 Skid()
 ```
 
-An omitted IO gets fresh owner-local nets, including omitted optional IO.
-Required IO may be wired after instantiation: after the complete graph is
-built, each leaf net of omitted required IO must share a node with a port
-outside its declaring module. Otherwise evaluation reports dangling required
-IO at the declaration. Supplied IO is checked against its declared type at
-the module call. Unknown argument names and duplicate declarations are errors.
-`name` is reserved for the instance name.
+**An io is what a module shows the outside.** Nothing inside a module is
+visible from above it unless the module declares an io for it, and a net
+that only joins things inside is a plain net or interface instance, not an
+io. An io the parent passes is the parent's net; one nobody passed gets a
+net the parent owns. Supplied io is checked against its declared type at
+the call. Unknown argument names and duplicate declarations are errors.
+Where an io is reached is derived: the ports on its net inside the module
+and the ports on it outside. That is the module's boundary, and the Assembly
+drawing shows one way in per io.
 
-`io` and `config` must appear as direct top-level assignments. Declaring them
-inside functions, loops, or comprehensions is not supported. Config accepts
-`str`, `int`, `float`, `bool`, `list`, `dict`, the quantity helper types (including `awg`),
-`Part`, and `Interface` for a generic interface parameter. `allowed` is an
-optional list; `None` is accepted when the default or allowed list permits it.
+`io` and `config` are direct top-level assignments; declaring them inside
+functions, loops, or comprehensions is not supported. Config accepts `str`,
+`int`, `float`, `bool`, `list`, `dict`, the quantity types (including
+`awg`), `Part`, and `Interface` for a generic interface parameter. `allowed`
+is an optional list; `None` is accepted when the default or allowed list
+permits it.
 
-`load()` imports functions, types, and values. Loaded files may define a
+`load()` imports functions, types, and values. A loaded file may define a
 `Module(...)` factory, but cannot instantiate hardware at load time. Helpers
-called from hardware files record their components under the calling instance.
-Relative `Module(...)` paths resolve at the factory's source location.
+called from a sheet record their components under the calling instance.
+Relative `Module(...)` paths resolve at the factory's source location. A
+loaded file is evaluated once per build.
 
 Paths resolve as follows:
 
@@ -784,277 +759,245 @@ Paths resolve as follows:
 | `@pf/generics.star` | This checkout's `std/` directory |
 | `@hardware/electrical.star` | Named library in the nearest `pathfinder.json` |
 
-Dependency cycles and paths escaping the project/standard roots are rejected.
-There is no module evaluation cache. Embedders can override both roots using
+Dependency cycles and paths escaping the project and standard roots are
+rejected. Embedders can override both roots using
 `evaluate_with_options(path, &EvaluateOptions { ... })`.
 
-An interface is a nominal type: two separate definitions with the same fields
-are distinct types. A shared type should live in a loaded library:
+An interface is a nominal type: two separate definitions with the same
+fields are distinct types. A shared type should live in a loaded library:
 
 ```python
-Rtd2Wire = interface(p=Net, n=Net)
-Mixed = interface(rtd=Rtd2Wire, channels=array(Net, 2), process=Line)
+Rtd2Wire = interface(p = Net, n = Net)
+Mixed = interface(rtd = Rtd2Wire, channels = array(Net, 2), process = Line)
 ```
 
-`Rtd2Wire("RTD")` creates a named bundle of fresh nets.
-`Rtd2Wire(p=some_net, n=other_net)` creates a view over existing nets.
-Omitted fields receive fresh nets. Field access works as `bundle.p` or
-`bundle["p"]`; array values use normal list indexing and slicing. `ITF.fields`
-preserves field declaration order. Non-type fields are interface metadata,
-available through attributes such as `ITF.cable.gauge`.
+`rtd = Rtd2Wire()` or `Rtd2Wire("RTD")` creates fresh nets, one per field,
+named after the instance. `Rtd2Wire(p = some_net, n = other_net)` is a view
+over existing nets, and omitted fields receive fresh ones. Field access
+works as `bundle.p` or `bundle["p"]`; array values use normal list indexing
+and slicing. `ITF.fields` preserves field declaration order. Non-type fields
+are interface metadata, available through attributes such as
+`ITF.cable.gauge`. An interface is authoring only: in the records each field
+is its own net.
 
-A module's leading string literal is its documentation, exactly as in Starlark
-and Python, and every instance of that module carries it. Components are
-documented where they are declared, with `doc=`:
-
-```python
-"""Connectorized field harness between the tank skid and the junction box.
-
-Both ends are male connectors on a single cable, so the harness can be
-unplugged without disturbing the cabinet wiring.
-"""
-Component("FV-201", pins = {"a": Line("fill_a"), "A1": fill.out},
-    doc = """Normally closed fill valve, energize to open.
-
-    The coil is not part of the process path.
-    """)
-```
-
+A module's leading string literal is its documentation, exactly as in
+Starlark and Python, and every instance of that sheet carries it through its
+type. A component is documented on its type, with `ComponentType(doc = ...)`.
 Nothing else becomes documentation: not comments, not a string further down
 the file, and not a loaded library's own docstring. Continuation lines lose
-their common indentation, so an indented triple-quoted string reads as
-written; blank lines separate paragraphs and other line breaks are preserved.
-An empty `doc=` is an error. Documentation describes the definition, so
-repeated instances share it; per-instance wording belongs in `Presentation(purpose=)`,
-which can be computed from config. Instance documentation is saved as the
-optional `doc` field, and graphs written before it existed still load.
+their common indentation; blank lines separate paragraphs. An empty `doc` is
+an error. Documentation describes the definition, so repeated instances
+share it; per-instance wording belongs in `purpose`, which can be computed
+from config.
+
+`Board()`, `Cabinet()`, `Harness()` and `Skid()` say that the module is
+built as one physical unit of that kind. That is its `assembly` aspect, and
+it decides which layout file lies beside its sheet and where its parts are
+counted in the BOM.
 
 `Presentation` records how a module is presented, not what it is made of. It
-creates no ports, links, or parts, and stores its fields as the instance's
-`presentation` aspect. A component type's `purpose=` sets the same aspect on
-each of its instances:
+creates no ports, nets, or parts, and stores its fields as the instance's
+`presentation` aspect. A component type's `purpose =` sets the same aspect
+on each of its instances:
 
 ```python
 Presentation(kind = "terminal strip", purpose = "field landing", lens = "electrical")
 ```
 
 Each field is optional, but a call needs at least one. Blank values, an
-unknown lens or draw mode, a second `View` on the same instance, and use during
-`load()` are errors. `lens` accepts `overview`, `electrical`, or `fluidic`.
-`draw` accepts `box` or `connection` and
-overrides the folding rule below, which is how a set of crimped lead ends stays
-a place while a cable becomes a line. Because it runs during instance evaluation, `purpose`
-can be derived from config, giving each instance its own wording.
-
-The standard directory includes quantity and assembly exports, a deterministic
-colour palette, and generic `Cable.star` and `Connector.star` modules. Both
-declare their own `View` identity, so a wrapper reads as a cable or a connector
-rather than as a module. The cable
-declares cores and an optional shield using ordinary configuration defaults;
-`CableSpec`, geometry, and segregation rules are outside v0.
-The connector records one contact link per contact and registers its face. Each
-face bundle must be used by exactly one male and one female connector.
-Registered connectors remain boxes in the graph's rendering hints even though
-their contacts declare continuity.
+unknown lens or draw mode, and use during `load()` are errors. `lens`
+accepts `overview`, `electrical`, or `fluidic`. `draw` accepts `box` or
+`connection` and overrides how a parent drawing shows the instance, which is
+how a set of crimped lead ends stays a place.
 
 ## Shared component definitions
 
-The low-level `Component` primitive is still available, but project assemblies
-should import reusable definitions from a library. A nearby `pathfinder.json`
-can map shared names to local directories, relative to the manifest:
+The low-level `Component` primitive is available, but project sheets should
+import reusable definitions from a library. A nearby `pathfinder.json` can
+map shared names to local directories, relative to the manifest:
 
 ```json
 {"libraries": {"hardware": "libraries/hardware"}}
 ```
 
-The evaluator searches ancestors of the root source for the nearest manifest.
-`load("@hardware/electrical.star", "SpringTerminal")` then works from sibling
-projects. Relative imports within a library resolve there; `//` still means the
-root input project's directory. No remote fetching occurs. Embedders can set
-`EvaluateOptions.libraries` to supply or override named roots. `pf` is reserved.
-Watch includes the manifest and configured libraries; edits rebuild dependents.
+The evaluator searches ancestors of the root source for the nearest
+manifest. `load("@hardware/electrical.star", "SpringTerminal")` then works
+from sibling projects. Relative imports within a library resolve there; `//`
+still means the root input project's directory. No remote fetching occurs.
+Embedders can set `EvaluateOptions.libraries` to supply or override named
+roots. `pf` is reserved. Watch includes the manifest and configured
+libraries; edits rebuild dependents.
 
 ```python
 # In the shared library, declare the type once.
-load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+load("@pf/components.star", "ComponentType", "ConductorType", "Attribute", "Pin")
 Terminal = ComponentType("company.Terminal", pins = {
     "a": Pin("1", Net),
     "b": Pin("2", Net),
 },
     attributes = {"rating": Attribute(int, required = True),
                   "finish": Attribute(str, default = "tin", allowed = ["tin", "silver"])},
-    part = Part(kind = "terminal"),
+    part = Part(kind = "terminal", width = mm(5.2)),
     datasheet = "https://example.com/terminal.pdf",
-    continuity = [("1", "2", "terminal")], doc = "A two-entry through-terminal.")
-# In an assembly, import Terminal and instantiate it.
-x = Terminal("X1", a = supply, b = load_net, rating = 24)
+    nets = [["1", "2"]], doc = "A two-entry through-terminal.")
+Wire = ConductorType("company.Wire",
+    attributes = {"length": Attribute(mm), "colour": Attribute(str, default = "RD")},
+    part = Part(kind = "wire"))
+# In a sheet, import them and instantiate.
+x = Terminal("X1", a = supply, rating = 24)
+Wire("W1", a = x.b, b = load_net, length = mm(250))
 ```
 
-`Pin(physical, domain, required = False, doc = "")` binds a named parameter to
-a physical marking. Here `a=` and `x.a` refer to contact `1`; `x["1"]` still
-accesses the same net. A declaration such as `"well": Line` is shorthand when
-the parameter and physical marking are identical. Parameters must be valid
-identifiers and cannot collide with attributes or constructor metadata.
-Continuity, symbols, mating definitions, and exported graphs keep the physical
-markings; aliases do not create extra ports or change their identities.
+`Pin(physical, domain, required = False, optional = False, doc = "")` binds
+a named parameter to a physical marking. Here `a =` and `x.a` refer to
+contact `1`; `x["1"]` is the same port. A declaration such as `"well": Line`
+is shorthand when the parameter and the marking are identical. Parameters
+must be valid identifiers and cannot collide with attributes or constructor
+metadata. Nets, symbols, mating definitions and the exported records keep
+the physical markings; aliases do not create extra ports or change their
+identities.
 
 The physical form `pins = {"1": supply, "2": load_net}` remains supported.
-Supplying the same contact through both forms is an error, even if the nets
-match. Omitted optional pins receive fresh nets that can be connected through
-the returned handles. `required = True` requires a connection at construction,
-through either form. Explicit `None` is rejected for named pin parameters;
-the physical map retains its existing `None` behavior for optional pins.
+Supplying the same contact through both forms is an error. An omitted pin
+gets a net of its own, reachable through the returned handle.
+`required = True` requires a connection at construction; `optional = True`
+says the pin may be left open without anyone having forgotten it.
 
 The constructor rejects unknown parameters, wrong types, missing required
-values, disallowed values, unknown pins, and pin-domain mismatches. Omitted pins
-receive fresh nets in their declared domains. `Attribute` supports scalar and
-quantity types, plus lists/dictionaries; nested container contents are not
-schema-checked. Optional fields can be omitted, but explicitly passing `None`
-is rejected. Type definitions copy their schema and defaults.
+values, disallowed values, unknown pins, and pin-domain mismatches.
+`Attribute` supports scalar and quantity types, plus lists and dictionaries;
+nested container contents are not schema-checked. Optional fields can be
+omitted, but explicitly passing `None` is rejected.
 
-Common `datasheet`, part data, documentation, symbols, and continuity belong to
-the definition. `name`, `pins`, `tag`, and `purpose` are common instance inputs.
-A safe HTTP(S) datasheet link and declared attributes appear in the inspector.
-Type identity, attribute values, and the declared schema are retained in JSON
-properties. Saved JSON metadata is not revalidated against type definitions.
+A type is written once to the design's `types` table, whatever number of
+instances reference it: its pins, its own nets, its attribute schema, its
+datasheet, its documentation, and its drawings. `name`, `pins`, `tag`, and
+`purpose` are common instance inputs. `part`, `mating`, `model` and `device`
+are the aspects of those names, and `aspects` carries a library's own, under
+namespaced keys such as `acme.cooling`. `part_attributes` maps declared
+attributes into the part for correct BOM grouping. A `width` in the part is
+how much rail it takes in a cabinet layout.
 
-`ComponentType` is implemented as a reusable callable Starlark factory, not a
-Python inheritance system. Library functions can define parameterized variants;
-`Module` remains the mechanism for assemblies with typed config and IO.
-`part_attributes` maps declared attributes into a part dictionary for correct
-BOM grouping. A type's `links` are `Conductor(a, b)`, `Screen(a, b)` and
-`Contact(a, b)` declarations over its own physical pins; each may map declared
-attributes to link attributes and supply fixed construction data, as
-`std/harness.star` does for cable cores.
+`ConductorType` is `ComponentType` for a conductor: it declares the two ends
+`a` and `b`, the net between them and the `conductor` aspect together, so
+the three cannot disagree. `domain = Line` makes it a tube.
 
-`CableType` and `Core` in `@pf/harness.star` define a cable's actual numbered
-conductors, colours, gauges, twist groups, shield groups, and drains. A definition
-can expose named ends with `pin_names = {"a": "A.1", "b": "B.1"}`; its instances
-then accept `Wire("W1", a = source, b = sink, length = mm(250))`, and `wire.a`
-accesses the original `A.1` port. The physical `pins` map and `tag` remain
-available. `awg(0..40)` records AWG directly; no
-AWG/mm² conversion is performed. `mm2()` remains supported. Pair membership
-creates no continuity; screens and drains have physical pins and links.
+`CableType` and `Core` in `@pf/harness.star` define a cable product: its
+numbered cores, colours, gauges, twist groups, screens and drains. A cable
+of several conductors is a module with one component per core, screen and
+drain; a cable of one core is a wire, one component with ends `a` and `b`.
+`pin_names = {"a1": "A.1", "b1": "B.1"}` gives a conductor end a parameter,
+so a sheet writes `a1 = ...`. `awg(0..40)` records AWG directly; no AWG to
+mm² conversion is performed. Pair membership creates no continuity. A screen
+and its drain are one potential at each end, and the cable exposes it once.
 See the [harness showcase](../examples/harnessing/README.md) and the
-[WireViz comparison](../work/wireviz-coverage.md) for examples and limitations.
+[WireViz comparison](../work/wireviz-coverage.md) for examples and
+limitations.
 
 ## Physical allocations
 
-`Component(pins={"A1": signal})` separates a physical pin designation from its
-connected net. Module IO continues to describe logical interfaces. The viewer
-resolves a module contact to descendant ports on the same direct net and shows
-the physical pin designation when that endpoint is unique. Net names appear
-on wires. The detail view provides a linked Pin / Net table grouped by component,
-including descendant pins for modules and all direct endpoints for connections.
-It retains logical socket names internally for symbols and grouping; drawing
-anchor numbers never allocate hardware pins. Ambiguous contacts retain their
-logical label and expose all physical endpoints in connection details.
+`Component(pins = {"A1": signal})` separates a physical pin designation from
+the net it is on. Module io describes logical interfaces. The viewer
+resolves a module contact to descendant ports on the same net and shows the
+physical pin designation when that endpoint is unique. Net names appear on
+wires. The detail view provides a linked Pin / Net table grouped by
+component. Drawing anchor numbers never allocate hardware pins.
 
-The generic connector and cable are component types, loaded with
-`load("@pf/generics.star", "Connector", "Cable")`; each call is one component
-whose pins are grouped by side (`face.*`, `back.*`) or end (`A.*`, `B.*`). The
-generic connector accepts `pinout`, a dictionary from every interface field
-to its physical contact designation:
+The generic connector and cable are loaded with
+`load("@pf/generics.star", "Connector", "Cable")`. A connector is one
+component whose pins are grouped by side, `face.*` and `back.*`, with one
+net per contact. It accepts `pinout`, a dictionary from every interface
+field to its physical contact designation:
 
 ```python
 Connector(name = "J1", ITF = Signals, face = mating, back = internal,
     gender = "female", pinout = {"enable": "7", "return_": "2"})
 ```
 
-Its component pins become `face.7`, `back.7`, `face.2`, and `back.2`. Both mating
-halves must declare the same assignment. Missing fields, duplicate designations,
-and disagreement between mating pinouts fail validation. Saved graphs also
-validate that each allocated face contact actually carries the declared field.
-Older graphs and connector calls without `pinout` keep logical contact names;
-a pair with only one allocated half fails rather than assuming a mapping.
+Its pins become `face.7`, `back.7`, `face.2`, and `back.2`. Missing fields
+and duplicate designations are errors. Two connectors whose faces sit on the
+same nets are a mated pair; whether their pinouts and genders agree is a
+finding for the manufacturing check, not an evaluation error.
 
-Cables accept `core_map` with the same field-to-designation shape and require
-`core_colours` keyed by physical core ID when allocated:
+A cable is a module with one core per interface field, from end `A` to end
+`B`. It accepts `core_map` with the same field-to-designation shape and
+requires `core_colours` keyed by physical core id when allocated:
 
 ```python
 Cable(name = "W1", ITF = Signals, A = source, B = destination,
     core_map = {"enable": "7", "return_": "2"},
-    core_colours = {"7": "GN", "2": "BN"})
+    core_colours = {"7": "GN", "2": "BN"}, length = mm(1200))
 ```
 
-Allocated core links record `core` and `circuit` alongside colour, gauge,
-and length. Without allocation, a `colours` list is taken in interface field
-order; with neither, the generic cable takes its core order from DIN 47100 and
-records `colour_scheme` in its part spec, so the inspector can say where the
-colours came from. A stated construction credits no scheme. Assignments are explicit design data, not manufacturer validation.
-The stand example's numbered terminal strips accept `positions` and reject
-positions outside their configured capacity. Unused positions contain spare
-through-terminals with the same continuity as allocated ones.
+Each core is a component, `W1/7`, with `colour`, `gauge`, `length` and,
+when allocated, `circuit`. Without allocation, a `colours` list is taken in
+interface field order; with neither, the generic cable takes its core order
+from DIN 47100 and records `colour_scheme` in its part, so the inspector can
+say where the colours came from. Assignments are explicit design data, not
+manufacturer validation.
 
-`pf connections SOURCE` emits JSON with `connections` (direct electrical nets,
-circuit names, component-pin endpoints, and a status) and `conductors` (every
-routed link: its component, role, kind, the exact port at each end, and its
-attributes). Status is
-`point_to_point`, `unconnected`, or `junction_requires_routing`. It never expands
-a transitive potential into invented wire runs or chooses an order for branches.
-Connector mating is included among the connection requirements. The report is
-not a cut list or a certification that every component has been physically
-allocated; legacy logical pins remain visible as authored.
+`pf connections SOURCE` emits JSON with `connections` and `conductors`.
+`connections` is what has to be joined: each electrical net between parts,
+its circuit name, the ports on it, and a status of `point_to_point`,
+`unconnected`, or `junction_requires_routing`. `conductors` is what joins
+them: one row per conductor, `from` what one end lands on `to` what the
+other does, with its attributes and, where a formboard places it, its
+`route`. A conductor inside another, the wire inside a wire with ferrules,
+is not a row of its own. The report never expands a potential into invented
+wire runs or chooses an order for branches.
 
-## Graph API
+## The records
 
 ```rust
-use pf_graph::{Attributes, Builder, Domain, InstanceKind, LinkRole};
+use pf_ir::{Design, Instance, InstanceKind, Net, Port};
 
-let mut b = Builder::new("plant", "plant.star")?;
-let a = b.net(Domain::Electrical, Some("supply"))?;
-let z = b.net(Domain::Electrical, Some("load"))?;
-b.begin_instance("W1", "Wire.star", InstanceKind::Component)?;
-b.port("a", &a)?;
-b.port("b", &z)?;
-b.link("a", "b", LinkRole::Conductor, Some("wire"), Attributes::new())?;
-b.end_instance()?;
-let graph = b.finish()?;
-# Ok::<(), pf_graph::GraphError>(())
+let mut design = Design::new("plant");
+design.instances.push(Instance::new("plant/W1", Some("plant"), InstanceKind::Component));
+for (pin, on) in [("a", "supply"), ("b", "load")] {
+    let net = format!("plant/net:{on}");
+    design.nets.push(Net { id: net.clone(), owner: "plant".into(), domain: "electrical".into(),
+        name: on.into(), ports: vec![], when: None });
+    design.ports.push(Port { id: format!("plant/W1:{pin}"), instance: "plant/W1".into(),
+        name: pin.into(), domain: "electrical".into(), net });
+}
+design.nets.push(Net { id: "plant/W1/net:a".into(), owner: "plant/W1".into(), domain: "electrical".into(),
+    name: "a".into(), ports: vec!["plant/W1:a".into(), "plant/W1:b".into()], when: None });
+design.validate()?;
+let derived = design.derive()?;
+assert_eq!(derived.nodes.len(), 1);
+# Ok::<(), pf_ir::IrError>(())
 ```
 
-`current_instance_mut()` exposes metadata for assembly, io, config, part, tag,
-properties, and future declarations. `bundle()` creates interface views over
-net/bundle references, including arrays and nested fields. `finish()` checks
-references and domains, derives nodes using union-find, rebuilds net port
-lists and edge markers, and orders records deterministically. It rejects open
-child scopes. The root stays open until `finish()`.
+A `Design` is plain public records: `instances`, `ports`, `nets`, and a
+`types` table the kernel stores unread. `validate()` checks the four
+invariants. `derive()` validates and returns the two derivations every
+consumer shares: `nodes`, ports joined transitively through nets, and
+`boundaries`, the ports inside and outside each io field of each module.
+`index()` gives instances by path, built once. `diff(&before, &after)`
+compares two designs, producing added, removed, and changed ids separately
+for instances, ports and nets. `Instance::derive` is how a tool writes a
+value nobody authored, with itself recorded as the source.
 
-`Design::validate()` checks authored records; it does not trust or check cached
-derived records. After reading external JSON, call `Design::derive_nodes()` to
-validate and reconstruct those records. `diff(&before, &after)` compares two
-canonical designs, producing added, removed, and changed IDs separately for
-instances, ports, nets, bundles, links, and nodes. Diagnostics are
-not graph objects and do not participate in this diff.
+Ids are opaque to consumers:
 
-IDs are opaque to consumers:
-
-| Record | ID rule |
+| Record | Id rule |
 |---|---|
 | Instance | `parent/local-name` |
 | Port | `instance:pin-name` |
-| Named net | `owner/net:name` |
-| Anonymous net | `owner/net#ordinal` |
-| Bundle | `bundle:instance:name` |
-| Link | `component/link#ordinal` |
-| Node | `node:` followed by the lexicographically smallest member net ID |
+| Net | `owner/net:name`, where the owner is a module, or a component for a net of its own |
+| Node | `node:` followed by one of its member nets' ids, chosen the same way on every build |
 
-Net owners are always modules, even when created inside a component. Anonymous
-net counters are local to each owner module; link counters are local to
-each component. Named nets do not consume anonymous ordinals. Local names
-cannot contain `/`, `:`, `#`, or control characters. Bundle separators use `:`
-so dots in instance or interface-field names cannot cause ID collisions.
+Local names cannot contain `/`, `:`, `#`, or control characters. Adding an
+unrelated node does not rename existing nodes; merging or splitting one can
+change its id. A component's ports are joined only by a net it declares, so
+a closed valve is two potentials, not one.
 
-Adding an unrelated node does not renumber existing nodes. Merging or splitting
-a node can change its representative ID, and inserting an anonymous net or
-link before existing anonymous records shifts their later ordinals. Prefer
-named nets and named child instances where variable-driven additions need
-stable identity. Nodes include isolated nets, and continuity never follows
-from a component's mere possession of multiple ports.
-
-The evaluator checks connector gender pairing, omitted required IO, and
-interface typing. The graph crate independently checks record references,
-ownership, and domains.
+A `design.json` is those records, the layout files the build read under
+`layouts`, and a `derived` section: nodes, boundaries, conductors, mates,
+arrangements, harnesses, findings and diagnostics. `derived` is recomputed
+on every build and ignored when a saved design is loaded, so it can never
+become input that contradicts the records it came from. A design written by
+the first kernel is refused with a message to rebuild it from its source.
 
 ## Checks
 
@@ -1069,15 +1012,17 @@ cargo build --locked -p pf-cli
 node --test viewer/app.test.mjs # headless Chromium, Node.js 22 in CI
 ```
 
-The graph integration tests build a cable between two connectors, assert the
-full node membership, round-trip JSON, add a core, check domain failures and
-cross-assembly continuity, and verify deterministic reconstruction. CLI tests
-exercise generated artifacts, HTML escaping, argument parsing, source errors,
-and preservation of previous output after evaluation fails. Evaluator tests
-cover the valve and cable fixtures, quantities, metadata, port handles,
-stable implicit net IDs, and invalid declarations with source locations.
-Module tests cover fresh instance/config state, load resolution, shared types,
-arrays, assemblies, connector pairing, and the fourteen-port acceptance fixture.
+The kernel's tests build designs by hand: each invariant, nodes through
+nets of several pins, boundaries with several ports inside, the diff, and a
+tool's derived values. The assemblies, harness, cabinet and checks crates
+are tested the same way, over hand-built records. CLI tests exercise
+generated artifacts, HTML escaping, argument parsing, source errors, layout
+files, and preservation of previous output after evaluation fails. Evaluator
+tests cover components and their nets, quantities, aspects, port handles,
+naming by assignment, stable net ids, and invalid declarations with source
+locations. Module tests cover fresh instance and config state, load
+resolution, shared types, arrays, assemblies, conductors, derived mates, and
+the fourteen-port acceptance fixture.
 
 Phase 4 tests cover root config typing and isolation, the one-to-two probe
 expansion with preserved existing nodes, BOM counts and assembly ownership,
@@ -1112,13 +1057,13 @@ scope, theme and provider; rendering errors produce a failing exit status. See t
 The canonical default graph is checked against `tests/fixtures/stand-1.json`.
 If an intentional graph change breaks the golden test, build to a temporary
 output, review the graph delta, and then replace the golden JSON explicitly.
-CI never regenerates it. Rejection fixtures under `tests/fixtures/reject/`
-cover incompatible interfaces, unresolved conductors, cross-domain links,
-connector gender/interface failures, unknown arguments, missing config,
-representation bindings, and a layout on something that is not an assembly;
-the other evaluator tests cover the remaining v0 declaration and resolver
-errors. Software/channel, current/gauge, fluid pressure/medium, and device
-address rules from the design notes remain outside this implementation.
+CI never regenerates it; `PF_UPDATE_GOLDEN=1` writes it locally. Rejection
+fixtures under `tests/fixtures/reject/` cover incompatible interfaces, nets
+that cross domains, connector interface failures, unknown arguments, missing
+config, and representation bindings, geometry and units; the other evaluator
+tests cover the remaining declaration and resolver errors. Software
+channels, current and gauge, fluid pressure and medium, and device address
+rules from the design notes remain outside this implementation.
 
 See [third-party notices](viewer/THIRD_PARTY.md) for the pinned layout library,
 source archive, checksum, and license. Browser test dependencies are locked

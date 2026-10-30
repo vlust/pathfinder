@@ -25,7 +25,10 @@ fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> s
             if name != ".git" && name != "target" {
                 snapshot(&path, output, files)?;
             }
-        } else if path.extension().is_some_and(|ext| ext == "star") {
+        } else if path.extension().is_some_and(|ext| ext == "star")
+            || path.to_string_lossy().ends_with(pf_harness::FILE_SUFFIX)
+            || path.to_string_lossy().ends_with(pf_cabinet::FILE_SUFFIX)
+        {
             let mut hash = DefaultHasher::new();
             // A removed or temporarily unreadable file is a change too.
             fs::read(&path).map_err(|e| e.kind()).hash(&mut hash);

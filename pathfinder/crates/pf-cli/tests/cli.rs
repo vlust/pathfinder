@@ -84,7 +84,8 @@ fn built(source: &Path, config: &[(&str, Value)]) -> Built {
     };
     let evaluated =
         pf_eval::evaluate_with_options(source, &options).unwrap_or_else(|error| panic!("{error}"));
-    pf_cli::derive(evaluated.design, evaluated.diagnostics).unwrap()
+    let layouts = pf_cli::layouts(&evaluated).unwrap();
+    pf_cli::derive_with(evaluated.design, evaluated.diagnostics, layouts).unwrap()
 }
 
 fn read(path: &Path) -> Value {
@@ -845,12 +846,18 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["component"] == "plant/W-FIELD-1/W1/3")
+        .find(|row| row["conductor"] == "plant/W-FIELD-1/W1/3")
         .unwrap();
-    // Each end is the one port the core reaches, not a list of candidates.
+    // One row per conductor: from what one end lands on to what the other
+    // does, with the conductor's own facts.
     assert_eq!(core["type"], "pf.Core");
-    assert_eq!(core["a"]["port"], "plant/W-FIELD-1/W1/3:a");
-    assert_eq!(core["b"]["pin"], "b");
+    assert_eq!(core["from"]["end"], "a");
+    assert_eq!(
+        core["from"]["lands"],
+        json!([{"port": "plant/W-FIELD-1/X1:back.3", "instance": "plant/W-FIELD-1/X1", "pin": "back.3"}])
+    );
+    assert_eq!(core["to"]["net"], "plant/W-FIELD-1/net:B.fill_out");
+    assert_eq!(core["to"]["lands"][0]["port"], "plant/W-FIELD-1/E1/3:core");
     assert_eq!(core["attributes"]["circuit"], "fill_out");
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();
@@ -867,6 +874,15 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
             .len(),
         3
     );
+    // A conductor is what says it is one. Two pins and a net between them
+    // is a terminal as much as a wire, with or without a length.
+    assert!(report["conductors"].as_array().unwrap().is_empty());
+    let link = pf_eval::evaluate_source(
+        "plant.star",
+        "Component(\"K\", pins = {\"1\": None, \"2\": None}, nets = [[\"1\", \"2\"]], attributes = {\"length\": mm(40)})",
+    )
+    .unwrap();
+    let report = pf_cli::connections(&pf_cli::derive(link.design, vec![]).unwrap());
     assert!(report["conductors"].as_array().unwrap().is_empty());
 }
 
@@ -953,7 +969,7 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
     let of = |path: &str| {
         conductors
             .iter()
-            .find(|row| row["component"] == path)
+            .find(|row| row["conductor"] == path)
             .unwrap_or_else(|| panic!("no conductor {path}"))
     };
     assert_eq!(of("plant/DATA-LINK/W1/S")["type"], "pf.Screen");
@@ -1032,11 +1048,11 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     assert!(output.status.success(), "an unchecked design still builds");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(
-        text.contains("not validated: stated requirements were not checked"),
+        text.contains("not validated: some checks could not conclude"),
         "{text}"
     );
     assert!(
-        text.contains("0 passed, 0 failed, 3 insufficient"),
+        text.contains("16 passed, 0 failed, 2 insufficient"),
         "{text}"
     );
     assert!(
@@ -1045,19 +1061,55 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     );
     assert!(!text.contains("all applicable checks passed"), "{text}");
 
-    // A design that states nothing has had nothing applied to it, which is
-    // not a pass either. Connector fit and wire fit are checks; no check
-    // engine is part of this build.
-    for quiet in ["harnessing/plant.star", "stand-1-configurable/plant.star"] {
-        let text = String::from_utf8(cli(&["check"], &example(quiet)).stdout).unwrap();
-        assert!(text.contains("no engineering checks applied"), "{text}");
-        assert!(!text.contains("all applicable checks passed"), "{text}");
-    }
+    // Connector fit and wire fit are checks too: a pair whose housings do not
+    // name each other fails, and a cavity no wire reaches is not applicable.
+    let reviewed = cli(&["check"], &example("validation-review/plant.star"));
+    let text = String::from_utf8(reviewed.stdout).unwrap();
+    assert!(
+        text.contains("checks failed: 1 passed, 1 failed, 0 insufficient, 11 not applicable"),
+        "{text}"
+    );
+    assert!(
+        text.contains("demo-4/plug/B does not state that it mates with demo-4/receptacle/A"),
+        "{text}"
+    );
+
+    // A harness nobody laid out is an open question, said once per harness.
+    let text = String::from_utf8(cli(&["check"], &stand()).stdout).unwrap();
+    assert!(
+        text.contains("not validated: some checks could not conclude"),
+        "{text}"
+    );
+    assert!(
+        text.contains("plant/W-FIELD-1 has no formboard (harness.formboard.json), so where its 8 conductors run is not recorded"),
+        "{text}"
+    );
     let findings = cli(&["findings"], &source);
     let rows: Value = serde_json::from_slice(&findings.stdout).unwrap();
-    let rows = rows.as_array().unwrap();
-    assert_eq!(rows.len(), 3);
-    assert!(rows.iter().all(|row| row["outcome"] == "insufficient"));
+    // The three stated requirements come first; what the cabinet's layout
+    // concluded follows them.
+    // The limit on cable length and the isolation of two potentials are
+    // verified from the design. Nothing here computes a voltage drop, so
+    // that one stays open: a requirement nobody checks is never a pass.
+    let rows = &rows.as_array().unwrap()[..3];
+    let stated: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row["check"].as_str().unwrap(),
+                row["outcome"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        stated,
+        [
+            ("max-length", "pass"),
+            ("isolated", "pass"),
+            ("voltage-drop", "insufficient")
+        ]
+    );
+    assert_eq!(rows[0]["message"], "every subject is at most 5000 mm");
     assert_eq!(rows[0]["subjects"].as_array().unwrap().len(), 4);
     assert_eq!(rows[1]["domains"], json!(["electrical"]));
 }
@@ -1176,4 +1228,313 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
     .unwrap()
     .unwrap();
     assert_eq!(assembly.kind, pf_assemblies::AssemblyKind::Harness);
+}
+
+#[test]
+fn a_cabinet_sheet_builds_on_its_own_with_its_layout() {
+    // Built alone, the sheet is the root and is named after its file; the
+    // layout beside it names the cabinet as the plant does, and still applies.
+    for sheet in ["cabinet", "empty", "nested-cabinet"] {
+        let output = cli(
+            &["check"],
+            &example(&format!("assembly-placements/{sheet}.star")),
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
+    // The split harness has a board; its four neighbours have none.
+    let source = example("harnessing/plant.star");
+    let graph = built(&source, &[]);
+    let harnesses = &graph.derived.harnesses;
+    assert_eq!(harnesses.len(), 1);
+    let split = &harnesses[0];
+    assert_eq!(split.assembly, "plant/SPLIT-HARNESS");
+    assert_eq!(
+        split.segments["S1"].carries,
+        ["W1", "W4", "W5", "W6"].map(|wire| format!("plant/SPLIT-HARNESS/{wire}"))
+    );
+    assert!(graph.layouts.formboards.contains_key("split-harness.star"));
+    let finding = |id: &str| {
+        let found = graph.derived.findings.iter().find(|f| f.id == id);
+        found.unwrap_or_else(|| panic!("no finding {id}"))
+    };
+    let short = finding("route-length:plant/SPLIT-HARNESS/W5");
+    assert_eq!(short.outcome, pf_assemblies::Outcome::Fail);
+    assert_eq!(
+        short.message,
+        "W5 is cut 900 mm and routed 1100 mm: 200 mm short"
+    );
+    assert_eq!(
+        finding("route-membership:plant/DATA-LINK").outcome,
+        pf_assemblies::Outcome::Insufficient
+    );
+    // Which wire is in which cavity is read from each contact's own net.
+    let fit = |cavity: &str| finding(&format!("contact-wire:plant/MATED-PAIR/X1:{cavity}"));
+    assert_eq!(fit("1").outcome, pf_assemblies::Outcome::Pass);
+    assert_eq!(
+        fit("2").message,
+        "cavity 2: 2.5 mm2 is not among the accepted sizes (0.5 mm2, 0.75 mm2); 3.4 mm insulation is outside the accepted 1.3–2.1 mm"
+    );
+    assert_eq!(fit("3").outcome, pf_assemblies::Outcome::Insufficient);
+    assert_eq!(fit("4").message, "no contact is stated for cavity 4");
+    let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
+    assert!(
+        text.contains("checks failed: 13 passed, 3 failed, 6 insufficient"),
+        "{text}"
+    );
+    assert!(text.contains("Fail plant/SPLIT-HARNESS/W5"), "{text}");
+
+    // The cut list and the connection table say where each cut runs.
+    let cuts = pf_cli::cutlist(&graph);
+    let cut = |path: &str| {
+        cuts.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["instance"] == path)
+            .unwrap()
+    };
+    assert_eq!(
+        cut("plant/SPLIT-HARNESS/W5")["route"],
+        json!({"segments": ["S1", "S3"], "length": {"value": 1100.0, "unit": "mm"}})
+    );
+    assert_eq!(cut("plant/DATA-LINK/W1").get("route"), None);
+    let table = pf_cli::connections(&graph);
+    let row = table["conductors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["conductor"] == "plant/SPLIT-HARNESS/W1")
+        .unwrap();
+    assert_eq!(row["route"]["segments"], json!(["S1", "S4"]));
+
+    // A cable is one route for all its cores, with its free end where the
+    // board places the cable itself.
+    let showcase = built(&example("stand-showcase/plant.star"), &[]);
+    let field = &showcase.derived.harnesses[0];
+    let w1 = field
+        .routes
+        .iter()
+        .find(|r| r.carrier == "plant/W-FIELD-1/W1")
+        .unwrap();
+    assert_eq!(w1.conductors.len(), 6, "four cores, a screen and its drain");
+    assert_eq!(
+        (w1.from.as_deref(), w1.to.as_deref()),
+        (Some("X1"), Some("W1"))
+    );
+    assert_eq!((w1.length, w1.cut), (Some(5000.0), Some(5500.0)));
+    assert_eq!(field.segments["TRUNK"].carries.len(), 16);
+
+    // The board is input, kept in the build, so a saved build derives the
+    // same routes without the file.
+    let output = Output::new();
+    let saved = output.0.join("design.json");
+    fs::create_dir_all(&output.0).unwrap();
+    fs::write(&saved, serde_json::to_string(&graph).unwrap()).unwrap();
+    let again = cli(&["findings"], &saved);
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&again.stdout).unwrap(),
+        serde_json::to_value(&graph.derived.findings).unwrap()
+    );
+}
+
+#[test]
+fn a_formboard_that_does_not_read_fails_by_name_and_a_missing_instance_is_a_warning() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(
+        &root,
+        "load(\"@pf/components.star\", \"ConductorType\")\n\
+        x = Component(\"X1\", pins = {\"1\": None})\n\
+        ConductorType(\"t.Wire\")(\"W1\", a = x[\"1\"])\nHarness()",
+    )
+    .unwrap();
+    let board = project.0.join("plant.formboard.json");
+    let build = |file: &str| {
+        fs::write(&board, file).unwrap();
+        let output = cli(&["check"], &root);
+        (
+            output.status.success(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (ok, error) = build(
+        r#"{"units": "mm", "nodes": {"N": {"instance": "X9", "at": [0, 0]}}, "segments": {}}"#,
+    );
+    // The same board serves every configuration of its sheet, so a node
+    // for something this build left out is said and not refused.
+    assert!(ok, "{error}");
+    assert!(
+        error.contains(
+            "Warning plant.formboard.json: node N places X9, which plant does not contain"
+        ),
+        "{error}"
+    );
+    let (ok, error) = build(r#"{"units": "mm", "nodes": {}, "segments": {}, "carries": []}"#);
+    assert!(!ok);
+    assert!(
+        error.contains("plant.formboard.json") && error.contains("unknown field `carries`"),
+        "{error}"
+    );
+    let (ok, error) = build(
+        r#"{"units": "mm", "nodes": {"N": {"instance": "X1", "at": [0, 0]}}, "segments": {}}"#,
+    );
+    assert!(ok, "{error}");
+}
+
+#[test]
+fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
+    let graph = built(&example("cabinet-io/plant.star"), &[]);
+    let cabinets = &graph.derived.arrangements;
+    assert_eq!(cabinets.len(), 1);
+    let cab = &cabinets[0];
+    assert_eq!(
+        (cab.assembly.as_str(), cab.measured),
+        ("plant/CAB-IO", true)
+    );
+    // Sixteen blocks side by side by their own datasheet widths.
+    assert_eq!(cab.rails["R2"].used, Some(84.2));
+    assert_eq!(
+        cab.unplaced,
+        ["plant/CAB-IO/ENCLOSURE", "plant/CAB-IO/X1.J"]
+    );
+    let finding = |id: &str| {
+        let found = graph.derived.findings.iter().find(|f| f.id == id);
+        found.unwrap_or_else(|| panic!("no finding {id}"))
+    };
+    assert_eq!(
+        finding("wire-length:plant/CAB-IO/W-K1").message,
+        "W-K1 is 180 mm and has 153 mm to cover between X1.L and K1: 27 mm to spare"
+    );
+    // The end cap's part states no width, so its rail's fill is not known.
+    assert_eq!(
+        finding("rail-fill:plant/CAB-IO#R1").outcome,
+        pf_assemblies::Outcome::Insufficient
+    );
+    assert!(graph.layouts.placements.contains_key("cabinet.star"));
+
+    // A layout that only orders a drawing computes nothing, and says what
+    // it leaves out.
+    let review = built(&example("assembly-placements/plant.star"), &[]);
+    let at = |path: &str| {
+        review
+            .derived
+            .arrangements
+            .iter()
+            .find(|a| a.assembly == path)
+            .unwrap()
+    };
+    assert_eq!(at("plant/CAB-1").unplaced, ["plant/CAB-1/UNPLACED"]);
+    assert_eq!(at("plant/NESTED").unplaced, ["plant/NESTED/BANK/X2"]);
+    assert!(at("plant/EMPTY").placed.is_empty());
+    // One board sheet, two instances, one layout.
+    assert_eq!(
+        at("plant/PCB-PLACED").placed.len(),
+        at("plant/CAB-1/PCB-1").placed.len()
+    );
+    assert!(review.derived.arrangements.iter().all(|a| !a.measured));
+    assert!(review.derived.findings.is_empty());
+}
+
+#[test]
+fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Attribute\")\n\
+        Block = ComponentType(\"t.Block\", pins = {\"p\": Net}, part = Part(kind = \"block\", width = mm(10)))\n\
+        Wire = ConductorType(\"t.Wire\", attributes = {\"length\": Attribute(mm)}, part = Part(kind = \"wire\"))\n\
+        a = Block(\"A\")\nb = Block(\"B\")\n\
+        Wire(\"W1\", a = a.p, b = b.p)\nCabinet()").unwrap();
+    fs::write(
+        project.0.join("plant.layout.json"),
+        r#"{"units": "mm",
+        "rails": {"R": {"at": [0, 0], "length": 200}},
+        "placements": {"A": {"rail": "R", "offset": 0}, "B": {"rail": "R", "offset": 120}}}"#,
+    )
+    .unwrap();
+    let graph = built(&root, &[]);
+    let wire = graph.design.instance("plant/W1").unwrap();
+    assert_eq!(
+        wire.attributes["length"],
+        json!({"value": 120.0, "unit": "mm"})
+    );
+    assert_eq!(
+        serde_json::to_value(&wire.provenance).unwrap(),
+        json!({"length": {"origin": "derived", "tool": "pf-cabinet"}})
+    );
+    // Everything downstream reads it as the wire's length.
+    assert_eq!(
+        pf_cli::cutlist(&graph)[0]["length"],
+        json!({"value": 120.0, "unit": "mm"})
+    );
+    assert_eq!(
+        pf_cli::connections(&graph)["conductors"][0]["attributes"]["length"]["value"],
+        120.0
+    );
+    assert_eq!(
+        graph.derived.findings[1].outcome,
+        pf_assemblies::Outcome::NotApplicable
+    );
+
+    // A saved build carries the value and the layout. Built again it is the
+    // same build: the value is derived afresh, never read as authored.
+    let saved = project.0.join("design.json");
+    fs::write(&saved, serde_json::to_string(&graph).unwrap()).unwrap();
+    let output = Output::new();
+    let again = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["build"])
+        .arg(&saved)
+        .arg("-o")
+        .arg(&output.0)
+        .output()
+        .unwrap();
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert_eq!(
+        read(&output.0.join("design.json")),
+        serde_json::to_value(&graph).unwrap()
+    );
+
+    // A layout that places what this build left out says so and builds.
+    // One that does not read fails, and names the file.
+    fs::write(
+        project.0.join("plant.layout.json"),
+        r#"{"placements": {"Z": {"at": [0, 0]}}}"#,
+    )
+    .unwrap();
+    let warned = cli(&["check"], &root);
+    let error = String::from_utf8(warned.stderr).unwrap();
+    assert!(warned.status.success(), "{error}");
+    assert!(
+        error.contains("Warning plant.layout.json: Z is placed, and plant does not contain it"),
+        "{error}"
+    );
+    fs::write(
+        project.0.join("plant.layout.json"),
+        r#"{"units": "furlongs", "placements": {}}"#,
+    )
+    .unwrap();
+    let failed = cli(&["check"], &root);
+    let error = String::from_utf8(failed.stderr).unwrap();
+    assert!(!failed.status.success());
+    assert!(
+        error.contains("plant.layout.json") && error.contains("a measured layout is in mm"),
+        "{error}"
+    );
 }
