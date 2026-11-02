@@ -499,7 +499,7 @@ pub fn arrange(
             at
         };
         for conductor in conductors {
-            if conductor.inside.is_some() || owner(&index, &conductor.instance) != Some(path) {
+            if owner(&index, &conductor.instance) != Some(path) {
                 continue;
             }
             let wire = named(&conductor.instance);

@@ -12,6 +12,7 @@ mod findings;
 mod landing;
 mod mating;
 mod potentials;
+mod terminations;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,6 +26,7 @@ pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
 pub use landing::{landings, Form, Insulation, Landing, Size, Unlimited};
 pub use mating::{mates, Face, Gender, HousingRole, Mate, Mating, Quantity};
 pub use potentials::{groups, joining, potentials, Group, Joining, Potential};
+pub use terminations::{assembly_of, terminations, Stated, Termination, Terminations};
 
 /// An aspect that does not say what its owner expects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,5 +257,8 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
     conductors(design)?;
     joining(design)?;
     landings(design)?;
+    for instance in &design.instances {
+        aspect::<Terminations>(instance, "terminations")?;
+    }
     mates(design).map(|_| ())
 }

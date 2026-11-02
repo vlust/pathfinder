@@ -72,7 +72,6 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
     let routes = routes(harnesses);
     let conductors: Vec<_> = conductors
         .iter()
-        .filter(|conductor| conductor.inside.is_none())
         .map(|conductor| {
             let instance = index.instance(&conductor.instance);
             let mut row = json!({"conductor": conductor.instance,

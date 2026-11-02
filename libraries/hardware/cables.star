@@ -8,8 +8,9 @@ Belden9842 = CableType("hardware.Belden9842",
     pin_names = {"a1": "A.1", "a2": "A.2", "a3": "A.3", "a4": "A.4",
                  "b1": "B.1", "b2": "B.2", "b3": "B.3", "b4": "B.4",
                  "aS": "A.S", "bS": "B.S"},
-    cores = {"1": Core("WHBU", awg(24)), "2": Core("BUWH", awg(24)),
-             "3": Core("WHOG", awg(24)), "4": Core("OGWH", awg(24))},
+    # The datasheet's conductors are 24 AWG stranded (7x32) tinned copper.
+    cores = {"1": Core("WHBU", awg(24), stranding = "stranded"), "2": Core("BUWH", awg(24), stranding = "stranded"),
+             "3": Core("WHOG", awg(24), stranding = "stranded"), "4": Core("OGWH", awg(24), stranding = "stranded")},
     pairs = {"P1": ["1", "2"], "P2": ["3", "4"]},
     screens = {"S": {"cores": ["1", "2", "3", "4"], "layers": ["foil", "braid"], "drain": "D", "drain_gauge": awg(24)}},
     jacket = "PVC", part = {"manufacturer": "Belden", "mpn": "9842"},
@@ -34,6 +35,9 @@ HookupWire = ConductorType("hardware.HookupWire",
         "colour": Attribute(str, required = True),
         "gauge": Attribute(mm2, required = True),
         "length": Attribute(mm),
+        # Hook-up wire for a cabinet is fine-stranded, so its ends take
+        # ferrules.
+        "stranding": Attribute(str, default = "fine", allowed = ["solid", "stranded", "fine"]),
     },
     part = {"kind": "wire"},
     doc = """One generic hook-up wire, for wiring inside an enclosure.
@@ -50,7 +54,7 @@ def hookup_wire(colour, gauge = mm2(0.5)):
     remains an engineering step.
     """
     return CableType("hardware.HookupWire%s%s" % (colour, str(gauge.value).replace(".", "")),
-        cores = {"1": Core(colour, gauge)}, part = {"kind": "wire"})
+        cores = {"1": Core(colour, gauge, stranding = "fine")}, part = {"kind": "wire"})
 
 # Three wires that differ only in what is known about them, for demonstrating
 # what a contact check can and cannot conclude. Their insulation diameters are

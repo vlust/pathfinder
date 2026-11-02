@@ -18,8 +18,8 @@ function written({root='p',instances=[],ports=[],nets=[],types={},derived={}}={}
     derived:{nodes:[],boundaries:[],conductors:[],mates:[],findings:[],...derived}};
 }
 // A conductor as the build derives it: both ends resolved to the nets they sit on.
-const conductor=(instance,a,b,attributes={},inside)=>({instance,
-  a:{name:'a',net:a,lands:[]},b:{name:'b',net:b,lands:[]},attributes,...(inside?{inside}:{})});
+const conductor=(instance,a,b,attributes={})=>({instance,
+  a:{name:'a',net:a,lands:[]},b:{name:'b',net:b,lands:[]},attributes});
 
 test('opening a leaf preserves its own component and ports through domain filtering',()=>{
   const leaf = design.instances.find(one => one.kind === 'component' && idx.instancePorts.get(one.path)?.length);
@@ -97,9 +97,12 @@ test('derived potentials span cabinet, contacts, harness, terminals, and field c
   const node=id=>idx.netNode.get(idx.ports.get(id).net);
   const probe=node('plant/TT-101:1');
   assert.equal(probe.id,node('plant/CAB-1/A_RTD:1').id,'probe wiring reaches the card');
-  assert.equal(probe.ports.length,16);
-  assert.equal(probe.nets.filter(net=>!idx.joins.has(net)).length,8,'eight nets between parts');
-  assert.equal(probe.nets.length,15,'and the nets inside the parts it runs through');
+  // A ferrule is how a core's end is finished, not a part with pins: the
+  // core lands on the junction-box terminal itself.
+  assert.equal(probe.ports.length,14);
+  assert.equal(probe.nets.filter(net=>!idx.joins.has(net)).length,7,'seven nets between parts');
+  assert.equal(probe.nets.length,13,'and the nets inside the parts it runs through');
+  assert(probe.ports.includes('plant/W-FIELD-1/W1/7:b')&&probe.ports.includes('plant/JB-1/X2/7:a'));
   assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:b').id,'closed equipment is not continuity');
   assert.notEqual(node('plant/FV-201:a').id,node('plant/FV-201:A1').id,'domains never share a potential');
   assert.equal(node('plant/PR-100:outlet').id,node('plant/FV-201:a').id,'a tube joins the ports at its ends');
@@ -149,8 +152,9 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   const cores=harnessView.edges.filter(e=>e.carrier==='plant/W-FIELD-1/W1');
   assert.equal(cores.length,8,'every core of the harness cable is its own line');
   assert(cores.every(e=>e.count===1&&e.label.startsWith('W1 · ')));
-  assert.equal(harnessView.edges.length,24,'8 leads in, 8 cores, 8 crimped ends out');
-  assert(harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/E1'),'lead ends are a declared place, not a line');
+  assert.equal(harnessView.edges.length,16,'8 leads in, 8 cores out to the leads');
+  assert(cores.every(e=>e.b.startsWith('socket:@boundary:jb:')),'each core is itself a lead: its crimped end is a termination, not a place');
+  assert.deepEqual(harnessView.boxes.filter(b=>!b.boundary).map(b=>b.id),['plant/W-FIELD-1/X1']);
   const cableSheet=PF.project(idx,'plant/W101');
   // A cable is a module of cores. Drawn on its own, folding every core away
   // would leave only the sheet's edges, so its cores stay boxes.
@@ -215,11 +219,11 @@ test('identity uses authored metadata and never borrows a wrapper child type',()
   assert.equal(PF.identity(idx.instances.get('plant/FV-201')).type,'Solenoid valve');
   // A wrapper module with its presentation cleared is a module, whatever its
   // children are.
-  const leads=structuredClone(idx.instances.get('plant/W-FIELD-1/E1'));
-  delete leads.aspects.presentation;
-  assert.equal(PF.identity(leads).type,'Module');
-  leads.aspects.presentation={kind:'connector',purpose:'Male field connector'};
-  assert.deepEqual(PF.identity(leads),{type:'Connector',purpose:'Male field connector'});
+  const strip=structuredClone(idx.instances.get('plant/CAB-1/X1'));
+  delete strip.aspects.presentation;
+  assert.equal(PF.identity(strip).type,'Module');
+  strip.aspects.presentation={kind:'connector',purpose:'Male field connector'};
+  assert.deepEqual(PF.identity(strip),{type:'Connector',purpose:'Male field connector'});
   // A generic connector is a component and says what it is through its part.
   assert.deepEqual(PF.identity(idx.instances.get('plant/W-FIELD-1/X1')),{type:'Connector',purpose:'male mating connector'});
   assert.equal(PF.identity({kind:'component',aspects:{presentation:{kind:4,purpose:[]}}}).type,'Component');
@@ -251,7 +255,7 @@ test('domains filter contacts and connections without changing identity or conne
   assert(!PF.projectConnectivity(idx,'plant',['fluidic']).boxes.some(box=>box.id==='plant/CAB-1'));
   assert(PF.projectConnectivity(idx,'plant',['electrical']).boxes.some(box=>box.id==='plant/CAB-1'));
   assert.equal(PF.stable(design),before);
-  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,16,'a lens never changes a potential');
+  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,14,'a lens never changes a potential');
 });
 
 test('a domain set filters presentation only, and all four states are meaningful',()=>{
@@ -276,7 +280,7 @@ test('a domain set filters presentation only, and all four states are meaningful
     'everything left is classified in neither domain');
   assert.equal(neither.hidden.boxes,both.boxes.length-neither.boxes.length,'what is hidden is counted, not forgotten');
   assert.equal(PF.stable(design),before,'no filter writes to the graph');
-  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,16,
+  assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,14,
     'and no filter changes a potential');
   // Unknown or hostile domain names are not a third domain.
   assert.deepEqual([...PF.domainSet(['electrical','__proto__','plumbing'])],['electrical']);
@@ -351,9 +355,10 @@ test('a build carries where each io is reached and which connectors mate, derive
   assert.deepEqual(x10.outside,['plant/W-FIELD-1/X1:face.3']);
   assert.equal(idx.ports.get(x10.inside[0]).net,x10.net,'a boundary names the net its ports are actually on');
   // The junction box is reached at a terminal, and the harness lands a
-  // ferrule on it: the same derivation, with no entry or re-export rule.
+  // core on it, its ferrule a termination rather than a pin: the same
+  // derivation, with no entry or re-export rule.
   const field = reach('plant/JB-1','field.fill_out');
-  assert.deepEqual([field.inside,field.outside],[['plant/JB-1/X2/3:a'],['plant/W-FIELD-1/E1/3:lead']]);
+  assert.deepEqual([field.inside,field.outside],[['plant/JB-1/X2/3:a'],['plant/W-FIELD-1/W1/3:b']]);
   // The harness sees the cabinet's connector from its own side of that net.
   assert.deepEqual(reach('plant/W-FIELD-1','cab.fill_out').inside,['plant/W-FIELD-1/X1:face.3']);
   assert.equal(design.derived.boundaries.filter(one=>one.module==='plant/CAB-1').length,8);
@@ -425,7 +430,7 @@ test('the physical projection makes carriers connections and keeps their members
   assert.equal(ends.length,2);
   assert.deepEqual(ends.map(end=>end.at),['plant/CAB-1','plant/JB-1']);
   assert.deepEqual(ends.map(end=>PF.boundaryName(idx.boundaries.get(end.atAccess))),['X10.face','X2.a']);
-  assert.deepEqual(ends.map(end=>PF.boundaryName(end.access)),['X1.face','E1.b'],
+  assert.deepEqual(ends.map(end=>PF.boundaryName(end.access)),['X1.face','W-FIELD-1.jb'],
     'and the carrier keeps its own end as well as the one it reaches');
   // What lands on a boundary is recorded from both sides, and says nothing
   // about whether the two housings mate.
@@ -1288,35 +1293,32 @@ test('two builds compare record by record',()=>{
   assert(merged.joins.has('p/CAB/X10/net:1'));
 });
 
-test('a conductor is drawn as a line, component or module, and a terminal is not',()=>{
+test('a conductor is drawn as a line or component, and a terminal is not',()=>{
   const port=(instance,name,net)=>({id:`${instance}:${name}`,instance,name,domain:'electrical',net});
   const two=(path,a,b)=>({id:`${path}/net:${a}`,owner:path,domain:'electrical',name:a,ports:[`${path}:${a}`,`${path}:${b}`]});
   const component=(path,aspects={},attributes={})=>({path,parent:path.slice(0,path.lastIndexOf('/')),kind:'component',aspects,attributes});
   const ends={a:'a',b:'b'};
+  const ferrule={kind:'ferrule',spec:'0.5 mm2'};
   const raw=written({
     instances:[{path:'p',kind:'module'},
       component('p/A'),component('p/B'),component('p/C'),
       component('p/K1'),
       component('p/W1',{conductor:ends},{colour:'RD'}),
-      {path:'p/W2',parent:'p',kind:'module',io:{A:'p/net:n3',B:'p/net:n4'},aspects:{conductor:{a:'A',b:'B'}}},
-      component('p/W2/FA'),component('p/W2/FB'),
-      component('p/W2/W',{conductor:ends},{colour:'BU'})],
+      component('p/W2',{conductor:ends},{colour:'BU'})],
     ports:[port('p/A','1','p/net:n1'),port('p/B','1','p/net:n2'),port('p/B','2','p/net:n3'),port('p/C','1','p/net:n4'),
       port('p/C','2','p/net:n6'),
       port('p/W1','a','p/net:n1'),port('p/W1','b','p/net:n2'),
       port('p/K1','a','p/net:n5'),port('p/K1','b','p/net:n6'),port('p/A','2','p/net:n5'),
-      port('p/W2/FA','a','p/net:n3'),port('p/W2/FA','b','p/W2/net:ca'),
-      port('p/W2/FB','a','p/net:n4'),port('p/W2/FB','b','p/W2/net:cb'),
-      port('p/W2/W','a','p/W2/net:ca'),port('p/W2/W','b','p/W2/net:cb')],
+      port('p/W2','a','p/net:n3'),port('p/W2','b','p/net:n4')],
     nets:[...['n1','n2','n3','n4','n5','n6'].map(name=>({id:`p/net:${name}`,owner:'p',domain:'electrical',name})),
-      ...['ca','cb'].map(name=>({id:`p/W2/net:${name}`,owner:'p/W2',domain:'electrical',name})),
-      ...['p/W1','p/K1','p/W2/FA','p/W2/FB','p/W2/W'].map(path=>two(path,'a','b'))],
-    // The wire inside a wire with ferrules is part of that one conductor.
+      ...['p/W1','p/K1','p/W2'].map(path=>two(path,'a','b'))],
+    // A wire with ferrules crimped on is still one conductor: the ferrules
+    // are terminations of its ends, with no pin or net of their own.
     derived:{conductors:[conductor('p/W1','p/net:n1','p/net:n2',{colour:'RD'}),
-      conductor('p/W2','p/net:n3','p/net:n4',{colour:'BU'}),
-      conductor('p/W2/W','p/W2/net:ca','p/W2/net:cb',{colour:'BU'},'p/W2')]}});
+      conductor('p/W2','p/net:n3','p/net:n4',{colour:'BU'})],
+      terminations:['a','b'].map(end=>({module:'p',form:'ferrule',ends:[`p/W2:${end}`],parts:[ferrule],origin:'authored',assembly:'p'}))}});
   const idx=PF.index(raw);
-  assert.deepEqual(['p/W1','p/K1','p/W2','p/W2/FA','p/W2/W'].map(path=>PF.carries(idx,path)),[true,false,true,false,true],
+  assert.deepEqual(['p/W1','p/K1','p/W2'].map(path=>PF.carries(idx,path)),[true,false,true],
     'what conducts is what says it does');
   const view=PF.project(idx,'p'), boxes=view.boxes.map(box=>box.id);
   assert(!boxes.includes('p/W1'),'a wire is a line');

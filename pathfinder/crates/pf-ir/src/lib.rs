@@ -23,7 +23,7 @@ pub const IR_VERSION: u32 = 2;
 
 /// Aspect names the kernel knows. Any other aspect needs a namespaced key,
 /// `library.name`, so it says which library owns it. Contents are never read.
-pub const ASPECTS: [&str; 10] = [
+pub const ASPECTS: [&str; 11] = [
     "part",
     "assembly",
     "conductor",
@@ -34,6 +34,7 @@ pub const ASPECTS: [&str; 10] = [
     "requirements",
     "wiring",
     "realized",
+    "terminations",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -122,7 +122,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(String::from_utf8_lossy(&result.stdout)
-        .contains("built 75 instances, 156 ports, 141 nets, 14 nodes, 0 errors"));
+        .contains("built 66 instances, 140 ports, 125 nets, 14 nodes, 0 errors"));
     let saved = read(&out.0.join("design.json"));
     assert_eq!(saved["version"], 2);
     // One file: the three records and the types, and what was derived.
@@ -133,7 +133,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
         assert!(saved["derived"][key].is_array(), "{key}");
     }
     let design: Design = serde_json::from_value(saved.clone()).unwrap();
-    assert_eq!(design.instances.len(), 75);
+    assert_eq!(design.instances.len(), 66);
     design.validate().unwrap();
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     assert_eq!(inlined(&html, "design"), saved);
@@ -297,7 +297,7 @@ fn explicit_and_configurable_stands_preserve_physical_connectivity() {
 fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     let before = built(&stand(), &[]);
     let after = built(&stand(), &[("n_probes", json!(2))]);
-    assert_eq!(before.design.instances.len(), 75);
+    assert_eq!(before.design.instances.len(), 66);
     assert_eq!(before.derived.mates.len(), 1);
     assert_eq!(
         before
@@ -339,7 +339,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     }
     let added = node(&after, "plant/TT-102:1");
     assert!(added.ports.contains(&"plant/CAB-1/A_RTD:3".into()));
-    assert_eq!(added.ports.len(), 16);
+    assert_eq!(added.ports.len(), 14);
     // The fill valve has no unconditional path between inlet and outlet.
     let inlet = node(&before, "plant/FV-201:a");
     assert!(inlet.ports.contains(&"plant/PR-100:outlet".into()));
@@ -399,6 +399,11 @@ fn check_and_exports_share_validation_and_config() {
     let mut counted = Vec::new();
     for group in groups {
         for item in group["items"].as_array().unwrap() {
+            // A termination's part is no instance: it names its termination.
+            if let Some(finished) = item["terminations"].as_array() {
+                assert_eq!(item["quantity"].as_u64().unwrap() as usize, finished.len());
+                continue;
+            }
             let members = item["instances"].as_array().unwrap();
             assert_eq!(item["quantity"].as_u64().unwrap() as usize, members.len());
             counted.extend(members.iter().map(|v| v.as_str().unwrap().to_owned()));
@@ -743,12 +748,13 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    // Two terminals, two ferrules, two cores, a probe, a cable and its two.
-    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +12"));
+    // Two terminals, two cores, a probe, a cable and its two. A ferrule is a
+    // termination, not an instance.
+    assert!(String::from_utf8_lossy(&result.stdout).contains("diff: +10"));
     let html = fs::read_to_string(out.0.join("index.html")).unwrap();
     assert_eq!(inlined(&html, "previous"), baseline);
     let current = read(&baseline_path);
-    assert_eq!(current["instances"].as_array().unwrap().len(), 87);
+    assert_eq!(current["instances"].as_array().unwrap().len(), 76);
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
     let current_built = built(&stand(), &[("n_probes", json!(2))]);
     let mut hostile = built(&stand(), &[]);
@@ -856,8 +862,10 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         core["from"]["lands"],
         json!([{"port": "plant/W-FIELD-1/X1:back.3", "instance": "plant/W-FIELD-1/X1", "pin": "back.3"}])
     );
-    assert_eq!(core["to"]["net"], "plant/W-FIELD-1/net:B.fill_out");
-    assert_eq!(core["to"]["lands"][0]["port"], "plant/W-FIELD-1/E1/3:core");
+    // The lead lands on the junction box's terminal: its ferrule is how the
+    // end is finished, not a part in between.
+    assert_eq!(core["to"]["net"], "plant/net:JB-1.field.fill_out");
+    assert_eq!(core["to"]["lands"][0]["port"], "plant/JB-1/X2/3:a");
     assert_eq!(core["attributes"]["circuit"], "fill_out");
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();
@@ -1052,7 +1060,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("37 passed, 0 failed, 2 insufficient, 57 not applicable"),
+        text.contains("37 passed, 0 failed, 10 insufficient, 57 not applicable"),
         "{text}"
     );
     assert!(
@@ -1480,7 +1488,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
     assert_eq!(fit("4").message, "no contact is stated for cavity 4");
     let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
     assert!(
-        text.contains("checks failed: 13 passed, 3 failed, 6 insufficient"),
+        text.contains("checks failed: 13 passed, 3 failed, 9 insufficient"),
         "{text}"
     );
     assert!(text.contains("Fail plant/SPLIT-HARNESS/W5"), "{text}");

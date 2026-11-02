@@ -35,7 +35,10 @@ def Chain():
     """Wire a potential as a chain, from group to group in path order."""
     return {"kind": "chain"}
 
-def WiringPolicy(wire, gauge, colour = {}, default_colour = None, strategy = None, designators = "W{n}"):
+_ENDS = ["ferrule-if-stranded", "ferrule", "bare-if-allowed"]
+
+def WiringPolicy(wire, gauge, colour = {}, default_colour = None, strategy = None, designators = "W{n}",
+                 ends = "ferrule-if-stranded", catalogue = []):
     """How an assembly's potentials are wired when its sheets do not say.
 
     `wire` is a conductor type with `colour` and `gauge` attributes; every
@@ -43,6 +46,12 @@ def WiringPolicy(wire, gauge, colour = {}, default_colour = None, strategy = Non
     a potential of that class, and `default_colour` is the colour on any
     other. `designators` numbers derived wires, `{n}` from 1, skipping names
     already taken.
+
+    `ends` says how an end nobody terminated is finished, among the forms its
+    landing allows: `ferrule-if-stranded` (bare if solid), `ferrule`, or
+    `bare-if-allowed`. `catalogue` lists the parts to choose from, each
+    `{"form": ..., "gauge": ..., "part": Part(...)}`; with none, nothing is
+    terminated by rule, and an unfinished end is a finding.
     """
     if type(wire) != "function":
         fail("wire takes a conductor type, such as HookupWire")
@@ -61,6 +70,10 @@ def WiringPolicy(wire, gauge, colour = {}, default_colour = None, strategy = Non
         fail("default_colour is a colour code")
     if type(designators) != "string" or "{n}" not in designators:
         fail("designators must contain {n}")
+    if ends not in _ENDS:
+        fail("ends must be one of: " + ", ".join(_ENDS))
+    if type(catalogue) != "list" or not all([type(e) == "dict" and "form" in e and "part" in e for e in catalogue]):
+        fail("catalogue lists entries with a form, a gauge and a part")
     return {
         "pf": "wiring-policy",
         "wire": described,
@@ -69,4 +82,6 @@ def WiringPolicy(wire, gauge, colour = {}, default_colour = None, strategy = Non
         "default_colour": default_colour,
         "strategy": strategy if strategy != None else Star(),
         "designators": designators,
+        "ends": ends,
+        "catalogue": catalogue,
     }

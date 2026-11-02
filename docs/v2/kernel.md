@@ -158,7 +158,7 @@ attached to an instance, stored by the kernel unread.
 |---|---|---|
 | `part` | BOM | purchased-part identity, datasheet, dimensions |
 | `assembly` | assemblies crate | which physical unit a module is built as |
-| `conductor` | assemblies crate | the two ends one circuit runs between: two pins of a component by name, or two io of a module by their nets |
+| `conductor` | assemblies crate | the two pins of a component one circuit runs between |
 | `mating` | connector library | face ports, gender, family, key, cavities |
 | `presentation` | viewer | display kind, symbol, lens |
 | `model` | simulation crate | what to put in place of the instance's inside |
@@ -166,14 +166,24 @@ attached to an instance, stored by the kernel unread.
 | `requirements` | check engines | constraints stated with `require()` |
 | `wiring` | wiring crate | the policy an assembly's unstated wires are derived by |
 | `realized` | wiring crate | what each logical net became: the wires and joints that replaced it, and what each point was on |
+| `terminations` | assemblies crate | how conductor ends are finished: parts applied to a set of ends, optionally at a contact, stated in a module that sees all of them |
 | `library.name` | any library | anything, under a namespaced key |
 
 To the kernel a wire and a two-point terminal are the same thing: two ports
 and a net of their own. That the wire's ends are in different places, so
 that it is a line in a drawing and a row in a connection table, is the
 `conductor` aspect. Its owner refuses one whose two ends are not joined
-through the instance. A cable carries several circuits and is not a
-conductor; it is a module of them.
+through the instance, and a module that says it is one: a conductor is a
+component. A cable carries several circuits and is not a conductor; it is a
+module of them.
+
+How an end is finished is not connectivity either. A twin ferrule and two
+ferrules clamped together are the same circuit, so a ferrule, a crimp or a
+cavity plug is never an instance: it is a `terminations` entry, parts
+applied to conductor ends at a joint, billed to the lowest common assembly
+of its ends. An instance is something with connectivity of its own, or
+something traced or tested; a line on a bill of materials alone does not
+make one (decided 30 Oct, K4).
 
 The kernel checks that an aspect name is known or namespaced, and nothing
 about its contents. The crate that owns an aspect defines its Rust type,

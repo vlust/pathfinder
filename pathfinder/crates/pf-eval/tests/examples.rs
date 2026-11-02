@@ -35,23 +35,26 @@ fn every_example_evaluates_to_a_valid_design() {
 fn stand_1_is_the_record_counts_the_paper_design_predicted() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star");
     let design = pf_eval::evaluate(&path).unwrap();
-    // docs/v2/paper/01-stand-1.md: 59 instances become 75, because W1 is a
-    // module of 8 cores and W101 to W104 modules of 2; ports are unchanged.
-    assert_eq!(design.instances.len(), 75);
-    assert_eq!(design.ports.len(), 156);
+    // docs/v2/paper/01-stand-1.md: 59 instances became 75, because W1 is a
+    // module of 8 cores and W101 to W104 modules of 2. Design 14 took the
+    // lead-end module and its 8 ferrules out again: a ferrule is how an end
+    // is finished, a termination, not an instance with pins of its own.
+    assert_eq!(design.instances.len(), 66);
+    assert_eq!(design.ports.len(), 140);
     let module = |owner: &str| design.instance(owner).unwrap().kind == InstanceKind::Module;
     let owned = design.nets.iter().filter(|net| module(&net.owner)).count();
-    // One net per terminal, contact, core, ferrule and tube, as v1 had links,
-    // and one more for the tank's volume.
-    assert_eq!((owned, design.nets.len() - owned), (78, 63));
-    // The potential the paper walks: sixteen ports from the valve coil to the
-    // output card, through seven components' own nets.
+    // One net per terminal, contact, core and tube, and one more for the
+    // tank's volume.
+    assert_eq!((owned, design.nets.len() - owned), (70, 55));
+    // The potential the paper walks: fourteen ports from the valve coil to
+    // the output card, through six components' own nets; the ferrule's two
+    // are gone, and the core lands on the junction box's terminal.
     let nodes = design.nodes().unwrap();
     let fill = nodes
         .iter()
         .find(|n| n.ports.contains(&"plant/FV-201:A1".to_owned()))
         .unwrap();
-    assert_eq!(fill.ports.len(), 16);
+    assert_eq!(fill.ports.len(), 14);
     assert!(fill.ports.contains(&"plant/CAB-1/A_DO:1".to_owned()));
     assert!(fill.ports.contains(&"plant/W-FIELD-1/W1/3:a".to_owned()));
     assert_eq!(
@@ -59,7 +62,7 @@ fn stand_1_is_the_record_counts_the_paper_design_predicted() {
             .iter()
             .filter(|id| !module(&design.nets.iter().find(|n| n.id == **id).unwrap().owner))
             .count(),
-        7
+        6
     );
     // One mated pair, derived: the cabinet's connector and the harness plug.
     let pairs = mates(&design).unwrap();
@@ -81,7 +84,8 @@ fn stand_1_is_the_record_counts_the_paper_design_predicted() {
         .find(|b| b.module == "plant/JB-1" && b.field == "field.fill_out")
         .unwrap();
     assert_eq!(field.inside, ["plant/JB-1/X2/3:a"]);
-    assert_eq!(field.outside, ["plant/W-FIELD-1/E1/3:lead"]);
+    // The harness's lead is the core's own end: a ferrule is no part between.
+    assert_eq!(field.outside, ["plant/W-FIELD-1/W1/3:b"]);
 }
 
 #[test]

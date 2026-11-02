@@ -4,17 +4,13 @@ Pin and attribute declarations live here; assemblies only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
 load("@pf/components.star", "ComponentType", "Attribute", "Pin")
-load("@pf/symbols.star", "Terminal", "Ferrule")
+load("@pf/symbols.star", "Terminal")
 load("@pf/representations.star", "connector_faces")
 
 SpringTerminal = ComponentType("hardware.SpringTerminal", pins = {"a": Net, "b": Net},
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "spring-terminal"}, part_attributes = {"gauge": "gauge"},
     nets = [["a", "b"]], symbol = Terminal)
-CrimpFerrule = ComponentType("hardware.CrimpFerrule", pins = {"core": Net, "lead": Net},
-    attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
-    part = {"kind": "ferrule"}, part_attributes = {"gauge": "gauge"},
-    nets = [["core", "lead"]], symbol = Ferrule)
 CurrentInput = ComponentType("hardware.CurrentInput", pins = {"p": Pin("1", Net), "n": Pin("2", Net)},
     part = Part(kind = "current-input-card"))
 DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {

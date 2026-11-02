@@ -1,0 +1,103 @@
+"""Terminations: how conductor ends are finished, stated where they meet.
+
+A ferrule is crimped onto a wire, but it is chosen by the clamp it goes into,
+and two ends can share one. So a termination belongs to neither the wire nor
+the terminal: it is parts applied to a set of conductor ends, optionally at a
+contact, stated in a module that sees all of those ends. It is not
+connectivity: a twin ferrule and two ferrules clamped together are the same
+circuit, so a termination adds no instance, pin or net.
+
+    load("@pf/terminations.star", "Ferrule", "TwinFerrule", "land", "terminate")
+    load("@hardware/ferrules.star", "FERRULE_05", "TWIN_FERRULE_05")
+
+    land(X1L.p3, TwinFerrule(TWIN_FERRULE_05, to = [coupler.us_p, coupler.up_p]))
+    terminate(Ferrule(FERRULE_05, on = jb))
+
+A termination names its ends one of three ways, or none:
+
+- `ends`: the conductor end ports themselves, `W1.a`.
+- `to`: the point at each conductor's other end. A wire a policy derived has
+  no name in the sheet, but its far end does.
+- `on`: nets, ports or interface instances; every conductor end on them
+  inside this module. A form that takes one end makes one termination each.
+- none, with `land`: every end landing at that contact.
+
+`land(at, ...)` states terminations made at a contact; `terminate(...)` ones
+made before the ends are landed, such as a bought harness's crimped leads.
+Where an assembly has a wiring policy with a catalogue, every landing nobody
+stated is terminated by rule; elsewhere an end on a contact with a landing
+table and no termination is a finding.
+"""
+
+def _ids(values, label):
+    """Port or net ids from ports, nets, lists and interface instances."""
+    if values == None:
+        return []
+    if type(values) not in ["list", "tuple"]:
+        values = [values]
+    out = []
+    for value in values:
+        kind = type(value)
+        if kind in ["port", "net"]:
+            out.append(value.id)
+        elif kind == "bundle":
+            out.extend(_ids([getattr(value, field) for field in dir(value)], label))
+        elif kind in ["list", "tuple"]:
+            out.extend(_ids(value, label))
+        else:
+            fail(label + " takes ports, nets or interface instances, got " + kind)
+    return out
+
+def _part(part):
+    if type(part) != "dict" or "kind" not in part:
+        fail("a termination part is a part record with a kind, such as Part(kind = \"ferrule\", ...)")
+    return part
+
+def Termination(form, parts = [], ends = None, to = None, on = None):
+    """Parts applied to conductor ends, in a form a landing table names."""
+    if type(form) != "string" or not form:
+        fail("a termination needs a form such as \"ferrule\"")
+    if type(parts) not in ["list", "tuple"]:
+        parts = [parts]
+    entry = {"form": form, "parts": [_part(p) for p in parts]}
+    for key, value in [("ends", ends), ("to", to), ("on", on)]:
+        ids = _ids(value, key)
+        if ids:
+            entry[key] = ids
+    return entry
+
+def Ferrule(part, ends = None, to = None, on = None):
+    """One ferrule per end."""
+    return Termination("ferrule", [part], ends = ends, to = to, on = on)
+
+def TwinFerrule(part, ends = None, to = None, on = None):
+    """One ferrule taking two ends."""
+    return Termination("twin-ferrule", [part], ends = ends, to = to, on = on)
+
+def Crimp(*parts, ends = None, to = None, on = None):
+    """A crimp contact, and its seal or anything crimped with it, per end."""
+    return Termination("crimp", list(parts), ends = ends, to = to, on = on)
+
+def Lug(part, ends = None, to = None, on = None):
+    """A ring or fork lug per end."""
+    return Termination("lug", [part], ends = ends, to = to, on = on)
+
+def Bare(ends = None, to = None, on = None):
+    """Stripped and landed as it is: a solid conductor in a push-in clamp."""
+    return Termination("bare", [], ends = ends, to = to, on = on)
+
+def CavityPlug(part):
+    """A plug in a cavity no wire uses. It terminates a contact, not an end."""
+    return Termination("plug", [part])
+
+def land(at, *terminations):
+    """Terminations made where the ends land, at the contact `at`."""
+    if type(at) != "port":
+        fail("land takes the contact the ends land on, a port")
+    for termination in terminations:
+        aspect("terminations", termination | {"at": at.id}, append = True)
+
+def terminate(*terminations):
+    """Terminations made before the ends are landed anywhere."""
+    for termination in terminations:
+        aspect("terminations", termination, append = True)

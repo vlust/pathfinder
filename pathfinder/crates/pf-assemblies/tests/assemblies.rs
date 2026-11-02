@@ -378,7 +378,6 @@ fn a_conductor_is_what_says_so_and_each_end_names_what_it_lands_on() {
         ("a", "plant/net:n1", &vec!["plant/X1:2".to_owned()])
     );
     assert_eq!(wire.b.lands, ["plant/X2:1"]);
-    assert_eq!(wire.inside, None);
     assert_eq!(wire.attributes["colour"], "RD");
     assert_eq!(
         serde_json::to_value(wire).unwrap(),
@@ -481,121 +480,24 @@ fn ferruled() -> Design {
 }
 
 #[test]
-fn a_module_is_a_conductor_and_reads_through_the_one_it_contains() {
-    let design = ferruled();
-    design.validate().unwrap();
+fn a_module_is_never_a_conductor() {
+    // A wire with a ferrule crimped on each end, claiming to be one conductor
+    // as a module. How a wire's ends are finished is a termination, so the
+    // claim is refused.
+    let error = check(&ferruled()).unwrap_err();
+    assert!(error.at.starts_with("plant/W1: conductor"), "{error}");
+    assert!(error
+        .message
+        .contains("a conductor is a component with two pins; a module is not one"));
+    // Without it, the wire inside is the conductor, landing on the ferrules.
+    let mut design = ferruled();
+    instance(&mut design, "plant/W1")
+        .aspects
+        .remove("conductor");
     let found = conductors(&design).unwrap();
     let paths: Vec<_> = found.iter().map(|c| c.instance.as_str()).collect();
-    assert_eq!(paths, ["plant/W1", "plant/W1/W"]);
-    let (outer, inner) = (&found[0], &found[1]);
-    // The module's ends are its io, and land on what is outside it: the
-    // ferrules are part of the conductor.
-    assert_eq!((outer.a.name.as_str(), outer.b.name.as_str()), ("A", "B"));
-    assert_eq!(outer.a.lands, ["plant/X1:1"]);
-    assert_eq!(outer.b.lands, ["plant/X2:1"]);
-    assert_eq!(outer.inside, None);
-    // The wire inside is a conductor too, landing on the ferrules, and is
-    // marked as part of the outer one so a table lists one row.
-    assert_eq!(inner.inside.as_deref(), Some("plant/W1"));
-    assert_eq!(inner.a.lands, ["plant/W1/FA:crimp"]);
-    // Colour is stated once, on the wire. What the module states wins.
-    assert_eq!(
-        serde_json::to_value(&outer.attributes).unwrap(),
-        json!({"colour": "BU", "length": 300, "tag": "-W1"})
-    );
-    assert_eq!(inner.attributes.get("tag"), None);
-
-    // A parent may land both ends on one net: still two ends, by io.
-    let mut looped = ferruled();
-    let n1 = "plant/net:n1";
-    instance(&mut looped, "plant/W1")
-        .io
-        .insert("B".into(), n1.into());
-    for port in looped.ports.iter_mut().filter(|p| p.net == "plant/net:n2") {
-        port.net = n1.into();
-    }
-    says(
-        &mut looped,
-        "plant/W1",
-        "conductor",
-        json!({"a": n1, "b": n1}),
-    );
-    let both = &conductors(&looped).unwrap()[0];
-    assert_eq!((both.a.name.as_str(), both.b.name.as_str()), ("A", "B"));
-
-    // With two conductors inside there is no one to read through.
-    let mut twin = ferruled();
-    let n1 = "plant/W1/net:crimp_a";
-    part(
-        &mut twin,
-        "plant/W1/W2",
-        &[("a", n1), ("b", "plant/W1/net:crimp_b")],
-    );
-    net(&mut twin, "plant/W1/W2", "a", &["a", "b"]);
-    says(&mut twin, "plant/W1/W2", "conductor", ends());
-    let found = conductors(&twin).unwrap();
-    assert_eq!(found[0].attributes.get("colour"), None);
-    assert_eq!(found[2].inside.as_deref(), Some("plant/W1"));
-}
-
-#[test]
-fn a_module_that_does_not_conduct_between_two_ends_is_not_a_conductor() {
-    let refused = |edit: &dyn Fn(&mut Design)| {
-        let mut design = ferruled();
-        edit(&mut design);
-        let error = check(&design).unwrap_err();
-        assert!(error.at.starts_with("plant/W1: conductor"), "{error}");
-        error.message
-    };
-    // An end is one of the module's io, by its net. A net inside is not.
-    assert!(refused(&|d| says(
-        d,
-        "plant/W1",
-        "conductor",
-        json!({"a": "plant/net:n1", "b": "plant/W1/net:crimp_b"})
-    ))
-    .contains("end b is \"plant/W1/net:crimp_b\", which is not one of this module's io nets"));
-    assert!(refused(&|d| says(
-        d,
-        "plant/W1",
-        "conductor",
-        json!({"a": "plant/net:n1", "b": "plant/net:n1"})
-    ))
-    .contains("both ends are io A"));
-    // More io than two is more than one circuit: that is a cable.
-    assert!(refused(&|d| {
-        let n3 = net(d, "plant", "n3", &[]);
-        instance(d, "plant/W1").io.insert("C".into(), n3);
-    })
-    .contains("this module's io is A, B, C"));
-    // Cut the wire out and the two ferrules join nothing.
-    assert!(refused(&|d| {
-        d.nets.retain(|net| net.owner != "plant/W1/W");
-        d.instances
-            .iter_mut()
-            .find(|i| i.path == "plant/W1/W")
-            .unwrap()
-            .aspects
-            .clear();
-    })
-    .contains("nothing inside joins A to B"));
-    // A jumper outside the module joins its ends, and says nothing about it.
-    assert!(refused(&|d| {
-        d.nets.retain(|net| net.owner != "plant/W1/W");
-        d.instances
-            .iter_mut()
-            .find(|i| i.path == "plant/W1/W")
-            .unwrap()
-            .aspects
-            .clear();
-        part(
-            d,
-            "plant/J",
-            &[("1", "plant/net:n1"), ("2", "plant/net:n2")],
-        );
-        net(d, "plant/J", "1", &["1", "2"]);
-    })
-    .contains("nothing inside joins A to B"));
+    assert_eq!(paths, ["plant/W1/W"]);
+    assert_eq!(found[0].a.lands, ["plant/W1/FA:crimp"]);
 }
 
 /// A part of `ty` with pins on the given plant nets, and its own net

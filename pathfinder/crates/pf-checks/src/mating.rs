@@ -171,7 +171,7 @@ pub fn contacts(design: &Design, conductors: &[Conductor]) -> Result<Vec<Finding
     // Outermost conductors only: the wire inside a wire with ferrules is
     // read through the one around it.
     let mut ends: BTreeMap<&str, Vec<&Conductor>> = BTreeMap::new();
-    for conductor in conductors.iter().filter(|c| c.inside.is_none()) {
+    for conductor in conductors {
         for end in [&conductor.a, &conductor.b] {
             let here = ends.entry(end.net.as_str()).or_default();
             if !here.iter().any(|c| c.instance == conductor.instance) {

@@ -1,7 +1,7 @@
 pub mod lsp;
 use pf_assemblies::{
-    aspect, conductors, mates, potentials, unverified, AspectError, Assembly, Conductor, Finding,
-    Mate, Part, Potential,
+    aspect, conductors, mates, potentials, terminations, unverified, AspectError, Assembly,
+    Conductor, Finding, Mate, Part, Potential, Termination,
 };
 use pf_cabinet::{Arrangement, Layout, LayoutError};
 use pf_eval::Diagnostic;
@@ -29,6 +29,10 @@ pub struct Derived {
     pub conductors: Vec<Conductor>,
     /// Mated connector pairs, as the wiring has them.
     pub mates: Vec<Mate>,
+    /// How every conductor end is finished, stated or derived, with its ends
+    /// resolved and the assembly that builds it, whose bill its parts are on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub terminations: Vec<Termination>,
     /// Each cabinet, board or skid that has a layout, with its positions
     /// resolved and the lengths its wires have to cover.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -316,6 +320,12 @@ pub fn derive_with(
         pf_wiring::realize_locked(&mut design, &positions, &locks).map_err(BuildError::Wiring)?;
     let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
     let mut findings = wiring;
+    // Every landing nobody terminated is terminated by its policy, where it
+    // has one; what is still unfinished is a finding.
+    let wired = conductors(&design).map_err(BuildError::Aspect)?;
+    findings.extend(
+        pf_wiring::terminate_locked(&mut design, &wired, &locks).map_err(BuildError::Wiring)?,
+    );
     // Each assembly with a layout is read against it. A wire the sheet gives
     // no length takes the one its layout estimates, so that value is
     // forgotten first and written again: a saved build carries it, and it is
@@ -397,12 +407,15 @@ pub fn derive_with(
             )),
         }
     }
+    let (terminations, stated) = terminations(&design, &conductors).map_err(BuildError::Aspect)?;
+    findings.extend(stated);
     let derived = Derived {
         nodes,
         potentials,
         boundaries,
         conductors,
         mates,
+        terminations,
         arrangements,
         harnesses,
         findings,
@@ -479,6 +492,26 @@ pub fn bom(built: &Built) -> serde_json::Value {
             .or_default()
             .push(&instance.path);
     }
+    // Termination parts are on the bill of whoever builds the termination,
+    // and are no instance: each says which termination it is.
+    let mut finished: BTreeMap<&str, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    for termination in &built.derived.terminations {
+        let label = match &termination.at {
+            Some(at) => format!("{} at {at}", termination.ends.join(" + ")),
+            None => termination.ends.join(" + "),
+        };
+        for part in &termination.parts {
+            finished
+                .entry(&termination.assembly)
+                .or_default()
+                .entry(serde_json::to_string(part).expect("JSON part metadata"))
+                .or_default()
+                .push(label.clone());
+        }
+    }
+    for assembly in finished.keys() {
+        groups.entry(assembly).or_default();
+    }
     serde_json::Value::Array(
         groups
             .into_iter()
@@ -495,7 +528,10 @@ pub fn bom(built: &Built) -> serde_json::Value {
                         item["total_length"] = serde_json::json!({"value": lengths.iter().sum::<f64>(), "unit": "mm"});
                     }
                     item
-                }).collect();
+                }).chain(finished.get(assembly).into_iter().flatten().map(|(part, labels)| {
+                    serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
+                        "quantity": labels.len(), "terminations": labels})
+                })).collect();
                 serde_json::json!({"assembly": assembly, "items": items})
             })
             .collect(),

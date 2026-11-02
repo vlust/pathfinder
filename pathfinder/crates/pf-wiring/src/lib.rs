@@ -46,9 +46,29 @@ enum Strategy {
     Chain,
 }
 
+mod terminate;
+pub use terminate::{terminate, terminate_locked};
+
+/// One part a policy may choose: the form it serves and the conductor size.
+#[derive(Debug, Clone, Deserialize)]
+struct Entry {
+    form: String,
+    #[serde(default)]
+    gauge: Option<Value>,
+    part: Value,
+}
+
+fn ferrule_if_stranded() -> String {
+    "ferrule-if-stranded".into()
+}
+
 /// The `wiring` aspect, as `WiringPolicy(...)` writes it.
 #[derive(Debug, Clone, Deserialize)]
 struct Policy {
+    #[serde(default = "ferrule_if_stranded")]
+    ends: String,
+    #[serde(default)]
+    catalogue: Vec<Entry>,
     wire: Described,
     gauge: Value,
     #[serde(default)]
@@ -83,6 +103,22 @@ pub struct LockedWire {
 #[serde(deny_unknown_fields)]
 pub struct Lock {
     pub wires: Vec<LockedWire>,
+    /// How each derived wire's ends were finished: a catalogue that would now
+    /// pick another part is a finding, never a new part on the shop floor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terminations: Vec<LockedTermination>,
+}
+
+/// One termination as built, at a contact, its ends and the contact relative
+/// to the module that owns them.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockedTermination {
+    pub at: String,
+    pub ends: Vec<String>,
+    pub form: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Value>,
 }
 
 impl Lock {
@@ -156,7 +192,47 @@ pub fn lock_of(design: &Design, module: &str) -> Lock {
         });
     }
     wires.sort_by(|x, y| (&x.a, &x.b, &x.name).cmp(&(&y.a, &y.b, &y.name)));
-    Lock { wires }
+    let relative = |p: &str| {
+        p.strip_prefix(module)
+            .map_or(p, |r| r.trim_start_matches('/'))
+            .to_owned()
+    };
+    let mut terminations = vec![];
+    let own = design
+        .instance(module)
+        .and_then(|m| m.aspects.get("terminations"));
+    for entry in own.and_then(Value::as_array).into_iter().flatten() {
+        let origin = entry.get("origin").and_then(Value::as_str);
+        let (Some(at), Some("derived" | "input")) =
+            (entry.get("at").and_then(Value::as_str), origin)
+        else {
+            continue;
+        };
+        let ends = entry
+            .get("ends")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        terminations.push(LockedTermination {
+            at: relative(at),
+            ends: ends.filter_map(Value::as_str).map(relative).collect(),
+            form: entry
+                .get("form")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            parts: entry
+                .get("parts")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        });
+    }
+    terminations.sort_by(|x, y| (&x.at, &x.ends).cmp(&(&y.at, &y.ends)));
+    Lock {
+        wires,
+        terminations,
+    }
 }
 
 /// A wiring aspect that does not say what this tool needs, or a pass that
@@ -188,7 +264,7 @@ impl From<AspectError> for WiringError {
 }
 
 /// The policy each module wires by: its own, or its nearest ancestor's.
-fn policies(design: &Design) -> Result<BTreeMap<String, Policy>, WiringError> {
+pub(crate) fn policies(design: &Design) -> Result<BTreeMap<String, Policy>, WiringError> {
     let index = design.index();
     let mut own = BTreeMap::new();
     for instance in design
@@ -279,6 +355,13 @@ pub fn restore(design: &mut Design) {
     let mut moves: BTreeMap<String, String> = BTreeMap::new();
     let mut nets: Vec<(String, Value)> = vec![];
     for instance in design.instances.iter_mut() {
+        // Terminations the terminate pass made are made again.
+        if let Some(Value::Array(items)) = instance.aspects.get_mut("terminations") {
+            items.retain(|t| t.get("origin").and_then(Value::as_str) != Some("derived"));
+            if items.is_empty() {
+                instance.aspects.remove("terminations");
+            }
+        }
         let Some(Value::Object(realized)) = instance.aspects.remove("realized") else {
             continue;
         };
@@ -737,6 +820,18 @@ pub fn realize_locked(
             }
             instance.attributes.insert("gauge".into(), gauge);
             instance.provenance.insert("gauge".into(), source);
+            // Anything else the wire type defaults, as any instance of it has.
+            for (key, schema) in (policy.wire.ty.get("attributes").and_then(Value::as_object))
+                .into_iter()
+                .flatten()
+            {
+                if let Some(default) = schema.get("default").filter(|d| !d.is_null()) {
+                    instance
+                        .attributes
+                        .entry(key.clone())
+                        .or_insert_with(|| default.clone());
+                }
+            }
             design.instances.push(instance);
             for (pin, point) in [("a", &wire.from), ("b", &wire.to)] {
                 design.ports.push(Port {

@@ -383,7 +383,7 @@
     {
       "field": "spare.n",
       "inside": [
-        "plant/W-TRUNK-1/E4/2:lead"
+        "plant/W-TRUNK-1/W-S/2:b"
       ],
       "module": "plant/W-TRUNK-1",
       "outside": []
@@ -391,45 +391,9 @@
     {
       "field": "spare.p",
       "inside": [
-        "plant/W-TRUNK-1/E4/1:lead"
+        "plant/W-TRUNK-1/W-S/1:b"
       ],
       "module": "plant/W-TRUNK-1",
-      "outside": []
-    },
-    {
-      "field": "a.n",
-      "inside": [
-        "plant/W-TRUNK-1/E4/2:core"
-      ],
-      "module": "plant/W-TRUNK-1/E4",
-      "outside": [
-        "plant/W-TRUNK-1/W-S/2:b"
-      ]
-    },
-    {
-      "field": "a.p",
-      "inside": [
-        "plant/W-TRUNK-1/E4/1:core"
-      ],
-      "module": "plant/W-TRUNK-1/E4",
-      "outside": [
-        "plant/W-TRUNK-1/W-S/1:b"
-      ]
-    },
-    {
-      "field": "b.n",
-      "inside": [
-        "plant/W-TRUNK-1/E4/2:lead"
-      ],
-      "module": "plant/W-TRUNK-1/E4",
-      "outside": []
-    },
-    {
-      "field": "b.p",
-      "inside": [
-        "plant/W-TRUNK-1/E4/1:lead"
-      ],
-      "module": "plant/W-TRUNK-1/E4",
       "outside": []
     },
     {
@@ -538,9 +502,7 @@
         "plant/W-TRUNK-1/W-S/2:b"
       ],
       "module": "plant/W-TRUNK-1/W-S",
-      "outside": [
-        "plant/W-TRUNK-1/E4/2:core"
-      ]
+      "outside": []
     },
     {
       "field": "B.p",
@@ -548,9 +510,7 @@
         "plant/W-TRUNK-1/W-S/1:b"
       ],
       "module": "plant/W-TRUNK-1/W-S",
-      "outside": [
-        "plant/W-TRUNK-1/E4/1:core"
-      ]
+      "outside": []
     }
   ],
   "nodes": [
@@ -623,8 +583,6 @@
       "plant/CTRL-1/X1:face.5",
       "plant/CTRL-1/X2/5:a",
       "plant/CTRL-1/X2/5:b",
-      "plant/W-TRUNK-1/E4/1:core",
-      "plant/W-TRUNK-1/E4/1:lead",
       "plant/W-TRUNK-1/W-S/1:a",
       "plant/W-TRUNK-1/W-S/1:b",
       "plant/W-TRUNK-1/X1:back.5",
@@ -635,8 +593,6 @@
       "plant/CTRL-1/X1:face.6",
       "plant/CTRL-1/X2/6:a",
       "plant/CTRL-1/X2/6:b",
-      "plant/W-TRUNK-1/E4/2:core",
-      "plant/W-TRUNK-1/E4/2:lead",
       "plant/W-TRUNK-1/W-S/2:a",
       "plant/W-TRUNK-1/W-S/2:b",
       "plant/W-TRUNK-1/X1:back.6",

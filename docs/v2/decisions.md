@@ -816,6 +816,43 @@ Stage 5 of design 13 and H1, built.
   disagreement is an `attribute-source` fail. A path the build lacks is a
   warning, as for layouts.
 
+## 3 Nov · Found while terminating at the joint
+
+Stage 6 of design 13 and design 14, built.
+
+- **A termination is an aspect entry, stated three ways.** `land(at, ...)`
+  and `terminate(...)` in std `terminations.star`, with `Ferrule`,
+  `TwinFerrule`, `Crimp`, `Lug`, `Bare` and `CavityPlug`. Ends are named
+  by port (`ends`), by the point at the other end (`to`), or by the nets
+  they sit on inside the stating module (`on`), which is how a harness says
+  its leads on `jb` are ferruled without reaching into its cable module.
+  With only `at`, every end landing there.
+- **Parts are records, not types.** A termination's parts are small part
+  records inline; `ferrules.star` has generic DIN 46228-4 ferrules and the
+  `FERRULES` catalogue. Nothing about a ferrule needs a type table entry.
+- **The terminate pass runs under a policy with a catalogue.** The form comes
+  from the landing's forms, the wire's `stranding` (new on `Core` and
+  `HookupWire`) and the policy's `ends` preference; the part from the
+  catalogue by form and size. More ends than a clamp takes singly share a
+  twin form when there is one. cabinet-io's 26 ends become 25 ferrules and
+  one bare end: the fuse block takes collared ferrules only from 1 mm².
+- **T3 as decided:** an end on a contact with a landing table, or wired by
+  a policy, that nothing finishes is insufficient, with the reason when the
+  pass tried. cabinet-io's field cables land on the strip at plant level,
+  where there is no policy, and say so.
+- **Checks:** an end in two terminations fails; so does a termination at a
+  contact whose landing names no such form; so does one stated in a module
+  that cannot see all its ends.
+- **The BOM reads them (T4).** `derived.terminations` carries each with its
+  ends resolved and its assembly; `pf bom` and the viewer list the parts.
+- **`LeadEnds`, `CrimpFerrule` and module conductors are gone (T2).** A
+  harness's leads are its cores' own ends; `conductors()` refuses a module
+  that says it is a conductor, and `Conductor()` left std.
+- **The lock pins terminations too.** `pf lock` writes every derived
+  termination at a contact; a rebuild keeps it as input where its ends still
+  land there, and a catalogue or rule that would now choose another form or
+  part is a `wiring-lock` fail.
+
 ## Open
 
 | | Question | Where it is decided |

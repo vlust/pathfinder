@@ -34,9 +34,10 @@ signal side, drawn as one grouped symbol each; neither is wrapped in a module.
 `cabinet.star`, `junction.star`, and `harness.star` own their assemblies.
 `@hardware/TerminalStrip.star` is a terminal strip: one spring terminal per circuit, joining the
 wire that arrives and the wire that leaves at one potential under two names.
-`@hardware/LeadEnds.star` crimps one ferrule onto each core, so the harness ends in visible
-lead ends rather than stopping at the sheet edge; it declares `View(draw =
-"box")` so those terminations read as a place. The cabinet takes the harness on
+The harness's junction-box end is its cores' own ends, and `harness.star`
+states how they are finished: `terminate(Ferrule(FERRULE_05, on = jb))`, one
+ferrule per lead. A ferrule is a termination, not a part of the circuit, so it
+adds no instance or net; it is on the harness's bill of materials. The cabinet takes the harness on
 connector X10 and lands it on strip X1; the junction box has no plug, so the
 harness arrives as lead ends on strip X2.
 `lib/interfaces.star` defines shared nominal types and a contact allocation

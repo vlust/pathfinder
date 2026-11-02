@@ -362,7 +362,7 @@ pub fn route(
     // The conductors this harness is built from. One that is part of another
     // is routed with it, and one inside a nested assembly is that unit's.
     let mine: Vec<&Conductor> = (conductors.iter())
-        .filter(|c| c.inside.is_none() && owner(&index, &c.instance) == Some(assembly))
+        .filter(|c| owner(&index, &c.instance) == Some(assembly))
         .collect();
     let instance_of: HashMap<&str, &str> = (design.ports.iter())
         .map(|port| (port.id.as_str(), port.instance.as_str()))
@@ -682,7 +682,7 @@ pub fn unrouted(
 ) -> Option<Finding> {
     let index = design.index();
     let count = (conductors.iter())
-        .filter(|c| c.inside.is_none() && owner(&index, &c.instance) == Some(assembly))
+        .filter(|c| owner(&index, &c.instance) == Some(assembly))
         .count();
     (count > 0).then(|| {
         Finding::new(

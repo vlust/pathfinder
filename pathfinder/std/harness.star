@@ -12,7 +12,7 @@ load("@pf/text.star", "clean")
 
 _Cable = Module("@pf/Cable.star")
 
-def Core(colour, gauge, insulation = None):
+def Core(colour, gauge, insulation = None, stranding = None):
     # A core states a code the viewer can actually paint, so an unreadable
     # colour is an authoring error rather than a grey line nobody can explain.
     checked = _colour(colour)
@@ -23,7 +23,12 @@ def Core(colour, gauge, insulation = None):
     # absent unless a datasheet supplies it.
     if insulation != None and (not hasattr(insulation, "unit") or insulation.unit != "mm" or insulation.value <= 0):
         fail("core insulation diameter must be a positive mm value")
-    return {"colour": checked, "gauge": gauge} | ({"insulation": insulation} if insulation != None else {})
+    # Stranding decides how an end is finished: a solid conductor goes into a
+    # push-in clamp bare, a stranded one takes a ferrule. Absent unless known.
+    if stranding not in [None, "solid", "stranded", "fine"]:
+        fail("core stranding is solid, stranded or fine")
+    return {"colour": checked, "gauge": gauge} | ({"insulation": insulation} if insulation != None else {}) | (
+        {"stranding": stranding} if stranding != None else {})
 
 def _wire(type_name, core, part, datasheet, doc):
     """One conductor and nothing else: a component, with one net."""
@@ -32,6 +37,8 @@ def _wire(type_name, core, part, datasheet, doc):
                                 default = core["gauge"], allowed = [core["gauge"]])}
     if "insulation" in core:
         fixed["insulation"] = Attribute(mm, default = core["insulation"], allowed = [core["insulation"]])
+    if "stranding" in core:
+        fixed["stranding"] = Attribute(str, default = core["stranding"], allowed = [core["stranding"]])
     Constructor = ConductorType(type_name,
         attributes = {"length": Attribute(mm, required = True)} | fixed,
         part = part, datasheet = datasheet, doc = doc)

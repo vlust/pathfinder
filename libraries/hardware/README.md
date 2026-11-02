@@ -17,7 +17,8 @@ imports are local and no package is downloaded automatically.
 | `phoenix.star`, `Phoenix4.star` | Sourced four-position COMBICON cable/cable connectors and allocation adapter |
 | `showcase-cables.star` | Generic four-core actuator cable specification |
 | `connectors.star` | A demonstration connector family with mating and contact records |
-| `TerminalStrip.star`, `LeadEnds.star` | Reusable assemblies of physical components |
+| `TerminalStrip.star` | A reusable assembly of physical components |
+| `ferrules.star` | Generic DIN 46228-4 ferrules and twin ferrules, and the `FERRULES` catalogue a wiring policy chooses from |
 
 `ComponentType` declares a leaf's pins, common metadata, attribute schema,
 and fixed continuity. Instantiation supplies its name, connections, and values

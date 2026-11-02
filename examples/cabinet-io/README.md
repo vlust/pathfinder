@@ -31,6 +31,14 @@ wires (W1 to W13), lands each on a free point, nearest first by the measured
 layout, and estimates each length from the layout. Select one: its origin
 says `Derived · pf-wiring`.
 
+The same policy finishes every wire end: its catalogue is the generic DIN
+46228 ferrules of [`ferrules.star`](../../libraries/hardware/ferrules.star),
+and each end takes the form its contact allows, so 25 ends get a 0.5 mm²
+ferrule and the one on the fuse block, which takes ferrules only from 1 mm²,
+goes in bare. The ferrules are on CAB-IO's bill of materials. The field
+cables land on the strip at plant level, where no policy applies, and the
+check says nothing yet states how their ends are finished.
+
 Every build checks that the wired design has the nodes the sheet states. The
 same cabinet wired by hand is the fixture
 `pathfinder/tests/fixtures/cabinet-io-authored`, and a test holds the rule to

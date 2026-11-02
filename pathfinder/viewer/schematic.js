@@ -229,8 +229,10 @@ const PFSchematic = (() => {
       if (!['WEST','EAST'].includes(side) || edges.filter(e=>e.a===parent.id || e.b===parent.id).length!==1) continue;
       // The tag already names the parent net; a lead whose label names the same
       // field (`x10.fill_out` beside the tag `cab.fill_out`) only repeats it.
+      // A core that is itself the lead keeps its label: the tag names the
+      // net, and only the label says which cable it runs in.
       const field=name=>String(name).split('.').at(-1);
-      const label=parent.name===edge.label || field(parent.name)===field(edge.label) ? null : short(edge.label);
+      const label=!edge.carrier && (parent.name===edge.label || field(parent.name)===field(edge.label)) ? null : short(edge.label);
       const length=Math.max(44,label?label.length*6+20:0);
       attached.set(edge.id,{edge,parent,pin,side,label,length}); attachedSockets.add(parent.id);
     }

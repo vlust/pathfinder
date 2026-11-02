@@ -282,10 +282,12 @@ const PF = (() => {
         : every(port => conducts(port.instance)) ? "leads" : said(group.scope) || (reached.length ? "entry" : "interface");
       const kind = child ? (child.kind === "connector" ? "connector" : child.kind === "leads" ? "leads" : "entry") : own;
       // A connector is reached at its housing: the component, or the module
-      // that is nothing but that housing.
+      // that is nothing but that housing and its own contacts. An assembly
+      // is never only a housing, and a cable's cores are not its contacts.
       const housing = () => {
-        const others = components.filter(i => within(i.path, group.scope) && !conducts(i.path) && i.path !== first.instance);
-        return others.length ? first.instance : group.scope;
+        const contact = i => conducts(i.path) && i.parent === group.scope;
+        const others = components.filter(i => within(i.path, group.scope) && !contact(i) && i.path !== first.instance);
+        return others.length || byPath.get(group.scope)?.aspects?.assembly ? first.instance : group.scope;
       };
       const endpoint = child ? (child.kind === "connector" ? child.endpoint : {instance: child.scope, name: child.io})
         : own === "connector" ? {instance: housing(), name: side(first.name)}
@@ -597,8 +599,9 @@ const PF = (() => {
   }
   // A part's own nets at or under a path.
   const joinsWithin = (idx, path) => [...idx.joins].filter(([id]) => within(idx.nets.get(id).owner, path));
-  // A conductor is a connection: one circuit between two ends, whether it is
-  // a component or a module with ferrules inside. A bundle of conductors, a
+  // A conductor is a connection: one circuit between two ends, a component
+  // with two pins; how its ends are finished is a termination, not a part
+  // of it. A bundle of conductors, a
   // cable, is a connection where it links exactly two things and a place
   // otherwise. An author's `draw` overrides either. An assembly is never
   // folded away by this rule: a harness is a body in the drawing that answers
@@ -861,13 +864,13 @@ const PF = (() => {
     const byNet = new Map();
     for (const lead of leads) { if (!byNet.has(lead.net)) byNet.set(lead.net, []); byNet.get(lead.net).push(lead); }
     // What runs on this sheet outside the boxes. A conductor is drawn whole,
-    // between the two nets its ends sit on: a wire with ferrules is one run,
-    // and the wire inside it is not a second one. Inside anything folded that
+    // between the two nets its ends sit on: a wire with ferrules crimped on
+    // is one run, the ferrules being terminations. Inside anything folded that
     // is not a conductor, a part's own net is drawn from its first pin to each
     // of the others, one junction however many pins it has.
     const loose = path => path !== scope && within(path, scope) &&
       !boxes.some(box => !box.boundary && box.instance && within(path, box.id));
-    const whole = [...idx.conductors.values()].filter(one => loose(one.instance) && !(one.inside && loose(one.inside)));
+    const whole = [...idx.conductors.values()].filter(one => loose(one.instance));
     const material = [
       ...whole.map(one => ({nets: [one.a.net, one.b.net], owner: one.instance, conductor: one.instance})),
       ...[...idx.joins].filter(([id]) => {
@@ -1058,13 +1061,12 @@ const PF = (() => {
         label: segment.label || null, carries: cables,
         conductors: [...(along.get(id) || [])].map(path => idx.conductors.get(path)).filter(Boolean)};
     });
-    // The conductors inside the assembly, each drawn whole: a wire with
-    // ferrules is one, and the wire inside it is not a second. What no section
+    // The conductors inside the assembly, each drawn whole. What no section
     // carries is named rather than left out: a wire nobody routed is a fact
     // about the design, not an absence in the drawing.
     const loose = path => path !== scope && within(path, scope);
     const inside = [...idx.conductors.values()]
-      .filter(one => loose(one.instance) && !(one.inside && loose(one.inside))).map(one => one.instance).sort();
+      .filter(one => loose(one.instance)).map(one => one.instance).sort();
     const at = axis => [...points.values()].map(point => point.at[axis]);
     const bounds = points.size
       ? {minX: Math.min(...at(0)), maxX: Math.max(...at(0)), minY: Math.min(...at(1)), maxY: Math.max(...at(1))}
