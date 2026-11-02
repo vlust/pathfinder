@@ -1213,6 +1213,7 @@ dependencies = [
  "pf-eval",
  "pf-harness",
  "pf-ir",
+ "pf-wiring",
  "serde",
  "serde_json",
  "starlark",
@@ -1247,6 +1248,17 @@ dependencies = [
 name = "pf-ir"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pf-wiring"
+version = "0.1.0"
+dependencies = [
+ "pf-assemblies",
+ "pf-eval",
+ "pf-ir",
  "serde",
  "serde_json",
 ]

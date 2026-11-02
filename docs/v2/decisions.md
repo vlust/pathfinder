@@ -728,7 +728,7 @@ Settled with them:
 | W2 | Wire colour | From the potential's class; an interface field may state a colour that wins, so a 4–20 mA loop stays white. |
 | W3 | Which point a wire lands on | The nearest free point by layout distance where the cabinet has a measured layout, sheet order where it has none; the lock pins the result. |
 | W4, O13 | One file or one per level | One design, with a `realized` aspect for the logical lens. |
-| W5 | Library facts | `separates`, `construction` ports, and a jumper slot of its own on TOPJOB S. |
+| W5 | Library facts | `separates` and `construction` ports, and a jumper slot of its own on TOPJOB S (back on 2 Nov). |
 | W6 | Policy scope | One per project, inherited from the nearest ancestor, overridable per assembly. |
 | T2 | Module conductors | Removed; their only user was the wire with ferrules. |
 | T3 | Unterminated ends | A finding where an end lands on a contact with a landing table, or sits in an assembly with a wiring policy. |
@@ -741,6 +741,80 @@ Settled with them:
 | H2 | The conformance test | Each example's node sets frozen as goldens; the pinned v1 build leaves CI. |
 | H3 | Viewer leftovers | A mate between two bodies is drawn on the Assembly sheet; the new empty states stay. |
 | H4 | CI runner | Unpinned with the Playwright upgrade that supports Ubuntu 26.04. |
+
+## 31 Oct · Found while writing the landing table
+
+- **One record, every landing.** `Landing` on the type, per pin, replaced
+  `ContactSpec` in the mating aspect. `contact-wire` now checks terminal
+  points too: cabinet-io's 34 hook-up wire ends pass, and the showcase shows
+  two things it always had. JB-1's 24 AWG cores are thinner than a TOPJOB S
+  block takes (22 to 12 AWG), and CAB-1's PE block has two wires in a point
+  that takes one.
+- **Unstated is not unlimited.** A landing with no insulation range has not
+  said, and a wire landing on it is insufficient, as the Phoenix family
+  intends. A clamp says `UNLIMITED`.
+- **Gauge is sizes or ranges.** A crimp contact lists sizes; a clamp and the
+  Phoenix catalogue state ranges, AWG ones either way round. Units are never
+  converted.
+- **The jumper slot waits (W5 changed).** Occupancy counts conductors, and a
+  jumper bar is not one, so a bar on p1 no longer makes p1 look taken; that
+  was the reason for the slot. A slot pin of its own would put an unused
+  socket on every block of every strip. It comes back when an assembly
+  instruction or a drawing has to say where a jumper sits.
+
+## 2 Nov · Found while wiring by rule
+
+Stage 4 of design 13 and K1, built: `pf-wiring` realizes cabinet-io's
+thirteen wires from a sheet that states none.
+
+- **A record says a tool made it.** `Instance` and `Net` carry an optional
+  `origin`, the shape of an attribute's provenance. `clear_derived(tool)`
+  drops a tool's records with their ports and nets.
+- **Realization rewrites, so it restores.** It replaces a logical net with
+  joints, which dropping records cannot undo. The `realized` aspect keeps
+  what every point was on, and `pf_wiring::restore` puts the sheet back
+  before a saved build is wired again.
+- **Sheet order does not survive evaluation.** The evaluator sorts records,
+  so W3's fallback is pin order: groups by their first port, points by id.
+  Named points come first (authored beats derived), then the nearest by a
+  measured layout's distance, then pin order. In cabinet-io a 0 V wire now
+  lands on X1.N2 point 1, the nearest rail block, where the hand-wired sheet
+  had point 2: the same node.
+- **The jumper slot is back (W5 as decided).** Realization is the reader the
+  31 Oct entry was waiting for: with the bar on p1, every rail block looked
+  like a group of its own and wanted a wire to the bar. TOPJOB S blocks have
+  an optional `jumper` construction pin, the bar's legs are construction
+  pins, and a separating block has no slot.
+- **The PE block has a rail foot.** 2002-1207's bond to its rail is a
+  `rail` construction pin, so the PE rail is one group and needs no wire;
+  the clamp `p2` the sheets used for it before is free. Both cabinets use it.
+- **`netclass`, not `class`.** `class` is a Starlark keyword; sheets say
+  `net("electrical", netclass = "dc24v")`, and the record says `class`.
+- **`wiring` and `realized` are kernel-known aspect names**, owned by the
+  wiring crate. `AspectError::new` is public, so a crate that owns an
+  aspect can refuse one.
+- **A derived wire's length is the layout's.** `wire-length` holds stated
+  lengths only, so it reports a derived wire as not applicable.
+
+## 2 Nov · Found while writing the lock and the input path
+
+Stage 5 of design 13 and H1, built.
+
+- **A lock is a file beside the sheet**, `cabinet.wiring.lock.json`, read
+  like a layout and kept with the build. It lists every derived wire by its
+  two end points relative to the module, with its name, colour and gauge.
+- **A locked wire keeps its points, name and values.** Point selection
+  prefers a pair of points a locked wire has, so a built wire does not move
+  because another changed; its colour and gauge are inputs from the lock.
+- **Every difference is a `wiring-lock` finding, and a fail**: a wire the
+  rule derives that the lock lacks, a locked wire the rule no longer
+  derives, a value the rule would now set differently. A lock's whole point
+  is that a change is reviewed, so none of them is quiet.
+- **`--input` on every command.** Values are applied after wiring and
+  before any tool derives one, so an as-built length reaches a derived wire
+  and beats the layout's estimate. An authored value stays, and a
+  disagreement is an `attribute-source` fail. A path the build lacks is a
+  warning, as for layouts.
 
 ## Open
 

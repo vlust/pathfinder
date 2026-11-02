@@ -40,6 +40,37 @@ pub(crate) fn location(eval: &Evaluator) -> String {
         .unwrap_or_else(|| "<native>".into())
 }
 
+/// A class is one word a pass compares for equality: lowercase letters,
+/// digits and hyphens, starting with a letter.
+pub(crate) fn check_class(class: &str) -> anyhow::Result<()> {
+    let mut chars = class.chars();
+    ensure!(
+        chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+        "a net class is one lowercase word such as \"dc24v\" or \"pe\", got {class:?}"
+    );
+    Ok(())
+}
+
+/// Give `net` the class `class`. A net keeps the first class stated for it,
+/// and a second, different one is reported where it was stated: the design
+/// still builds, and the net is still the net it was.
+pub(crate) fn classify(net: &NetValue, class: &str, eval: &Evaluator) -> anyhow::Result<()> {
+    let store = store(eval)?;
+    let mut state = store.state.borrow_mut();
+    if let Err(held) = state.build.classify(&net.id, class) {
+        state.diagnostics.push(Diagnostic {
+            level: Level::Warning,
+            at: location(eval),
+            message: format!(
+                "{} is {held} and is used here as {class}; it stays {held}",
+                net.id
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Make a net in the module being evaluated. A string is the author's own
 /// name; a list is the parts of a name Pathfinder composes, escaped before
 /// they are joined; with neither, the net takes the name of the top-level
@@ -261,19 +292,35 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// The nets of one domain. `net("electrical")` is the type std calls
     /// `Net`: it declares an io, an interface field or a pin, and calling it
-    /// makes a net. `net("electrical", "PE")` makes one directly.
+    /// makes a net. `net("electrical", "PE")` makes one directly, and
+    /// `net("electrical", netclass = "dc24v")` is a type whose nets carry
+    /// that class.
     fn net<'v>(
         domain: &str,
         name: Option<Value<'v>>,
+        #[starlark(require = named)] netclass: Option<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let domain = Domain::try_from(domain)
             .map_err(|e| anyhow!("{}", e.message))?
             .as_str();
+        // `class` is a Starlark keyword, so a sheet says `netclass`; the
+        // record calls it `class`.
+        let class = netclass;
+        if let Some(class) = class {
+            check_class(class)?;
+        }
         Ok(match name.filter(|v| !v.is_none()) {
-            Some(name) => eval.heap().alloc(self::net(domain, Some(name), eval)?),
+            Some(name) => {
+                let net = self::net(domain, Some(name), eval)?;
+                if let Some(class) = class {
+                    classify(&net, class, eval)?;
+                }
+                eval.heap().alloc(net)
+            }
             None => eval.heap().alloc(NetType {
                 domain: domain.into(),
+                class: class.map(str::to_owned),
             }),
         })
     }
@@ -346,11 +393,13 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 let on = if value.is_none() {
                     PinNet::Fresh {
                         domain: Domain::Electrical.as_str().into(),
+                        class: None,
                         open: false,
                     }
                 } else if let Some(ty) = value.downcast_ref::<NetType>() {
                     PinNet::Fresh {
                         domain: ty.domain.clone(),
+                        class: ty.class.clone(),
                         open: false,
                     }
                 } else if let Some(open) = value.downcast_ref::<NotConnectedValue>() {
@@ -359,6 +408,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                             .domain
                             .clone()
                             .unwrap_or_else(|| Domain::Electrical.as_str().into()),
+                        class: None,
                         open: true,
                     }
                 } else {

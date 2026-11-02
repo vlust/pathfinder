@@ -32,6 +32,9 @@ struct Source {
     /// Override NAME or INSTANCE/PATH.NAME with a JSON value; repeat for multiple keys
     #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
     config: Vec<(String, serde_json::Value)>,
+    /// Attribute values from outside the source, {"source": ..., "values": {PATH: {NAME: VALUE}}}; repeat to add files
+    #[arg(long, value_name = "INPUT.JSON")]
+    input: Vec<PathBuf>,
 }
 
 #[derive(Args)]
@@ -85,6 +88,8 @@ enum Command {
     Connections(Source),
     /// Print declared material cut lengths, once per physical instance
     Cutlist(Source),
+    /// Pin the wiring a policy derives: write each sheet's .wiring.lock.json beside it
+    Lock(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
     /// Serve the language server on stdio, for editor navigation and hover
@@ -135,6 +140,17 @@ fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
         let layouts = pf_cli::layouts(&evaluated)?;
         (evaluated.design, evaluated.diagnostics, layouts)
     };
+    let mut layouts = layouts;
+    for file in &source.input {
+        let input = pf_cli::Input::parse(&fs::read_to_string(file)?)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        layouts.inputs.insert(name, input);
+    }
     // Source and saved inputs take the same path from here: the invariants
     // are checked and everything a consumer reads is derived.
     let built = pf_cli::derive_with(design, diagnostics, layouts)?;
@@ -155,6 +171,8 @@ fn baseline(build: &Build) -> Result<Option<Built>, Box<dyn Error>> {
             load(&Source {
                 root: path.clone(),
                 config: vec![],
+                // A saved build carries the inputs it was built with.
+                input: vec![],
             })
         })
         .transpose()
@@ -227,6 +245,53 @@ fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
     result
 }
 
+/// Write the wiring every assembly with a policy was given, beside the sheet
+/// it was built from. Later builds keep those names and values and report
+/// every difference the rule makes, so a change to a rule or a sheet is a
+/// finding and a diff, never a silent change on the shop floor.
+fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
+    if source.root.extension().is_some_and(|ext| ext == "json") {
+        return Err(
+            "pf lock reads a .star source: a lock is written beside the sheet it pins".into(),
+        );
+    }
+    let evaluated = pf_eval::evaluate_with_options(
+        &source.root,
+        &pf_eval::EvaluateOptions {
+            config: source.config.iter().cloned().collect(),
+            ..Default::default()
+        },
+    )?;
+    let sheets = evaluated.sheets.clone();
+    let layouts = pf_cli::layouts(&evaluated)?;
+    let built = pf_cli::derive_with(evaluated.design, evaluated.diagnostics, layouts)?;
+    let mut written: BTreeMap<PathBuf, pf_wiring::Lock> = BTreeMap::new();
+    for module in built
+        .design
+        .instances
+        .iter()
+        .filter(|i| i.aspects.contains_key("realized"))
+    {
+        let Some(sheet) = module.ty.as_ref().and_then(|ty| sheets.get(ty)) else {
+            continue;
+        };
+        let name = pf_cli::lock_name(&sheet.file_name().unwrap_or_default().to_string_lossy());
+        // One lock per sheet: every instance of it is wired by the same rule
+        // from the same points, so the first one speaks for all.
+        written
+            .entry(sheet.with_file_name(name))
+            .or_insert_with(|| pf_wiring::lock_of(&built.design, &module.path));
+    }
+    if written.is_empty() {
+        println!("nothing to lock: no assembly here has a wiring policy");
+    }
+    for (file, lock) in written {
+        fs::write(&file, serde_json::to_string_pretty(&lock)? + "\n")?;
+        println!("locked {} wires: {}", lock.wires.len(), file.display());
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
@@ -293,6 +358,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             "{}",
             serde_json::to_string_pretty(&pf_cli::cutlist(&load(&source)?))?
         ),
+        Command::Lock(source) => lock(&source)?,
         Command::Watch(args) => watch::watch(&args)?,
         Command::Lsp => pf_cli::lsp::serve()?,
     }

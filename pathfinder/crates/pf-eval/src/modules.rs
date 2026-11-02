@@ -321,6 +321,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         } else {
             store.fresh_io(&ty, &pf_ir::escape(&name), true)?
         };
+        ty.classify(&value, eval)?;
         {
             let mut fields = vec![];
             value.fields(&name, &mut fields);

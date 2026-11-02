@@ -1052,7 +1052,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("16 passed, 0 failed, 2 insufficient"),
+        text.contains("37 passed, 0 failed, 2 insufficient, 57 not applicable"),
         "{text}"
     );
     assert!(
@@ -1228,6 +1228,200 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
     .unwrap()
     .unwrap();
     assert_eq!(assembly.kind, pf_assemblies::AssemblyKind::Harness);
+}
+
+/// Each node's ports, leaving out the ports of every conductor: the circuit
+/// as its points see it, whoever wired it.
+fn points(built: &Built) -> std::collections::BTreeSet<Vec<String>> {
+    let wires: std::collections::BTreeSet<&str> = (built.derived.conductors.iter())
+        .map(|c| c.instance.as_str())
+        .collect();
+    (built.derived.nodes.iter())
+        .map(|node| {
+            (node.ports.iter())
+                .filter(|p| !wires.contains(p.rsplit_once(':').unwrap().0))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .filter(|ports| !ports.is_empty())
+        .collect()
+}
+
+#[test]
+fn cabinet_io_is_wired_by_rule_into_the_circuit_its_hand_wired_sheet_has() {
+    let derived = built(&example("cabinet-io/plant.star"), &[]);
+    let authored = built(&fixture("cabinet-io-authored/plant.star"), &[]);
+    // The sheet states no wire, and the policy derives the thirteen the
+    // hand-wired cabinet has, joining exactly the same points.
+    assert_eq!(points(&derived), points(&authored));
+    let wires: Vec<&pf_ir::Instance> = (derived.design.instances.iter())
+        .filter(|i| {
+            i.origin
+                == Some(pf_ir::Provenance::Derived {
+                    tool: pf_wiring::TOOL.into(),
+                })
+        })
+        .collect();
+    assert_eq!(wires.len(), 13);
+    let colour = |i: &&pf_ir::Instance| i.attributes["colour"].as_str().unwrap().to_owned();
+    let mut count = std::collections::BTreeMap::new();
+    for wire in &wires {
+        *count.entry(colour(wire)).or_insert(0) += 1;
+    }
+    // Colour follows the potential. The transmitter's lead is fed from the
+    // +24 V point of its terminal, so it is red where the hand-drawn sheet
+    // made it white: the disagreement design 13 found.
+    assert_eq!(
+        count,
+        [
+            ("BU".to_owned(), 3),
+            ("RD".to_owned(), 5),
+            ("WH".to_owned(), 5)
+        ]
+        .into()
+    );
+    // Every wire has a length, estimated from the cabinet's layout.
+    for wire in &derived.derived.conductors {
+        assert!(wire.attributes.contains_key("length"), "{}", wire.instance);
+    }
+    assert!(!derived.derived.findings.iter().any(|f| f.check == "wiring"));
+    // A saved build is wired again from its sheet's potentials: the derived
+    // wires are put back to the logical nets first, so nothing doubles.
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let path = out.0.join("design.json");
+    fs::write(&path, serde_json::to_vec(&derived).unwrap()).unwrap();
+    let again: Vec<Node> = serde_json::from_slice(&cli(&["netlist"], &path).stdout).unwrap();
+    assert_eq!(
+        again.len(),
+        derived
+            .derived
+            .nodes
+            .iter()
+            .filter(|n| n.domain == "electrical")
+            .count()
+    );
+    let mut restored = derived.design.clone();
+    pf_wiring::restore(&mut restored);
+    assert!(!restored.instances.iter().any(|i| i.origin.is_some()));
+    assert!(restored
+        .nets
+        .iter()
+        .any(|n| n.id == "plant/CAB-IO/net:+24V-F"));
+}
+
+#[test]
+fn an_input_fills_what_the_source_left_open_and_never_overrides_what_it_wrote() {
+    let out = Output::new();
+    fs::create_dir_all(&out.0).unwrap();
+    let file = out.0.join("as-built.json");
+    fs::write(
+        &file,
+        json!({"source": "as-built survey", "values": {
+            "plant/CAB-IO/W1": {"length": {"value": 160, "unit": "mm"}},
+            "plant/W101": {"length": {"value": 9000, "unit": "mm"}},
+            "plant/GONE": {"length": {"value": 1, "unit": "mm"}}}})
+        .to_string(),
+    )
+    .unwrap();
+    let source = example("cabinet-io/plant.star");
+    let build = out.0.join("build");
+    let output = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["build", "--input"])
+        .arg(&file)
+        .arg(&source)
+        .arg("-o")
+        .arg(&build)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // A path the build lacks is a warning: one file serves configurations.
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("as-built.json: plant/GONE is not in this build"));
+    let graph = read(&build.join("design.json"));
+    let w1 = graph["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["path"] == "plant/CAB-IO/W1")
+        .unwrap();
+    // The derived wire's length was left open, so the input fills it, before
+    // the layout could derive one.
+    assert_eq!(
+        w1["attributes"]["length"],
+        json!({"value": 160, "unit": "mm"})
+    );
+    assert_eq!(
+        w1["provenance"]["length"],
+        json!({"origin": "input", "source": "as-built survey"})
+    );
+    // The cable's length is the sheet's, and the disagreement is a finding.
+    let findings = graph["derived"]["findings"].as_array().unwrap();
+    let disagree = findings
+        .iter()
+        .find(|f| f["check"] == "attribute-source")
+        .unwrap();
+    assert_eq!(disagree["outcome"], "fail");
+    assert!(
+        disagree["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("length is "),
+        "{disagree}"
+    );
+    // The input is kept with the build, so a saved build is held to it too.
+    assert!(graph["layouts"]["inputs"]["as-built.json"].is_object());
+}
+
+#[test]
+fn pf_lock_writes_the_wiring_beside_the_sheet_and_nothing_where_there_is_no_policy() {
+    let out = Output::new();
+    let sheet = out.0.join("cab");
+    fs::create_dir_all(&sheet).unwrap();
+    for file in ["plant.star", "cabinet.star", "cabinet.layout.json"] {
+        fs::copy(example("cabinet-io").join(file), sheet.join(file)).unwrap();
+    }
+    fs::create_dir_all(sheet.join("lib")).unwrap();
+    for file in ["interfaces.star", "wiring.star"] {
+        fs::copy(
+            example("cabinet-io/lib").join(file),
+            sheet.join("lib").join(file),
+        )
+        .unwrap();
+    }
+    let mut manifest = read(&example("../pathfinder.json"));
+    for (_, path) in manifest["libraries"].as_object_mut().unwrap() {
+        *path = json!(example("..")
+            .join(path.as_str().unwrap())
+            .canonicalize()
+            .unwrap());
+    }
+    fs::write(sheet.join("pathfinder.json"), manifest.to_string()).unwrap();
+    let locked = cli(&["lock"], &sheet.join("plant.star"));
+    assert!(
+        locked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&locked.stderr)
+    );
+    assert!(String::from_utf8_lossy(&locked.stdout).contains("locked 13 wires"));
+    let lock = read(&sheet.join("cabinet.wiring.lock.json"));
+    assert_eq!(lock["wires"].as_array().unwrap().len(), 13);
+    // Held to its own lock, the cabinet builds with nothing to report, and
+    // the lock is kept with the build as input.
+    let graph = built(&sheet.join("plant.star"), &[]);
+    assert!(!graph
+        .derived
+        .findings
+        .iter()
+        .any(|f| f.check == "wiring-lock"));
+    assert!(graph.layouts.locks.contains_key("cabinet.star"));
+    let quiet = cli(&["lock"], &stand());
+    assert!(String::from_utf8_lossy(&quiet.stdout).contains("nothing to lock"));
+    assert!(!cli(&["lock"], &fixture("stand-1.json")).status.success());
 }
 
 #[test]
@@ -1414,8 +1608,26 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         let found = graph.derived.findings.iter().find(|f| f.id == id);
         found.unwrap_or_else(|| panic!("no finding {id}"))
     };
+    // A wire the policy derived has no stated length: it takes the layout's.
+    let w1 = graph.design.instance("plant/CAB-IO/W1").unwrap();
     assert_eq!(
-        finding("wire-length:plant/CAB-IO/W-K1").message,
+        w1.attributes["length"],
+        json!({"value": 153.0, "unit": "mm"})
+    );
+    assert_eq!(
+        finding("wire-length:plant/CAB-IO/W1").outcome,
+        pf_assemblies::Outcome::NotApplicable
+    );
+    // A wire the sheet states is held to the way it has to go.
+    let authored = built(&fixture("cabinet-io-authored/plant.star"), &[]);
+    let stated = authored
+        .derived
+        .findings
+        .iter()
+        .find(|f| f.id == "wire-length:plant/CAB-IO/W-K1")
+        .unwrap();
+    assert_eq!(
+        stated.message,
         "W-K1 is 180 mm and has 153 mm to cover between X1.L and K1: 27 mm to spare"
     );
     // The end cap's part states no width, so its rail's fill is not known.

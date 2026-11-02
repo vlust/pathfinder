@@ -41,26 +41,40 @@ datasheet covers it.
 ## One generic engine for most of the manufacturing bucket
 
 Most "does A fit B" questions have the same shape: a port states what may
-land on it, and the conductor landing there states what it is. One aspect,
-one engine:
+land on it, and the conductor landing there states what it is. That port's
+statement is its **landing**, one record per pin on the component type
+(decided 30 Oct, W1). A terminal block's clamping point and the crimp
+contact behind a connector cavity say the same things, so the check that
+verifies a wire and the pass that chooses its ferrule read one fact:
 
 ```python
-TopJobS_2002_1201 = ComponentType("wago.2002-1201", pins = {"p1": Net, "p2": Net}, nets = [["p1", "p2"]],
-    accepts = {"p1": {"gauge": (mm2(0.25), mm2(4)), "conductors": (1, 1)},
-               "p2": {"gauge": (mm2(0.25), mm2(4)), "conductors": (1, 1)}})
-Tee = ComponentType("hardware.Tee", pins = {"1": Line, "2": Line, "3": Line}, nets = [["1", "2", "3"]],
-    accepts = {"1": {"dn": DN(6), "pn": bar(40)}, "2": {…}, "3": {…}})
+load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
+
+point = Landing(
+    gauge = [(mm2(0.25), mm2(4)), (awg(22), awg(12))],   # ranges, or sizes as listed
+    insulation = UNLIMITED,                               # a clamp; a crimp states a range
+    strip = (mm(10), mm(12)),
+    forms = [Form("bare", stranding = "solid"),
+             Form("ferrule", stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))])])
+TopJobS_2002_1201 = ComponentType("wago.TopJobS_2002_1201", pins = {...}, nets = [...],
+    landing = {"p1": point, "p2": point})
 ```
 
-For every port with an `accepts` entry, find the conductors on its net and
-compare each named quantity with the conductor's attribute of that name. A
-quantity the conductor does not state: insufficient. Nothing on the net: not
-applicable. Two conductors where one is accepted: fail. The same engine
-serves a terminal, a ferrule, a connector crimp, a splice and a pipe fitting,
-and does not know which domain it is in. Mating (family, key, gender,
-correspondence across a pair) is the same idea on the pair relation; the
-pairs themselves are derived in `pf-assemblies` because the viewer needs
-them to draw.
+`contact-wire` reads it. For every pin with a landing, it finds the outermost
+conductors on that pin's net. Nothing there: not applicable. More than the
+landing takes, counting forms such as a twin ferrule: fail. Otherwise each
+conductor's `gauge` and `insulation` are held against the landing, never
+converted between units: inside, pass; outside, fail; unstated on either
+side, insufficient. An insulation range nobody stated is insufficient; a
+clamp says `UNLIMITED`. A connector cavity is named by its cavity, found
+through the contact's own net from the face, and a cavity with no landing
+behind it has no contact anybody specified.
+
+The same shape will serve a ferrule, a splice and a pipe fitting (a `dn`
+and `pn` in place of gauge and insulation); only the electrical landing is
+built. Mating (family, key, gender, correspondence across a pair) is the
+same idea on the pair relation; the pairs themselves are derived in
+`pf-assemblies` because the viewer needs them to draw.
 
 ## The functional bucket is the flexible one
 

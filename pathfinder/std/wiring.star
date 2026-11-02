@@ -1,0 +1,72 @@
+"""Wiring by rule: the one policy a project states so that its sheets need
+not state their wires.
+
+A sheet says which points share a potential. Where an assembly has a policy,
+`pf-wiring` derives the conductors that make those potentials physical: which
+points need a wire, where each end lands, its colour and its gauge. A derived
+wire is an instance of the policy's wire type like any authored one, marked as
+derived, and every derived design is checked to have the nodes of the sheet it
+came from. A wire the sheet states itself is left alone.
+
+    load("@pf/wiring.star", "Star", "WiringPolicy")
+    load("@hardware/cables.star", "HookupWire")
+
+    ControlWiring = WiringPolicy(
+        wire = HookupWire,
+        gauge = mm2(0.5),
+        colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE"},
+        default_colour = "WH",
+        strategy = Star(hub = "terminal-block"))
+
+    Cabinet(name = "CAB-IO", wiring = ControlWiring)
+
+The colours are a project's convention, not a norm.
+"""
+
+def Star(hub = "terminal-block"):
+    """Wire a potential as a star: one wire from a hub to every other group of
+    points on it. The hub is the group with a part whose kind contains `hub`
+    and the most free points; without one, the groups are chained."""
+    if type(hub) != "string" or not hub:
+        fail("Star(hub = ...) names a part kind, such as \"terminal-block\"")
+    return {"kind": "star", "hub": hub}
+
+def Chain():
+    """Wire a potential as a chain, from group to group in path order."""
+    return {"kind": "chain"}
+
+def WiringPolicy(wire, gauge, colour = {}, default_colour = None, strategy = None, designators = "W{n}"):
+    """How an assembly's potentials are wired when its sheets do not say.
+
+    `wire` is a conductor type with `colour` and `gauge` attributes; every
+    derived wire is one. `colour` maps a net class to the colour of a wire on
+    a potential of that class, and `default_colour` is the colour on any
+    other. `designators` numbers derived wires, `{n}` from 1, skipping names
+    already taken.
+    """
+    if type(wire) != "function":
+        fail("wire takes a conductor type, such as HookupWire")
+    described = wire(None, describe = True)
+    if "conductor" not in described["aspects"]:
+        fail("wire must be a conductor type: ConductorType(...)")
+    attributes = described["type"].get("attributes", {})
+    for key in ["colour", "gauge"]:
+        if key not in attributes:
+            fail("the wire type needs a %s attribute for the policy to set" % key)
+    if not hasattr(gauge, "unit"):
+        fail("gauge must be a quantity such as mm2(0.5)")
+    if type(colour) != "dict" or not all([type(k) == "string" and type(v) == "string" for k, v in colour.items()]):
+        fail("colour maps a net class to a colour code")
+    if default_colour != None and type(default_colour) != "string":
+        fail("default_colour is a colour code")
+    if type(designators) != "string" or "{n}" not in designators:
+        fail("designators must contain {n}")
+    return {
+        "pf": "wiring-policy",
+        "wire": described,
+        "gauge": {"value": gauge.value, "unit": gauge.unit},
+        "colour": colour,
+        "default_colour": default_colour,
+        "strategy": strategy if strategy != None else Star(),
+        "designators": designators,
+    }

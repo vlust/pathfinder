@@ -55,7 +55,7 @@ valve_out = TopJobS_2002_1201("X1.5", p1 = valve.out)
 valve_ret = TopJobS_2002_1204("X1.6", p1 = valve.ret)
 switch_feed = TopJobS_2002_1201("X1.7", p1 = position.feed)
 switch_sig = TopJobS_2002_1201("X1.8", p1 = position.sig)
-TopJobS_2002_1207("X1.PE", p1 = supply.pe, p2 = pe_rail)
+TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
 
 # The fuse is the one block on the strip whose two points are not one node, so
 # the supply reaches the distribution block only through it.
@@ -67,7 +67,7 @@ positive = TopJobS_2002_1401("X1.L", purpose = "+24 V distribution")
 # commons them, and it is in the drawing because it is in the cabinet.
 zero = [TopJobS_2002_1204("X1.N1", p1 = supply.n, purpose = "0 V rail")] + [
     TopJobS_2002_1204("X1.N%d" % (i + 2), purpose = "0 V rail") for i in range(4)]
-TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].p1 for i in range(5)})
+TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
 
 # --- EtherCAT block ----------------------------------------------------------
 # Us feeds the coupler and the E-bus; Up feeds the power contacts and therefore

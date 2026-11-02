@@ -31,7 +31,9 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
         id: id.clone(),
         owner: owner.into(),
         domain: "electrical".into(),
+        class: None,
         name: name.into(),
+        origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
         when: None,
     });

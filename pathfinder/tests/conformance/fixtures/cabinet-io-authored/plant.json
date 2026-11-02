@@ -1,0 +1,517 @@
+{
+  "boundaries": [
+    {
+      "field": "position.feed",
+      "inside": [
+        "plant/CAB-IO/X1.7:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W104/1:b"
+      ]
+    },
+    {
+      "field": "position.sig",
+      "inside": [
+        "plant/CAB-IO/X1.8:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W104/2:b"
+      ]
+    },
+    {
+      "field": "pressure.n",
+      "inside": [
+        "plant/CAB-IO/X1.4:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W102/2:b"
+      ]
+    },
+    {
+      "field": "pressure.p",
+      "inside": [
+        "plant/CAB-IO/X1.3:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W102/1:b"
+      ]
+    },
+    {
+      "field": "supply.n",
+      "inside": [
+        "plant/CAB-IO/X1.N1:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/PS-1:-"
+      ]
+    },
+    {
+      "field": "supply.p",
+      "inside": [
+        "plant/CAB-IO/X1.F1:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/PS-1:+"
+      ]
+    },
+    {
+      "field": "supply.pe",
+      "inside": [
+        "plant/CAB-IO/X1.PE:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/PS-1:PE"
+      ]
+    },
+    {
+      "field": "temperature.n",
+      "inside": [
+        "plant/CAB-IO/X1.2:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W101/2:b"
+      ]
+    },
+    {
+      "field": "temperature.p",
+      "inside": [
+        "plant/CAB-IO/X1.1:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W101/1:b"
+      ]
+    },
+    {
+      "field": "valve.out",
+      "inside": [
+        "plant/CAB-IO/X1.5:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W103/1:b"
+      ]
+    },
+    {
+      "field": "valve.ret",
+      "inside": [
+        "plant/CAB-IO/X1.6:1"
+      ],
+      "module": "plant/CAB-IO",
+      "outside": [
+        "plant/W103/2:b"
+      ]
+    },
+    {
+      "field": "A.n",
+      "inside": [
+        "plant/W101/2:a"
+      ],
+      "module": "plant/W101",
+      "outside": [
+        "plant/TT-101:2"
+      ]
+    },
+    {
+      "field": "A.p",
+      "inside": [
+        "plant/W101/1:a"
+      ],
+      "module": "plant/W101",
+      "outside": [
+        "plant/TT-101:1"
+      ]
+    },
+    {
+      "field": "B.n",
+      "inside": [
+        "plant/W101/2:b"
+      ],
+      "module": "plant/W101",
+      "outside": [
+        "plant/CAB-IO/X1.2:1"
+      ]
+    },
+    {
+      "field": "B.p",
+      "inside": [
+        "plant/W101/1:b"
+      ],
+      "module": "plant/W101",
+      "outside": [
+        "plant/CAB-IO/X1.1:1"
+      ]
+    },
+    {
+      "field": "A.n",
+      "inside": [
+        "plant/W102/2:a"
+      ],
+      "module": "plant/W102",
+      "outside": [
+        "plant/PT-101:2"
+      ]
+    },
+    {
+      "field": "A.p",
+      "inside": [
+        "plant/W102/1:a"
+      ],
+      "module": "plant/W102",
+      "outside": [
+        "plant/PT-101:1"
+      ]
+    },
+    {
+      "field": "B.n",
+      "inside": [
+        "plant/W102/2:b"
+      ],
+      "module": "plant/W102",
+      "outside": [
+        "plant/CAB-IO/X1.4:1"
+      ]
+    },
+    {
+      "field": "B.p",
+      "inside": [
+        "plant/W102/1:b"
+      ],
+      "module": "plant/W102",
+      "outside": [
+        "plant/CAB-IO/X1.3:1"
+      ]
+    },
+    {
+      "field": "A.out",
+      "inside": [
+        "plant/W103/1:a"
+      ],
+      "module": "plant/W103",
+      "outside": [
+        "plant/FV-201:A1"
+      ]
+    },
+    {
+      "field": "A.ret",
+      "inside": [
+        "plant/W103/2:a"
+      ],
+      "module": "plant/W103",
+      "outside": [
+        "plant/FV-201:A2"
+      ]
+    },
+    {
+      "field": "B.out",
+      "inside": [
+        "plant/W103/1:b"
+      ],
+      "module": "plant/W103",
+      "outside": [
+        "plant/CAB-IO/X1.5:1"
+      ]
+    },
+    {
+      "field": "B.ret",
+      "inside": [
+        "plant/W103/2:b"
+      ],
+      "module": "plant/W103",
+      "outside": [
+        "plant/CAB-IO/X1.6:1"
+      ]
+    },
+    {
+      "field": "A.feed",
+      "inside": [
+        "plant/W104/1:a"
+      ],
+      "module": "plant/W104",
+      "outside": [
+        "plant/ZS-201:1"
+      ]
+    },
+    {
+      "field": "A.sig",
+      "inside": [
+        "plant/W104/2:a"
+      ],
+      "module": "plant/W104",
+      "outside": [
+        "plant/ZS-201:2"
+      ]
+    },
+    {
+      "field": "B.feed",
+      "inside": [
+        "plant/W104/1:b"
+      ],
+      "module": "plant/W104",
+      "outside": [
+        "plant/CAB-IO/X1.7:1"
+      ]
+    },
+    {
+      "field": "B.sig",
+      "inside": [
+        "plant/W104/2:b"
+      ],
+      "module": "plant/W104",
+      "outside": [
+        "plant/CAB-IO/X1.8:1"
+      ]
+    }
+  ],
+  "nodes": [
+    [
+      "plant/CAB-IO/K1:+24 V",
+      "plant/CAB-IO/K1:Up +24 V",
+      "plant/CAB-IO/K1:Us +24 V",
+      "plant/CAB-IO/K3:+24 V",
+      "plant/CAB-IO/K3:2",
+      "plant/CAB-IO/K3:4",
+      "plant/CAB-IO/K3:6",
+      "plant/CAB-IO/K3:8",
+      "plant/CAB-IO/K4:+24 V",
+      "plant/CAB-IO/K5:+24 V",
+      "plant/CAB-IO/K6:+24 V",
+      "plant/CAB-IO/W-F1:a",
+      "plant/CAB-IO/W-F1:b",
+      "plant/CAB-IO/W-K1:a",
+      "plant/CAB-IO/W-K1:b",
+      "plant/CAB-IO/W-K2:a",
+      "plant/CAB-IO/W-K2:b",
+      "plant/CAB-IO/W-P1:a",
+      "plant/CAB-IO/W-P1:b",
+      "plant/CAB-IO/W-S1:a",
+      "plant/CAB-IO/W-S1:b",
+      "plant/CAB-IO/X1.3:1",
+      "plant/CAB-IO/X1.3:2",
+      "plant/CAB-IO/X1.3:jumper",
+      "plant/CAB-IO/X1.7:1",
+      "plant/CAB-IO/X1.7:2",
+      "plant/CAB-IO/X1.7:jumper",
+      "plant/CAB-IO/X1.F1:1",
+      "plant/CAB-IO/X1.F1:2",
+      "plant/CAB-IO/X1.L:1",
+      "plant/CAB-IO/X1.L:2",
+      "plant/CAB-IO/X1.L:3",
+      "plant/CAB-IO/X1.L:4",
+      "plant/CAB-IO/X1.L:jumper",
+      "plant/PS-1:+",
+      "plant/PT-101:1",
+      "plant/W102/1:a",
+      "plant/W102/1:b",
+      "plant/W104/1:a",
+      "plant/W104/1:b",
+      "plant/ZS-201:1"
+    ],
+    [
+      "plant/CAB-IO/K1:0 V",
+      "plant/CAB-IO/K1:Up 0 V",
+      "plant/CAB-IO/K1:Us 0 V",
+      "plant/CAB-IO/K3:0 V",
+      "plant/CAB-IO/K4:0 V",
+      "plant/CAB-IO/K5:0 V",
+      "plant/CAB-IO/K6:0 V",
+      "plant/CAB-IO/K6:1",
+      "plant/CAB-IO/K6:2",
+      "plant/CAB-IO/K6:3",
+      "plant/CAB-IO/K6:4",
+      "plant/CAB-IO/K6:5",
+      "plant/CAB-IO/K6:6",
+      "plant/CAB-IO/K6:7",
+      "plant/CAB-IO/K6:8",
+      "plant/CAB-IO/W-K3:a",
+      "plant/CAB-IO/W-K3:b",
+      "plant/CAB-IO/W-K4:a",
+      "plant/CAB-IO/W-K4:b",
+      "plant/CAB-IO/W-V2:a",
+      "plant/CAB-IO/W-V2:b",
+      "plant/CAB-IO/X1.6:1",
+      "plant/CAB-IO/X1.6:2",
+      "plant/CAB-IO/X1.6:jumper",
+      "plant/CAB-IO/X1.J:1",
+      "plant/CAB-IO/X1.J:2",
+      "plant/CAB-IO/X1.J:3",
+      "plant/CAB-IO/X1.J:4",
+      "plant/CAB-IO/X1.J:5",
+      "plant/CAB-IO/X1.N1:1",
+      "plant/CAB-IO/X1.N1:2",
+      "plant/CAB-IO/X1.N1:jumper",
+      "plant/CAB-IO/X1.N2:1",
+      "plant/CAB-IO/X1.N2:2",
+      "plant/CAB-IO/X1.N2:jumper",
+      "plant/CAB-IO/X1.N3:1",
+      "plant/CAB-IO/X1.N3:2",
+      "plant/CAB-IO/X1.N3:jumper",
+      "plant/CAB-IO/X1.N4:1",
+      "plant/CAB-IO/X1.N4:2",
+      "plant/CAB-IO/X1.N4:jumper",
+      "plant/CAB-IO/X1.N5:1",
+      "plant/CAB-IO/X1.N5:2",
+      "plant/CAB-IO/X1.N5:jumper",
+      "plant/FV-201:A2",
+      "plant/PS-1:-",
+      "plant/W103/2:a",
+      "plant/W103/2:b"
+    ],
+    [
+      "plant/CAB-IO/K1:PE",
+      "plant/CAB-IO/K3:PE",
+      "plant/CAB-IO/K4:PE",
+      "plant/CAB-IO/K5:PE",
+      "plant/CAB-IO/K6:PE",
+      "plant/CAB-IO/X1.PE:1",
+      "plant/CAB-IO/X1.PE:2",
+      "plant/CAB-IO/X1.PE:jumper",
+      "plant/CAB-IO/X1.PE:rail",
+      "plant/PS-1:PE"
+    ],
+    [
+      "plant/CAB-IO/K2:1",
+      "plant/CAB-IO/W-T1:a",
+      "plant/CAB-IO/W-T1:b",
+      "plant/CAB-IO/X1.1:1",
+      "plant/CAB-IO/X1.1:2",
+      "plant/CAB-IO/X1.1:jumper",
+      "plant/TT-101:1",
+      "plant/W101/1:a",
+      "plant/W101/1:b"
+    ],
+    [
+      "plant/CAB-IO/K2:2",
+      "plant/CAB-IO/W-T2:a",
+      "plant/CAB-IO/W-T2:b",
+      "plant/CAB-IO/X1.2:1",
+      "plant/CAB-IO/X1.2:2",
+      "plant/CAB-IO/X1.2:jumper",
+      "plant/TT-101:2",
+      "plant/W101/2:a",
+      "plant/W101/2:b"
+    ],
+    [
+      "plant/CAB-IO/K2:3"
+    ],
+    [
+      "plant/CAB-IO/K2:4"
+    ],
+    [
+      "plant/CAB-IO/K2:5"
+    ],
+    [
+      "plant/CAB-IO/K2:6"
+    ],
+    [
+      "plant/CAB-IO/K2:7"
+    ],
+    [
+      "plant/CAB-IO/K2:8"
+    ],
+    [
+      "plant/CAB-IO/K3:1",
+      "plant/CAB-IO/W-P2:a",
+      "plant/CAB-IO/W-P2:b",
+      "plant/CAB-IO/X1.4:1",
+      "plant/CAB-IO/X1.4:2",
+      "plant/CAB-IO/X1.4:jumper",
+      "plant/PT-101:2",
+      "plant/W102/2:a",
+      "plant/W102/2:b"
+    ],
+    [
+      "plant/CAB-IO/K3:3"
+    ],
+    [
+      "plant/CAB-IO/K3:5"
+    ],
+    [
+      "plant/CAB-IO/K3:7"
+    ],
+    [
+      "plant/CAB-IO/K4:1",
+      "plant/CAB-IO/W-V1:a",
+      "plant/CAB-IO/W-V1:b",
+      "plant/CAB-IO/X1.5:1",
+      "plant/CAB-IO/X1.5:2",
+      "plant/CAB-IO/X1.5:jumper",
+      "plant/FV-201:A1",
+      "plant/W103/1:a",
+      "plant/W103/1:b"
+    ],
+    [
+      "plant/CAB-IO/K4:2"
+    ],
+    [
+      "plant/CAB-IO/K4:3"
+    ],
+    [
+      "plant/CAB-IO/K4:4"
+    ],
+    [
+      "plant/CAB-IO/K4:5"
+    ],
+    [
+      "plant/CAB-IO/K4:6"
+    ],
+    [
+      "plant/CAB-IO/K4:7"
+    ],
+    [
+      "plant/CAB-IO/K4:8"
+    ],
+    [
+      "plant/CAB-IO/K5:1",
+      "plant/CAB-IO/W-S2:a",
+      "plant/CAB-IO/W-S2:b",
+      "plant/CAB-IO/X1.8:1",
+      "plant/CAB-IO/X1.8:2",
+      "plant/CAB-IO/X1.8:jumper",
+      "plant/W104/2:a",
+      "plant/W104/2:b",
+      "plant/ZS-201:2"
+    ],
+    [
+      "plant/CAB-IO/K5:2"
+    ],
+    [
+      "plant/CAB-IO/K5:3"
+    ],
+    [
+      "plant/CAB-IO/K5:4"
+    ],
+    [
+      "plant/CAB-IO/K5:5"
+    ],
+    [
+      "plant/CAB-IO/K5:6"
+    ],
+    [
+      "plant/CAB-IO/K5:7"
+    ],
+    [
+      "plant/CAB-IO/K5:8"
+    ],
+    [
+      "plant/FV-201:a"
+    ],
+    [
+      "plant/FV-201:b"
+    ],
+    [
+      "plant/PT-101:process"
+    ],
+    [
+      "plant/TT-101:well"
+    ]
+  ]
+}

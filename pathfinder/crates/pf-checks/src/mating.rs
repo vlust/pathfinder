@@ -1,13 +1,15 @@
-//! Whether mated housings are a pair as products, and whether the wire in
-//! each contact is one that contact accepts. Both read the `mating` aspect;
-//! the pairs and the conductors are derived elsewhere and passed in.
+//! Whether mated housings are a pair as products, and whether each wire is
+//! one the contact it lands on takes. The first reads the `mating` aspect,
+//! the second each type's landing table; the pairs and the conductors are
+//! derived elsewhere and passed in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_assemblies::{
-    aspect, AspectError, Conductor, ContactSpec, Face, Finding, Mate, Mating, Outcome, Quantity,
+    aspect, landings, AspectError, Conductor, Face, Finding, Insulation, Landing, Mate, Mating,
+    Outcome, Quantity, Size,
 };
-use pf_ir::{Design, Index, InstanceKind};
+use pf_ir::{Design, InstanceKind};
 use serde_json::Value;
 
 fn quantity(value: Option<&Value>) -> Option<Quantity> {
@@ -131,152 +133,198 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
     Ok(findings)
 }
 
-/// The conductors crimped into each cavity of a component: those with an
-/// end on a net the cavity's contact joins its face port to. That is the
-/// contact's own net, so which wire is in which cavity is never stated.
-fn crimped<'c>(
-    index: &Index<'_>,
-    path: &str,
-    face: &Face,
-    cavity: usize,
-    ends: &BTreeMap<&str, Vec<&'c Conductor>>,
-) -> Vec<&'c Conductor> {
-    let design = index.design();
-    let port = format!("{path}:{}", face.ports[cavity]);
+/// The pins of `path` a cavity's contact joins its face port to: where the
+/// wire in that cavity lands.
+fn behind<'d>(design: &'d Design, path: &str, face: &Face, nth: usize) -> Vec<&'d str> {
+    let port = format!("{path}:{}", face.ports[nth]);
     let on_face: BTreeSet<String> = face
         .ports
         .iter()
         .map(|pin| format!("{path}:{pin}"))
         .collect();
-    let mut found: Vec<&Conductor> = vec![];
+    let mut pins = vec![];
     for own in design
         .nets
         .iter()
         .filter(|n| n.owner == path && n.ports.contains(&port))
     {
         for back in own.ports.iter().filter(|p| !on_face.contains(*p)) {
-            let Some(net) = design
-                .ports
-                .iter()
-                .find(|p| p.id == *back)
-                .map(|p| p.net.as_str())
-            else {
-                continue;
-            };
-            for conductor in ends.get(net).into_iter().flatten() {
-                if !found.iter().any(|c| c.instance == conductor.instance) {
-                    found.push(conductor);
-                }
-            }
+            pins.extend(
+                back.strip_prefix(path)
+                    .and_then(|rest| rest.strip_prefix(':')),
+            );
         }
     }
-    found
+    pins
 }
 
-/// The wire crimped into a contact has to be a wire that contact accepts.
-/// Gauge alone does not settle it: a contact states a conductor size range
-/// and an insulation diameter range, and a wire can satisfy one and not the
-/// other.
+/// Every conductor landed on a pin has to be one its landing takes, and no
+/// more of them than it takes. A terminal block's clamping point and the
+/// crimp contact behind a connector cavity are judged the same way: a
+/// conductor size range or list, and an insulation diameter range, because a
+/// wire can satisfy one and not the other. A cavity whose contact has no
+/// landing stated is reported as such.
 pub fn contacts(design: &Design, conductors: &[Conductor]) -> Result<Vec<Finding>, AspectError> {
     let index = design.index();
+    let tables = landings(design)?;
+    let faces = stated(design)?;
     // Outermost conductors only: the wire inside a wire with ferrules is
     // read through the one around it.
     let mut ends: BTreeMap<&str, Vec<&Conductor>> = BTreeMap::new();
     for conductor in conductors.iter().filter(|c| c.inside.is_none()) {
         for end in [&conductor.a, &conductor.b] {
-            ends.entry(end.net.as_str()).or_default().push(conductor);
+            let here = ends.entry(end.net.as_str()).or_default();
+            if !here.iter().any(|c| c.instance == conductor.instance) {
+                here.push(conductor);
+            }
         }
     }
+    let net_of: BTreeMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
     let mut findings = vec![];
-    for (path, mating) in stated(design)? {
-        if !index.is(path, InstanceKind::Component) {
+    for instance in design
+        .instances
+        .iter()
+        .filter(|i| i.kind == InstanceKind::Component)
+    {
+        let path = instance.path.as_str();
+        let empty = BTreeMap::new();
+        let table = (instance.ty.as_deref())
+            .and_then(|ty| tables.get(ty))
+            .unwrap_or(&empty);
+        let mating = faces.get(path);
+        if table.is_empty() && mating.is_none() {
             continue;
         }
-        for face in &mating.faces {
+        // Cavities first, in the housing's order, then any other landing.
+        let mut order: Vec<(String, String, Option<&str>)> = vec![];
+        let mut named = BTreeSet::new();
+        for face in mating.map(|m| m.faces.as_slice()).unwrap_or_default() {
             for (nth, cavity) in face.cavities.iter().enumerate() {
-                let id = format!("{path}:{cavity}");
-                let mut at = vec![path.to_owned(), format!("{path}:{}", face.ports[nth])];
-                let Some(contact) = face.contacts.get(cavity) else {
-                    findings.push(Finding::new(
-                        &index,
-                        "contact-wire",
-                        &id,
-                        Outcome::Insufficient,
-                        at,
-                        format!("no contact is stated for cavity {cavity}"),
-                    ));
+                let backs = behind(design, path, face, nth);
+                let landed = backs.iter().find(|pin| table.contains_key(**pin)).copied();
+                if backs.is_empty() && landed.is_none() {
                     continue;
-                };
-                let (outcome, message) = match crimped(&index, path, face, nth, &ends)[..] {
-                    [] => (
-                        Outcome::NotApplicable,
-                        format!("no conductor reaches cavity {cavity}"),
-                    ),
-                    [one] => {
-                        at.push(one.instance.clone());
-                        judge(cavity, contact, one)
-                    }
-                    ref several => (
-                        Outcome::Insufficient,
-                        format!(
-                            "{} conductors are terminated in cavity {cavity}; a contact takes one",
-                            several.len()
-                        ),
-                    ),
-                };
+                }
+                named.extend(backs.iter().map(|pin| pin.to_string()));
+                order.push((cavity.clone(), format!("cavity {cavity}"), landed));
+            }
+        }
+        for pin in table.keys().filter(|pin| !named.contains(*pin)) {
+            order.push((pin.clone(), format!("pin {pin}"), Some(pin.as_str())));
+        }
+        for (id, label, pin) in order {
+            let id = format!("{path}:{id}");
+            let Some(pin) = pin else {
+                let at = vec![path.to_owned()];
+                let cavity = label.trim_start_matches("cavity ");
                 findings.push(Finding::new(
                     &index,
                     "contact-wire",
                     &id,
-                    outcome,
+                    Outcome::Insufficient,
                     at,
-                    message,
+                    format!("no contact is stated for cavity {cavity}"),
                 ));
-            }
+                continue;
+            };
+            let landing = &table[pin];
+            let port = format!("{path}:{pin}");
+            let mut at = vec![path.to_owned(), port.clone()];
+            let landed = net_of
+                .get(port.as_str())
+                .and_then(|net| ends.get(net))
+                .cloned()
+                .unwrap_or_default();
+            let capacity = landing.capacity();
+            let (outcome, message) = match &landed[..] {
+                [] => (
+                    Outcome::NotApplicable,
+                    format!("no conductor reaches {label}"),
+                ),
+                several if several.len() > capacity as usize => {
+                    at.extend(several.iter().map(|c| c.instance.clone()));
+                    (
+                        Outcome::Fail,
+                        format!(
+                            "{} conductors land on {label}, which takes {capacity}",
+                            several.len()
+                        ),
+                    )
+                }
+                several => {
+                    at.extend(several.iter().map(|c| c.instance.clone()));
+                    let verdicts: Vec<_> = several
+                        .iter()
+                        .map(|wire| judge(&label, landing, wire))
+                        .collect();
+                    let worst = [Outcome::Fail, Outcome::Insufficient]
+                        .into_iter()
+                        .find(|o| verdicts.iter().any(|(v, _)| v == o))
+                        .unwrap_or(Outcome::Pass);
+                    let said: Vec<String> = (verdicts.into_iter())
+                        .filter(|(v, _)| *v == worst)
+                        .map(|(_, message)| message)
+                        .collect();
+                    (worst, said.join("; "))
+                }
+            };
+            findings.push(Finding::new(
+                &index,
+                "contact-wire",
+                &id,
+                outcome,
+                at,
+                message,
+            ));
         }
     }
     Ok(findings)
 }
 
-fn judge(cavity: &str, contact: &ContactSpec, wire: &Conductor) -> (Outcome, String) {
+fn judge(label: &str, landing: &Landing, wire: &Conductor) -> (Outcome, String) {
     let gauge = quantity(wire.attributes.get("gauge"));
     let insulation = quantity(wire.attributes.get("insulation"));
     let mut unknown = vec![];
     let mut refused = vec![];
-    match (&gauge, contact.accepts.as_slice()) {
+    match (&gauge, landing.gauge.as_slice()) {
         (_, []) => unknown.push("the contact states no accepted conductor sizes".to_owned()),
         (None, _) => unknown.push("the conductor states no size".to_owned()),
         (Some(size), accepted) => {
-            if accepted
-                .iter()
-                .any(|a| a.unit == size.unit && a.value == size.value)
-            {
-                // Accepted verbatim, in the unit the manufacturer used.
-            } else if accepted.iter().all(|a| a.unit != size.unit) {
+            if accepted.iter().any(|a| a.accepts(size)) {
+                // Accepted as stated, in the unit the manufacturer used.
+            } else if accepted.iter().all(|a| a.unit() != size.unit) {
                 // Equal areas in two unit systems are not evidence that a
                 // commercial size is approved; say so rather than convert.
                 unknown.push(format!(
                     "the conductor is {} {} and the contact is specified in {}",
-                    size.value, size.unit, accepted[0].unit
-                ));
-            } else {
-                let listed: Vec<String> = accepted
-                    .iter()
-                    .map(|a| format!("{} {}", a.value, a.unit))
-                    .collect();
-                refused.push(format!(
-                    "{} {} is not among the accepted sizes ({})",
                     size.value,
                     size.unit,
-                    listed.join(", ")
+                    accepted[0].unit()
                 ));
+            } else {
+                let listed: Vec<String> = accepted.iter().map(Size::to_string).collect();
+                let listed = listed.join(", ");
+                refused.push(if accepted.iter().all(|a| matches!(a, Size::Size(_))) {
+                    format!(
+                        "{} {} is not among the accepted sizes ({listed})",
+                        size.value, size.unit
+                    )
+                } else {
+                    format!(
+                        "{} {} is outside the accepted sizes ({listed})",
+                        size.value, size.unit
+                    )
+                });
             }
         }
     }
-    match (&insulation, &contact.insulation) {
+    match (&insulation, &landing.insulation) {
         (_, None) => unknown.push("the contact states no insulation diameter range".to_owned()),
+        (_, Some(Insulation::Unlimited(_))) => {}
         (None, Some(_)) => unknown.push("the conductor states no insulation diameter".to_owned()),
-        (Some(actual), Some([low, high])) => {
+        (Some(actual), Some(Insulation::Range([low, high]))) => {
             if actual.unit != low.unit || actual.unit != high.unit {
                 unknown.push(format!(
                     "insulation is given in {} and the contact's range in {}",
@@ -291,17 +339,14 @@ fn judge(cavity: &str, contact: &ContactSpec, wire: &Conductor) -> (Outcome, Str
         }
     }
     if !refused.is_empty() {
-        return (
-            Outcome::Fail,
-            format!("cavity {cavity}: {}", refused.join("; ")),
-        );
+        return (Outcome::Fail, format!("{label}: {}", refused.join("; ")));
     }
     if !unknown.is_empty() {
         return (
             Outcome::Insufficient,
-            format!("cavity {cavity}: {}", unknown.join("; ")),
+            format!("{label}: {}", unknown.join("; ")),
         );
     }
     (Outcome::Pass, format!(
-        "cavity {cavity}: the terminated conductor is within the contact's accepted size and insulation diameter"))
+        "{label}: the terminated conductor is within the contact's accepted size and insulation diameter"))
 }

@@ -23,7 +23,7 @@ pub const IR_VERSION: u32 = 2;
 
 /// Aspect names the kernel knows. Any other aspect needs a namespaced key,
 /// `library.name`, so it says which library owns it. Contents are never read.
-pub const ASPECTS: [&str; 8] = [
+pub const ASPECTS: [&str; 10] = [
     "part",
     "assembly",
     "conductor",
@@ -32,6 +32,8 @@ pub const ASPECTS: [&str; 8] = [
     "model",
     "device",
     "requirements",
+    "wiring",
+    "realized",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +76,10 @@ pub struct Instance {
     /// Everything that is not connectivity, under the name of its owner.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub aspects: BTreeMap<String, Value>,
+    /// Where the instance came from, when the source did not write it: a
+    /// tool that derived it, or an input that supplied it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Provenance>,
 }
 
 impl Instance {
@@ -87,6 +93,7 @@ impl Instance {
             attributes: Attributes::new(),
             provenance: BTreeMap::new(),
             aspects: BTreeMap::new(),
+            origin: None,
         }
     }
 
@@ -130,7 +137,15 @@ pub struct Net {
     pub id: String,
     pub owner: String,
     pub domain: String,
+    /// What the net carries, as a word the kernel stores and never reads:
+    /// `dc24v`, `pe`. It travels with the net's type into whichever module
+    /// owns the net, as the domain does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
     pub name: String,
+    /// Where the net came from, when the source did not write it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Provenance>,
     /// The owner's own ports this net joins, when the owner is a component.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<String>,
@@ -174,9 +189,21 @@ impl Design {
         self.nets.sort_by(|a, b| a.id.cmp(&b.id));
     }
 
-    /// Forget every value `tool` derived, before it derives them again. A
+    /// Forget everything `tool` derived, before it derives it again: its
+    /// values, and the instances and nets it made, with what they own. A
     /// saved design carries them, and a tool's answer is never its own input.
+    /// A tool that rewrote what the source wrote, rather than adding to it,
+    /// keeps what it replaced and puts it back itself.
     pub fn clear_derived(&mut self, tool: &str) {
+        let by = |origin: &Option<Provenance>| matches!(origin, Some(Provenance::Derived { tool: t }) if t == tool);
+        let made: Vec<String> = (self.instances.iter())
+            .filter(|i| by(&i.origin))
+            .map(|i| i.path.clone())
+            .collect();
+        let gone = |path: &str| made.iter().any(|root| within(path, root));
+        self.instances.retain(|i| !gone(&i.path));
+        self.ports.retain(|p| !gone(&p.instance));
+        self.nets.retain(|n| !gone(&n.owner) && !by(&n.origin));
         for instance in &mut self.instances {
             let attributes = &mut instance.attributes;
             instance.provenance.retain(|attribute, source| {

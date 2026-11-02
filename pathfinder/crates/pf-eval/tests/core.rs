@@ -202,6 +202,82 @@ Component("T", attributes = {"same": same, "domain": Signal.domain, "of": made.d
 }
 
 #[test]
+fn a_typed_net_carries_its_class_into_every_net_it_fills() {
+    let graph = build(
+        r#"
+Dc24 = net("electrical", netclass = "dc24v")
+Dc0 = net("electrical", netclass = "dc0v")
+Supply = interface(p = Dc24, n = Dc0, sense = Net)
+fused = Dc24()
+plain = Net()
+direct = net("electrical", "PE", netclass = "pe")
+supply = Supply("supply")
+given = Supply(p = plain, n = Net("ret"), sense = Net("s"))
+Component("F1", pins = {"in": supply.p, "out": fused, "aux": Dc0})
+Component("T", attributes = {"class": Dc24.netclass, "none": Net.netclass == None})
+"#,
+    );
+    let class = |id: &str| {
+        graph
+            .nets
+            .iter()
+            .find(|n| n.id == id)
+            .unwrap()
+            .class
+            .clone()
+    };
+    // Made from a typed net, made for a typed field, or passed into one: the
+    // net is what the type says it carries.
+    assert_eq!(class("plant/net:fused").as_deref(), Some("dc24v"));
+    assert_eq!(class("plant/net:PE").as_deref(), Some("pe"));
+    assert_eq!(class("plant/net:supply.p").as_deref(), Some("dc24v"));
+    assert_eq!(class("plant/net:supply.n").as_deref(), Some("dc0v"));
+    assert_eq!(class("plant/net:plain").as_deref(), Some("dc24v"));
+    assert_eq!(class("plant/net:ret").as_deref(), Some("dc0v"));
+    assert_eq!(class("plant/net:F1.aux").as_deref(), Some("dc0v"));
+    // An untyped field leaves its net untyped.
+    assert_eq!(class("plant/net:supply.sense"), None);
+    assert_eq!(class("plant/net:s"), None);
+    assert_eq!(
+        graph.instance("plant/T").unwrap().attributes,
+        serde_json::from_value(json!({"class": "dc24v", "none": true})).unwrap()
+    );
+    assert!(graph.diagnostics.is_empty(), "{:?}", graph.diagnostics);
+}
+
+#[test]
+fn a_net_keeps_its_first_class_and_a_second_is_a_warning_on_its_line() {
+    let graph = build(
+        r#"
+Dc24 = net("electrical", netclass = "dc24v")
+Dc0 = net("electrical", netclass = "dc0v")
+Supply = interface(p = Dc24, n = Dc0)
+rail = Dc24()
+wrong = Supply(p = rail, n = rail)
+"#,
+    );
+    let rail = graph
+        .nets
+        .iter()
+        .find(|n| n.id == "plant/net:rail")
+        .unwrap();
+    assert_eq!(rail.class.as_deref(), Some("dc24v"));
+    let [warning] = &graph.diagnostics[..] else {
+        panic!("{:?}", graph.diagnostics)
+    };
+    assert_eq!(warning.level, Level::Warning);
+    assert_eq!(
+        warning.message,
+        "plant/net:rail is dc24v and is used here as dc0v; it stays dc24v"
+    );
+    assert!(warning.at.starts_with("plant.star:6"), "{}", warning.at);
+    fails(
+        "Bad = net('electrical', netclass = 'DC 24')",
+        "a net class is one lowercase word",
+    );
+}
+
+#[test]
 fn a_components_own_nets_join_its_pins_and_are_named() {
     let graph = build(
         r#"

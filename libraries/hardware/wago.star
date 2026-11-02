@@ -15,6 +15,8 @@ Nothing here selects the end and intermediate plates, marking strips, or end
 stops a built strip needs. A strip that is going to be assembled is not
 complete as a list of blocks.
 """
+
+load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/components.star", "ComponentType", "Pin")
 
 def _conductors(push_in_solid):
@@ -24,7 +26,25 @@ def _conductors(push_in_solid):
     solid conductor has to be at least %s mm²; anything thinner, and any
     fine-stranded conductor without a ferrule, needs the tool.""" % push_in_solid
 
-def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2):
+def _point(datasheet, ferrule):
+    """What one clamping point takes. The family's table: solid or fine-stranded
+    copper 0.25 to 4 mm² (22 to 12 AWG), stripped 10 to 12 mm, any insulation, one conductor;
+    a fine-stranded end goes in bare with the tool or in a ferrule. The
+    ferrule range is each block's own, where its data sheet states one."""
+    return Landing(
+        # The family states both: 0.25 to 4 mm², and 22 to 12 AWG.
+        gauge = [(mm2(0.25), mm2(4)), (awg(22), awg(12))],
+        insulation = UNLIMITED,
+        strip = (mm(10), mm(12)),
+        forms = [
+            Form("bare", stranding = "solid"),
+            Form("bare", stranding = "fine"),
+            Form("ferrule", stranding = "fine", gauge = [ferrule] if ferrule else []),
+        ],
+        source = datasheet)
+
+def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2, separates = False, ferrule = None,
+           rail_foot = False):
     """A through block: its points, and the block that joins them.
 
     The points are numbered here in the order a strip is read. The part itself
@@ -32,16 +52,26 @@ def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2):
     the drawing's designation for a clamping point, not a marking on the plastic.
     """
     return ComponentType("wago.TopJobS_%s" % mpn.replace("-", "_"),
-        pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(points)},
+        pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(points)} |
+               # A ground block's foot bonds it to the rail it snaps onto: a
+               # connection made by mounting, which no wire lands on.
+               ({"rail": Pin("rail", Net, optional = True)} if rail_foot else {}) |
+               # The slot a jumper bar is pushed into: joined to the points
+               # inside the block, and taken by mounting a bar, never a wire.
+               ({} if separates else {"jumper": Pin("jumper", Net, optional = True)}),
         # How much rail the block takes, which a cabinet layout adds up.
         part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
             series = "TOPJOB S", colour = colour, width = mm(width)),
         datasheet = datasheet,
-        nets = [[str(i + 1) for i in range(points)]],
+        nets = [[str(i + 1) for i in range(points)] + (["rail"] if rail_foot else []) +
+                ([] if separates else ["jumper"])],
+        separates = separates,
+        construction = (["rail"] if rail_foot else []) + ([] if separates else ["jumper"]),
+        landing = {"p%d" % (i + 1): _point(datasheet, ferrule) for i in range(points)},
         doc = doc)
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201
-TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray",
+TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray", ferrule = (mm2(0.25), mm2(2.5)),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201",
     doc = """2-conductor through terminal block, 2.5 mm² nominal, 5.2 mm wide, gray.
 
@@ -75,14 +105,15 @@ TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue",
     """ % _conductors("0.75"))
 
 # Source: https://s3.us-east-2.amazonaws.com/buildingcontrolsgroup.media/downloads_1/2002-1207Datasheet.pdf
-TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yellow",
+TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yellow", ferrule = (mm2(1), mm2(2.5)),
+    rail_foot = True,
     datasheet = "https://www.wago.com/us/rail-chassis-terminal-blocks/topjobs-ground-terminal-block/p/2002-1207",
     doc = """2-conductor ground terminal block, 2.5 mm², 5.2 mm wide, green-yellow.
 
     A ground block is bonded to the DIN-35 rail it snaps onto, so the rail is a
-    third connection. It is not a pin here: the bond is mechanical, and how the
-    rail itself reaches the enclosure's earth is a separate decision this type
-    does not make.
+    third connection: the `rail` pin, a connection made by mounting that no
+    wire lands on. How the rail itself reaches the enclosure's earth is a
+    separate decision this type does not make.
 
     It is rated to IEC/EN 60947-7-2, the standard for protective conductor
     blocks rather than the one the through blocks are rated to, and states no
@@ -112,7 +143,10 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
     """ % _conductors("0.75"))
 
 # Source: https://www.jprelec.co.uk/pdffiles/Data_Sheet2002-1611_30.01.2020%20(1).pdf
-TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2,
+# The fuse joins its two points, so a node runs through it; what is behind it
+# is still a different potential from what feeds it.
+TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2, separates = True,
+    ferrule = (mm2(1), mm2(2.5)),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
     doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
 
@@ -139,6 +173,8 @@ TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
         series = "TOPJOB S", colour = "light gray", ways = 5),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405",
     nets = [["1", "2", "3", "4", "5"]],
+    # Each leg goes into a block's jumper slot: mounted, never wired.
+    construction = ["1", "2", "3", "4", "5"],
     doc = """5-way insulated jumper bar, commoning five adjacent 2002-series blocks.
 
     Pushed into the jumper slot of five blocks standing side by side, it makes

@@ -101,7 +101,8 @@ def _own_nets(type_name, nets, declared_pins):
 def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
-                  conductor = None, aspects = {}):
+                  conductor = None, aspects = {}, separates = False, construction = [],
+                  landing = {}):
     """Define a component type.
 
     `pins` maps a constructor parameter to a domain (`Net`, `Line`) or to a
@@ -112,6 +113,13 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     conductor runs between; `ConductorType` states it, with the pins and the
     net, so that the three cannot disagree. `draw` overrides how a parent
     drawing shows an instance, as a `box` or as a `connection`.
+
+    `separates` says the part's own net joins two different potentials: a
+    fuse is continuous, but what is behind it is not what is in front of it.
+    `construction` names the pins joined by mounting rather than by a wire:
+    power contacts between bus terminals, the foot that clips a PE block to
+    its rail. `landing` says what each pin a wire lands on takes, as
+    `Landing(...)` from specs.star, keyed by pin parameter or marking.
     """
     attributes = _copy(attributes)
     part = _copy(part)
@@ -187,6 +195,29 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     }
     if own:
         record["nets"] = own
+    if type(separates) != "bool":
+        fail(type_name + ": separates must be True or False")
+    if separates:
+        if not own:
+            fail(type_name + ": a part that separates two potentials needs a net of its own joining them")
+        record["separates"] = True
+    if type(construction) != "list" or [pin for pin in construction if pin not in declared]:
+        fail(type_name + ": construction must list physical pins of the type")
+    if construction:
+        record["construction"] = list(construction)
+    if type(landing) != "dict":
+        fail(type_name + ": landing must map pins to Landing(...)")
+    physical_of = {parameter: field["physical"] for parameter, field in parameters.items()}
+    landed = {}
+    for pin, spec in landing.items():
+        physical = physical_of.get(pin, pin)
+        if physical not in declared:
+            fail(type_name + ": landing names pin " + pin + ", which the type does not have")
+        if type(spec) != "dict" or "conductors" not in spec:
+            fail(type_name + ": landing for pin " + pin + " must be Landing(...)")
+        landed[physical] = spec
+    if landed:
+        record["landing"] = landed
     if schema:
         record["attributes"] = schema
     if datasheet != None:
@@ -211,7 +242,12 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
 
-    def instantiate(name, pins = {}, tag = None, purpose = purpose, **values):
+    def instantiate(name, pins = {}, tag = None, purpose = purpose, describe = False, **values):
+        # A type can be described without being instantiated: a wiring
+        # policy carries the record and aspects of the wire it will make.
+        if describe:
+            return {"type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
+                    ({"presentation": presentation} if presentation else {})}
         if type(pins) != "dict":
             fail(type_name + ": pins must be a dictionary")
         if purpose != None and (type(purpose) != "string" or not purpose.strip()):

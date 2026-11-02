@@ -763,7 +763,7 @@ impl Store {
     /// the module; anything else's belong to the module itself.
     fn fresh_io(&self, ty: &TypeSpec, name: &str, io: bool) -> anyhow::Result<IoValue> {
         match ty {
-            TypeSpec::Net(domain) => {
+            TypeSpec::Net(domain, _) => {
                 let mut state = self.state.borrow_mut();
                 let net = if io {
                     state.build.io_net(domain, name)?

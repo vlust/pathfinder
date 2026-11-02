@@ -20,6 +20,26 @@ Open `out/cabinet-io/index.html` and enter **CAB-IO**.
 | FV-201 | solenoid coil | EL2008 output 1 on point 1, returning on EL9187 |
 | ZS-201 | position switch | fed from the +24 V rail, read on EL1008 input 1 |
 
+## Wired by rule
+
+The cabinet's sheet states no wire. It says which points share a potential,
+types the supply's two rails (`Dc24`, `Dc0`), and names the project's policy,
+[`lib/wiring.star`](lib/wiring.star): hook-up wire of 0.5 mm², red on a 24 V
+potential, blue on 0 V, white on anything else, wired as a star from the
+terminal block with the most free points. The build derives the thirteen
+wires (W1 to W13), lands each on a free point, nearest first by the measured
+layout, and estimates each length from the layout. Select one: its origin
+says `Derived · pf-wiring`.
+
+Every build checks that the wired design has the nodes the sheet states. The
+same cabinet wired by hand is the fixture
+`pathfinder/tests/fixtures/cabinet-io-authored`, and a test holds the rule to
+it: the same points joined, thirteen wires. One colour differs, on purpose.
+The transmitter's lead is fed from the EL3054's +24 V point, so the rule makes
+it red, where the hand-wired sheet made it white because it is "the loop".
+Which convention is right is the project's call; the rule makes the question
+visible.
+
 ## What is worth looking at
 
 **Channels are not in column order.** Select K2 and read its connection level:
@@ -42,8 +62,10 @@ argument in the field — a switch joins nothing until it closes.
 
 **The part that does the commoning is in the drawing.** X1.N1 to X1.N5 are five
 separate blue blocks. What makes them one 0 V rail is X1.J, a five-way jumper
-bar, and it appears in the schematic and in the parts list because it is a
-thing in the cabinet. Remove it and the rail is five nodes again.
+bar in their jumper slots, and it appears in the schematic and in the parts
+list because it is a thing in the cabinet. Remove it and the rail is five
+nodes again. A slot is mounted, never wired, so the policy reads the five
+blocks as one group of interchangeable points.
 
 **The power contacts are wiring.** The three contacts running behind the
 terminals are pins like any other, so the coupler's Up supply visibly reaches
@@ -59,9 +81,9 @@ which controller the block is on or in what order the terminals communicate.
 The sheet does not say where anything sits either. That is
 [`cabinet.layout.json`](cabinet.layout.json), a file of its own beside the
 cabinet's sheet: two rails, a duct, the EtherCAT block on one rail in bus
-order and strip X1 on the other. Because it is measured, `pf check` holds
-each wire's stated length against the way it has to go, and adds up each
-rail from the parts' datasheet widths. The end cap states no width, so its
+order and strip X1 on the other. Because it is measured, it gives every
+derived wire its length (a stated length would be held against the way it has
+to go), and `pf check` adds up each rail from the parts' datasheet widths. The end cap states no width, so its
 rail's fill is reported as not known.
 
 Nor does it select the strip's accessories. A built strip needs end and

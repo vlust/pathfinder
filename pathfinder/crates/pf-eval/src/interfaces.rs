@@ -27,8 +27,8 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TypeSpec {
-    /// A net of one domain.
-    Net(String),
+    /// A net of one domain, and the class its type states, if any.
+    Net(String, Option<String>),
     Interface(Box<InterfaceSpec>),
     Array(Box<TypeSpec>, usize),
     Scalar(String),
@@ -129,7 +129,7 @@ impl TypeSpec {
             return Ok(Self::Array(Box::new(array.element.clone()), array.len));
         }
         if let Some(net) = value.downcast_ref::<NetType>() {
-            return Ok(Self::Net(net.domain.clone()));
+            return Ok(Self::Net(net.domain.clone(), net.class.clone()));
         }
         for (name, native) in globals.iter() {
             if value.ptr_eq(native.to_value()) {
@@ -152,8 +152,9 @@ impl TypeSpec {
                 element: *element.clone(),
                 len: *len,
             }),
-            Self::Net(domain) => heap.alloc(NetType {
+            Self::Net(domain, class) => heap.alloc(NetType {
                 domain: domain.clone(),
+                class: class.clone(),
             }),
             Self::Scalar(name) => globals
                 .iter()
@@ -174,7 +175,7 @@ impl TypeSpec {
 
     pub fn matches_io(&self, value: &IoValue) -> bool {
         match (self, value) {
-            (Self::Net(domain), IoValue::Net(net)) => *domain == net.domain,
+            (Self::Net(domain, _), IoValue::Net(net)) => *domain == net.domain,
             (Self::Interface(expected), IoValue::Bundle(bundle)) => **expected == bundle.spec,
             (Self::Array(element, len), IoValue::Array(values)) => {
                 values.len() == *len && values.iter().all(|v| element.matches_io(v))
@@ -183,9 +184,30 @@ impl TypeSpec {
         }
     }
 
+    /// Give every net in `value` the class its field's type states. A field
+    /// typed `Dc24` makes whatever net fills it a `dc24v` net, whether the
+    /// caller passed one or the field made its own.
+    pub fn classify(&self, value: &IoValue, eval: &Evaluator) -> anyhow::Result<()> {
+        match (self, value) {
+            (Self::Net(_, Some(class)), IoValue::Net(net)) => globals::classify(net, class, eval),
+            (Self::Interface(spec), IoValue::Bundle(bundle)) => {
+                for (field, ty) in &spec.fields {
+                    if let Some(value) = bundle.fields.get(field) {
+                        ty.classify(value, eval)?;
+                    }
+                }
+                Ok(())
+            }
+            (Self::Array(element, _), IoValue::Array(values)) => values
+                .iter()
+                .try_for_each(|value| element.classify(value, eval)),
+            _ => Ok(()),
+        }
+    }
+
     pub fn label(&self, store: &Store) -> String {
         match self {
-            Self::Net(domain) => match domain.as_str() {
+            Self::Net(domain, _) => match domain.as_str() {
                 "electrical" => "Net".into(),
                 "fluidic" => "Line".into(),
                 other => format!("net({other:?})"),
@@ -326,7 +348,10 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
             // Naming follows assignment: an explicit name wins. An instance
             // given every field has no net of its own to name and needs none.
             let name = name.or_else(|| store.assigned_name(eval).map(|name| pf_ir::escape(&name)));
-            store.construct_bundle(&self.spec, name.as_deref(), fields, false)
+            let bundle = store.construct_bundle(&self.spec, name.as_deref(), fields, false)?;
+            TypeSpec::Interface(Box::new(self.spec.clone()))
+                .classify(&IoValue::Bundle(bundle.clone()), eval)?;
+            Ok(bundle)
         })();
         result
             .map(|bundle| eval.heap().alloc(bundle))

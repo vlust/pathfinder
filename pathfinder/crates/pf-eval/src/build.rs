@@ -16,8 +16,13 @@ pub(crate) const NOT_CONNECTED: &str = "pf.not_connected";
 pub(crate) enum PinNet {
     /// An existing net: the pin joins it.
     On(NetValue),
-    /// Nothing: a fresh single-port net, and whether that was on purpose.
-    Fresh { domain: String, open: bool },
+    /// Nothing: a fresh single-port net of a net type, and whether that was
+    /// on purpose.
+    Fresh {
+        domain: String,
+        class: Option<String>,
+        open: bool,
+    },
 }
 
 /// One of a component's own nets, by the names of the pins it joins.
@@ -154,7 +159,9 @@ impl Build {
             id: id.clone(),
             owner: owner.into(),
             domain: domain.into(),
+            class: None,
             name,
+            origin: None,
             ports: vec![],
             when: None,
         });
@@ -162,6 +169,23 @@ impl Build {
             id,
             domain: domain.into(),
         })
+    }
+
+    /// Give a net its class. A net keeps the first class stated for it; a
+    /// different one later is refused with the class it already has, which
+    /// the caller reports on the line that stated it.
+    pub fn classify(&mut self, net: &str, class: &str) -> Result<(), String> {
+        let record = (self.design.nets.iter_mut().rev())
+            .find(|n| n.id == net)
+            .expect("a net value always names a net of the design");
+        match &record.class {
+            None => {
+                record.class = Some(class.to_owned());
+                Ok(())
+            }
+            Some(held) if held == class => Ok(()),
+            Some(held) => Err(held.clone()),
+        }
     }
 
     /// A net of the current module under a name the author wrote.
@@ -280,8 +304,14 @@ impl Build {
         for (pin, on) in pins {
             let net = match on {
                 PinNet::On(net) => net,
-                PinNet::Fresh { domain, .. } => {
-                    self.composed_net(&domain, &format!("{}.{}", escape(&name), escape(&pin)))?
+                PinNet::Fresh { domain, class, .. } => {
+                    let net =
+                        self.composed_net(&domain, &format!("{}.{}", escape(&name), escape(&pin)))?;
+                    if let Some(class) = class {
+                        self.classify(&net.id, &class)
+                            .expect("a fresh net has no class yet");
+                    }
+                    net
                 }
             };
             let id = format!("{path}:{pin}");
@@ -299,7 +329,9 @@ impl Build {
                 id: format!("{path}/net:{net_name}"),
                 owner: path.clone(),
                 domain,
+                class: None,
                 name: net_name,
+                origin: None,
                 ports: pins.iter().map(|pin| format!("{path}:{pin}")).collect(),
                 when: None,
             });

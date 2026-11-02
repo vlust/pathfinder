@@ -15,10 +15,13 @@ on the face, and what shares a net with its other end is the wire.
 
 What is absent is absent. An empty accepted-size list means nobody has said,
 which a check reports as insufficient information rather than as a pass.
+
+What a contact takes is a `Landing`, stated per pin on the component type.
+It is the same record for a terminal block's clamping point as for a crimp
+contact, so the check and the choice of ferrule read one fact.
 """
 
 _ROLES = ["plug", "receptacle"]
-_CONTACT_ROLES = ["pin", "socket"]
 _GENDERS = ["male", "female"]
 
 def _size(value, label):
@@ -26,36 +29,92 @@ def _size(value, label):
         fail(label + " must be a quantity such as awg(20) or mm2(0.5)")
     return {"value": value.value, "unit": value.unit}
 
-def ContactSpec(role, accepts = [], insulation = None, source = None):
-    """One contact's accepted wire, as its manufacturer states it.
+def _sizes(gauge, label):
+    """Accepted conductor sizes: each a size as listed, or a (one end, other
+    end) range in one unit."""
+    if type(gauge) != "list":
+        fail(label + " must be a list of sizes and (from, to) ranges")
+    out = []
+    for entry in gauge:
+        if type(entry) == "tuple":
+            if len(entry) != 2:
+                fail(label + ": a range is a (from, to) pair")
+            ends = [_size(entry[0], label), _size(entry[1], label)]
+            if ends[0]["unit"] != ends[1]["unit"]:
+                fail(label + ": a range is in one unit")
+            out.append({"range": ends})
+        else:
+            out.append({"size": _size(entry, label)})
+    return out
 
-    `accepts` lists conductor sizes verbatim, in the manufacturer's own unit.
-    `insulation` is the (smallest, largest) insulation diameter the contact
-    will close over: a separate limit from conductor size, because a wire can
-    be the right gauge and still be too thickly insulated to fit.
+def _range(value, label):
+    if type(value) not in ["list", "tuple"] or len(value) != 2:
+        fail(label + " must be a (smallest, largest) pair")
+    low, high = _size(value[0], label), _size(value[1], label)
+    if low["unit"] != high["unit"] or low["value"] > high["value"]:
+        fail(label + " must be two values in one unit, smallest first")
+    return [low, high]
 
-    How the wire is terminated (crimp, screw, push-in) is not recorded: it is
-    a property of the part that its datasheet covers, and no check reads it.
+_TERMINATIONS = ["bare", "ferrule", "twin-ferrule", "crimp", "lug", "solder"]
+_STRANDINGS = ["solid", "stranded", "fine"]
+
+def Form(termination, stranding = None, conductors = None, gauge = []):
+    """One way a conductor end may be finished to land: `Form("ferrule",
+    stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))])`. A form that puts
+    two conductors into one landing, a twin ferrule, says `conductors = 2`.
     """
-    if role not in _CONTACT_ROLES:
-        fail("contact role must be one of: " + ", ".join(_CONTACT_ROLES))
-    if type(accepts) != "list":
-        fail("accepts must be a list of conductor sizes")
-    spec = {"role": role, "accepts": [_size(size, "accepted size") for size in accepts]}
-    if insulation != None:
-        if type(insulation) not in ["list", "tuple"] or len(insulation) != 2:
-            fail("insulation must be a (smallest, largest) pair of diameters")
-        low = _size(insulation[0], "insulation diameter")
-        high = _size(insulation[1], "insulation diameter")
-        if low["unit"] != high["unit"] or low["value"] > high["value"]:
-            fail("insulation range must be two diameters in one unit, smallest first")
-        spec["insulation"] = [low, high]
+    if termination not in _TERMINATIONS:
+        fail("termination must be one of: " + ", ".join(_TERMINATIONS))
+    form = {"termination": termination}
+    if stranding != None:
+        if stranding not in _STRANDINGS:
+            fail("stranding must be one of: " + ", ".join(_STRANDINGS))
+        form["stranding"] = stranding
+    if conductors != None:
+        if type(conductors) != "int" or conductors < 1:
+            fail("conductors must be a positive whole number")
+        form["conductors"] = conductors
+    if gauge:
+        form["gauge"] = _sizes(gauge, "form gauge")
+    return form
+
+UNLIMITED = "unlimited"
+
+def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms = [], source = None):
+    """What one pin takes, as its manufacturer states it, in its own units.
+
+    `gauge` lists conductor sizes: a size as listed (`mm2(0.5)`), or a range
+    (`(mm2(0.25), mm2(4))`, or `(awg(24), awg(12))` either way round).
+    `insulation` is the (smallest, largest) diameter a crimp barrel closes
+    over, or `UNLIMITED` for a clamp that takes any; left out, nobody has
+    said. `conductors` is how many separate conductors the pin takes;
+    `forms` the ways an end may be finished to land here.
+
+    A terminal block's clamping point and the crimp contact behind a
+    connector cavity are both a landing: the check that verifies a wire and
+    the pass that chooses its ferrule read this one record.
+    """
+    if type(conductors) != "int" or conductors < 1:
+        fail("conductors must be a positive whole number")
+    landing = {"conductors": conductors}
+    if gauge:
+        landing["gauge"] = _sizes(gauge, "landing gauge")
+    if insulation == UNLIMITED:
+        landing["insulation"] = UNLIMITED
+    elif insulation != None:
+        landing["insulation"] = _range(insulation, "insulation")
+    if strip != None:
+        landing["strip"] = _range(strip, "strip length")
+    if type(forms) != "list":
+        fail("forms must be a list of Form(...)")
+    if forms:
+        landing["forms"] = forms
     if source != None:
-        spec["source"] = source
-    return spec
+        landing["source"] = source
+    return landing
 
 def Mating(face, family = None, role = None, key = None, shell = None, cavities = [],
-           mates_with = [], correspondence = {}, contacts = {}, gender = None,
+           mates_with = [], correspondence = {}, gender = None,
            pinout = {}, source = None):
     """One mating face of a connector, as the `mating` aspect records it.
 
@@ -64,8 +123,9 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
     names face identities, "family/role/key", this housing is stated to mate;
     `correspondence` maps this housing's cavity to the cavity it meets there.
     A check requires both ways, because a pairing only one side agrees with
-    is not a pairing. `contacts` gives the contact installed in a cavity;
-    leaving a cavity out says nobody specified it.
+    is not a pairing. What the contact in each cavity takes is the type's
+    landing table, on the pin behind the cavity; a cavity with none has no
+    contact anybody specified.
     """
     if type(face) != "list" or not face or not all([type(pin) == "string" and pin for pin in face]):
         fail("a mating face needs the list of pins that mate")
@@ -88,16 +148,13 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
     for cavity in correspondence:
         if cavity not in cavities:
             fail("correspondence names cavity " + cavity + ", which this housing does not have")
-    for cavity in contacts:
-        if cavity not in cavities:
-            fail("a contact is installed in cavity " + cavity + ", which this housing does not have")
     stated = {"face": face}
     for name, value in [("family", family), ("role", role), ("key", key), ("shell", shell),
                         ("gender", gender), ("source", source)]:
         if value != None:
             stated[name] = value
     for name, value in [("cavities", cavities), ("mates_with", mates_with),
-                        ("correspondence", correspondence), ("contacts", contacts), ("pinout", pinout)]:
+                        ("correspondence", correspondence), ("pinout", pinout)]:
         if value:
             stated[name] = value
     return stated

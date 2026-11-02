@@ -334,6 +334,15 @@ const PF = (() => {
     result.joined = new Set(design.nets.flatMap(net => result.joins.has(net.id) ? net.ports || [] : []));
     // What runs somewhere, each with both ends resolved, as the build derived it.
     result.conductors = new Map((derived.conductors || []).map(one => [one.instance, one]));
+    // A node cut at the parts that separate it, a fuse: what a net class
+    // belongs to, and where a traced node changes potential.
+    result.potentials = new Map(), result.netPotential = new Map(), result.nodePotentials = new Map();
+    for (const potential of derived.potentials || []) {
+      result.potentials.set(potential.id, potential);
+      for (const net of potential.nets) result.netPotential.set(net, potential);
+      if (!result.nodePotentials.has(potential.node)) result.nodePotentials.set(potential.node, []);
+      result.nodePotentials.get(potential.node).push(potential);
+    }
     // A harness's formboard and an assembly's arrangement, by the assembly.
     result.harnesses = new Map((derived.harnesses || []).map(one => [one.assembly, one]));
     result.arrangements = new Map((derived.arrangements || []).map(one => [one.assembly, one]));

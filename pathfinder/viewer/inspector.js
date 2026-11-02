@@ -246,6 +246,10 @@ const PFInspector = (() => {
     const purpose = PF.identity(record).purpose;
     factsTable(panel,"Attributes",Object.entries(record.attributes || {})
       .filter(([key,value]) => (record.kind === "component" || plain(value)) && !(key === "purpose" && value === purpose)));
+    // An instance the source did not write says so first: a wire a wiring
+    // policy derived is read like any other, and is still not the sheet's.
+    if (record.origin) factsTable(panel,"Origin",[["Made by",
+      record.origin.origin === "input" ? `Input · ${record.origin.source}` : `Derived · ${record.origin.tool}`]]);
     // Values the source did not write say where they came from.
     factsTable(panel,"Provenance",Object.entries(record.provenance || {})
       .map(([key,from])=>[key,`${from.origin === "input" ? "Input" : "Derived"} · ${from.source || from.tool || from.by}`]));
@@ -567,6 +571,11 @@ const PFInspector = (() => {
       pinTable(ctx, panel,"Pin-to-net connection",[record]);
     } else if (kind === "nets") {
       const idx = ctx.snapshotFor(kind,id), node = idx.netNode.get(id);
+      // What the net carries, when its type says: the word a wiring policy
+      // colours and sizes by.
+      const potential = idx.netPotential?.get(id);
+      const carried = record.class || potential?.class;
+      if (carried) factsTable(panel,"Carries",[["Class",carried + (record.class ? "" : " (from its potential)")]]);
       // A part's own net is inside that part: it says which, and where the
       // part runs when it is a conductor.
       if (idx.joins.has(id)) {
@@ -578,6 +587,12 @@ const PFInspector = (() => {
         pinTable(ctx, panel,`Connected pins (${node.ports.length})`,node.ports.map(id=>idx.ports.get(id)).filter(Boolean));
       }
     } else if (kind === "nodes") {
+      // Copper runs through a fuse, so the node does; what is behind it is a
+      // different potential, and that is where a class changes.
+      const potentials = ctx.snapshotFor(kind,record.id).nodePotentials?.get(record.id) || [];
+      if (potentials.length > 1 || potentials.some(p => p.class))
+        factsTable(panel,`Potentials (${potentials.length})`,potentials.map(p =>
+          [ctx.netLabel(p.id.slice("potential:".length)), p.class || "no class"]));
       refs(ctx, panel,"Member nets","nets",record.nets);
       pinTable(ctx, panel,"Pin-to-net connections",record.ports.map(id=>ctx.snapshotFor(kind,record.id).ports.get(id)).filter(Boolean));
     }

@@ -1,12 +1,14 @@
 pub mod lsp;
 use pf_assemblies::{
-    aspect, conductors, mates, unverified, AspectError, Assembly, Conductor, Finding, Mate, Part,
+    aspect, conductors, mates, potentials, unverified, AspectError, Assembly, Conductor, Finding,
+    Mate, Part, Potential,
 };
 use pf_cabinet::{Arrangement, Layout, LayoutError};
 use pf_eval::Diagnostic;
 use pf_harness::{Formboard, FormboardError, Harness};
 use pf_ir::{Boundary, Design, IrError, Node};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// What every consumer derives from a design, written beside the records so
@@ -17,6 +19,9 @@ use std::collections::BTreeMap;
 pub struct Derived {
     /// Ports joined transitively through nets.
     pub nodes: Vec<Node>,
+    /// Each node cut at the parts that separate it, a fuse: what a net class
+    /// belongs to.
+    pub potentials: Vec<Potential>,
     /// Where each module's io is reached, inside and outside.
     pub boundaries: Vec<Boundary>,
     /// Every instance that says it is a conductor, with what each of its
@@ -61,11 +66,82 @@ pub struct Layouts {
     pub formboards: BTreeMap<String, Formboard>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub placements: BTreeMap<String, Layout>,
+    /// The wiring each sheet's assemblies were built with, as `pf lock`
+    /// wrote it: input, like a layout, so a saved build is held to it too.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub locks: BTreeMap<String, pf_wiring::Lock>,
+    /// Attribute values from outside the source, by the file they came from:
+    /// a measured length, a parameter database. Kept with the build.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, Input>,
+}
+
+/// One file of attribute values from outside the source: what supplied them,
+/// and the values, by instance path and attribute name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    pub source: String,
+    pub values: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+impl Input {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+}
+
+/// Apply input values. An attribute the source wrote stays: authored beats
+/// input, and a disagreement is a finding. One no source wrote, or a tool
+/// derived, takes the input's value, recorded as input. An instance the
+/// design does not have is a warning, since one file may serve several
+/// configurations.
+fn apply_inputs(
+    design: &mut Design,
+    inputs: &BTreeMap<String, Input>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<(String, String, String)> {
+    let mut disagree = vec![];
+    for (file, input) in inputs {
+        for (path, values) in &input.values {
+            let Some(instance) = design.instances.iter_mut().find(|i| i.path == *path) else {
+                absent(
+                    diagnostics,
+                    file.clone(),
+                    &[format!("{path} is not in this build")],
+                );
+                continue;
+            };
+            for (attribute, value) in values {
+                let authored = instance.attributes.contains_key(attribute)
+                    && !instance.provenance.contains_key(attribute);
+                if authored {
+                    if instance.attributes[attribute] != *value {
+                        disagree.push((path.clone(), attribute.clone(), format!(
+                            "{attribute} is {} in the source and {} in {} ({file}); the source's stands",
+                            instance.attributes[attribute], value, input.source)));
+                    }
+                    continue;
+                }
+                instance.attributes.insert(attribute.clone(), value.clone());
+                instance.provenance.insert(
+                    attribute.clone(),
+                    pf_ir::Provenance::Input {
+                        source: input.source.clone(),
+                    },
+                );
+            }
+        }
+    }
+    disagree
 }
 
 impl Layouts {
     pub fn is_empty(&self) -> bool {
-        self.formboards.is_empty() && self.placements.is_empty()
+        self.formboards.is_empty()
+            && self.placements.is_empty()
+            && self.locks.is_empty()
+            && self.inputs.is_empty()
     }
 }
 
@@ -83,6 +159,11 @@ pub fn layout_name(sheet: &str) -> String {
     beside(sheet, pf_cabinet::FILE_SUFFIX)
 }
 
+/// The wiring lock of a sheet: `cabinet.star` has `cabinet.wiring.lock.json`.
+pub fn lock_name(sheet: &str) -> String {
+    beside(sheet, pf_wiring::LOCK_SUFFIX)
+}
+
 #[derive(Debug)]
 pub enum BuildError {
     Ir(IrError),
@@ -91,6 +172,10 @@ pub enum BuildError {
     Formboard(String, FormboardError),
     /// A layout that does not fit its assembly, with the file's name.
     Layout(String, LayoutError),
+    /// A wiring policy this build could not apply.
+    Wiring(pf_wiring::WiringError),
+    /// A wiring lock that cannot be read, with the file's name.
+    Lock(String, String),
 }
 
 impl std::fmt::Display for BuildError {
@@ -100,6 +185,8 @@ impl std::fmt::Display for BuildError {
             BuildError::Aspect(error) => error.fmt(f),
             BuildError::Formboard(file, error) => write!(f, "{file}: {error}"),
             BuildError::Layout(file, error) => write!(f, "{file}: {error}"),
+            BuildError::Wiring(error) => error.fmt(f),
+            BuildError::Lock(file, error) => write!(f, "{file}: {error}"),
         }
     }
 }
@@ -143,6 +230,21 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
             slot.insert(layout);
         }
     }
+    for module in design
+        .instances
+        .iter()
+        .filter(|i| i.kind == pf_ir::InstanceKind::Module)
+    {
+        let Some((sheet, file)) = beside(module, pf_wiring::LOCK_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.locks.entry(sheet) {
+            let lock = read(&file)
+                .and_then(|text| pf_wiring::Lock::parse(&text))
+                .map_err(|error| BuildError::Lock(file.display().to_string(), error))?;
+            slot.insert(lock);
+        }
+    }
     Ok(layouts)
 }
 
@@ -172,13 +274,69 @@ pub fn derive_with(
     layouts: Layouts,
 ) -> Result<Built, BuildError> {
     design.canonicalize();
-    let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
     pf_assemblies::check(&design).map_err(BuildError::Aspect)?;
-    let mut findings = vec![];
+    // Wires a sheet left to its assembly's policy come first: everything
+    // after reads them as it reads authored ones. A saved build is wired
+    // again from its sheet's potentials, never from its own answer.
+    pf_wiring::restore(&mut design);
+    // Where a cabinet has a measured layout, a derived wire lands on the
+    // nearest free point; the layout is read against the sheet as written.
+    let mut positions = std::collections::BTreeMap::new();
+    let unwired = conductors(&design).map_err(BuildError::Aspect)?;
+    for assembly in pf_cabinet::assemblies(&design) {
+        let sheet = assembly.ty.as_deref().unwrap_or_default();
+        if let Some(layout) = layouts.placements.get(sheet) {
+            if let Ok((arranged, _)) =
+                pf_cabinet::arrange(&design, &unwired, &assembly.path, layout)
+            {
+                if arranged.measured {
+                    positions.extend(
+                        arranged
+                            .placed
+                            .into_iter()
+                            .map(|(path, placed)| (path, placed.at)),
+                    );
+                }
+            }
+        }
+    }
+    // Each module of a sheet with a lock is held to it.
+    let mut locks = std::collections::BTreeMap::new();
+    for module in design
+        .instances
+        .iter()
+        .filter(|i| i.kind == pf_ir::InstanceKind::Module)
+    {
+        let sheet = module.ty.as_deref().unwrap_or_default();
+        if let Some(lock) = layouts.locks.get(sheet) {
+            locks.insert(module.path.clone(), (lock_name(sheet), lock.clone()));
+        }
+    }
+    let wiring =
+        pf_wiring::realize_locked(&mut design, &positions, &locks).map_err(BuildError::Wiring)?;
+    let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
+    let mut findings = wiring;
     // Each assembly with a layout is read against it. A wire the sheet gives
     // no length takes the one its layout estimates, so that value is
     // forgotten first and written again: a saved build carries it, and it is
     // never its own input. The conductors are then read with it in place.
+    // Values from outside the source come in once the wires exist, so an
+    // as-built length can reach a derived wire, and before any tool derives
+    // one: input beats derived.
+    let disagree = apply_inputs(&mut design, &layouts.inputs, &mut diagnostics);
+    {
+        let index = design.index();
+        findings.extend(disagree.into_iter().map(|(path, attribute, message)| {
+            Finding::new(
+                &index,
+                "attribute-source",
+                format_args!("{path}#{attribute}"),
+                pf_assemblies::Outcome::Fail,
+                vec![path.clone()],
+                message,
+            )
+        }));
+    }
     design.clear_derived(pf_cabinet::TOOL);
     let stated = conductors(&design).map_err(BuildError::Aspect)?;
     let mut arrangements = vec![];
@@ -208,6 +366,10 @@ pub fn derive_with(
     });
     required.append(&mut findings);
     let mut findings = required;
+    // A potential carries one class; two is the first thing a wiring
+    // policy could not resolve.
+    let (potentials, classes) = potentials(&design, &nodes).map_err(BuildError::Aspect)?;
+    findings.extend(classes);
     // Mated housings as products, then the wire in each of their contacts.
     let mates = mates(&design).map_err(BuildError::Aspect)?;
     findings.extend(pf_checks::mating(&design, &mates).map_err(BuildError::Aspect)?);
@@ -237,6 +399,7 @@ pub fn derive_with(
     }
     let derived = Derived {
         nodes,
+        potentials,
         boundaries,
         conductors,
         mates,

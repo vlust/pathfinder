@@ -144,6 +144,41 @@ fn own_net(design: &Design, id: &str) -> bool {
 }
 
 #[test]
+fn a_typed_io_field_gives_its_class_to_the_net_the_parent_passes() {
+    let project = Project::new(&[
+        (
+            "plant.star",
+            "load('types.star', 'Supply')\nCab = Module('cab.star')\nfeed = Net()\n\
+             Cab('CAB-1', supply = Supply(p = feed, n = Net('ret')))\nCab('CAB-2')",
+        ),
+        (
+            "types.star",
+            "Supply = interface(p = net('electrical', netclass = 'dc24v'), n = net('electrical', netclass = 'dc0v'))",
+        ),
+        (
+            "cab.star",
+            "load('types.star', 'Supply')\nsupply = io(Supply)\nComponent('F1', pins = {'in': supply.p})",
+        ),
+    ]);
+    let graph = project.design();
+    let class = |id: &str| {
+        graph
+            .design
+            .nets
+            .iter()
+            .find(|n| n.id == id)
+            .unwrap()
+            .class
+            .clone()
+    };
+    // Passed in or made for the field, the junction carries the field's class
+    // into the module that owns it.
+    assert_eq!(class("plant/net:feed").as_deref(), Some("dc24v"));
+    assert_eq!(class("plant/net:ret").as_deref(), Some("dc0v"));
+    assert_eq!(class("plant/net:CAB-2.supply.p").as_deref(), Some("dc24v"));
+}
+
+#[test]
 fn an_io_net_nobody_passed_belongs_to_the_parent_and_the_boundary_is_derived() {
     let project = Project::new(&[
         (

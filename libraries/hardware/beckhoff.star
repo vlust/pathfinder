@@ -18,6 +18,7 @@ states their pinout. The E-bus that carries the terminals' own communication
 is internal to the block and is not a wired connection either.
 """
 load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/representations.star", "terminal_face")
 
 # The connection level of a 12 mm terminal, read as it is printed: point 1 at
@@ -31,6 +32,24 @@ _READING_ORDER = ["1", "5", "2", "6", "3", "7", "4", "8"]
 # passes straight through, so the terminals on a rail sit at one potential.
 def _power_contacts():
     return {"pc_24v": Pin("+24 V", Net), "pc_0v": Pin("0 V", Net), "pc_pe": Pin("PE", Net)}
+
+# The power contacts join the next terminal by mounting it, never by a wire.
+_POWER_CONTACTS = ["+24 V", "0 V", "PE"]
+
+# Source: the "Technical data" table every EL terminal's documentation gives,
+# https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html among them.
+# The spring-loaded points take solid and fine-stranded wire from 0.08 to
+# 2.5 mm², a ferrule from 0.14 to 1.5 mm², stripped 8 to 9 mm.
+_POINT = Landing(
+    gauge = [(mm2(0.08), mm2(2.5))],
+    insulation = UNLIMITED,
+    strip = (mm(8), mm(9)),
+    forms = [
+        Form("bare", stranding = "solid"),
+        Form("bare", stranding = "fine"),
+        Form("ferrule", stranding = "fine", gauge = [(mm2(0.14), mm2(1.5))]),
+    ],
+    source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 
 def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
               nets = [], housing = _HOUSING, order = _READING_ORDER):
@@ -46,6 +65,8 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
         # the rail.
         part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn, width = mm(housing[0])),
         datasheet = datasheet, nets = nets, doc = doc,
+        construction = _POWER_CONTACTS if contacts else [],
+        landing = {parameter: _POINT for parameter in points},
         representations = [terminal_face("beckhoff." + mpn, order, housing,
             source = "terminal point numbering from the Beckhoff documentation; " +
                      "the points are spread evenly inside the stated housing, which is not a manufacturer drawing")])
@@ -63,6 +84,8 @@ EK1100 = ComponentType("beckhoff.EK1100",
     part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100", width = mm(44)),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/ek1xxx-bus-coupler/ek1100.html",
     nets = [["Up +24 V", "+24 V"], ["Up 0 V", "0 V"]],
+    construction = _POWER_CONTACTS,
+    landing = {pin: _POINT for pin in ["us_p", "us_n", "up_p", "up_n"]},
     doc = """EtherCAT Bus Coupler, 24 V DC, feeding the power contacts of the block to its right.
 
     Us is the coupler's own supply and the source of the E-bus, which can give

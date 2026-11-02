@@ -7,12 +7,12 @@ Faces are schematic grids: orientation and outline are not production drawings.
 """
 load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "connector_faces")
-load("@pf/specs.star", "ContactSpec", "Mating", "face_id")
+load("@pf/specs.star", "Landing", "Mating", "face_id")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
 
-def _housing(mpn, role, contact_role, url):
+def _housing(mpn, role, url):
     opposite = "receptacle" if role == "plug" else "plug"
     return ComponentType("phoenix." + mpn,
         pins = {"face" + c: Pin("face." + c, Net) for c in _CAVITIES} |
@@ -27,11 +27,11 @@ def _housing(mpn, role, contact_role, url):
             family = _FAMILY, role = role, cavities = _CAVITIES,
             mates_with = [face_id(_FAMILY, opposite)],
             correspondence = {c: c for c in _CAVITIES},
-            contacts = {c: ContactSpec(role = contact_role,
-                # Selected sizes within the catalogue's AWG 24..12 and
-                # flexible 0.2..2.5 mm2 ranges, not a complete acceptance list.
-                accepts = [awg(24), mm2(0.5)], source = url) for c in _CAVITIES},
             source = url),
+        # The catalogue's ranges, as published: AWG 24 to 12, and flexible
+        # 0.2 to 2.5 mm2. It states no insulation range.
+        landing = {"back." + c: Landing(gauge = [(awg(24), awg(12)), (mm2(0.2), mm2(2.5))],
+            source = url) for c in _CAVITIES},
         doc = """Four-position screw connector for a free-hanging cable/cable joint.
         Apply position labels 1..4 consistently to the mating pair. The model
         records electrical correspondence, not mounting or strain relief.
@@ -39,7 +39,7 @@ def _housing(mpn, role, contact_role, url):
         missing information. No switching under voltage or load is specified.
         """)
 
-MSTB4 = _housing("1757035", "receptacle", "socket",
+MSTB4 = _housing("1757035", "receptacle",
     "https://www.phoenixcontact.com/en-pc/products/printed-circuit-board-connector-mstb-25-4-st-508-1757035")
-IC4 = _housing("1786190", "plug", "pin",
+IC4 = _housing("1786190", "plug",
     "https://www.phoenixcontact.com/en-sg/products/pcb-plug-ic-25-4-st-508-1786190")

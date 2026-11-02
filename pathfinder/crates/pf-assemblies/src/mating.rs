@@ -25,13 +25,6 @@ pub enum HousingRole {
     Receptacle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ContactRole {
-    Pin,
-    Socket,
-}
-
 /// A measured value in the unit it was supplied in. Units are never converted:
 /// numerical equivalence between two units does not prove that a commercial
 /// wire size is approved for a contact specified in the other.
@@ -40,21 +33,6 @@ pub enum ContactRole {
 pub struct Quantity {
     pub value: f64,
     pub unit: String,
-}
-
-/// What a contact accepts, as its manufacturer states it. An empty accepted
-/// size list means nobody has said, which is different from accepting nothing.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ContactSpec {
-    pub role: ContactRole,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub accepts: Vec<Quantity>,
-    /// Smallest and largest insulation diameter the contact will close over.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub insulation: Option<[Quantity; 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
 }
 
 /// One mating face of a component: the ports that meet another connector,
@@ -89,10 +67,6 @@ pub struct Face {
     /// This housing's cavity to the mating housing's cavity.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub correspondence: BTreeMap<String, String>,
-    /// The contact installed in each cavity. A cavity with no entry has no
-    /// stated contact, which is different from having no contact.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub contacts: BTreeMap<String, ContactSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
@@ -120,11 +94,7 @@ impl Face {
             return Err(format!("pin {pin} is on the face twice"));
         }
         if self.cavities.is_empty() {
-            let named = self
-                .correspondence
-                .keys()
-                .chain(self.contacts.keys())
-                .next();
+            let named = self.correspondence.keys().next();
             return named.map_or(Ok(()), |cavity| {
                 Err(format!(
                     "cavity {cavity} is named, but the face lists no cavities"
@@ -138,11 +108,7 @@ impl Face {
                 self.ports.len()
             ));
         }
-        let unknown = self
-            .correspondence
-            .keys()
-            .chain(self.contacts.keys())
-            .find(|cavity| !self.cavities.contains(cavity));
+        let unknown = (self.correspondence.keys()).find(|cavity| !self.cavities.contains(cavity));
         unknown.map_or(Ok(()), |cavity| {
             Err(format!(
                 "cavity {cavity} is named, but the housing does not have it"

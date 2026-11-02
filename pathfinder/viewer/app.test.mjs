@@ -294,6 +294,23 @@ test('cabinet I/O example exposes every sourced library product and traces a ter
   assert.deepEqual(errors,[]);await page.close();
 });
 
+// A supply interface typed with classes makes its nets say what they carry.
+test('a net shows the class its type gave it',async()=>{
+  const {page,errors}=await open('cabinet-io');
+  await page.locator('#search').fill('supply.p');
+  await page.locator('#results button[data-result-id="plant/net:supply.p"]').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/net:supply.p');
+  assert.match(await page.locator('#detail').innerText(),/Class\s+dc24v/);
+  // The node runs through the fuse; its two sides are two potentials.
+  await page.locator('#detail button[title^="node:"]').first().click();await ready(page);
+  const text=await page.locator('#detail').innerText();
+  // The sheet types both sides, so both carry dc24v, one each side.
+  assert.match(text,/Potentials \(2\)/);
+  assert.match(text,/supply\.p\s+dc24v/);
+  assert.match(text,/\+24V-F\.1\s+dc24v/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('continuity inside a component is drawn as the node it is, not as a fan of wires',async()=>{
   const {page,errors}=await open('cabinet-io');
   await enter(page,'plant/CAB-IO');
@@ -1073,7 +1090,7 @@ test('Validation owns check results and keeps component details focused on the c
   assert.equal(await page.locator('.inspector').isHidden(),true);
   assert.equal(await page.locator('.workspace').evaluate(node=>node.classList.contains('validation-focus')),true);
   assert.equal(await page.locator('.validation-counts').getAttribute('aria-label'),
-    '0 failed · 2 insufficient · 16 passed · 0 not applicable');
+    '0 failed · 2 insufficient · 37 passed · 57 not applicable');
   assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'insufficient');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
     ['Insufficient information']);
@@ -1087,13 +1104,14 @@ test('Validation owns check results and keeps component details focused on the c
   await page.locator('#report .finding.insufficient [data-locate-subject="plant/W103"]').click();await ready(page);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/W103');
   assert.doesNotMatch(await detail(),/Checks:/);
-  // Inside the cabinet nothing was stated. What is there is what its layout
-  // was held to, and the one thing it could not conclude keeps it open.
+  // Inside the cabinet nothing was stated, and its wires were derived. What
+  // is there is each wire held to the point it lands on, and the one thing
+  // the layout could not conclude keeps it open.
   await enter(page,'plant/CAB-IO');
   await view(page,'validation');
   assert.equal(await page.locator('.validation-summary').getAttribute('data-verdict'),'insufficient');
   const inside=await page.locator('#report').innerText();
-  assert.match(inside,/W-K1 is 180 mm and has 153 mm to cover between X1\.L and K1: 27 mm to spare/);
+  assert.match(inside,/pin 2: the terminated conductor is within the contact's accepted size and insulation diameter/);
   assert.match(inside,/K7 is on rail R1 and its part states no width/);
   assert.doesNotMatch(inside,/no check engine/);
   assert.deepEqual(errors,[]);await page.close();

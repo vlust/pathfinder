@@ -6230,6 +6230,417 @@
         ]
       }
     ],
+    "potentials": [
+      {
+        "id": "potential:plant/CAB-1/net:back.fill_out",
+        "node": "node:plant/CAB-1/net:back.fill_out",
+        "nets": [
+          "plant/CAB-1/X1/3/net:a",
+          "plant/CAB-1/X10/net:3",
+          "plant/CAB-1/net:back.fill_out",
+          "plant/CAB-1/net:card.fill_out",
+          "plant/JB-1/X2/3/net:a",
+          "plant/W-FIELD-1/E1/3/net:core",
+          "plant/W-FIELD-1/W1/3/net:a",
+          "plant/W-FIELD-1/X1/net:3",
+          "plant/W-FIELD-1/net:A.fill_out",
+          "plant/W-FIELD-1/net:B.fill_out",
+          "plant/W103/1/net:a",
+          "plant/net:CAB-1.x10.fill_out",
+          "plant/net:JB-1.do[0].out",
+          "plant/net:JB-1.field.fill_out",
+          "plant/net:fill.out"
+        ],
+        "ports": [
+          "plant/CAB-1/A_DO:1",
+          "plant/CAB-1/X1/3:a",
+          "plant/CAB-1/X1/3:b",
+          "plant/CAB-1/X10:back.3",
+          "plant/CAB-1/X10:face.3",
+          "plant/FV-201:A1",
+          "plant/JB-1/X2/3:a",
+          "plant/JB-1/X2/3:b",
+          "plant/W-FIELD-1/E1/3:core",
+          "plant/W-FIELD-1/E1/3:lead",
+          "plant/W-FIELD-1/W1/3:a",
+          "plant/W-FIELD-1/W1/3:b",
+          "plant/W-FIELD-1/X1:back.3",
+          "plant/W-FIELD-1/X1:face.3",
+          "plant/W103/1:a",
+          "plant/W103/1:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.fill_ret",
+        "node": "node:plant/CAB-1/net:back.fill_ret",
+        "nets": [
+          "plant/CAB-1/X1/4/net:a",
+          "plant/CAB-1/X10/net:4",
+          "plant/CAB-1/net:back.fill_ret",
+          "plant/CAB-1/net:card.fill_ret",
+          "plant/JB-1/X2/4/net:a",
+          "plant/W-FIELD-1/E1/4/net:core",
+          "plant/W-FIELD-1/W1/4/net:a",
+          "plant/W-FIELD-1/X1/net:4",
+          "plant/W-FIELD-1/net:A.fill_ret",
+          "plant/W-FIELD-1/net:B.fill_ret",
+          "plant/W103/2/net:a",
+          "plant/net:CAB-1.x10.fill_ret",
+          "plant/net:JB-1.do[0].ret",
+          "plant/net:JB-1.field.fill_ret",
+          "plant/net:fill.ret"
+        ],
+        "ports": [
+          "plant/CAB-1/A_DO:2",
+          "plant/CAB-1/X1/4:a",
+          "plant/CAB-1/X1/4:b",
+          "plant/CAB-1/X10:back.4",
+          "plant/CAB-1/X10:face.4",
+          "plant/FV-201:A2",
+          "plant/JB-1/X2/4:a",
+          "plant/JB-1/X2/4:b",
+          "plant/W-FIELD-1/E1/4:core",
+          "plant/W-FIELD-1/E1/4:lead",
+          "plant/W-FIELD-1/W1/4:a",
+          "plant/W-FIELD-1/W1/4:b",
+          "plant/W-FIELD-1/X1:back.4",
+          "plant/W-FIELD-1/X1:face.4",
+          "plant/W103/2:a",
+          "plant/W103/2:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.loop_n",
+        "node": "node:plant/CAB-1/net:back.loop_n",
+        "nets": [
+          "plant/CAB-1/X1/2/net:a",
+          "plant/CAB-1/X10/net:2",
+          "plant/CAB-1/net:back.loop_n",
+          "plant/CAB-1/net:card.loop_n",
+          "plant/JB-1/X2/2/net:a",
+          "plant/W-FIELD-1/E1/2/net:core",
+          "plant/W-FIELD-1/W1/2/net:a",
+          "plant/W-FIELD-1/X1/net:2",
+          "plant/W-FIELD-1/net:A.loop_n",
+          "plant/W-FIELD-1/net:B.loop_n",
+          "plant/W102/2/net:a",
+          "plant/net:CAB-1.x10.loop_n",
+          "plant/net:JB-1.field.loop_n",
+          "plant/net:JB-1.loop.n",
+          "plant/net:pressure.n"
+        ],
+        "ports": [
+          "plant/CAB-1/A_AI:2",
+          "plant/CAB-1/X1/2:a",
+          "plant/CAB-1/X1/2:b",
+          "plant/CAB-1/X10:back.2",
+          "plant/CAB-1/X10:face.2",
+          "plant/JB-1/X2/2:a",
+          "plant/JB-1/X2/2:b",
+          "plant/PT-101:2",
+          "plant/W-FIELD-1/E1/2:core",
+          "plant/W-FIELD-1/E1/2:lead",
+          "plant/W-FIELD-1/W1/2:a",
+          "plant/W-FIELD-1/W1/2:b",
+          "plant/W-FIELD-1/X1:back.2",
+          "plant/W-FIELD-1/X1:face.2",
+          "plant/W102/2:a",
+          "plant/W102/2:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.loop_p",
+        "node": "node:plant/CAB-1/net:back.loop_p",
+        "nets": [
+          "plant/CAB-1/X1/1/net:a",
+          "plant/CAB-1/X10/net:1",
+          "plant/CAB-1/net:back.loop_p",
+          "plant/CAB-1/net:card.loop_p",
+          "plant/JB-1/X2/1/net:a",
+          "plant/W-FIELD-1/E1/1/net:core",
+          "plant/W-FIELD-1/W1/1/net:a",
+          "plant/W-FIELD-1/X1/net:1",
+          "plant/W-FIELD-1/net:A.loop_p",
+          "plant/W-FIELD-1/net:B.loop_p",
+          "plant/W102/1/net:a",
+          "plant/net:CAB-1.x10.loop_p",
+          "plant/net:JB-1.field.loop_p",
+          "plant/net:JB-1.loop.p",
+          "plant/net:pressure.p"
+        ],
+        "ports": [
+          "plant/CAB-1/A_AI:1",
+          "plant/CAB-1/X1/1:a",
+          "plant/CAB-1/X1/1:b",
+          "plant/CAB-1/X10:back.1",
+          "plant/CAB-1/X10:face.1",
+          "plant/JB-1/X2/1:a",
+          "plant/JB-1/X2/1:b",
+          "plant/PT-101:1",
+          "plant/W-FIELD-1/E1/1:core",
+          "plant/W-FIELD-1/E1/1:lead",
+          "plant/W-FIELD-1/W1/1:a",
+          "plant/W-FIELD-1/W1/1:b",
+          "plant/W-FIELD-1/X1:back.1",
+          "plant/W-FIELD-1/X1:face.1",
+          "plant/W102/1:a",
+          "plant/W102/1:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.rtd1_n",
+        "node": "node:plant/CAB-1/net:back.rtd1_n",
+        "nets": [
+          "plant/CAB-1/X1/8/net:a",
+          "plant/CAB-1/X10/net:8",
+          "plant/CAB-1/net:back.rtd1_n",
+          "plant/CAB-1/net:card.rtd1_n",
+          "plant/JB-1/X2/8/net:a",
+          "plant/W-FIELD-1/E1/8/net:core",
+          "plant/W-FIELD-1/W1/8/net:a",
+          "plant/W-FIELD-1/X1/net:8",
+          "plant/W-FIELD-1/net:A.rtd1_n",
+          "plant/W-FIELD-1/net:B.rtd1_n",
+          "plant/W101/2/net:a",
+          "plant/net:CAB-1.x10.rtd1_n",
+          "plant/net:JB-1.field.rtd1_n",
+          "plant/net:JB-1.rtd[0].n",
+          "plant/net:rtd1.n"
+        ],
+        "ports": [
+          "plant/CAB-1/A_RTD:2",
+          "plant/CAB-1/X1/8:a",
+          "plant/CAB-1/X1/8:b",
+          "plant/CAB-1/X10:back.8",
+          "plant/CAB-1/X10:face.8",
+          "plant/JB-1/X2/8:a",
+          "plant/JB-1/X2/8:b",
+          "plant/TT-101:2",
+          "plant/W-FIELD-1/E1/8:core",
+          "plant/W-FIELD-1/E1/8:lead",
+          "plant/W-FIELD-1/W1/8:a",
+          "plant/W-FIELD-1/W1/8:b",
+          "plant/W-FIELD-1/X1:back.8",
+          "plant/W-FIELD-1/X1:face.8",
+          "plant/W101/2:a",
+          "plant/W101/2:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.rtd1_p",
+        "node": "node:plant/CAB-1/net:back.rtd1_p",
+        "nets": [
+          "plant/CAB-1/X1/7/net:a",
+          "plant/CAB-1/X10/net:7",
+          "plant/CAB-1/net:back.rtd1_p",
+          "plant/CAB-1/net:card.rtd1_p",
+          "plant/JB-1/X2/7/net:a",
+          "plant/W-FIELD-1/E1/7/net:core",
+          "plant/W-FIELD-1/W1/7/net:a",
+          "plant/W-FIELD-1/X1/net:7",
+          "plant/W-FIELD-1/net:A.rtd1_p",
+          "plant/W-FIELD-1/net:B.rtd1_p",
+          "plant/W101/1/net:a",
+          "plant/net:CAB-1.x10.rtd1_p",
+          "plant/net:JB-1.field.rtd1_p",
+          "plant/net:JB-1.rtd[0].p",
+          "plant/net:rtd1.p"
+        ],
+        "ports": [
+          "plant/CAB-1/A_RTD:1",
+          "plant/CAB-1/X1/7:a",
+          "plant/CAB-1/X1/7:b",
+          "plant/CAB-1/X10:back.7",
+          "plant/CAB-1/X10:face.7",
+          "plant/JB-1/X2/7:a",
+          "plant/JB-1/X2/7:b",
+          "plant/TT-101:1",
+          "plant/W-FIELD-1/E1/7:core",
+          "plant/W-FIELD-1/E1/7:lead",
+          "plant/W-FIELD-1/W1/7:a",
+          "plant/W-FIELD-1/W1/7:b",
+          "plant/W-FIELD-1/X1:back.7",
+          "plant/W-FIELD-1/X1:face.7",
+          "plant/W101/1:a",
+          "plant/W101/1:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.vent_out",
+        "node": "node:plant/CAB-1/net:back.vent_out",
+        "nets": [
+          "plant/CAB-1/X1/5/net:a",
+          "plant/CAB-1/X10/net:5",
+          "plant/CAB-1/net:back.vent_out",
+          "plant/CAB-1/net:card.vent_out",
+          "plant/JB-1/X2/5/net:a",
+          "plant/W-FIELD-1/E1/5/net:core",
+          "plant/W-FIELD-1/W1/5/net:a",
+          "plant/W-FIELD-1/X1/net:5",
+          "plant/W-FIELD-1/net:A.vent_out",
+          "plant/W-FIELD-1/net:B.vent_out",
+          "plant/W104/1/net:a",
+          "plant/net:CAB-1.x10.vent_out",
+          "plant/net:JB-1.do[1].out",
+          "plant/net:JB-1.field.vent_out",
+          "plant/net:vent_coil.out"
+        ],
+        "ports": [
+          "plant/CAB-1/A_DO:3",
+          "plant/CAB-1/X1/5:a",
+          "plant/CAB-1/X1/5:b",
+          "plant/CAB-1/X10:back.5",
+          "plant/CAB-1/X10:face.5",
+          "plant/JB-1/X2/5:a",
+          "plant/JB-1/X2/5:b",
+          "plant/VV-202:A1",
+          "plant/W-FIELD-1/E1/5:core",
+          "plant/W-FIELD-1/E1/5:lead",
+          "plant/W-FIELD-1/W1/5:a",
+          "plant/W-FIELD-1/W1/5:b",
+          "plant/W-FIELD-1/X1:back.5",
+          "plant/W-FIELD-1/X1:face.5",
+          "plant/W104/1:a",
+          "plant/W104/1:b"
+        ]
+      },
+      {
+        "id": "potential:plant/CAB-1/net:back.vent_ret",
+        "node": "node:plant/CAB-1/net:back.vent_ret",
+        "nets": [
+          "plant/CAB-1/X1/6/net:a",
+          "plant/CAB-1/X10/net:6",
+          "plant/CAB-1/net:back.vent_ret",
+          "plant/CAB-1/net:card.vent_ret",
+          "plant/JB-1/X2/6/net:a",
+          "plant/W-FIELD-1/E1/6/net:core",
+          "plant/W-FIELD-1/W1/6/net:a",
+          "plant/W-FIELD-1/X1/net:6",
+          "plant/W-FIELD-1/net:A.vent_ret",
+          "plant/W-FIELD-1/net:B.vent_ret",
+          "plant/W104/2/net:a",
+          "plant/net:CAB-1.x10.vent_ret",
+          "plant/net:JB-1.do[1].ret",
+          "plant/net:JB-1.field.vent_ret",
+          "plant/net:vent_coil.ret"
+        ],
+        "ports": [
+          "plant/CAB-1/A_DO:4",
+          "plant/CAB-1/X1/6:a",
+          "plant/CAB-1/X1/6:b",
+          "plant/CAB-1/X10:back.6",
+          "plant/CAB-1/X10:face.6",
+          "plant/JB-1/X2/6:a",
+          "plant/JB-1/X2/6:b",
+          "plant/VV-202:A2",
+          "plant/W-FIELD-1/E1/6:core",
+          "plant/W-FIELD-1/E1/6:lead",
+          "plant/W-FIELD-1/W1/6:a",
+          "plant/W-FIELD-1/W1/6:b",
+          "plant/W-FIELD-1/X1:back.6",
+          "plant/W-FIELD-1/X1:face.6",
+          "plant/W104/2:a",
+          "plant/W104/2:b"
+        ]
+      },
+      {
+        "id": "potential:plant/net:fill_a",
+        "node": "node:plant/net:fill_a",
+        "nets": [
+          "plant/L-003/net:a",
+          "plant/net:fill_a",
+          "plant/net:reg_out"
+        ],
+        "ports": [
+          "plant/FV-201:a",
+          "plant/L-003:a",
+          "plant/L-003:b",
+          "plant/PR-100:outlet"
+        ]
+      },
+      {
+        "id": "potential:plant/net:fill_b",
+        "node": "node:plant/net:fill_b",
+        "nets": [
+          "plant/L-004/net:a",
+          "plant/L-005/net:a",
+          "plant/TK-100/net:volume",
+          "plant/net:fill_b",
+          "plant/net:tank_in",
+          "plant/net:tank_out",
+          "plant/net:tank_pressure",
+          "plant/net:vent_a"
+        ],
+        "ports": [
+          "plant/FV-201:b",
+          "plant/L-004:a",
+          "plant/L-004:b",
+          "plant/L-005:a",
+          "plant/L-005:b",
+          "plant/PT-101:process",
+          "plant/TK-100:N1",
+          "plant/TK-100:N2",
+          "plant/TK-100:N4",
+          "plant/VV-202:a"
+        ]
+      },
+      {
+        "id": "potential:plant/net:hv_a",
+        "node": "node:plant/net:hv_a",
+        "nets": [
+          "plant/L-001/net:a",
+          "plant/net:hv_a",
+          "plant/net:supply"
+        ],
+        "ports": [
+          "plant/GN2-SUPPLY:port",
+          "plant/HV-001:a",
+          "plant/L-001:a",
+          "plant/L-001:b"
+        ]
+      },
+      {
+        "id": "potential:plant/net:hv_b",
+        "node": "node:plant/net:hv_b",
+        "nets": [
+          "plant/L-002/net:a",
+          "plant/net:hv_b",
+          "plant/net:reg_in"
+        ],
+        "ports": [
+          "plant/HV-001:b",
+          "plant/L-002:a",
+          "plant/L-002:b",
+          "plant/PR-100:inlet"
+        ]
+      },
+      {
+        "id": "potential:plant/net:tank_well1",
+        "node": "node:plant/net:tank_well1",
+        "nets": [
+          "plant/net:tank_well1"
+        ],
+        "ports": [
+          "plant/TK-100:well1",
+          "plant/TT-101:well"
+        ]
+      },
+      {
+        "id": "potential:plant/net:vent_b",
+        "node": "node:plant/net:vent_b",
+        "nets": [
+          "plant/L-006/net:a",
+          "plant/net:vent_b",
+          "plant/net:vent_boundary"
+        ],
+        "ports": [
+          "plant/L-006:a",
+          "plant/L-006:b",
+          "plant/VENT:port",
+          "plant/VV-202:b"
+        ]
+      }
+    ],
     "boundaries": [
       {
         "module": "plant/CAB-1",

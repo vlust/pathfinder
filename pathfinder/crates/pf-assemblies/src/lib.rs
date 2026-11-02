@@ -1,6 +1,7 @@
 //! The typed layer one step above the kernel: the words the kernel stores
 //! and never enumerates, the aspect types every tool shares, the conductors
-//! of a design, and the mated pairs the viewer draws from.
+//! of a design, the mated pairs the viewer draws from, and the potentials
+//! and groups a node is cut into.
 //!
 //! The kernel keeps an aspect as JSON under a name and reads none of it. The
 //! types here are what that JSON means. Each parses with `TryFrom<&Value>`
@@ -8,7 +9,9 @@
 
 mod conductor;
 mod findings;
+mod landing;
 mod mating;
+mod potentials;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -19,9 +22,9 @@ use serde_json::Value;
 
 pub use conductor::{conductors, Conductor, ConductorEnds, End};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
-pub use mating::{
-    mates, ContactRole, ContactSpec, Face, Gender, HousingRole, Mate, Mating, Quantity,
-};
+pub use landing::{landings, Form, Insulation, Landing, Size, Unlimited};
+pub use mating::{mates, Face, Gender, HousingRole, Mate, Mating, Quantity};
+pub use potentials::{groups, joining, potentials, Group, Joining, Potential};
 
 /// An aspect that does not say what its owner expects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +35,7 @@ pub struct AspectError {
 }
 
 impl AspectError {
-    pub(crate) fn new(at: impl Into<String>, message: impl fmt::Display) -> Self {
+    pub fn new(at: impl Into<String>, message: impl fmt::Display) -> Self {
         Self {
             at: at.into(),
             message: message.to_string(),
@@ -250,5 +253,7 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
         aspect::<Requirements>(instance, "requirements")?;
     }
     conductors(design)?;
+    joining(design)?;
+    landings(design)?;
     mates(design).map(|_| ())
 }

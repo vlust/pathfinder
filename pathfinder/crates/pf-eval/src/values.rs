@@ -58,19 +58,31 @@ impl<'v> StarlarkValue<'v> for NetValue {
 )]
 pub(crate) struct NetType {
     pub domain: String,
+    /// What a net of this type carries: `net("electrical", netclass = "dc24v")`.
+    pub class: Option<String>,
 }
 starlark_simple_value!(NetType);
 
 impl fmt::Display for NetType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "net({:?})", self.domain)
+        match &self.class {
+            Some(class) => write!(f, "net({:?}, netclass = {class:?})", self.domain),
+            None => write!(f, "net({:?})", self.domain),
+        }
     }
 }
 
 #[starlark_value(type = "net_type")]
 impl<'v> StarlarkValue<'v> for NetType {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        (attribute == "domain").then(|| heap.alloc(self.domain.as_str()))
+        match attribute {
+            "domain" => Some(heap.alloc(self.domain.as_str())),
+            "netclass" => Some(match &self.class {
+                Some(class) => heap.alloc(class.as_str()),
+                None => Value::new_none(),
+            }),
+            _ => None,
+        }
     }
 
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
@@ -90,7 +102,11 @@ impl<'v> StarlarkValue<'v> for NetType {
                 .map_err(|e| e.into_anyhow())?
                 .collect();
             anyhow::ensure!(positions.len() <= 1, "a net takes at most a name");
-            globals::net(&self.domain, positions.first().copied(), eval)
+            let net = globals::net(&self.domain, positions.first().copied(), eval)?;
+            if let Some(class) = &self.class {
+                globals::classify(&net, class, eval)?;
+            }
+            Ok(net)
         })();
         result
             .map(|net| eval.heap().alloc(net))

@@ -7,6 +7,14 @@ an aspect under its name and reads none of it; the crate that owns one does.
 load("@pf/drawing.star", "symbol_uses")
 
 def _assembly(kind, attrs):
+    # A wiring policy is the assembly's, and every assembly inside it that
+    # states none of its own follows it; it is an aspect of its own.
+    attrs = dict(attrs)
+    wiring = attrs.pop("wiring", None)
+    if wiring != None:
+        if type(wiring) != "dict" or wiring.get("pf") != "wiring-policy":
+            fail("wiring takes a WiringPolicy(...)")
+        aspect("wiring", {key: value for key, value in wiring.items() if key != "pf"})
     aspect("assembly", {"kind": kind} | attrs)
 
 def Board(**attrs):

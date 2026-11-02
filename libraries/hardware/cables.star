@@ -1,5 +1,6 @@
 """Central cable catalogue: a sourced product and simple generic wire specifications."""
 load("@pf/harness.star", "CableType", "Core")
+load("@pf/components.star", "Attribute", "ConductorType")
 
 # Source: https://catalog.belden.com/techdata/EN/9842_techdata.pdf
 # Core IDs 1..4 are our assembly identifiers; the product identifies them by colour.
@@ -24,6 +25,22 @@ Belden9842 = CableType("hardware.Belden9842",
     """)
 RedWire = CableType("hardware.RedWire05", cores = {"1": Core("RD", mm2(0.5))}, part = {"kind": "wire"})
 BlackWire = CableType("hardware.BlackWire05", cores = {"1": Core("BK", mm2(0.5))}, part = {"kind": "wire"})
+
+# The wire a wiring policy makes: one conductor whose colour and gauge the
+# policy sets for each wire it derives, and whose length a cabinet layout
+# estimates. Generic, like hookup_wire: product selection is a later step.
+HookupWire = ConductorType("hardware.HookupWire",
+    attributes = {
+        "colour": Attribute(str, required = True),
+        "gauge": Attribute(mm2, required = True),
+        "length": Attribute(mm),
+    },
+    part = {"kind": "wire"},
+    doc = """One generic hook-up wire, for wiring inside an enclosure.
+
+    A wiring policy derives these from the potentials a sheet states, with the
+    colour its convention gives the potential and the policy's gauge.
+    """)
 
 def hookup_wire(colour, gauge = mm2(0.5)):
     """One generic hook-up wire in a stated colour, for wiring inside an enclosure.

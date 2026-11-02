@@ -26,6 +26,7 @@ The reasoning is in the [decision log](../docs/v2/decisions.md).
 | `pf-harness` | a harness's formboard file: routes, routed lengths, the cut list and the connection table |
 | `pf-cabinet` | a cabinet's, board's or skid's layout file: placements, rail fill, wire lengths |
 | `pf-checks` | the requirement checks that need nothing but the design |
+| `pf-wiring` | wiring by rule: the wires an assembly's policy derives from its potentials, held to the sheet's nodes and to a lock |
 | `pf-cli` | `pf build` and the reports; writes the records, the layout files it read, and a `derived` section |
 
 The layout crates and the check crate are optional layers. The kernel reads
@@ -937,6 +938,14 @@ interface field order; with neither, the generic cable takes its core order
 from DIN 47100 and records `colour_scheme` in its part, so the inspector can
 say where the colours came from. Assignments are explicit design data, not
 manufacturer validation.
+
+`pf lock SOURCE` writes, beside each sheet whose assemblies a wiring policy
+wired, a `.wiring.lock.json`: every derived wire by its two end points, with
+its name, colour and gauge. Later builds keep those names, points and values
+as input and report each difference the rule now makes as a `wiring-lock`
+finding. `--input FILE` on any command supplies attribute values from
+outside the source, `{"source": ..., "values": {PATH: {NAME: VALUE}}}`;
+see [kernel.md](../docs/v2/kernel.md#attributes).
 
 `pf connections SOURCE` emits JSON with `connections` and `conductors`.
 `connections` is what has to be joined: each electrical net between parts,

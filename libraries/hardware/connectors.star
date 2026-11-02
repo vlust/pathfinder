@@ -12,7 +12,7 @@ here is used to buy or build hardware.
 """
 load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "connector_faces")
-load("@pf/specs.star", "ContactSpec", "Mating", "face_id")
+load("@pf/specs.star", "Form", "Landing", "Mating", "face_id")
 
 FAMILY = "demo-4"
 CAVITIES = ["1", "2", "3", "4"]
@@ -23,9 +23,10 @@ _SOURCE = "demonstration record; no product selected"
 # agrees with is not a pairing.
 _STRAIGHT = {"1": "1", "2": "2", "3": "3", "4": "4"}
 
-def _contact(role, insulation):
-    return ContactSpec(role = role,
-        accepts = [mm2(0.5), mm2(0.75)], insulation = insulation, source = _SOURCE)
+def _contact(insulation):
+    """The crimp end of a contact: two listed sizes and an insulation range."""
+    return Landing(gauge = [mm2(0.5), mm2(0.75)], insulation = insulation,
+        forms = [Form("crimp")], source = _SOURCE)
 
 def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
                  insulation = (mm(1.3), mm(2.1))):
@@ -36,7 +37,8 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
     demonstrates a housing whose contact was never specified.
     """
     opposite = "receptacle" if role == "plug" else "plug"
-    installed = {cavity: _contact("pin" if role == "plug" else "socket", insulation)
+    # What each installed contact takes is the landing of its crimp end.
+    installed = {"back." + cavity: _contact(insulation)
                  for cavity in contacts if cavity != missing_contact}
     return ComponentType("hardware.Demo4.%s.%s" % (role, key),
         pins = {
@@ -55,8 +57,8 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
             family = FAMILY, role = role, key = key, cavities = CAVITIES,
             mates_with = [face_id(FAMILY, opposite, key)],
             correspondence = _STRAIGHT,
-            contacts = installed,
             source = _SOURCE),
+        landing = installed,
         doc = """One %s housing of the demonstration %s family, key %s.
 
         Cavity N's contact spans pins face.N and back.N. The housing states

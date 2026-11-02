@@ -45,9 +45,25 @@ which way the reference runs.
  "ports": ["plant/CAB-1/X10:face.1", "plant/CAB-1/X10:back.1"]}
 ```
 
-A net has a name and nothing else. Everything a wire knows about itself
-(gauge, colour, length) belongs to the wire, which is a component. The one
-thing a net may carry later is a reserved, optional `when`; see Reserved.
+A net has a name and, optionally, a class. Everything a wire knows about
+itself (gauge, colour, length) belongs to the wire, which is a component.
+
+The **class** says what the net carries, as one word the kernel stores and
+never reads: `dc24v`, `dc0v`, `pe`. It is stated on a net type and
+travels with it into whichever module owns the net, as the domain does:
+`Dc24 = net("electrical", netclass = "dc24v")` (`class` is a Starlark
+keyword, so a sheet says `netclass`), and every net made from `Dc24`, made
+for a field typed `Dc24`, or passed into one, carries `dc24v`. A net keeps
+the first class stated for it; a second, different one is a warning on the
+line that stated it. A net that gets its class nowhere has none: the
+potential it ends up in decides.
+
+```jsonc
+{"id": "plant/net:supply.p", "owner": "plant", "domain": "electrical", "class": "dc24v", "name": "supply.p"}
+```
+
+The other thing a net may carry later is a reserved, optional `when`; see
+Reserved.
 
 **Types.** A design also carries one table of the library records its
 instances reference by name, written once per type, not per instance: pin
@@ -121,9 +137,17 @@ Resolution is authored, else input, else derived. When two sources disagree,
 a check reports it. The kernel records the source per attribute as
 provenance and does not resolve anything itself. Starlark is hermetic, so
 inputs reach the evaluation as a loaded generated file or as values passed to
-the CLI, never by a query from inside a sheet. The provenance field exists
-from the first version; the CLI input path is built when the first tool
-needs it.
+the CLI, never by a query from inside a sheet. `pf build --input FILE`
+takes `{"source": ..., "values": {PATH: {NAME: VALUE}}}`: an input fills
+what the source left open and takes precedence over a derived value, an
+authored value stays and a disagreement is an `attribute-source` finding,
+and the file is kept with the build. A wiring lock is the same idea for
+whole derived wires: `pf lock` writes them beside their sheet, and every
+later build keeps their names and values as input.
+
+A record a tool made says so the same way: an instance or a net may carry an
+`origin`, `{"origin": "derived", "tool": "pf-wiring"}`, and
+`clear_derived(tool)` forgets a tool's records with its values.
 
 ## Aspects
 
@@ -140,6 +164,8 @@ attached to an instance, stored by the kernel unread.
 | `model` | simulation crate | what to put in place of the instance's inside |
 | `device` | device crate | channels, their bound ports, transport, encoding |
 | `requirements` | check engines | constraints stated with `require()` |
+| `wiring` | wiring crate | the policy an assembly's unstated wires are derived by |
+| `realized` | wiring crate | what each logical net became: the wires and joints that replaced it, and what each point was on |
 | `library.name` | any library | anything, under a namespaced key |
 
 To the kernel a wire and a two-point terminal are the same thing: two ports

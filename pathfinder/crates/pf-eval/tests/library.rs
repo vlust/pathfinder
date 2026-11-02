@@ -2,7 +2,9 @@
 //! connectors, the drawing helpers, and what a module states about itself.
 use std::path::Path;
 
-use pf_assemblies::{aspect, mates, unverified, Mating, Outcome, Presentation, Requirements};
+use pf_assemblies::{
+    aspect, landings, mates, unverified, Mating, Outcome, Presentation, Requirements,
+};
 use pf_eval::{evaluate, evaluate_source, Evaluation, Level};
 use pf_ir::Design;
 use serde_json::json;
@@ -615,15 +617,16 @@ fn the_mating_helpers_write_the_aspect_and_drop_what_the_contact_net_already_say
     let graph = build(
         r#"
 load("@pf/components.star", "ComponentType", "Pin")
-load("@pf/specs.star", "ContactSpec", "Mating", "face_id")
+load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 def housing(role, key):
     return ComponentType("test.H.%s.%s" % (role, key),
         pins = {"face1": Pin("face.1", Net), "back1": Pin("back.1", Net)},
         nets = [{"name": "1", "ports": ["face.1", "back.1"]}],
         mating = Mating(face = ["face.1"], family = "demo", role = role, key = key, cavities = ["1"],
             mates_with = [face_id("demo", "receptacle" if role == "plug" else "plug", key)],
-            correspondence = {"1": "1"},
-            contacts = {"1": ContactSpec(role = "pin", accepts = [mm2(0.5)], insulation = (mm(1.3), mm(2.1)))}))
+            correspondence = {"1": "1"}),
+        landing = {"back1": Landing(gauge = [mm2(0.5), (awg(24), awg(20))], insulation = (mm(1.3), mm(2.1)),
+            forms = [Form("crimp")])})
 m = Net()
 housing("plug", "B")("X3", face1 = m)
 housing("receptacle", "A")("X4", face1 = m)
@@ -635,11 +638,17 @@ housing("receptacle", "A")("X4", face1 = m)
     let face = &mating.faces[0];
     assert_eq!(face.id().as_deref(), Some("demo/plug/B"));
     assert_eq!(face.mates_with, ["demo/receptacle/B"]);
-    assert_eq!(face.contacts["1"].accepts[0].unit, "mm2");
+    // What the contact takes is the type's, on the pin behind the cavity,
+    // under its physical name.
+    let tables = landings(&graph).unwrap();
+    let landing = &tables["test.H.plug.B"]["back.1"];
+    assert_eq!(landing.gauge.len(), 2);
+    assert_eq!(landing.gauge[1].to_string(), "24–20 AWG");
+    assert_eq!(landing.forms[0].termination, "crimp");
 
     // Different keys, and still a pair as wired: fit is a finding, not a rule.
     assert_eq!(mates(&graph).unwrap().len(), 1);
-    let load = "load(\"@pf/specs.star\", \"ContactSpec\", \"Mating\", \"face_id\")\n";
+    let load = "load(\"@pf/specs.star\", \"Form\", \"Landing\", \"Mating\", \"face_id\")\nload(\"@pf/components.star\", \"ComponentType\")\n";
     for (source, expected) in [
         ("Mating(face = [])", "needs the list of pins that mate"),
         ("Mating(face = [\"a\", \"a\"])", "on the mating face twice"),
@@ -656,24 +665,22 @@ housing("receptacle", "A")("X4", face1 = m)
             "one cavity per pin",
         ),
         (
-            "Mating(face = [\"a\"], cavities = [\"1\"], contacts = {\"2\": {}})",
-            "which this housing does not have",
+            "Mating(face = [\"a\"], cavities = [\"1\"], contacts = {})",
+            "extra named parameter",
         ),
         (
             "Mating(face = [\"a\"], terminations = {})",
             "extra named parameter",
         ),
+        ("Landing(insulation = (mm(2), mm(1)))", "smallest first"),
         (
-            "ContactSpec(role = \"pin\", termination = \"crimp\")",
-            "extra named parameter",
+            "Landing(gauge = [(mm2(1), awg(20))])",
+            "a range is in one unit",
         ),
+        ("Form(\"glue\")", "termination must be one of"),
         (
-            "ContactSpec(role = \"blade\")",
-            "contact role must be one of",
-        ),
-        (
-            "ContactSpec(role = \"pin\", insulation = (mm(2), mm(1)))",
-            "smallest first",
+            "ComponentType(\"t\", pins = {\"a\": Net}, landing = {\"b\": Landing()})",
+            "landing names pin b, which the type does not have",
         ),
         (
             "face_id(\"demo\", \"socket\")",
