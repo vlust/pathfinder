@@ -739,7 +739,7 @@ Settled with them:
 | T8 | Folding library modules | With the first example that uses one. |
 | H1 | Values from outside the build | Built with the lock; `--input` on the same code. |
 | H2 | The conformance test | Each example's node sets frozen as goldens; the pinned v1 build leaves CI. |
-| H3 | Viewer leftovers | A mate between two bodies is drawn on the Assembly sheet; the new empty states stay. |
+| H3 | Viewer leftovers | A mate between two bodies is drawn on the Assembly sheet as the two halves meeting; the new empty states stay. Only a pair whose bodies mate with nothing else is joined; a body plugged into several others is counted in the sheet notice until an example shows how to arrange it. |
 | H4 | CI runner | Unpinned with the Playwright upgrade that supports Ubuntu 26.04. |
 
 ## 31 Oct · Found while writing the landing table

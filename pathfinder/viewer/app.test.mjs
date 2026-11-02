@@ -2285,6 +2285,73 @@ test('assembly routes stay orthogonal and connector halves meet at the wall',asy
 });
 
 
+test('two bodies plugged straight into each other are drawn with their halves meeting',async()=>{
+  // A's plug mates B's receptacle; nothing runs between the two cabinets.
+  const {page,errors}=await open('validation');
+  await view(page,'assembly');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-provider'),'interconnections');
+  assert.equal(await canvas.getAttribute('data-mates'),'1');
+  assert.equal(await page.locator('#canvas .carrier-casing').count(),0,'a mate is no route');
+  const geometry=()=>page.evaluate(()=>{
+    const at=path=>{
+      const group=document.querySelector(`[data-equipment="${path}"]`), shift=group.transform.baseVal.getItem(0).matrix;
+      const box=group.querySelector('rect.box');
+      return {group,shift,left:shift.e,right:shift.e+Number(box.getAttribute('width')),top:shift.f};
+    };
+    const a=at('plant/A'), b=at('plant/B');
+    const half=(body,component)=>{
+      const mark=body.group.querySelector(`[data-mate][data-component="${component}"] .boundary-mark`);
+      const x=body.shift.e+Number(mark.getAttribute('x')), y=body.shift.f+Number(mark.getAttribute('y'));
+      return {left:x,right:x+Number(mark.getAttribute('width')),middle:y+Number(mark.getAttribute('height'))/2,
+        plug:mark.classList.contains('plug'),flange:!!mark.parentElement.querySelector('.plug-flange'),
+        side:mark.parentElement.dataset.accessSide,mate:mark.parentElement.dataset.mate};
+    };
+    return {a:{left:a.left,right:a.right,top:a.top},b:{left:b.left,right:b.right,top:b.top},
+      plug:half(a,'plant/A/X'),receptacle:half(b,'plant/B/X')};
+  });
+  const result=await geometry();
+  // The plug stands out of A's wall, flange home, and meets B's receptacle
+  // at B's wall: the same picture a carrier's plug makes at a receptacle.
+  assert.equal(result.plug.plug,true);assert.equal(result.plug.flange,true);
+  assert.equal(result.receptacle.plug,false,'the receptacle is the body\'s own square');
+  assert.equal(result.plug.side,'equipment');assert.equal(result.receptacle.side,'equipment');
+  assert.equal(result.plug.mate,'mate:plant/A/X+plant/B/X');assert.equal(result.receptacle.mate,result.plug.mate);
+  const near=(x,y)=>Math.abs(x-y)<0.01;
+  const [left,right]=result.a.left<result.b.left ? [result.a,result.b] : [result.b,result.a];
+  assert(near(right.left-left.right,result.plug.right-result.plug.left),'the bodies stand one plug apart');
+  assert(near(result.a.top,result.b.top));
+  assert(near(result.plug.middle,result.receptacle.middle),'the halves are on one line');
+  if (left===result.a) {
+    assert(near(result.plug.left,result.a.right));assert(near(result.plug.right,result.receptacle.left));
+    assert(near(result.receptacle.left,result.b.left));
+  } else {
+    assert(near(result.plug.right,result.a.left));assert(near(result.plug.left,result.receptacle.right));
+    assert(near(result.receptacle.right,result.b.right));
+  }
+  // Either half selects its own housing; following a contact on the link
+  // marks both halves, as it does a carrier's plug and its receptacle.
+  await page.locator('[data-mate][data-component="plant/A/X"]').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/A/X');
+  assert.equal(await page.locator('[data-mate][data-component="plant/A/X"].selected').count(),1);
+  assert.equal(await page.locator('[data-mate][data-component="plant/B/X"].selected').count(),0);
+  await page.locator('#detail tr[data-port-id="plant/A/X:face.1"] .net-select').click();await ready(page);
+  assert.equal(await page.locator('[data-mate].carrying').count(),2);
+  assert.equal(await page.locator('[data-equipment].on-trace').count(),2);
+  // Nothing else on the sheet shares the pair's treatment.
+  assert.equal(await page.locator('[data-equipment="plant/UNUSED"] [data-mate]').count(),0);
+  assert.deepEqual(errors,[]);await page.close();
+  // Compared with a build that drops the pair, the pair is still drawn the
+  // way it stood, and both bodies say they were removed.
+  const removed=await open('validation-removed');
+  await view(removed.page,'assembly');
+  assert.equal(await removed.page.locator('#canvas [data-mate]').count(),2);
+  assert.equal(await removed.page.locator('[data-equipment="plant/A"] rect.box.removed').count(),1);
+  assert.equal(await removed.page.locator('[data-equipment="plant/B"] rect.box.removed').count(),1);
+  assert.deepEqual(removed.errors,[]);await removed.page.close();
+});
+
+
 test('a connector facing flying leads keeps a dashed gap instead of a connector pair',async()=>{
   // The showcase harness, with its actuator plug replaced by crimped lead
   // ends. Flying leads do not mate, so the build derives no pair for them.

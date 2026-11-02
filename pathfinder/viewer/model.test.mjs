@@ -1086,6 +1086,56 @@ test('all harness plugs land when several ends reach the same enclosure',()=>{
   assert(!harness.ends.some(e=>e.undeclared && e.at==='plant/CAB-1'));
 });
 
+test('two bodies whose connectors the build derived to mate are a pair on their parent sheet',()=>{
+  // A and B each own a housing on the link; C owns one on the same potential.
+  // Only A/X and B/X are a derived mate, so only they are plugged together.
+  const body=(name,role)=>[{path:`p/${name}`,parent:'p',kind:'module',io:{'face.c1':'n1'}},
+    {path:`p/${name}/X`,parent:`p/${name}`,kind:'component',aspects:{mating:{face:['face.1'],...(role?{role}:{})}}}];
+  const graph=(mates)=>written({instances:[{path:'p',kind:'module'},...body('A','plug'),...body('B','receptacle'),...body('C')],
+    ports:['A','B','C'].map(name=>({id:`p/${name}/X:face.1`,instance:`p/${name}/X`,name:'face.1',net:'n1',domain:'electrical'})),
+    nets:[{id:'n1',owner:'p',domain:'electrical',name:'link.c1'}],
+    derived:{mates,boundaries:['A','B','C'].map(name=>({module:`p/${name}`,field:'face.c1',net:'n1',
+      inside:[`p/${name}/X:face.1`],outside:['A','B','C'].filter(one=>one!==name).map(one=>`p/${one}/X:face.1`)}))}});
+  const mate={id:'mate:p/A/X+p/B/X',connectors:['p/A/X','p/B/X'],nets:['n1'],faces:[['p/A/X:face.1'],['p/B/X:face.1']]};
+  const idx=PF.index(graph([mate])), plan=PF.interconnect(idx,'p');
+  assert.equal(plan.carriers.length,0,'nothing runs between them');
+  assert.equal(plan.mates.length,1);
+  const [a,b]=plan.mates[0].ends;
+  assert.deepEqual([a.body,b.body],['p/A','p/B']);
+  assert.deepEqual([a.role,b.role],['plug','receptacle'],'which half is the plug is the housing\'s own word');
+  assert.equal(a.access,plan.bodies.find(one=>one.id==='p/A').access[0],'each end is the access the body draws');
+  assert(PF.mated(idx,a.access,b.access));
+  assert(!plan.mates.some(one=>one.ends.some(end=>end.body==='p/C')),'a shared potential is not a mate');
+  // Without the derived mate the same three housings on one potential are
+  // three bodies and nothing plugged together.
+  assert.deepEqual(PF.interconnect(PF.index(graph([])),'p').mates,[]);
+  // Two housings in one body are not two bodies plugged together.
+  const inside=graph([{...mate,connectors:['p/A/X','p/A/Y']}]);
+  inside.instances.push({path:'p/A/Y',parent:'p/A',kind:'component',attributes:{},io:{},aspects:{mating:{face:['face.1']}}});
+  inside.instances.find(one=>one.path==='p/A').io['other.c1']='n2';
+  inside.nets.push({id:'n2',owner:'p',domain:'electrical',name:'other.c1'});
+  inside.ports.push({id:'p/A/Y:face.1',instance:'p/A/Y',name:'face.1',net:'n2',domain:'electrical'});
+  inside.derived.boundaries.push({module:'p/A',field:'other.c1',net:'n2',inside:['p/A/Y:face.1'],outside:[]});
+  const within=PF.interconnect(PF.index(inside),'p');
+  assert.equal(within.bodies.find(one=>one.id==='p/A').access.length,2);
+  assert.deepEqual(within.mates,[]);
+  // The sheet joins a pair whose bodies mate with nothing else. B plugged into
+  // both A and C is a mate the sheet cannot arrange yet, and counts as such.
+  const context={PFUI:{localName:path=>path.split('/').at(-1)},PF,ELK,module:{exports:{}}};
+  runInNewContext(readFileSync(new URL('./assembly.js',import.meta.url),'utf8'),context);
+  const {pairUp}=context.module.exports, none=()=>[];
+  const paired=pairUp(plan,none);
+  assert.equal(JSON.stringify(paired.pairs.map(pair=>pair.bodies)),JSON.stringify([['p/A','p/B']]));
+  assert.equal(paired.unjoined,0);
+  assert.deepEqual([a,b].map(end=>paired.joined.get(end.access.id)).map(one=>[one.outside,one.plug]),
+    [[true,true],[false,false]],'the plug stands out across the gap');
+  const chain=PF.interconnect(PF.index(graph([mate,{...mate,id:'mate:p/B/X+p/C/X',connectors:['p/B/X','p/C/X']}])),'p');
+  const crowded=pairUp(chain,none);
+  assert.equal(crowded.pairs.length,0);assert.equal(crowded.unjoined,2);
+  // A housing a carrier also lands on is a route's end, not a pair's face.
+  assert.equal(pairUp(plan,access=>access===a.access?[{end:{}}]:[]).unjoined,1);
+});
+
 test('what a part is and which connectors mate come from the build',()=>{
   assert.equal(PF.identity(idx.instances.get('plant/JB-1/X2')).type,'Terminal strip');
   assert.equal(PF.identity(idx.instances.get('plant/W-FIELD-1/W1')).type,'Cable');

@@ -130,6 +130,24 @@ const PFAssembly = (() => {
     // mate; two declared connectors sharing nets are not, on their own, a pair.
     const paired = (access, end) => PF.mated(ctx.merged, access, end.access);
     const clearance = access => landingsOf(access).some(({end}) => !paired(access, end)) ? GAP : 0;
+    // Two bodies plugged straight into each other are one thing to arrange:
+    // a single node holding both boxes side by side, one plug's length apart,
+    // so their mated halves meet at a wall exactly as a carrier's plug meets a
+    // receptacle. Their joined boundaries take the first rows on the facing
+    // walls, in the same order on both, and everything else they expose goes
+    // on their outer walls.
+    const {pairs, joined, unjoined} = pairUp(plan, landingsOf);
+    const pairOf = new Map(pairs.flatMap(pair => pair.bodies.map(id => [id, pair])));
+    const rowsOf = new Map(plan.bodies.map(body => [body.id, [
+      ...body.access.filter(one => joined.has(one.id)).sort((a, b) => joined.get(a.id).row - joined.get(b.id).row),
+      ...body.access.filter(one => !joined.has(one.id))]]));
+    const portFor = one => ({id: `access:${one.id}`, width: TAB + clearance(one), height: TAB,
+      labels: landingsOf(one).filter(({end}) => end.access).map(({end}) => {
+        const text = accessCaption(end.access, true);
+        return {id: `access-label:${end.access.id}`, text, width: text.length * 6.8, height: 14};
+      })});
+    const portOptions = {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW),
+      "elk.portLabels.placement": "OUTSIDE"};
     for (const body of plan.bodies) {
       const identity = PF.identity(body.instance);
       const lines = [localName(body.id), identity.type];
@@ -137,14 +155,15 @@ const PFAssembly = (() => {
         ...body.access.map(one => label(one).length * 6.2 + 40));
       const height = Math.max(74, HEADER + body.access.length * ROW + 10);
       body.width = width; body.height = height;
-      graph.children.push({id: body.id, width, height,
-        layoutOptions: {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW),
-          "elk.portLabels.placement": "OUTSIDE"},
-        ports: body.access.map(one => ({id: `access:${one.id}`, width: TAB + clearance(one), height: TAB,
-          labels: landingsOf(one).filter(({end}) => end.access).map(({end}) => {
-            const text = accessCaption(end.access, true);
-            return {id: `access-label:${end.access.id}`, text, width: text.length * 6.8, height: 14};
-          })}))});
+      if (pairOf.has(body.id)) continue;
+      graph.children.push({id: body.id, width, height, layoutOptions: {...portOptions},
+        ports: rowsOf.get(body.id).map(portFor)});
+    }
+    for (const pair of pairs) {
+      const [a, b] = pair.bodies.map(id => bodyOf.get(id));
+      graph.children.push({id: pair.id, width: a.width + TAB + b.width, height: Math.max(a.height, b.height),
+        layoutOptions: {...portOptions}, ports: [a, b].flatMap(body =>
+          rowsOf.get(body.id).filter(one => !joined.has(one.id)).map(portFor))});
     }
     // Each run the carrier's own conductors make between two of its ends is one
     // route. A branched harness is several runs of one harness, not a thing
@@ -193,6 +212,23 @@ const PFAssembly = (() => {
         port.y = HEADER + index * ROW;
       });
     }
+    // A pair turns whichever way leaves more of each body's other boundaries
+    // on the side the routing wanted them; its joined face is then fixed.
+    if (!sided.error) for (const pair of pairs) {
+      const node = graph.children.find(one => one.id === pair.id);
+      const arranged = sided.children.find(one => one.id === pair.id);
+      const east = id => arranged.ports.find(one => one.id === id).x > arranged.width / 2;
+      const lean = pair.bodies.reduce((sum, body, side) => sum + rowsOf.get(body)
+        .filter(one => !joined.has(one.id)).reduce((votes, one) =>
+          votes + (east(`access:${one.id}`) === (side === 1) ? 1 : -1), 0), 0);
+      if (lean < 0) pair.bodies.reverse();
+      node.layoutOptions["elk.portConstraints"] = "FIXED_POS";
+      for (const port of node.ports) {
+        const body = pair.bodies.find(id => rowsOf.get(id).some(one => `access:${one.id}` === port.id));
+        port.x = body === pair.bodies[0] ? -port.width : node.width;
+        port.y = HEADER + rowsOf.get(body).findIndex(one => `access:${one.id}` === port.id) * ROW;
+      }
+    }
     const laid = sided.error ? sided : await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
     if (laid.error) {
@@ -203,6 +239,24 @@ const PFAssembly = (() => {
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `System interconnections of ${ctx.scope}`);
     const placed = new Map(laid.children.map(node => [node.id, node]));
+    // Each body of a pair is drawn as any other body is, from its own box and
+    // its own ports; only where it stands was decided together.
+    for (const pair of pairs) {
+      const node = placed.get(pair.id);
+      if (!node) continue;
+      let x = node.x;
+      pair.bodies.forEach((id, side) => {
+        const body = bodyOf.get(id);
+        const ports = rowsOf.get(id).map((one, index) => {
+          if (joined.has(one.id)) return {id: `access:${one.id}`, x: side ? -TAB : body.width,
+            y: HEADER + index * ROW, width: TAB, height: TAB};
+          const port = node.ports.find(item => item.id === `access:${one.id}`);
+          return {...port, x: side ? body.width : -port.width};
+        });
+        placed.set(id, {id, x, y: node.y, width: body.width, height: body.height, ports});
+        x += body.width + TAB;
+      });
+    }
     let quietened = 0;
 
     // Routes first, so the hardware they run between sits on top of them.
@@ -317,7 +371,10 @@ const PFAssembly = (() => {
         const east = port.x > node.width / 2;
         const wall = east ? node.width : 0, direction = east ? 1 : -1;
         const y = port.y + TAB / 2;
-        const drawAccess = (access, x, atY, outside = false) => {
+        // `from` is where the caption is measured from: the mark itself, except
+        // for a plug standing out of its own wall, whose name stays inside.
+        const drawAccess = (access, x, atY, {outside = false, flange = outside ? -direction : 0,
+          from = x, mate = null} = {}) => {
           const domains = accessDomains(ctx, access);
           const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
           if (quiet) quietened += 1;
@@ -327,17 +384,17 @@ const PFAssembly = (() => {
             hardware && ctx.selected.kind === "instances" && ctx.selected.id === hardware;
           const point = svg("g", {"data-boundary": access.id, "data-access-kind": access.kind,
             "data-access-side": outside ? "carrier" : "equipment",
-            ...(hardware ? {"data-component": hardware} : {}),
+            ...(hardware ? {"data-component": hardware} : {}), ...(mate ? {"data-mate": mate} : {}),
             class: `boundary-access ${quiet ? "quiet" : ""} ${carrying ? "carrying" : ""} ${selected ? "selected" : ""}`});
           const text = accessCaption(access, outside);
           const arrangedLabel = outside && port.labels?.find(label => label.id === `access-label:${access.id}`);
-          const textX = arrangedLabel ? port.x + arrangedLabel.x : x + (outside ? direction : -direction) * TAB;
+          const textX = arrangedLabel ? port.x + arrangedLabel.x : from + (outside ? direction : -direction) * TAB;
           const textY = arrangedLabel ? port.y + arrangedLabel.y + arrangedLabel.height - 3 : atY - 10;
           const toward = outside ? direction : -direction;
           const reach = text.length * 6.2 + TAB * 2;
-          point.append(svg("rect", {x: toward > 0 ? x - TAB / 2 : x - reach, y: atY - 24,
-              width: reach + TAB / 2, height: 34, class: "boundary-hit"}),
-            ...mark(access.kind, x - TAB / 2, atY, outside ? -direction : 0),
+          point.append(svg("rect", {x: Math.min(x, from) - (toward > 0 ? TAB / 2 : reach), y: atY - 24,
+              width: Math.abs(x - from) + reach + TAB / 2, height: 34, class: "boundary-hit"}),
+            ...mark(access.kind, x - TAB / 2, atY, flange),
             svg("text", {x: textX, y: textY,
               "text-anchor": arrangedLabel || toward > 0 ? "start" : "end", class: "boundary-label"}, text));
           if (arrangedLabel) point.appendChild(svg("rect", {x: textX, y: textY - 12,
@@ -351,6 +408,18 @@ const PFAssembly = (() => {
         // The enclosure owns the inner half; each carrier owns its outer half.
         // Separate targets expose both parts without inventing mating evidence.
         const insideX = wall - direction * TAB / 2;
+        // Half of a pair plugged straight into the next body. The receptacle
+        // sits inside its wall as every body's half does; the plug stands out
+        // of its own wall across the gap, flange home against the receptacle,
+        // the way a carrier's plug is drawn. With no plug stated it is a plain
+        // housing meeting the other, and claims no gender.
+        const join = joined.get(one.id);
+        if (join) {
+          if (join.outside) drawAccess(one, wall + direction * TAB / 2, y,
+            {flange: join.plug ? direction : 0, from: insideX, mate: join.mate.id});
+          else drawAccess(one, insideX, y, {mate: join.mate.id});
+          continue;
+        }
         drawAccess(one, insideX, y);
         const landings = landingsOf(one);
         const gap = clearance(one);
@@ -367,7 +436,7 @@ const PFAssembly = (() => {
           if (outsideY !== y) group.appendChild(svg("path", {
             d: `M ${wall} ${y} L ${wall + direction * gap} ${y} L ${wall + direction * gap} ${outsideY}`,
             class: "boundary-detail boundary-unresolved"}));
-          drawAccess(end.access, outsideX, outsideY, true);
+          drawAccess(end.access, outsideX, outsideY, {outside: true});
         });
         if (gap && !declared.length) group.appendChild(svg("path", {
           d: `M ${wall + direction * gap} ${y} L ${wall + direction * (gap + TAB)} ${y}`,
@@ -379,11 +448,46 @@ const PFAssembly = (() => {
 
     const notices = [];
     if (quietened) notices.push(`${quietened} access points are in a hidden domain`);
+    // A body plugged into several others needs an arrangement no example has
+    // shown yet. Leaving those mates off without a word would read as none.
+    if (unjoined) notices.push(`${unjoined} ${unjoined === 1 ? "mate" : "mates"} between equipment here not drawn: ` +
+      "a body plugged into several others is not arranged yet");
     ctx.notice(notices.join(" · "));
     ctx.status("");
     ctx.finish(ticket, {view: "assembly", provider: "interconnections",
       availability: chosen.availability, carriers: String(plan.carriers.length),
+      mates: String(joined.size / 2),
       boundaries: String(canvas.querySelectorAll("[data-boundary]").length)});
+  }
+  // Which derived mates between two bodies here are drawn joined, and how.
+  // Only a pair whose bodies mate with nothing else on the sheet is joined: a
+  // body plugged into several others would need them arranged around it, and
+  // no example shows that yet. A housing a carrier also lands on, or one in
+  // two mates, is not one face of a pair either.
+  function pairUp(plan, landingsOf) {
+    const partners = new Map();
+    for (const mate of plan.mates) for (const [one, other] of [mate.ends, [...mate.ends].reverse()]) {
+      if (!partners.has(one.body)) partners.set(one.body, new Set());
+      partners.get(one.body).add(other.body);
+    }
+    const pairs = new Map(), joined = new Map();
+    let unjoined = 0;
+    for (const mate of plan.mates) {
+      const alone = mate.ends.every(end => partners.get(end.body).size === 1);
+      const free = mate.ends.every(end => !landingsOf(end.access).length && !joined.has(end.access.id));
+      if (!alone || !free) { unjoined += 1; continue; }
+      const id = `pair:${mate.ends.map(end => end.body).sort().join("+")}`;
+      if (!pairs.has(id)) pairs.set(id, {id, bodies: mate.ends.map(end => end.body), mates: []});
+      const pair = pairs.get(id);
+      // The plug is the half that stands out across the gap. Where neither or
+      // both housings say they are one, the second stands out, drawn plain.
+      const plugs = mate.ends.filter(end => end.role === "plug");
+      const out = plugs.length === 1 ? plugs[0] : mate.ends[1];
+      for (const end of mate.ends) joined.set(end.access.id,
+        {mate, row: pair.mates.length, outside: end === out, plug: plugs.length === 1 && end === out});
+      pair.mates.push(mate);
+    }
+    return {pairs: [...pairs.values()], joined, unjoined};
   }
   const endpointId = end => end.atAccess ? `access:${end.atAccess}` : end.at || `open:${end.id}`;
   // A run names its carrier. The layouter is told the caption's size
@@ -436,7 +540,7 @@ const PFAssembly = (() => {
 
   // Each kind of access gets its own mark, so a connector is not read as a set
   // of terminals. These distinguish what was recorded; none of them claims that
-  // two halves mate.
+  // two halves mate. Where two meet, it is the derived mate that put them there.
   //
   // A carrier's connector is the plug it is, seen from the side as the loom
   // draws it: a pale shell with its dark flange pushed home against the
@@ -459,6 +563,6 @@ const PFAssembly = (() => {
     return [svg("path", {d: `M ${x} ${y - half} L ${x + TAB} ${y} L ${x} ${y + half} Z`, class: "boundary-mark"})];
   }
 
-  return {capability, render, accessDomains, material};
+  return {capability, render, accessDomains, material, pairUp};
 })();
 if (typeof module !== "undefined") module.exports = PFAssembly;

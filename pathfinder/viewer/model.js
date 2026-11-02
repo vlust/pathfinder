@@ -726,7 +726,24 @@ const PF = (() => {
         facing.get(end.access.id).push({carrier: carrier.instance.path, end, own: true, at: end.atAccess});
       }
     }
-    return {scope, bodies, carriers, facing};
+    // Two bodies here whose own connectors the build derived to mate are
+    // plugged into each other, with nothing running between them. Only the
+    // derived mate says so: a potential the two share, or two declarations
+    // naming the same nets, is not a pair of housings pushed together. A
+    // connector inside a carrier is never on a body, so carriers stay routes.
+    const holder = new Map();
+    for (const body of bodies) for (const access of body.access)
+      for (const owner of access.owners || []) holder.set(owner, {body: body.id, access});
+    const mates = [];
+    for (const mate of idx.mates || []) {
+      const ends = mate.connectors.map(path => holder.get(path));
+      if (ends.length !== 2 || !ends.every(Boolean) || ends[0].body === ends[1].body) continue;
+      // Which half is the plug is the housing's own statement, never a guess
+      // from its name; a pair where neither or both say so is drawn genderless.
+      mates.push({id: mate.id, nets: mate.nets || [], ends: ends.map((end, n) => ({...end,
+        connector: mate.connectors[n], role: aspects(idx.instances.get(mate.connectors[n])).mating?.role || null}))});
+    }
+    return {scope, bodies, carriers, facing, mates};
   }
   // Where a carrier can be reached. A declared access is the answer when there
   // is one; otherwise its io are all that is known.
