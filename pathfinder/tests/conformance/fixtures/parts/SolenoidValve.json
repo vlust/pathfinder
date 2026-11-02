@@ -1,0 +1,17 @@
+{
+  "boundaries": [],
+  "nodes": [
+    [
+      "SolenoidValve/FV-101:1"
+    ],
+    [
+      "SolenoidValve/FV-101:2"
+    ],
+    [
+      "SolenoidValve/FV-101:a"
+    ],
+    [
+      "SolenoidValve/FV-101:b"
+    ]
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "boundaries": [
+    {
+      "field": "face.c1",
+      "inside": [
+        "plant/A/X:face.1"
+      ],
+      "module": "plant/A",
+      "outside": [
+        "plant/B/X:face.1"
+      ]
+    },
+    {
+      "field": "face.c2",
+      "inside": [
+        "plant/A/X:face.2"
+      ],
+      "module": "plant/A",
+      "outside": [
+        "plant/B/X:face.2"
+      ]
+    },
+    {
+      "field": "face.c3",
+      "inside": [
+        "plant/A/X:face.3"
+      ],
+      "module": "plant/A",
+      "outside": [
+        "plant/B/X:face.3"
+      ]
+    },
+    {
+      "field": "face.c4",
+      "inside": [
+        "plant/A/X:face.4"
+      ],
+      "module": "plant/A",
+      "outside": [
+        "plant/B/X:face.4"
+      ]
+    },
+    {
+      "field": "face.c1",
+      "inside": [
+        "plant/B/X:face.1"
+      ],
+      "module": "plant/B",
+      "outside": [
+        "plant/A/X:face.1"
+      ]
+    },
+    {
+      "field": "face.c2",
+      "inside": [
+        "plant/B/X:face.2"
+      ],
+      "module": "plant/B",
+      "outside": [
+        "plant/A/X:face.2"
+      ]
+    },
+    {
+      "field": "face.c3",
+      "inside": [
+        "plant/B/X:face.3"
+      ],
+      "module": "plant/B",
+      "outside": [
+        "plant/A/X:face.3"
+      ]
+    },
+    {
+      "field": "face.c4",
+      "inside": [
+        "plant/B/X:face.4"
+      ],
+      "module": "plant/B",
+      "outside": [
+        "plant/A/X:face.4"
+      ]
+    }
+  ],
+  "nodes": [
+    [
+      "plant/A/WIRE:a",
+      "plant/A/WIRE:b",
+      "plant/A/X:back.1",
+      "plant/A/X:face.1",
+      "plant/B/X:back.1",
+      "plant/B/X:face.1"
+    ],
+    [
+      "plant/A/X:back.2",
+      "plant/A/X:face.2",
+      "plant/B/X:back.2",
+      "plant/B/X:face.2"
+    ],
+    [
+      "plant/A/X:back.3",
+      "plant/A/X:face.3",
+      "plant/B/X:back.3",
+      "plant/B/X:face.3"
+    ],
+    [
+      "plant/A/X:back.4",
+      "plant/A/X:face.4",
+      "plant/B/X:back.4",
+      "plant/B/X:face.4"
+    ],
+    [
+      "plant/UNUSED/X:back.1",
+      "plant/UNUSED/X:face.1"
+    ],
+    [
+      "plant/UNUSED/X:back.2",
+      "plant/UNUSED/X:face.2"
+    ],
+    [
+      "plant/UNUSED/X:back.3",
+      "plant/UNUSED/X:face.3"
+    ],
+    [
+      "plant/UNUSED/X:back.4",
+      "plant/UNUSED/X:face.4"
+    ]
+  ]
+}

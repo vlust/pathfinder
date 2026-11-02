@@ -1,0 +1,63 @@
+{
+  "boundaries": [
+    {
+      "field": "external.n",
+      "inside": [
+        "plant/CAB/PCB/J2:1"
+      ],
+      "module": "plant",
+      "outside": []
+    },
+    {
+      "field": "external.p",
+      "inside": [
+        "plant/CAB/PCB/J1:1"
+      ],
+      "module": "plant",
+      "outside": []
+    },
+    {
+      "field": "field.n",
+      "inside": [
+        "plant/CAB/PCB/J2:1"
+      ],
+      "module": "plant/CAB",
+      "outside": []
+    },
+    {
+      "field": "field.p",
+      "inside": [
+        "plant/CAB/PCB/J1:1"
+      ],
+      "module": "plant/CAB",
+      "outside": []
+    },
+    {
+      "field": "field.n",
+      "inside": [
+        "plant/CAB/PCB/J2:1"
+      ],
+      "module": "plant/CAB/PCB",
+      "outside": []
+    },
+    {
+      "field": "field.p",
+      "inside": [
+        "plant/CAB/PCB/J1:1"
+      ],
+      "module": "plant/CAB/PCB",
+      "outside": []
+    }
+  ],
+  "nodes": [
+    [
+      "plant/CAB/PCB/J1:1"
+    ],
+    [
+      "plant/CAB/PCB/J1:2"
+    ],
+    [
+      "plant/CAB/PCB/J2:1"
+    ]
+  ]
+}

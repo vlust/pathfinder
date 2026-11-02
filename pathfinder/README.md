@@ -46,9 +46,11 @@ For a reader who knew the first kernel, this is what changed for an author:
 | `x10 = io("x10", Field)` | the same, or `x10 = io(Field)`: a net, interface instance, io or config takes the name of the variable it is assigned to |
 | `Cabinet()`, `Net`, `require()` are builtins | they are std, and every sheet starts with them through `@pf/prelude.star` |
 
-`tests/conformance.rs` builds the first kernel's `pf` from a pinned commit
-and checks that every example and fixture produces the same nodes under both,
-after a small table of port renames.
+`tests/conformance.rs` checks that every example and fixture produces the
+nodes and boundaries frozen in `tests/conformance/`. The goldens were written
+from a tree that produced the same nodes as the first kernel, after a small
+table of port renames; regenerate them with `PF_UPDATE_GOLDEN=1` when a
+design changes on purpose, and review the diff.
 
 ## Run
 

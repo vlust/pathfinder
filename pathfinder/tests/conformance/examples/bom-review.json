@@ -1,0 +1,49 @@
+{
+  "boundaries": [],
+  "nodes": [
+    [
+      "plant/CAB-1/FLOW:in"
+    ],
+    [
+      "plant/CAB-1/V1:coil"
+    ],
+    [
+      "plant/CAB-1/V1:in"
+    ],
+    [
+      "plant/CAB-1/V1:out"
+    ],
+    [
+      "plant/CAB-1/W-1/W1:a",
+      "plant/CAB-1/W-1/W1:b"
+    ],
+    [
+      "plant/CAB-1/W-1/W2:a",
+      "plant/CAB-1/W-1/W2:b"
+    ],
+    [
+      "plant/CAB-1/X1:1"
+    ],
+    [
+      "plant/CAB-1/X1:2"
+    ],
+    [
+      "plant/CAB-1/X1:3"
+    ],
+    [
+      "plant/CAB-1/X1:4"
+    ],
+    [
+      "plant/CAB-1/X2:1"
+    ],
+    [
+      "plant/CAB-1/X2:2"
+    ],
+    [
+      "plant/CAB-1/X2:3"
+    ],
+    [
+      "plant/CAB-1/X2:4"
+    ]
+  ]
+}

@@ -16,8 +16,11 @@ rule table and fails on any other difference. Boundaries are compared the
 same way where v1 had access declarations.
 
 The v1 side is a binary built from a pinned commit of main (`8063e20`, the
-PR #2 merge), not a second pipeline inside the new evaluator. CI builds it
-once into a cache and the test runs both binaries over the same sources.
+PR #2 merge), not a second pipeline inside the new evaluator. CI built it
+once into a cache and the test ran both binaries over the same sources.
+Since 30 October the v1 build is gone: each case's nodes and boundaries are
+frozen as goldens in `pathfinder/tests/conformance/`, written from a tree
+that still matched v1, and regenerated with `PF_UPDATE_GOLDEN=1`.
 
 ## Steps
 
@@ -104,7 +107,7 @@ loader, interface typing, config and `Module()` machinery stay.
 
 ### 10. Delete v1
 
-- Done, 12 October. The conformance test and its pinned v1 build are kept for now; see [decisions.md](decisions.md), "Deleting v1".
+- Done, 12 October. The conformance test was kept; see [decisions.md](decisions.md), "Deleting v1". On 30 October its pinned v1 build gave way to node-set goldens; see "Direction after kernel v2", H2.
 - Remove `pf-graph`; `pf-cli` and tests depend on `pf-ir`, `pf-assemblies`, `pf-harness`, `pf-cabinet`.
 - `docs/kernel.md` is replaced by `docs/v2/kernel.md`; `module-boundaries.md` is deleted; `kernel-v1-review.md` and `goals-in-my-words.md` move to `work/archive/`; the implementation reference in `pathfinder/README.md` is rewritten for the new surface.
 - IR version 1 files no longer load; the message says to rebuild from source.

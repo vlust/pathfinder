@@ -771,7 +771,8 @@ Settled with them:
 - The viewer's JavaScript is compiled into the `pf` binary, and the browser
   tests run that binary: rebuild `pf-cli` after editing anything under
   `viewer/` or the tests exercise the old page.
-- The conformance test extracts the pinned v1 commit with `git archive` and
-  builds it into `pathfinder/target/conformance` on first run (about a
-  minute); later runs reuse it. `PF_V1_BIN` names a v1 binary built elsewhere.
+- The conformance test compares every example's and fixture's nodes and
+  boundaries with goldens in `pathfinder/tests/conformance/`, written from a
+  tree that matched kernel v1. Regenerate them with `PF_UPDATE_GOLDEN=1`
+  after an intended change and review the diff.
 - `gh pr merge` refuses a draft; `gh pr ready N` first.

@@ -1,0 +1,17 @@
+{
+  "boundaries": [],
+  "nodes": [
+    [
+      "Wire/W1.1:a",
+      "Wire/W1.1:b",
+      "Wire/X1:1",
+      "Wire/X2:1"
+    ],
+    [
+      "Wire/W1.2:a",
+      "Wire/W1.2:b",
+      "Wire/X1:2",
+      "Wire/X2:2"
+    ]
+  ]
+}

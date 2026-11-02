@@ -1,0 +1,56 @@
+{
+  "boundaries": [],
+  "nodes": [
+    [
+      "plant/CAB-1/PCB-1/P1:1"
+    ],
+    [
+      "plant/CAB-1/PCB-1/P1:2"
+    ],
+    [
+      "plant/CAB-1/UNPLACED:1",
+      "plant/CAB-1/X1:2"
+    ],
+    [
+      "plant/CAB-1/V1:E",
+      "plant/CAB-1/X1:1"
+    ],
+    [
+      "plant/CAB-1/V1:F"
+    ],
+    [
+      "plant/CAB-1/X1:3"
+    ],
+    [
+      "plant/CAB-1/X1:4"
+    ],
+    [
+      "plant/NESTED/BANK/X1:1",
+      "plant/NESTED/BANK/X2:1"
+    ],
+    [
+      "plant/NESTED/BANK/X1:2"
+    ],
+    [
+      "plant/NESTED/BANK/X1:3"
+    ],
+    [
+      "plant/NESTED/BANK/X1:4"
+    ],
+    [
+      "plant/NESTED/BANK/X2:2"
+    ],
+    [
+      "plant/NESTED/BANK/X2:3"
+    ],
+    [
+      "plant/NESTED/BANK/X2:4"
+    ],
+    [
+      "plant/PCB-PLACED/P1:1"
+    ],
+    [
+      "plant/PCB-PLACED/P1:2"
+    ]
+  ]
+}
