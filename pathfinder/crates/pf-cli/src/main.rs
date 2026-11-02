@@ -79,6 +79,11 @@ enum Command {
         source: Source,
         #[arg(long, value_enum, default_value = "electrical")]
         domain: DomainArg,
+        /// Connectivity in a state: PATH.STATE=BOOL, a relay `plant/K12.energised=true`
+        /// or a valve `plant/HV-001.open=false`; repeat for several. Without it,
+        /// what is always joined; with `--assume shipped`, the as-shipped state
+        #[arg(long, value_name = "PATH.STATE=BOOL")]
+        assume: Vec<String>,
     },
     /// Print the engineering check findings as JSON
     Findings(Source),
@@ -331,16 +336,41 @@ fn run() -> Result<(), Box<dyn Error>> {
                 );
             }
         }
-        Command::Netlist { source, domain } => {
+        Command::Netlist {
+            source,
+            domain,
+            assume,
+        } => {
             let built = load(&source)?;
             let domain = match domain {
                 DomainArg::Electrical => pf_assemblies::Domain::Electrical,
                 DomainArg::Fluidic => pf_assemblies::Domain::Fluidic,
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&pf_cli::netlist(&built, domain.as_str()))?
-            );
+            if assume.is_empty() {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&pf_cli::netlist(&built, domain.as_str()))?
+                );
+            } else {
+                let mut assumptions = pf_assemblies::Assumptions::new();
+                for one in assume.iter().filter(|a| *a != "shipped") {
+                    let (key, value) = one
+                        .split_once('=')
+                        .ok_or("--assume takes PATH.STATE=BOOL")?;
+                    let (path, state) = key
+                        .rsplit_once('.')
+                        .ok_or("--assume takes PATH.STATE=BOOL")?;
+                    let value: bool = value
+                        .parse()
+                        .map_err(|_| format!("--assume {one}: true or false"))?;
+                    assumptions
+                        .entry(path.to_owned())
+                        .or_default()
+                        .insert(state.to_owned(), value);
+                }
+                let nodes = pf_cli::netlist_under(&built, domain.as_str(), &assumptions)?;
+                println!("{}", serde_json::to_string_pretty(&nodes)?);
+            }
         }
         Command::Findings(source) => println!(
             "{}",

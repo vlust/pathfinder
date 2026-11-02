@@ -93,7 +93,7 @@ const PFSchematic = (() => {
     const column = east => Math.max(0, ...[...at.values()].filter(p => p.east === east).map(p => east ? placed.width - p.x : p.x));
     const [left, right] = [column(false), placed.width - column(true)];
     const root = new Map(), find = id => { while (root.get(id) !== id) id = root.get(id); return id; };
-    for (const {a, b} of box.joins) {
+    for (const {a, b, when} of box.joins) if (!when) {
       for (const id of [a.id, b.id]) if (!root.has(id)) root.set(id, id);
       root.set(find(a.id), find(b.id));
     }
@@ -102,18 +102,26 @@ const PFSchematic = (() => {
       if (!nodes.has(find(id))) nodes.set(find(id), []);
       if (at.has(id)) nodes.get(find(id)).push(at.get(id));
     }
+    // A contact that joins only in a state is a spine of its own: sharing one
+    // with the pins it would join would draw them as one node, always.
+    const spineOf = ({id, a, when}) => when ? `when:${id}` : find(a.id);
+    for (const join of box.joins) if (join.when) nodes.set(spineOf(join), [at.get(join.a.id), at.get(join.b.id)].filter(Boolean));
     // A node whose pins share one row needs no spine: the stub is already the
     // whole connection, and bending it would only add a corner to a straight line.
     const spread = [...nodes].filter(([, pins]) => pins.some(pin => pin.y !== pins[0].y))
       .sort((a, b) => Math.min(...a[1].map(p => p.y)) - Math.min(...b[1].map(p => p.y)));
     const spine = new Map(spread.map(([node], i) => [node, left + (right - left) * (i + 1) / (spread.length + 1)]));
-    return new Map(box.joins.map(({id, a, b}) => {
-      const from = at.get(a.id), to = at.get(b.id), x = spine.get(find(a.id));
-      return [id, x === undefined
+    // Each route says where its last straight run is centred, which is where a
+    // condition is written: beside the pin the contact closes onto.
+    return new Map(box.joins.map(join => {
+      const from = at.get(join.a.id), to = at.get(join.b.id), x = spine.get(spineOf(join));
+      const d = x === undefined
         ? `M ${from.x} ${from.y} L ${to.x} ${to.y}`
         // A pin level with its spine still names the spine it meets.
         : from.y === to.y ? `M${from.x},${from.y} L${x},${from.y} L${to.x},${to.y}`
-        : roundedPath([from, {x, y:from.y}, {x, y:to.y}, to], CORNER / 2)];
+        : roundedPath([from, {x, y:from.y}, {x, y:to.y}, to], CORNER / 2);
+      const start = x === undefined || from.y === to.y ? from.x : x;
+      return [join.id, {d, mid: {x: (start + to.x) / 2, y: to.y}}];
     }));
   }
   // ELK routes orthogonal polylines. Where two of them meet on one authored net
@@ -199,13 +207,21 @@ const PFSchematic = (() => {
       // others: one junction, however many pins it has.
       const socketFor = port => box.sockets.find(s=>s.ports.includes(port)) ||
         box.sockets.find(s=>s.nets.includes(merged.ports.get(port)?.net));
+      // A net that joins only in a state carries its condition, written on it.
       box.joins = !box.symbol?.drawn && box.instance?.kind === "component"
         ? [...merged.joins.keys()].filter(id=>merged.nets.get(id).owner===box.id).flatMap(id=>{
             const [first, ...others] = merged.nets.get(id).ports || [];
-            return others.map((port, i)=>({id: others.length === 1 ? id : `${id}#${i + 1}`, net: id,
-              a: socketFor(first), b: socketFor(port)}));
+            const when = merged.conditions.get(id);
+            return others.map((port, i)=>({id: others.length === 1 ? id : `${id}#${i + 1}`, net: id, when,
+              condition: when ? `when ${PF.conditionText(when)}` : null, a: socketFor(first), b: socketFor(port)}));
           }).filter(join=>join.a && join.b && join.a.id!==join.b.id) : [];
       if (box.joins.length) box.headerHeight += 12;
+      // A symbol shows a valve, not whether its seat is open: what makes it
+      // join, and the state it was fitted in, are written under its name.
+      box.conditionLines = box.symbol?.drawn && box.instance?.kind === "component" ? [
+        ...PF.conditionalNets(merged, box.id).filter(one=>active.has(one.domain)).map(one=>`${one.name} · when ${one.text}`),
+        ...PF.statesOf(merged, box.id).filter(one=>typeof one.value === "boolean")
+          .map(one=>`as built: ${one.value ? "" : "not "}${PF.conditionText({state:one.name})}`)] : [];
     }
     // Contacts face the box they connect to, so a wire leaves one side and
     // arrives on the other instead of doubling back around its own box. Which
@@ -247,7 +263,7 @@ const PFSchematic = (() => {
           box.width=symbol.width; box.height=symbol.height;
           // The caption is a node label so the layouter reserves room for it
           // above the shape instead of letting it land on a neighbour.
-          const caption=[short(localName(box.instance.path),32),box.identity.type,...box.purposeLines];
+          const caption=[short(localName(box.instance.path),32),box.identity.type,...box.purposeLines,...box.conditionLines];
           box.captionLines = caption;
           const north = box.sockets.some(socket=>fixedSides.get(socket.id) === "NORTH");
           const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
@@ -266,8 +282,11 @@ const PFSchematic = (() => {
         const placed=box.sockets.filter(socket=>!attachedSockets.has(socket.id)).sort((a,b)=>(a.physicalName || a.name).localeCompare(b.physicalName || b.name,undefined,{numeric:true}))
           .map(socket=>({socket,side:side(socket),row:counts[side(socket)]++}));
         const rows=Math.max(counts.WEST,counts.EAST);
+        // A condition is written on the last run of its contact, which is at
+        // most half the room between the label columns.
+        const conditionRoom = 2*Math.max(0,...box.joins.filter(join=>join.condition).map(join=>join.condition.length*5.4+16));
         const labelWidth = side => Math.max(0,...placed.filter(p=>p.side===side).map(p=>Math.min((p.socket.label || p.socket.name).length,28)*6));
-        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.joins.length?36+Math.max(64,box.joins.length*12):48),
+        const width=box.boundary ? Math.max(60,...placed.map(p=>p.socket.name.length*6.5+24)) : box.junction ? 16 : Math.max(200,labelWidth("WEST")+labelWidth("EAST")+(box.joins.length?36+Math.max(64,box.joins.length*12,conditionRoom):48),
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
         const height=box.boundary ? Math.max(24,rows*24) : box.junction ? 16 : Math.max(92,rows*24+box.headerHeight+8);
         box.width=width; box.height=height;
@@ -419,16 +438,30 @@ const PFSchematic = (() => {
         // junction inside any other part is named by what that part is.
         const colour = !box.joins.length ? null : merged.conductors.has(path)
           ? PF.edgeColour(merged,{count:1,conductors:[path],nets:[]}) : {colours:[],label:box.identity.type};
-        for (const {id,net,a,b} of [...box.joins].sort((x,y)=>attention(x)-attention(y))) {
-          const d=routes.get(id);
-          const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("nets",net)} ${ctx.highlight.nets.has(net)?"highlight":""}`,"data-net-id":net,"data-join":id});
-          const hit=svg("path",{d,class:"edge-hit","aria-label":`${box.identity.type} · ${a.name} to ${b.name}`});
+        for (const {id,net,a,b,when,condition} of [...box.joins].sort((x,y)=>attention(x)-attention(y))) {
+          const {d,mid}=routes.get(id);
+          // A contact that joins only in a state is dashed, the open contact,
+          // and says on it what closes it. It is never on a followed potential,
+          // so it is only ever marked as the subject.
+          const picked=ctx.selected.kind==="nets"&&ctx.selected.id===net;
+          const classes=`edge internal-connection ${a.domain} ${when?"conditional":""} ${mark("nets",net)} ${ctx.highlight.nets.has(net)?"highlight":""} ${picked?"selected":""}`;
+          const wire=svg("path",{d,class:classes,"data-net-id":net,"data-join":id});
+          const hit=svg("path",{d,class:"edge-hit","aria-label":`${box.identity.type} · ${a.name} to ${b.name}${when?` · ${condition}`:""}`});
           activate(hit,()=>ctx.select("nets",net));
+          const title=when ? [`${merged.nets.get(net)?.name || net} · ${a.name}–${b.name}`,
+            `Joins when ${PF.conditionText(when,{who:localName(path),coil:true})}`,
+            {true:"Joined as built",false:"Not joined as built"}[PF.asBuilt(merged,path,when)],
+            "In no node: a followed potential does not cross it"].filter(Boolean).join("\n") : null;
           if(electrical && a.domain==='electrical') {
-            paintWire(group,d,wire.getAttribute('class'),colour,coloured,{'data-net-id':net,'data-join':id});
-            hit.appendChild(svg('title',{},colour.label));
+            paintWire(group,d,classes,colour,coloured,{'data-net-id':net,'data-join':id});
+            hit.appendChild(svg('title',{},title || colour.label));
             group.appendChild(hit);
-          } else group.append(wire,hit);
+          } else { if(title) hit.appendChild(svg('title',{},title)); group.append(wire,hit); }
+          if(when) {
+            const text=svg("text",{x:mid.x,y:mid.y-5,"text-anchor":"middle",class:`condition-label ${picked?"selected":""}`,"data-condition":net},condition);
+            text.appendChild(svg("title",{},title));
+            activate(text,()=>ctx.select("nets",net)); group.appendChild(text);
+          }
         }
         if(symbol){
           const drawArt = (def, target, active, attrs = {}) => {
@@ -449,7 +482,8 @@ const PFSchematic = (() => {
           const caption=captionOf(box), label=placed.labels?.find(l=>l.id==="caption");
           const at={x:(label?.x ?? 0)+(label?.width ?? placed.width)/2, y:(label?.y ?? -40)+12};
           box.captionLines.forEach((line,i)=>{
-            const text=svg("text",{x:at.x,y:at.y+i*CAPTION_LINE,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption`},line);
+            const condition=i>=box.captionLines.length-box.conditionLines.length;
+            const text=svg("text",{x:at.x,y:at.y+i*CAPTION_LINE,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption ${condition?"condition-caption":""}`},line);
             text.addEventListener("click",()=>ctx.select("instances",path));
             if(box.instance.kind==="module") text.dataset.open=path;
             group.appendChild(text);
@@ -503,6 +537,7 @@ const PFSchematic = (() => {
         }
         canvas.appendChild(group);
       }
+      PFUI.$("legend-conditional").hidden = !canvas.querySelector(".internal-connection.conditional");
       clearTimeout(slow); ctx.status("");
       ctx.finish(ticket, {view:"connectivity"});
     } catch(error) { clearTimeout(slow); if(!ctx.stale(ticket)) ctx.status(`Layout failed: ${error.message}`); }

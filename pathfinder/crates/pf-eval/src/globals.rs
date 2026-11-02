@@ -258,11 +258,13 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
                 return Ok(OwnNet {
                     name: None,
                     pins: strings(net, "a net")?,
+                    when: None,
                 });
             };
             let mut declared = OwnNet {
                 name: None,
                 pins: vec![],
+                when: None,
             };
             for (key, value) in fields.iter() {
                 match key.unpack_str() {
@@ -275,12 +277,17 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
                                 .to_owned(),
                         )
                     }
-                    // The slot for relay contacts, valves and fuses. It is
-                    // reserved, so it is refused rather than dropped.
-                    Some("when") => bail!(
-                        "conditional nets are reserved: this version reads no net with `when`"
+                    // The state the net joins its ports in: a relay's
+                    // contact, a valve's seat. pf-assemblies reads it.
+                    Some("when") => {
+                        declared.when = Some(
+                            metadata(value, 0, false)
+                                .context("a net's `when` must be JSON data")?,
+                        )
+                    }
+                    _ => bail!(
+                        "a net is a list of pin names, or a record with ports, a name and a `when`"
                     ),
-                    _ => bail!("a net is a list of pin names, or a record with ports and name"),
                 }
             }
             Ok(declared)

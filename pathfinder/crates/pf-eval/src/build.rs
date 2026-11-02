@@ -29,6 +29,8 @@ pub(crate) enum PinNet {
 pub(crate) struct OwnNet {
     pub name: Option<String>,
     pub pins: Vec<String>,
+    /// The state the net joins its pins in, when not always.
+    pub when: Option<serde_json::Value>,
 }
 
 pub(crate) struct ComponentSpec {
@@ -266,8 +268,8 @@ impl Build {
                     domain.unwrap()
                 );
                 ensure!(
-                    joined.insert(pin.clone()),
-                    "{name}: pin {pin:?} is on two of the component's own nets; one junction is one net"
+                    net.when.is_some() || joined.insert(pin.clone()),
+                    "{name}: pin {pin:?} is on two of the component's own nets without a condition; one junction is one net"
                 );
             }
             let net_name = net.name.unwrap_or_else(|| net.pins[0].clone());
@@ -276,7 +278,7 @@ impl Build {
                 own_names.insert(net_name.clone()),
                 "{name}: duplicate net name {net_name:?}"
             );
-            own.push((net_name, net.pins, domain.unwrap().clone()));
+            own.push((net_name, net.pins, domain.unwrap().clone(), net.when));
         }
         for aspect in aspects.keys() {
             check_aspect_name(aspect)?;
@@ -324,7 +326,7 @@ impl Build {
             });
             ports.insert(pin, (id, net));
         }
-        for (net_name, pins, domain) in own {
+        for (net_name, pins, domain, when) in own {
             self.design.nets.push(Net {
                 id: format!("{path}/net:{net_name}"),
                 owner: path.clone(),
@@ -333,7 +335,7 @@ impl Build {
                 name: net_name,
                 origin: None,
                 ports: pins.iter().map(|pin| format!("{path}:{pin}")).collect(),
-                when: None,
+                when,
             });
         }
         Ok(Built { path, ports })

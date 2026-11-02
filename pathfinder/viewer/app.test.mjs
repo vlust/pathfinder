@@ -105,6 +105,7 @@ before(async()=>{
   execFileSync(pf,['build',join(root,'examples/cabinet-io/plant.star'),'-o',join(temp,'cabinet-io')]);
   execFileSync(pf,['build',join(root,'examples/branched-harness/plant.star'),'-o',join(temp,'branched')]);
   execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'placements')]);
+  execFileSync(pf,['build',join(root,'examples/relay-valve/plant.star'),'-o',join(temp,'relay')]);
   execFileSync(pf,['build',join(root,'examples/assembly-placements/plant.star'),'-o',join(temp,'removed-placements'),
     '--config','include_cabinet=false',
     '--against',artifact('placements','design.json')]);
@@ -308,6 +309,28 @@ test('a net shows the class its type gave it',async()=>{
   assert.match(text,/Potentials \(2\)/);
   assert.match(text,/supply\.p\s+dc24v/);
   assert.match(text,/\+24V-F\.1\s+dc24v/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// A relay contact and a valve seat join only in a state: drawn as an open
+// contact with what closes it written on it, never as part of a node.
+test('a contact that joins only in a state is drawn open and says what closes it',async()=>{
+  const {page,errors}=await open('relay');
+  const relay=page.locator('#canvas g[data-instance="plant/K12"]');
+  assert.equal(await relay.locator('.internal-connection.conditional').count(),2);
+  // Each label's own text; its tooltip says the rest, in no node among it.
+  const labels=(await relay.locator('.condition-label').allTextContents()).map(t=>t.match(/^when (not )?energised/)[0]).sort();
+  assert.deepEqual(labels,['when energised','when not energised']);
+  assert.match((await relay.locator('.condition-label').allTextContents()).join(' '),/In no node/);
+  assert.equal(await page.locator('#legend-conditional').isHidden(),false);
+  const valve=(await page.locator('#canvas g[data-instance="plant/HV-001"] text').allTextContents()).join(' ');
+  assert.match(valve,/seat · when open/);assert.match(valve,/as built: not open/);
+  // The inspector says what energising the coil does.
+  await page.locator('#search').fill('K12');
+  await page.locator('#results button[data-result-id="plant/K12"]').click();await ready(page);
+  const detail=await page.locator('#detail').innerText();
+  assert.match(detail,/Energising coil A1–A2/);
+  assert.match(detail,/joins no · 11–14/);assert.match(detail,/breaks nc · 11–12/);
   assert.deepEqual(errors,[]);await page.close();
 });
 

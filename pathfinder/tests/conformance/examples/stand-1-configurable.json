@@ -1172,8 +1172,12 @@
     ],
     [
       "plant/FV-201:a",
+      "plant/HV-001:b",
+      "plant/L-002:a",
+      "plant/L-002:b",
       "plant/L-003:a",
       "plant/L-003:b",
+      "plant/PR-100:inlet",
       "plant/PR-100:outlet"
     ],
     [
@@ -1193,12 +1197,6 @@
       "plant/HV-001:a",
       "plant/L-001:a",
       "plant/L-001:b"
-    ],
-    [
-      "plant/HV-001:b",
-      "plant/L-002:a",
-      "plant/L-002:b",
-      "plant/PR-100:inlet"
     ],
     [
       "plant/L-006:a",

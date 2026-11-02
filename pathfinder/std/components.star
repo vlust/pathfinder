@@ -73,17 +73,40 @@ def Pin(physical, domain, required = False, optional = False, doc = ""):
         fail("a pin cannot be both required and optional")
     return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
 
-def _own_nets(type_name, nets, declared_pins):
+def _condition(type_name, when, declared_pins, states):
+    """Check a condition as conditions.star writes it, against the type."""
+    if type(when) != "dict" or len(when) != 1:
+        fail(type_name + ": a condition is energised(...), state(...), Not(...), All(...) or Any(...)")
+    kind, value = list(when.items())[0]
+    if kind == "energised":
+        if type(value) != "list" or len(value) != 2 or any([pin not in declared_pins for pin in value]):
+            fail(type_name + ": energised names the two pins of a coil the type declares")
+    elif kind == "state":
+        if value not in states:
+            fail(type_name + ": state %r is not one of the type's states" % value)
+    elif kind == "not":
+        _condition(type_name, value, declared_pins, states)
+    elif kind in ["all", "any"]:
+        if type(value) != "list" or not value:
+            fail(type_name + ": %s takes at least one condition" % kind)
+        for one in value:
+            _condition(type_name, one, declared_pins, states)
+    else:
+        fail(type_name + ": unknown condition %r" % kind)
+
+def _own_nets(type_name, nets, declared_pins, states = {}):
     """A type's own nets: each the physical pins one junction inside the part
-    joins. A bare list is named after its first pin."""
+    joins. A bare list is named after its first pin. A net with `when` joins
+    its pins only in that state: a relay's contact, a valve's seat. A pin may
+    be on several of those, and on one net without a condition."""
     checked = []
     joined = {}
     for net in nets:
         record = {"ports": net} if type(net) == "list" else net
         if type(record) != "dict" or type(record.get("ports")) != "list" or any([key not in ["ports", "name", "when"] for key in record]):
-            fail(type_name + ": a net is a list of pin names, or a record with ports and name")
+            fail(type_name + ": a net is a list of pin names, or a record with ports, a name and a when")
         if "when" in record:
-            fail(type_name + ": conditional nets are reserved; this version reads no net with `when`")
+            _condition(type_name, record["when"], declared_pins, states)
         ports = record["ports"]
         if len(ports) < 2:
             fail(type_name + ": a net joins at least two pins")
@@ -92,8 +115,10 @@ def _own_nets(type_name, nets, declared_pins):
                 fail(type_name + ": a net names pin %r, which the type does not declare" % pin)
             if declared_pins[pin] != declared_pins[ports[0]]:
                 fail(type_name + ": a net cannot cross domains")
+            if "when" in record:
+                continue
             if pin in joined:
-                fail(type_name + ": pin %r is on two nets; one junction is one net" % pin)
+                fail(type_name + ": pin %r is on two nets without a condition; one junction is one net" % pin)
             joined[pin] = True
         checked.append(net)
     return checked
@@ -102,7 +127,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
                   conductor = None, aspects = {}, separates = False, construction = [],
-                  landing = {}):
+                  landing = {}, states = {}):
     """Define a component type.
 
     `pins` maps a constructor parameter to a domain (`Net`, `Line`) or to a
@@ -120,6 +145,11 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     power contacts between bus terminals, the foot that clips a PE block to
     its rail. `landing` says what each pin a wire lands on takes, as
     `Landing(...)` from specs.star, keyed by pin parameter or marking.
+
+    `states` names the part's switchable states with their as-shipped value,
+    `{"open": True}`. Each is a bool attribute an instance may set, a hand
+    valve fitted normally closed says `open = False`, and a net's `when`
+    (conditions.star) names it.
     """
     attributes = _copy(attributes)
     part = _copy(part)
@@ -158,7 +188,14 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         fail("part_attributes requires a part dictionary")
     if not all([field in attributes for field in part_attributes.values()]):
         fail("part_attributes must reference declared attributes")
-    own = _own_nets(type_name, nets, declared_pins)
+    if type(states) != "dict" or not all([type(k) == "string" and type(v) == "bool" for k, v in states.items()]):
+        fail(type_name + ": states maps a state's name to its as-shipped value, True or False")
+    for state, shipped in states.items():
+        if state in attributes:
+            fail(type_name + ": state %r is also an attribute" % state)
+        attributes[state] = Attribute(bool, default = shipped,
+            doc = "as shipped, unless an instance says otherwise")
+    own = _own_nets(type_name, nets, declared_pins, states)
     # Drawings belong to the type, beside its pins: every instance of a part
     # looks the same, and only where it sits belongs to an assembly. An
     # anchor or a region names a contact, so it is checked against the pins.
@@ -195,6 +232,8 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     }
     if own:
         record["nets"] = own
+    if states:
+        record["states"] = sorted(states)
     if type(separates) != "bool":
         fail(type_name + ": separates must be True or False")
     if separates:

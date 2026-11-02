@@ -697,3 +697,116 @@ fn a_landing_table_says_what_each_pin_takes_and_names_a_pin_it_lacks() {
         "{error}"
     );
 }
+
+/// A relay: coil A1-A2, common 11 on `common`, NC 12 on `nc`, NO 14 on `no`.
+fn relay() -> Design {
+    let mut design = Design::new("plant");
+    typed(
+        &mut design,
+        "K12",
+        "relay",
+        &[
+            ("A1", "drive"),
+            ("A2", "zero"),
+            ("11", "common"),
+            ("12", "nc"),
+            ("14", "no"),
+        ],
+    );
+    // `typed` gives the part one net of all its pins; a relay has none of
+    // those, only its two contacts, each with a condition.
+    design.nets.retain(|n| n.owner != "plant/K12");
+    let mut contact = |name: &str, pins: &[&str], when: Value| {
+        net(&mut design, "plant/K12", name, pins);
+        design.nets.last_mut().unwrap().when = Some(when);
+    };
+    contact(
+        "nc",
+        &["11", "12"],
+        json!({"not": {"energised": ["A1", "A2"]}}),
+    );
+    contact("no", &["11", "14"], json!({"energised": ["A1", "A2"]}));
+    design.types.insert(
+        "relay".into(),
+        json!({"pins": {"A1": {}, "A2": {}, "11": {}, "12": {}, "14": {}}}),
+    );
+    design.validate().unwrap();
+    design
+}
+
+#[test]
+fn a_contact_is_joined_in_a_state_and_never_in_a_node() {
+    use pf_assemblies::{actuations, nodes_under, Assumptions};
+    let design = relay();
+    let joined = |nodes: &[pf_ir::Node], a: &str, b: &str| {
+        nodes
+            .iter()
+            .any(|n| n.ports.contains(&a.to_owned()) && n.ports.contains(&b.to_owned()))
+    };
+    // A node is what is always joined: neither contact.
+    let always = design.nodes().unwrap();
+    assert!(!joined(&always, "plant/K12:11", "plant/K12:12"));
+    assert!(!joined(&always, "plant/K12:11", "plant/K12:14"));
+    // As shipped the coil is off, so the closed contact joins.
+    let shipped = nodes_under(&design, &Assumptions::new()).unwrap();
+    assert!(joined(&shipped, "plant/K12:11", "plant/K12:12"));
+    assert!(!joined(&shipped, "plant/K12:11", "plant/K12:14"));
+    let on = Assumptions::from([(
+        "plant/K12".to_owned(),
+        [("energised".to_owned(), true)].into(),
+    )]);
+    let energised = nodes_under(&design, &on).unwrap();
+    assert!(joined(&energised, "plant/K12:11", "plant/K12:14"));
+    assert!(!joined(&energised, "plant/K12:11", "plant/K12:12"));
+    // What the coil does, derived from the conditions.
+    let [actuation] = &actuations(&design).unwrap()[..] else {
+        panic!()
+    };
+    assert_eq!(actuation.coil, ["plant/K12:A1", "plant/K12:A2"]);
+    assert_eq!(actuation.closes, ["plant/K12/net:no"]);
+    assert_eq!(actuation.opens, ["plant/K12/net:nc"]);
+}
+
+#[test]
+fn a_condition_names_what_its_part_has() {
+    let refused = |when: Value, states: Value| {
+        let mut design = relay();
+        design
+            .nets
+            .iter_mut()
+            .find(|n| n.id == "plant/K12/net:no")
+            .unwrap()
+            .when = Some(when);
+        design.types.get_mut("relay").unwrap()["states"] = states;
+        check(&design).unwrap_err().to_string()
+    };
+    assert!(
+        refused(json!({"energised": ["A1", "A9"]}), json!([])).contains("energised names pin A9")
+    );
+    assert!(refused(json!({"state": "open"}), json!([]))
+        .contains("state open is not one of the type's states"));
+    assert!(refused(json!({"open": true}), json!([])).contains("unknown variant"));
+    // A declared state is the instance's attribute, as shipped.
+    let mut design = relay();
+    design
+        .nets
+        .iter_mut()
+        .find(|n| n.id == "plant/K12/net:no")
+        .unwrap()
+        .when = Some(json!({"state": "manual"}));
+    design.types.get_mut("relay").unwrap()["states"] = json!(["manual"]);
+    assert!(check(&design).is_ok());
+    // A module's net is a connection someone made: it has no condition.
+    let mut design = relay();
+    design
+        .nets
+        .iter_mut()
+        .find(|n| n.id == "plant/net:common")
+        .unwrap()
+        .when = Some(json!({"state": "x"}));
+    assert!(design
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("only a component's own net may carry `when`"));
+}

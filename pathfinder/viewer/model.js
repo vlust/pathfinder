@@ -333,7 +333,13 @@ const PF = (() => {
     const portNet = new Map(design.ports.map(port => [port.id, port.net]));
     result.joins = new Map(design.nets.filter(net => result.instances.get(net.owner)?.kind === "component")
       .map(net => [net.id, (net.ports || []).map(port => portNet.get(port))]));
-    result.joined = new Set(design.nets.flatMap(net => result.joins.has(net.id) ? net.ports || [] : []));
+    // A part's own net with a condition, a relay contact or a valve seat,
+    // joins its pins only in a state. It is drawn and inspected like any
+    // other, and is in no node: nothing that follows a potential crosses it.
+    result.conditions = new Map(design.nets.filter(net => result.joins.has(net.id) && net.when).map(net => [net.id, net.when]));
+    result.joined = new Set(design.nets.flatMap(net => result.joins.has(net.id) && !result.conditions.has(net.id) ? net.ports || [] : []));
+    // What energising each part's coil joins and breaks, as the build derived it.
+    result.actuations = new Map((derived.actuations || []).map(one => [one.instance, one]));
     // What runs somewhere, each with both ends resolved, as the build derived it.
     result.conductors = new Map((derived.conductors || []).map(one => [one.instance, one]));
     // A node cut at the parts that separate it, a fuse: what a net class
@@ -401,6 +407,58 @@ const PF = (() => {
   // net, the pins it joins.
   const portsOn = (idx, net) => [...new Set([...idx.design.ports.filter(p => p.net === net).map(p => p.id),
     ...(idx.joins.has(net) ? idx.nets.get(net).ports || [] : [])])];
+  // A condition in plain words, without the "when": `energised`, `not open`,
+  // `energised and open`. `who` names the part, for text read away from it;
+  // `coil` says which pins the coil is, for a part with more than one.
+  function conditionText(when, {who = "", coil = false} = {}) {
+    const named = who ? `${who} ` : "";
+    const leaf = (c, not) => {
+      if (Array.isArray(c?.energised)) return `${named}${not ? "not " : ""}energised${coil ? ` (coil ${c.energised.join("–")})` : ""}`;
+      if (typeof c?.state === "string") return `${named}${not ? "not " : ""}${humanize(c.state).toLowerCase()}`;
+      return null;
+    };
+    const words = (c, nested) => {
+      if (c?.not !== undefined) return leaf(c.not, true) || `not (${words(c.not, true)})`;
+      const many = Array.isArray(c?.all) ? [c.all, " and "] : Array.isArray(c?.any) ? [c.any, " or "] : null;
+      if (many) {
+        const text = many[0].map(one => words(one, true)).join(many[1]);
+        return nested && many[0].length > 1 ? `(${text})` : text;
+      }
+      return leaf(c, false) || JSON.stringify(c);
+    };
+    return words(when, false);
+  }
+  // The states a part's type declares, each with the value this instance was
+  // fitted with: a hand valve fitted closed says `open = False`.
+  const statesOf = (idx, path) => {
+    const instance = idx.instances.get(path);
+    return (idx.design.types?.[instance?.type]?.states || []).map(name => ({name, value: instance?.attributes?.[name]}));
+  };
+  // Whether a condition holds as built: every coil de-energised, every state
+  // as the instance was fitted. Unknown where a state has no value.
+  function asBuilt(idx, path, when) {
+    const fitted = new Map(statesOf(idx, path).map(one => [one.name, one.value]));
+    const holds = c => {
+      if (c?.not !== undefined) { const v = holds(c.not); return v === null ? null : !v; }
+      if (Array.isArray(c?.all) || Array.isArray(c?.any)) {
+        const values = (c.all || c.any).map(holds), all = !!c.all;
+        if (values.includes(!all)) return !all;
+        return values.includes(null) ? null : all;
+      }
+      if (Array.isArray(c?.energised)) return false;
+      if (typeof c?.state === "string") return typeof fitted.get(c.state) === "boolean" ? fitted.get(c.state) : null;
+      return null;
+    };
+    return holds(when);
+  }
+  // A part's own nets that join only in a state, each with its pins, its
+  // condition in words and whether it joins as built.
+  function conditionalNets(idx, path) {
+    const pin = id => idx.ports.get(id)?.name ?? String(id).split(":").at(-1);
+    return idx.design.nets.filter(net => net.owner === path && idx.conditions.has(net.id)).map(net => ({
+      id: net.id, name: net.name || localName(net.id), domain: net.domain, when: net.when,
+      pins: (net.ports || []).map(pin), text: conditionText(net.when), built: asBuilt(idx, path, net.when)}));
+  }
   // Resolve references by their indexes. Encoded IDs are opaque, including
   // local layout IDs.
   function subject(idx, ref) {
@@ -540,14 +598,16 @@ const PF = (() => {
     return edge.nets.map(net => ({name: label(net), conductor: null, kind: null, attrs: {}, nets: [net]}));
   }
   // Instances by name, tag, part number or what they are, and the nets
-  // between parts by name. A part's own nets are found through the part.
+  // between parts by name. A part's own nets are found through the part,
+  // except one that joins only in a state: a relay contact or a valve seat
+  // is a thing a reader asks about by name.
   function search(idx, query) {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     return [
       ...idx.design.instances.filter(i => [i.path, i.attributes?.tag, aspects(i).part?.mpn, identity(i).type, identity(i).purpose]
         .some(v => String(v || "").toLowerCase().includes(q))).map(i => ({kind: "instances", id: i.path})),
-      ...idx.design.nets.filter(n => !idx.joins.has(n.id) && [n.id, n.name].some(v => String(v || "").toLowerCase().includes(q)))
+      ...idx.design.nets.filter(n => (!idx.joins.has(n.id) || idx.conditions.has(n.id)) && [n.id, n.name].some(v => String(v || "").toLowerCase().includes(q)))
         .map(n => ({kind: "nets", id: n.id})),
     ];
   }
@@ -597,8 +657,9 @@ const PF = (() => {
     return instance.kind === "component" && !aspects(instance).mating && pins.length > 0 &&
       pins.every(port => idx.joined.has(port.id));
   }
-  // A part's own nets at or under a path.
-  const joinsWithin = (idx, path) => [...idx.joins].filter(([id]) => within(idx.nets.get(id).owner, path));
+  // A part's own nets at or under a path that always join: one that joins
+  // only in a state makes nothing continuous and no run.
+  const joinsWithin = (idx, path) => [...idx.joins].filter(([id]) => !idx.conditions.has(id) && within(idx.nets.get(id).owner, path));
   // A conductor is a connection: one circuit between two ends, a component
   // with two pins; how its ends are finished is a termination, not a part
   // of it. A bundle of conductors, a
@@ -875,7 +936,7 @@ const PF = (() => {
       ...whole.map(one => ({nets: [one.a.net, one.b.net], owner: one.instance, conductor: one.instance})),
       ...[...idx.joins].filter(([id]) => {
         const owner = idx.nets.get(id).owner;
-        return loose(owner) && !whole.some(one => within(owner, one.instance));
+        return loose(owner) && !idx.conditions.has(id) && !whole.some(one => within(owner, one.instance));
       }).flatMap(([id, outer]) => outer.slice(1).map(net => ({nets: [outer[0], net], owner: idx.nets.get(id).owner}))),
     ];
     const runs = [];
@@ -1147,6 +1208,6 @@ const PF = (() => {
     DOMAINS, domainSet, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedContacts, interconnect,
     symbolViewForDomains, initialDomains, projectConnectivity, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, conductors, conductorKind, circuitName, symbolFor, placeSymbol, anchorSide, views,
-    portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf};
+    portsOn, ioNets, subject, conditionText, statesOf, asBuilt, conditionalNets, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf};
 })();
 if (typeof module !== "undefined") module.exports = PF;

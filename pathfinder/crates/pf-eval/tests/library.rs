@@ -196,7 +196,7 @@ fn pin_parameters_reject_typos_conflicts_missing_connections_and_wrong_domains()
         ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [[\"a\", \"z\"]])", "names pin \"z\", which the type does not declare"),
         ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [[\"a\"]])", "a net joins at least two pins"),
         ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net, \"c\": Net}, nets = [[\"a\", \"b\"], [\"b\", \"c\"]])", "is on two nets"),
-        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [{\"ports\": [\"a\", \"b\"], \"when\": 1}])", "conditional nets are reserved"),
+        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [{\"ports\": [\"a\", \"b\"], \"when\": 1}])", "a condition is energised(...), state(...)"),
         ("ComponentType(\"D\", pins = {\"a\": Net}, links = [])", "extra named parameter"),
         ("ComponentType(\"D\", pins = {}, attributes = {\"tag\": Attribute(str)})", "reserved component attribute: tag"),
         ("ComponentType(\"D\", pins = {}, attributes = {\"n\": Attribute(int, default = \"x\")})", "attribute default does not match int"),
@@ -768,4 +768,63 @@ fn a_boundary_with_several_ports_inside_is_a_set_and_the_plug_is_the_one_that_ma
         .unwrap();
     assert_eq!(cabinet.inside, board[1].inside);
     assert!(cabinet.outside.is_empty());
+}
+
+#[test]
+fn a_relay_contact_and_a_valve_seat_are_nets_with_a_condition() {
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/conditions.star", "Not", "energised", "state")
+Relay = ComponentType("test.Relay", pins = {"A1": Net, "A2": Net, "11": Net, "12": Net, "14": Net},
+    nets = [{"name": "nc", "ports": ["11", "12"], "when": Not(energised("A1", "A2"))},
+            {"name": "no", "ports": ["11", "14"], "when": energised("A1", "A2")}])
+Valve = ComponentType("test.Valve", pins = {"a": Line, "b": Line}, states = {"open": True},
+    nets = [{"name": "seat", "ports": ["a", "b"], "when": state("open")}])
+Relay("K12")
+Valve("HV-1")
+Valve("HV-2", open = False)
+"#,
+    );
+    let net = |id: &str| graph.nets.iter().find(|n| n.id == id).unwrap();
+    // The common contact is on both contacts' nets, each with a condition.
+    assert_eq!(
+        net("plant/K12/net:nc").when,
+        Some(json!({"not": {"energised": ["A1", "A2"]}}))
+    );
+    assert_eq!(
+        net("plant/K12/net:no").ports,
+        ["plant/K12:11", "plant/K12:14"]
+    );
+    // A declared state is an attribute an instance sets, as fitted.
+    assert_eq!(
+        graph.instance("plant/HV-1").unwrap().attributes["open"],
+        json!(true)
+    );
+    assert_eq!(
+        graph.instance("plant/HV-2").unwrap().attributes["open"],
+        json!(false)
+    );
+    assert_eq!(graph.types["test.Valve"]["states"], json!(["open"]));
+    let load = "load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/conditions.star\", \"energised\", \"state\")\n";
+    for (source, expected) in [
+        (
+            "ComponentType(\"t\", pins = {\"a\": Net, \"b\": Net, \"c\": Net}, nets = [[\"a\", \"b\"], [\"a\", \"c\"]])",
+            "pin \"a\" is on two nets without a condition",
+        ),
+        (
+            "ComponentType(\"t\", pins = {\"a\": Net, \"b\": Net}, nets = [{\"ports\": [\"a\", \"b\"], \"when\": energised(\"a\", \"x\")}])",
+            "energised names the two pins of a coil the type declares",
+        ),
+        (
+            "ComponentType(\"t\", pins = {\"a\": Net, \"b\": Net}, nets = [{\"ports\": [\"a\", \"b\"], \"when\": state(\"open\")}])",
+            "state \"open\" is not one of the type's states",
+        ),
+        (
+            "ComponentType(\"t\", pins = {\"a\": Net}, states = {\"open\": \"yes\"})",
+            "states maps a state's name to its as-shipped value",
+        ),
+    ] {
+        fails(&format!("{load}{source}"), expected);
+    }
 }

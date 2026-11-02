@@ -210,7 +210,10 @@ fn invariant_3_a_port_names_one_module_net_and_is_named_by_at_most_one_of_its_ow
 
     let mut design = cabinet();
     net(&mut design, "plant/CAB/X1", "second", &["a", "b"]);
-    rejected(&design, "at most one net of its own component");
+    rejected(
+        &design,
+        "at most one unconditional net of its own component",
+    );
 
     let mut design = cabinet();
     net(&mut design, "plant/CAB/K1", "alone", &["in"]);
@@ -259,8 +262,10 @@ fn aspects_are_stored_unread_under_a_known_or_namespaced_name() {
 #[test]
 fn reserved_and_foreign_shapes_are_refused() {
     let mut design = cabinet();
-    design.nets.last_mut().unwrap().when = Some(json!({"state": "closed"}));
-    rejected(&design, "conditional nets are reserved");
+    // A condition belongs to a part's own net, never to a module's.
+    let module_net = design.nets.iter_mut().find(|n| n.ports.is_empty()).unwrap();
+    module_net.when = Some(json!({"state": "closed"}));
+    rejected(&design, "only a component's own net may carry `when`");
     assert!(design.nodes().is_err());
 
     let mut design = cabinet();

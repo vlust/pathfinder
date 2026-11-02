@@ -122,7 +122,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(String::from_utf8_lossy(&result.stdout)
-        .contains("built 66 instances, 140 ports, 125 nets, 14 nodes, 0 errors"));
+        .contains("built 66 instances, 140 ports, 129 nets, 13 nodes, 0 errors"));
     let saved = read(&out.0.join("design.json"));
     assert_eq!(saved["version"], 2);
     // One file: the three records and the types, and what was derived.
@@ -1430,6 +1430,58 @@ fn pf_lock_writes_the_wiring_beside_the_sheet_and_nothing_where_there_is_no_poli
     let quiet = cli(&["lock"], &stand());
     assert!(String::from_utf8_lossy(&quiet.stdout).contains("nothing to lock"));
     assert!(!cli(&["lock"], &fixture("stand-1.json")).status.success());
+}
+
+#[test]
+fn a_relay_and_two_valves_join_in_a_state_and_requirements_say_which() {
+    let source = example("relay-valve/plant.star");
+    let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
+    assert!(
+        text.contains("all applicable checks passed: 6 passed, 0 failed"),
+        "{text}"
+    );
+    let findings: Value = serde_json::from_slice(&cli(&["findings"], &source).stdout).unwrap();
+    let said: Vec<&str> = findings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["message"].as_str().unwrap())
+        .collect();
+    assert!(
+        said.contains(&"all subjects are connected, with FV-201 energised and HV-001 open"),
+        "{said:?}"
+    );
+    // The netlist in a state: gas reaches the vessel only with both valves open.
+    let gas = |assume: &[&str]| -> Vec<Vec<String>> {
+        let mut args = vec!["netlist", "--domain", "fluidic"];
+        for one in assume {
+            args.extend(["--assume", one]);
+        }
+        let nodes: Vec<Node> = serde_json::from_slice(&cli(&args, &source).stdout).unwrap();
+        nodes.into_iter().map(|n| n.ports).collect()
+    };
+    let reaches = |nodes: &[Vec<String>]| {
+        nodes.iter().any(|n| {
+            n.contains(&"plant/GN2-SUPPLY:port".to_owned())
+                && n.contains(&"plant/FV-201:b".to_owned())
+        })
+    };
+    assert!(!reaches(&gas(&[])));
+    assert!(!reaches(&gas(&["shipped"])));
+    assert!(!reaches(&gas(&["plant/FV-201.energised=true"])));
+    assert!(reaches(&gas(&[
+        "plant/FV-201.energised=true",
+        "plant/HV-001.open=true"
+    ])));
+    // Each coil's actuation is in the build.
+    let graph = built(&source, &[]);
+    let relay = graph
+        .derived
+        .actuations
+        .iter()
+        .find(|a| a.instance == "plant/K12")
+        .unwrap();
+    assert_eq!(relay.closes, ["plant/K12/net:no"]);
 }
 
 #[test]

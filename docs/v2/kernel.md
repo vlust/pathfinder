@@ -62,8 +62,8 @@ potential it ends up in decides.
 {"id": "plant/net:supply.p", "owner": "plant", "domain": "electrical", "class": "dc24v", "name": "supply.p"}
 ```
 
-The other thing a net may carry later is a reserved, optional `when`; see
-Reserved.
+A component's own net may also carry `when`, the state it joins its ports
+in; see Conditions.
 
 **Types.** A design also carries one table of the library records its
 instances reference by name, written once per type, not per instance: pin
@@ -85,7 +85,8 @@ that breaks one does not exist.
 2. A net's ports all lie within its owner: ports of the owner itself, or of
    its descendants. A net never mixes domains.
 3. A port names exactly one net, owned by an ancestor module, and is named
-   by at most one net owned by its own component.
+   by at most one unconditional net owned by its own component. A relay's
+   common contact is on its closed and its open net, each with a condition.
 4. A module's io fields name distinct nets owned by the module or by an
    ancestor.
 
@@ -98,9 +99,10 @@ v1 for an engineering reason is a finding in v2.
 ## Derived, never stored as truth
 
 **Nodes.** Ports joined transitively through nets. One node is one
-electrical potential, one connected volume, one signal. Every net is
-followed; the kernel does not know or care which instance owns it. Tracing
-follows copper, and copper is what a wire is.
+electrical potential, one connected volume, one signal. Every net without a
+condition is followed; the kernel does not know or care which instance owns
+it. Tracing follows copper, and copper is what a wire is. A node is what is
+always joined: a net with a condition is in no node.
 
 **Boundaries.** For each io field of a module: the ports on that net inside
 the module, and the ports on it outside. This replaces v1's declared access.
@@ -192,12 +194,29 @@ Assembly kind and domain are typed enums in Rust, defined one layer above the
 kernel, serialised as the words the kernel stores. The kernel compares those
 words for equality and never enumerates them.
 
-## Reserved
+## Conditions
 
-- A net may carry `when`, an opaque condition over its owner's ports or
-  state. v2 rejects a net that has one. Later, node derivation follows nets
-  without a condition, and a library derives nodes under assumptions. This
-  is the slot for relay contacts, valves and fuses.
+A component's own net may carry `when`: the state it joins its ports in. A
+relay's contacts, a valve's seat and a switch are such nets. The kernel
+stores the condition, refuses one on a module's net, and reads nothing else
+of it; its nodes are what is always joined.
+
+```jsonc
+{"id": "plant/K12/net:no", "owner": "plant/K12", "domain": "electrical",
+ "ports": ["plant/K12:11", "plant/K12:14"], "when": {"energised": ["A1", "A2"]}}
+```
+
+The language is `pf-assemblies`': `{"energised": [pin, pin]}`, a coil of the
+component; `{"state": name}`, one of its type's declared `states`;
+`{"not": c}`, `{"all": [...]}`, `{"any": [...]}`. A state has a value unless
+an assumption overrides it: a coil is de-energised, and a declared state is
+the instance's attribute of that name, its as-shipped value. From these it
+derives the nodes in any state, the as-shipped one being no assumptions, and
+each coil's actuation: the nets energising it closes and opens. Requirements
+`connected` and `isolated` may name the state they are checked in.
+
+A blown fuse is a fault, not a state: a fuse's net has no condition, and it
+`separates` two potentials.
 
 ## The layer rule
 

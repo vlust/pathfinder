@@ -853,11 +853,44 @@ Stage 6 of design 13 and design 14, built.
   land there, and a catalogue or rule that would now choose another form or
   part is a `wiring-lock` fail.
 
+## 3 Nov · O2 settled: conditions on a part's own nets
+
+Design 07, built as it was drawn, with one change found while building it.
+
+- **The kernel stores `when` and reads none of it.** Only a component's own
+  net may carry one. Nodes follow unconditional nets only, so a node is what
+  is always joined, and a conditional net is in no node. Invariant 3 counts
+  unconditional nets: a relay's common contact is on two conditional nets.
+- **The language is small JSON**, owned by `pf-assemblies`:
+  `energised(a, b)`, `state(name)`, `Not`, `All`, `Any`, written with std
+  `conditions.star`. It is checked against the part: the coil's pins exist,
+  and a state is one the type declares.
+- **A state is an attribute.** `ComponentType(..., states = {"open": True})`
+  declares it with its as-shipped value; an instance fitted otherwise says
+  `open = False`. A coil is de-energised as shipped. This is the change from
+  design 07, which had states with no home.
+- **Derived above the kernel:** `nodes_under(design, assumptions)`, the as-
+  shipped state being none, and `actuations`, each coil with the nets it
+  closes and opens, written to `derived.actuations`. `pf netlist --assume
+  PATH.STATE=BOOL` gives a state's nodes; `require("connected" | "isolated",
+  ..., assume = [Assume(part, state = value)])` is checked in that state and
+  says which in its message.
+- **Library:** `Relay1CO`; the hand valve's seat is joined when `open`; the
+  normally closed solenoid valve's seat when energised. The pressure
+  regulator gained a net and `separates`: gas flows through it, the pressure
+  does not, so it is one node and two potentials, the fluidic fuse. With it,
+  design 10's question has its answer: the showcase's supply reaches the tank
+  with FV-201 energised, and stops at HV-001 when that is closed.
+- **A fuse stays unconditional:** blown is a fault, not a state.
+- **Not built:** an actuation path that chains output, coil and contact into
+  "output 1 drives FV-201" on its own; the actuations are what such a chain
+  steps through, and the device crate (O3) is its first customer.
+- New example: `examples/relay-valve`.
+
 ## Open
 
 | | Question | Where it is decided |
 |---|---|---|
-| O2 | Conditional bonds: the `when` expression language | after v2, with the relay example (07) |
 | O3 | The device aspect's exact fields | the device crate, with design 08 |
 | O5 | Check engines for the functional bucket: Starlark or crates. The manufacturing bucket reads the landing table (30 Oct) | after the kernel; [checks.md](checks.md) |
 | O6 | The model aspect's shape | the simulation crate, with design 11 |

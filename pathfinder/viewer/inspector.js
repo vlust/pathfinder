@@ -244,8 +244,11 @@ const PFInspector = (() => {
     // Its purpose is the line under its name already, not a row beside it.
     const plain = value => value !== null && (typeof value !== "object" || !!quantity(value));
     const purpose = PF.identity(record).purpose;
+    // A state is an attribute too, and is shown where it does its work, with
+    // the nets it joins, rather than twice.
+    const states = new Set(ctx.merged.design.types?.[record.type]?.states || []);
     factsTable(panel,"Attributes",Object.entries(record.attributes || {})
-      .filter(([key,value]) => (record.kind === "component" || plain(value)) && !(key === "purpose" && value === purpose)));
+      .filter(([key,value]) => (record.kind === "component" || plain(value)) && !(key === "purpose" && value === purpose) && !states.has(key)));
     // An instance the source did not write says so first: a wire a wiring
     // policy derived is read like any other, and is still not the sheet's.
     if (record.origin) factsTable(panel,"Origin",[["Made by",
@@ -267,6 +270,45 @@ const PFInspector = (() => {
     if (screens) factsTable(panel,"Shields",Object.entries(screens).map(([screen,value])=>[
       screen,Array.isArray(value?.layers) && Array.isArray(value?.cores)
         ? `${value.layers.join(" + ")} · cores ${value.cores.join(", ")}${value.drain ? ` · drain ${value.drain}` : ""}` : value]));
+  }
+  // What a part does in a state: the nets that join only in one, the states
+  // it was fitted in, and what energising its coil joins and breaks. Joining
+  // and breaking, not closing and opening: a closed contact joins and a
+  // closed valve does not.
+  function switching(ctx, panel, path) {
+    const idx = ctx.snapshotFor("instances", path);
+    const conditional = PF.conditionalNets(idx, path), states = PF.statesOf(idx, path);
+    const actuation = idx.actuations?.get(path);
+    if (!conditional.length && !states.length && !actuation) return;
+    const section = el("section", undefined, "switching");
+    section.appendChild(el("h3", "Joins in a state"));
+    if (conditional.length) {
+      const list = el("ul", undefined, "record-list condition-list");
+      for (const one of conditional) {
+        const item = el("li"); item.dataset.netId = one.id;
+        item.append(ctx.link("nets", one.id, one.name), el("span", ` · ${one.pins.join("–")}`, "condition-pins"), ctx.badge("nets", one.id),
+          el("span", [`when ${PF.conditionText(one.when,{coil:true})}`,
+            one.built === null ? null : `${one.built ? "joined" : "not joined"} as built`].filter(Boolean).join(" · "), "condition-text"));
+        list.appendChild(item);
+      }
+      section.appendChild(list);
+    }
+    factsTable(section, "States", states.map(one => [one.name,
+      typeof one.value === "boolean" ? `${one.value ? "yes" : "no"} · as built` : "not stated"]));
+    if (actuation) {
+      const coil = (actuation.coil || []).map(port => idx.ports.get(port)?.name ?? String(port).split(":").at(-1)).join("–");
+      const effect = el("p", `Energising coil ${coil}`, "actuation");
+      const list = el("ul", undefined, "record-list actuation-list");
+      const nets = (verb, ids) => { for (const id of ids || []) {
+        const item = el("li"); item.dataset.netId = id;
+        item.append(el("span", `${verb} `, "actuation-verb"), ctx.link("nets", id, idx.nets.get(id)?.name || id),
+          el("span", ` · ${(idx.nets.get(id)?.ports || []).map(port => idx.ports.get(port)?.name ?? port).join("–")}`, "condition-pins"));
+        list.appendChild(item);
+      } };
+      nets("joins", actuation.closes); nets("breaks", actuation.opens);
+      section.append(effect, list);
+    }
+    panel.appendChild(section);
   }
   // A conductor row: what the graph knows about one physical length of wire.
   function conductorRow(ctx, row) {
@@ -558,6 +600,7 @@ const PFInspector = (() => {
         const inDomain = ports.filter(port=>port.domain === domain);
         pinTable(ctx, panel,`${domainLabel(domain)} pins (${inDomain.length})`,inDomain);
       }
+      switching(ctx, panel, id);
       if (!PF.laidOut(merged, id)) routeOf(ctx, panel, id);
       // What a part is stays open: a manufacturer and a number are identity,
       // not commentary. Prose folds away, because a paragraph between the
@@ -581,6 +624,18 @@ const PFInspector = (() => {
       if (idx.joins.has(id)) {
         refs(ctx, panel,"Inside","instances",[record.owner]);
         routeOf(ctx, panel, record.owner);
+      }
+      // A net that joins only in a state is in no node, and says so rather
+      // than leaving the reader to wonder why nothing is connected to it.
+      const when = idx.conditions?.get(id);
+      if (when) {
+        const built = PF.asBuilt(idx, record.owner, when);
+        factsTable(panel,"Joins only in a state",[
+          ["Joins", (record.ports || []).map(port=>idx.ports.get(port)?.name ?? port).join("–")],
+          ["When", PF.conditionText(when,{who:localName(record.owner),coil:true})],
+          ...(built === null ? [] : [["As built", built ? "joined" : "not joined"]])]);
+        panel.appendChild(el("p","In no node: this net joins its pins only in a state, so a followed potential never crosses it. Each pin below follows its own.","hint condition-note"));
+        pinTable(ctx, panel,"Pins it joins",(record.ports || []).map(port=>idx.ports.get(port)).filter(Boolean));
       }
       if (node) {
         refs(ctx, panel,"Node","nodes",[node.id]);

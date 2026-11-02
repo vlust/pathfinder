@@ -4,6 +4,7 @@ Pin and attribute declarations live here; assemblies only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
 load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+load("@pf/conditions.star", "Not", "energised")
 load("@pf/symbols.star", "Terminal")
 load("@pf/representations.star", "connector_faces")
 
@@ -31,6 +32,23 @@ Splice3 = ComponentType("hardware.Splice3", pins = {"p1": Pin("1", Net), "p2": P
     part = {"kind": "three-way-splice"}, part_attributes = {"gauge": "gauge"},
     nets = [["1", "2", "3"]],
     doc = "Three wire entries joined by one physical splice.")
+# An interface relay with one changeover contact, numbered to EN 50005:
+# coil A1 and A2, common 11, normally closed 12, normally open 14. Both
+# contacts are nets with a condition, so neither is always joined: the
+# common reaches 12 as shipped and 14 while the coil is energised.
+Relay1CO = ComponentType("hardware.Relay1CO",
+    pins = {"A1": Pin("A1", Net), "A2": Pin("A2", Net),
+            "c11": Pin("11", Net), "c12": Pin("12", Net), "c14": Pin("14", Net)},
+    nets = [
+        {"name": "nc", "ports": ["11", "12"], "when": Not(energised("A1", "A2"))},
+        {"name": "no", "ports": ["11", "14"], "when": energised("A1", "A2")},
+    ],
+    part = Part(kind = "interface-relay", contacts = "1 CO"),
+    doc = """Interface relay, one changeover contact, 24 V DC coil.
+
+    A generic specification: the coil voltage and contact rating are what a
+    product has to meet, and the product is a later choice.
+    """)
 EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
 ControlSupply = ComponentType("hardware.ControlSupply",
     pins = {"p": Pin("+", Net), "n": Pin("-", Net), "pe": Pin("PE", Net)},

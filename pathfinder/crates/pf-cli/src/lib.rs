@@ -29,6 +29,10 @@ pub struct Derived {
     pub conductors: Vec<Conductor>,
     /// Mated connector pairs, as the wiring has them.
     pub mates: Vec<Mate>,
+    /// Every coil, and the contacts energising it closes and opens: the step
+    /// a trace takes from an output to the load it switches.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actuations: Vec<pf_assemblies::Actuation>,
     /// How every conductor end is finished, stated or derived, with its ends
     /// resolved and the assembly that builds it, whose bill its parts are on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -415,6 +419,7 @@ pub fn derive_with(
         boundaries,
         conductors,
         mates,
+        actuations: pf_assemblies::actuations(&design).map_err(BuildError::Aspect)?,
         terminations,
         arrangements,
         harnesses,
@@ -426,6 +431,20 @@ pub fn derive_with(
         layouts,
         derived,
     })
+}
+
+/// Connectivity in a state: what is joined with the conditional nets that
+/// hold under `assume`, in one domain. With no assumptions, as shipped.
+pub fn netlist_under(
+    built: &Built,
+    domain: &str,
+    assume: &pf_assemblies::Assumptions,
+) -> Result<Vec<Node>, BuildError> {
+    Ok(pf_assemblies::nodes_under(&built.design, assume)
+        .map_err(BuildError::Aspect)?
+        .into_iter()
+        .filter(|node| node.domain == domain)
+        .collect())
 }
 
 /// Flat connectivity, including isolated nets, in one domain.

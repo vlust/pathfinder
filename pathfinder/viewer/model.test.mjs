@@ -1333,3 +1333,23 @@ test('a conductor is drawn as a line or component, and a terminal is not',()=>{
   raw.instances.find(i=>i.path==='p/W1').aspects.presentation={draw:'box'};
   assert(PF.project(PF.index(raw),'p').boxes.some(box=>box.id==='p/W1'));
 });
+
+// A condition in words, and whether it holds as fitted: a coil is off, a
+// state is what the instance says.
+test('a condition reads in words and holds as built the way the part was fitted',()=>{
+  assert.equal(PF.conditionText({energised:['A1','A2']}),'energised');
+  assert.equal(PF.conditionText({not:{energised:['A1','A2']}}),'not energised');
+  assert.equal(PF.conditionText({all:[{state:'open'},{not:{state:'locked'}}]}),'open and not locked');
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
+      {path:'p/HV',parent:'p',kind:'component',type:'t.Valve',attributes:{open:false}}],
+    ports:[{id:'p/HV:a',instance:'p/HV',name:'a',net:'p/net:x',domain:'fluidic'},{id:'p/HV:b',instance:'p/HV',name:'b',net:'p/net:y',domain:'fluidic'}],
+    nets:[{id:'p/net:x',owner:'p',domain:'fluidic',name:'x'},{id:'p/net:y',owner:'p',domain:'fluidic',name:'y'},
+      {id:'p/HV/net:seat',owner:'p/HV',domain:'fluidic',name:'seat',ports:['p/HV:a','p/HV:b'],when:{state:'open'}}],
+    types:{'t.Valve':{pins:{a:{},b:{}},states:['open']}}}));
+  assert.equal(PF.asBuilt(idx,'p/HV',{state:'open'}),false);
+  assert.equal(PF.asBuilt(idx,'p/HV',{energised:['a','b']}),false);
+  const [seat]=PF.conditionalNets(idx,'p/HV');
+  assert.deepEqual([seat.name,seat.pins,seat.text,seat.built],['seat',['a','b'],'open',false]);
+  // The seat joins nothing always: its pins are no node.
+  assert(!idx.joined.has('p/HV:a'));
+});

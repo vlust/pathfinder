@@ -5,7 +5,7 @@ use std::path::Path;
 use pf_assemblies::mates;
 use pf_ir::InstanceKind;
 
-const EXAMPLES: [&str; 9] = [
+const EXAMPLES: [&str; 10] = [
     "stand-1/plant.star",
     "stand-1-configurable/plant.star",
     "cabinet-io/plant.star",
@@ -15,6 +15,7 @@ const EXAMPLES: [&str; 9] = [
     "validation-review/plant.star",
     "assembly-placements/plant.star",
     "stand-showcase/plant.star",
+    "relay-valve/plant.star",
 ];
 
 #[test]
@@ -43,9 +44,10 @@ fn stand_1_is_the_record_counts_the_paper_design_predicted() {
     assert_eq!(design.ports.len(), 140);
     let module = |owner: &str| design.instance(owner).unwrap().kind == InstanceKind::Module;
     let owned = design.nets.iter().filter(|net| module(&net.owner)).count();
-    // One net per terminal, contact, core and tube, and one more for the
-    // tank's volume.
-    assert_eq!((owned, design.nets.len() - owned), (70, 55));
+    // One net per terminal, contact, core and tube, one more for the tank's
+    // volume, and the regulator's and three valve seats', each of these
+    // joined only in a state but the regulator.
+    assert_eq!((owned, design.nets.len() - owned), (70, 59));
     // The potential the paper walks: fourteen ports from the valve coil to
     // the output card, through six components' own nets; the ferrule's two
     // are gone, and the core lands on the junction box's terminal.

@@ -652,6 +652,9 @@
       "parent": "plant",
       "kind": "component",
       "type": "hardware.IsolationValve",
+      "attributes": {
+        "open": true
+      },
       "aspects": {
         "part": {
           "kind": "hand-valve"
@@ -3842,6 +3845,35 @@
       "name": "card.vent_ret"
     },
     {
+      "id": "plant/FV-201/net:seat",
+      "owner": "plant/FV-201",
+      "domain": "fluidic",
+      "name": "seat",
+      "ports": [
+        "plant/FV-201:a",
+        "plant/FV-201:b"
+      ],
+      "when": {
+        "energised": [
+          "A1",
+          "A2"
+        ]
+      }
+    },
+    {
+      "id": "plant/HV-001/net:seat",
+      "owner": "plant/HV-001",
+      "domain": "fluidic",
+      "name": "seat",
+      "ports": [
+        "plant/HV-001:a",
+        "plant/HV-001:b"
+      ],
+      "when": {
+        "state": "open"
+      }
+    },
+    {
       "id": "plant/JB-1/X2/1/net:a",
       "owner": "plant/JB-1/X2/1",
       "domain": "electrical",
@@ -3982,6 +4014,16 @@
       ]
     },
     {
+      "id": "plant/PR-100/net:inlet",
+      "owner": "plant/PR-100",
+      "domain": "fluidic",
+      "name": "inlet",
+      "ports": [
+        "plant/PR-100:inlet",
+        "plant/PR-100:outlet"
+      ]
+    },
+    {
       "id": "plant/TK-100/net:volume",
       "owner": "plant/TK-100",
       "domain": "fluidic",
@@ -3991,6 +4033,22 @@
         "plant/TK-100:N2",
         "plant/TK-100:N4"
       ]
+    },
+    {
+      "id": "plant/VV-202/net:seat",
+      "owner": "plant/VV-202",
+      "domain": "fluidic",
+      "name": "seat",
+      "ports": [
+        "plant/VV-202:a",
+        "plant/VV-202:b"
+      ],
+      "when": {
+        "energised": [
+          "A1",
+          "A2"
+        ]
+      }
     },
     {
       "id": "plant/W-FIELD-1/W1/1/net:a",
@@ -4651,6 +4709,18 @@
       }
     },
     "hardware.IsolationValve": {
+      "nets": [
+        {
+          "name": "seat",
+          "ports": [
+            "a",
+            "b"
+          ],
+          "when": {
+            "state": "open"
+          }
+        }
+      ],
       "pins": {
         "a": {
           "domain": "fluidic"
@@ -4659,6 +4729,9 @@
           "domain": "fluidic"
         }
       },
+      "states": [
+        "open"
+      ],
       "symbols": {
         "pf.hand-valve": {
           "anchors": {
@@ -4702,7 +4775,22 @@
       "pins": {}
     },
     "hardware.NormallyClosedSolenoid": {
-      "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: a closed valve\ncarries no continuity, and the coil is not part of the process path.",
+      "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins a to b while the coil is\nenergised, a net with a condition, so it is no part of what is always\njoined and is followed in a state that energises the coil.",
+      "nets": [
+        {
+          "name": "seat",
+          "ports": [
+            "a",
+            "b"
+          ],
+          "when": {
+            "energised": [
+              "A1",
+              "A2"
+            ]
+          }
+        }
+      ],
       "pins": {
         "A1": {
           "domain": "electrical"
@@ -4791,6 +4879,12 @@
           "type": "bar"
         }
       },
+      "nets": [
+        [
+          "inlet",
+          "outlet"
+        ]
+      ],
       "pins": {
         "inlet": {
           "domain": "fluidic"
@@ -4799,6 +4893,7 @@
           "domain": "fluidic"
         }
       },
+      "separates": true,
       "symbols": {
         "pf.regulator": {
           "anchors": {
@@ -5551,14 +5646,22 @@
         "id": "node:plant/net:fill_a",
         "domain": "fluidic",
         "nets": [
+          "plant/L-002/net:a",
           "plant/L-003/net:a",
+          "plant/PR-100/net:inlet",
           "plant/net:fill_a",
+          "plant/net:hv_b",
+          "plant/net:reg_in",
           "plant/net:reg_out"
         ],
         "ports": [
           "plant/FV-201:a",
+          "plant/HV-001:b",
+          "plant/L-002:a",
+          "plant/L-002:b",
           "plant/L-003:a",
           "plant/L-003:b",
+          "plant/PR-100:inlet",
           "plant/PR-100:outlet"
         ]
       },
@@ -5601,21 +5704,6 @@
           "plant/HV-001:a",
           "plant/L-001:a",
           "plant/L-001:b"
-        ]
-      },
-      {
-        "id": "node:plant/net:hv_b",
-        "domain": "fluidic",
-        "nets": [
-          "plant/L-002/net:a",
-          "plant/net:hv_b",
-          "plant/net:reg_in"
-        ],
-        "ports": [
-          "plant/HV-001:b",
-          "plant/L-002:a",
-          "plant/L-002:b",
-          "plant/PR-100:inlet"
         ]
       },
       {
@@ -5984,7 +6072,7 @@
       },
       {
         "id": "potential:plant/net:hv_b",
-        "node": "node:plant/net:hv_b",
+        "node": "node:plant/net:fill_a",
         "nets": [
           "plant/L-002/net:a",
           "plant/net:hv_b",
@@ -7860,6 +7948,28 @@
             "plant/W-FIELD-1/X1:face.7",
             "plant/W-FIELD-1/X1:face.8"
           ]
+        ]
+      }
+    ],
+    "actuations": [
+      {
+        "instance": "plant/FV-201",
+        "coil": [
+          "plant/FV-201:A1",
+          "plant/FV-201:A2"
+        ],
+        "closes": [
+          "plant/FV-201/net:seat"
+        ]
+      },
+      {
+        "instance": "plant/VV-202",
+        "coil": [
+          "plant/VV-202:A1",
+          "plant/VV-202:A2"
+        ],
+        "closes": [
+          "plant/VV-202/net:seat"
         ]
       }
     ],

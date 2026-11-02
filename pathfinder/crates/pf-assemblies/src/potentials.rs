@@ -142,7 +142,9 @@ pub fn potentials(
         .collect();
     let mut sets = Sets::new(nets.len());
     for (i, net) in nets.iter().enumerate() {
-        if separates(&net.owner) {
+        // A fuse's net separates two potentials; a relay contact's or a
+        // valve's joins only in a state, and a potential is always.
+        if separates(&net.owner) || net.when.is_some() {
             continue;
         }
         for port in &net.ports {
@@ -172,7 +174,10 @@ pub fn potentials(
     for (root, members) in members {
         // A fuse's own net is what separates two potentials; it is part of
         // neither.
-        if members.iter().all(|&i| separates(&nets[i].owner)) {
+        if members
+            .iter()
+            .all(|&i| separates(&nets[i].owner) || nets[i].when.is_some())
+        {
             continue;
         }
         let module = |i: &&usize| index.is(&nets[**i].owner, InstanceKind::Module);
@@ -245,7 +250,7 @@ pub fn groups(design: &Design) -> Result<Vec<Group>, AspectError> {
                 let separating = ty
                     .and_then(|ty| joining.get(ty))
                     .is_some_and(|j| j.separates);
-                if *conductor || separating {
+                if *conductor || separating || net.when.is_some() {
                     continue;
                 }
                 net.ports.iter().map(|p| at[p.as_str()]).collect()

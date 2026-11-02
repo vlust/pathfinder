@@ -7,6 +7,7 @@
 //! types here are what that JSON means. Each parses with `TryFrom<&Value>`
 //! and fails loudly on what it does not understand.
 
+mod conditions;
 mod conductor;
 mod findings;
 mod landing;
@@ -21,6 +22,7 @@ use pf_ir::{Attributes, Design, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use conditions::{actuations, conditions, nodes_under, Actuation, Assumptions, Condition};
 pub use conductor::{conductors, Conductor, ConductorEnds, End};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
 pub use landing::{landings, Form, Insulation, Landing, Size, Unlimited};
@@ -257,6 +259,7 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
     conductors(design)?;
     joining(design)?;
     landings(design)?;
+    conditions(design)?;
     for instance in &design.instances {
         aspect::<Terminations>(instance, "terminations")?;
     }
