@@ -5,7 +5,7 @@ use std::path::Path;
 use pf_assemblies::mates;
 use pf_ir::InstanceKind;
 
-const EXAMPLES: [&str; 10] = [
+const EXAMPLES: [&str; 11] = [
     "stand-1/plant.star",
     "stand-1-configurable/plant.star",
     "cabinet-io/plant.star",
@@ -13,9 +13,10 @@ const EXAMPLES: [&str; 10] = [
     "branched-harness/plant.star",
     "bom-review/plant.star",
     "validation-review/plant.star",
-    "assembly-placements/plant.star",
+    "layout-placements/plant.star",
     "stand-showcase/plant.star",
     "relay-valve/plant.star",
+    "relay-cabinet/plant.star",
 ];
 
 #[test]

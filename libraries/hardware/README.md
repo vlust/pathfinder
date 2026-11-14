@@ -14,7 +14,7 @@ imports are local and no package is downloaded automatically.
 | `process.star` | Valves, instruments, vessel variants, and tubes |
 | `mechanical.star` | Enclosures and frames |
 | `cables.star` | Cable catalogue and assembly adapters |
-| `phoenix.star`, `Phoenix4.star` | Sourced four-position COMBICON cable/cable connectors and allocation adapter |
+| `phoenix.star`, `Phoenix4.star` | Phoenix Contact: COMBICON cable/cable connectors and their allocation adapter; PT push-in terminal blocks, FBS bridges and the PT 4-HESI fuse block; the PLC-RSC relay module; the QUINT4 power supply; and, as part records a cabinet layout names, the NS 35 rail, CD wiring duct, CLIPFIX end bracket and D-ST end cover |
 | `showcase-cables.star` | Generic four-core actuator cable specification |
 | `connectors.star` | A demonstration connector family with mating and contact records |
 | `TerminalStrip.star` | A reusable assembly of physical components |
@@ -68,6 +68,18 @@ and it carries no electrical meaning. What a colour is used for is a convention
 a drawing states.
 
 `examples/cabinet-io` wires both families to four field circuits.
+
+`phoenix.star` is sourced the same way, from phoenixcontact.com on 14 Nov
+2026, and so are the dimensions every rail-mounted type now states: `width`
+along the rail, `height` on the panel and `depth` off it, as the page gives
+them. A value a page does not state is left out and said so, never filled
+in; the EL9011 states no height. A rail's and a duct's `width` is across its
+run, as the catalogue gives it.
+
+Mounting hardware has no connectivity, so it is not a type: `NS_35_7_5_PERF`,
+`CD_40X60_CUS`, `CLIPFIX_35` and `D_ST_2_5` are part records, like the
+ferrules, and a cabinet's layout file names them where it places them.
+`examples/relay-cabinet` uses all of them.
 
 ## Generic specifications
 

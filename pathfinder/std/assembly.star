@@ -15,6 +15,12 @@ def _assembly(kind, attrs):
         if type(wiring) != "dict" or wiring.get("pf") != "wiring-policy":
             fail("wiring takes a WiringPolicy(...)")
         aspect("wiring", {key: value for key, value in wiring.items() if key != "pf"})
+    # So is how it is laid out where its sheet does not say: layout.star.
+    layout = attrs.pop("layout", None)
+    if layout != None:
+        if type(layout) != "dict" or layout.get("pf") != "layout-policy":
+            fail("layout takes a LayoutPolicy(...)")
+        aspect("layout", {key: value for key, value in layout.items() if key != "pf" and value != None})
     aspect("assembly", {"kind": kind} | attrs)
 
 def Board(**attrs):

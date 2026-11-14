@@ -1,5 +1,7 @@
 use pf_assemblies::{conductors, Finding, Outcome};
-use pf_cabinet::{annotate, arrange, Arrangement, Layout, TOOL};
+use std::collections::BTreeMap;
+
+use pf_cabinet::{annotate, arrange, mounted, Arrangement, Layout, TOOL};
 use pf_ir::{Design, Instance, InstanceKind, Net, Port, Provenance};
 use serde_json::{json, Value};
 
@@ -26,12 +28,13 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) {
 }
 
 /// A component with pins on nets of the cabinet, made on first use, and a
-/// part that states a width when one is given.
+/// part that states a width when one is given, and a height of 60 mm with it.
 fn part(design: &mut Design, path: &str, pins: &[(&str, &str)], width: Option<f64>) {
     let parent = path.rsplit_once('/').unwrap().0;
     let mut instance = Instance::new(path, Some(parent), InstanceKind::Component);
     let stated = match width {
-        Some(width) => json!({"kind": "block", "width": {"value": width, "unit": "mm"}}),
+        Some(width) => json!({"kind": "block", "width": {"value": width, "unit": "mm"},
+            "height": {"value": 60, "unit": "mm"}}),
         None => json!({"kind": "block"}),
     };
     instance.aspects.insert("part".into(), stated);
@@ -98,21 +101,42 @@ fn cabinet() -> Design {
     design
 }
 
+const BRACKET: &str = "@hardware/test.star:BRACKET";
+const RAIL: &str = "@hardware/test.star:RAIL";
+const DUCT: &str = "@hardware/test.star:DUCT";
+
+/// The library parts the test layout names, as a reader resolves them.
+fn parts() -> BTreeMap<String, Value> {
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    BTreeMap::from([
+        (
+            BRACKET.into(),
+            json!({"kind": "end-bracket", "mpn": "B1", "width": mm(10.0), "height": mm(50.0)}),
+        ),
+        (
+            RAIL.into(),
+            json!({"kind": "din-rail", "mpn": "R35", "width": mm(35.0)}),
+        ),
+        (
+            DUCT.into(),
+            json!({"kind": "wiring-duct", "mpn": "D40", "width": mm(40.0)}),
+        ),
+    ])
+}
+
 fn file(edit: &dyn Fn(&mut Value)) -> Result<Layout, pf_cabinet::LayoutError> {
     let mut file = json!({"assembly": "CAB-1", "units": "mm",
-        "enclosure": {"width": 600, "height": 400},
-        "rails": {"R1": {"at": [50, 100], "length": 500}, "R2": {"at": [50, 200], "length": 500}},
-        "ducts": {"D1": {"from": [50, 150], "to": [550, 150], "width": 40}},
-        "placements": {
-            "K1": {"rail": "R1", "offset": 0}, "K2": {"rail": "R1", "offset": 44},
-            "X1.1": {"rail": "R2", "offset": 0}, "X1.2": {"rail": "R2", "offset": 5.2},
-            "X1.3": {"rail": "R2", "offset": 10.4}}});
+        "panel": {"width": 600, "height": 400},
+        "rails": {
+            "R1": {"part": RAIL, "at": [50, 100], "length": 500, "holds": ["K1", "K2"]},
+            "R2": {"part": RAIL, "at": [50, 200], "length": 500, "holds": ["X1.1", "X1.2", "X1.3"]}},
+        "ducts": {"D1": {"part": DUCT, "from": [0, 150], "to": [600, 150]}}});
     edit(&mut file);
     Layout::parse(&file.to_string())
 }
 
 fn arranged(design: &Design, layout: &Layout) -> (Arrangement, Vec<Finding>) {
-    arrange(design, &conductors(design).unwrap(), CAB, layout).unwrap()
+    arrange(design, &conductors(design).unwrap(), CAB, layout, &parts()).unwrap()
 }
 
 fn said(findings: &[Finding], id: &str) -> (Outcome, String) {
@@ -128,23 +152,41 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
     let design = cabinet();
     let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
     assert!(cab.measured);
-    // A part on a rail is at the rail's start plus its offset, and takes
-    // the width its part states.
+    // Nothing on a rail is given an offset: each part starts where the one
+    // before it ends, and is drawn about its centre at the size it states.
     let k2 = &cab.placed["plant/CAB/K2"];
     assert_eq!(
-        (k2.at, k2.width, k2.rail.as_deref()),
-        ([94.0, 100.0], Some(12.0), Some("R1"))
+        (k2.at, k2.offset, k2.width, k2.height, k2.rail.as_deref()),
+        (
+            [100.0, 100.0],
+            Some(44.0),
+            Some(12.0),
+            Some(60.0),
+            Some("R1")
+        )
     );
     assert_eq!(cab.rails["R1"].holds, ["plant/CAB/K1", "plant/CAB/K2"]);
+    assert_eq!(
+        cab.rails["R1"].profile, 35.0,
+        "a rail's profile is its part's width"
+    );
     assert_eq!(
         (cab.rails["R1"].used, cab.rails["R2"].used),
         (Some(56.0), Some(15.6))
     );
+    assert_eq!(cab.ducts["D1"].width, 40.0, "a duct's width is its part's");
     assert_eq!(
         said(&findings, "rail-fill:plant/CAB#R1"),
         (
             Outcome::Pass,
             "rail R1 holds 2 parts in 56 mm of 500 mm".into()
+        )
+    );
+    assert_eq!(
+        said(&findings, "panel-fit:plant/CAB"),
+        (
+            Outcome::Pass,
+            "5 parts, 2 rails and 1 duct fit the 600 × 400 mm panel without overlapping".into()
         )
     );
     // Hardware the layout does not mention is real and has no position.
@@ -163,14 +205,14 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
             .unwrap()
             .length
     };
-    assert_eq!(length("W1"), 100.0);
-    assert!((length("W2") - 105.2).abs() < 1e-9);
+    assert!((length("W1") - 119.4).abs() < 1e-9);
+    assert!((length("W2") - 114.2).abs() < 1e-9);
     assert!((length("W4") - 10.4).abs() < 1e-9);
     assert_eq!(
         said(&findings, "wire-length:plant/CAB/W1"),
         (
             Outcome::Pass,
-            "W1 is 180 mm and has 100 mm to cover between X1.1 and K1: 80 mm to spare".into()
+            "W1 is 180 mm and has 119.4 mm to cover between X1.1 and K1: 60.6 mm to spare".into()
         )
     );
     // A stated length is a constraint, and one the layout cannot meet fails.
@@ -180,7 +222,7 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
         said(&findings, "wire-length:plant/CAB/W2"),
         (
             Outcome::Fail,
-            "W2 is 140 mm and has 165.2 mm to cover between X1.2 and K1: 25.2 mm short".into()
+            "W2 is 140 mm and has 174.2 mm to cover between X1.2 and K1: 34.2 mm short".into()
         )
     );
 }
@@ -193,7 +235,7 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
         said(&findings, "wire-length:plant/CAB/W3"),
         (
             Outcome::NotApplicable,
-            "W3 states no length; 133.6 mm between X1.3 and K2 is estimated from the layout".into()
+            "W3 states no length; 137 mm between X1.3 and K2 is estimated from the layout".into()
         )
     );
     annotate(&mut design, std::slice::from_ref(&cab));
@@ -202,7 +244,7 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     let w3 = wire(&design, "W3");
     assert_eq!(
         w3.attributes["length"],
-        json!({"value": 133.6, "unit": "mm"})
+        json!({"value": 137.0, "unit": "mm"})
     );
     assert_eq!(
         w3.provenance["length"],
@@ -232,14 +274,15 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     annotate(&mut design, &[cab]);
     assert_eq!(
         wire(&design, "W3").attributes["length"],
-        json!({"value": 153.6, "unit": "mm"})
+        json!({"value": 157.0, "unit": "mm"})
     );
 }
 
 #[test]
 fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
     let design = cabinet();
-    // A part with no stated width leaves the rail's fill unknown.
+    // A part with no stated width leaves the rail's fill unknown, and where
+    // what follows it sits.
     let mut unsized_ = cabinet();
     unsized_
         .instances
@@ -254,21 +297,17 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         said(&findings, "rail-fill:plant/CAB#R1"),
         (
             Outcome::Insufficient,
-            "K2 is on rail R1 and its part states no width".into()
+            "K2 is on rail R1 and its part states no width, so what follows it is not placed where it is".into()
         )
-    );
-    // Two parts in one place, and a part past the end of its rail.
-    let (_, findings) = arranged(
-        &design,
-        &file(&|f| f["placements"]["K2"]["offset"] = json!(40)).unwrap(),
     );
     assert_eq!(
-        said(&findings, "rail-fill:plant/CAB#R1"),
+        said(&findings, "panel-fit:plant/CAB"),
         (
-            Outcome::Fail,
-            "on rail R1, K1 is 44 mm wide from 0 mm and K2 starts at 40 mm".into()
+            Outcome::Insufficient,
+            "K2 states no width or height, so whether everything fits the panel without overlapping is not known".into()
         )
     );
+    // A rail too short for what it holds.
     let (_, findings) = arranged(
         &design,
         &file(&|f| f["rails"]["R1"]["length"] = json!(50)).unwrap(),
@@ -277,14 +316,28 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         said(&findings, "rail-fill:plant/CAB#R1"),
         (
             Outcome::Fail,
-            "K2 ends 56 mm along rail R1, which is 50 mm long".into()
+            "what rail R1 holds ends 56 mm along it, with K2, and the rail is 50 mm long".into()
+        )
+    );
+    // A duct where the parts are, and a rail past the edge of the plate.
+    let (_, findings) = arranged(
+        &design,
+        &file(&|f| {
+            f["ducts"]["D1"]["from"] = json!([0, 120]);
+            f["ducts"]["D1"]["to"] = json!([600, 120]);
+            f["rails"]["R2"]["length"] = json!(600);
+        })
+        .unwrap(),
+    );
+    assert_eq!(
+        said(&findings, "panel-fit:plant/CAB"),
+        (
+            Outcome::Fail,
+            "rail R2 reaches past the edge of the 600 × 400 mm panel; K1 and duct D1; K2 and duct D1; rail R1 and duct D1 overlap".into()
         )
     );
     // A wire to a part with no position has no length to cover yet.
-    let partial = file(&|f| {
-        f["placements"].as_object_mut().unwrap().remove("K2");
-    })
-    .unwrap();
+    let partial = file(&|f| f["rails"]["R1"]["holds"] = json!(["K1"])).unwrap();
     let (cab, findings) = arranged(&design, &partial);
     assert_eq!(cab.unplaced, ["plant/CAB/ENCLOSURE", "plant/CAB/K2"]);
     assert_eq!(
@@ -295,6 +348,94 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
         )
     );
     assert!(cab.estimates.iter().all(|e| e.conductor != "plant/CAB/W3"));
+}
+
+#[test]
+fn mounting_hardware_is_placed_by_the_layout_and_billed_to_its_assembly() {
+    let design = cabinet();
+    let layout = file(&|f| {
+        f["rails"]["R1"]["holds"] = json!([{"part": BRACKET}, "K1", "K2", {"gap": 5},
+            {"part": BRACKET, "name": "EB2"}]);
+    })
+    .unwrap();
+    assert_eq!(
+        layout.references(),
+        [BRACKET, DUCT, RAIL].map(String::from).into()
+    );
+    let (cab, findings) = arranged(&design, &layout);
+    // A bracket takes rail like any part, and what follows it moves along.
+    assert_eq!(cab.placed["plant/CAB/K1"].offset, Some(10.0));
+    assert_eq!(
+        cab.rails["R1"].holds,
+        ["R1.1", "plant/CAB/K1", "plant/CAB/K2", "EB2"]
+    );
+    let eb2 = cab.items.iter().find(|item| item.id == "EB2").unwrap();
+    assert_eq!((eb2.offset, eb2.at), (71.0, [126.0, 100.0]));
+    assert_eq!(
+        said(&findings, "rail-fill:plant/CAB#R1").1,
+        "rail R1 holds 4 parts in 81 mm of 500 mm"
+    );
+    // On the bill: each rail and duct by its cut length, each bracket where it sits.
+    let bill = mounted(&cab);
+    let line = |mpn: &str| bill.iter().find(|line| line.part["mpn"] == mpn).unwrap();
+    assert_eq!(
+        (line("R35").at.clone(), line("R35").lengths.clone()),
+        (
+            vec!["rail R1".to_owned(), "rail R2".to_owned()],
+            vec![500.0, 500.0]
+        )
+    );
+    assert_eq!(line("D40").lengths, [600.0]);
+    assert_eq!(
+        line("B1").at,
+        ["R1.1 on rail R1 at 0 mm", "EB2 on rail R1 at 71 mm"]
+    );
+    assert!(line("B1").lengths.is_empty());
+    // A part the reader did not resolve is refused, never drawn as nothing.
+    let error = arrange(
+        &design,
+        &conductors(&design).unwrap(),
+        CAB,
+        &layout,
+        &BTreeMap::new(),
+    )
+    .unwrap_err()
+    .0;
+    assert!(error.contains("was not resolved"), "{error}");
+}
+
+#[test]
+fn a_part_mounted_into_placed_parts_is_where_they_are() {
+    let mut design = cabinet();
+    // A two-way bridge in the shafts of X1.1 and X1.2: every pin of it is
+    // joined by mounting.
+    part(
+        &mut design,
+        "plant/CAB/BR",
+        &[("1", "j1"), ("2", "j2")],
+        None,
+    );
+    design.instances.last_mut().unwrap().ty = Some("test.Bridge".into());
+    design
+        .types
+        .insert("test.Bridge".into(), json!({"construction": ["1", "2"]}));
+    for (block, on) in [("X1.1", "j1"), ("X1.2", "j2")] {
+        design.ports.push(pf_ir::Port {
+            id: format!("{CAB}/{block}:j"),
+            instance: format!("{CAB}/{block}"),
+            name: "j".into(),
+            domain: "electrical".into(),
+            net: format!("{CAB}/net:{on}"),
+        });
+    }
+    let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
+    let bridge = &cab.placed["plant/CAB/BR"];
+    assert_eq!(bridge.on, ["plant/CAB/X1.1", "plant/CAB/X1.2"]);
+    assert!((bridge.at[0] - 55.2).abs() < 1e-9 && bridge.at[1] == 200.0);
+    assert!((bridge.width.unwrap() - 10.4).abs() < 1e-9);
+    assert!(!cab.unplaced.contains(&"plant/CAB/BR".to_owned()));
+    // It sits in its hosts, so it overlaps nothing.
+    assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
 }
 
 #[test]
@@ -318,7 +459,12 @@ fn a_layout_without_units_orders_a_drawing_and_computes_nothing() {
     let (cab, findings) = arranged(&design, &drawing);
     assert!(!cab.measured);
     assert!(findings.is_empty() && cab.estimates.is_empty() && cab.rails.is_empty());
-    assert_eq!(cab.placed["plant/CAB/K1"].rotation, Some(90.0));
+    let k1 = &cab.placed["plant/CAB/K1"];
+    assert_eq!(
+        (k1.rotation, k1.width),
+        (Some(90.0), None),
+        "a drawing has no sizes"
+    );
     // Placing one child of a module does not place the others. A nested
     // assembly is one object here, and what is in it is its own layout's.
     assert!(cab.unplaced.contains(&"plant/CAB/BANK/X8".to_owned()));
@@ -350,21 +496,31 @@ fn a_layout_that_does_not_read_or_does_not_fit_is_refused() {
     assert!(refused(&|f| {
         f.as_object_mut().unwrap().remove("units");
     })
-    .contains("an enclosure, a rail or a duct is a dimension"));
-    assert!(refused(&|f| f["placements"]["K1"]["rail"] = json!("R9"))
-        .contains("K1 is on rail R9, which the layout does not have"));
-    assert!(refused(&|f| f["placements"]["K1"] = json!({"rail": "R1"}))
-        .contains("either `at` a point or on a `rail` at an `offset`"));
+    .contains("a panel, a rail or a duct is a dimension"));
+    // A position on a rail follows from what comes before it; it is not stated.
     assert!(
-        refused(&|f| f["placements"]["K1"]["at"] = json!([0, 0])).contains("either `at` a point")
+        refused(&|f| f["placements"] = json!({"K1": {"rail": "R1", "offset": 0}}))
+            .contains("unknown field `offset`")
+    );
+    assert!(
+        refused(&|f| f["placements"] = json!({"K1": {"at": [0, 0]}}))
+            .contains("K1 is placed and already named in this layout")
     );
     assert!(refused(&|f| f["rails"]["R1"]["length"] = json!(0))
         .contains("rail R1 needs a position and a positive length"));
+    assert!(
+        refused(&|f| f["rails"]["R1"]["holds"] = json!([{"gap": 0}]))
+            .contains("a gap on rail R1 needs a positive length")
+    );
+    assert!(refused(&|f| f["rails"]["R1"]["part"] = json!("NS35"))
+        .contains("rail R1: \"NS35\" names no library part"));
+    assert!(refused(&|f| f["ducts"]["D1"]["width"] = json!(40))
+        .contains("duct D1 has a part and a width; its width is its part's"));
 
     let design = cabinet();
     let found = conductors(&design).unwrap();
     let unfit = |edit: &dyn Fn(&mut Value)| {
-        arrange(&design, &found, CAB, &file(edit).unwrap())
+        arrange(&design, &found, CAB, &file(edit).unwrap(), &parts())
             .unwrap_err()
             .0
     };
@@ -374,17 +530,178 @@ fn a_layout_that_does_not_read_or_does_not_fit_is_refused() {
     );
     // A layout serves every configuration of its sheet, so placing what
     // this build left out is not an error. It is said, and the rest stands.
-    let partial = file(&|f| f["placements"]["K9"] = json!({"at": [0, 0]})).unwrap();
-    let (cab, _) = arrange(&design, &found, CAB, &partial).unwrap();
+    let partial = file(&|f| {
+        f["placements"] = json!({"K9": {"at": [0, 0]}});
+        f["rails"]["R2"]["holds"] = json!(["X1.1", "X1.9", "X1.2", "X1.3"]);
+    })
+    .unwrap();
+    let (cab, _) = arrange(&design, &found, CAB, &partial, &parts()).unwrap();
     assert_eq!(
         cab.absent,
-        ["K9 is placed, and plant/CAB does not contain it"]
+        [
+            "X1.9 is on rail R2, and plant/CAB does not contain it",
+            "K9 is placed, and plant/CAB does not contain it"
+        ]
     );
     assert_eq!(cab.placed.len(), 5);
+    assert!(arrange(
+        &design,
+        &found,
+        "plant/CAB/K1",
+        &file(&|_| {}).unwrap(),
+        &parts()
+    )
+    .unwrap_err()
+    .0
+    .contains("is not an assembly"));
+}
+
+/// The cabinet with a panel stated on it and a layout policy: K1 and K2 on
+/// one rail, a gap, then the strip on another with its family's end cover.
+fn with_panel(rails: Value, plate: Option<Value>) -> Design {
+    let mut design = cabinet();
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let mut params = json!({"rails": rails});
+    if let Some(plate) = plate {
+        params["plate"] = plate;
+    }
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    cab.aspects.insert(
+        "requirements".into(),
+        json!([{"check": "panel", "at": ["plant/CAB/K1"], "params": params}]),
+    );
+    cab.aspects.insert(
+        "layout".into(),
+        json!({"rail": {"kind": "din-rail", "mpn": "R35", "width": mm(35.0)},
+               "duct": {"kind": "wiring-duct", "mpn": "D40", "width": mm(40.0)},
+               "end": {"kind": "end-bracket", "mpn": "B1", "width": mm(10.0), "height": mm(50.0)},
+               "gap": mm(10.0), "clearance": mm(10.0), "margin": mm(30.0), "spare": 0.2}),
+    );
+    // The strip's family names the cover that closes a row of it.
+    for block in ["X1.1", "X1.2", "X1.3"] {
+        let i = design
+            .instances
+            .iter_mut()
+            .find(|i| i.path == format!("{CAB}/{block}"))
+            .unwrap();
+        i.ty = Some("t.Block".into());
+    }
+    design.types.insert(
+        "t.Block".into(),
+        json!({"accessories": {"end-cover": {"kind": "end-cover", "mpn": "C2", "width": mm(2.0), "height": mm(48.0)}}}),
+    );
+    design
+}
+
+fn solved(design: &Design) -> (Arrangement, Vec<Finding>, Layout) {
+    let (layout, parts) = pf_cabinet::solve::solve(design, CAB).unwrap().unwrap();
+    let (cab, findings) =
+        arrange(design, &conductors(design).unwrap(), CAB, &layout, &parts).unwrap();
+    (cab, findings, layout)
+}
+
+#[test]
+fn a_panel_the_sheet_states_is_built_exactly_and_only_the_millimetres_are_derived() {
+    let rails = json!([
+        {"rail": [{"row": ["plant/CAB/K1", "plant/CAB/K2"], "ends": "right"}]},
+        {"gap": {"value": 20, "unit": "mm"}},
+        {"rail": [{"row": ["plant/CAB/X1.1"], "ends": "both"},
+                  {"row": ["plant/CAB/X1.2", "plant/CAB/X1.3"], "ends": "none"}]}]);
+    let design = with_panel(rails.clone(), None);
+    let (cab, findings, layout) = solved(&design);
+    assert_eq!(layout.source.as_deref(), Some(pf_cabinet::solve::SOLVED));
+    // Rows in the order stated, closed by brackets where the row says and by
+    // the family's cover after its last block; two rows with nothing between
+    // them keep the policy's gap.
+    assert_eq!(
+        cab.rails["R1"].holds,
+        ["plant/CAB/K1", "plant/CAB/K2", "R1.1"]
+    );
+    assert_eq!(
+        cab.rails["R2"].holds,
+        [
+            "R2.1",
+            "plant/CAB/X1.1",
+            "R2.2",
+            "R2.3",
+            "plant/CAB/X1.2",
+            "plant/CAB/X1.3",
+            "R2.4"
+        ]
+    );
+    assert_eq!(
+        cab.placed["plant/CAB/X1.2"].offset,
+        Some(10.0 + 5.2 + 2.0 + 10.0 + 10.0)
+    );
+    // Along: the longest rail is 66 mm, and a fifth of every rail is spare.
+    assert_eq!(cab.rails["R1"].length, 82.5);
+    assert_eq!(cab.rails["R1"].at[0], 30.0);
+    // Down: a duct, each rail as close under it as its tallest part allows,
+    // the stated gap between rails, and a duct below the last.
+    assert_eq!(
+        (cab.rails["R1"].at[1], cab.rails["R2"].at[1]),
+        (80.0, 220.0)
+    );
+    assert_eq!(cab.ducts.len(), 3);
+    assert_eq!(
+        cab.panel.as_ref().map(|p| (p.width, p.height)),
+        Some((142.5, 300.0))
+    );
     assert!(
-        arrange(&design, &found, "plant/CAB/K1", &file(&|_| {}).unwrap())
-            .unwrap_err()
-            .0
-            .contains("is not an assembly")
+        cab.unplaced == ["plant/CAB/ENCLOSURE"],
+        "only what the panel leaves out"
+    );
+    assert_eq!(said(&findings, "panel-fit:plant/CAB").0, Outcome::Pass);
+    // On the bill: the policy's rail, duct and brackets, and the cover.
+    let bill = mounted(&cab);
+    let line = |mpn: &str| bill.iter().find(|l| l.part["mpn"] == mpn).unwrap();
+    assert_eq!(line("B1").at.len(), 3);
+    assert_eq!(
+        line("C2").at,
+        ["R2.2 on rail R2 at 15.2 mm", "R2.4 on rail R2 at 47.6 mm"]
+    );
+    assert_eq!(line("R35").lengths, [82.5, 82.5]);
+
+    // A plate the sheet fixes sets the rails' length and the plate's height.
+    let fixed = with_panel(
+        rails,
+        Some(json!({"width": {"value": 300, "unit": "mm"},
+        "height": {"value": 400, "unit": "mm"}})),
+    );
+    let (cab, _, _) = solved(&fixed);
+    assert_eq!(cab.rails["R1"].length, 240.0);
+    assert_eq!(
+        cab.panel.as_ref().map(|p| (p.width, p.height)),
+        Some((300.0, 400.0))
+    );
+}
+
+#[test]
+fn a_panel_places_only_its_own_parts_and_a_sheet_without_one_has_none() {
+    assert!(pf_cabinet::solve::solve(&cabinet(), CAB).is_none());
+    let outside = with_panel(
+        json!([{"rail": [{"row": ["plant/OTHER/X9"], "ends": "both"}]}]),
+        None,
+    );
+    let error = pf_cabinet::solve::solve(&outside, CAB)
+        .unwrap()
+        .unwrap_err()
+        .0;
+    assert_eq!(
+        error,
+        "the panel places plant/OTHER/X9, which is not part of plant/CAB"
+    );
+    let twice = with_panel(
+        json!([{"rail": [{"row": ["plant/CAB/K1"], "ends": "both"}]},
+               {"rail": [{"row": ["plant/CAB/K1"], "ends": "both"}]}]),
+        None,
+    );
+    let error = pf_cabinet::solve::solve(&twice, CAB)
+        .unwrap()
+        .unwrap_err()
+        .0;
+    assert!(
+        error.contains("K1 is on rail R2 and already named"),
+        "{error}"
     );
 }

@@ -22,9 +22,11 @@ load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/representations.star", "terminal_face")
 
 # The connection level of a 12 mm terminal, read as it is printed: point 1 at
-# the top left, 5 at the top right. The housing is the datasheet's stated
-# 12 mm aligned width by its 100 mm height.
+# the top left, 5 at the top right. The housing is the datasheet's
+# "Dimensions (W x H x D)": 12 mm x 100 mm x 68 mm, the same on every 12 mm
+# terminal used here.
 _HOUSING = (12.0, 100.0)
+_DEPTH = 68.0
 _READING_ORDER = ["1", "5", "2", "6", "3", "7", "4", "8"]
 
 # Every EtherCAT Terminal carries the same three power contacts along the
@@ -63,7 +65,8 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
         pins = pins | (_power_contacts() if contacts else {}),
         # The width is the housing's, which is what the terminal takes of
         # the rail.
-        part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn, width = mm(housing[0])),
+        part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn,
+            width = mm(housing[0]), height = mm(housing[1]), depth = mm(_DEPTH)),
         datasheet = datasheet, nets = nets, doc = doc,
         construction = _POWER_CONTACTS if contacts else [],
         landing = {parameter: _POINT for parameter in points},
@@ -72,6 +75,8 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
                      "the points are spread evenly inside the stated housing, which is not a manufacturer drawing")])
 
 # Source: https://infosys.beckhoff.com/content/1033/ek110x_ek15xx/1880439691.html
+# Dimensions (W x H x D) 44 mm x 100 mm x 68 mm, read from the product page
+# https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/ek-ec1xxx-bk1xx0-ethercat-coupler/ek1100.html
 # The coupler's two supplies are named by its own diagnostic LEDs: Us feeds the
 # coupler and the E-bus, Up feeds the power contacts. Beckhoff does not publish
 # a numbered terminal point table for them, so the markings here are those
@@ -81,8 +86,9 @@ EK1100 = ComponentType("beckhoff.EK1100",
         "us_p": Pin("Us +24 V", Net), "us_n": Pin("Us 0 V", Net),
         "up_p": Pin("Up +24 V", Net), "up_n": Pin("Up 0 V", Net),
     } | _power_contacts(),
-    part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100", width = mm(44)),
-    datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/ek1xxx-bus-coupler/ek1100.html",
+    part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100",
+        width = mm(44), height = mm(100), depth = mm(68)),
+    datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/ek-ec1xxx-bk1xx0-ethercat-coupler/ek1100.html",
     nets = [["Up +24 V", "+24 V"], ["Up 0 V", "0 V"]],
     construction = _POWER_CONTACTS,
     landing = {pin: _POINT for pin in ["us_p", "us_n", "up_p", "up_n"]},
@@ -201,12 +207,15 @@ EL9187 = _terminal("EL9187", "potential-distribution-terminal",
     front. Rated at up to 10 A.
     """)
 
+# Source: https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html
+# The page states a housing width of 5 mm and no height or depth.
 EL9011 = ComponentType("beckhoff.EL9011", pins = {},
-    part = Part(kind = "bus-end-cap", manufacturer = "Beckhoff", mpn = "EL9011"),
-    datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el9xxx-system/el9011.html",
+    part = Part(kind = "bus-end-cap", manufacturer = "Beckhoff", mpn = "EL9011", width = mm(5)),
+    datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html",
     doc = """Bus end cap, closing the E-bus and the power contacts at the right of a block.
 
     It carries no connection. It is in the graph because it is in the cabinet:
     a block without one is not finished, and a parts list that omits it is
-    wrong.
+    wrong. It is 5 mm wide; Beckhoff states no height for it, so a layout
+    knows how much rail it takes and not how tall it stands.
     """)

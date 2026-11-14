@@ -1145,7 +1145,7 @@ const PF = (() => {
   // With no domain enabled the drawing keeps the objects the graph classifies
   // in neither domain: a design with its connections turned off is a design
   // whose hardware is still there, not an empty sheet.
-  function projectConnectivity(idx, scope, domains) {
+  function projectSchematic(idx, scope, domains) {
     const active = domainSet(domains), lens = symbolViewForDomains(active);
     const full = project(idx,scope);
     if (active.size === DOMAINS.length)
@@ -1206,7 +1206,7 @@ const PF = (() => {
   }
   return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
     DOMAINS, domainSet, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedContacts, interconnect,
-    symbolViewForDomains, initialDomains, projectConnectivity, identity, doc, sourceOf, presented, instanceDomains,
+    symbolViewForDomains, initialDomains, projectSchematic, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, conductors, conductorKind, circuitName, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, conditionText, statesOf, asBuilt, conditionalNets, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf};
 })();

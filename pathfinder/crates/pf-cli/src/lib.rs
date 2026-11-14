@@ -74,6 +74,11 @@ pub struct Layouts {
     pub formboards: BTreeMap<String, Formboard>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub placements: BTreeMap<String, Layout>,
+    /// The library parts the layouts name, as their libraries defined them
+    /// when the build read them: a rail, a duct, an end bracket. Kept with
+    /// the build, so a saved one bills and draws the same parts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, Value>,
     /// The wiring each sheet's assemblies were built with, as `pf lock`
     /// wrote it: input, like a layout, so a saved build is held to it too.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -148,6 +153,7 @@ impl Layouts {
     pub fn is_empty(&self) -> bool {
         self.formboards.is_empty()
             && self.placements.is_empty()
+            && self.parts.is_empty()
             && self.locks.is_empty()
             && self.inputs.is_empty()
     }
@@ -235,6 +241,13 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
                 .map_err(LayoutError)
                 .and_then(|text| Layout::parse(&text))
                 .map_err(|error| BuildError::Layout(file.display().to_string(), error))?;
+            // A part the layout names is looked up the way a load() in the
+            // sheet beside it would find it.
+            let parts = pf_eval::library_values(&file, &layout.references(), &Default::default())
+                .map_err(|error| {
+                BuildError::Layout(file.display().to_string(), LayoutError(error.to_string()))
+            })?;
+            layouts.parts.extend(parts);
             slot.insert(layout);
         }
     }
@@ -267,6 +280,94 @@ fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: &[String]) 
     }));
 }
 
+/// The layout an assembly is laid out by, with the parts it names resolved:
+/// the file beside its sheet, which is what someone pinned, or else the
+/// `Panel` its sheet states, solved. The file's name labels what it says.
+fn layout_of(
+    design: &Design,
+    layouts: &Layouts,
+    assembly: &pf_ir::Instance,
+) -> Result<Option<(pf_cabinet::solve::Solved, String)>, BuildError> {
+    let sheet = assembly.ty.as_deref().unwrap_or_default();
+    if let Some(layout) = layouts.placements.get(sheet) {
+        let pinned = (layout.clone(), layouts.parts.clone());
+        return Ok(Some((pinned, layout_name(sheet))));
+    }
+    match pf_cabinet::solve::solve(design, &assembly.path) {
+        None => Ok(None),
+        Some(solved) => {
+            let (layout, parts) =
+                solved.map_err(|error| BuildError::Layout(sheet.to_owned(), error))?;
+            Ok(Some(((layout, parts), sheet.to_owned())))
+        }
+    }
+}
+
+/// What the `Panel` an assembly's sheet states says about the layout it
+/// got: every part on a rail when the panel was solved, the same rails in
+/// the same order when a file pinned it.
+fn panel_finding(
+    design: &Design,
+    assembly: &pf_ir::Instance,
+    layout: &Layout,
+    arranged: &Arrangement,
+) -> Option<Finding> {
+    let (nth, requirement) = pf_cabinet::solve::stated(assembly)?;
+    let index = design.index();
+    let path = &assembly.path;
+    let local = |p: &str| p.strip_prefix(&format!("{path}/")).unwrap_or(p).to_owned();
+    let (outcome, message) = if layout.source.as_deref() == Some(pf_cabinet::solve::SOLVED) {
+        if arranged.unplaced.is_empty() {
+            (
+                pf_assemblies::Outcome::Pass,
+                format!(
+                    "every part of {} is on a rail of the panel its sheet states",
+                    assembly.name()
+                ),
+            )
+        } else {
+            let left: Vec<_> = arranged.unplaced.iter().map(|p| local(p)).collect();
+            (
+                pf_assemblies::Outcome::Insufficient,
+                format!(
+                    "{} {} on no rail of the panel the sheet states, so {} not placed",
+                    left.join(", "),
+                    if left.len() == 1 { "is" } else { "are" },
+                    if left.len() == 1 { "it is" } else { "they are" }
+                ),
+            )
+        }
+    } else {
+        let stated = pf_cabinet::solve::rails_stated(path, &requirement).ok()?;
+        let pinned = pf_cabinet::solve::rails_of(layout);
+        match (0..stated.len().max(pinned.len())).find(|n| stated.get(*n) != pinned.get(*n)) {
+            None => (
+                pf_assemblies::Outcome::Pass,
+                format!(
+                    "the layout file places {} rails as the panel the sheet states",
+                    stated.len()
+                ),
+            ),
+            Some(n) => (
+                pf_assemblies::Outcome::Fail,
+                format!(
+                "rail {} of the panel the sheet states holds {}, and the layout file's holds {}",
+                n + 1,
+                stated.get(n).map_or("nothing".into(), |r| r.join(", ")),
+                pinned.get(n).map_or("nothing".into(), |r| r.join(", "))),
+            ),
+        }
+    };
+    Some(Finding::new(
+        &index,
+        pf_cabinet::solve::PANEL,
+        format_args!("{path}#{nth}"),
+        outcome,
+        requirement.at.clone(),
+        message,
+    ))
+}
+
 /// Check a design against the kernel's invariants and derive everything a
 /// consumer reads from it, with no layout files.
 pub fn derive(design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, BuildError> {
@@ -292,10 +393,9 @@ pub fn derive_with(
     let mut positions = std::collections::BTreeMap::new();
     let unwired = conductors(&design).map_err(BuildError::Aspect)?;
     for assembly in pf_cabinet::assemblies(&design) {
-        let sheet = assembly.ty.as_deref().unwrap_or_default();
-        if let Some(layout) = layouts.placements.get(sheet) {
+        if let Some(((layout, parts), _)) = layout_of(&design, &layouts, assembly)? {
             if let Ok((arranged, _)) =
-                pf_cabinet::arrange(&design, &unwired, &assembly.path, layout)
+                pf_cabinet::arrange(&design, &unwired, &assembly.path, &layout, &parts)
             {
                 if arranged.measured {
                     positions.extend(
@@ -355,12 +455,12 @@ pub fn derive_with(
     let stated = conductors(&design).map_err(BuildError::Aspect)?;
     let mut arrangements = vec![];
     for assembly in pf_cabinet::assemblies(&design) {
-        let sheet = assembly.ty.as_deref().unwrap_or_default();
-        if let Some(layout) = layouts.placements.get(sheet) {
+        if let Some(((layout, parts), file)) = layout_of(&design, &layouts, assembly)? {
             let (arranged, found) =
-                pf_cabinet::arrange(&design, &stated, &assembly.path, layout)
-                    .map_err(|error| BuildError::Layout(layout_name(sheet), error))?;
-            absent(&mut diagnostics, layout_name(sheet), &arranged.absent);
+                pf_cabinet::arrange(&design, &stated, &assembly.path, &layout, &parts)
+                    .map_err(|error| BuildError::Layout(file.clone(), error))?;
+            absent(&mut diagnostics, file, &arranged.absent);
+            findings.extend(panel_finding(&design, assembly, &layout, &arranged));
             arrangements.push(arranged);
             findings.extend(found);
         }
@@ -371,7 +471,11 @@ pub fn derive_with(
     // requirements an engine here verifies, and the rest as not verified.
     // They are read once every length is in place, so a limit is held
     // against a derived length as it is against an authored one.
-    let mut required = unverified(&design, &pf_checks::IMPLEMENTED).map_err(BuildError::Aspect)?;
+    // A panel is a requirement pf-cabinet answers, with the layout.
+    let implemented: Vec<&str> = (pf_checks::IMPLEMENTED.iter().copied())
+        .chain([pf_cabinet::solve::PANEL])
+        .collect();
+    let mut required = unverified(&design, &implemented).map_err(BuildError::Aspect)?;
     required.extend(pf_checks::requirements(&design, &nodes).map_err(BuildError::Aspect)?);
     required.sort_by_key(|finding| {
         let stated = finding.id.split_once(':').map_or("", |(_, stated)| stated);
@@ -512,23 +616,78 @@ pub fn bom(built: &Built) -> serde_json::Value {
             .push(&instance.path);
     }
     // Termination parts are on the bill of whoever builds the termination,
-    // and are no instance: each says which termination it is.
-    let mut finished: BTreeMap<&str, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    // and are no instance. Each says which termination it is, and where it
+    // ends up: on the ends of which conductors, at which contact of which
+    // component, so a build sheet can say where every one is fitted.
+    let port_instance: BTreeMap<&str, &str> = (design.ports.iter())
+        .map(|port| (port.id.as_str(), port.instance.as_str()))
+        .collect();
+    // The one point each conductor end lands on, where it lands on one.
+    let mut landing: BTreeMap<String, &str> = BTreeMap::new();
+    for conductor in &built.derived.conductors {
+        for end in [&conductor.a, &conductor.b] {
+            if let [point] = &end.lands[..] {
+                landing.insert(
+                    format!("{}:{}", conductor.instance, end.name),
+                    point.as_str(),
+                );
+            }
+        }
+    }
+    // By assembly, then by part: each finished end's label and where it is.
+    type Fitted = Vec<(String, serde_json::Value)>;
+    let mut finished: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
     for termination in &built.derived.terminations {
         let label = match &termination.at {
             Some(at) => format!("{} at {at}", termination.ends.join(" + ")),
             None => termination.ends.join(" + "),
         };
+        let mut conductors: Vec<&str> = (termination.ends.iter())
+            .filter_map(|end| port_instance.get(end.as_str()).copied())
+            .collect();
+        conductors.dedup();
+        let mut fitted = serde_json::json!({"ends": termination.ends, "conductors": conductors});
+        // A termination made before its ends were landed, a field cable's
+        // ferrules, names no contact; where every end lands on the same one,
+        // that is where it ends up.
+        let landed = || {
+            let mut points = termination
+                .ends
+                .iter()
+                .map(|end| landing.get(end.as_str()).copied());
+            let first = points.next().flatten()?;
+            points.all(|point| point == Some(first)).then_some(first)
+        };
+        if let Some(at) = termination.at.as_deref().or_else(landed) {
+            fitted["at"] = serde_json::json!(at);
+            if let Some(component) = port_instance.get(at) {
+                fitted["component"] = serde_json::json!(component);
+            }
+        }
         for part in &termination.parts {
             finished
                 .entry(&termination.assembly)
                 .or_default()
                 .entry(serde_json::to_string(part).expect("JSON part metadata"))
                 .or_default()
-                .push(label.clone());
+                .push((label.clone(), fitted.clone()));
         }
     }
     for assembly in finished.keys() {
+        groups.entry(assembly).or_default();
+    }
+    // Mounting hardware is on the bill of the assembly whose layout places
+    // it: each rail and duct by its cut length, each bracket where it sits.
+    let mounted: BTreeMap<&str, Vec<pf_cabinet::Mounted>> = (built.derived.arrangements.iter())
+        .map(|arrangement| {
+            (
+                arrangement.assembly.as_str(),
+                pf_cabinet::mounted(arrangement),
+            )
+        })
+        .filter(|(_, lines)| !lines.is_empty())
+        .collect();
+    for assembly in mounted.keys() {
         groups.entry(assembly).or_default();
     }
     serde_json::Value::Array(
@@ -544,12 +703,21 @@ pub fn bom(built: &Built) -> serde_json::Value {
                         (length.get("unit")?.as_str()? == "mm").then(|| length.get("value")?.as_f64()).flatten()
                     }).collect();
                     if let Some(lengths) = lengths {
-                        item["total_length"] = serde_json::json!({"value": lengths.iter().sum::<f64>(), "unit": "mm"});
+                        let total = (lengths.iter().sum::<f64>() * 10.0).round() / 10.0;
+                        item["total_length"] = serde_json::json!({"value": total, "unit": "mm"});
                     }
                     item
-                }).chain(finished.get(assembly).into_iter().flatten().map(|(part, labels)| {
+                }).chain(finished.get(assembly).into_iter().flatten().map(|(part, ends)| {
+                    let (labels, fitted): (Vec<_>, Vec<_>) = ends.iter().cloned().unzip();
                     serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
-                        "quantity": labels.len(), "terminations": labels})
+                        "quantity": labels.len(), "terminations": labels, "fitted": fitted})
+                })).chain(mounted.get(assembly).into_iter().flatten().map(|line| {
+                    let mut item = serde_json::json!({"part": line.part, "quantity": line.at.len(), "mounted": line.at});
+                    if !line.lengths.is_empty() {
+                        item["lengths"] = serde_json::json!(line.lengths);
+                        item["total_length"] = serde_json::json!({"value": line.lengths.iter().sum::<f64>(), "unit": "mm"});
+                    }
+                    item
                 })).collect();
                 serde_json::json!({"assembly": assembly, "items": items})
             })
@@ -564,7 +732,8 @@ const UI: &str = include_str!("../../../viewer/ui.js");
 const INSPECTOR: &str = include_str!("../../../viewer/inspector.js");
 const SCHEMATIC: &str = include_str!("../../../viewer/schematic.js");
 const LOOM: &str = include_str!("../../../viewer/loom.js");
-const ASSEMBLY: &str = include_str!("../../../viewer/assembly.js");
+const LAYOUT: &str = include_str!("../../../viewer/layout.js");
+const PANEL: &str = include_str!("../../../viewer/panel.js");
 const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
@@ -603,7 +772,8 @@ pub fn render_html_against(
         ("__PF_INSPECTOR_JS__", INSPECTOR),
         ("__PF_SCHEMATIC_JS__", SCHEMATIC),
         ("__PF_LOOM_JS__", LOOM),
-        ("__PF_ASSEMBLY_JS__", ASSEMBLY),
+        ("__PF_PANEL_JS__", PANEL),
+        ("__PF_LAYOUT_JS__", LAYOUT),
         ("__PF_BOM_JS__", BOM),
         ("__PF_VALIDATION_JS__", VALIDATION),
         ("__PF_APP_JS__", APP),

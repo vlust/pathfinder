@@ -19,7 +19,7 @@ use std::{
 
 use serde_json::{json, Value};
 
-const EXAMPLES: [&str; 10] = [
+const EXAMPLES: [&str; 11] = [
     "stand-1",
     "stand-1-configurable",
     "cabinet-io",
@@ -27,9 +27,10 @@ const EXAMPLES: [&str; 10] = [
     "branched-harness",
     "bom-review",
     "validation-review",
-    "assembly-placements",
+    "layout-placements",
     "stand-showcase",
     "relay-valve",
+    "relay-cabinet",
 ];
 
 /// Fixtures that are designs of their own, relative to tests/fixtures.

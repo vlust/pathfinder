@@ -147,6 +147,7 @@ is a module.
 | [12](paper/12-cabinet-layout.md) | Two DIN rails, placements, a duct | Cabinet layout file, derived wire lengths, back-annotation | Nothing new in the kernel. The back-annotation question becomes concrete here. |
 | [13](paper/13-wired-by-rule.md) | Cabinet IO, wired by rule | Typed nets, a wiring policy, conductors derived from logical nets, node equivalence | One optional `class` on the net record. The thirteen wires re-derive; one colour disagrees with the sheet. |
 | [14](paper/14-twin-ferrule.md) | Twin ferrules, and where a termination lives | Two ends in one part, double clamping, a harness lead sharing a ferrule, pre-crimped leads | Nothing in the kernel. A termination is an aspect record at the joint; `CrimpFerrule` and `LeadEnds` go. |
+| [16](paper/16-layout-by-constraints.md) | Layout by constraints | A layout nobody draws: constraints as requirements, a layout policy, solver tiers from basic to optimising, the layout file as pins and a lock | Nothing in the kernel. A greedy prototype beats the hand layout; the length estimate must go through the duct before anything minimises it. |
 
 ## What the set found
 

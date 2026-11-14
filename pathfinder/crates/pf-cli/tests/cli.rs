@@ -1060,7 +1060,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("37 passed, 0 failed, 10 insufficient, 57 not applicable"),
+        text.contains("38 passed, 0 failed, 10 insufficient, 57 not applicable"),
         "{text}"
     );
     assert!(
@@ -1491,7 +1491,7 @@ fn a_cabinet_sheet_builds_on_its_own_with_its_layout() {
     for sheet in ["cabinet", "empty", "nested-cabinet"] {
         let output = cli(
             &["check"],
-            &example(&format!("assembly-placements/{sheet}.star")),
+            &example(&format!("layout-placements/{sheet}.star")),
         );
         assert!(
             output.status.success(),
@@ -1658,12 +1658,15 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         (cab.assembly.as_str(), cab.measured),
         ("plant/CAB-IO", true)
     );
-    // Sixteen blocks side by side by their own datasheet widths.
-    assert_eq!(cab.rails["R2"].used, Some(84.2));
-    assert_eq!(
-        cab.unplaced,
-        ["plant/CAB-IO/ENCLOSURE", "plant/CAB-IO/X1.J"]
-    );
+    // Sixteen blocks side by side by their own datasheet widths, between
+    // two end brackets of 9.5 mm.
+    assert_eq!(cab.rails["R2"].used, Some(103.2));
+    assert_eq!(cab.rails["R2"].part.as_ref().unwrap()["mpn"], "0801733");
+    assert_eq!(cab.items.len(), 4);
+    // The jumper bar sits in the five blocks it commons; the enclosure is
+    // not on the panel.
+    assert_eq!(cab.unplaced, ["plant/CAB-IO/ENCLOSURE"]);
+    assert_eq!(cab.placed["plant/CAB-IO/X1.J"].on.len(), 5);
     let finding = |id: &str| {
         let found = graph.derived.findings.iter().find(|f| f.id == id);
         found.unwrap_or_else(|| panic!("no finding {id}"))
@@ -1672,7 +1675,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
     let w1 = graph.design.instance("plant/CAB-IO/W1").unwrap();
     assert_eq!(
         w1.attributes["length"],
-        json!({"value": 153.0, "unit": "mm"})
+        json!({"value": 203.6, "unit": "mm"})
     );
     assert_eq!(
         finding("wire-length:plant/CAB-IO/W1").outcome,
@@ -1688,18 +1691,61 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         .unwrap();
     assert_eq!(
         stated.message,
-        "W-K1 is 180 mm and has 153 mm to cover between X1.L and K1: 27 mm to spare"
+        "W-K1 is 250 mm and has 203.6 mm to cover between X1.L and K1: 46.4 mm to spare"
     );
-    // The end cap's part states no width, so its rail's fill is not known.
+    // The end cap states its width and no height: its rail's fill is
+    // known, and whether the panel is clear is not.
     assert_eq!(
         finding("rail-fill:plant/CAB-IO#R1").outcome,
-        pf_assemblies::Outcome::Insufficient
+        pf_assemblies::Outcome::Pass
     );
+    assert_eq!(
+        finding("panel-fit:plant/CAB-IO").message,
+        "K7 states no height, so whether everything fits the panel without overlapping is not known"
+    );
+    // The layout's mounting hardware is on the assembly's bill.
+    let bill = pf_cli::bom(&graph);
+    let cabinet = bill
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["assembly"] == "plant/CAB-IO")
+        .unwrap();
+    let rails = cabinet["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["part"]["mpn"] == "0801733")
+        .unwrap();
+    assert_eq!(
+        (
+            rails["quantity"].clone(),
+            rails["total_length"]["value"].clone()
+        ),
+        (json!(2), json!(1000.0))
+    );
+    assert_eq!(rails["mounted"], json!(["rail R1", "rail R2"]));
+    // Every ferrule says where it ends up: the conductor and the contact.
+    let ferrules = cabinet["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["part"]["kind"] == "ferrule")
+        .unwrap();
+    let fitted = &ferrules["fitted"][0];
+    assert!(fitted["conductors"][0]
+        .as_str()
+        .unwrap()
+        .starts_with("plant/CAB-IO/W"));
+    assert!(fitted["component"]
+        .as_str()
+        .unwrap()
+        .starts_with("plant/CAB-IO/"));
     assert!(graph.layouts.placements.contains_key("cabinet.star"));
 
     // A layout that only orders a drawing computes nothing, and says what
     // it leaves out.
-    let review = built(&example("assembly-placements/plant.star"), &[]);
+    let review = built(&example("layout-placements/plant.star"), &[]);
     let at = |path: &str| {
         review
             .derived
@@ -1733,8 +1779,7 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     fs::write(
         project.0.join("plant.layout.json"),
         r#"{"units": "mm",
-        "rails": {"R": {"at": [0, 0], "length": 200}},
-        "placements": {"A": {"rail": "R", "offset": 0}, "B": {"rail": "R", "offset": 120}}}"#,
+        "rails": {"R": {"at": [0, 0], "length": 200, "holds": ["A", {"gap": 110}, "B"]}}}"#,
     )
     .unwrap();
     let graph = built(&root, &[]);
@@ -1756,9 +1801,16 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
         pf_cli::connections(&graph)["conductors"][0]["attributes"]["length"]["value"],
         120.0
     );
+    let finding = |id: &str| graph.derived.findings.iter().find(|f| f.id == id).unwrap();
     assert_eq!(
-        graph.derived.findings[1].outcome,
+        finding("wire-length:plant/W1").outcome,
         pf_assemblies::Outcome::NotApplicable
+    );
+    // The blocks state a width and no height: how much rail they take is
+    // known, and whether they clear each other on the panel is not.
+    assert_eq!(
+        finding("panel-fit:plant").message,
+        "A states no height, B states no height, so whether anything overlaps is not known"
     );
 
     // A saved build carries the value and the layout. Built again it is the
@@ -1808,5 +1860,81 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     assert!(
         error.contains("plant.layout.json") && error.contains("a measured layout is in mm"),
         "{error}"
+    );
+}
+
+#[test]
+fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
+    let graph = built(&example("relay-cabinet/plant.star"), &[]);
+    let cab = (graph.derived.arrangements.iter())
+        .find(|a| a.assembly == "plant/CAB-RL")
+        .unwrap();
+    assert_eq!(cab.source.as_deref(), Some(pf_cabinet::solve::SOLVED));
+    assert!(cab.unplaced.is_empty());
+    // The bus block in the order the sheet states, after the supply side.
+    let r1 = &cab.rails["R1"].holds;
+    let at = |name: &str| {
+        r1.iter()
+            .position(|h| h == &format!("plant/CAB-RL/{name}"))
+            .unwrap()
+    };
+    assert!(at("X0.PE") < at("G1") && at("G1") < at("F1") && at("F1") < at("K1"));
+    assert_eq!(
+        [at("K2"), at("K3"), at("K4")],
+        [at("K1") + 1, at("K1") + 2, at("K1") + 3]
+    );
+    let panel = (graph.derived.findings.iter())
+        .find(|f| f.check == "panel")
+        .unwrap();
+    assert_eq!(panel.outcome, pf_assemblies::Outcome::Pass);
+    // A requirement pf-cabinet answers is not reported as unchecked.
+    assert!(!graph
+        .derived
+        .findings
+        .iter()
+        .any(|f| f.message.contains("no check engine") && f.check == "panel"));
+
+    // A layout file beside the sheet wins, and is held to the panel.
+    let out = Output::new();
+    let sheet = out.0.join("cab");
+    fs::create_dir_all(sheet.join("lib")).unwrap();
+    for file in [
+        "plant.star",
+        "cabinet.star",
+        "lib/interfaces.star",
+        "lib/wiring.star",
+        "lib/layout.star",
+    ] {
+        fs::copy(example("relay-cabinet").join(file), sheet.join(file)).unwrap();
+    }
+    let mut manifest = read(&example("../pathfinder.json"));
+    for (_, path) in manifest["libraries"].as_object_mut().unwrap() {
+        *path = json!(example("..")
+            .join(path.as_str().unwrap())
+            .canonicalize()
+            .unwrap());
+    }
+    fs::write(sheet.join("pathfinder.json"), manifest.to_string()).unwrap();
+    fs::write(
+        sheet.join("cabinet.layout.json"),
+        r#"{"units": "mm", "rails": {
+            "R1": {"at": [30, 100], "length": 340, "holds": ["G1", "X0.L", "X0.N", "X0.PE", "F1", "K1", "K2", "K3", "K4"]},
+            "R2": {"at": [30, 250], "length": 340, "holds": ["KA1", "KA2", "KA3", "KA4",
+                "X1.P1", "X1.P2", "X1.P3", "X1.P4", "X1.P5", "X1.P6", "X1.M1", "X1.M2", "X1.M3", "X1.M4", "X1.M5", "X1.M6"]},
+            "R3": {"at": [30, 400], "length": 340, "holds": ["X2.1", "X2.2", "X2.3", "X2.4", "X2.5", "X2.6", "X2.7", "X2.8",
+                "X3.1", "X3.2", "X3.3", "X3.4", "X3.5", "X3.6", "X3.7", "X3.8"]}}}"#,
+    )
+    .unwrap();
+    let pinned = built(&sheet.join("plant.star"), &[]);
+    let panel = (pinned.derived.findings.iter())
+        .find(|f| f.check == "panel")
+        .unwrap();
+    assert_eq!(panel.outcome, pf_assemblies::Outcome::Fail);
+    assert!(
+        panel
+            .message
+            .starts_with("rail 1 of the panel the sheet states holds X0.L, X0.N, X0.PE, G1, F1"),
+        "{}",
+        panel.message
     );
 }

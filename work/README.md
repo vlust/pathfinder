@@ -58,7 +58,7 @@ items; completed implementation is distinct from product feedback acceptance.
   [colour schemes](../pathfinder/std/colours.star).
 - **R5–R6:** [experience steps 7–8](viewer-experience-plan.md#7-refine-contextual-information-and-connection-exploration),
   read alongside the later [Assembly implementation](../pathfinder/viewer/assembly.js)
-  and [placement examples](../examples/assembly-placements/README.md).
+  and [placement examples](../examples/layout-placements/README.md).
 - **R10:** [authoring guide and language-server boundary](../docs/authoring.md#the-next-editor-boundary).
 - **R11:** [BOM counting contract](../examples/bom-review/README.md#purchased-assemblies)
   and [implemented BOM model/table](../pathfinder/viewer/bom.js).

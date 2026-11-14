@@ -887,6 +887,124 @@ Design 07, built as it was drawn, with one change found while building it.
   steps through, and the device crate (O3) is its first customer.
 - New example: `examples/relay-valve`.
 
+## 14 Nov · Schematic and layout; the panel at scale
+
+- **The two drawings are Schematic and Layout.** Connectivity was a
+  question every view answers, and Assembly was the name of the aspect that
+  says what physical unit a module is built as. The views, their code
+  (`layout.js`, `PFLayout`, `projectSchematic`), the example
+  `layout-placements` and the docs say Schematic and Layout. The `assembly`
+  aspect keeps its name: a cabinet is an assembly, and it has a layout.
+- **A measured layout is the plate as built.** It has a `panel` (the
+  mounting plate, origin at its top left, y down) in place of `enclosure`;
+  every part is drawn and checked at the size its `part` states, `width`
+  along the rail, `height` on the panel, `depth` off it, as the catalogue
+  gives them. The Layout view draws it to scale with `panel.js`; a part
+  with no stated height is drawn dashed at a nominal one and said.
+- **Nothing on a rail has an offset.** A rail lists what it `holds` in
+  order, with `{"gap": mm}` where it is left empty; each part starts where
+  the one before it ends. Offsets were widths added up by hand, and the
+  rail-fill overlap they made possible is gone with them. `placements` are
+  for parts off any rail, at their centre.
+- **Mounting hardware is part records, named by the layout.** A rail, a
+  duct, an end bracket and an end cover have no connectivity, so by the
+  rule of 30 Oct they are not instances. A library defines each as a part
+  record, as it defines ferrules, and the layout names it as a `load()` path
+  and a name, `"@hardware/phoenix.star:CLIPFIX_35"`, resolved by
+  `pf_eval::library_values` from the sheet beside the file. The resolved
+  records are kept with the build in `layouts.parts`, so a saved build bills
+  and draws the same parts. That is a name in a string, unlike a sheet's
+  values; the layout is a file a layout tool will write, as a board file
+  names footprints, and an unknown name fails the build naming the file and
+  what the library does export.
+- **They are on the bill.** `pf bom` and the BOM view list each under the
+  layout's assembly: rails and ducts by cut length, brackets and covers with
+  their rail and offset. A rail or duct with no part is drawn and not
+  billed.
+- **A part fitted into others is where they are.** A part whose every pin
+  is a `construction` pin, a plug-in bridge or a jumper bar, is placed over
+  the placed parts on the other side of those joins, with `on` naming them.
+  It is never unplaced and never a wire end.
+- **`panel-fit` is a third check:** everything on the plate, and nothing
+  overlapping a part, a duct, or a rail it is not on.
+- **Where a ferrule ends up was already recorded; the bill now says it.**
+  A termination names its conductor ends and, at a contact, the contact.
+  Each termination line in `pf bom` carries `fitted`: the ends, the
+  conductors, the contact and its component; the BOM view offers "Fitted at"
+  beside the wire. Nothing is drawn.
+- **Library data, read 14 Nov** from the manufacturers' pages: Phoenix PT
+  2,5 family, FBS bridges, PT 4-HESI, PLC-RSC- 24DC/21, QUINT4-PS/1AC/24DC/5,
+  NS 35/7,5 PERF, CD 40X60 CUS, CLIPFIX 35, D-ST 2,5; WAGO heights; Beckhoff
+  12 × 100 × 68 and 44 × 100 × 68 housings, and the EL9011's 5 mm. Three
+  things the pages do not state stay unstated and are said in the types: the
+  EL9011's height, the relay's terminal markings and the power supply's
+  input and output markings.
+- New example: `examples/relay-cabinet`. cabinet-io's layout moved to the
+  new format and to a spacing that fits; the old one had the 100 mm
+  Beckhoff block across its duct. The authored fixture's coupler supply
+  wires were 180 mm and the real way is 204 mm; they are 250 mm now.
+
+Not built, and why:
+
+- **Vertical rails**, and rails at any angle: no example has one.
+- **Duct fill**: it still needs insulation diameters only some cores state.
+- **The enclosure as the plate's source**: no enclosure is sourced; the
+  plate's size is the layout's until one is.
+- **Wires drawn on the panel**: the estimate routes through ducts, and the
+  view does not draw that route yet.
+
+## 14 Nov · How an assembly crate grows: explicit, then a skill, then a solver
+
+Decided while writing [16, layout by constraints](paper/16-layout-by-constraints.md).
+
+- **The first layout solver is explicit.** It builds exactly the layout the
+  sheet describes, which rail each part is on and in what order, with gaps
+  and spare space, and derives only the millimetres: positions along each
+  rail, rail spacing, ducts, brackets and covers. What is not described is
+  reported and left unplaced. No coordinate is ever written in a sheet.
+- **A described layout always wins.** However clever the solver becomes, a
+  layout stated exactly is built exactly, including one it would not have
+  chosen.
+- **Rules are learned before they are coded.** Cabinets are first laid out
+  in conversation through a skill: the author says how parts should go,
+  Claude writes the constraints, builds and reports area, wire length and
+  findings, and every rule the author gives is recorded in the skill with
+  its reason. A rule that holds across cabinets then moves into the solver
+  as a default, and the constraint it replaces becomes optional.
+- **This is the pattern for every assembly crate**: cabinets now, harness
+  formboards, and racks or boards later.
+- "Flow" zones (supply, control, field) are dropped: nothing in the records
+  can say which zone a part is in. Where cables enter is a fact of the
+  enclosure; an order derived from it (hops from the entry over signal
+  nets) is a candidate rule for the skill to confirm, not a default.
+
+## 14 Nov · Found while building the explicit layout
+
+The first tier of [16, layout by constraints](paper/16-layout-by-constraints.md).
+
+- **A sheet states its panel as a requirement.** `Panel(Rail(Row(...),
+  Gap(...)), ..., plate = ...)` in std `layout.star` is `require("panel")`,
+  with the rails, rows, gaps and ends as its parameters and every part as a
+  subject. `pf-cabinet` implements it, so it is never reported as
+  unchecked; its finding says every part is on a rail, or which are not.
+- **The policy is an aspect, `layout`**, stated with `Cabinet(layout =
+  LayoutPolicy(...))` and inherited like `wiring`: rail, duct and end bracket
+  as part records, and gap, clearance, margin and spare. Its parts are named
+  among a layout's parts by keys of its own rather than library paths.
+- **A family's end cover is type data:** `ComponentType(..., accessories =
+  {"end-cover": part})`, read by `pf-cabinet`. The PT blocks name D-ST 2,5,
+  and their part loses `end_cover_width`.
+- **A file still wins.** A layout file beside the sheet is what someone
+  pinned; with one present the `Panel` is not solved but checked: the same
+  parts on the same rails in the same order, or a fail naming the first
+  rail that differs.
+- **Derived, never chosen:** positions along a rail, each rail as close
+  under the duct above it as its tallest part allows, ducts above every rail
+  and below the last, the policy's gap between rows that state none, and,
+  without a stated plate, a plate as wide as the longest rail with its spare
+  share free.
+- The relay cabinet's layout file is gone; its sheet states the panel.
+
 ## Open
 
 | | Question | Where it is decided |
@@ -898,6 +1016,8 @@ Design 07, built as it was drawn, with one change found while building it.
 | O8 | P&ID practice: line numbering, spec breaks, fittings with identity | ask someone who draws them |
 | O11 | Entry contact of an io net with several contacts inside the module | design 15, cabinet entry |
 | O12 | Gauge sizing either side of a protective device under one class | with the first stated fuse rating |
+| O14 | Layout cost weights: plate area, wire length, duct fill, spare rail, separation | the project's layout policy; [16](paper/16-layout-by-constraints.md) |
+| O15 | Standard plate sizes: which enclosure family, sourced | a library entry; [16](paper/16-layout-by-constraints.md) |
 
 ## Environment notes
 

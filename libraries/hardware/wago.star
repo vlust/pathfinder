@@ -43,7 +43,7 @@ def _point(datasheet, ferrule):
         ],
         source = datasheet)
 
-def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2, separates = False, ferrule = None,
+def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, separates = False, ferrule = None,
            rail_foot = False):
     """A through block: its points, and the block that joins them.
 
@@ -59,9 +59,10 @@ def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2, separates = F
                # The slot a jumper bar is pushed into: joined to the points
                # inside the block, and taken by mounting a bar, never a wire.
                ({} if separates else {"jumper": Pin("jumper", Net, optional = True)}),
-        # How much rail the block takes, which a cabinet layout adds up.
+        # How much rail the block takes, which a cabinet layout adds up, and
+        # how tall it stands on the panel, which the layout draws.
         part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
-            series = "TOPJOB S", colour = colour, width = mm(width)),
+            series = "TOPJOB S", colour = colour, width = mm(width), height = mm(height)),
         datasheet = datasheet,
         nets = [[str(i + 1) for i in range(points)] + (["rail"] if rail_foot else []) +
                 ([] if separates else ["jumper"])],
@@ -71,7 +72,7 @@ def _block(mpn, kind, points, colour, doc, datasheet, width = 5.2, separates = F
         doc = doc)
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201
-TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray", ferrule = (mm2(0.25), mm2(2.5)),
+TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray", height = 48.5, ferrule = (mm2(0.25), mm2(2.5)),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201",
     doc = """2-conductor through terminal block, 2.5 mm² nominal, 5.2 mm wide, gray.
 
@@ -92,7 +93,7 @@ TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray", fer
     """ % _conductors("1"))
 
 # Source: https://pim.galco.com/Manufacturer/Wago/TechDocument/Data%20Sheet/2002-1204_dat.pdf
-TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue",
+TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue", height = 48.5,
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1204",
     doc = """2-conductor through terminal block, 2.5 mm², 5.2 mm wide, blue.
 
@@ -105,7 +106,7 @@ TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue",
     """ % _conductors("0.75"))
 
 # Source: https://s3.us-east-2.amazonaws.com/buildingcontrolsgroup.media/downloads_1/2002-1207Datasheet.pdf
-TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yellow", ferrule = (mm2(1), mm2(2.5)),
+TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yellow", height = 50.8, ferrule = (mm2(1), mm2(2.5)),
     rail_foot = True,
     datasheet = "https://www.wago.com/us/rail-chassis-terminal-blocks/topjobs-ground-terminal-block/p/2002-1207",
     doc = """2-conductor ground terminal block, 2.5 mm², 5.2 mm wide, green-yellow.
@@ -122,11 +123,11 @@ TopJobS_2002_1207 = _block("2002-1207", "ground-terminal-block", 2, "green-yello
     %s A fine-stranded conductor with an insulated ferrule is accepted from
     1 to 2.5 mm² (18 to 14 AWG).
 
-    It stands 32.9 mm above the rail, is 50.8 mm deep, and has two jumper slots.
+    It is 50.8 mm tall, stands 32.9 mm above the rail, and has two jumper slots.
     """ % _conductors("0.75"))
 
 # Source: https://pim.galco.com/Manufacturer/Wago/TechDocument/Data%20Sheet/2002-1401_dat.pdf
-TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
+TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray", height = 69.9,
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/4-conductor-through-terminal-block/p/2002-1401",
     doc = """4-conductor through terminal block, 2.5 mm², 5.2 mm wide, gray.
 
@@ -136,8 +137,8 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
     electrical one.
 
     Rated 800 V and 24 A, or 32 A where the current is shared across the
-    points rather than passing through one. It is 69.9 mm deep — noticeably
-    deeper than the two-point block — and stands 32.9 mm above the rail.
+    points rather than passing through one. It is 69.9 mm tall — noticeably
+    taller than the two-point block — and stands 32.9 mm above the rail.
 
     %s
     """ % _conductors("0.75"))
@@ -145,7 +146,7 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray",
 # Source: https://www.jprelec.co.uk/pdffiles/Data_Sheet2002-1611_30.01.2020%20(1).pdf
 # The fuse joins its two points, so a node runs through it; what is behind it
 # is still a different potential from what feeds it.
-TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2, separates = True,
+TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2, height = 66.1, separates = True,
     ferrule = (mm2(1), mm2(2.5)),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
     doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
@@ -159,8 +160,8 @@ TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width 
     The block itself is rated 250 V and 6.3 A and comes with its end plate;
     what the circuit behind it is actually rated for is decided by the fuse
     that goes in, which this type does not name. It is 6.2 mm wide — wider than
-    a plain block, which matters when a strip is laid out — 57.2 mm tall and
-    66.1 mm deep.
+    a plain block, which matters when a strip is laid out — 66.1 mm tall, and
+    stands 57.2 mm above the rail.
 
     %s A fine-stranded conductor with a collared ferrule is accepted from
     1 to 2.5 mm².
@@ -170,7 +171,8 @@ TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width 
 TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
     pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(5)},
     part = Part(kind = "jumper-bar", manufacturer = "WAGO", mpn = "2002-405",
-        series = "TOPJOB S", colour = "light gray", ways = 5),
+        series = "TOPJOB S", colour = "light gray", ways = 5,
+        width = mm(24.3), height = mm(4.1), depth = mm(19)),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405",
     nets = [["1", "2", "3", "4", "5"]],
     # Each leg goes into a block's jumper slot: mounted, never wired.

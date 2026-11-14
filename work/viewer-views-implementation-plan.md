@@ -1,4 +1,4 @@
-# Connectivity, Assembly, BOM, and Validation implementation plan
+# Schematic, Layout, BOM, and Validation implementation plan
 
 Date: 2026-09-10
 
@@ -16,12 +16,12 @@ The user should be able to ask four questions at any level of the design:
 
 | View | Question | Primary representation |
 | --- | --- | --- |
-| Connectivity | What connects to what? | Logical module IO and electrical/fluidic connectivity |
-| Assembly | What physical objects connect or are arranged here? | Equipment, physical endpoints, harnesses, and authored layouts |
+| Schematic | What connects to what? | Logical module IO and electrical/fluidic connectivity |
+| Layout | What physical objects connect or are arranged here? | Equipment, physical endpoints, harnesses, and authored layouts |
 | BOM | What hardware and material does this scope contain? | Scoped part/material table |
 | Validation | What was checked here, and what remains unresolved? | Scoped findings, coverage, and diagnostics |
 
-Connectivity and Assembly are always selectable, including when Assembly has
+Schematic and Layout are always selectable, including when Layout has
 insufficient data. BOM and Validation are also available at every scope. Absence of information produces an informative state inside the
 chosen view; it never hides a view control or silently selects another view.
 
@@ -31,9 +31,9 @@ or System overview option. Domain selection filters presentation, not graph data
 or trace computation.
 
 System overview becomes a location in the hierarchy, not a separate lens. The
-root's Connectivity view shows logical relationships. Its Assembly view shows
-physical interconnections. A harness is an assembly body in parent Connectivity
-and a connecting bundle in parent Assembly. Opening the harness shows its own
+root's Schematic view shows logical relationships. Its Layout view shows
+physical interconnections. A harness is an assembly body in parent Schematic
+and a connecting bundle in parent Layout. Opening the harness shows its own
 contents in the currently selected view.
 
 3D/CAD integration is deferred. Preserve shared identities and the view-provider
@@ -42,7 +42,7 @@ boundary so it can be added later; do not add a nonfunctional 3D control now.
 ### Explicit non-goals
 
 - No electrical graph replacement, new net semantics, or second hardware model.
-- No lengths, scale, or real route proportions in the system Assembly overview.
+- No lengths, scale, or real route proportions in the system Layout overview.
 - No requirement to author a Loom layout to draw a system harness bundle.
 - No CAD editor, PCB importer, source writeback, or drag-to-author workflow in
   the first increments.
@@ -58,13 +58,13 @@ The final toolbar has this structure (illustrative, not a pixel specification):
 ```text
 STAND-1 / CAB-1
 
-[ Connectivity | Assembly ]   [ BOM ]   [ Validation ]
+[ Schematic | Layout ]   [ BOM ]   [ Validation ]
 Domains: [ Electrical ✓ ] [ Fluidic ✓ ]
 
-Assembly · Cabinet layout
+Layout · Cabinet layout
 ```
 
-Connectivity/Assembly is a labelled, two-segment control, not an unlabelled
+Schematic/Layout is a labelled, two-segment control, not an unlabelled
 on/off switch. It remains visible and enabled on every scope, in report views,
 and during missing-data states. BOM and Validation are peer destinations next
 to that pair; do not put them inside the binary toggle.
@@ -81,7 +81,7 @@ areas, and narrow-screen wrapping. Selection must not depend on colour alone.
 
 Keep the breadcrumb and active view label visible. The content subtitle may say
 System interconnections, Loom layout, Cabinet layout, or Board layout. These are
-descriptions of the Assembly representation being shown, not additional global
+descriptions of the Layout representation being shown, not additional global
 view switches. Replace help text and legends that currently call domain choices
 lenses or call the mixed state System overview.
 
@@ -92,12 +92,12 @@ not a reason to add inert controls in the first UI increment.
 ### 2.2 Navigation and persistence
 
 - Keep the active view and Domain set while navigating into or out of any scope.
-  Entering a cabinet must not reset Fluidic or switch Assembly to Connectivity.
+  Entering a cabinet must not reset Fluidic or switch Layout to Schematic.
 - Keep the selected object and active trace when switching views or domains.
   Entering a scope may select the opened instance as today, but preserves trace.
 - Cache drawing pan/zoom by `(scope, drawing, domain mask)`; retain report scroll,
   sort, and expansion separately. Do not share one canvas viewport with tables.
-- Default a new document to Connectivity with both domains active. This gives a
+- Default a new document to Schematic with both domains active. This gives a
   predictable initial state. Explicit authored legacy lens defaults can seed the
   initial domain set once; subsequent navigation must not apply defaults again.
 - User choices persist during live reload. Local-storage preferences may be
@@ -110,8 +110,8 @@ not a reason to add inert controls in the first UI increment.
 
 Every existing navigable scope is covered, including root, nested module, and
 assembly. Define behavior for leaf instances too: if opened as a scope, their
-Connectivity view shows the component and its ports, BOM contains its own part,
-Validation shows relevant findings, and Assembly uses an available representation
+Schematic view shows the component and its ports, BOM contains its own part,
+Validation shows relevant findings, and Layout uses an available representation
 or a missing-data state. A component must not disappear because it has no children.
 
 ### 2.3 Domain truth table
@@ -131,16 +131,16 @@ Different views need a precise interpretation of the same filter:
 
 | View | Domain filtering | Context that stays visible |
 | --- | --- | --- |
-| Connectivity | Filter ports, connections, and domain symbol parts; omit objects relevant only to disabled domains | Domain-neutral objects, enclosing scope, navigation, inspector |
-| Assembly | Filter domain-specific contact details, wiring/flow overlays, and trace overlays | Physical arrangement and neutral hardware/bundle bodies, including disabled-domain hardware as context |
+| Schematic | Filter ports, connections, and domain symbol parts; omit objects relevant only to disabled domains | Domain-neutral objects, enclosing scope, navigation, inspector |
+| Layout | Filter domain-specific contact details, wiring/flow overlays, and trace overlays | Physical arrangement and neutral hardware/bundle bodies, including disabled-domain hardware as context |
 | BOM | Filter physical part instances by domain relevance before aggregation; shared parts count once | Domain-neutral/unclassified material and unfiltered scope totals |
 | Validation | Filter the findings table by associated domains | Full-scope verdict, coverage, and neutral/unclassified findings |
 
-In Assembly, domains should not make a multi-domain valve become two separate
+In Layout, domains should not make a multi-domain valve become two separate
 objects or move placed hardware. A disabled connection domain is visually quiet;
 its physical housing still occupies space. Both off therefore gives a physical
 context view, not a misleading empty installation. This asymmetry with the
-Connectivity diagram should be explained in concise help text.
+Schematic diagram should be explained in concise help text.
 
 Derive relevance from actual ports, segments, containment, and typed check
 subjects. Never infer it from object names. Domain-neutral means not classified
@@ -151,7 +151,7 @@ Domain filtering must not alter quantities, check results, or electrical nodes.
 Report visible counts separately from full-scope counts. A filtered Validation
 table can never turn a failing scope into a passing scope.
 
-### 2.4 Missing and partial Assembly data
+### 2.4 Missing and partial Layout data
 
 Represent availability as `ready`, `partial`, or `unavailable`, with a reason and
 provenance. Do not overload an empty list to mean both an empty assembly and an
@@ -159,8 +159,8 @@ unsupported representation.
 
 Examples:
 
-- "No cabinet layout has been authored." Keep Assembly selected and offer
-  "Open Connectivity" as an explicit action.
+- "No cabinet layout has been authored." Keep Layout selected and offer
+  "Open Schematic" as an explicit action.
 - "System interconnections · schematic arrangement." Generated orthogonal
   routes show physical endpoint relationships without claiming real geometry.
 - "Some external interfaces have no physical endpoint declaration." Show known
@@ -184,8 +184,8 @@ The relevant code was:
 | --- | --- | --- |
 | `pathfinder/viewer/app.js` | Scope, selection, trace, lens/view maps, rendering dispatch | Explicit shared view/domain state, provider dispatch, scoped viewport/report state |
 | `pathfinder/viewer/model.js` | Indexing, `project`, `projectLens`, symbol choice, Loom projection, finding helpers | Domain-set filtering, boundary/read models, separate logical and physical projections |
-| `pathfinder/viewer/schematic.js` | ELK layout, symbols, logical and physical conductor strokes | Connectivity renderer with explicit domain inputs; reusable layout/hit primitives |
-| `pathfinder/viewer/loom.js` | Authored harness route envelopes and trace overlays | Assembly layout provider using shared controls/selection |
+| `pathfinder/viewer/schematic.js` | ELK layout, symbols, logical and physical conductor strokes | Schematic renderer with explicit domain inputs; reusable layout/hit primitives |
+| `pathfinder/viewer/loom.js` | Authored harness route envelopes and trace overlays | Layout layout provider using shared controls/selection |
 | `pathfinder/viewer/inspector.js` | Component previews, pin tables, findings | Boundary selection, resolved contact groups, report selections |
 | `pathfinder/viewer/index.html` | Toolbar, canvas, inspector, styling | Persistent view/domain buttons and accessible diagram/report content hosts |
 | `pathfinder/crates/pf-graph/src/endpoints.rs` | Authoritative exposure resolution and validation | Supply resolved boundary data to offline viewer; address tested model gaps only |
@@ -196,13 +196,13 @@ The relevant code was:
 Original pitfalls addressed by the migration:
 
 1. `activeView()` only accepts Loom for eligible scopes and otherwise falls back
-   to Schematic. This conflicts with the always-selectable Assembly requirement.
+   to Schematic. This conflicts with the always-selectable Layout requirement.
 2. `renderViewChoice()` hides the control when only one drawing is available and
    hides domain controls in Loom. Replace these capability-based control rules.
 3. `lensByScope` and `defaultLens` can change domain presentation during navigation.
    Separate one-time legacy defaults from persistent explicit user state.
 4. `project()` deliberately prevents assemblies from folding into ordinary
-   connections. Preserve that behavior for Connectivity; add a physical Assembly
+   connections. Preserve that behavior for Schematic; add a physical Layout
    projection rather than relaxing folding globally.
 5. `selectConnection()` follows every potential in an edge. Physical harness
    selection must select the assembly and preserve an existing trace instead.
@@ -249,8 +249,8 @@ modifying either the canvas or status text.
 Use a small explicit dispatch module, not a general plugin framework:
 
 ```text
-Connectivity -> logical projection -> schematic renderer
-Assembly     -> capability/provider selection -> overview/layout/missing renderer
+Schematic -> logical projection -> schematic renderer
+Layout     -> capability/provider selection -> overview/layout/missing renderer
 BOM          -> scoped material rows -> table renderer
 Validation   -> scoped findings/coverage -> table renderer
 ```
@@ -315,9 +315,9 @@ For comparison, retain current and previous boundary membership independently.
 A removed connector must resolve to its old ports. A changed pin assignment must
 not use the current connector position to identify a previous trace.
 
-## 5. Connectivity and Domain migration
+## 5. Schematic and Domain migration
 
-Refactor `projectLens()` into an explicit Connectivity projection accepting a
+Refactor `projectLens()` into an explicit Schematic projection accepting a
 domain set. Keep a compatibility adapter temporarily for old tests and metadata.
 
 Legacy mapping:
@@ -327,10 +327,10 @@ Legacy mapping:
 | `overview` | Electrical and Fluidic enabled |
 | `electrical` | Electrical enabled |
 | `fluidic` | Fluidic enabled |
-| `schematic` drawing | Connectivity |
-| `loom` drawing | Assembly, using authored Loom provider |
+| `schematic` drawing | Schematic |
+| `loom` drawing | Layout, using authored Loom provider |
 
-The Connectivity projection continues to group module IO by logical fields.
+The Schematic projection continues to group module IO by logical fields.
 Physical boundary declarations must not silently regroup it by connector. Named
 cables may keep their existing connection depiction inside detailed schematics;
 this plan does not require reversing established conductor folding.
@@ -341,7 +341,7 @@ frame. Define lookups by domain rather than requiring a third "mixed" symbol.
 Preserve explicit legacy overview/default symbol overrides through the adapter.
 
 Resolve the existing electrical-colour inconsistency deliberately: the proposed
-default is that authored wire colours remain visible in Connectivity whenever
+default is that authored wire colours remain visible in Schematic whenever
 Electrical is enabled, including the combined view. Logical connections remain
 thin/dashed; bundles use a neutral aggregate treatment. Fluidic styling retains
 its own domain semantics. Trace and comparison use independent outlines so
@@ -352,12 +352,12 @@ require every source design to change at the same time as the UI. Document a
 future domain-set authoring option only if authors need it; it is not required
 to deliver the toggle controls.
 
-## 6. Assembly system overview and endpoint interaction
+## 6. Layout system overview and endpoint interaction
 
 ### 6.1 Boundary rendering before harness bundles
 
-First add selectable boundary points to equipment in Assembly, keeping existing
-Connectivity output stable. Render one connector access group for all logical
+First add selectable boundary points to equipment in Layout, keeping existing
+Schematic output stable. Render one connector access group for all logical
 interfaces using it. Split one logical interface across distinct physical groups
 where the declarations say so.
 
@@ -382,7 +382,7 @@ not assert mating compatibility or pass validation.
 
 ### 6.2 Harness projection
 
-Add a dedicated harness display object to the parent Assembly projection:
+Add a dedicated harness display object to the parent Layout projection:
 
 ```text
 harness owner -> boundary ends -> branch/trunk display sections
@@ -421,10 +421,10 @@ connections; drawing them between two cabinets must not invent a harness.
 | Action | Required behavior |
 | --- | --- |
 | Click a harness body/label | Select its assembly, preserving the active trace |
-| Double-click a harness body/label | Enter that assembly in Assembly, preserving trace |
+| Double-click a harness body/label | Enter that assembly in Layout, preserving trace |
 | Click a connector/entry | Open its endpoint/component details, preserving trace |
 | Select a contact-table row | Follow that potential while retaining the details table |
-| Switch Connectivity/Assembly | Preserve selected graph identity and followed potential |
+| Switch Schematic/Layout | Preserve selected graph identity and followed potential |
 | Disable a traced domain | Hide its overlay, retain trace, show hidden-trace status |
 | Return to a parent scope | Highlight only the bundle sections carrying followed members |
 
@@ -438,11 +438,11 @@ route harness-body activation through `selectConnection()` and thereby replace a
 single trace with every potential in the harness. Provide an explicit Open action
 for keyboard/touch users; double-click is a shortcut, not the only navigation.
 
-## 7. Detailed Assembly providers
+## 7. Detailed Layout providers
 
 ### Harness Loom
 
-Move the existing `PF.loom()` / `PFLoom` behavior behind Assembly dispatch. Keep
+Move the existing `PF.loom()` / `PFLoom` behavior behind Layout dispatch. Keep
 authored placements, route sections, breakout markers, and selected conductor
 colours. Remove its ownership of global lens/view controls. Domain filtering and
 missing-layout behavior follow the common UX contract.
@@ -561,8 +561,8 @@ Files: `app.js`, `model.js`, `schematic.js`, `loom.js`, `index.html`, viewer tes
 1. Add explicit view/domain state and the compatibility mappings above.
 2. Replace the Lens select with two independent buttons, including the both-off
    state. Keep Domain selection stable during navigation.
-3. Add the always-visible Connectivity/Assembly control. Route Connectivity to
-   the existing schematic and Assembly to the existing Loom provider or the
+3. Add the always-visible Schematic/Layout control. Route Schematic to
+   the existing schematic and Layout to the existing Loom provider or the
    common unavailable state. Do not add harness overview rendering yet.
 4. Move toolbar/legend state ownership to the shell. Add separate content hosts
    or lifecycle hooks for future table providers.
@@ -577,12 +577,12 @@ symbols, and navigation before proceeding with physical boundary drawings.
 ### B. Boundary read model and inspector interaction
 
 Files: graph resolver/export integration, CLI embedding, new viewer boundary
-model, `inspector.js`, Assembly provider, graph/CLI/browser tests.
+model, `inspector.js`, Layout provider, graph/CLI/browser tests.
 
 1. Serialize snapshot-specific resolved access metadata with stable IDs.
 2. Add boundary selection and contact-group inspection, including generic
    entries, multi-component terminal groups, spare/unexposed contacts, and mates.
-3. Add equipment boundary points in the Assembly system interconnection provider.
+3. Add equipment boundary points in the Layout system interconnection provider.
 4. Establish shared typed reference ownership for scoped reports and selection.
 5. Verify Rust resolver and browser read model produce the same contact identity.
 
@@ -593,29 +593,29 @@ hardware/contacts or inferred mating relationship.
 Review checkpoint: settle connector, entry, and leads interaction and appearance.
 This is a deliberate checkpoint before harness bundle rendering.
 
-### C. Harness bundles in parent Assembly
+### C. Harness bundles in parent Layout
 
-Files: dedicated physical projection/layout helpers, Assembly renderer, inspector
+Files: dedicated physical projection/layout helpers, Layout renderer, inspector
 navigation actions, model and browser tests, new multi-ended example fixture.
 
 1. Derive harness endpoints and constrained conductor membership.
 2. Route two-ended and branched bundles orthogonally, with stable owner identity.
 3. Implement body selection, drill-down, and exact member trace overlays.
 4. Preserve generic unknown-access links, free ends, separate parallel harnesses,
-   and comparison membership. Keep parent Connectivity unchanged.
+   and comparison membership. Keep parent Schematic unchanged.
 5. Exclude authored lengths and proportions from the overview drawing.
 
 Acceptance: the stand shows CAB-1 connected to JB-1 by W-FIELD-1; a branched
 fixture splits by physical connectors; a traced contact highlights only its
 known carried branches and survives cabinet/harness/parent navigation.
 
-### D. Detailed Assembly consistency
+### D. Detailed Layout consistency
 
 Implemented: authored placement-only cabinet provider, shared component-face
-rendering and bound-contact selection in detailed Assembly, domain-filtered Loom
-and placement overlays, leaf Connectivity/Assembly navigation, snapshot-specific
+rendering and bound-contact selection in detailed Layout, domain-filtered Loom
+and placement overlays, leaf Schematic/Layout navigation, snapshot-specific
 layout membership, and explicit empty/partial/missing states. The
-[`assembly-placements` proof](../examples/assembly-placements/README.md) records
+[`layout-placements` proof](../examples/layout-placements/README.md) records
 the existing coordinate semantics and the deferred PCB import contract. No graph
 schema, hardware records, or engineering rules changed.
 
@@ -780,7 +780,7 @@ Update old roadmap status rather than leaving contradictory view taxonomies.
 
 Use the existing Playwright harness and generated offline HTML:
 
-1. Switch Connectivity/Assembly at root, cabinet, harness, board fixture, module,
+1. Switch Schematic/Layout at root, cabinet, harness, board fixture, module,
    and component scope. Missing data never disables the control.
 2. Toggle domains independently, including both off. Navigate with a hidden
    selection/trace and restore it by re-enabling its domain.
@@ -825,9 +825,9 @@ These are proposed defaults, not blockers for preparing the implementation:
 1. Allow both domains off, retaining neutral physical context as specified.
 2. Start new documents with both domains enabled; honor explicit legacy defaults
    only at initialization, not on every navigation.
-3. Retain hardware silhouettes in Assembly while filtering connection overlays.
+3. Retain hardware silhouettes in Layout while filtering connection overlays.
 4. Use authored wire colours consistently when Electrical is enabled, including
-   the combined Connectivity display.
+   the combined Schematic display.
 5. Use inclusive subtree BOM by default and retain neutral material under Domain
    filters; show full-scope totals alongside filtered rows.
 6. Keep the full-scope Validation verdict visible regardless of table filters.

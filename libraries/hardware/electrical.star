@@ -81,3 +81,11 @@ TestConnector4 = test_connector(4)
 Heatshrink = ComponentType("hardware.Heatshrink", pins = {},
     attributes = {"length": Attribute(mm, required = True), "diameter": Attribute(mm, required = True)},
     part = {"kind": "heat-shrink-sleeve"}, part_attributes = {"diameter": "diameter"})
+MainsFeed = ComponentType("hardware.MainsFeed",
+    pins = {"L": Pin("L", Net), "N": Pin("N", Net), "PE": Pin("PE", Net)},
+    doc = """Where single-phase mains enters the drawing, as a boundary rather than a product.
+
+    Like `ControlSupply`, this is the edge of what is drawn: the distribution
+    board that feeds it is somewhere else. It is not a BOM item, and it states
+    no voltage or protection, which belong to that board.
+    """)

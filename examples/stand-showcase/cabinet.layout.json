@@ -1,37 +1,126 @@
 {
   "assembly": "CAB-1",
-  "placements": {
-    "K1": {"at": [80, 80]},
-    "K2": {"at": [200, 80]},
-    "K3": {"at": [320, 80]},
-    "K4": {"at": [440, 80]},
-    "K5": {"at": [560, 80]},
-    "K6": {"at": [680, 80]},
-    "K7": {"at": [800, 80]},
-    "X10/X": {"at": [200, 470]},
-    "X11/X": {"at": [440, 470]},
-    "X12/X": {"at": [680, 470]},
-    "X1.1": {"at": [60, 250]},
-    "X1.2": {"at": [130, 250]},
-    "X1.3": {"at": [200, 250]},
-    "X1.4": {"at": [270, 250]},
-    "X1.5": {"at": [340, 250]},
-    "X1.6": {"at": [410, 250]},
-    "X1.7": {"at": [480, 250]},
-    "X1.8": {"at": [550, 250]},
-    "X1.9": {"at": [620, 250]},
-    "X1.10": {"at": [690, 250]},
-    "X1.11": {"at": [760, 250]},
-    "X1.12": {"at": [830, 250]},
-    "X1.PE": {"at": [60, 360]},
-    "X1.F1": {"at": [130, 360]},
-    "X1.L": {"at": [200, 360]},
-    "X1.N1": {"at": [270, 360]},
-    "X1.N2": {"at": [340, 360]},
-    "X1.N3": {"at": [410, 360]},
-    "X1.N4": {"at": [480, 360]},
-    "X1.N5": {"at": [550, 360]},
-    "X1.J": {"at": [620, 360]}
+  "units": "mm",
+  "panel": {
+    "width": 500,
+    "height": 440
   },
-  "source": "Authored cabinet arrangement; wire ducts, rail hardware and enclosure geometry are not modelled"
+  "ducts": {
+    "D1": {
+      "part": "@hardware/phoenix.star:CD_40X60_CUS",
+      "from": [
+        0,
+        20
+      ],
+      "to": [
+        500,
+        20
+      ]
+    },
+    "D2": {
+      "part": "@hardware/phoenix.star:CD_40X60_CUS",
+      "from": [
+        0,
+        190
+      ],
+      "to": [
+        500,
+        190
+      ]
+    },
+    "D3": {
+      "part": "@hardware/phoenix.star:CD_40X60_CUS",
+      "from": [
+        0,
+        350
+      ],
+      "to": [
+        500,
+        350
+      ]
+    }
+  },
+  "rails": {
+    "R1": {
+      "part": "@hardware/phoenix.star:NS_35_7_5_PERF",
+      "at": [
+        40,
+        100
+      ],
+      "length": 420,
+      "holds": [
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        },
+        "K1",
+        "K2",
+        "K3",
+        "K4",
+        "K5",
+        "K6",
+        "K7",
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        }
+      ]
+    },
+    "R2": {
+      "part": "@hardware/phoenix.star:NS_35_7_5_PERF",
+      "at": [
+        40,
+        270
+      ],
+      "length": 420,
+      "holds": [
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        },
+        "X1.1",
+        "X1.2",
+        "X1.3",
+        "X1.4",
+        "X1.5",
+        "X1.6",
+        "X1.7",
+        "X1.8",
+        "X1.9",
+        "X1.10",
+        "X1.11",
+        "X1.12",
+        "X1.PE",
+        "X1.F1",
+        "X1.L",
+        "X1.N1",
+        "X1.N2",
+        "X1.N3",
+        "X1.N4",
+        "X1.N5",
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        }
+      ]
+    }
+  },
+  "placements": {
+    "X10/X": {
+      "at": [
+        70,
+        410
+      ]
+    },
+    "X11/X": {
+      "at": [
+        120,
+        410
+      ]
+    },
+    "X12/X": {
+      "at": [
+        170,
+        410
+      ]
+    }
+  },
+  "source": "Authored arrangement for the showcase; part sizes are the manufacturers' stated dimensions",
+  "doc": "A 500 x 440 mm plate. R1 holds the EtherCAT block in bus order; R2 holds strip X1 in the order the sheet builds it, field blocks first, then earth, fuse, +24 V distribution and the 0 V rail the jumper bar commons. The three COMBICON field connectors sit along the bottom edge under the strip they feed, where the harness comes in below the last duct.\n\nNothing on a rail is given an offset: each part starts where the one before it ends, from its datasheet width. The jumper bar sits in the blocks it commons; the enclosure is not on the plate."
 }

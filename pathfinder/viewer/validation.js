@@ -107,7 +107,7 @@ const PFValidation = (() => {
     // It is reported only while a drawing reads layouts; with none read,
     // every placement would be missing and the list would say nothing.
     for (const instance of !ctx.layouts ? [] : ctx.current.design.instances.filter(one => (model.laidOut(ctx.current, one.path) || one.kind === "module") && model.within(one.path, ctx.scope))) {
-      const capability = PFAssembly.capability({...ctx, snapshotFor: () => ctx.current}, instance.path);
+      const capability = PFLayout.capability({...ctx, snapshotFor: () => ctx.current}, instance.path);
       const missing = capability.unplaced || [], unrouted = capability.loom?.unrouted || [];
       const undeclared = capability.plan?.carriers.filter(carrier => carrier.ends.some(end => !end.access)) || [];
       if (!missing.length && !unrouted.length && !undeclared.length) continue;
@@ -135,7 +135,7 @@ const PFValidation = (() => {
       const url=URL.createObjectURL(new Blob([exported(data,rows,ctx.freshness)],{type:"application/json"}));
       const link=el("a");link.href=url;link.download=ctx.scope.replaceAll("/","-")+"-validation.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     },"report-action"); download.dataset.reportFocus="export";controls.appendChild(download);
-    controls.appendChild(button(`Return to ${ctx.lastDrawing==="assembly" ? "Assembly" : "Connectivity"}`,()=>ctx.setView(ctx.lastDrawing),"report-action"));
+    controls.appendChild(button(`Return to ${ctx.lastDrawing === "layout" ? "Layout" : "Schematic"}`,()=>ctx.setView(ctx.lastDrawing),"report-action"));
     host.appendChild(controls);
     const shown=new Set(rows.filter(row=>row.current).map(row=>row.id));
     const hidden=data.current.findings.filter(f=>unresolved(f)&&!shown.has(f.id));

@@ -1,0 +1,219 @@
+/* The panel sheet: a cabinet's mounting plate as it is built, to scale.
+ *
+ * A measured layout is a drawing in millimetres. The plate, its rails and its
+ * ducts are drawn at the size they are cut to, and every part at the size its
+ * datasheet states, where the layout and the parts before it on its rail put
+ * it. Nothing here is arranged for legibility: a 5.2 mm terminal block is
+ * drawn 5.2 mm wide, and zooming in is how its name is read.
+ *
+ * What a part does not state is drawn as not stated. A part with a width and
+ * no height stands at a nominal height in a dashed outline, and the sheet says
+ * which; a part with no position is listed, never put somewhere.
+ *
+ * Mounting hardware with no connectivity of its own, a rail, a duct, an end
+ * bracket, is no instance. It is drawn, and selecting it opens its part.
+ */
+const PFPanel = (() => {
+  const {svg, activate, short, localName} = PFUI;
+  // Drawing units per millimetre, and the sheet's margin around the plate.
+  const SCALE = 3, MARGIN = 70;
+  // The height a part that states none is drawn at, in mm.
+  const NOMINAL = 40;
+
+  const mmText = value => `${Math.round(value * 10) / 10} mm`;
+  const partName = part => part ? [part.manufacturer, part.designation || part.mpn].filter(Boolean).join(" ")
+    || part.kind || "part" : "no part stated";
+  // The colour a part is moulded in, from its part record. It says what the
+  // part looks like and nothing about what it carries.
+  const TINTS = {"gray": "gray", "grey": "gray", "light gray": "gray", "blue": "blue",
+    "green-yellow": "earth", "black": "black", "red": "red", "green": "green"};
+  const tint = part => TINTS[String(part?.colour || "").toLowerCase()] || "";
+
+  function render(ctx, ticket, capability) {
+    const canvas = PFUI.$("canvas"), merged = capability.idx, scope = ctx.scope;
+    const arranged = capability.arranged;
+    const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
+    const sameSnapshot = traced === merged;
+    const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
+    canvas.replaceChildren();
+    canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
+    ctx.empty("");
+
+    // The sheet is the plate, or where there is none, everything on it.
+    const placed = Object.entries(arranged.placed || {});
+    const rails = Object.entries(arranged.rails || {});
+    const ducts = Object.entries(arranged.ducts || {});
+    const items = arranged.items || [];
+    const extent = {minX: 0, minY: 0, maxX: arranged.panel?.width || 0, maxY: arranged.panel?.height || 0};
+    if (!arranged.panel) {
+      const grow = (x, y) => { extent.minX = Math.min(extent.minX, x); extent.maxX = Math.max(extent.maxX, x);
+        extent.minY = Math.min(extent.minY, y); extent.maxY = Math.max(extent.maxY, y); };
+      for (const [, rail] of rails) { grow(rail.at[0], rail.at[1] - rail.profile / 2); grow(rail.at[0] + rail.length, rail.at[1] + rail.profile / 2); }
+      for (const [, duct] of ducts) { grow(...duct.from); grow(...duct.to); }
+      for (const [, one] of placed) grow(...one.at);
+    }
+    const X = x => (x - extent.minX) * SCALE + MARGIN, Y = y => (y - extent.minY) * SCALE + MARGIN;
+    ctx.setLayout({width: (extent.maxX - extent.minX) * SCALE + 2 * MARGIN,
+      height: (extent.maxY - extent.minY) * SCALE + 2 * MARGIN});
+
+    const chosen = (kind, id) => ctx.selected.kind === kind && ctx.selected.id === id;
+    const mounting = (id, what, record) => () => ctx.selectAspect({kind: "mounting", id, what, record, scope});
+
+    // The plate, with its size written along its top edge.
+    if (arranged.panel) {
+      const {width, height} = arranged.panel;
+      canvas.append(svg("rect", {x: X(0), y: Y(0), width: width * SCALE, height: height * SCALE, class: "panel-plate"}),
+        svg("text", {x: X(width / 2), y: Y(0) - 14, "text-anchor": "middle", class: "panel-dimension"},
+          `Mounting plate ${mmText(width)} × ${mmText(height)}`));
+    }
+
+    // Ducts under everything, each with its fingers across its run.
+    for (const [id, duct] of ducts) {
+      const horizontal = Math.abs(duct.to[1] - duct.from[1]) < Math.abs(duct.to[0] - duct.from[0]);
+      const half = duct.width / 2;
+      const [x0, x1] = [Math.min(duct.from[0], duct.to[0]), Math.max(duct.from[0], duct.to[0])];
+      const [y0, y1] = [Math.min(duct.from[1], duct.to[1]), Math.max(duct.from[1], duct.to[1])];
+      const box = horizontal ? [x0, y0 - half, x1 - x0, duct.width] : [x0 - half, y0, duct.width, y1 - y0];
+      const group = svg("g", {"data-duct": id, class: `panel-duct-group ${chosen("mounting", `duct:${id}`) ? "selected" : ""}`});
+      const rect = svg("rect", {x: X(box[0]), y: Y(box[1]), width: box[2] * SCALE, height: box[3] * SCALE, class: "panel-duct"});
+      group.appendChild(rect);
+      // A slot every 12.5 mm along each wall, as a slotted duct is cut.
+      const along = horizontal ? box[2] : box[3];
+      const fingers = [];
+      for (let at = 6.25; at < along; at += 12.5) {
+        const [ax, ay] = horizontal ? [box[0] + at, box[1]] : [box[0], box[1] + at];
+        const depth = Math.min(8, duct.width / 4);
+        fingers.push(horizontal
+          ? `M ${X(ax)} ${Y(ay)} v ${depth * SCALE} M ${X(ax)} ${Y(ay + duct.width)} v ${-depth * SCALE}`
+          : `M ${X(ax)} ${Y(ay)} h ${depth * SCALE} M ${X(ax + duct.width)} ${Y(ay)} h ${-depth * SCALE}`);
+      }
+      group.appendChild(svg("path", {d: fingers.join(" "), class: "panel-duct-slot"}));
+      group.appendChild(svg("text", {x: X(box[0]) + 6, y: Y(box[1] + box[3] / 2) + 4, class: "panel-label quiet"},
+        `${id} · ${partName(duct.part)} · ${mmText(duct.length)}`));
+      group.appendChild(svg("title", {}, `Duct ${id}\n${partName(duct.part)}\n${mmText(duct.width)} wide, ${mmText(duct.length)} cut`));
+      activate(rect, mounting(`duct:${id}`, `Duct ${id}`, {kind: "duct", id, ...duct}));
+      rect.setAttribute("aria-label", `Duct ${id}`);
+      canvas.appendChild(group);
+    }
+
+    // Rails, with the slots of a perforated profile along their centre.
+    for (const [id, rail] of rails) {
+      const half = rail.profile / 2;
+      const group = svg("g", {"data-rail": id, class: `panel-rail-group ${chosen("mounting", `rail:${id}`) ? "selected" : ""}`});
+      const rect = svg("rect", {x: X(rail.at[0]), y: Y(rail.at[1] - half), width: rail.length * SCALE,
+        height: rail.profile * SCALE, class: "panel-rail"});
+      group.appendChild(rect);
+      const slots = [];
+      for (let at = 5; at + 15 <= rail.length; at += 25)
+        slots.push(`M ${X(rail.at[0] + at)} ${Y(rail.at[1])} h ${15 * SCALE}`);
+      group.appendChild(svg("path", {d: slots.join(" "), class: "panel-rail-slot"}));
+      group.appendChild(svg("text", {x: X(rail.at[0] + rail.length) + 6, y: Y(rail.at[1]) + 4, class: "panel-label quiet"},
+        `${id} · ${mmText(rail.length)}${rail.used != null ? ` · ${mmText(rail.used)} used` : ""}`));
+      group.appendChild(svg("title", {}, `Rail ${id}\n${partName(rail.part)}\n${mmText(rail.length)} cut`));
+      activate(rect, mounting(`rail:${id}`, `Rail ${id}`, {kind: "rail", id, ...rail}));
+      rect.setAttribute("aria-label", `Rail ${id}`);
+      canvas.appendChild(group);
+    }
+
+    // A body at its size, or at a nominal height in a dashed outline.
+    const bodyRect = (at, width, height, rotation = 0) => {
+      const turn = (rotation || 0) * Math.PI / 180, c = Math.abs(Math.cos(turn)), s = Math.abs(Math.sin(turn));
+      const w = (width || 0) * c + (height || NOMINAL) * s, h = (width || 0) * s + (height || NOMINAL) * c;
+      return {x: X(at[0] - w / 2), y: Y(at[1] - h / 2), width: Math.max(w, 1) * SCALE, height: h * SCALE};
+    };
+    // Lettering a body has room for: across it when it is wide enough, up it
+    // when it is a slice on a rail.
+    const caption = (group, box, name, type) => {
+      const upright = box.width < 46;
+      if (upright) {
+        const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+        const room = Math.floor((box.height - 8) / 6.4);
+        group.appendChild(svg("text", {x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central",
+          transform: `rotate(-90 ${cx} ${cy})`, class: "panel-label",
+          style: `font-size:${Math.min(10, box.width * .62)}px`}, short(name, Math.max(3, room))));
+        return;
+      }
+      group.appendChild(svg("text", {x: box.x + box.width / 2, y: box.y + 14, "text-anchor": "middle", class: "panel-label strong"},
+        short(name, Math.floor(box.width / 7))));
+      if (type && box.height > 34) group.appendChild(svg("text", {x: box.x + box.width / 2, y: box.y + 27,
+        "text-anchor": "middle", class: "panel-label quiet"}, short(type, Math.floor(box.width / 5.6))));
+    };
+
+    // Mounting hardware on the rails: brackets and covers.
+    for (const item of items) {
+      const box = bodyRect(item.at, item.width, item.height);
+      const id = `item:${item.id}`;
+      const group = svg("g", {"data-item": item.id, class: `panel-item-group ${chosen("mounting", id) ? "selected" : ""}`});
+      const rect = svg("rect", {...box, class: `panel-item ${tint(item.part)}`});
+      activate(rect, mounting(id, item.id, {kind: "item", ...item}));
+      rect.setAttribute("aria-label", `${item.id} · ${partName(item.part)}`);
+      group.append(rect, svg("title", {}, `${item.id} · ${partName(item.part)}\non rail ${item.rail} at ${mmText(item.offset)}`));
+      canvas.appendChild(group);
+    }
+
+    // Parts, then the bridges fitted into them on top.
+    const order = [...placed].sort(([, a], [, b]) => (a.on?.length ? 1 : 0) - (b.on?.length ? 1 : 0));
+    const unsized = [];
+    for (const [path, one] of order) {
+      const instance = merged.instances.get(path);
+      const identity = instance ? PF.identity(instance) : {type: "Missing"};
+      const part = instance?.aspects?.part;
+      const fitted = one.on?.length > 0;
+      const box = fitted
+        ? {x: X(one.at[0] - one.width / 2), y: Y(one.at[1]) - 6, width: one.width * SCALE, height: 12}
+        : bodyRect(one.at, one.width, one.height, one.rotation);
+      if (!fitted && !(one.width && one.height)) unsized.push(localName(path));
+      const followed = sameSnapshot && [...ctx.highlight.ports].some(id => {
+        const port = traced?.ports.get(id);
+        return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
+      });
+      const selected = chosen("instances", path);
+      const group = svg("g", {"data-placed": path, "data-open": path,
+        class: `panel-body ${fitted ? "fitted" : ""} ${followed || selected ? "on-trace" : ""}`});
+      const rect = svg("rect", {...box, rx: fitted ? 2 : 1.5,
+        class: `box panel-part ${tint(part)} ${fitted ? "bridge" : ""} ${one.width && one.height || fitted ? "" : "unsized"} ` +
+          `${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
+      activate(rect, () => ctx.select("instances", path));
+      rect.setAttribute("aria-label", `${path} · ${identity.type}`);
+      group.appendChild(rect);
+      // A face drawn to the same size as the body is the body seen from the
+      // front, contacts where they are: only then is it drawn in place.
+      const face = !fitted && PF.views(merged, path).find(view => !view.missing);
+      const fits = face && one.width && one.height &&
+        Math.abs(face.width / face.height - one.width / one.height) < .02;
+      if (fits) {
+        const drawn = svg("svg", {x: box.x, y: box.y, width: box.width, height: box.height,
+          viewBox: `0 0 ${face.width} ${face.height}`, "aria-label": `${face.label} of ${path}`,
+          "data-representation": face.id});
+        PFInspector.drawPhysical(ctx, drawn, face, path, {idx: merged, filterDomains: true});
+        drawn.appendChild(svg("title", {}, face.source || "Authored component representation"));
+        group.appendChild(drawn);
+        group.appendChild(svg("text", {x: box.x + box.width / 2, y: box.y - 4, "text-anchor": "middle",
+          class: "panel-label"}, short(localName(path), Math.max(3, Math.floor(box.width / 5)))));
+      } else if (!fitted) caption(group, box, localName(path), part?.designation || part?.mpn || identity.type);
+      const size = one.width && one.height ? `${mmText(one.width)} × ${mmText(one.height)}`
+        : one.width ? `${mmText(one.width)} wide; no height stated, drawn ${NOMINAL} mm` : "no size stated";
+      group.appendChild(svg("title", {}, `${path}\n${identity.type}\n${size}` +
+        (one.rail ? `\non rail ${one.rail}${one.offset != null ? ` at ${mmText(one.offset)}` : ""}` : "") +
+        (fitted ? `\nfitted into ${one.on.map(localName).join(", ")}` : "")));
+      canvas.appendChild(group);
+    }
+
+    const notices = [];
+    if (!ctx.domains.size) notices.push("No connection domains selected; physical hardware remains visible.");
+    const unplaced = arranged.unplaced || [];
+    if (unplaced.length) notices.push(`${unplaced.length} ${unplaced.length === 1 ? "part has" : "parts have"} no place on the panel: ` +
+      unplaced.slice(0, 6).map(localName).join(", ") + (unplaced.length > 6 ? ", …" : ""));
+    if (unsized.length) notices.push(`${unsized.join(", ")} ${unsized.length === 1 ? "states" : "state"} no height; drawn ${NOMINAL} mm tall, dashed`);
+    if (!sameSnapshot && ctx.highlight.ports.size)
+      notices.push("The followed potential belongs to another snapshot; its overlay is not shown on this layout.");
+    ctx.notice(notices.join(" · "));
+    ctx.status("");
+    ctx.finish(ticket, {view: "layout", provider: "panel", availability: capability.availability,
+      placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length)});
+    if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
+  }
+
+  return {render, partName};
+})();
+if (typeof module !== "undefined") module.exports = PFPanel;

@@ -67,12 +67,12 @@ loader, interface typing, config and `Module()` machinery stay.
 - `assembly.star`: `Board()`, `Cabinet()`, `Harness()`, `Skid()` call `aspect("assembly", {"kind": …})`. `routing.star` is deleted. `specs.star` becomes the mating aspect's authoring helpers; `terminations` is dropped.
 - `symbols.star`, `representations.star`: write the presentation aspect; the kernel no longer validates path data, the viewer does.
 - `libraries/hardware/*.star`: every `links =` becomes `nets =`, chained contacts become one net (design 02), `TerminalStrip`, `LeadEnds`, `Phoenix4` lose `expose` and `mate`, `process.star` gains `Tee` and the tank's volume net (design 10).
-- Examples: delete every `expose`, `mate`, `Layout` and `_connector_face`. `branched-harness` and `assembly-placements` keep their geometry in formboard and layout files beside their sheets for steps 7 and 8, as do `harnessing` and `stand-showcase`, and build without it until then.
+- Examples: delete every `expose`, `mate`, `Layout` and `_connector_face`. `branched-harness` and `layout-placements` keep their geometry in formboard and layout files beside their sheets for steps 7 and 8, as do `harnessing` and `stand-showcase`, and build without it until then.
 
 ### 5. Viewer, schematic view
 
 - The viewer reads IR v2 (`instances`, `ports`, `nets`, `types`) plus a `derived` section (nodes, boundaries, mates) that `pf build` writes.
-- Schematic view and inspector work on v2; internal connections come from component-owned nets, n-ary (the spine code already handles a node of several pins). Loom and Assembly views are disabled until step 7 gives them their files; the BOM reads `part` aspects and `types`.
+- Schematic view and inspector work on v2; internal connections come from component-owned nets, n-ary (the spine code already handles a node of several pins). Loom and Assembly (now Layout) views are disabled until step 7 gives them their files; the BOM reads `part` aspects and `types`.
 - `model.test.mjs` and the schematic parts of `app.test.mjs` updated; the loom and assembly tests are skipped with a note, not deleted.
 - This keeps main usable end to end at every merge instead of carrying two pipelines in one evaluator.
 

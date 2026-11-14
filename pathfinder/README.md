@@ -230,12 +230,13 @@ interface when bundled, and a row per conductor with colour, gauge, length,
 kind, and its nets. Double-click a folded connection, or use its **Open
 connection drawing** action, to open the carrier's own drawing.
 
-**Connectivity**, **Assembly**, **BOM**, and **Validation** are available at every scope.
-Connectivity shows logical IO and connections. Assembly shows physical access
-points and harness bundles in the parent scope, or authored Loom/component
-placements inside an assembly. Missing or partial layout data is explained in
+**Schematic**, **Layout**, **BOM**, and **Validation** are available at every scope.
+Schematic shows logical IO and connections. Layout shows physical access
+points and harness bundles in the parent scope, the authored loom of a harness,
+or where the hardware of a cabinet, board or skid sits: at scale, with its
+panel, rails and ducts, where the layout file is measured. Missing or partial layout data is explained in
 the selected view. Switching views preserves physical selection and the followed
-potential. Follow a pin in Connectivity, then open the harness in Assembly to
+potential. Follow a pin in Schematic, then open the harness in Layout to
 see its conductor through the authored route sections.
 
 BOM rolls up recorded parts in the selected subtree, groups them under their
@@ -284,7 +285,7 @@ graph connectivity, the followed potential, selection and comparison.
 Components can attach vector drawings with `symbol=`, and modules with
 `Presentation(symbol=)`. A mixed electrical/fluidic component has independent domain
 representations inside one physical identity box when both domains are enabled
-in Connectivity. Enabling only one domain shows its representation without the
+in Schematic. Enabling only one domain shows its representation without the
 enclosing group.
 Selecting either representation selects the same instance; following a potential
 highlights only the domain it reaches. Domains without a usable drawing retain
@@ -446,29 +447,80 @@ where the cut is longer says how much is to spare. A harness with no
 formboard file gets one insufficient finding. `pf cutlist` and
 `pf connections` report the cut and the route side by side.
 
-A sheet built with `Cabinet()`, `Board()` or `Skid()` has a **layout**:
-`cabinet.star` has `cabinet.layout.json`.
+A sheet built with `Cabinet()`, `Board()` or `Skid()` has a **layout**.
+Its sheet can describe it, as which rail each part goes on and in what
+order, never as a coordinate:
+
+```python
+load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "Rail", "Row")
+
+ControlLayout = LayoutPolicy(rail = NS_35_7_5_PERF, duct = CD_40X60_CUS, end = CLIPFIX_35,
+    gap = mm(10), clearance = mm(10), margin = mm(30), spare = 0.2)
+
+Panel(
+    Rail(Row(mains_strip), Gap(mm(10)), Row(supply, ends = None), Row(coupler, inputs, outputs, endcap)),
+    Rail(Row(relays), Gap(mm(15)), Row(plus, minus)),
+    plate = (mm(400), mm(520)))                   # optional
+Cabinet(name = "CAB-RL", layout = ControlLayout)
+```
+
+`Panel` lists rails from the top and `Rail` one rail from the left. A `Row`
+is parts standing together, closed by the policy's end bracket at the ends
+it names (`both`, `left`, `right` or `None`) and by its family's end cover
+where the type names one (`ComponentType(..., accessories = {"end-cover":
+D_ST_2_5})`). A `Gap` inside a `Rail` is space along it, between `Rail`s
+space between them; two rows with nothing between them keep the policy's
+`gap`. `pf-cabinet` builds exactly what is described and derives only the
+millimetres: positions along each rail from the parts' widths, each rail as
+close under the duct above it as its tallest part allows, a duct above every
+rail and below the last, and, with no `plate`, a plate as wide as the
+longest rail with the policy's `spare` share free. A part the `Panel` leaves
+out is listed unplaced, and the `panel` requirement reports it.
+
+A layout can also be a file beside the sheet: `cabinet.star` has
+`cabinet.layout.json`. A file wins over a `Panel`, as what someone pinned,
+and the `panel` requirement checks that it puts the same parts on the same
+rails in the same order.
 
 ```json
 {"units": "mm",
- "enclosure": {"width": 600, "height": 400},
- "rails": {"R1": {"at": [50, 100], "length": 500}, "R2": {"at": [50, 200], "length": 500}},
- "ducts": {"D1": {"from": [50, 150], "to": [550, 150], "width": 40}},
- "placements": {
-   "K1": {"rail": "R1", "offset": 0}, "K2": {"rail": "R1", "offset": 44},
-   "X1.1": {"rail": "R2", "offset": 0}}}
+ "panel": {"width": 400, "height": 520},
+ "rails": {"R1": {"part": "@hardware/phoenix.star:NS_35_7_5_PERF", "at": [30, 130], "length": 340,
+                  "holds": [{"part": "@hardware/phoenix.star:CLIPFIX_35"}, "X0.L", "X0.N",
+                            {"part": "@hardware/phoenix.star:D_ST_2_5"}, {"gap": 10}, "G1", "K1", "K2",
+                            {"part": "@hardware/phoenix.star:CLIPFIX_35", "name": "EB2"}]}},
+ "ducts": {"D1": {"part": "@hardware/phoenix.star:CD_40X60_CUS", "from": [0, 30], "to": [400, 30]}},
+ "placements": {"HMI": {"at": [200, 400], "rotation": 90}}}
 ```
 
 A layout is a drawing or a measurement. Without `units` a placement is
 `{"at": [x, y], "rotation": degrees}` and only orders a drawing; nothing is
-computed from it. With `"units": "mm"` it may have an enclosure, rails and
-ducts, a part sits on a rail at an offset, and distances are lengths.
-Placing a module places what it contains. Hardware a layout does not mention
-is listed as unplaced; no position is invented.
+computed from it. With `"units": "mm"` it is the mounting plate as built: x
+runs right and y down from the plate's top left corner. A rail runs right
+from `at`, the left end of its centre line, and lists what it `holds` in the
+order it is snapped on: an instance by its path, a `{"gap": mm}`, or a
+`{"part": ...}` that is mounting hardware and nothing else, an end bracket or
+an end cover, named `name` or else by its rail and place (`R1.1`). Nothing on
+a rail is given an offset: each part starts where the one before it ends,
+from its part's `width`. A part off any rail is placed at its centre. Every
+part is drawn and checked at the size its `part` aspect states: `width`
+along the rail, `height` on the panel, `depth` off it; a rail's and a duct's
+`width` is across its run. Placing a module places what it contains. A part
+whose every pin is joined by mounting, a plug-in bridge or a jumper bar, is
+placed where the parts it is fitted into are. Hardware a layout does not
+mention is listed as unplaced; no position is invented.
+
+Rails, ducts, brackets and covers have no connectivity, so they are not
+instances: each is a part record a library defines, and the layout names it
+as a `load()` path and an exported name, `"@hardware/phoenix.star:CLIPFIX_35"`,
+resolved from the sheet beside it as a `load()` there would be. They are on
+the bill of the layout's assembly, rails and ducts by cut length and each
+bracket with where it sits, and the Layout view draws them.
 
 | Check | What it asks |
 | --- | --- |
-| `rail-fill` | Does every part on the rail state a width, does none overlap the next, and does the last end on the rail? A part's width is its `part` aspect's `width`. |
+| `rail-fill` | Does every part on the rail state a width, and does what it holds end on the rail? |
+| `panel-fit` | Is everything on the plate, and does nothing overlap: a part another part, a duct, or a rail it is not on? A part with no stated height leaves it insufficient. |
 | `wire-length` | Does a wire's stated length cover the way between the two placed parts it joins: straight along a rail the two share, through the nearest duct otherwise? |
 
 A wire the sheet gives no length takes the estimate as its `length`, with
@@ -558,7 +610,7 @@ grey, with explanations in connection details. A connection with no authored
 conductor behind it is not a wire at all: it draws as a thin dashed hairline,
 listed in the legend as "No conductor authored". Termination
 stubs inherit colour only from one unambiguous adjacent conductor; colour is
-never propagated through a whole potential. Connectivity paints wire colours
+never propagated through a whole potential. Schematic paints wire colours
 when Electrical is shown on its own; each conductor is one plain line in its
 insulation colour, shaded per theme so each holds about 3:1 against the sheet
 (white is a warm light grey on the light theme, black a dark grey on the dark
@@ -596,7 +648,7 @@ state. **Hide unchanged** keeps changed records and their necessary ancestor
 or endpoint context. The previous values of changed records are available in
 details. Removed instances and ports remain navigable, and clicking one
 follows its wiring in the build that still has it — the highlight says which.
-Connectivity from different snapshots is never joined. New builds must have
+Connections from different snapshots are never joined. New builds must have
 the same root instance as the comparison baseline.
 
 The baseline is read before either output artifact is replaced, so this works:
@@ -737,7 +789,7 @@ io. An io the parent passes is the parent's net; one nobody passed gets a
 net the parent owns. Supplied io is checked against its declared type at
 the call. Unknown argument names and duplicate declarations are errors.
 Where an io is reached is derived: the ports on its net inside the module
-and the ports on it outside. That is the module's boundary, and the Assembly
+and the ports on it outside. That is the module's boundary, and the Layout
 drawing shows one way in per io.
 
 `io` and `config` are direct top-level assignments; declaring them inside
@@ -1057,7 +1109,7 @@ node pathfinder/viewer/visual-review.mjs out/stand-1 out/component-review
 
 Open `out/component-review/index.html` for native-size component galleries and
 complete drawings from every module and applicable domain, plus captures of
-Connectivity, Assembly, BOM and Validation at every module scope in light and
+Schematic, Layout, BOM and Validation at every module scope in light and
 dark themes. Empty/unavailable views remain in the gallery. The capture script
 requires the same Playwright/Chromium setup as the browser tests and accepts
 `PF_BROWSER` for the Chromium executable. Its inventory records each view,

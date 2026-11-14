@@ -1,5 +1,6 @@
-//! A cabinet, a board or a skid laid out: where its hardware sits, how full
-//! its rails are, and how long a wire between two placed parts has to be.
+//! A cabinet, a board or a skid laid out: where its hardware sits, what it
+//! is mounted on, how full its rails are, and how long a wire between two
+//! placed parts has to be.
 //!
 //! The layout is a file of its own beside the assembly's sheet,
 //! `<sheet>.layout.json`. It names instances by path and can never create a
@@ -7,14 +8,24 @@
 //!
 //! A layout is either a drawing or a measurement. With no `units` its
 //! positions only order a drawing, and nothing is computed from them. With
-//! `"units": "mm"` they are dimensions: parts sit on rails at an offset, and
-//! the distance between two of them is a length a wire has to cover. That
+//! `"units": "mm"` it is the panel as it is built: a mounting plate, the
+//! rails and ducts on it, and every part at its real size, read from the
+//! dimensions its `part` states. What is on a rail is listed in order, and
+//! its position follows from the widths of what comes before it. The
+//! distance between two placed parts is a length a wire has to cover; that
 //! estimate is held against the length the sheet states, and where the sheet
-//! states none it becomes the wire's length, recorded as derived by this
-//! tool.
+//! states none it becomes the wire's length, recorded as derived by this tool.
+//!
+//! The rails, the ducts and what holds a strip on its rail are hardware that
+//! has no connectivity, so they are not instances: each is a part record a
+//! library defines, named by the layout as a `load()` path and a name, and on
+//! the bill of the assembly the layout is for. What reads the file resolves
+//! those names; this crate is handed the records.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+
+pub mod solve;
 
 use pf_assemblies::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
 use pf_ir::{within, Design, Index, Instance, InstanceKind};
@@ -27,8 +38,13 @@ pub const FILE_SUFFIX: &str = ".layout.json";
 /// The name this crate records as the source of a value it derived.
 pub const TOOL: &str = "pf-cabinet";
 
-/// The two things this crate concludes from a measured layout.
-pub const CHECKS: [&str; 2] = ["rail-fill", "wire-length"];
+/// The things this crate concludes from a measured layout.
+pub const CHECKS: [&str; 3] = ["rail-fill", "panel-fit", "wire-length"];
+
+/// A DIN rail's profile when its part states none: EN 60715 TS 35.
+const RAIL_PROFILE: f64 = 35.0;
+
+const EPSILON: f64 = 1e-6;
 
 /// A layout file that cannot be read, or does not fit its assembly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,42 +62,104 @@ fn refuse<T>(message: impl Into<String>) -> Result<T, LayoutError> {
     Err(LayoutError(message.into()))
 }
 
+/// The mounting plate everything is fitted to, with its top left corner at
+/// the origin: x runs right and y runs down, in mm.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Enclosure {
+pub struct Panel {
     pub width: f64,
     pub height: f64,
 }
 
-/// A mounting rail, running right from `at`.
+/// A mounting rail, running right from `at`, the left end of its centre
+/// line, and what it holds from left to right.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rail {
+    /// The rail's part, as `"@library/file.star:NAME"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
     pub at: [f64; 2],
+    /// Its cut length.
     pub length: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<Held>,
 }
 
-/// A wiring duct between two points.
+/// One thing on a rail, in the order they are snapped on: an instance by its
+/// path, a part that is only mounting hardware, or a space left empty.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, try_from = "Value")]
+pub enum Held {
+    Instance(String),
+    Gap {
+        gap: f64,
+    },
+    Item {
+        part: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+}
+
+// Read from a JSON value rather than by serde's untagged matching, which
+// cannot read a number once serde_json keeps numbers exact (starlark asks it
+// to), and says nothing useful when an entry is wrong.
+impl TryFrom<Value> for Held {
+    type Error = String;
+    fn try_from(value: Value) -> Result<Self, String> {
+        let wrong = || {
+            format!(
+                "a rail holds an instance path, {{\"gap\": mm}} or {{\"part\": \"@library/file.star:NAME\"}}; got {value}"
+            )
+        };
+        match &value {
+            Value::String(path) => Ok(Held::Instance(path.clone())),
+            Value::Object(fields) if fields.keys().all(|k| k == "gap") => {
+                match fields.get("gap").and_then(Value::as_f64) {
+                    Some(gap) => Ok(Held::Gap { gap }),
+                    None => Err(wrong()),
+                }
+            }
+            Value::Object(fields) if fields.keys().all(|k| k == "part" || k == "name") => {
+                let part = fields
+                    .get("part")
+                    .and_then(Value::as_str)
+                    .ok_or_else(wrong)?;
+                let name = match fields.get("name") {
+                    None => None,
+                    Some(Value::String(name)) => Some(name.clone()),
+                    Some(_) => return Err(wrong()),
+                };
+                Ok(Held::Item {
+                    part: part.to_owned(),
+                    name,
+                })
+            }
+            _ => Err(wrong()),
+        }
+    }
+}
+
+/// A wiring duct along its centre line, from one point to another.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Duct {
+    /// The duct's part. Its width is the part's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
     pub from: [f64; 2],
     pub to: [f64; 2],
+    /// The width of a duct with no part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
 }
 
-/// Where one instance sits: at a point, or on a rail at an offset from its
-/// left end.
+/// Where one instance sits off a rail: its centre, and how far it is turned.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<[f64; 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rail: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offset: Option<f64>,
+    pub at: [f64; 2],
     /// Clockwise, in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
@@ -100,13 +178,14 @@ pub struct Layout {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub units: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enclosure: Option<Enclosure>,
+    pub panel: Option<Panel>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rails: BTreeMap<String, Rail>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ducts: BTreeMap<String, Duct>,
-    /// Instances by path below the assembly. Placing a module places what
-    /// it contains.
+    /// Instances off any rail, by path below the assembly. Placing a module
+    /// places what it contains.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub placements: BTreeMap<String, Placement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -119,6 +198,15 @@ impl Layout {
     /// design: units, references between its own records, dimensions.
     pub fn parse(text: &str) -> Result<Self, LayoutError> {
         let layout: Layout = serde_json::from_str(text).map_err(|e| LayoutError(e.to_string()))?;
+        layout.checked(true)
+    }
+
+    /// Check everything that can be checked without the design. A file
+    /// names its parts by library path; a layout a solver made names the
+    /// policy's and the types' parts by its own keys.
+    pub(crate) fn checked(self, from_file: bool) -> Result<Self, LayoutError> {
+        let layout = self;
+        let reference = |text: &str| if from_file { reference(text) } else { Ok(()) };
         let measured = match layout.units.as_deref() {
             None => false,
             Some("mm") => true,
@@ -129,20 +217,45 @@ impl Layout {
         let finite = |point: &[f64; 2]| point.iter().all(|c| c.is_finite());
         let positive = |value: f64| value.is_finite() && value > 0.0;
         let dimensioned =
-            layout.enclosure.is_some() || !layout.rails.is_empty() || !layout.ducts.is_empty();
+            layout.panel.is_some() || !layout.rails.is_empty() || !layout.ducts.is_empty();
         if dimensioned && !measured {
             return refuse(
-                "an enclosure, a rail or a duct is a dimension; the layout needs \"units\": \"mm\"",
+                "a panel, a rail or a duct is a dimension; the layout needs \"units\": \"mm\"",
             );
         }
-        if let Some(enclosure) = &layout.enclosure {
-            if !(positive(enclosure.width) && positive(enclosure.height)) {
-                return refuse("the enclosure needs a positive width and height");
+        if let Some(panel) = &layout.panel {
+            if !(positive(panel.width) && positive(panel.height)) {
+                return refuse("the panel needs a positive width and height");
             }
         }
+        let mut seen = BTreeSet::new();
+        let mut claim = |name: &str, what: &str| -> Result<(), LayoutError> {
+            if !seen.insert(name.to_owned()) {
+                return refuse(format!("{name} is {what} and already named in this layout"));
+            }
+            Ok(())
+        };
         for (id, rail) in &layout.rails {
             if !finite(&rail.at) || !positive(rail.length) {
                 return refuse(format!("rail {id} needs a position and a positive length"));
+            }
+            for held in &rail.holds {
+                match held {
+                    Held::Instance(path) => claim(path, &format!("on rail {id}"))?,
+                    Held::Gap { gap } if !positive(*gap) => {
+                        return refuse(format!("a gap on rail {id} needs a positive length"))
+                    }
+                    Held::Gap { .. } => {}
+                    Held::Item { part, name } => {
+                        reference(part).map_err(|e| LayoutError(format!("rail {id}: {}", e.0)))?;
+                        if let Some(name) = name {
+                            claim(name, &format!("a part on rail {id}"))?;
+                        }
+                    }
+                }
+            }
+            if let Some(part) = &rail.part {
+                reference(part).map_err(|e| LayoutError(format!("rail {id}: {}", e.0)))?;
             }
         }
         for (id, duct) in &layout.ducts {
@@ -152,22 +265,23 @@ impl Layout {
                     "duct {id} needs two positions and, if any, a positive width"
                 ));
             }
-        }
-        for (path, placement) in &layout.placements {
-            match (&placement.at, &placement.rail, placement.offset) {
-                (Some(at), None, None) if finite(at) => {}
-                (None, Some(rail), Some(offset)) if offset.is_finite() && offset >= 0.0 => {
-                    if !layout.rails.contains_key(rail) {
-                        return refuse(format!(
-                            "{path} is on rail {rail}, which the layout does not have"
-                        ));
-                    }
-                }
-                _ => {
+            match (&duct.part, duct.width) {
+                (Some(_), Some(_)) => {
                     return refuse(format!(
-                        "{path} is placed either `at` a point or on a `rail` at an `offset`"
+                        "duct {id} has a part and a width; its width is its part's"
                     ))
                 }
+                (None, None) => return refuse(format!("duct {id} needs a part or a width")),
+                (Some(part), None) => {
+                    reference(part).map_err(|e| LayoutError(format!("duct {id}: {}", e.0)))?
+                }
+                (None, Some(_)) => {}
+            }
+        }
+        for (path, placement) in &layout.placements {
+            claim(path, "placed")?;
+            if !finite(&placement.at) {
+                return refuse(format!("{path} is placed at a point that is not a number"));
             }
             if placement.rotation.is_some_and(|r| !r.is_finite()) {
                 return refuse(format!("{path} has a rotation that is not a number"));
@@ -180,19 +294,70 @@ impl Layout {
     pub fn measured(&self) -> bool {
         self.units.is_some()
     }
+
+    /// Every library part the layout names, for the reader to resolve.
+    pub fn references(&self) -> BTreeSet<String> {
+        let rails = self.rails.values().flat_map(|rail| {
+            rail.part
+                .iter()
+                .chain(rail.holds.iter().filter_map(|held| match held {
+                    Held::Item { part, .. } => Some(part),
+                    _ => None,
+                }))
+        });
+        let ducts = self.ducts.values().filter_map(|duct| duct.part.as_ref());
+        rails.chain(ducts).cloned().collect()
+    }
+}
+
+/// A library part as a layout names it: a `load()` path and a name.
+fn reference(text: &str) -> Result<(), LayoutError> {
+    match text.rsplit_once(':') {
+        Some((module, name)) if module.ends_with(".star") && !name.is_empty() => Ok(()),
+        _ => refuse(format!(
+            "{text:?} names no library part; write \"@library/file.star:NAME\""
+        )),
+    }
 }
 
 /// One placed instance, resolved.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Placed {
+    /// Its centre. On a drawing with no units, the authored point.
     pub at: [f64; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rail: Option<String>,
-    /// How much rail it takes, from its part's stated width, in mm.
+    /// Where its left edge is along its rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<f64>,
+    /// Its size as its part states it, before any rotation, in mm: how
+    /// much rail it takes, and how tall it stands on the panel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// The placed parts it is fitted into, for a part the layout does not
+    /// place because it has no place of its own: a bridge, a jumper bar.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
+}
+
+/// A part that is mounting hardware and nothing else, where it sits.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Item {
+    /// What the layout names it, or its rail and its place among the
+    /// parts there.
+    pub id: String,
+    pub part: Value,
+    pub rail: String,
+    pub offset: f64,
+    pub at: [f64; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
 }
 
 /// A rail and what is on it.
@@ -200,11 +365,27 @@ pub struct Placed {
 pub struct RailUse {
     pub at: [f64; 2],
     pub length: f64,
-    /// What it holds, left to right.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<Value>,
+    /// How much panel the profile takes across its run: its part's width,
+    /// or a TS 35's.
+    pub profile: f64,
+    /// What it holds, left to right: instance paths and item ids.
     pub holds: Vec<String>,
     /// The widths of what it holds added up, when every one is stated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub used: Option<f64>,
+}
+
+/// A duct, its width, and how much of it is cut.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DuctUse {
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub width: f64,
+    pub length: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<Value>,
 }
 
 /// The length a wire has to cover between the two placed parts it joins.
@@ -222,20 +403,24 @@ pub struct Estimate {
 }
 
 /// An assembly with its layout read against the design: what a panel
-/// drawing is made from.
+/// drawing and a mounting plan are made from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Arrangement {
     pub assembly: String,
     /// Whether positions are dimensions in mm, or only order a drawing.
     pub measured: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub enclosure: Option<Enclosure>,
+    pub panel: Option<Panel>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rails: BTreeMap<String, RailUse>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub ducts: BTreeMap<String, Duct>,
+    pub ducts: BTreeMap<String, DuctUse>,
     /// Each placed instance, by its path in the design.
     pub placed: BTreeMap<String, Placed>,
+    /// Mounting hardware on the rails that is no instance: end brackets,
+    /// end covers. On the bill of this assembly.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Item>,
     /// Hardware of this assembly the layout says nothing about. It is real
     /// and has no recorded position; none is invented.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -284,6 +469,11 @@ fn millimetres(value: Option<&Value>) -> Option<f64> {
     (value.get("unit")?.as_str()? == "mm").then(|| value.get("value")?.as_f64())?
 }
 
+/// A dimension a part record states, in mm.
+fn dimension(part: &Value, name: &str) -> Option<f64> {
+    millimetres(part.get(name)).filter(|v| v.is_finite() && *v > 0.0)
+}
+
 fn mm(value: f64) -> String {
     format!("{} mm", (value * 10.0).round() / 10.0)
 }
@@ -293,7 +483,7 @@ fn along(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 /// The point of a duct nearest to `p`.
-fn nearest(duct: &Duct, p: [f64; 2]) -> [f64; 2] {
+fn nearest(duct: &DuctUse, p: [f64; 2]) -> [f64; 2] {
     let (d, v) = (
         [duct.to[0] - duct.from[0], duct.to[1] - duct.from[1]],
         [p[0] - duct.from[0], p[1] - duct.from[1]],
@@ -307,16 +497,38 @@ fn nearest(duct: &Duct, p: [f64; 2]) -> [f64; 2] {
     [duct.from[0] + t * d[0], duct.from[1] + t * d[1]]
 }
 
-/// Read a layout against the assembly it belongs to. The result is the
-/// layout with every position resolved, and one finding per rail and per
-/// wire where positions are dimensions. A layout made for another assembly
-/// is refused. An instance it places that this build does not contain is
-/// listed and otherwise left out.
+/// A rectangle on the panel, as left, top, right, bottom.
+type Rect = [f64; 4];
+
+/// The panel a body of this size covers at `at`, turned by `rotation`.
+fn footprint(at: [f64; 2], width: f64, height: f64, rotation: Option<f64>) -> Rect {
+    let turn = rotation.unwrap_or(0.0).to_radians();
+    let (c, s) = (turn.cos().abs(), turn.sin().abs());
+    let (w, h) = (width * c + height * s, width * s + height * c);
+    [
+        at[0] - w / 2.0,
+        at[1] - h / 2.0,
+        at[0] + w / 2.0,
+        at[1] + h / 2.0,
+    ]
+}
+
+fn overlap(a: &Rect, b: &Rect) -> bool {
+    a[0] < b[2] - EPSILON && b[0] < a[2] - EPSILON && a[1] < b[3] - EPSILON && b[1] < a[3] - EPSILON
+}
+
+/// Read a layout against the assembly it belongs to, with the part records
+/// it names resolved in `parts`. The result is the layout with every
+/// position resolved, and one finding per rail, one for the panel and one
+/// per wire where positions are dimensions. A layout made for another
+/// assembly is refused. An instance it places that this build does not
+/// contain is listed and otherwise left out.
 pub fn arrange(
     design: &Design,
     conductors: &[Conductor],
     path: &str,
     layout: &Layout,
+    parts: &BTreeMap<String, Value>,
 ) -> Result<(Arrangement, Vec<Finding>), LayoutError> {
     let index = design.index();
     let Some(stated) = index.instance(path).and_then(assembly) else {
@@ -339,18 +551,177 @@ pub fn arrange(
             ));
         }
     }
+    let resolved = |reference: &String| -> Result<Value, LayoutError> {
+        parts.get(reference).cloned().ok_or_else(|| {
+            LayoutError(format!(
+                "the part {reference} was not resolved from its library"
+            ))
+        })
+    };
     let named = |full: &str| {
         full.strip_prefix(path)
             .map_or(full, |rest| rest.trim_start_matches('/'))
             .to_owned()
     };
-    let width = |instance: &Instance| {
-        let part = aspect::<Part>(instance, "part").ok().flatten()?;
-        millimetres(part.0.get("width"))
+    let size = |instance: &Instance| {
+        let part = aspect::<Part>(instance, "part").ok().flatten();
+        let value = part.map(|part| Value::Object(part.0.into_iter().collect()));
+        let of = |name| value.as_ref().and_then(|part| dimension(part, name));
+        (of("width"), of("height"))
     };
 
     let mut absent = vec![];
     let mut placed = BTreeMap::new();
+    let mut items = vec![];
+    let mut findings = vec![];
+    let mut rails = BTreeMap::new();
+    let mut fill: Vec<(String, Outcome, Vec<String>, String)> = vec![];
+
+    // A rail is packed from its left end in the order its parts are listed:
+    // each starts where the one before it ends, so a position on a rail is
+    // never authored and two parts on one rail cannot overlap.
+    for (id, rail) in &layout.rails {
+        let part = rail.part.as_ref().map(resolved).transpose()?;
+        // A rail's catalogue width is its profile, across the run.
+        let profile = part
+            .as_ref()
+            .and_then(|part| dimension(part, "width"))
+            .unwrap_or(RAIL_PROFILE);
+        let mut offset = 0.0;
+        let mut holds = vec![];
+        let mut used = Some(0.0);
+        let mut unsized_: Option<String> = None;
+        let mut count = 0;
+        for held in &rail.holds {
+            let width = match held {
+                Held::Gap { gap } => {
+                    offset += gap;
+                    continue;
+                }
+                Held::Instance(relative) => {
+                    let full = format!("{path}/{relative}");
+                    let Some(instance) = index.instance(&full) else {
+                        absent.push(format!(
+                            "{relative} is on rail {id}, and {path} does not contain it"
+                        ));
+                        continue;
+                    };
+                    let (width, height) = size(instance);
+                    let left = offset;
+                    let centre = [rail.at[0] + left + width.unwrap_or(0.0) / 2.0, rail.at[1]];
+                    placed.insert(
+                        full.clone(),
+                        Placed {
+                            at: centre,
+                            rotation: None,
+                            rail: Some(id.clone()),
+                            offset: Some(left),
+                            width,
+                            height,
+                            on: vec![],
+                        },
+                    );
+                    holds.push(full.clone());
+                    if width.is_none() && unsized_.is_none() {
+                        unsized_ = Some(full);
+                    }
+                    width
+                }
+                Held::Item { part, name } => {
+                    count += 1;
+                    let record = resolved(part)?;
+                    let (width, height) =
+                        (dimension(&record, "width"), dimension(&record, "height"));
+                    let item = name.clone().unwrap_or_else(|| format!("{id}.{count}"));
+                    items.push(Item {
+                        id: item.clone(),
+                        part: record,
+                        rail: id.clone(),
+                        offset,
+                        at: [rail.at[0] + offset + width.unwrap_or(0.0) / 2.0, rail.at[1]],
+                        width,
+                        height,
+                    });
+                    holds.push(item.clone());
+                    if width.is_none() && unsized_.is_none() {
+                        unsized_ = Some(item);
+                    }
+                    width
+                }
+            };
+            used = used.zip(width).map(|(u, w)| u + w);
+            offset += width.unwrap_or(0.0);
+        }
+        let used = used.map(|u| (u * 1000.0).round() / 1000.0);
+        let subjects = || {
+            let instances: Vec<String> = holds
+                .iter()
+                .filter(|h| h.starts_with(path))
+                .cloned()
+                .collect();
+            if instances.is_empty() {
+                vec![path.to_owned()]
+            } else {
+                instances
+            }
+        };
+        // Each outcome is about the parts that caused it.
+        let label = |held: &str| {
+            if held.starts_with(path) {
+                named(held)
+            } else {
+                held.to_owned()
+            }
+        };
+        let (outcome, about, message) = if let Some(at) = &unsized_ {
+            (
+                Outcome::Insufficient,
+                if at.starts_with(path) {
+                    vec![at.clone()]
+                } else {
+                    subjects()
+                },
+                format!(
+                    "{} is on rail {id} and its part states no width, so what follows it is not placed where it is",
+                    label(at)
+                ),
+            )
+        } else if offset > rail.length + EPSILON {
+            let last = holds.last().map(|h| label(h)).unwrap_or_default();
+            (
+                Outcome::Fail,
+                subjects(),
+                format!(
+                    "what rail {id} holds ends {} along it, with {last}, and the rail is {} long",
+                    mm(offset),
+                    mm(rail.length)
+                ),
+            )
+        } else {
+            (
+                Outcome::Pass,
+                subjects(),
+                format!(
+                    "rail {id} holds {} parts in {} of {}",
+                    holds.len(),
+                    mm(offset),
+                    mm(rail.length)
+                ),
+            )
+        };
+        fill.push((id.clone(), outcome, about, message));
+        rails.insert(
+            id.clone(),
+            RailUse {
+                at: rail.at,
+                length: rail.length,
+                part,
+                profile,
+                holds,
+                used,
+            },
+        );
+    }
     for (relative, placement) in &layout.placements {
         let full = format!("{path}/{relative}");
         // A sheet that is configured builds without some of what its layout
@@ -361,27 +732,136 @@ pub fn arrange(
             ));
             continue;
         };
-        let at = match (&placement.at, &placement.rail) {
-            (Some(at), _) => *at,
-            (None, Some(rail)) => {
-                let rail = &layout.rails[rail];
-                [rail.at[0] + placement.offset.unwrap_or(0.0), rail.at[1]]
-            }
-            (None, None) => unreachable!("a parsed placement has a point or a rail"),
-        };
+        let (width, height) = size(instance);
         placed.insert(
             full,
             Placed {
-                at,
+                at: placement.at,
                 rotation: placement.rotation,
-                rail: placement.rail.clone(),
-                width: width(instance),
+                rail: None,
+                offset: None,
+                width: width.filter(|_| layout.measured()),
+                height: height.filter(|_| layout.measured()),
+                on: vec![],
             },
         );
     }
+    let mut ducts = BTreeMap::new();
+    for (id, duct) in &layout.ducts {
+        let part = duct.part.as_ref().map(resolved).transpose()?;
+        let width = match (&part, duct.width) {
+            (_, Some(width)) => width,
+            (Some(part), None) => dimension(part, "width")
+                .ok_or_else(|| LayoutError(format!("duct {id}'s part states no width")))?,
+            (None, None) => unreachable!("a parsed duct has a part or a width"),
+        };
+        let length =
+            ((duct.to[0] - duct.from[0]).powi(2) + (duct.to[1] - duct.from[1]).powi(2)).sqrt();
+        ducts.insert(
+            id.clone(),
+            DuctUse {
+                from: duct.from,
+                to: duct.to,
+                width,
+                length,
+                part,
+            },
+        );
+    }
+    for (id, outcome, subjects, message) in fill {
+        findings.push(Finding::new(
+            &index,
+            "rail-fill",
+            format_args!("{path}#{id}"),
+            outcome,
+            subjects,
+            message,
+        ));
+    }
+
+    // A part mounted into others, a bridge in the blocks it commons, is
+    // where they are. Every pin of it is joined by mounting, and the parts
+    // on the other side of those joins are placed, so its place is theirs:
+    // the layout never states it and never has to.
+    if layout.measured() {
+        let mut on_net: HashMap<&str, Vec<&str>> = HashMap::new();
+        for port in &design.ports {
+            on_net
+                .entry(port.net.as_str())
+                .or_default()
+                .push(port.instance.as_str());
+        }
+        let construction = |instance: &Instance| -> Option<BTreeSet<String>> {
+            let record = design.types.get(instance.ty.as_ref()?)?;
+            let pins = record.get("construction")?.as_array()?;
+            Some(
+                pins.iter()
+                    .filter_map(|pin| pin.as_str().map(str::to_owned))
+                    .collect(),
+            )
+        };
+        let mut fitted = vec![];
+        for instance in (design.instances.iter())
+            .filter(|i| i.kind == InstanceKind::Component && owner(&index, &i.path) == Some(path))
+            .filter(|i| !placed.contains_key(&i.path))
+        {
+            let Some(mounted) = construction(instance) else {
+                continue;
+            };
+            let ports: Vec<_> = design
+                .ports
+                .iter()
+                .filter(|p| p.instance == instance.path)
+                .collect();
+            if ports.is_empty() || ports.iter().any(|p| !mounted.contains(&p.name)) {
+                continue;
+            }
+            let mut hosts: Vec<String> = (ports.iter())
+                .flat_map(|p| on_net.get(p.net.as_str()).into_iter().flatten())
+                .filter(|host| **host != instance.path && placed.contains_key(**host))
+                .map(|host| (*host).to_owned())
+                .collect();
+            hosts.sort();
+            hosts.dedup();
+            if hosts.is_empty() {
+                continue;
+            }
+            let spans: Vec<_> = hosts.iter().map(|h| &placed[h]).collect();
+            let left = spans
+                .iter()
+                .map(|p| p.at[0] - p.width.unwrap_or(0.0) / 2.0)
+                .fold(f64::INFINITY, f64::min);
+            let right = spans
+                .iter()
+                .map(|p| p.at[0] + p.width.unwrap_or(0.0) / 2.0)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let y = spans.iter().map(|p| p.at[1]).sum::<f64>() / spans.len() as f64;
+            let rail = spans[0]
+                .rail
+                .clone()
+                .filter(|r| spans.iter().all(|p| p.rail.as_ref() == Some(r)));
+            let (width, height) = size(instance);
+            fitted.push((
+                instance.path.clone(),
+                Placed {
+                    at: [(left + right) / 2.0, y],
+                    rotation: None,
+                    rail,
+                    offset: None,
+                    width: width.or(Some(right - left)),
+                    height,
+                    on: hosts,
+                },
+            ));
+        }
+        placed.extend(fitted);
+    }
+
     // The nearest placed thing an instance is, or is part of.
+    // A fitted part is where its hosts are and takes no wire of its own.
     let place_of = |instance: &str| {
         (placed.iter())
+            .filter(|(_, p)| p.on.is_empty())
             .filter(|(at, _)| within(instance, at))
             .max_by_key(|(at, _)| at.len())
             .map(|(at, placed)| (at.as_str(), placed))
@@ -394,91 +874,204 @@ pub fn arrange(
     let mut unplaced: Vec<String> = (design.instances.iter())
         .filter(|i| owner(&index, &i.path) == Some(path))
         .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
-        .filter(|i| !inside_conductor(&i.path) && place_of(&i.path).is_none())
+        .filter(|i| !inside_conductor(&i.path) && !placed.keys().any(|at| within(&i.path, at)))
         .map(|i| i.path.clone())
         .collect();
     unplaced.sort();
 
-    let mut findings = vec![];
-    let mut rails = BTreeMap::new();
-    for (id, rail) in &layout.rails {
-        let mut holds: Vec<(&str, &Placed)> = (placed.iter())
-            .filter(|(_, p)| p.rail.as_deref() == Some(id))
-            .map(|(at, p)| (at.as_str(), p))
-            .collect();
-        holds.sort_by(|a, b| a.1.at[0].total_cmp(&b.1.at[0]));
-        let widths: Option<Vec<f64>> = holds.iter().map(|(_, p)| p.width).collect();
-        let used = widths.map(|widths| (widths.iter().sum::<f64>() * 1000.0).round() / 1000.0);
-        let offset = |p: &Placed| p.at[0] - rail.at[0];
-        let end = |p: &Placed| offset(p) + p.width.unwrap_or(0.0);
-        let all = || {
-            holds
-                .iter()
-                .map(|(at, _)| (*at).to_owned())
-                .collect::<Vec<_>>()
-        };
-        // Each outcome is about the parts that caused it.
-        let (outcome, subjects, message) = if let Some((at, _)) =
-            holds.iter().find(|(_, p)| p.width.is_none())
-        {
-            let message = format!("{} is on rail {id} and its part states no width", named(at));
-            (Outcome::Insufficient, vec![(*at).to_owned()], message)
-        } else if let Some(pair) = holds
-            .windows(2)
-            .find(|pair| end(pair[0].1) > offset(pair[1].1) + 1e-6)
-        {
-            let message = format!(
-                "on rail {id}, {} is {} wide from {} and {} starts at {}",
-                named(pair[0].0),
-                mm(pair[0].1.width.unwrap_or(0.0)),
-                mm(offset(pair[0].1)),
-                named(pair[1].0),
-                mm(offset(pair[1].1))
-            );
-            (
-                Outcome::Fail,
-                vec![pair[0].0.to_owned(), pair[1].0.to_owned()],
-                message,
-            )
-        } else if let Some((at, p)) = holds.last().filter(|(_, p)| end(p) > rail.length + 1e-6) {
-            let message = format!(
-                "{} ends {} along rail {id}, which is {} long",
-                named(at),
-                mm(end(p)),
-                mm(rail.length)
-            );
-            (Outcome::Fail, vec![(*at).to_owned()], message)
-        } else {
-            let message = format!(
-                "rail {id} holds {} parts in {} of {}",
-                holds.len(),
-                mm(used.unwrap_or(0.0)),
-                mm(rail.length)
-            );
-            let subjects = if holds.is_empty() {
-                vec![path.to_owned()]
-            } else {
-                all()
+    // Everything mounted has to be on the panel, and nothing mounted may be
+    // where something else is: a part on another rail, a duct, a rail it is
+    // not snapped onto.
+    if layout.measured() && (layout.panel.is_some() || !rails.is_empty() || !ducts.is_empty()) {
+        let mut bodies: Vec<(String, Option<Rect>, Option<&str>)> = vec![];
+        // What a body does not state, said for the ones that leave it out.
+        let mut missing: Vec<String> = vec![];
+        let mut body =
+            |name: String, at, width: Option<f64>, height: Option<f64>, rotation, rail| {
+                let lacks = match (width, height) {
+                    (Some(_), Some(_)) => None,
+                    (Some(_), None) => Some("height"),
+                    (None, Some(_)) => Some("width"),
+                    (None, None) => Some("width or height"),
+                };
+                if let Some(lacks) = lacks {
+                    missing.push(format!("{name} states no {lacks}"));
+                }
+                let rect = width
+                    .zip(height)
+                    .map(|(w, h)| footprint(at, w, h, rotation));
+                bodies.push((name, rect, rail));
             };
-            (Outcome::Pass, subjects, message)
+        for (at, p) in placed.iter().filter(|(_, p)| p.on.is_empty()) {
+            body(
+                named(at),
+                p.at,
+                p.width,
+                p.height,
+                p.rotation,
+                p.rail.as_deref(),
+            );
+        }
+        for item in &items {
+            body(
+                item.id.clone(),
+                item.at,
+                item.width,
+                item.height,
+                None,
+                Some(item.rail.as_str()),
+            );
+        }
+        let mut fixed: Vec<(String, Rect, Option<&str>)> = vec![];
+        for (id, rail) in &rails {
+            let half = rail.profile / 2.0;
+            fixed.push((
+                format!("rail {id}"),
+                [
+                    rail.at[0],
+                    rail.at[1] - half,
+                    rail.at[0] + rail.length,
+                    rail.at[1] + half,
+                ],
+                Some(id.as_str()),
+            ));
+        }
+        for (id, duct) in &ducts {
+            let half = duct.width / 2.0;
+            let rect = [
+                duct.from[0].min(duct.to[0])
+                    - if duct.from[1] == duct.to[1] {
+                        0.0
+                    } else {
+                        half
+                    },
+                duct.from[1].min(duct.to[1])
+                    - if duct.from[0] == duct.to[0] {
+                        0.0
+                    } else {
+                        half
+                    },
+                duct.from[0].max(duct.to[0])
+                    + if duct.from[1] == duct.to[1] {
+                        0.0
+                    } else {
+                        half
+                    },
+                duct.from[1].max(duct.to[1])
+                    + if duct.from[0] == duct.to[0] {
+                        0.0
+                    } else {
+                        half
+                    },
+            ];
+            fixed.push((format!("duct {id}"), rect, None));
+        }
+        let mut clashes = vec![];
+        let mut outside = vec![];
+        if let Some(panel) = &layout.panel {
+            let plate = [0.0, 0.0, panel.width, panel.height];
+            let inside = |r: &Rect| {
+                r[0] >= plate[0] - EPSILON
+                    && r[1] >= plate[1] - EPSILON
+                    && r[2] <= plate[2] + EPSILON
+                    && r[3] <= plate[3] + EPSILON
+            };
+            for (name, rect, _) in &bodies {
+                if rect.is_some_and(|r| !inside(&r)) {
+                    outside.push(name.clone());
+                }
+            }
+            for (name, rect, _) in &fixed {
+                if !inside(rect) {
+                    outside.push(name.clone());
+                }
+            }
+        }
+        let sized: Vec<_> = bodies
+            .iter()
+            .filter_map(|(n, r, rail)| r.map(|r| (n, r, *rail)))
+            .collect();
+        for (i, (a, ra, _)) in sized.iter().enumerate() {
+            for (b, rb, _) in &sized[i + 1..] {
+                if overlap(ra, rb) {
+                    clashes.push(format!("{a} and {b}"));
+                }
+            }
+            for (f, rf, rail) in &fixed {
+                // A part is snapped onto its own rail; any other is in its way.
+                let own = rail.is_some() && sized[i].2 == *rail;
+                if !own && overlap(ra, rf) {
+                    clashes.push(format!("{a} and {f}"));
+                }
+            }
+        }
+        for (i, (a, ra, _)) in fixed.iter().enumerate() {
+            for (b, rb, _) in &fixed[i + 1..] {
+                if overlap(ra, rb) {
+                    clashes.push(format!("{a} and {b}"));
+                }
+            }
+        }
+        let panel = layout.panel.as_ref().map(|p| {
+            format!(
+                "the {} × {} panel",
+                mm(p.width).trim_end_matches(" mm"),
+                mm(p.height)
+            )
+        });
+        let (outcome, message) = if !outside.is_empty() || !clashes.is_empty() {
+            let mut said = vec![];
+            if !outside.is_empty() {
+                said.push(format!(
+                    "{} {} past the edge of {}",
+                    outside.join(", "),
+                    if outside.len() == 1 {
+                        "reaches"
+                    } else {
+                        "reach"
+                    },
+                    panel.clone().unwrap_or_default()
+                ));
+            }
+            if !clashes.is_empty() {
+                said.push(format!("{} overlap", clashes.join("; ")));
+            }
+            (Outcome::Fail, said.join("; "))
+        } else if !missing.is_empty() {
+            (
+                Outcome::Insufficient,
+                format!(
+                    "{}, so whether {} is not known",
+                    missing.join(", "),
+                    if layout.panel.is_some() {
+                        "everything fits the panel without overlapping"
+                    } else {
+                        "anything overlaps"
+                    }
+                ),
+            )
+        } else {
+            let count =
+                |n: usize, noun: &str| format!("{n} {noun}{}", if n == 1 { "" } else { "s" });
+            (
+                Outcome::Pass,
+                format!(
+                    "{}, {} and {} fit {} without overlapping",
+                    count(bodies.len(), "part"),
+                    count(rails.len(), "rail"),
+                    count(ducts.len(), "duct"),
+                    panel.unwrap_or_else(|| "the layout".into())
+                ),
+            )
         };
         findings.push(Finding::new(
             &index,
-            "rail-fill",
-            format_args!("{path}#{id}"),
+            "panel-fit",
+            path,
             outcome,
-            subjects,
+            vec![path.to_owned()],
             message,
         ));
-        rails.insert(
-            id.clone(),
-            RailUse {
-                at: rail.at,
-                length: rail.length,
-                holds: holds.iter().map(|(at, _)| (*at).to_owned()).collect(),
-                used,
-            },
-        );
     }
 
     // A wire between two placed parts has a length to cover: straight along
@@ -527,7 +1120,7 @@ pub fn arrange(
             };
             let direct = along(a.1.at, b.1.at);
             let shared = a.1.rail.is_some() && a.1.rail == b.1.rail;
-            let ducted = (layout.ducts.values())
+            let ducted = (ducts.values())
                 .map(|duct| {
                     let (enter, leave) = (nearest(duct, a.1.at), nearest(duct, b.1.at));
                     along(a.1.at, enter) + along(enter, leave) + along(leave, b.1.at)
@@ -565,10 +1158,11 @@ pub fn arrange(
     let arrangement = Arrangement {
         assembly: path.to_owned(),
         measured: layout.measured(),
-        enclosure: layout.enclosure.clone(),
+        panel: layout.panel.clone(),
         rails,
-        ducts: layout.ducts.clone(),
+        ducts,
         placed,
+        items,
         unplaced,
         absent,
         estimates,
@@ -593,4 +1187,59 @@ pub fn annotate(design: &mut Design, arrangements: &[Arrangement]) {
             instance.derive("length", json!({"value": rounded, "unit": "mm"}), TOOL);
         }
     }
+}
+
+/// One line of an assembly's bill that its layout adds: mounting hardware
+/// that is no instance, with where each piece of it is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mounted {
+    pub part: Value,
+    /// Where each piece is: a rail or duct by its id, or an item by its id
+    /// with the rail and offset it sits at.
+    pub at: Vec<String>,
+    /// For what is bought by length, rails and ducts, the length of each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lengths: Vec<f64>,
+}
+
+/// What an arrangement adds to its assembly's bill: each rail and duct with
+/// a part, by its cut length, and each item on a rail.
+pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
+    let mut lines: Vec<Mounted> = vec![];
+    let mut add = |part: &Value, at: String, length: Option<f64>| match lines
+        .iter_mut()
+        .find(|line| &line.part == part)
+    {
+        Some(line) => {
+            line.at.push(at);
+            line.lengths.extend(length);
+        }
+        None => lines.push(Mounted {
+            part: part.clone(),
+            at: vec![at],
+            lengths: length.into_iter().collect(),
+        }),
+    };
+    for (id, rail) in &arrangement.rails {
+        if let Some(part) = &rail.part {
+            add(part, format!("rail {id}"), Some(rail.length));
+        }
+    }
+    for (id, duct) in &arrangement.ducts {
+        if let Some(part) = &duct.part {
+            add(
+                part,
+                format!("duct {id}"),
+                Some((duct.length * 10.0).round() / 10.0),
+            );
+        }
+    }
+    for item in &arrangement.items {
+        add(
+            &item.part,
+            format!("{} on rail {} at {}", item.id, item.rail, mm(item.offset)),
+            None,
+        );
+    }
+    lines
 }

@@ -1,9 +1,9 @@
 # Reviewing the scoped bill of materials
 
 Open the [showcase](../../out/bom-review/index.html) and choose **BOM**. It sits
-next to Connectivity and Assembly rather than inside them: exactly one view is
-active, and the BOM never claims to be a drawing. **Return to Connectivity** —
-or **Return to Assembly**, whichever drawing you last read — goes back.
+next to Schematic and Layout rather than inside them: exactly one view is
+active, and the BOM never claims to be a drawing. **Return to Schematic** —
+or **Return to Layout**, whichever drawing you last read — goes back.
 
 The example is a small skid: a frame, one cabinet holding a dual-domain valve,
 a flow sensor, a bolt and repeated connectors, and a harness inside that cabinet

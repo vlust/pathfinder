@@ -42,7 +42,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 # Python/Starlark keywords and constructor metadata cannot be pin parameters.
 _RESERVED = ["name", "pins", "nets", "tag", "purpose", "datasheet", "part", "attributes",
     "aspects", "symbol", "representations", "mating", "model", "device", "conductor",
-    "pin_aliases", "type"]
+    "pin_aliases", "type", "accessories"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
     "if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or", "pass",
@@ -127,7 +127,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
                   conductor = None, aspects = {}, separates = False, construction = [],
-                  landing = {}, states = {}):
+                  landing = {}, states = {}, accessories = {}):
     """Define a component type.
 
     `pins` maps a constructor parameter to a domain (`Net`, `Line`) or to a
@@ -145,6 +145,10 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     power contacts between bus terminals, the foot that clips a PE block to
     its rail. `landing` says what each pin a wire lands on takes, as
     `Landing(...)` from specs.star, keyed by pin parameter or marking.
+
+    `accessories` names the parts a family needs beside it that have no
+    connectivity of their own, by role: `{"end-cover": D_ST_2_5}` is what
+    closes a row of these blocks on a rail. A cabinet layout fits them.
 
     `states` names the part's switchable states with their as-shipped value,
     `{"open": True}`. Each is a bool attribute an instance may set, a hand
@@ -257,6 +261,11 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         landed[physical] = spec
     if landed:
         record["landing"] = landed
+    if type(accessories) != "dict" or not all([type(k) == "string" and type(v) == "dict" and "kind" in v
+                                              for k, v in accessories.items()]):
+        fail(type_name + ": accessories maps a role, such as \"end-cover\", to a part record")
+    if accessories:
+        record["accessories"] = _copy(accessories)
     if schema:
         record["attributes"] = schema
     if datasheet != None:

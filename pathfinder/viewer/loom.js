@@ -186,7 +186,7 @@ const PFLoom = (() => {
     return {x: px, y: py + (n[1] > .3 ? 8 : n[1] < -.3 ? 0 : 4), "text-anchor": anchor};
   }
 
-  // Called by the Assembly dispatch with the capability it already resolved, so
+  // Called by the Layout dispatch with the capability it already resolved, so
   // the sheet never has to decide whether it is the right drawing for a scope.
   function render(ctx, ticket, capability) {
     const canvas = PFUI.$("canvas"), merged = capability.idx, scope = ctx.scope;
@@ -412,7 +412,7 @@ const PFLoom = (() => {
       : "This authored layout contains no placements or routes.");
     ctx.notice(notices.join(" · "));
     ctx.status("");
-    ctx.finish(ticket, {view: "assembly", provider, availability: capability.availability,
+    ctx.finish(ticket, {view: "layout", provider, availability: capability.availability,
       sections: String(loom.sections.length)});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll:true});
   }

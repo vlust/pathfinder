@@ -23,7 +23,7 @@
   // The view is the question being asked and the domains are which connection
   // domains answer it. Both belong to the reader rather than to a scope: moving
   // into a cabinet changes the object under study, never the question.
-  const VIEWS = {connectivity: "Connectivity", assembly: "Assembly", bom: "BOM", validation:"Validation"};
+  const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", validation:"Validation"};
   // A drawing that cannot be opened stays in the toolbar and says why. None
   // is switched off: where hardware sits comes from the formboard or layout
   // file beside a sheet, and a scope without one says so itself.
@@ -31,7 +31,7 @@
   const reportProviders = {bom:PFBom, validation:PFValidation};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
-  let view = "connectivity", lastDrawing = "connectivity", domains = new Set(PF.DOMAINS);
+  let view = "schematic", lastDrawing = "schematic", domains = new Set(PF.DOMAINS);
   // One viewport per drawing of one scope in one domain set. A table's scroll
   // and a sheet's pan answer to different gestures, so they never share a slot.
   const viewports = new Map();
@@ -131,7 +131,7 @@
   function viewProjection() {
     const mask = domainMask();
     if (!lastProjection || lastProjection.scope !== scope || lastProjection.mask !== mask)
-      lastProjection = Object.assign(PF.projectConnectivity(drawingIndex(),scope,domains),{scope,mask});
+      lastProjection = Object.assign(PF.projectSchematic(drawingIndex(),scope,domains),{scope,mask});
     return lastProjection;
   }
   const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
@@ -167,7 +167,7 @@
     get lastDrawing() { return lastDrawing; },
     get changesOnly() { return changesOnly; },
     // Whether any drawing reads a layout. None does until the files are read.
-    get layouts() { return !Object.hasOwn(UNAVAILABLE, "assembly"); },
+    get layouts() { return !Object.hasOwn(UNAVAILABLE, "layout"); },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, conductors: highlightConductors,
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
@@ -215,6 +215,13 @@
     } else if (selected.kind === "boundary") {
       // A boundary access survives a rebuild when the design still resolves it.
       if (!merged.boundaries.has(selected.id)) selected = {kind:"instances", id:scope};
+    } else if (selected.kind === "mounting") {
+      // A rail, a duct or a bracket survives a rebuild when the layout still has it.
+      const arranged = merged.arrangements.get(selected.scope);
+      const [what, id] = selected.id.split(/:(.*)/s);
+      const kept = what === "rail" ? arranged?.rails?.[id] : what === "duct" ? arranged?.ducts?.[id]
+        : arranged?.items?.find(item => item.id === id);
+      if (!kept) selected = {kind:"instances", id:scope};
     } else if (selected.kind === "section" || selected.kind === "branch") {
       // A run of harness survives a rebuild when the layout still declares it.
       const loom = PF.loom(merged, scope);
@@ -237,6 +244,7 @@
     // drawn: selecting CAB-1's connector from the stand root selects CAB-1.
     if (selected.kind === "boundary") return merged.boundaries.get(selected.id)?.scope || scope;
     if (selected.kind === "section" || selected.kind === "branch") return scope;
+    if (selected.kind === "mounting") return selected.scope;
     if (selected.kind === "connection") {
       const socket = lastProjection?.sockets.get(selected.edge?.a);
       const box = socket && !socket.box.startsWith("@boundary") && !socket.box.startsWith("junction:") ? socket.box : scope;
@@ -457,10 +465,10 @@
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas(); scrollTreeTo(path);
   }
   // Opening something by double-click goes to a drawing of it. A part with no
-  // assembly to show — a cable, a splice — would open on an empty page, so it
-  // opens on its connectivity, which is the drawing it does have.
+  // layout to show — a cable, a splice — would open on an empty page, so it
+  // opens on its schematic, which is the drawing it does have.
   function open(path) {
-    if (view === "assembly" && PFAssembly.capability(ctx, path).provider === "none") view = lastDrawing = "connectivity";
+    if (view === "layout" && PFLayout.capability(ctx, path).provider === "none") view = lastDrawing = "schematic";
     enter(path);
   }
   // Changing the view changes the question, never the answer already found: the
@@ -622,7 +630,7 @@
     // has to be put back on it or the keyboard loses its place mid-gesture.
     if (restore) document.querySelector(
       `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
-    const capability = view === "assembly" ? PFAssembly.capability(ctx, scope) : null;
+    const capability = view === "layout" ? PFLayout.capability(ctx, scope) : null;
     renderViewContext(capability);
     renderLegend(capability);
   }
@@ -639,7 +647,7 @@
     // Wire colours are authored material, painted when the electrical domain is
     // read on its own. Beside fluidic lines the domain colour is what tells the
     // two apart, so the combined view draws every electrical connection in it.
-    const wired = domains.has("electrical") && view === "connectivity";
+    const wired = domains.has("electrical") && view === "schematic";
     const coloured = wired && !domains.has("fluidic");
     document.querySelector(".legend-domain.electrical").textContent =
       coloured ? "Wire colours · grey if unspecified" : "Electrical";
@@ -647,15 +655,15 @@
     $("legend-logical").classList.toggle("domain-ink", wired && !coloured);
     // The schematic shows the key for a contact that joins only in a state
     // when it draws one; no other view draws one.
-    if (view !== "connectivity") $("legend-conditional").hidden = true;
+    if (view !== "schematic") $("legend-conditional").hidden = true;
     // A legend names what is actually on the sheet, so which representation
-    // Assembly chose decides which physical keys are worth showing.
+    // Layout chose decides which physical keys are worth showing.
     $("legend-route").hidden = capability?.provider !== "loom";
     // A carrier key is earned by a carrier being drawn in that colour. Naming
     // a pipe on a sheet with no pipe on it would be a claim about the design.
     const carriers = capability?.provider === "interconnections" ? capability.plan.carriers : [];
     const inks = new Set(carriers.map(carrier => {
-      const material = PFAssembly.material(ctx, carrier);
+      const material = PFLayout.material(ctx, carrier);
       return material === "pipe" ? "pipe" : carrier.kind === "harness" ? "harness" : material;
     }));
     for (const ink of ["harness", "wiring", "pipe"]) $(`legend-${ink}`).hidden = !inks.has(ink);
@@ -688,7 +696,7 @@
       shownViewport = null;
       return reportProviders[view].render(ctx, ticket);
     }
-    if (view === "assembly") return PFAssembly.render(ctx, ticket);
+    if (view === "layout") return PFLayout.render(ctx, ticket);
     await PFSchematic.render(ctx, ticket);
   }
   $("show-all-domains").addEventListener("click",()=>setDomains(PF.DOMAINS));

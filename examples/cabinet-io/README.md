@@ -88,12 +88,15 @@ eight conductors and a screen, not one potential — so nothing here records
 which controller the block is on or in what order the terminals communicate.
 The sheet does not say where anything sits either. That is
 [`cabinet.layout.json`](cabinet.layout.json), a file of its own beside the
-cabinet's sheet: two rails, a duct, the EtherCAT block on one rail in bus
-order and strip X1 on the other. Because it is measured, it gives every
+cabinet's sheet: a 600 × 400 mm plate with two Phoenix NS 35 rails, three
+ducts, the EtherCAT block on one rail in bus order and strip X1 on the other,
+each held by CLIPFIX end brackets. Because it is measured, it gives every
 derived wire its length (a stated length would be held against the way it has
-to go), and `pf check` adds up each rail from the parts' datasheet widths. The end cap states no width, so its
-rail's fill is reported as not known.
+to go), `pf check` adds up each rail from the parts' datasheet widths and holds
+every part against the plate and its neighbours, and the Layout view draws it
+to scale. The end cap states a width and no height, so whether the panel is
+clear is reported as not known. The rails, ducts and brackets are on the
+cabinet's bill.
 
-Nor does it select the strip's accessories. A built strip needs end and
-intermediate plates, marking strips, and end stops, and the parts list here has
-none of them.
+The strip's own accessories are still not selected: WAGO's end and
+intermediate plates and marking strips are not on the bill.

@@ -27,7 +27,7 @@ showcase** tasks.
 
 ## What is connected
 
-| Assembly | Hardware and purpose |
+| Layout | Hardware and purpose |
 | --- | --- |
 | CAB-1 | Beckhoff EK1100, EL3204 RTD input, EL3054 current input, EL2008 outputs, EL1008 inputs, EL9187 return distribution, EL9011 end cap; WAGO TOPJOB S blocks, fuse holder and jumper; individual cabinet wire cuts |
 | W-FIELD-1 | Three Phoenix Contact screw connector plugs, two Belden 9842 paired/screened cables, a generic four-core actuator cable, two drain-bond wires, earth stud and sleeve; trunk and fan-out layout |
@@ -54,17 +54,23 @@ explicit in `cabinet.star`, and differ from JB terminal numbering.
 
 ## Five-minute tour
 
-1. Start in **Assembly** at the root: CAB-1 and JB-1 appear as boxes joined
+1. Start in **Layout** at the root: CAB-1 and JB-1 appear as boxes joined
    by W-FIELD-1, with individual field cables reaching the instruments and
    valves. Select a harness run to inspect it; double-click to open its loom.
-   The overview is a schematic arrangement, not a measured installation layout.
-   In **Connectivity**, follow TT-101 contact **1**. Open JB-1, W-FIELD-1,
+   This overview between the assemblies is an arrangement, not a measured
+   installation layout; inside CAB-1 and JB-1 the layout is measured.
+   In **Schematic**, follow TT-101 contact **1**. Open JB-1, W-FIELD-1,
    and CAB-1: the trace reaches K2 point **1**, crossing field cable W101,
    X2.1, harness W1, the mated connector, cabinet wire and terminal.
-2. In CAB-1 choose **Assembly**. Select K2's physical terminal points, then
-   open X10/X and inspect its mating and wire-entry faces. Switch back to
-   Connectivity; selection continues to refer to the same graph ports.
-3. In W-FIELD-1 choose **Assembly**. Follow X1 contact **1** through S1,
+2. In CAB-1 choose **Layout**: the 500 × 440 mm mounting plate to scale,
+   with its NS 35 rails, wiring ducts, end brackets and the three COMBICON
+   wall connectors, every part at its datasheet size. Select K2's terminal
+   points on its face, then open X10/X and inspect its mating and wire-entry
+   faces. Select a rail or a bracket to see its part: mounting hardware is on
+   the cabinet's bill and in no schematic. Switch back to Schematic;
+   selection continues to refer to the same graph ports. JB-1's Layout is its
+   one rail of field terminals.
+3. In W-FIELD-1 choose **Layout**. Follow X1 contact **1** through S1,
    TRUNK and S4. Inspect W1 for pairs, shield, drain and cut length. The
    route totals 5000 mm; the baseline cut is 5500 mm.
 4. At the root toggle Electrical and Fluidic independently. FV-201 and VV-202
@@ -110,7 +116,7 @@ Field instruments, process equipment, enclosures, actuator cable and hook-up
 wire are generic specifications. Supply is an external 24 V boundary. Fuse and
 switch states, PLC logic, EtherCAT communication order, protective measures,
 rail accessories, strain relief, and released installation geometry are outside
-this example. Assembly positions are drawing coordinates, not measurements.
+this example. Layout positions are drawing coordinates, not measurements.
 The fuse holder deliberately separates its two potentials. See the
 [hardware catalogue](../../libraries/hardware/README.md) for existing Beckhoff,
 WAGO and Belden sources and the [authoring guide](../../docs/authoring.md) for

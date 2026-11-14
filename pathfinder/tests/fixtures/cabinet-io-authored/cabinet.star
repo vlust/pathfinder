@@ -78,10 +78,10 @@ EL9011("K7")
 # One wire per connection, because that is what is in the cabinet. A terminal
 # point named in two places is not the same thing as a wire between them.
 Positive("W-F1", a = fuse.p2, b = positive.p1, length = mm(90))
-Positive("W-K1", a = positive.p2, b = coupler.us_p, length = mm(180))
-Positive("W-K2", a = positive.p3, b = coupler.up_p, length = mm(180))
-Return("W-K3", a = zero[1].p2, b = coupler.us_n, length = mm(180))
-Return("W-K4", a = zero[2].p2, b = coupler.up_n, length = mm(180))
+Positive("W-K1", a = positive.p2, b = coupler.us_p, length = mm(250))
+Positive("W-K2", a = positive.p3, b = coupler.up_p, length = mm(250))
+Return("W-K3", a = zero[1].p2, b = coupler.us_n, length = mm(250))
+Return("W-K4", a = zero[2].p2, b = coupler.up_n, length = mm(250))
 
 # The RTD is a two-wire sensor: both conductors carry the measuring current, so
 # the resistance of this pair is added to the sensor's.

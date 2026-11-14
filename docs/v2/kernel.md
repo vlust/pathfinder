@@ -169,6 +169,7 @@ attached to an instance, stored by the kernel unread.
 | `wiring` | wiring crate | the policy an assembly's unstated wires are derived by |
 | `realized` | wiring crate | what each logical net became: the wires and joints that replaced it, and what each point was on |
 | `terminations` | assemblies crate | how conductor ends are finished: parts applied to a set of ends, optionally at a contact, stated in a module that sees all of them |
+| `layout` | cabinet crate | the policy an assembly's panel is laid out by: its rail, duct and end bracket, and the spacing between them |
 | `library.name` | any library | anything, under a namespaced key |
 
 To the kernel a wire and a two-point terminal are the same thing: two ports

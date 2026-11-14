@@ -468,6 +468,30 @@
     .box.route-placement.glyph:is(.added,.changed) { stroke-width:1.6; }
     .box.route-placement.glyph.removed { stroke-width:1.6; }
     .box.route-placement { fill:var(--paper); stroke-width:1.5; cursor:pointer; }
+    /* The panel sheet is the plate as built, in millimetres. Mounting
+       hardware is drawn quietly, in the plate's own greys; parts are drawn in
+       the colour they are moulded in, which says what they look like and
+       nothing about what they carry. */
+    .panel-plate { fill:var(--paper); stroke:var(--frame); stroke-width:1.5; }
+    .panel-dimension { fill:var(--muted); font:11px var(--sans); }
+    .panel-duct { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
+    .panel-duct-slot { fill:none; stroke:var(--control-line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
+    .panel-rail { fill:var(--sheet); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
+    .panel-rail-slot { fill:none; stroke:var(--control-line); stroke-width:9; stroke-linecap:round; pointer-events:none; }
+    .panel-duct-group.selected .panel-duct,.panel-rail-group.selected .panel-rail,.panel-item-group.selected .panel-item { stroke:var(--ink); stroke-width:2.4; fill:var(--selection); }
+    .panel-item { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
+    .panel-label { fill:var(--ink); font:10px var(--mono); pointer-events:none; }
+    .panel-label.strong { font-weight:650; }
+    .panel-label.quiet { fill:var(--muted); font:9.5px var(--sans); }
+    .box.panel-part { cursor:pointer; stroke-width:max(1px,var(--hairline)); }
+    .box.panel-part.gray { fill:var(--part-gray,#d6d9de); } .box.panel-part.blue { fill:var(--part-blue,#7fa6dc); }
+    .box.panel-part.earth { fill:var(--part-earth,#b9cf5a); } .box.panel-part.black { fill:var(--part-black,#55595f); }
+    .box.panel-part.red { fill:var(--part-red,#d9655b); } .box.panel-part.green { fill:var(--part-green,#5f9e6e); }
+    .box.panel-part.black + .panel-label,.box.panel-part.black ~ text { fill:#f2f2f2; }
+    .box.panel-part.unsized { stroke-dasharray:4 3; fill:transparent; }
+    .box.panel-part.bridge { fill-opacity:.85; }
+    .box.panel-part.highlight { stroke:var(--ink); stroke-width:2.4; }
+    :root[data-theme=dark] { --part-gray:#5b5f66; --part-blue:#2f5f9e; --part-earth:#6f7f2a; --part-black:#2a2c30; --part-red:#9e3a33; --part-green:#2f6b3c; }
     .legend-domain.route { color:var(--muted); }
     .legend-domain.route::before { height:7px; border:1.5px solid var(--loom-edge); background:var(--loom-jacket); border-radius:4px; }
     /* A carrier key names a kind of run, not a domain: it appears only on a
@@ -679,7 +703,7 @@
     </aside>
     <main>
       <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Assembly breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks where wires connect; wires that cross without a dot are not connected.</p></div></details></div>
+      <div class="toolbar"><nav id="breadcrumb" aria-label="Scope breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks where wires connect; wires that cross without a dot are not connected.</p></div></details></div>
       <div class="view-toolbar">
         <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><span class="view-track"><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span></span>
         <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
@@ -687,7 +711,7 @@
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
       <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain conditional" id="legend-conditional" hidden>Joins only in a state</span><span class="legend-domain route" id="legend-route" hidden>Harness bundle</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
-      <section id="components" aria-label="Assembly diagram"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
+      <section id="components" aria-label="Drawing"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
       <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>
     </main>
@@ -714,7 +738,8 @@ __PF_ELK_LICENSE__
   <script>__PF_INSPECTOR_JS__</script>
   <script>__PF_SCHEMATIC_JS__</script>
   <script>__PF_LOOM_JS__</script>
-  <script>__PF_ASSEMBLY_JS__</script>
+  <script>__PF_PANEL_JS__</script>
+  <script>__PF_LAYOUT_JS__</script>
   <script>__PF_BOM_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_APP_JS__</script>

@@ -31,14 +31,36 @@ const PFBom = (() => {
     // They are no instance: each is named by the ends it finishes and the
     // contact it is made at, as `pf bom` names it, and points at the wire
     // of its first end, which is where it is found and filtered.
+    // The one point each conductor end lands on, where it lands on one: where
+    // a ferrule stated before its ends were landed ends up.
+    const landing = new Map();
+    for (const conductor of idx.design.derived?.conductors || [])
+      for (const end of [conductor.a, conductor.b])
+        if (end?.lands?.length === 1) landing.set(`${conductor.instance}:${end.name}`, end.lands[0]);
     for (const termination of idx.design.derived?.terminations || []) {
       const ends = termination.ends || [], at = termination.at || null, first = ends[0] || at;
+      const points = ends.map(end => landing.get(end));
+      const fittedAt = at || (points.length && points.every(point => point && point === points[0]) ? points[0] : null);
       if (!first) continue;
       const path = idx.ports.get(first)?.instance || first.slice(0, first.lastIndexOf(":"));
       const label = at ? `${ends.join(" + ")} at ${at}` : ends.join(" + ");
       for (const part of termination.parts || [])
-        items.push({path, assembly: termination.assembly, part, tag: label, termination: {label, form: termination.form, ends, at},
+        items.push({path, assembly: termination.assembly, part, tag: label, termination: {label, form: termination.form, ends, at, fittedAt},
           domains: domains.has(path) ? [...domains.get(path)].sort() : [], length: null});
+    }
+    // Mounting hardware is on the bill of the assembly whose layout places
+    // it, and is no instance either: a rail or a duct by its cut length, a
+    // bracket by where it sits. Each is named by its place in the layout.
+    const mm = value => `${Math.round(value * 10) / 10} mm`;
+    for (const arranged of idx.design.derived?.arrangements || []) {
+      const add = (part, label, where, length = null) => part && items.push({path: arranged.assembly,
+        assembly: arranged.assembly, part, tag: label, mounting: {label, where}, domains: [], length});
+      for (const [id, rail] of Object.entries(arranged.rails || {}))
+        add(rail.part, `rail ${id}`, `${mm(rail.length)} cut`, rail.length);
+      for (const [id, duct] of Object.entries(arranged.ducts || {}))
+        add(duct.part, `duct ${id}`, `${mm(duct.length)} cut`, Math.round(duct.length * 10) / 10);
+      for (const item of arranged.items || [])
+        add(item.part, item.id, `on rail ${item.rail} at ${mm(item.offset)}`);
     }
     cache.set(idx, items); return items;
   }
@@ -46,8 +68,9 @@ const PFBom = (() => {
   function summarize(items) {
     const measured = items.filter(item => item.length !== null);
     const known = measured.reduce((sum, item) => sum + item.length, 0);
-    return {quantity: items.length, instances: items.filter(item => !item.termination).map(item => item.path),
-      terminations: items.filter(item => item.termination).map(item => item.termination.label), items,
+    return {quantity: items.length, instances: items.filter(item => !item.termination && !item.mounting).map(item => item.path),
+      terminations: items.filter(item => item.termination).map(item => item.termination.label),
+      mounted: items.filter(item => item.mounting).map(item => item.mounting.label), items,
       total_length: items.length && measured.length === items.length ? {value: known, unit: "mm"} : null,
       known_length: measured.length ? {value: known, unit: "mm"} : null,
       missing_lengths: items.length - measured.length};
@@ -59,15 +82,20 @@ const PFBom = (() => {
     // Parts finishing conductor ends are a row of their own beside the same
     // part recorded as an instance: one is fitted, the other is stocked.
     for (const item of items) {
-      const id = model.stable([scope, item.assembly, item.part, ...(item.termination ? ["termination"] : [])]);
-      if (!groups.has(id)) groups.set(id, {id, assembly: item.assembly, part: item.part, termination: !!item.termination, items: []});
+      const id = model.stable([scope, item.assembly, item.part, ...(item.termination ? ["termination"] : []),
+        ...(item.mounting ? ["mounting"] : [])]);
+      if (!groups.has(id)) groups.set(id, {id, assembly: item.assembly, part: item.part, termination: !!item.termination,
+        mounting: !!item.mounting, items: []});
       groups.get(id).items.push(item);
     }
-    const order = item => item.termination?.label ?? item.path;
-    return {fullCount: all.filter(item => !item.termination).length, count: items.filter(item => !item.termination).length,
+    const order = item => item.termination?.label ?? item.mounting?.label ?? item.path;
+    const instance = item => !item.termination && !item.mounting;
+    return {fullCount: all.filter(instance).length, count: items.filter(instance).length,
+      mountingCount: all.filter(item => item.mounting).length,
       terminationCount: all.filter(item => item.termination).length,
       neutralCount: items.filter(item => !item.domains.length).length,
       rows: [...groups.values()].map(row => ({id: row.id, assembly: row.assembly, part: row.part, termination: row.termination,
+        mounting: row.mounting,
         ...summarize(row.items.sort((a,b) => order(a).localeCompare(order(b))))}))};
   }
   const title = part => [part.manufacturer, part.mpn, part.kind].filter(Boolean).join(" · ") || "Recorded part";
@@ -80,7 +108,7 @@ const PFBom = (() => {
     const rows = new Map(), empty = () => summarize([]);
     for (const [name, data] of [["previous", before], ["current", now]]) for (const item of data.rows) {
       if (!rows.has(item.id)) rows.set(item.id, {id: item.id, assembly: item.assembly, part: item.part,
-        termination: item.termination, current: empty(), previous: empty()});
+        termination: item.termination, mounting: item.mounting, current: empty(), previous: empty()});
       rows.get(item.id)[name] = item;
     }
     for (const row of rows.values()) {
@@ -112,7 +140,7 @@ const PFBom = (() => {
   };
   function csv(data, rows) {
     const header = ["Assembly", "Part", "Specification", "Quantity", "Total length (mm)",
-      "Known subtotal (mm)", "Instances without length", "Domains", "Instances", "Tags", "Terminations"];
+      "Known subtotal (mm)", "Instances without length", "Domains", "Instances", "Tags", "Terminations", "Mounted"];
     if (data.comparison) header.push("Previous quantity", "Quantity delta", "Previous total length (mm)",
       "Length delta (mm)", "Previous instances");
     const records = rows.map(row => {
@@ -120,8 +148,9 @@ const PFBom = (() => {
       const domains = [...new Set([...current.items, ...previous.items].flatMap(item => item.domains.length ? item.domains : ["unclassified"]))].sort();
       const values = [row.assembly, title(row.part), specification(row.part), current.quantity,
         current.total_length?.value, current.known_length?.value, current.missing_lengths, domains.join("; "),
-        current.instances.join("; "), current.items.filter(item => !item.termination).map(item => item.tag).join("; "),
-        current.terminations.join("; ")];
+        current.instances.join("; "), current.items.filter(item => !item.termination && !item.mounting).map(item => item.tag).join("; "),
+        current.terminations.join("; "), current.items.filter(item => item.mounting)
+          .map(item => `${item.mounting.label}: ${item.mounting.where}`).join("; ")];
       if (data.comparison) values.push(previous.quantity, row.delta, previous.total_length?.value,
         row.lengthDelta, previous.instances.join("; "));
       return values;
@@ -163,17 +192,19 @@ const PFBom = (() => {
     }, "report-action");
     download.dataset.reportFocus = "export";
     controls.append(label, direction, download,
-      button(`Return to ${ctx.lastDrawing === "assembly" ? "Assembly" : "Connectivity"}`,
+      button(`Return to ${ctx.lastDrawing === "layout" ? "Layout" : "Schematic"}`,
         () => ctx.setView(ctx.lastDrawing), "report-action"));
-    const shown = rows.reduce((sum,row) => sum + (row.termination ? 0 : row.current.quantity), 0);
+    const shown = rows.reduce((sum,row) => sum + (row.termination || row.mounting ? 0 : row.current.quantity), 0);
     const finishing = rows.reduce((sum,row) => sum + (row.termination ? row.current.quantity : 0), 0);
+    const mounting = rows.reduce((sum,row) => sum + (row.mounting ? row.current.quantity : 0), 0);
     const summary = el("p", `${shown} of ${data.current.fullCount} recorded part instances shown` +
       (data.current.terminationCount ? ` · ${finishing} of ${countText(data.current.terminationCount, "termination part")}` : "") +
+      (data.current.mountingCount ? ` · ${mounting} of ${countText(data.current.mountingCount, "mounting part")}` : "") +
       ` · ${countText(rows.length, "row")}` +
       (data.comparison ? ` · Previous scope: ${data.previous.fullCount} recorded part instances` : ""), "report-summary");
     summary.setAttribute("role", "status");
     host.append(heading, controls, summary);
-    host.appendChild(el("p", "Includes this scope and nested assemblies. Unclassified material stays visible under domain filters. Only explicitly recorded Parts are counted, and the parts each termination fits to conductor ends.", "hint"));
+    host.appendChild(el("p", "Includes this scope and nested assemblies. Unclassified material stays visible under domain filters. Only explicitly recorded Parts are counted, the parts each termination fits to conductor ends, and the mounting hardware each layout places.", "hint"));
     const notices = [];
     if (!ctx.domains.size) notices.push("No connection domains selected; unclassified material remains visible.");
     if (data.current.count < data.current.fullCount || data.previous.count < data.previous.fullCount)
@@ -213,6 +244,7 @@ const PFBom = (() => {
         name.appendChild(el("div", [...domains.map(PFUI.domainLabel), ...(neutral ? ["Unclassified material"] : [])].join(" · "), "hint"));
         const sources = row.current.quantity ? row.current.items : row.previous.items;
         name.appendChild(el("div", row.termination ? `Finishes ${sources.map(item => ends(item.termination, ctx.scope)).join(", ")}`
+          : row.mounting ? `Mounting · ${sources.map(item => item.mounting.label).join(", ")}`
           : sources.map(item => `${relative(item.path, ctx.scope)}${item.tag !== item.path.split("/").at(-1) ? ` (${item.tag})` : ""}`).join(", "), "bom-sources"));
         tr.append(name, el("td",String(row.current.quantity)), el("td",lengthText(row.current)));
         if (data.comparison) tr.append(el("td",String(row.previous.quantity)), el("td",deltaText(row.delta)),
@@ -239,6 +271,13 @@ const PFBom = (() => {
     if (data.comparison) panel.appendChild(el("p",`${row.previous.quantity} previous · ${lengthText(row.previous)} · Quantity change ${deltaText(row.delta)}`));
     panel.appendChild(el("pre",JSON.stringify(row.part,null,2)));
     if (row.termination) return inspectTerminations(ctx, row, selection.scope, data.comparison);
+    if (row.mounting) {
+      const list = el("ul", undefined, "record-list");
+      for (const item of row.current.items.length ? row.current.items : row.previous.items)
+        list.appendChild(el("li", `${item.mounting.label} · ${item.mounting.where}`));
+      panel.append(el("p", `Mounting hardware of ${relative(row.assembly, selection.scope)}: placed by its layout, in no schematic.`, "hint"), list);
+      return;
+    }
     const paths = [...new Set([...row.current.instances, ...row.previous.instances])].sort();
     const list = el("ul",undefined,"record-list");
     for (const path of paths) {
@@ -277,6 +316,13 @@ const PFBom = (() => {
       if (ctx.current.instances.has(one.path)) {
         const locate = button("Locate", () => ctx.locateInstance(one.path)); locate.dataset.locateInstance = one.path;
         item.appendChild(locate);
+      }
+      // Where it ends up: the component whose contact the end lands in.
+      const host = one.termination.fittedAt && ctx.current.ports.get(one.termination.fittedAt)?.instance;
+      if (host) {
+        const open = button(`Fitted at ${relative(host, scope)}`, () => ctx.select("instances", host), "link");
+        open.dataset.bomFittedAt = host;
+        item.appendChild(open);
       }
       list.appendChild(item);
     }

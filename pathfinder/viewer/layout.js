@@ -1,17 +1,17 @@
-/* The Assembly view: which physical objects are here and how they connect.
+/* The Layout view: which physical objects are here, where, and how they connect.
  *
- * Assembly is a question, not a drawing. A harness answers it with its authored
+ * Layout is a question, not a drawing. A harness answers it with its authored
  * loom, a scope whose equipment declares external access answers it with an
- * interconnection overview, and a scope with nothing recorded answers it by
- * saying so. This module decides which representation applies and hands the
+ * interconnection overview, a cabinet with a measured layout answers it at
+ * scale, and a scope with nothing recorded answers it by saying so. This module decides which representation applies and hands the
  * sheet to it; it never decides whether the question may be asked, because a
- * scope with no layout still has an assembly.
+ * scope with no layout file still has hardware somewhere.
  *
  * Nothing on the overview is measured. It arranges equipment so its boundaries
  * can be read and clicked; no distance there is a length, and two marks near
  * each other assert nothing about what is joined to what.
  */
-const PFAssembly = (() => {
+const PFLayout = (() => {
   const {svg, activate, short, localName} = PFUI;
   const elk = new ELK();
   const HEADER = 62, ROW = 36, TAB = 13, GAP = 18, BRANCH = 9;
@@ -23,6 +23,12 @@ const PFAssembly = (() => {
     // An authored layout is a claim about where hardware sits. It outranks an
     // arrangement the viewer invented to make the boundaries readable.
     const idx = ctx.snapshotFor("instances", scope), instance = idx.instances.get(scope);
+    // A measured layout is the panel as it is built, drawn to scale. Only a
+    // layout in millimetres is one: positions on a drawing are not sizes.
+    const arranged = idx.arrangements.get(scope);
+    if (arranged?.measured && !idx.harnesses.has(scope))
+      return {provider: "panel", availability: arranged.unplaced?.length ? "partial" : "ready",
+        label: "Panel layout · to scale", provenance: arranged.source || "Authored layout", arranged, idx};
     const loom = PF.loom(idx, scope);
     if (loom) {
       const routed = loom.sections.length || loom.points.some(point => point.kind === "branch") ||
@@ -54,10 +60,10 @@ const PFAssembly = (() => {
       return {provider: "none", availability: "unavailable", label: "Board layout not available",
         reason: "Board layout not available. No board placement, pad, track, or layer mapping has been imported."};
     // A cable is what runs between places and is not one itself: it has no
-    // assembly to open, and what it is made of is its connectivity.
+    // layout to open, and what it is made of is in its schematic.
     if (PF.carries(idx, scope))
-      return {provider: "none", availability: "unavailable", label: "No assembly of its own",
-        reason: `${localName(scope)} is conducting material and nothing else; its conductors are in its connectivity.`};
+      return {provider: "none", availability: "unavailable", label: "No layout of its own",
+        reason: `${localName(scope)} is conducting material and nothing else; its conductors are in its schematic.`};
     // What physically stands here and what runs between it. A scope with
     // nothing to connect has no interconnections to show.
     const plan = PF.interconnect(ctx.merged, scope);
@@ -89,17 +95,18 @@ const PFAssembly = (() => {
 
   function render(ctx, ticket) {
     const chosen = capability(ctx, ctx.scope);
+    if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
     if (["loom", "placements", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
     if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
     // An absent layout is one fact about this scope, not a reason to send the
-    // reader somewhere else: Connectivity is offered, never substituted.
+    // reader somewhere else: Schematic is offered, never substituted.
     PFUI.$("canvas").replaceChildren();
-    PFUI.$("canvas").setAttribute("aria-label", `Assembly of ${ctx.scope}`);
-    ctx.empty(chosen.reason, [{label: "Open Connectivity", action: () => ctx.setView("connectivity")}]);
+    PFUI.$("canvas").setAttribute("aria-label", `Layout of ${ctx.scope}`);
+    ctx.empty(chosen.reason, [{label: "Open Schematic", action: () => ctx.setView("schematic")}]);
     ctx.notice([]);
     ctx.setLayout({width: 400, height: 250});
     ctx.status("");
-    ctx.finish(ticket, {view: "assembly", provider: chosen.provider, availability: chosen.availability});
+    ctx.finish(ticket, {view: "layout", provider: chosen.provider, availability: chosen.availability});
   }
 
   // Equipment, and the carriers that run between it. A harness is drawn as the
@@ -115,7 +122,7 @@ const PFAssembly = (() => {
     // Routes carry their own label and their ends carry access marks, so the
     // arrangement needs room between bodies rather than the tight packing a
     // schematic wants.
-    const graph = {id: "assembly", layoutOptions: {"elk.algorithm": "layered",
+    const graph = {id: "layout", layoutOptions: {"elk.algorithm": "layered",
       "elk.direction": "RIGHT", "elk.spacing.nodeNode": "80",
       "elk.layered.spacing.nodeNodeBetweenLayers": "190", "elk.edgeRouting": "ORTHOGONAL",
       "elk.spacing.edgeNode": "34", "elk.spacing.edgeEdge": "22",
@@ -232,8 +239,8 @@ const PFAssembly = (() => {
     const laid = sided.error ? sided : await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
     if (laid.error) {
-      ctx.status(`Assembly layout failed: ${laid.error.message || laid.error}`);
-      ctx.finish(ticket, {view: "assembly", provider: "interconnections", availability: "error"});
+      ctx.status(`Layout failed: ${laid.error.message || laid.error}`);
+      ctx.finish(ticket, {view: "layout", provider: "interconnections", availability: "error"});
       return;
     }
     canvas.replaceChildren();
@@ -454,7 +461,7 @@ const PFAssembly = (() => {
       "a body plugged into several others is not arranged yet");
     ctx.notice(notices.join(" · "));
     ctx.status("");
-    ctx.finish(ticket, {view: "assembly", provider: "interconnections",
+    ctx.finish(ticket, {view: "layout", provider: "interconnections",
       availability: chosen.availability, carriers: String(plan.carriers.length),
       mates: String(joined.size / 2),
       boundaries: String(canvas.querySelectorAll("[data-boundary]").length)});
@@ -565,4 +572,4 @@ const PFAssembly = (() => {
 
   return {capability, render, accessDomains, material, pairUp};
 })();
-if (typeof module !== "undefined") module.exports = PFAssembly;
+if (typeof module !== "undefined") module.exports = PFLayout;

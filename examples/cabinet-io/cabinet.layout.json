@@ -1,39 +1,102 @@
 {
   "assembly": "CAB-IO",
   "units": "mm",
-  "enclosure": {"width": 600, "height": 400},
-  "rails": {
-    "R1": {"at": [50, 100], "length": 500},
-    "R2": {"at": [50, 200], "length": 500}
+  "panel": {
+    "width": 600,
+    "height": 400
   },
   "ducts": {
-    "D1": {"from": [50, 150], "to": [550, 150], "width": 40}
+    "D1": {
+      "part": "@hardware/phoenix.star:CD_40X60_CUS",
+      "from": [
+        0,
+        20
+      ],
+      "to": [
+        600,
+        20
+      ]
+    },
+    "D2": {
+      "part": "@hardware/phoenix.star:CD_40X60_CUS",
+      "from": [
+        0,
+        190
+      ],
+      "to": [
+        600,
+        190
+      ]
+    },
+    "D3": {
+      "part": "@hardware/phoenix.star:CD_40X60_CUS",
+      "from": [
+        0,
+        360
+      ],
+      "to": [
+        600,
+        360
+      ]
+    }
   },
-  "placements": {
-    "K1": {"rail": "R1", "offset": 0},
-    "K2": {"rail": "R1", "offset": 44},
-    "K3": {"rail": "R1", "offset": 56},
-    "K4": {"rail": "R1", "offset": 68},
-    "K5": {"rail": "R1", "offset": 80},
-    "K6": {"rail": "R1", "offset": 92},
-    "K7": {"rail": "R1", "offset": 104},
-    "X1.1": {"rail": "R2", "offset": 0},
-    "X1.2": {"rail": "R2", "offset": 5.2},
-    "X1.3": {"rail": "R2", "offset": 10.4},
-    "X1.4": {"rail": "R2", "offset": 15.6},
-    "X1.5": {"rail": "R2", "offset": 20.8},
-    "X1.6": {"rail": "R2", "offset": 26},
-    "X1.7": {"rail": "R2", "offset": 31.2},
-    "X1.8": {"rail": "R2", "offset": 36.4},
-    "X1.PE": {"rail": "R2", "offset": 41.6},
-    "X1.F1": {"rail": "R2", "offset": 46.8},
-    "X1.L": {"rail": "R2", "offset": 53},
-    "X1.N1": {"rail": "R2", "offset": 58.2},
-    "X1.N2": {"rail": "R2", "offset": 63.4},
-    "X1.N3": {"rail": "R2", "offset": 68.6},
-    "X1.N4": {"rail": "R2", "offset": 73.8},
-    "X1.N5": {"rail": "R2", "offset": 79}
+  "rails": {
+    "R1": {
+      "part": "@hardware/phoenix.star:NS_35_7_5_PERF",
+      "at": [
+        50,
+        100
+      ],
+      "length": 500,
+      "holds": [
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        },
+        "K1",
+        "K2",
+        "K3",
+        "K4",
+        "K5",
+        "K6",
+        "K7",
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        }
+      ]
+    },
+    "R2": {
+      "part": "@hardware/phoenix.star:NS_35_7_5_PERF",
+      "at": [
+        50,
+        270
+      ],
+      "length": 500,
+      "holds": [
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        },
+        "X1.1",
+        "X1.2",
+        "X1.3",
+        "X1.4",
+        "X1.5",
+        "X1.6",
+        "X1.7",
+        "X1.8",
+        "X1.PE",
+        "X1.F1",
+        "X1.L",
+        "X1.N1",
+        "X1.N2",
+        "X1.N3",
+        "X1.N4",
+        "X1.N5",
+        {
+          "part": "@hardware/phoenix.star:CLIPFIX_35"
+        }
+      ]
+    }
   },
-  "source": "Authored arrangement for the example; not measured from a built cabinet",
-  "doc": "Two 35 mm rails with a wiring duct between them. R1 holds the EtherCAT block in bus order, which the E-bus fixes. R2 holds strip X1 in the order the sheet builds it.\n\nPositions are dimensions, so the wires between the two rails are held to them: each has to cover the way from its block down to the duct, along it, and up to its terminal. The widths that put the blocks side by side are the parts' own, from their datasheets. The enclosure and the jumper bar are not on a rail and are not placed."
+  "source": "Authored arrangement for the example; part sizes are the manufacturers' stated dimensions, not measured from a built cabinet",
+  "doc": "Two NS 35 rails with a wiring duct above, between and below them. R1 holds the EtherCAT block in bus order, which the E-bus fixes. R2 holds strip X1 in the order the sheet builds it. Each strip is held by an end bracket at either end; WAGO's own end plates are not chosen yet, so the strip has none.\n\nNo part on a rail is given an offset: each starts where the one before it ends, from its datasheet width. Positions are dimensions, so the wires between the two rails are held to them: each has to cover the way from its block to the duct between the rails, along it, and on to its terminal. The jumper bar sits in the blocks it commons; the enclosure is not on the panel."
 }

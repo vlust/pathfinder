@@ -1,0 +1,373 @@
+//! The explicit layout: a cabinet's panel as its sheet describes it.
+//!
+//! A sheet states `Panel(Rail(Row(...), Gap(...)), ...)`: which parts stand
+//! on which rail and in what order, never where. This builds exactly that and
+//! derives only the millimetres: positions along each rail come from the
+//! parts' widths as `arrange` already packs them, a rail's spacing from the
+//! tallest part on it, a duct above every rail and below the last, the
+//! policy's end brackets and each family's end cover, and the plate's size
+//! when the sheet does not fix it. Nothing is chosen. A part the panel leaves
+//! out is not placed anywhere; `arrange` lists it, and the `panel`
+//! requirement reports it.
+
+use std::collections::BTreeMap;
+
+use pf_assemblies::{aspect, Part, Requirement, Requirements};
+use pf_ir::{Design, Instance};
+use serde_json::{json, Value};
+
+use crate::{Duct, Held, Layout, LayoutError, Panel, Rail};
+
+/// The requirement a `Panel` is stated as.
+pub const PANEL: &str = "panel";
+
+/// The name the layout records as its source when this solved it.
+pub const SOLVED: &str = "Solved by pf-cabinet from the Panel the sheet states";
+
+/// How the policy's parts are named among the parts a layout resolves.
+const RAIL: &str = "layout-policy:rail";
+const DUCT: &str = "layout-policy:duct";
+const END: &str = "layout-policy:end";
+
+/// A TS 35 profile, where the policy names no rail.
+const PROFILE: f64 = 35.0;
+
+fn millimetres(value: Option<&Value>) -> Option<f64> {
+    let value = value?;
+    (value.get("unit")?.as_str()? == "mm").then(|| value.get("value")?.as_f64())?
+}
+
+fn dimension(part: &Value, name: &str) -> Option<f64> {
+    millimetres(part.get(name)).filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// The layout policy an assembly follows: its own, or its nearest
+/// ancestor's.
+pub fn policy<'a>(design: &'a Design, path: &str) -> Option<&'a Value> {
+    let index = design.index();
+    let mut at = index.instance(path);
+    while let Some(instance) = at {
+        if let Some(policy) = instance.aspects.get("layout") {
+            return Some(policy);
+        }
+        at = instance.parent.as_deref().and_then(|p| index.instance(p));
+    }
+    None
+}
+
+/// The panel an assembly's own sheet states, with its place among the
+/// module's requirements.
+pub fn stated(instance: &Instance) -> Option<(usize, Requirement)> {
+    let stated = aspect::<Requirements>(instance, "requirements")
+        .ok()
+        .flatten()?;
+    stated
+        .0
+        .into_iter()
+        .enumerate()
+        .find(|(_, requirement)| requirement.check == PANEL)
+}
+
+/// What one row is closed with, and by what, as it is read from the panel.
+struct Row {
+    parts: Vec<String>,
+    left: bool,
+    right: bool,
+}
+
+enum Along {
+    Row(Row),
+    Gap(f64),
+}
+
+enum Down {
+    Rail(Vec<Along>),
+    Gap(f64),
+}
+
+/// A bracket or a cover on a rail: held where it sits, as tall as it is.
+/// Its width is how much rail it takes.
+fn accessory(key: &str, part: &Value, holds: &mut Vec<Held>, heights: &mut Vec<f64>) -> f64 {
+    holds.push(Held::Item {
+        part: key.to_owned(),
+        name: None,
+    });
+    heights.extend(dimension(part, "height"));
+    dimension(part, "width").unwrap_or(0.0)
+}
+
+fn refuse<T>(message: impl Into<String>) -> Result<T, LayoutError> {
+    Err(LayoutError(message.into()))
+}
+
+fn read(requirement: &Requirement) -> Result<Vec<Down>, LayoutError> {
+    let gap = |value: &Value| {
+        millimetres(value.get("gap")).ok_or_else(|| LayoutError("a Gap is a length in mm".into()))
+    };
+    let rails = requirement
+        .params
+        .get("rails")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LayoutError("a Panel lists its rails".into()))?;
+    rails
+        .iter()
+        .map(|entry| {
+            if entry.get("gap").is_some() {
+                return Ok(Down::Gap(gap(entry)?));
+            }
+            let along = entry
+                .get("rail")
+                .and_then(Value::as_array)
+                .ok_or_else(|| LayoutError("a Panel takes Rail(...) and Gap(...)".into()))?;
+            along
+                .iter()
+                .map(|item| {
+                    if item.get("gap").is_some() {
+                        return Ok(Along::Gap(gap(item)?));
+                    }
+                    let parts = (item.get("row").and_then(Value::as_array))
+                        .ok_or_else(|| LayoutError("a Rail takes Row(...) and Gap(...)".into()))?
+                        .iter()
+                        .map(|p| p.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| LayoutError("a Row lists parts".into()))?;
+                    let ends = item.get("ends").and_then(Value::as_str).unwrap_or("both");
+                    Ok(Along::Row(Row {
+                        parts,
+                        left: matches!(ends, "both" | "left"),
+                        right: matches!(ends, "both" | "right"),
+                    }))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Down::Rail)
+        })
+        .collect()
+}
+
+/// A layout the sheet described, and the parts it names that are in no
+/// library: the policy's, and the families' covers.
+pub type Solved = (Layout, BTreeMap<String, Value>);
+
+/// Build the layout an assembly's sheet describes, if it describes one,
+/// with the parts it names that are not in any library: the policy's rail,
+/// duct and end bracket, and each family's end cover.
+pub fn solve(design: &Design, path: &str) -> Option<Result<Solved, LayoutError>> {
+    let index = design.index();
+    let instance = index.instance(path)?;
+    let (_, requirement) = stated(instance)?;
+    Some(solve_panel(design, path, &requirement))
+}
+
+fn solve_panel(
+    design: &Design,
+    path: &str,
+    requirement: &Requirement,
+) -> Result<Solved, LayoutError> {
+    let index = design.index();
+    let policy = policy(design, path).cloned().unwrap_or(json!({}));
+    let mm = |name: &str, default: f64| millimetres(policy.get(name)).unwrap_or(default);
+    let (gap, clearance, margin) = (mm("gap", 10.0), mm("clearance", 10.0), mm("margin", 30.0));
+    let spare = policy.get("spare").and_then(Value::as_f64).unwrap_or(0.0);
+    let mut parts = BTreeMap::new();
+    let named = |key: &str| policy.get(key).filter(|v| v.is_object()).cloned();
+    let (rail_part, duct_part, end_part) = (named("rail"), named("duct"), named("end"));
+    for (key, part) in [(RAIL, &rail_part), (DUCT, &duct_part), (END, &end_part)] {
+        if let Some(part) = part {
+            parts.insert(key.to_owned(), part.clone());
+        }
+    }
+    let profile = rail_part
+        .as_ref()
+        .and_then(|p| dimension(p, "width"))
+        .unwrap_or(PROFILE);
+    let duct = duct_part.as_ref().and_then(|p| dimension(p, "width"));
+
+    let size = |path: &str| {
+        let part = index
+            .instance(path)
+            .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
+            .map(|part| Value::Object(part.0.into_iter().collect()));
+        let of = |name| part.as_ref().and_then(|p| dimension(p, name));
+        (of("width"), of("height"))
+    };
+    // A family's end cover is its type's: the type says which part closes a
+    // row of it.
+    let cover = |path: &str| -> Option<(String, Value)> {
+        let ty = index.instance(path)?.ty.as_ref()?;
+        let part = design.types.get(ty)?.get("accessories")?.get("end-cover")?;
+        Some((format!("{ty}:end-cover"), part.clone()))
+    };
+
+    let mut down = read(requirement)?;
+    let mut rails = BTreeMap::new();
+    let mut content = vec![];
+    for item in down.iter_mut() {
+        let Down::Rail(along) = item else { continue };
+        let mut holds = vec![];
+        let mut length = 0.0;
+        let mut heights: Vec<f64> = vec![];
+        let mut after_row = false;
+        for one in along.iter() {
+            let row = match one {
+                Along::Gap(gap) => {
+                    holds.push(Held::Gap { gap: *gap });
+                    length += gap;
+                    after_row = false;
+                    continue;
+                }
+                Along::Row(row) => row,
+            };
+            // Two rows with nothing stated between them keep the policy's gap.
+            if after_row && gap > 0.0 {
+                holds.push(Held::Gap { gap });
+                length += gap;
+            }
+            after_row = true;
+            if row.left {
+                if let Some(end) = &end_part {
+                    length += accessory(END, end, &mut holds, &mut heights);
+                }
+            }
+            for part in &row.parts {
+                let Some(relative) = part.strip_prefix(&format!("{path}/")) else {
+                    return refuse(format!(
+                        "the panel places {part}, which is not part of {path}"
+                    ));
+                };
+                let (width, height) = size(part);
+                holds.push(Held::Instance(relative.to_owned()));
+                length += width.unwrap_or(0.0);
+                heights.extend(height);
+            }
+            if let Some((key, part)) = row.parts.last().and_then(|p| cover(p)) {
+                length += accessory(&key, &part, &mut holds, &mut heights);
+                parts.insert(key, part);
+            }
+            if row.right {
+                if let Some(end) = &end_part {
+                    length += accessory(END, end, &mut holds, &mut heights);
+                }
+            }
+        }
+        let tallest = heights
+            .into_iter()
+            .fold(None, |t: Option<f64>, h| Some(t.map_or(h, |t| t.max(h))));
+        let id = format!("R{}", rails.len() + 1);
+        content.push((id.clone(), length, tallest.unwrap_or(profile)));
+        rails.insert(id, holds);
+    }
+
+    // Along: a rail runs from the margin to the margin. A plate the sheet
+    // fixes sets the length; otherwise the longest rail does, with its
+    // spare share kept free.
+    let plate = requirement.params.get("plate");
+    let fixed =
+        plate.and_then(|p| Some((millimetres(p.get("width"))?, millimetres(p.get("height"))?)));
+    let longest = content.iter().map(|(_, l, _)| *l).fold(0.0, f64::max);
+    let rail_length = match fixed {
+        Some((width, _)) => width - 2.0 * margin,
+        None => (longest / (1.0 - spare) * 10.0).ceil() / 10.0,
+    };
+    let width = rail_length + 2.0 * margin;
+
+    // Down: a duct, then each rail as close under it as its tallest part
+    // allows, then the next duct; a Gap between rails is kept as written.
+    let mut y = 0.0;
+    let mut ducts = BTreeMap::new();
+    let duct_at = |y: &mut f64, ducts: &mut BTreeMap<String, Duct>| {
+        if let Some(w) = duct {
+            let centre = *y + w / 2.0;
+            ducts.insert(
+                format!("D{}", ducts.len() + 1),
+                Duct {
+                    part: Some(DUCT.to_owned()),
+                    from: [0.0, centre],
+                    to: [width, centre],
+                    width: None,
+                },
+            );
+            *y += w;
+        }
+    };
+    duct_at(&mut y, &mut ducts);
+    let mut placed_rails = BTreeMap::new();
+    let mut by_order = content.iter();
+    for item in &down {
+        match item {
+            Down::Gap(gap) => y += gap,
+            Down::Rail(_) => {
+                let (id, _, tallest) = by_order.next().expect("one entry per rail");
+                y += clearance + tallest / 2.0;
+                placed_rails.insert(
+                    id.clone(),
+                    Rail {
+                        part: rail_part.as_ref().map(|_| RAIL.to_owned()),
+                        at: [margin, (y * 10.0).round() / 10.0],
+                        length: rail_length,
+                        holds: rails.remove(id).unwrap_or_default(),
+                    },
+                );
+                y += tallest / 2.0 + clearance;
+                duct_at(&mut y, &mut ducts);
+            }
+        }
+    }
+    let height = fixed.map_or((y * 10.0).ceil() / 10.0, |(_, h)| h);
+    let layout = Layout {
+        assembly: None,
+        units: Some("mm".into()),
+        panel: Some(Panel { width, height }),
+        rails: placed_rails,
+        ducts,
+        placements: BTreeMap::new(),
+        source: Some(SOLVED.into()),
+        doc: None,
+    };
+    // Held to everything a file is held to: a part on two rails, a gap that
+    // is not a length.
+    let checked = layout.checked(false)?;
+    Ok((checked, parts))
+}
+
+/// The order of the parts on each rail, top to bottom, as a layout has them:
+/// what a panel and a pinned file are compared by.
+pub fn rails_of(layout: &Layout) -> Vec<Vec<String>> {
+    let mut rails: Vec<&Rail> = layout.rails.values().collect();
+    rails.sort_by(|a, b| a.at[1].total_cmp(&b.at[1]));
+    rails
+        .iter()
+        .map(|rail| {
+            rail.holds
+                .iter()
+                .filter_map(|held| match held {
+                    Held::Instance(path) => Some(path.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The same, as a panel states it.
+pub fn rails_stated(
+    path: &str,
+    requirement: &Requirement,
+) -> Result<Vec<Vec<String>>, LayoutError> {
+    Ok(read(requirement)?
+        .into_iter()
+        .filter_map(|down| match down {
+            Down::Rail(along) => Some(
+                along
+                    .into_iter()
+                    .filter_map(|one| match one {
+                        Along::Row(row) => Some(row.parts),
+                        Along::Gap(_) => None,
+                    })
+                    .flatten()
+                    .map(|p| p.strip_prefix(&format!("{path}/")).unwrap_or(&p).to_owned())
+                    .collect(),
+            ),
+            Down::Gap(_) => None,
+        })
+        .collect())
+}

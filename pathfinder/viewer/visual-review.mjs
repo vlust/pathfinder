@@ -27,7 +27,7 @@ const captures=[],sheets=[],views=[];
 await page.goto('file://'+root+'/'+input+'/index.html');await ready();
 const styles=await page.locator('style').allTextContents();
 for(const module of design.instances.filter(i=>i.kind==='module')) {
-  await page.locator('[data-view-choice="connectivity"]').click();await ready();
+  await page.locator('[data-view-choice="schematic"]').click();await ready();
   await page.locator('#search').fill(module.path);
   await page.locator(`#results button[data-result-id="${module.path}"]`).click();await ready();
   await page.locator(`#instances button[data-open-instance="${module.path}"]`).click();await ready();
@@ -53,8 +53,8 @@ for(const module of design.instances.filter(i=>i.kind==='module')) {
     sheets.push({scope:module.path,label,svg:capture.sheet});
   }
   // Keep the actual shell around each destination, including unavailable/empty
-  // Assembly states and report filters. A report is never captured as stale SVG.
-  for (const view of ['connectivity','assembly','bom','validation']) {
+  // Layout states and report filters. A report is never captured as stale SVG.
+  for (const view of ['schematic','layout','bom','validation']) {
     await page.locator(`[data-view-choice="${view}"]`).click();await ready();
     await setDomains(PF.DOMAINS);await ready();
     const status=await page.locator('#layout-status').textContent();

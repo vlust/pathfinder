@@ -264,6 +264,65 @@ pub fn evaluate_source(filename: &str, source: &str) -> Result<Evaluation, EvalE
     run(filename, source, &EvaluateOptions::default())
 }
 
+/// What a file outside Starlark names in a library, as JSON data. A layout
+/// file says `"@hardware/phoenix.star:NS_35_7_5_PERF"` for the rail it is
+/// built on: a `load()` path and the name the file exports, resolved from
+/// `origin`, the sheet the file lies beside, exactly as a `load()` in that
+/// sheet would be. A file is evaluated once however many names it gives.
+pub fn library_values(
+    origin: &Path,
+    references: &BTreeSet<String>,
+    options: &EvaluateOptions,
+) -> Result<BTreeMap<String, serde_json::Value>, EvalError> {
+    let origin = absolute(origin);
+    let mut values = BTreeMap::new();
+    if references.is_empty() {
+        return Ok(values);
+    }
+    let roots = ModuleRoots {
+        project_root: absolute(
+            options
+                .project_root
+                .as_deref()
+                .unwrap_or_else(|| origin.parent().unwrap_or(&origin)),
+        ),
+        std_root: absolute(&options.std_root.clone().unwrap_or_else(standard_root)),
+        libraries: library_roots(&origin, options)?,
+    };
+    let build =
+        Build::new("library", "library").map_err(|e| EvalError::new("library", e.to_string()))?;
+    let store = Store::new(build, roots, Attributes::new(), &origin.to_string_lossy())?;
+    for reference in references {
+        let (module, name) = reference.rsplit_once(':').ok_or_else(|| {
+            EvalError::new(
+                reference,
+                "a library reference is a load path and a name, \"@library/file.star:NAME\"",
+            )
+        })?;
+        let path = store
+            .roots
+            .resolve_from_any_root(module, &origin)
+            .map_err(|e| EvalError::new(reference, e.to_string()))?;
+        let loaded = store.load_library(&path, reference)?;
+        let value = loaded.get(name).map_err(|_| {
+            let mut names: Vec<_> = loaded
+                .names()
+                .map(|n| n.as_str().to_owned())
+                .filter(|n| !n.starts_with('_'))
+                .collect();
+            names.sort();
+            EvalError::new(
+                reference,
+                format!("{module} has no {name:?}; it has {}", names.join(", ")),
+            )
+        })?;
+        let json = globals::metadata(value.value(), 0, false)
+            .map_err(|e| EvalError::new(reference, format!("{name} is not data: {e}")))?;
+        values.insert(reference.clone(), json);
+    }
+    Ok(values)
+}
+
 /// The file whose names every other file starts with, when std has one.
 const PRELUDE: &str = "prelude.star";
 

@@ -395,6 +395,27 @@ const PFInspector = (() => {
       authored ? `cut ${quantity(authored)}` : "no cut length authored",
     ].join(" · "), "hint"));
   }
+  // Mounting hardware is no instance: it has no connectivity, so it is in no
+  // schematic. It is a part on its assembly's bill, at a place in the layout.
+  function renderMountingDetail(ctx, panel) {
+    const {what, record} = ctx.selected;
+    panel.replaceChildren();
+    PFUI.$("detail-title").textContent = what;
+    const part = record.part;
+    panel.appendChild(el("p", PFPanel.partName(part), "detail-identity"));
+    const mm = value => `${Math.round(value * 10) / 10} mm`;
+    const where = record.kind === "rail" ? `${mm(record.length)} cut, from (${record.at.join(", ")}) mm; ${record.holds.length} parts on it`
+      : record.kind === "duct" ? `${mm(record.length)} cut, ${mm(record.width)} wide, from (${record.from.join(", ")}) to (${record.to.join(", ")}) mm`
+      : `On rail ${record.rail} at ${mm(record.offset)}`;
+    panel.appendChild(el("p", where, "hint"));
+    panel.appendChild(el("p", "Mounting hardware: on the bill of this assembly, placed by its layout, and in no schematic.", "hint"));
+    if (part) factsTable(panel, "Part", Object.entries(part).filter(([key]) => key !== "datasheet")
+      .map(([key, value]) => [key, typeof value === "object" && value?.unit ? quantity(value) : String(value)]));
+    if (part?.datasheet) {
+      const link = el("a", "Datasheet"); link.href = part.datasheet; link.target = "_blank"; link.rel = "noopener";
+      panel.appendChild(link);
+    }
+  }
   // A run of harness is neither a wire nor a net: it is the bundle a set of
   // conductors travels inside, and it says which cables are in it.
   function renderSectionDetail(ctx, panel) {
@@ -576,6 +597,7 @@ const PFInspector = (() => {
     if (selected.kind === "connection" && selected.edge) return renderConnectionDetail(ctx, panel);
     if (selected.kind === "boundary") return renderBoundaryDetail(ctx, panel);
     if (selected.kind === "section") return renderSectionDetail(ctx, panel);
+    if (selected.kind === "mounting") return renderMountingDetail(ctx, panel);
     if (selected.kind === "branch") return renderBranchDetail(ctx, panel);
     const {kind,id} = selected, record = merged[kind]?.get(id);
     PFUI.$("detail-title").textContent = id; panel.replaceChildren();

@@ -13,6 +13,11 @@ between them.
 
 ## Authoring, layout
 
+> The format below is the one this design was written with. Since 14 Nov a
+> measured layout has a `panel`, rails list what they hold in order with no
+> offsets, and rails, ducts and brackets name library parts; see
+> [decisions.md](../decisions.md), "Schematic and layout; the panel at scale".
+
 ```jsonc
 // cabinet-io.layout.json, owned by pf-cabinet
 {"assembly": "plant/CAB-IO", "units": "mm",

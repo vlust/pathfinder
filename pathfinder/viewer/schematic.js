@@ -1,7 +1,7 @@
 /* The schematic sheet: what is connected to what, laid out by ELK.
  *
- * This drawing answers connectivity. Where the hardware physically sits is the
- * loom's subject, and the two never share a coordinate system — they share the
+ * This drawing answers what is connected to what. Where the hardware physically
+ * sits is the layout's subject, and the two never share a coordinate system — they share the
  * instances, ports, and conductors they are both drawings of.
  */
 const PFSchematic = (() => {
@@ -44,7 +44,7 @@ const PFSchematic = (() => {
     // connections go, the objects the graph classifies in neither stay.
     if (!active.size) messages.unshift("No connection domains are selected, so no connections are drawn.");
     ctx.notice(messages);
-    const label = active.size ? `${[...active].map(domainLabel).join(" and ")} connectivity` : "Connectivity";
+    const label = active.size ? `${[...active].map(domainLabel).join(" and ")} schematic` : "Schematic";
     ctx.empty(projection.boxes.length ? "" :
       active.size ? `Nothing in this scope is connected in the ${[...active].map(domainLabel).join(" or ").toLowerCase()} domain. Try another domain or another module.`
         : "No connection domains are selected, and nothing in this scope is drawn without them.");
@@ -539,7 +539,7 @@ const PFSchematic = (() => {
       }
       PFUI.$("legend-conditional").hidden = !canvas.querySelector(".internal-connection.conditional");
       clearTimeout(slow); ctx.status("");
-      ctx.finish(ticket, {view:"connectivity"});
+      ctx.finish(ticket, {view: "schematic"});
     } catch(error) { clearTimeout(slow); if(!ctx.stale(ticket)) ctx.status(`Layout failed: ${error.message}`); }
   }
   return {render, paintWire, crossings};
