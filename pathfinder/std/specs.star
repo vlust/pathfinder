@@ -59,9 +59,21 @@ _TERMINATIONS = ["bare", "ferrule", "twin-ferrule", "crimp", "lug", "solder"]
 _STRANDINGS = ["solid", "stranded", "fine"]
 
 def Form(termination, stranding = None, conductors = None, gauge = []):
-    """One way a conductor end may be finished to land: `Form("ferrule",
-    stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))])`. A form that puts
-    two conductors into one landing, a twin ferrule, says `conductors = 2`.
+    """One way a conductor end may be finished to land here.
+
+    Args:
+      termination: `bare`, `ferrule`, `twin-ferrule`, `crimp`, `lug` or
+        `solder`.
+      stranding: the stranding it is for: `solid`, `stranded` or `fine`.
+      conductors: how many conductors it puts into one landing, 2 for a twin
+        ferrule.
+      gauge: the sizes it is for, as `Landing` lists them.
+
+    Examples:
+
+    ```python
+    Form("ferrule", stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))])
+    ```
     """
     if termination not in _TERMINATIONS:
         fail("termination must be one of: " + ", ".join(_TERMINATIONS))
@@ -78,21 +90,35 @@ def Form(termination, stranding = None, conductors = None, gauge = []):
         form["gauge"] = _sizes(gauge, "form gauge")
     return form
 
+"""A landing's `insulation` for a clamp that takes any insulation, as
+opposed to one nobody stated.
+"""
 UNLIMITED = "unlimited"
 
 def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms = [], source = None):
     """What one pin takes, as its manufacturer states it, in its own units.
 
-    `gauge` lists conductor sizes: a size as listed (`mm2(0.5)`), or a range
-    (`(mm2(0.25), mm2(4))`, or `(awg(24), awg(12))` either way round).
-    `insulation` is the (smallest, largest) diameter a crimp barrel closes
-    over, or `UNLIMITED` for a clamp that takes any; left out, nobody has
-    said. `conductors` is how many separate conductors the pin takes;
-    `forms` the ways an end may be finished to land here.
+    A terminal block's clamping point and the crimp contact behind a connector
+    cavity are both a landing: the check that verifies a wire and the pass that
+    chooses its ferrule read this one record. What is absent is absent: a
+    check reports it as insufficient, never as a pass.
 
-    A terminal block's clamping point and the crimp contact behind a
-    connector cavity are both a landing: the check that verifies a wire and
-    the pass that chooses its ferrule read this one record.
+    Args:
+      gauge: conductor sizes: a size as listed (`mm2(0.5)`), or a range
+        (`(mm2(0.25), mm2(4))`, or `(awg(24), awg(12))` either way round).
+      insulation: the (smallest, largest) diameter a crimp barrel closes over,
+        or `UNLIMITED` for a clamp that takes any; left out, nobody has said.
+      strip: the strip length, or its (shortest, longest) range, in mm.
+      conductors: how many separate conductors the pin takes.
+      forms: the ways an end may be finished to land here, `Form(...)`.
+      source: where the figures came from: a page, a table.
+
+    Examples:
+
+    ```python
+    POINT = Landing(gauge = [(mm2(0.14), mm2(2.5))], insulation = UNLIMITED,
+        strip = (mm(8), mm(10)), forms = [Form("bare", stranding = "solid")])
+    ```
     """
     if type(conductors) != "int" or conductors < 1:
         fail("conductors must be a positive whole number")
@@ -118,14 +144,31 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
            pinout = {}, source = None):
     """One mating face of a connector, as the `mating` aspect records it.
 
-    `face` lists the pins that meet the other connector. `cavities` names the
-    housing's cavities, one per face pin and in the same order. `mates_with`
-    names face identities, "family/role/key", this housing is stated to mate;
-    `correspondence` maps this housing's cavity to the cavity it meets there.
-    A check requires both ways, because a pairing only one side agrees with
-    is not a pairing. What the contact in each cavity takes is the type's
-    landing table, on the pin behind the cavity; a cavity with none has no
-    contact anybody specified.
+    A check requires both housings to state the pairing, because a pairing only
+    one side agrees with is not a pairing. What the contact in each cavity
+    takes is the type's landing table, on the pin behind the cavity; a cavity
+    with none has no contact anybody specified.
+
+    Args:
+      face: the pins that meet the other connector.
+      family: the connector family, as its manufacturer names it.
+      role: `plug` or `receptacle`.
+      key: the keying, where the family has several.
+      shell: the shell size or style.
+      cavities: the housing's cavities, one per face pin, in the same order.
+      mates_with: face identities, `face_id(...)`, this housing is stated to mate.
+      correspondence: this housing's cavity to the cavity it meets there.
+      gender: `male` or `female`.
+      pinout: the contact designations a generic housing was allocated.
+      source: where the statement came from.
+
+    Examples:
+
+    ```python
+    mating = Mating(face = ["face.1", "face.2"], family = "demo-4", role = "plug",
+        cavities = ["1", "2"], mates_with = [face_id("demo-4", "receptacle")],
+        correspondence = {"1": "1", "2": "2"})
+    ```
     """
     if type(face) != "list" or not face or not all([type(pin) == "string" and pin for pin in face]):
         fail("a mating face needs the list of pins that mate")
@@ -160,7 +203,19 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
     return stated
 
 def face_id(family, role, key = None):
-    """The name a compatible housing has to use in its `mates_with`."""
+    """The name a compatible housing has to use in its `mates_with`.
+
+    Args:
+      family: the connector family.
+      role: `plug` or `receptacle`.
+      key: the keying; `-` when there is none.
+
+    Examples:
+
+    ```python
+    face_id("demo-4", "receptacle", "A")  # "demo-4/receptacle/A"
+    ```
+    """
     if role not in _ROLES:
         fail("housing role must be one of: " + ", ".join(_ROLES))
     return "%s/%s/%s" % (family, role, key if key != None else "-")

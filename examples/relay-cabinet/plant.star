@@ -6,6 +6,23 @@
 The cabinet takes single-phase mains and makes its own 24 V. Which terminal
 point a circuit lands on is inside the cabinet; the field knows the cable and
 the strip it lands on.
+
+Every part is a library type or part record read from its manufacturer's
+page: Phoenix PT push-in blocks, a QUINT4 supply, a PT 4-HESI fuse, four
+PLC-RSC relays, Beckhoff EK1100, EL1008, EL2008 and EL9011, on NS 35 rails
+and CD ducts. No wire is stated: `lib/wiring.star` derives every wire from
+the potentials, 0.75 mm2 and ferruled; the field cables' ferrules are stated
+here, the sheet that sees both ends of each cable.
+
+There is no layout file. The cabinet's `Panel` says which rail each part is
+on, in what order, with which gaps, on a 400 x 520 mm plate; `pf-cabinet`
+derives every millimetre from the datasheets, and `lib/layout.star` is the
+project's rail, duct and bracket.
+
+Not known: the EL9011 states no height, so the panel fit is insufficient.
+Phoenix lists no terminal markings for the relay or the supply; the types use
+A1/A2, 11/12/14 and L/N/PE, +/- as the devices are marked. No enclosure is
+selected.
 """
 load("//lib/interfaces.star", "Ac230", "DigitalIn24V", "Switched24V")
 load("@hardware/process.star", "LimitSwitch", "NormallyClosedSolenoid")
@@ -44,4 +61,4 @@ def field(i):
 terminate(Ferrule(FERRULE_05, on = [cab.in1, cab.in2, cab.in3, cab.in4,
                                     cab.out1, cab.out2, cab.out3, cab.out4]))
 
-Skid(name = "RELAY-STAND")
+System(name = "RELAY-STAND")

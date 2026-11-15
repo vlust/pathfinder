@@ -16,19 +16,32 @@ landing the screen end.
 Call this through `Cable` in @pf/generics.star for a generic cable sized by
 an interface, or through `CableType` in @pf/harness.star for a product.
 """
+"""The interface the cable carries: one conductor per field."""
 ITF = config(Interface)
+"""Each field's conductor: `{"id": ..., "kind": "core" | "screen", ...}`,
+its attributes, and for a screen its `drain`.
+"""
 conductors = config(dict)
+"""The cut length, every conductor's."""
 length = config(mm)
+"""The cable's part record, beside `kind = "cable"`."""
 part = config(dict, default = {})
+"""What this cable is for, shown under its name."""
 purpose = config(str, default = None)
+"""The cable's tag on drawings."""
 tag = config(str, default = None)
+"""An overall screen that is no field's conductor, with ends of its own."""
 screen = config(dict, default = None)
+"""The interface instance end A lands on."""
 A = io(ITF)
+"""The interface instance end B lands on."""
 B = io(ITF)
 
 # An overall screen that is not one of the interface's circuits has ends of
 # its own, declared only when the cable has one.
+"""What the overall screen's end A lands on, when there is one."""
 aS = io(Net, optional = True) if screen != None else None
+"""What the overall screen's end B lands on, when there is one."""
 bS = io(Net, optional = True) if screen != None else None
 
 _PINS = {"a": {"domain": "electrical"}, "b": {"domain": "electrical"}}

@@ -1,0 +1,527 @@
+//! The build: the one place that says what runs in which order ([`build`]),
+//! the file it writes ([`Built`], rendered by [`render_html`]), and the
+//! reports read from it ([`verdict`], [`bom`], [`cutlist`], [`connections`],
+//! [`netlist`]), and what a project can use ([`library`]).
+//!
+//! A sheet is evaluated by `pf-eval`; what lies beside it is read by
+//! [`layouts`]; [`build`] places each cabinet's parts, derives its wires,
+//! finishes their ends, measures every assembly and checks the design. Each
+//! assembly crate is handed the assemblies of its kind, by the one table in
+//! [`AssemblyCrate::of`], and each check crate says which requirements it
+//! verifies. [`load`] does all of it for a sheet or a saved build.
+mod files;
+mod html;
+mod reports;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use pf_aspects::{
+    conductors, mates, potentials, terminations, unverified, AspectError, Conductor, Finding, Mate,
+    Potential, Termination,
+};
+use pf_cabinet::{Arrangement, Layout, LayoutError};
+use pf_eval::Diagnostic;
+use pf_harness::FormboardError;
+use pf_harness::Harness;
+use pf_ir::{Boundary, IrError};
+use serde::Serialize;
+use serde_json::Value;
+
+pub use files::{
+    formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
+};
+pub use html::{render_html, render_html_against};
+pub use reports::{bom, connections, cutlist, library, netlist, summary, verdict};
+
+// What a reader of a build names: its records, its words and its findings,
+// and how two builds differ.
+pub use pf_aspects::{Domain, Outcome};
+pub use pf_ir::{diff, Design, Instance, Node, Provenance};
+pub use pf_wiring::Lock;
+
+use files::{absent, apply_inputs, kind_of};
+
+/// What every consumer derives from a design, written beside the records so
+/// that a viewer which cannot run a derivation still has its answer. It is
+/// recomputed on every build and ignored when a saved design is loaded, so it
+/// can never become input that contradicts the records it came from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Derived {
+    /// Ports joined transitively through nets.
+    pub nodes: Vec<Node>,
+    /// Each node cut at the parts that separate it, a fuse: what a net class
+    /// belongs to.
+    pub potentials: Vec<Potential>,
+    /// Where each module's io is reached, inside and outside.
+    pub boundaries: Vec<Boundary>,
+    /// Every instance that says it is a conductor, with what each of its
+    /// two ends lands on.
+    pub conductors: Vec<Conductor>,
+    /// Mated connector pairs, as the wiring has them.
+    pub mates: Vec<Mate>,
+    /// How every conductor end is finished, stated or derived, with its ends
+    /// resolved and the assembly that builds it, whose bill its parts are on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub terminations: Vec<Termination>,
+    /// Each cabinet that has a layout, with its positions
+    /// resolved and the lengths its wires have to cover.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arrangements: Vec<Arrangement>,
+    /// Each harness that has a formboard, with the route of everything in it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<Harness>,
+    /// What every check engine present concluded. With none present, that is
+    /// each stated requirement, reported as not verified.
+    pub findings: Vec<Finding>,
+    /// What the sheets warned about while they evaluated.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// A build's one output: the design and what was derived from it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Built {
+    #[serde(flatten)]
+    pub design: Design,
+    /// The layout files read beside the sheets, as authored. They are input
+    /// like the records are, so a saved build derives the same answers.
+    #[serde(skip_serializing_if = "Layouts::is_empty")]
+    pub layouts: Layouts,
+    pub derived: Derived,
+}
+
+#[derive(Debug)]
+pub enum BuildError {
+    Ir(IrError),
+    Aspect(AspectError),
+    /// A formboard that does not fit its harness, with the file's name.
+    Formboard(String, FormboardError),
+    /// A layout that does not fit its assembly, with the file's name.
+    Layout(String, LayoutError),
+    /// A wiring policy this build could not apply.
+    Wiring(pf_wiring::WiringError),
+    /// A wiring lock that cannot be read, with the file's name.
+    Lock(String, String),
+    /// A layout or formboard file beside a sheet whose kind no crate lays
+    /// out that way, with the file's name.
+    Misplaced(String, String),
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BuildError::Ir(error) => error.fmt(f),
+            BuildError::Aspect(error) => error.fmt(f),
+            BuildError::Formboard(file, error) => write!(f, "{file}: {error}"),
+            BuildError::Layout(file, error) => write!(f, "{file}: {error}"),
+            BuildError::Wiring(error) => error.fmt(f),
+            BuildError::Lock(file, error) => write!(f, "{file}: {error}"),
+            BuildError::Misplaced(file, error) => write!(f, "{file}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+/// The layout an assembly is laid out by, with the parts it names resolved:
+/// the file beside its sheet, which is what someone pinned, or else the
+/// `Panel` its sheet states, solved. The file's name labels what it says.
+fn layout_of(
+    design: &Design,
+    layouts: &Layouts,
+    assembly: &pf_ir::Instance,
+) -> Result<Option<(pf_cabinet::solve::Solved, String)>, BuildError> {
+    let sheet = assembly.ty.as_deref().unwrap_or_default();
+    if let Some(layout) = layouts.placements.get(sheet) {
+        let pinned = (layout.clone(), layouts.parts.clone());
+        return Ok(Some((pinned, layout_name(sheet))));
+    }
+    match pf_cabinet::solve::solve(design, &assembly.path) {
+        None => Ok(None),
+        Some(solved) => {
+            let (layout, parts) =
+                solved.map_err(|error| BuildError::Layout(sheet.to_owned(), error))?;
+            Ok(Some(((layout, parts), sheet.to_owned())))
+        }
+    }
+}
+
+/// What the `Panel` an assembly's sheet states says about the layout it
+/// got: every part on a rail when the panel was solved, the same rails in
+/// the same order when a file pinned it.
+fn panel_finding(
+    design: &Design,
+    assembly: &pf_ir::Instance,
+    layout: &Layout,
+    arranged: &Arrangement,
+) -> Option<Finding> {
+    let (nth, requirement) = pf_cabinet::solve::stated(assembly)?;
+    let index = design.index();
+    let path = &assembly.path;
+    let local = |p: &str| p.strip_prefix(&format!("{path}/")).unwrap_or(p).to_owned();
+    let (outcome, message) = if layout.source.as_deref() == Some(pf_cabinet::solve::SOLVED) {
+        if arranged.unplaced.is_empty() {
+            (
+                pf_aspects::Outcome::Pass,
+                format!(
+                    "every part of {} is on a rail of the panel its sheet states",
+                    assembly.name()
+                ),
+            )
+        } else {
+            let left: Vec<_> = arranged.unplaced.iter().map(|p| local(p)).collect();
+            (
+                pf_aspects::Outcome::Insufficient,
+                format!(
+                    "{} {} on no rail of the panel the sheet states, so {} not placed",
+                    left.join(", "),
+                    if left.len() == 1 { "is" } else { "are" },
+                    if left.len() == 1 { "it is" } else { "they are" }
+                ),
+            )
+        }
+    } else {
+        let stated = pf_cabinet::solve::rails_stated(path, &requirement).ok()?;
+        let pinned = pf_cabinet::solve::rails_of(layout);
+        match (0..stated.len().max(pinned.len())).find(|n| stated.get(*n) != pinned.get(*n)) {
+            None => (
+                pf_aspects::Outcome::Pass,
+                format!(
+                    "the layout file places {} rails as the panel the sheet states",
+                    stated.len()
+                ),
+            ),
+            Some(n) => (
+                pf_aspects::Outcome::Fail,
+                format!(
+                "rail {} of the panel the sheet states holds {}, and the layout file's holds {}",
+                n + 1,
+                stated.get(n).map_or("nothing".into(), |r| r.join(", ")),
+                pinned.get(n).map_or("nothing".into(), |r| r.join(", "))),
+            ),
+        }
+    };
+    Some(Finding::new(
+        &index,
+        pf_cabinet::solve::PANEL,
+        format_args!("{path}#{nth}"),
+        outcome,
+        requirement.at.clone(),
+        message,
+    ))
+}
+
+/// Check a design against the kernel's invariants and derive everything a
+/// consumer reads from it, with no files beside its sheets.
+pub fn derive(design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, BuildError> {
+    build(design, diagnostics, Layouts::default())
+}
+
+/// The build, in the order it runs. An evaluated design and a saved one take
+/// this same path: the kernel's invariants are checked, and everything a
+/// consumer reads is derived again.
+///
+/// Each cabinet's parts are placed, its wires derived from the potentials
+/// its sheets state, their ends finished, every assembly measured, and the
+/// design checked.
+pub fn build(
+    mut design: Design,
+    mut diagnostics: Vec<Diagnostic>,
+    layouts: Layouts,
+) -> Result<Built, BuildError> {
+    design.canonicalize();
+    pf_aspects::check(&design).map_err(BuildError::Aspect)?;
+    // A saved build is wired again from its sheets' potentials, never from
+    // its own answer.
+    pf_wiring::restore(&mut design);
+    let locks = locks_held(&design, &layouts);
+
+    let positions = place(&design, &layouts)?;
+    let mut findings =
+        pf_wiring::realize_locked(&mut design, &positions, &locks).map_err(BuildError::Wiring)?;
+    let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
+    findings.extend(finish(&mut design, &locks)?);
+    findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
+    let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
+    findings.extend(measured);
+    let conductors = conductors(&design).map_err(BuildError::Aspect)?;
+    let (harnesses, routed) = measure_harnesses(&design, &conductors, &layouts, &mut diagnostics)?;
+
+    // What the sheets require comes first, in the order they stated it, and
+    // then what each step above found.
+    let mut checked = requirements(&design, &nodes)?;
+    checked.append(&mut findings);
+    // A potential carries one class; two is the first thing a wiring policy
+    // could not resolve.
+    let (potentials, classes) = potentials(&design, &nodes).map_err(BuildError::Aspect)?;
+    checked.extend(classes);
+    // Mated housings as products, then the wire in each of their contacts.
+    let mates = mates(&design).map_err(BuildError::Aspect)?;
+    checked.extend(pf_checks::mating(&design, &mates).map_err(BuildError::Aspect)?);
+    checked.extend(pf_checks::contacts(&design, &conductors).map_err(BuildError::Aspect)?);
+    checked.extend(routed);
+    let (terminations, stated) = terminations(&design, &conductors).map_err(BuildError::Aspect)?;
+    checked.extend(stated);
+
+    let derived = Derived {
+        nodes,
+        potentials,
+        boundaries,
+        conductors,
+        mates,
+        terminations,
+        arrangements,
+        harnesses,
+        findings: checked,
+        diagnostics,
+    };
+    Ok(Built {
+        design,
+        layouts,
+        derived,
+    })
+}
+
+/// The lock each module of a sheet with one is held to.
+fn locks_held(design: &Design, layouts: &Layouts) -> BTreeMap<String, (String, pf_wiring::Lock)> {
+    let mut locks = BTreeMap::new();
+    for module in (design.instances.iter()).filter(|i| i.kind == pf_ir::InstanceKind::Module) {
+        let sheet = module.ty.as_deref().unwrap_or_default();
+        if let Some(lock) = layouts.locks.get(sheet) {
+            locks.insert(module.path.clone(), (lock_name(sheet), lock.clone()));
+        }
+    }
+    locks
+}
+
+/// Place each cabinet's parts: where every part sits on a measured panel,
+/// so that a derived wire lands on the nearest free point. The layout is
+/// read against the sheets as written, before any wire is derived.
+fn place(design: &Design, layouts: &Layouts) -> Result<BTreeMap<String, [f64; 2]>, BuildError> {
+    let mut positions = BTreeMap::new();
+    let unwired = conductors(design).map_err(BuildError::Aspect)?;
+    for cabinet in taken(design, AssemblyCrate::Cabinet) {
+        let Some(((layout, parts), _)) = layout_of(design, layouts, cabinet)? else {
+            continue;
+        };
+        if let Ok((arranged, _)) =
+            pf_cabinet::arrange(design, &unwired, &cabinet.path, &layout, &parts)
+        {
+            positions.extend(
+                arranged
+                    .placed
+                    .into_iter()
+                    .map(|(path, placed)| (path, placed.at)),
+            );
+        }
+    }
+    Ok(positions)
+}
+
+/// Finish every conductor end nobody finished, by its policy where it has
+/// one; what is still unfinished is a finding.
+fn finish(
+    design: &mut Design,
+    locks: &BTreeMap<String, (String, pf_wiring::Lock)>,
+) -> Result<Vec<Finding>, BuildError> {
+    let wired = conductors(design).map_err(BuildError::Aspect)?;
+    pf_wiring::terminate_locked(design, &wired, locks).map_err(BuildError::Wiring)
+}
+
+/// Values from outside the source. They come in once the wires exist, so an
+/// as-built length can reach a derived wire, and before any tool measures
+/// one: input beats derived, and authored beats input.
+fn inputs(
+    design: &mut Design,
+    layouts: &Layouts,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Finding> {
+    let disagree = apply_inputs(design, &layouts.inputs, diagnostics);
+    let index = design.index();
+    disagree
+        .into_iter()
+        .map(|(path, attribute, message)| {
+            Finding::new(
+                &index,
+                "attribute-source",
+                format_args!("{path}#{attribute}"),
+                Outcome::Fail,
+                vec![path.clone()],
+                message,
+            )
+        })
+        .collect()
+}
+
+/// Measure each cabinet on its panel. A wire the sheet gives no length takes
+/// the one its layout estimates, so that value is forgotten first and
+/// written again: a saved build carries it, and it is never its own input.
+fn measure_cabinets(
+    design: &mut Design,
+    layouts: &Layouts,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(Vec<Arrangement>, Vec<Finding>), BuildError> {
+    design.clear_derived(pf_cabinet::TOOL);
+    let stated = conductors(design).map_err(BuildError::Aspect)?;
+    let mut arrangements = vec![];
+    let mut findings = vec![];
+    for cabinet in taken(design, AssemblyCrate::Cabinet) {
+        let Some(((layout, parts), file)) = layout_of(design, layouts, cabinet)? else {
+            continue;
+        };
+        let (arranged, found) =
+            pf_cabinet::arrange(design, &stated, &cabinet.path, &layout, &parts)
+                .map_err(|error| BuildError::Layout(file.clone(), error))?;
+        absent(diagnostics, file, &arranged.absent);
+        findings.extend(panel_finding(design, cabinet, &layout, &arranged));
+        arrangements.push(arranged);
+        findings.extend(found);
+    }
+    pf_cabinet::annotate(design, &arrangements);
+    Ok((arrangements, findings))
+}
+
+/// Measure each harness on the formboard beside its sheet. One without a
+/// board is not an error: where its wires run is not recorded, and a
+/// finding says so.
+fn measure_harnesses(
+    design: &Design,
+    conductors: &[Conductor],
+    layouts: &Layouts,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(Vec<Harness>, Vec<Finding>), BuildError> {
+    let mut harnesses = vec![];
+    let mut findings = vec![];
+    for harness in taken(design, AssemblyCrate::Harness) {
+        let sheet = harness.ty.as_deref().unwrap_or_default();
+        let file = formboard_name(sheet);
+        match layouts.formboards.get(sheet) {
+            Some(board) => {
+                let (routed, found) =
+                    pf_harness::route(design, conductors, &harness.path, board)
+                        .map_err(|error| BuildError::Formboard(file.clone(), error))?;
+                absent(diagnostics, file, &routed.absent);
+                harnesses.push(routed);
+                findings.extend(found);
+            }
+            None => findings.extend(pf_harness::unrouted(
+                design,
+                conductors,
+                &harness.path,
+                &file,
+            )),
+        }
+    }
+    Ok((harnesses, findings))
+}
+
+/// Who verifies a stated requirement: the crate that owns its subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verifier {
+    /// `pf-checks`, for a check about connectivity or lengths anywhere.
+    Checks,
+    /// `pf-cabinet`, for a check about a cabinet's panel, with its layout.
+    Cabinet,
+}
+
+/// Each crate says which checks it implements; the module stating the
+/// requirement says whose subject it is.
+fn verifier(module: &pf_ir::Instance, check: &str) -> Option<Verifier> {
+    if pf_checks::IMPLEMENTED.contains(&check) {
+        return Some(Verifier::Checks);
+    }
+    let cabinet = kind_of(module).and_then(AssemblyCrate::of) == Some(AssemblyCrate::Cabinet);
+    (cabinet && pf_cabinet::IMPLEMENTED.contains(&check)).then_some(Verifier::Cabinet)
+}
+
+/// What the sheets require, in the order they stated it: what `pf-checks`
+/// concludes, and every requirement no crate verifies, as not verified. A
+/// cabinet's panel is concluded where it is measured. They are read once
+/// every length is in place, so a limit is held against a derived length as
+/// it is against an authored one.
+fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, BuildError> {
+    let mut required = unverified(design, |module, check| verifier(module, check).is_some())
+        .map_err(BuildError::Aspect)?;
+    required.extend(pf_checks::requirements(design, nodes).map_err(BuildError::Aspect)?);
+    required.sort_by_key(|finding| {
+        let stated = finding.id.split_once(':').map_or("", |(_, stated)| stated);
+        let (module, nth) = stated.rsplit_once('#').unwrap_or((stated, "0"));
+        (module.to_owned(), nth.parse::<usize>().unwrap_or(0))
+    });
+    Ok(required)
+}
+
+/// Build a sheet, or load a saved build and build it again: evaluate it with
+/// `config`, read what lies beside its sheets, add the attribute values in
+/// `inputs`, and run [`build`]. A saved build keeps the files and inputs it
+/// was built with; whatever it derived is dropped and derived again.
+pub fn load(
+    root: &Path,
+    config: BTreeMap<String, Value>,
+    inputs: &[PathBuf],
+) -> Result<Built, Box<dyn std::error::Error>> {
+    let (design, diagnostics, mut layouts) = if root.extension().is_some_and(|ext| ext == "json") {
+        if !config.is_empty() {
+            return Err("--config requires a .star source".into());
+        }
+        #[derive(serde::Deserialize)]
+        struct Saved {
+            #[serde(flatten)]
+            design: Design,
+            #[serde(default)]
+            layouts: Layouts,
+        }
+        let saved: Saved = serde_json::from_slice(&std::fs::read(root)?)?;
+        (saved.design, vec![], saved.layouts)
+    } else {
+        let options = pf_eval::EvaluateOptions {
+            config,
+            ..Default::default()
+        };
+        let evaluated = pf_eval::evaluate_with_options(root, &options)?;
+        let layouts = layouts(&evaluated)?;
+        (evaluated.design, evaluated.diagnostics, layouts)
+    };
+    for file in inputs {
+        let input = Input::parse(&std::fs::read_to_string(file)?)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        layouts.inputs.insert(name.into_owned(), input);
+    }
+    Ok(build(design, diagnostics, layouts)?)
+}
+
+/// The wiring every assembly with a policy was given, by the lock file
+/// beside the sheet it was built from. One lock per sheet: every instance
+/// of it is wired by the same rule from the same points, so the first one
+/// speaks for all.
+pub fn locks(
+    root: &Path,
+    config: BTreeMap<String, Value>,
+) -> Result<BTreeMap<PathBuf, Lock>, Box<dyn std::error::Error>> {
+    if root.extension().is_some_and(|ext| ext == "json") {
+        return Err(
+            "pf lock reads a .star source: a lock is written beside the sheet it pins".into(),
+        );
+    }
+    let options = pf_eval::EvaluateOptions {
+        config,
+        ..Default::default()
+    };
+    let evaluated = pf_eval::evaluate_with_options(root, &options)?;
+    let sheets = evaluated.sheets.clone();
+    let files = layouts(&evaluated)?;
+    let built = build(evaluated.design, evaluated.diagnostics, files)?;
+    let mut written = BTreeMap::new();
+    for module in (built.design.instances.iter()).filter(|i| i.aspects.contains_key("realized")) {
+        let Some(sheet) = module.ty.as_ref().and_then(|ty| sheets.get(ty)) else {
+            continue;
+        };
+        let name = lock_name(&sheet.file_name().unwrap_or_default().to_string_lossy());
+        written
+            .entry(sheet.with_file_name(name))
+            .or_insert_with(|| pf_wiring::lock_of(&built.design, &module.path));
+    }
+    Ok(written)
+}

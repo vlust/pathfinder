@@ -1,0 +1,19 @@
+[package]
+name = "pf-build"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pf-ir.workspace = true
+pf-aspects.workspace = true
+pf-eval.workspace = true
+pf-harness.workspace = true
+pf-cabinet.workspace = true
+pf-checks.workspace = true
+pf-wiring.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+
+[[test]]
+name = "borders"
+path = "../../tests/borders.rs"

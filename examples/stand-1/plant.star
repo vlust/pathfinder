@@ -5,6 +5,24 @@ GN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT
 
 Valves, the regulator, and tank declare ports, not unconditional continuity.
 Only tubes, wires, terminals, and connector contacts join nodes.
+
+A fixed, explicitly authored design: one Pt100 probe and four short field
+cables, W101 (temperature), W102 (pressure), W103 (fill valve) and W104 (vent
+valve). The sheets contain no loops; every strip position, connector contact,
+cable core and card pin is stated in a literal map in `lib/interfaces.star`.
+Those maps are independent even where their numbers match: cabinet
+positions, junction-box positions and harness cores can differ, and both
+halves of a mating connector assign each circuit to the same contact. These
+are design assignments on generic hardware, not a manufacturer's pinout.
+
+Follow card K1's pin 1: it is one node of 16 ports reaching TT-101:1 through
+the probe cable, the junction-box terminal, the harness core, the harness
+connector, the cabinet connector and the cabinet terminal. The cabinet takes
+the harness on connector X10 and lands it on strip X1; the junction box has
+no plug, so the harness arrives as ferruled lead ends on strip X2.
+
+`--config CAB-1.n_terminals=6` reports the strip's shortage at its source
+line; 10 gives the eight allocated terminals and two spares.
 """
 load("//lib/interfaces.star", "Field", "CABINET_CONTACTS", "CABINET_TERMINALS",
     "JUNCTION_TERMINALS", "HARNESS_CORES", "Rtd2Wire", "Loop420", "DigitalOut24V")
@@ -87,4 +105,4 @@ Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.fill,
 Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.vent,
     core_map = {"out": "1", "ret": "2"}, length = mm(3000))
 Frame("FRAME")
-Skid(name = "STAND-1")
+System(name = "STAND-1")

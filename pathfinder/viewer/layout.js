@@ -23,16 +23,14 @@ const PFLayout = (() => {
     // An authored layout is a claim about where hardware sits. It outranks an
     // arrangement the viewer invented to make the boundaries readable.
     const idx = ctx.snapshotFor("instances", scope), instance = idx.instances.get(scope);
-    // A measured layout is the panel as it is built, drawn to scale. Only a
-    // layout in millimetres is one: positions on a drawing are not sizes.
+    // A cabinet's layout is the panel as it is built, drawn to scale.
     const arranged = idx.arrangements.get(scope);
-    if (arranged?.measured && !idx.harnesses.has(scope))
+    if (arranged)
       return {provider: "panel", availability: arranged.unplaced?.length ? "partial" : "ready",
         label: "Panel layout · to scale", provenance: arranged.source || "Authored layout", arranged, idx};
+    // A harness on its formboard.
     const loom = PF.loom(idx, scope);
     if (loom) {
-      const routed = loom.sections.length || loom.points.some(point => point.kind === "branch") ||
-        instance.aspects?.assembly?.kind === "harness";
       const placed = loom.points.filter(point => point.kind === "placement");
       const unplaced = [];
       const omitted = parent => {
@@ -46,10 +44,9 @@ const PFLayout = (() => {
         }
       };
       omitted(scope);
-      const partial = unplaced.length > 0 || (routed && loom.unrouted.length > 0);
-      return {provider: routed ? "loom" : "placements", availability: partial ? "partial" : "ready",
-        label: routed ? "Loom layout" : instance.aspects?.assembly?.kind === "cabinet" ? "Cabinet layout · component placements"
-          : "Component placements", provenance: loom.source || "Authored Layout", loom, unplaced, idx};
+      const partial = unplaced.length > 0 || loom.unrouted.length > 0;
+      return {provider: "loom", availability: partial ? "partial" : "ready",
+        label: "Loom layout", provenance: loom.source || "Authored Layout", loom, unplaced, idx};
     }
     const representation = PF.views(idx, scope).find(one => !one.missing);
     if (instance.kind === "component" && representation)
@@ -96,7 +93,7 @@ const PFLayout = (() => {
   function render(ctx, ticket) {
     const chosen = capability(ctx, ctx.scope);
     if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
-    if (["loom", "placements", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
+    if (["loom", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
     if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
     // An absent layout is one fact about this scope, not a reason to send the
     // reader somewhere else: Schematic is offered, never substituted.

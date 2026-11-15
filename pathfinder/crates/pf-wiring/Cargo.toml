@@ -5,9 +5,7 @@ edition.workspace = true
 
 [dependencies]
 pf-ir.workspace = true
-pf-assemblies.workspace = true
+pf-aspects.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-[dev-dependencies]
-pf-eval.workspace = true

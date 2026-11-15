@@ -1,8 +1,83 @@
 //! Starlark modules evaluated into the kernel's three records. Each hardware
 //! instantiation has a fresh heap; owned arguments and IO handles cross
 //! instance boundaries.
+//!
+//! # Naming
+//!
+//! A net, interface instance, io or config assigned to a top-level variable
+//! takes that variable's name; an explicit name wins; an interface instance
+//! prefixes its generated child nets with its own name; a net with no name
+//! from either source is an error, and so is a duplicate name in one module.
+//! The name is read from the statement itself, `x = call(...)` at the top
+//! level, so a net made inside a function or a loop takes an explicit name.
+//! A component or module instantiation takes an explicit `name`, because its
+//! children need their paths when it is created.
+//!
+//! # Io
+//!
+//! A module's io field is a net. If the parent passes one, the field is that
+//! net; if not, the module creates one, owned by the parent and named after
+//! the child and the field (`plant/net:CAB-1.x10.loop_p`), because the parent
+//! is what joins it to anything outside. The root owns its own. What a module
+//! declared its io as, by interface name and whether it may be left unbound,
+//! is recorded beside the nets under `pf.io`; that is all of interface typing
+//! that reaches the design.
+//!
+//! A pin given nothing gets a fresh single-port net. `NotConnected()` marks
+//! a pin left open on purpose, recorded under `pf.not_connected`.
+//!
+//! # What a sheet can call
+//!
+//! The evaluator's own builtins are few, and each documents itself on hover:
+//! `net`, `interface`, `array`, `conforms`, `io`, `config`, `Module`,
+//! `Interface`, `Component`, `aspect`, `NotConnected`, `check`, `warn`,
+//! `error`, and the quantities `mm`, `mm2`, `awg`, `bar`, `DN`. Everything
+//! else is the standard library, `@pf/...`, whose prelude gives every sheet
+//! `Net`, `Line`, the kinds, `Presentation`, `require` and `Part`. Every
+//! public name of both carries a doc comment with its parameters and an
+//! example, and a test holds them to it ([`docs`]).
+//!
+//! # Loading
+//!
+//! A path is resolved like this: `parts/Probe.star` from the directory of
+//! the file that names it; `//lib/x.star` from the root sheet's directory;
+//! `@pf/x.star` from this checkout's `std/`; `@name/x.star` from the library
+//! of that name in the nearest `pathfinder.json` above the root sheet,
+//! `{"libraries": {"hardware": "libraries/hardware"}}`, relative to the
+//! manifest. No library is fetched; `pf` is reserved. Cycles and paths that
+//! escape the project and standard roots are refused. An embedder can set
+//! the roots and libraries with [`EvaluateOptions`].
+//!
+//! `load()` imports functions, types and values. A loaded file is evaluated
+//! once per build; it may make a `Module(...)` constructor but cannot make
+//! hardware at load time. A helper called from a sheet records what it makes
+//! under the calling instance, and a relative `Module(...)` path resolves
+//! where the constructor was made.
+//!
+//! # Documentation
+//!
+//! A module's documentation is its leading string literal, exactly as in
+//! Starlark and Python, and every instance of the sheet carries it through
+//! its type; a component's is its type's `doc`. Nothing else becomes
+//! documentation: not comments, not a later string, not a loaded library's
+//! docstring. Continuation lines lose their common indentation, blank lines
+//! separate paragraphs, and an empty doc is an error. Wording for one
+//! instance belongs in its `purpose`.
+//!
+//! # Errors
+//!
+//! An evaluation error names its file and span; a failure inside a library
+//! is reported at the line of the sheet that made the call, and an aspect
+//! its owner refuses once the design exists at the line that stated it. A
+//! warning (`warn`) is kept with the build. [`evaluate`] reads a file and
+//! [`evaluate_source`] a string with dependencies resolved from its name;
+//! both return an [`Evaluation`]: the design, the warnings, and the file each
+//! module type came from. The root instance is named after its file, and a
+//! module's type is its sheet's path from the project root, or `@pf/...`.
 
 mod build;
+pub mod catalogue;
+pub mod docs;
 mod globals;
 mod interfaces;
 mod modules;
@@ -582,14 +657,7 @@ impl FileLoader for Loader {
 /// standard library's prelude adds. An editor uses it to report as undefined
 /// exactly what a build would.
 pub fn ambient_names() -> Result<Vec<String>, EvalError> {
-    let std_root = absolute(&standard_root());
-    let build = Build::new("names", "names").map_err(|e| EvalError::new("names", e.to_string()))?;
-    let roots = ModuleRoots {
-        project_root: std_root.clone(),
-        std_root,
-        libraries: BTreeMap::new(),
-    };
-    let store = Store::new(build, roots, Attributes::new(), PRELUDE)?;
+    let store = Store::for_names()?;
     let mut names: Vec<String> = store
         .globals
         .names()
@@ -602,6 +670,19 @@ pub fn ambient_names() -> Result<Vec<String>, EvalError> {
 }
 
 impl Store {
+    /// A store with only the prelude loaded, to ask what names it gives.
+    fn for_names() -> Result<Self, EvalError> {
+        let std_root = absolute(&standard_root());
+        let build =
+            Build::new("names", "names").map_err(|e| EvalError::new("names", e.to_string()))?;
+        let roots = ModuleRoots {
+            project_root: std_root.clone(),
+            std_root,
+            libraries: BTreeMap::new(),
+        };
+        Store::new(build, roots, Attributes::new(), PRELUDE)
+    }
+
     /// A store ready to evaluate, with the prelude loaded. The prelude and
     /// what it loads see the builtins alone; every file after it starts with
     /// its names as well.
@@ -709,10 +790,20 @@ impl Store {
         Ok(module)
     }
     fn evaluate_library(&self, path: &Path, called_at: &str) -> Result<FrozenModule, EvalError> {
-        let filename = path.to_string_lossy();
         let source = fs::read_to_string(path).map_err(|e| {
             EvalError::new(called_at, format!("cannot read {}: {e}", path.display()))
         })?;
+        self.evaluate_library_source(path, source, called_at)
+    }
+    /// Evaluate `source` as the library file `path` would be: its loads
+    /// resolved from there, and no hardware made.
+    fn evaluate_library_source(
+        &self,
+        path: &Path,
+        source: String,
+        called_at: &str,
+    ) -> Result<FrozenModule, EvalError> {
+        let filename = path.to_string_lossy();
         let ast = AstModule::parse(&filename, source, &Dialect::Standard)
             .map_err(|e| EvalError::starlark(e, &filename))?;
         self.push_context(Context {
@@ -894,7 +985,7 @@ impl Store {
         // does, so a sheet that writes one it cannot read is told here.
         // It can only say so once the whole design exists, so the line the
         // aspect was stated on is looked up from when it was.
-        pf_assemblies::check(&design).map_err(|e| {
+        pf_aspects::check(&design).map_err(|e| {
             let at = aspect_sites.get(&e.at).map_or(filename, String::as_str);
             EvalError::new(at, e.to_string())
         })?;

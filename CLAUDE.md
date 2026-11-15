@@ -23,12 +23,31 @@ to keep, no API to hold stable.
   offer of the better one: values over names in strings, errors that point at
   the sheet line.
 
-## Where things are
+## How an assembly crate grows
 
-- [docs/v2/kernel.md](docs/v2/kernel.md): the kernel contract.
-- [docs/v2/decisions.md](docs/v2/decisions.md): every decision and the reason,
-  dated, with the open list at the end. Record new decisions there.
-- [docs/v2/plan.md](docs/v2/plan.md) and [docs/v2/paper/](docs/v2/paper/): the
-  plan and the paper designs that test the kernel.
-- [pathfinder/README.md](pathfinder/README.md): building, testing, the
-  language reference.
+An assembly crate turns one kind of assembly into what a workshop needs
+(`pf-cabinet`, `pf-harness`). The sheet describes the layout in values; the
+crate derives every millimetre, and a file beside the sheet only pins what
+someone placed on purpose. Each crate grows in three stages: **explicit**
+(builds exactly what is described, reports what is not), **skill** (layouts
+made in conversation, every rule recorded in a skill with its reason),
+**solver** (a rule that held across real assemblies becomes a default). A
+described layout always wins over a solver's choice.
+
+## How we work
+
+- One GitHub issue and one pull request per step, one commit per feature.
+- No new markdown. A decision is an issue, then code; the code explains
+  itself in doc comments and tests.
+- Stay in scope: anything noticed on the way becomes a new issue.
+
+## Build and test
+
+- Run cargo inside direnv with `-j 2` (the default runs out of memory):
+  `cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace -j 2`,
+  and clippy with `-D warnings`.
+- Browser tests need `PF_BROWSER` set to a Chrome.
+- The viewer is compiled into `pf`: rebuild `pf-cli` after editing
+  `pathfinder/viewer/`.
+- `PF_UPDATE_GOLDEN=1` regenerates the conformance goldens; only for an
+  intended change, and say in the pull request what changed.

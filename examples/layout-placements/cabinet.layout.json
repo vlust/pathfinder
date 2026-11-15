@@ -1,11 +1,13 @@
 {
   "assembly": "CAB-1",
+  "units": "mm",
+  "panel": {"width": 500, "height": 400},
   "placements": {
-    "X1": {"at": [-180, 0], "rotation": 90},
-    "V1": {"at": [80, 0]},
-    "FRAME": {"at": [-180, 210]},
-    "PCB-1": {"at": [80, 210]}
+    "X1": {"at": [100, 100], "rotation": 90},
+    "V1": {"at": [350, 100]},
+    "FRAME": {"at": [100, 300]},
+    "PCB-1": {"at": [350, 300]}
   },
-  "source": "Authored placement proof; drawing coordinates only",
-  "doc": "UNPLACED is real hardware with no recorded position. The completed variant of the review places it at [80, 420]."
+  "source": "Authored placement proof on a 500 x 400 mm plate; these parts state no size",
+  "doc": "UNPLACED is real hardware with no recorded position. The completed variant of the review places it at [225, 200]."
 }

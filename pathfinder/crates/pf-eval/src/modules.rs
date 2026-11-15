@@ -200,6 +200,29 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
 
 #[starlark_module]
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
+    /// A sheet as a constructor: calling it evaluates the sheet under a new
+    /// child instance.
+    ///
+    /// The call takes the child's `name` and, by keyword, a value for each of
+    /// its `config` parameters and a net or interface instance for each of
+    /// its `io`. Each call evaluates in a fresh environment; lists and dicts
+    /// passed as config are copied, never shared. The returned handle gives
+    /// the child's io as `cab.x10` or `cab["x10"]`. A relative path is
+    /// resolved from the file that calls `Module`; `//` from the root
+    /// sheet's directory; `@pf/` from the standard library; `@name/` from the
+    /// library of that name in the nearest `pathfinder.json`. A loaded file
+    /// may make a constructor but not call it at load time.
+    ///
+    /// # Arguments
+    ///
+    /// * `path`: the sheet, as a load path.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// CabinetModule = Module("cabinet.star")
+    /// cab = CabinetModule(name = "CAB-1", n_terminals = 10, x10 = field)
+    /// ```
     fn Module(path: &str, eval: &mut Evaluator) -> anyhow::Result<ModuleCallable> {
         let store = globals::store(eval)?;
         let origin = eval
@@ -211,10 +234,40 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })
     }
 
+    /// The type of a config parameter that takes an interface, as in
+    /// `ITF = config(Interface)`. It is a type only; calling it is an error.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// ITF = config("ITF", Interface)
+    /// ```
     fn Interface() -> anyhow::Result<NoneType> {
         bail!("Interface is a config type; use interface(...) to define one")
     }
 
+    /// Define an interface: a nominal type of named connections.
+    ///
+    /// A field given a net type, another interface or an `array` is a
+    /// connection; any other value is metadata, read back as an attribute,
+    /// `ITF.cable.gauge`. Two definitions with the same fields are different
+    /// types, so a shared one lives in a loaded library. Calling the type
+    /// makes an instance: with no fields, a fresh net for each named after
+    /// the instance (`Rtd2Wire("RTD")`); with some, a view over those nets,
+    /// fresh ones for the rest. `ITF.fields` lists the fields in order. In
+    /// the design each field is its own net.
+    ///
+    /// # Arguments
+    ///
+    /// * `kwargs`: each field by name: a net type, an interface, an `array`,
+    ///   or metadata.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Rtd2Wire = interface(p = Net, n = Net)
+    /// temperature = Rtd2Wire()
+    /// ```
     fn interface(
         #[starlark(kwargs)] kwargs: Value,
         eval: &mut Evaluator,
@@ -260,6 +313,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })
     }
 
+    /// A fixed number of connections of one type, indexed and sliced like a
+    /// list.
+    ///
+    /// # Arguments
+    ///
+    /// * `type`: `Net`, `Line`, an interface or another array.
+    /// * `n`: how many.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// x = io(array(Net, 8))
+    /// Component("X", pins = {str(i + 1): x[i] for i in range(8)})
+    /// ```
     fn array(r#type: Value, n: i32, eval: &mut Evaluator) -> anyhow::Result<ArrayType> {
         ensure!(n >= 0, "array length must be nonnegative");
         let element = TypeSpec::from_value(r#type, &globals::store(eval)?.globals)?;
@@ -276,6 +343,17 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Whether `value` is a connection of `type`: a net of its domain, an
     /// instance of that interface, or an array of them. Library functions use
     /// it to check what they are handed, as `io()` does for a module.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: what was handed over.
+    /// * `type`: `Net`, `Line`, an interface or an array.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// check(conforms(face, ITF), "face must be a " + str(ITF))
+    /// ```
     fn conforms<'v>(
         value: Value<'v>,
         r#type: Value<'v>,
@@ -290,10 +368,28 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)))
     }
 
-    /// Declare a connection of this module: `x10 = io(Field)`, or with an
-    /// explicit name, `x10 = io("x10", Field)`. Each field is a net. If the
-    /// caller passed one, the field is that net; if not, a net is made for it
-    /// and the caller gets a handle, `cab.x10`.
+    /// Declare a connection of this module: what it shows the outside.
+    ///
+    /// Each field is a net. If the caller passed one, the field is that net,
+    /// checked against the declared type; if not, a net is made for it, owned
+    /// by the caller and named after the child and the field
+    /// (`plant/net:CAB-1.x10.loop_p`), and the caller reaches it as
+    /// `cab.x10`. Where an io is reached is derived from the ports on its net
+    /// inside and outside the module. `io` is a top-level assignment; the
+    /// variable names it unless a name is given.
+    ///
+    /// # Arguments
+    ///
+    /// * `first`: the type, or the name when a type follows.
+    /// * `second`: the type, when `first` is the name.
+    /// * `optional`: the caller may leave it unbound without being reported.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// x10 = io(Field)
+    /// spare = io("spare", Net, optional = True)
+    /// ```
     fn io<'v>(
         first: Value<'v>,
         second: Option<Value<'v>>,
@@ -360,8 +456,26 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(value.alloc(eval.heap()))
     }
 
-    /// Declare a parameter of this module: `n = config(int, default = 8)`, or
-    /// with an explicit name, `n = config("n", int, default = 8)`.
+    /// Declare a parameter of this module, given by the caller as a keyword
+    /// or from the command line with `--config CAB-1.n=10`.
+    ///
+    /// A config is `str`, `int`, `float`, `bool`, `list`, `dict`, a
+    /// quantity type, `Part`, or `Interface`. It is a top-level assignment;
+    /// the variable names it unless a name is given. `None` is accepted when
+    /// the default or the allowed values permit it.
+    ///
+    /// # Arguments
+    ///
+    /// * `first`: the type, or the name when a type follows.
+    /// * `second`: the type, when `first` is the name.
+    /// * `default`: the value when nobody gives one.
+    /// * `allowed`: the only values it may take.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// n_probes = config(int, default = 1, allowed = [1, 2, 3, 4])
+    /// ```
     fn config<'v>(
         first: Value<'v>,
         second: Option<Value<'v>>,

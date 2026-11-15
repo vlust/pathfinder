@@ -3,7 +3,7 @@
 //!
 //! A sheet says which points share a potential. Inside an assembly with a
 //! wiring policy, a module net whose points fall into two or more groups
-//! (points joined without a conductor, see `pf_assemblies::groups`) needs
+//! (points joined without a conductor, see `pf_aspects::groups`) needs
 //! wires: one end on a free landing point of each group, joined as a star
 //! from a hub or as a chain. The net is replaced by one joint net per point a
 //! wire lands on, and each wire is an instance of the policy's wire type, the
@@ -16,11 +16,11 @@
 //!
 //! What is left alone: a net any conductor already lands on (the sheet wired
 //! it), a net with a mating face on it (a mate is physical by mating), a net
-//! some module's io names (where the outside conductor enters is design 15's
-//! question), and every net outside an assembly with a policy.
+//! some module's io names (where the outside conductor enters is not
+//! decided yet), and every net outside an assembly with a policy.
 use std::collections::{BTreeMap, BTreeSet};
 
-use pf_assemblies::{
+use pf_aspects::{
     aspect, groups, landings, potentials, AspectError, ConductorEnds, Finding, Mating, Outcome,
     Part,
 };
@@ -328,7 +328,6 @@ fn fresh_net(design: &mut Design, module: &str, name: &str, logical: &Net) -> St
                 name: candidate,
                 origin: Some(Provenance::Derived { tool: TOOL.into() }),
                 ports: vec![],
-                when: None,
             });
             return id;
         }
@@ -397,7 +396,6 @@ pub fn restore(design: &mut Design) {
             name: text("name").unwrap_or_default(),
             origin: None,
             ports: vec![],
-            when: None,
         });
     }
     for port in design.ports.iter_mut() {
@@ -850,7 +848,6 @@ pub fn realize_locked(
                 name: "a".into(),
                 origin: None,
                 ports: vec![format!("{path}:a"), format!("{path}:b")],
-                when: None,
             });
             paths.push(path);
         }

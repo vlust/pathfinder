@@ -6,8 +6,7 @@
  * sections it actually runs through — the drawing exposes a wire rather than
  * filling the loom with every wire at once.
  *
- * Placement-only assemblies use the same sheet without harness sections.
- * The coordinates come from the authored layout and are not measured. Every
+ * A single component's face uses the same sheet with no sections. Every
  * dimension shown is the authored length of a section, and no length is ever
  * read back out of the drawing.
  */
@@ -394,7 +393,7 @@ const PFLoom = (() => {
 
     canvas.append(...captions);
 
-    // Only transient visibility conditions belong beside the drawing.
+    // Only what is hidden for now belongs beside the drawing.
     const notices = [];
     if (!ctx.domains.size) notices.push("No connection domains selected; physical hardware remains visible.");
     const hiddenPorts = [...ctx.highlight.ports].filter(id => {

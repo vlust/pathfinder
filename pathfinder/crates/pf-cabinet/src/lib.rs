@@ -1,15 +1,18 @@
-//! A cabinet, a board or a skid laid out: where its hardware sits, what it
-//! is mounted on, how full its rails are, and how long a wire between two
+//! A cabinet laid out: where its hardware sits, what it is mounted on, how full its rails are, and how long a wire between two
 //! placed parts has to be.
+//!
+//! This is the assembly crate for cabinets, at the explicit stage: it builds
+//! exactly the layout a sheet describes or a layout file pins, derives every
+//! millimetre from the parts' datasheets, and reports what is not described.
+//! It chooses no position on its own.
 //!
 //! The layout is a file of its own beside the assembly's sheet,
 //! `<sheet>.layout.json`. It names instances by path and can never create a
 //! connection. Nothing here is in the kernel, and a design builds without it.
 //!
-//! A layout is either a drawing or a measurement. With no `units` its
-//! positions only order a drawing, and nothing is computed from them. With
-//! `"units": "mm"` it is the panel as it is built: a mounting plate, the
-//! rails and ducts on it, and every part at its real size, read from the
+//! A layout is described in the cabinet's sheet with `Panel(...)` and
+//! solved here, or pinned in a layout file. Either way it is measured, in
+//! mm: the panel as it is built, a mounting plate, the rails and ducts on it, and every part at its real size, read from the
 //! dimensions its `part` states. What is on a rail is listed in order, and
 //! its position follows from the widths of what comes before it. The
 //! distance between two placed parts is a length a wire has to cover; that
@@ -27,7 +30,11 @@ use std::fmt;
 
 pub mod solve;
 
-use pf_assemblies::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
+/// The requirements this crate verifies, for a cabinet: that its parts are
+/// on the panel its sheet states.
+pub const IMPLEMENTED: [&str; 1] = [solve::PANEL];
+
+use pf_aspects::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
 use pf_ir::{within, Design, Index, Instance, InstanceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -173,10 +180,8 @@ pub struct Layout {
     /// a file copied beside the wrong sheet says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assembly: Option<String>,
-    /// `mm` when positions are dimensions. Absent when they only order a
-    /// drawing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub units: Option<String>,
+    /// Always `mm`: a layout is measured, and its positions are dimensions.
+    pub units: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel: Option<Panel>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -207,22 +212,14 @@ impl Layout {
     pub(crate) fn checked(self, from_file: bool) -> Result<Self, LayoutError> {
         let layout = self;
         let reference = |text: &str| if from_file { reference(text) } else { Ok(()) };
-        let measured = match layout.units.as_deref() {
-            None => false,
-            Some("mm") => true,
-            Some(other) => {
-                return refuse(format!("units are {other:?}; a measured layout is in mm"))
-            }
-        };
+        if layout.units != "mm" {
+            return refuse(format!(
+                "units are {:?}; a layout is measured, in mm",
+                layout.units
+            ));
+        }
         let finite = |point: &[f64; 2]| point.iter().all(|c| c.is_finite());
         let positive = |value: f64| value.is_finite() && value > 0.0;
-        let dimensioned =
-            layout.panel.is_some() || !layout.rails.is_empty() || !layout.ducts.is_empty();
-        if dimensioned && !measured {
-            return refuse(
-                "a panel, a rail or a duct is a dimension; the layout needs \"units\": \"mm\"",
-            );
-        }
         if let Some(panel) = &layout.panel {
             if !(positive(panel.width) && positive(panel.height)) {
                 return refuse("the panel needs a positive width and height");
@@ -290,11 +287,6 @@ impl Layout {
         Ok(layout)
     }
 
-    /// Whether positions are dimensions.
-    pub fn measured(&self) -> bool {
-        self.units.is_some()
-    }
-
     /// Every library part the layout names, for the reader to resolve.
     pub fn references(&self) -> BTreeSet<String> {
         let rails = self.rails.values().flat_map(|rail| {
@@ -323,7 +315,7 @@ fn reference(text: &str) -> Result<(), LayoutError> {
 /// One placed instance, resolved.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Placed {
-    /// Its centre. On a drawing with no units, the authored point.
+    /// Its centre, in mm from the plate's top left corner.
     pub at: [f64; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
@@ -407,8 +399,6 @@ pub struct Estimate {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Arrangement {
     pub assembly: String,
-    /// Whether positions are dimensions in mm, or only order a drawing.
-    pub measured: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub panel: Option<Panel>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -440,16 +430,6 @@ pub struct Arrangement {
 
 fn assembly(instance: &Instance) -> Option<Assembly> {
     aspect::<Assembly>(instance, "assembly").ok().flatten()
-}
-
-/// The assemblies a layout file lays out: every one that is not a harness,
-/// which has a formboard instead. In path order.
-pub fn assemblies(design: &Design) -> Vec<&Instance> {
-    let mut found: Vec<_> = (design.instances.iter())
-        .filter(|i| assembly(i).is_some_and(|a| a.kind != AssemblyKind::Harness))
-        .collect();
-    found.sort_by(|a, b| a.path.cmp(&b.path));
-    found
 }
 
 /// The nearest assembly an instance is part of.
@@ -534,6 +514,12 @@ pub fn arrange(
     let Some(stated) = index.instance(path).and_then(assembly) else {
         return refuse(format!("{path} is not an assembly"));
     };
+    if stated.kind != AssemblyKind::Cabinet {
+        return refuse(format!(
+            "{path} is a {}, and this crate lays out cabinets",
+            stated.kind
+        ));
+    }
     let instance = index.instance(path).unwrap();
     let name = stated.attrs.get("name").and_then(Value::as_str);
     // A sheet built on its own is the root, and the root is named after its
@@ -740,8 +726,8 @@ pub fn arrange(
                 rotation: placement.rotation,
                 rail: None,
                 offset: None,
-                width: width.filter(|_| layout.measured()),
-                height: height.filter(|_| layout.measured()),
+                width,
+                height,
                 on: vec![],
             },
         );
@@ -783,7 +769,7 @@ pub fn arrange(
     // where they are. Every pin of it is joined by mounting, and the parts
     // on the other side of those joins are placed, so its place is theirs:
     // the layout never states it and never has to.
-    if layout.measured() {
+    {
         let mut on_net: HashMap<&str, Vec<&str>> = HashMap::new();
         for port in &design.ports {
             on_net
@@ -882,7 +868,7 @@ pub fn arrange(
     // Everything mounted has to be on the panel, and nothing mounted may be
     // where something else is: a part on another rail, a duct, a rail it is
     // not snapped onto.
-    if layout.measured() && (layout.panel.is_some() || !rails.is_empty() || !ducts.is_empty()) {
+    if layout.panel.is_some() || !rails.is_empty() || !ducts.is_empty() {
         let mut bodies: Vec<(String, Option<Rect>, Option<&str>)> = vec![];
         // What a body does not state, said for the ones that leave it out.
         let mut missing: Vec<String> = vec![];
@@ -1077,11 +1063,11 @@ pub fn arrange(
     // A wire between two placed parts has a length to cover: straight along
     // a rail the two share, and through the nearest duct otherwise.
     let mut estimates = vec![];
-    if layout.measured() {
+    {
         let instance_of: HashMap<&str, &str> = (design.ports.iter())
             .map(|port| (port.id.as_str(), port.instance.as_str()))
             .collect();
-        let end = |end: &pf_assemblies::End| -> Vec<(&str, &Placed)> {
+        let end = |end: &pf_aspects::End| -> Vec<(&str, &Placed)> {
             let mut at: Vec<_> = (end.lands.iter())
                 .filter_map(|port| instance_of.get(port.as_str()))
                 .filter(|instance| !inside_conductor(instance))
@@ -1157,7 +1143,6 @@ pub fn arrange(
 
     let arrangement = Arrangement {
         assembly: path.to_owned(),
-        measured: layout.measured(),
         panel: layout.panel.clone(),
         rails,
         ducts,

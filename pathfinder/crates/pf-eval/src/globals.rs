@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{anyhow, bail, ensure, Context};
-use pf_assemblies::Domain;
+use pf_aspects::Domain;
 use pf_ir::Attributes;
 use starlark::{
     environment::GlobalsBuilder,
@@ -258,13 +258,11 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
                 return Ok(OwnNet {
                     name: None,
                     pins: strings(net, "a net")?,
-                    when: None,
                 });
             };
             let mut declared = OwnNet {
                 name: None,
                 pins: vec![],
-                when: None,
             };
             for (key, value) in fields.iter() {
                 match key.unpack_str() {
@@ -277,17 +275,7 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
                                 .to_owned(),
                         )
                     }
-                    // The state the net joins its ports in: a relay's
-                    // contact, a valve's seat. pf-assemblies reads it.
-                    Some("when") => {
-                        declared.when = Some(
-                            metadata(value, 0, false)
-                                .context("a net's `when` must be JSON data")?,
-                        )
-                    }
-                    _ => bail!(
-                        "a net is a list of pin names, or a record with ports, a name and a `when`"
-                    ),
+                    _ => bail!("a net is a list of pin names, or a record with ports and a name"),
                 }
             }
             Ok(declared)
@@ -297,11 +285,30 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
 
 #[starlark_module]
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
-    /// The nets of one domain. `net("electrical")` is the type std calls
-    /// `Net`: it declares an io, an interface field or a pin, and calling it
-    /// makes a net. `net("electrical", "PE")` makes one directly, and
-    /// `net("electrical", netclass = "dc24v")` is a type whose nets carry
-    /// that class.
+    /// The nets of one domain, as a type and as a constructor.
+    ///
+    /// `net("electrical")` is the type std calls `Net` and `net("fluidic")`
+    /// the one it calls `Line`: it declares an io, an interface field or a
+    /// pin, and calling it makes a net. A net assigned to a top-level
+    /// variable takes its name; one made inside a function or a loop is
+    /// given a name. A list of parts, `Net(["X1.N5", "1"])`, is joined with
+    /// dots, and a dot written inside a part is escaped so names never
+    /// collide. A net keeps the first class stated for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain`: `"electrical"` or `"fluidic"`.
+    /// * `name`: makes one net with this name instead of returning the type.
+    /// * `netclass`: what the type's nets carry, one word such as `"dc24v"`;
+    ///   `class` is a Starlark keyword.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Dc24 = net("electrical", netclass = "dc24v")
+    /// supply = Dc24()
+    /// pe = net("electrical", "PE")
+    /// ```
     fn net<'v>(
         domain: &str,
         name: Option<Value<'v>>,
@@ -332,8 +339,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })
     }
 
-    /// Mark a pin left open on purpose: `K3(supply3 = NotConnected())`. The
-    /// pin still gets its own net; what changes is that nobody forgot it.
+    /// Mark a pin left open on purpose.
+    ///
+    /// The pin still gets a net of its own; what changes is that nobody
+    /// forgot it, which is recorded under `pf.not_connected`.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain`: the net type of a pin that is not electrical, `Line`.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// K3 = EL2008("K3", supply3 = NotConnected())
+    /// ```
     fn NotConnected(domain: Option<Value>) -> anyhow::Result<NotConnectedValue> {
         let domain = domain
             .filter(|v| !v.is_none())
@@ -349,12 +368,50 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(NotConnectedValue { domain })
     }
 
+    /// A length in millimetres.
+    ///
+    /// A quantity is an immutable value with `value` and `unit` fields,
+    /// written to the design as `{"value": 2500, "unit": "mm"}`. Quantities
+    /// compare equal and read their fields; they are never converted.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: the number of millimetres.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Wire("W1", a = x.b, b = load, length = mm(250))
+    /// ```
     fn mm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "mm", heap)
     }
+    /// A cross-section in square millimetres, a quantity like `mm`.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: the number of square millimetres.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Core("RD", mm2(0.75))
+    /// ```
     fn mm2<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "mm2", heap)
     }
+    /// A wire gauge in AWG, a quantity like `mm`. It is recorded as AWG and
+    /// never converted to square millimetres.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: an integer gauge from 0 to 40.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Core("WHBU", awg(24))
+    /// ```
     fn awg<'v>(value: i32, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         ensure!(
             (0..=40).contains(&value),
@@ -362,9 +419,31 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         );
         quantity(heap.alloc(value), "AWG", heap)
     }
+    /// A pressure in bar, a quantity like `mm`.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: the number of bar.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// GasSupply("GN2", port = supply, pressure = bar(200))
+    /// ```
     fn bar<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "bar", heap)
     }
+    /// A nominal pipe size, a quantity like `mm`.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: the nominal diameter.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Tube("T1", a = supply, b = valve.a, size = DN(10))
+    /// ```
     fn DN<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "DN", heap)
     }
@@ -372,11 +451,41 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// One component: its pins and the net each sits on, its own nets, the
     /// library record it was made from, its attributes and its aspects.
     ///
-    /// A pin is given a net or another component's port to join it; a net
-    /// type (`Net`, `Line`) or `None` to get a fresh net of its own; or
-    /// `NotConnected()` to say it is open on purpose. `nets` are the
-    /// component's own: each a list of the pins it joins. `type` is a name,
-    /// or a record with a `name` that is written once to the design's types.
+    /// A sheet normally makes components through a library type
+    /// (`ComponentType`); this is the primitive under it. The returned value
+    /// gives each pin as a port, `x.p` or `x["1"]`: one contact, with
+    /// `.net`, `.domain`, `.name` and `.component`. A port is accepted
+    /// wherever a net is, so giving a pin another component's port joins it
+    /// to that port's net. Two ports compare equal only when they are the
+    /// same contact. Pins sharing a dotted prefix form a group: `x.face`
+    /// holds `face.1`, `face.2`, … keyed by what follows the dot.
+    ///
+    /// Attributes and aspects are captured as JSON when the call is made:
+    /// string keys, finite numbers, quantities, nested no deeper than 64.
+    /// A wire is a component too; what makes it a line in a drawing is its
+    /// `conductor` aspect.
+    ///
+    /// # Arguments
+    ///
+    /// * `name`: the component's name in its module, its path's last part.
+    /// * `pins`: pin name to what it is on: a net or a port to join it, a
+    ///   net type (`Net`, `Line`) or `None` for a fresh net of its own, or
+    ///   `NotConnected()` for one left open on purpose.
+    /// * `nets`: the component's own junctions, each a list of two or more
+    ///   pins it joins, or a record `{"name": ..., "ports": [...]}`.
+    /// * `type`: the library type's name, or a record with a `name` that is
+    ///   written once to the design's `types`.
+    /// * `attributes`: the instance's values, one flat map.
+    /// * `aspects`: typed data by aspect name, such as `part`.
+    /// * `pin_aliases`: a second attribute name for a pin whose name is not
+    ///   an identifier; it reaches nothing in the design.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// x1 = Component("X1", pins = {"1": supply, "2": Net},
+    ///     nets = [["1", "2"]], type = "demo.Terminal")
+    /// ```
     fn Component(
         name: &str,
         #[starlark(require = named)] pins: Option<Value>,
@@ -505,9 +614,23 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
 
     /// State an aspect of the module being evaluated: typed data under a
     /// name, owned by the library that reads it. The kernel stores it unread.
+    ///
     /// A net, port, component or module in the value is written as its id.
-    /// With `append`, the aspect is a list and the value joins it, which is
-    /// how a module states several requirements.
+    /// An aspect its owner refuses once the design exists is reported on the
+    /// line that stated it.
+    ///
+    /// # Arguments
+    ///
+    /// * `name`: a known aspect name, or `library.name` for a library's own.
+    /// * `value`: the data, JSON with ids in place of design values.
+    /// * `append`: the aspect is a list and the value joins it, which is how
+    ///   a module states several requirements.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// aspect("acme.cooling", {"fans": 2})
+    /// ```
     fn aspect<'v>(
         name: &str,
         value: Value<'v>,
@@ -546,7 +669,19 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    /// Stop the evaluation with `message` unless `condition` holds.
+    /// Stop the evaluation with `message` unless `condition` holds. The error
+    /// points at the line that called it.
+    ///
+    /// # Arguments
+    ///
+    /// * `condition`: what has to hold.
+    /// * `message`: what to say when it does not.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// check(n_terminals >= 8, "X1 needs eight terminals")
+    /// ```
     fn check(condition: bool, message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
         if !condition {
             return Err(EvalError::new(location(eval), message).into());
@@ -554,12 +689,34 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    /// Stop the evaluation with `message`.
+    /// Stop the evaluation with `message`, at the line that called it.
+    ///
+    /// # Arguments
+    ///
+    /// * `message`: what went wrong.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// if channel not in [2, 3]:
+    ///     error("the vent is on channel 2 or 3")
+    /// ```
     fn error(message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
         Err(EvalError::new(location(eval), message).into())
     }
 
-    /// Report `message` and carry on: the design still builds.
+    /// Report `message` and carry on: the design still builds, and the
+    /// warning is carried to the viewer with the line that raised it.
+    ///
+    /// # Arguments
+    ///
+    /// * `message`: what to report.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// warn("no enclosure selected yet")
+    /// ```
     fn warn(message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
         let store = store(eval)?;
         store.state.borrow_mut().diagnostics.push(Diagnostic {

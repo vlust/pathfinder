@@ -54,9 +54,7 @@ impl Design {
 
     /// Union-find over every net. A port joins the module's net it sits on
     /// to the net of its own component that names it, so a node includes
-    /// isolated nets and is named by its smallest module-owned net. A net
-    /// with a condition joins nothing here: a node is what is always joined,
-    /// and what is joined in a state is a derivation above the kernel.
+    /// isolated nets and is named by its smallest module-owned net.
     fn join(&self) -> Vec<Node> {
         let mut nets: Vec<_> = self.nets.iter().collect();
         nets.sort_by(|a, b| a.id.cmp(&b.id));
@@ -71,18 +69,13 @@ impl Design {
             .map(|p| (p.id.as_str(), at[p.net.as_str()]))
             .collect();
         let mut sets = UnionFind::new(nets.len());
-        for (i, net) in nets
-            .iter()
-            .enumerate()
-            .filter(|(_, net)| net.when.is_none())
-        {
+        for (i, net) in nets.iter().enumerate() {
             for port in &net.ports {
                 sets.join(i, sits[port.as_str()]);
             }
         }
-        // A conditional net is in no node: it joins nothing always.
         let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for i in (0..nets.len()).filter(|&i| nets[i].when.is_none()) {
+        for i in 0..nets.len() {
             groups.entry(sets.find(i)).or_default().push(i);
         }
         let mut ports: BTreeMap<usize, Vec<String>> = BTreeMap::new();

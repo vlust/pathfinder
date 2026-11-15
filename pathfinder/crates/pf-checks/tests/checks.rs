@@ -1,4 +1,4 @@
-use pf_assemblies::Outcome;
+use pf_aspects::Outcome;
 use pf_checks::{requirements, IMPLEMENTED};
 use pf_ir::{Design, Instance, InstanceKind, Net, Port};
 use serde_json::{json, Value};
@@ -13,7 +13,6 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
-        when: None,
     });
     id
 }

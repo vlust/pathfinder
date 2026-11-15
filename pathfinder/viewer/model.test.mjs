@@ -32,39 +32,24 @@ test('opening a leaf preserves its own component and ports through domain filter
   assert.equal(PF.stable(design), before);
 });
 
-test('Layout distinguishes placement data, route data, an empty layout and missing board geometry',()=>{
+test('Layout draws a cabinet panel, an empty one, and says when a board has no geometry',()=>{
   const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
   const {capability} = context.module.exports;
   const graph = written({instances:[{path:'p',kind:'module',aspects:{assembly:{kind:'cabinet'}}},
     {path:'p/X',parent:'p',kind:'component'}, {path:'p/M',parent:'p',kind:'component'}],
-    derived:{arrangements:[{assembly:'p',measured:false,placed:{'p/X':{at:[-20,30],rotation:90}}}]}});
+    derived:{arrangements:[{assembly:'p',placed:{'p/X':{at:[20,30],rotation:90}},unplaced:['p/M']}]}});
   const choose = () => {
     const current = PF.index(graph);
     return capability({merged:idx,snapshotFor:()=>current},'p');
   };
-  // A layout in millimetres is the panel as built, drawn to scale; what it
-  // leaves without a place is the build's own list.
-  graph.derived.arrangements[0].measured=true;graph.derived.arrangements[0].unplaced=['p/M'];
+  // A cabinet's layout is the panel as built, drawn to scale; what it leaves
+  // without a place is the build's own list.
   let result = choose();
   assert.equal(result.provider,'panel');
   assert.equal(result.availability,'partial');
   assert.equal(result.arranged.assembly,'p');
-  graph.derived.arrangements[0].measured=false;delete graph.derived.arrangements[0].unplaced;
-  result = choose();
-  assert.equal(result.provider,'placements');
-  assert.equal(result.availability,'partial');
-  assert.deepEqual(Array.from(result.unplaced,one=>one.path),['p/M']);
-  assert.equal(result.loom.points[0].rotation,90);
-  graph.instances.push({path:'p/M/A',parent:'p/M',kind:'component'},
-    {path:'p/M/B',parent:'p/M',kind:'component'});
-  graph.derived.arrangements[0].placed['p/M/A']={at:[80,0]};
-  assert.deepEqual(Array.from(choose().unplaced,one=>one.path),['p/M/B'],
-    'placing one child of a module does not silently place its siblings');
-  graph.instances[0].aspects.assembly.kind='harness';
-  assert.equal(choose().provider,'loom');
-  graph.instances[0].aspects.assembly.kind='cabinet';
-  graph.instances.splice(1);graph.derived.arrangements[0].placed={};
+  graph.instances.splice(1);graph.derived.arrangements[0].placed={};delete graph.derived.arrangements[0].unplaced;
   assert.equal(choose().availability,'ready','explicit empty data is still available');
   graph.instances[0].aspects.assembly.kind='board';graph.derived.arrangements=[];
   result=choose();
@@ -755,13 +740,12 @@ test('a loom projects the formboard onto the hardware the schematic already has'
         nodes:{X1:{instance:'p/H/X1',at:[0,100]},X2:{instance:'p/H/X2',at:[600,100]},B1:{at:[300,100],label:'Breakout'}},
         segments:{S1:{from:'X1',to:'B1',length:300,carries:['p/H/W1']},S2:{from:'B1',to:'X2',length:300,carries:['p/H/W1']},
           S3:{from:'B1',to:'X2',carries:[]}},
-        routes:[{carrier:'p/H/W1',conductors:['p/H/W1'],from:'X1',to:'X2',segments:['S1','S2'],length:600}]}],
-      arrangements:[{assembly:'p/C',measured:false,placed:{'p/C/K':{at:[0,0],rotation:180}}}]}}));
-  assert.equal(PF.loom(idx,'p'),null,'an assembly with no formboard or arrangement has no loom');
+        routes:[{carrier:'p/H/W1',conductors:['p/H/W1'],from:'X1',to:'X2',segments:['S1','S2'],length:600}]}]}}));
+  assert.equal(PF.loom(idx,'p'),null,'an assembly with no formboard has no loom');
+  assert.equal(PF.loom(idx,'p/C'),null,'a cabinet is a panel, never a loom');
   const loom=PF.loom(idx,'p/H');
   assert.deepEqual(loom.points.map(p=>p.id),['p/H/X1','p/H/X2','B1']);
   assert.equal(loom.points.find(p=>p.kind==='branch').label,'Breakout');
-  assert.equal(PF.loom(idx,'p/C').points[0].rotation,180,'orientation is drawing data');
   // A section reaches its endpoints and the conductors routed along it; the
   // conductors are the build's own, never new ones.
   const trunk=loom.sections.find(s=>s.id==='S1');
@@ -1342,26 +1326,6 @@ test('a conductor is drawn as a line or component, and a terminal is not',()=>{
   assert(PF.project(PF.index(raw),'p').boxes.some(box=>box.id==='p/W1'));
 });
 
-// A condition in words, and whether it holds as fitted: a coil is off, a
-// state is what the instance says.
-test('a condition reads in words and holds as built the way the part was fitted',()=>{
-  assert.equal(PF.conditionText({energised:['A1','A2']}),'energised');
-  assert.equal(PF.conditionText({not:{energised:['A1','A2']}}),'not energised');
-  assert.equal(PF.conditionText({all:[{state:'open'},{not:{state:'locked'}}]}),'open and not locked');
-  const idx=PF.index(written({instances:[{path:'p',kind:'module'},
-      {path:'p/HV',parent:'p',kind:'component',type:'t.Valve',attributes:{open:false}}],
-    ports:[{id:'p/HV:a',instance:'p/HV',name:'a',net:'p/net:x',domain:'fluidic'},{id:'p/HV:b',instance:'p/HV',name:'b',net:'p/net:y',domain:'fluidic'}],
-    nets:[{id:'p/net:x',owner:'p',domain:'fluidic',name:'x'},{id:'p/net:y',owner:'p',domain:'fluidic',name:'y'},
-      {id:'p/HV/net:seat',owner:'p/HV',domain:'fluidic',name:'seat',ports:['p/HV:a','p/HV:b'],when:{state:'open'}}],
-    types:{'t.Valve':{pins:{a:{},b:{}},states:['open']}}}));
-  assert.equal(PF.asBuilt(idx,'p/HV',{state:'open'}),false);
-  assert.equal(PF.asBuilt(idx,'p/HV',{energised:['a','b']}),false);
-  const [seat]=PF.conditionalNets(idx,'p/HV');
-  assert.deepEqual([seat.name,seat.pins,seat.text,seat.built],['seat',['a','b'],'open',false]);
-  // The seat joins nothing always: its pins are no node.
-  assert(!idx.joined.has('p/HV:a'));
-});
-
 test('mounting hardware is billed where its layout places it, and a ferrule says where it ends up',()=>{
   const rail={kind:'din-rail',mpn:'0801733'}, bracket={kind:'end-bracket',mpn:'3022218'}, ferrule={kind:'ferrule',spec:'0.5 mm2'};
   const idx=PF.index(written({
@@ -1377,7 +1341,7 @@ test('mounting hardware is billed where its layout places it, and a ferrule says
       conductors:[{instance:'p/W',a:{name:'a',net:'p/net:n',lands:['p/X1:1']},b:{name:'b',net:'p/net:m',lands:[]},attributes:{}}],
       // Stated before the end was landed: no contact named, and still one place it ends up.
       terminations:[{module:'p',form:'ferrule',ends:['p/W:a'],parts:[ferrule],origin:'authored',assembly:'p'}],
-      arrangements:[{assembly:'p',measured:true,placed:{},
+      arrangements:[{assembly:'p',placed:{},
         rails:{R1:{at:[0,0],length:300,profile:35,holds:['R1.1'],part:rail},R2:{at:[0,100],length:200,profile:35,holds:[],part:rail}},
         items:[{id:'R1.1',part:bracket,rail:'R1',offset:0,at:[4.75,0]}]}]}}));
   const data=PFBom.snapshot(idx,'p');

@@ -1,0 +1,9 @@
+[package]
+name = "pf-aspects"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pf-ir.workspace = true
+serde.workspace = true
+serde_json.workspace = true

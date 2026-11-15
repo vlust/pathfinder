@@ -8,6 +8,9 @@ get wrong in a sheet: a size, a fill, an anchor outside its own drawing.
 """
 load("@pf/text.star", "clean")
 
+"""The lenses a part or a module may have a symbol for: `default`, then
+`overview`, `electrical` and `fluidic`.
+"""
 VIEWS = ["default", "overview", "electrical", "fluidic"]
 _FILLS = ["none", "surface", "ink"]
 _KINDS = {"schematic": "Schematic", "mating-face": "Mating face",
@@ -50,14 +53,29 @@ def _strokes(draw, limit):
     return strokes
 
 def symbol(name, size, draw, anchors, doc = None):
-    """Define a drawn symbol. Paths are path data in the symbol's own
-    coordinate space, and an anchor says where a connection reaches the
-    drawing, on its border.
+    """Define a drawn symbol for a schematic.
 
-    The result is used by calling it, which is also where anchors are bound
-    to contacts: `Valve()` reaches the contacts that carry its anchors' own
-    names, and `Valve(a = "inlet")` says anchor `a` reaches pin `inlet`.
-    Where a symbol is wanted, the definition itself stands for `Valve()`.
+    Paths are path data in the symbol's own coordinate space, and an anchor
+    says where a connection reaches the drawing, on its border. The result is
+    used by calling it, which is also where anchors are bound to contacts:
+    `Valve()` reaches the contacts that carry its anchors' own names, and
+    `Valve(a = "inlet")` says anchor `a` reaches pin `inlet`. Where a symbol is
+    wanted, the definition itself stands for `Valve()`.
+
+    Args:
+      name: the symbol's id, `library.name`.
+      size: its `(width, height)` in its own units.
+      draw: path data strings, or `{"d": ..., "fill": "none" | "surface" | "ink"}`,
+        at most 64.
+      anchors: anchor name to `(x, y)` on the border, at most 64.
+      doc: what it depicts.
+
+    Examples:
+
+    ```python
+    Valve = symbol("pf.valve", size = (40, 20), draw = ["M 0 0 L 40 20 L 40 0 L 0 20 Z"],
+        anchors = {"a": (0, 10), "b": (40, 10)})
+    ```
     """
     _name(name, "symbol")
     width, height = _size(size, "symbol")
@@ -90,10 +108,22 @@ def symbol(name, size, draw, anchors, doc = None):
     return use
 
 def symbol_uses(value, contacts = None):
-    """One drawing, or one per lens: `symbol = Valve`, or
-    `symbol = {"fluidic": Valve, "electrical": Coil}`. Returns each view's use.
-    With `contacts`, a bound anchor has to reach one of them, so a mistyped
-    pin is an error in the sheet and not a silent fallback in the viewer.
+    """How a part or a module is drawn: one symbol, or one per lens.
+
+    Returns each view's use. With `contacts`, a bound anchor has to reach one
+    of them, so a mistyped pin is an error in the sheet and not a silent
+    fallback in the viewer.
+
+    Args:
+      value: a symbol, a bound symbol `Valve(a = "inlet")`, or a dict of lens
+        (`default`, `overview`, `electrical`, `fluidic`) to one.
+      contacts: the pins an anchor may name.
+
+    Examples:
+
+    ```python
+    uses = symbol_uses({"fluidic": Valve, "electrical": Coil})
+    ```
     """
     def one(item):
         used = item() if type(item) == "function" else item
@@ -117,8 +147,31 @@ def symbol_uses(value, contacts = None):
 def representation(name, kind, size, draw, label = None, units = "mm",
                    regions = {}, landmarks = {}, source = None, doc = None):
     """Define a physical view of a component type: what one face of the real
-    part looks like, in declared units, with a clickable area per contact.
-    Geometry is presentation; the contact names are the identity.
+    part looks like, in mm, with a clickable area per contact.
+
+    Geometry is presentation; the contact names are the identity. A face drawn
+    to the body's own proportions is drawn in place on a measured panel.
+
+    Args:
+      name: the view's id, `library.name`.
+      kind: `schematic`, `mating-face`, `wire-entry` or `footprint`.
+      size: `(width, height)` in mm.
+      draw: path data strings or `{"d": ..., "fill": ...}` records.
+      label: the view's title, 1 to 64 characters; the kind's name by default.
+      units: `mm`, the only unit.
+      regions: region id to `{"circle": (cx, cy, r)}` or `{"rect": (x, y, w, h)}`,
+        with the `contact` it is (its id by default) and a `label`.
+      landmarks: id to `{"label": ..., "at": (x, y)}`, a mark that is no contact.
+      source: where the geometry came from: a drawing, or "illustrative".
+      doc: what the view shows.
+
+    Examples:
+
+    ```python
+    face = representation("demo.face", kind = "mating-face", size = (12, 8),
+        draw = ["M 0 0 L 12 0 L 12 8 L 0 8 Z"], regions = {"1": {"circle": (3, 4, 1)}},
+        source = "Illustrative")
+    ```
     """
     _name(name, "representation")
     if kind not in _KINDS:
@@ -127,7 +180,7 @@ def representation(name, kind, size, draw, label = None, units = "mm",
     if type(label) != "string" or not label.strip() or len(label) > 64:
         fail("a view needs a label of 1 to 64 characters")
     # A drawing with no stated unit cannot be measured against a contact
-    # specified in one, so the unit is required rather than assumed.
+    # specified in one, so the unit is required rather than guessed.
     if units != "mm":
         fail("unsupported view units %r; only \"mm\" is supported" % units)
     width, height = _size(size, "view", " mm")

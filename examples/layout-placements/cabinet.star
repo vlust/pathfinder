@@ -1,7 +1,9 @@
-"""Positions on a drawing, not manufacturing dimensions or inferred wiring routes.
+"""A cabinet whose parts state no size, placed on a measured plate.
 
 Where the hardware sits is cabinet.layout.json, a file of its own beside this
-sheet: it names these instances by path and can never create a connection.
+sheet: positions in mm on a 500 x 400 mm plate. It names these instances by
+path and can never create a connection. None of these parts states its
+dimensions, so whether the panel is clear is not known.
 """
 load("@hardware/electrical.star", "TestConnector4")
 load("@pf/components.star", "ComponentType")

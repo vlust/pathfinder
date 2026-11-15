@@ -19,7 +19,7 @@ let browser, temp;
 const build=(out,...args)=>execFileSync(pf,['build',source,'-o',join(temp,out),...args],{encoding:'utf8'});
 const artifact=(dir,file)=>join(temp,dir,file);
 // No check engine ships with the kernel: a build carries the requirements
-// nobody verified and nothing else (docs/v2/checks.md). Most Validation tests
+// nobody verified and nothing else. Most Validation tests
 // are about the view and not about any one check, so they hand the view
 // findings in the shape an engine writes them. The records in the build stay
 // exactly what `pf build` wrote; only `derived.findings` is replaced, in the
@@ -105,7 +105,6 @@ before(async()=>{
   execFileSync(pf,['build',join(root,'examples/cabinet-io/plant.star'),'-o',join(temp,'cabinet-io')]);
   execFileSync(pf,['build',join(root,'examples/branched-harness/plant.star'),'-o',join(temp,'branched')]);
   execFileSync(pf,['build',join(root,'examples/layout-placements/plant.star'),'-o',join(temp,'placements')]);
-  execFileSync(pf,['build',join(root,'examples/relay-valve/plant.star'),'-o',join(temp,'relay')]);
   execFileSync(pf,['build',join(root,'examples/layout-placements/plant.star'),'-o',join(temp,'removed-placements'),
     '--config','include_cabinet=false',
     '--against',artifact('placements','design.json')]);
@@ -115,7 +114,7 @@ before(async()=>{
   const completed=join(temp,'complete-source');
   cpSync(join(root,'examples/layout-placements'),completed,{recursive:true});
   const cabinetLayout=JSON.parse(readFileSync(join(completed,'cabinet.layout.json'),'utf8'));
-  cabinetLayout.placements.UNPLACED={at:[80,420]};
+  cabinetLayout.placements.UNPLACED={at:[225,200]};
   writeFileSync(join(completed,'cabinet.layout.json'),JSON.stringify(cabinetLayout));
   const manifest=JSON.parse(readFileSync(join(root,'pathfinder.json'),'utf8'));
   for (const name of Object.keys(manifest.libraries||{})) manifest.libraries[name]=resolve(root,manifest.libraries[name]);
@@ -145,116 +144,90 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
 
-test('authored cabinet placements retain hardware, contact identities, and partial data across domains and scopes',async()=>{
+test('a measured cabinet keeps its hardware in place across domains and says what it does not place',async()=>{
   const graph=JSON.parse(readFileSync(artifact('placements','design.json'),'utf8'));
   assert(!(graph.derived.findings || []).some(one=>one.check.startsWith('route-')),
     'a placement-only cabinet never triggers harness route checks');
   const {page,errors}=await open('placements');
   await enter(page,'plant/CAB-1');await view(page,'layout');
-  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'panel');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
-  assert.match(await page.locator('#view-context').textContent(),/Cabinet layout/);
-  assert.doesNotMatch(await page.locator('#view-notice').textContent(),/UNPLACED/);
-  assert.equal(await page.locator('#canvas [data-section]').count(),0);
-  const geometry=()=>page.locator('#canvas [data-placed]').evaluateAll(nodes=>nodes.map(one=>
-    [one.dataset.placed,one.getAttribute('transform'),one.querySelector('rect.box').getAttribute('height')]));
+  assert.match(await page.locator('#view-context').textContent(),/Panel layout/);
+  // UNPLACED is real hardware with no recorded position: named, never placed.
+  assert.match(await page.locator('#view-notice').textContent(),/no place on the panel: UNPLACED/);
+  assert.equal(await page.locator('#canvas [data-placed="plant/CAB-1/UNPLACED"]').count(),0);
+  const geometry=()=>page.locator('#canvas [data-placed]').evaluateAll(nodes=>nodes.map(one=>{
+    const box=one.querySelector('rect.box');return [one.dataset.placed,box.getAttribute('x'),box.getAttribute('y')];}));
   const placed=await geometry();
   assert.equal(placed.length,4);
-  const contact=page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/X1:1"]');
-  await contact.focus();await page.keyboard.press('Enter');await ready(page);
-  assert.equal(await page.evaluate(()=>document.activeElement.dataset.portId),'plant/CAB-1/X1:1');
-  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/X1',
-    'a contact follows its potential and opens the part it belongs to');
-  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
-  assert.equal(followed,'2');
   for (const set of [['electrical'],['fluidic'],[],['electrical','fluidic']]) {
     await domains(page,...set);
     assert.deepEqual(await geometry(),placed,'domains never move or remove placed hardware');
-    assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
-    assert.equal(await page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/V1:E"]').count(),Number(set.includes('electrical')));
-    assert.equal(await page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/V1:F"]').count(),Number(set.includes('fluidic')));
-    if (!set.includes('electrical')) {
-      assert.equal(await page.locator('#canvas .highlight').count(),0);
-      assert.match(await page.locator('#view-notice').textContent(),/2 followed contacts are in a hidden domain/);
-    }
     if (!set.length) assert.match(await page.locator('#view-notice').textContent(),/No connection domains selected/);
   }
+  await page.locator('#canvas [data-placed="plant/CAB-1/V1"] rect.box').click();await ready(page);
+  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/V1');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-placements.png')});
+  // A part's own face is still its layout, contacts where they are.
   await enter(page,'plant/CAB-1/X1');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'component');
   assert.equal(await page.locator('#canvas .pin-region').count(),4);
+  const contact=page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/X1:1"]');
+  await contact.focus();await page.keyboard.press('Enter');await ready(page);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.portId),'plant/CAB-1/X1:1');
+  const followed=await page.locator('#canvas').getAttribute('data-highlighted');
+  assert.equal(followed,'2');
   await view(page,'schematic');
   assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1/X1"]').count(),1);
   assert.equal(await page.locator('#canvas rect.socket[data-port-id]').count(),4);
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),followed);
-  // A layout belongs to a sheet, so this board has the placement its sheet's
-  // other instance has. Circuit edges still do not stand in for tracks.
+  // A board has no crate and so no layout; circuit edges never stand in for one.
   await view(page,'layout');await enter(page,'plant/CAB-1/PCB-1');
-  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
-  assert.equal(await page.locator('#canvas [data-placed="plant/CAB-1/PCB-1/P1"]').count(),1);
-  assert.equal(await page.locator('#canvas path.edge').count(),0,'circuit edges cannot stand in for board tracks');
-  await enter(page,'plant/CAB-1/PCB-1/P1');
-  const pad=page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/PCB-1/P1:1"]');
-  await pad.click();await ready(page);
-  assert.equal(await page.locator('#detail-title').textContent(),'plant/CAB-1/PCB-1/P1');
-  await view(page,'schematic');
-  assert.equal(await page.locator('#canvas rect.socket[data-port-id="plant/CAB-1/PCB-1/P1:1"].highlight').count(),1);
-  await view(page,'layout');await enter(page,'plant/CAB-1/FRAME');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  assert.match(await page.locator('#view-empty').textContent(),/Board layout not available/);
+  await enter(page,'plant/CAB-1/FRAME');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
   await view(page,'schematic');
   assert.equal(await page.locator('#canvas g[data-instance="plant/CAB-1/FRAME"]').count(),1);
   await enter(page,'plant/EMPTY');await view(page,'layout');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'panel');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
-  assert.match(await page.locator('#view-empty').textContent(),/contains no placements or routes/);
+  assert.equal(await page.locator('#canvas [data-placed]').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('removed placement scopes use their previous contacts and never overlay them on a current layout',async()=>{
+test('a removed cabinet keeps its previous layout and never overlays it on a current one',async()=>{
   const {page,errors}=await open('removed-placements');
   await view(page,'layout');await enter(page,'plant/CAB-1');
-  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'panel');
+  assert.equal(await page.locator('#canvas [data-placed]').count(),4);
+  await enter(page,'plant/CAB-1/X1');
   await page.locator('#canvas .pin-region[data-port-id="plant/CAB-1/X1:1"]').click();await ready(page);
   assert.equal(await page.locator('#canvas').getAttribute('data-snapshot'),'previous');
-  assert.equal(await page.locator('#canvas .pin-region.highlight').count(),2);
-  await enter(page,'plant');
-  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
-  assert.equal(await page.locator('#canvas [data-placed]').count(),3);
-  assert.equal(await page.locator('#canvas .highlight').count(),0);
-  assert.match(await page.locator('#view-notice').textContent(),/another snapshot/);
   assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'2');
   await enter(page,'plant/CAB-1');
-  assert.equal(await page.locator('#canvas .pin-region.highlight').count(),2);
+  assert.match(await page.locator('#view-notice').textContent(),/another snapshot|no place on the panel/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('review examples distinguish completed placements, partial nested modules, and placed board components',async()=>{
+test('review examples distinguish a completed cabinet, a partial nested module, and a board with no layout',async()=>{
   const {page,errors}=await open('complete-placements');
   await enter(page,'plant/CAB-1');await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
   assert.equal(await page.locator('#canvas [data-placed]').count(),5);
-  assert.doesNotMatch(await page.locator('#view-notice').textContent(),/No placement recorded/);
+  assert.doesNotMatch(await page.locator('#view-notice').textContent(),/no place on the panel/);
   assert.equal(await page.locator('#canvas [data-placed="plant/CAB-1/UNPLACED"]').count(),1);
   await enter(page,'plant/NESTED');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
-  assert.doesNotMatch(await page.locator('#view-notice').textContent(),/No placement recorded/);
-  await view(page,'validation');
-  assert.match(await page.locator('.layout-coverage').textContent(),/No placement recorded for: plant\/NESTED\/BANK\/X2/);
-  await view(page,'layout');
+  assert.match(await page.locator('#view-notice').textContent(),/no place on the panel: X2/);
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"]').count(),1);
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X2"]').count(),0);
-  await page.locator('#canvas .pin-region[data-port-id="plant/NESTED/BANK/X1:1"]').click();await ready(page);
-  assert.equal(await page.locator('#canvas').getAttribute('data-highlighted'),'2');
   await enter(page,'plant/NESTED/BANK');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
-  await view(page,'schematic');
-  assert.equal(await page.locator('#canvas g[data-instance="plant/NESTED/BANK/X2"] rect.box.highlight').count(),1);
-  await enter(page,'plant/PCB-PLACED');await view(page,'layout');
-  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'placements');
-  assert.doesNotMatch(await page.locator('#view-notice').textContent(),/board pads|Drawing coordinates/);
-  assert.equal(await page.locator('#canvas [data-placed="plant/PCB-PLACED/P1"]').count(),1);
-  await page.locator('#canvas .pin-region[data-port-id="plant/PCB-PLACED/P1:1"]').click();await ready(page);
-  assert.equal(await page.locator('#detail-title').textContent(),'plant/PCB-PLACED/P1');
+  await enter(page,'plant/PCB-PLACED');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  assert.match(await page.locator('#view-empty').textContent(),/Board layout not available/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -309,28 +282,6 @@ test('a net shows the class its type gave it',async()=>{
   assert.match(text,/Potentials \(2\)/);
   assert.match(text,/supply\.p\s+dc24v/);
   assert.match(text,/\+24V-F\.1\s+dc24v/);
-  assert.deepEqual(errors,[]);await page.close();
-});
-
-// A relay contact and a valve seat join only in a state: drawn as an open
-// contact with what closes it written on it, never as part of a node.
-test('a contact that joins only in a state is drawn open and says what closes it',async()=>{
-  const {page,errors}=await open('relay');
-  const relay=page.locator('#canvas g[data-instance="plant/K12"]');
-  assert.equal(await relay.locator('.internal-connection.conditional').count(),2);
-  // Each label's own text; its tooltip says the rest, in no node among it.
-  const labels=(await relay.locator('.condition-label').allTextContents()).map(t=>t.match(/^when (not )?energised/)[0]).sort();
-  assert.deepEqual(labels,['when energised','when not energised']);
-  assert.match((await relay.locator('.condition-label').allTextContents()).join(' '),/In no node/);
-  assert.equal(await page.locator('#legend-conditional').isHidden(),false);
-  const valve=(await page.locator('#canvas g[data-instance="plant/HV-001"] text').allTextContents()).join(' ');
-  assert.match(valve,/seat · when open/);assert.match(valve,/as built: not open/);
-  // The inspector says what energising the coil does.
-  await page.locator('#search').fill('K12');
-  await page.locator('#results button[data-result-id="plant/K12"]').click();await ready(page);
-  const detail=await page.locator('#detail').innerText();
-  assert.match(detail,/Energising coil A1–A2/);
-  assert.match(detail,/joins no · 11–14/);assert.match(detail,/breaks nc · 11–12/);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -1745,7 +1696,7 @@ test('the BOM is a peer destination that reports the whole scope and keeps its d
   assert.equal(await page.locator('#components').isHidden(),true);
   assert.equal(await page.locator('#drawing-legend').isHidden(),true);
   assert.equal(await page.locator('#zoom-in').isHidden(),true);
-  assert.match(await page.locator('#view-context').textContent(),/Skid · BOM/);
+  assert.match(await page.locator('#view-context').textContent(),/System · BOM/);
   assert.match(await page.locator('.report-summary').textContent(),/^9 of 9 recorded part instances shown · 7 rows/);
   assert.deepEqual(await page.locator('.bom-assembly > summary').allTextContents(),
     ['. · 1 current part','CAB-1 · 5 current parts','CAB-1/W-1 · 3 current parts'],
@@ -2070,7 +2021,6 @@ test('Validation comparisons distinguish resolved checks from removed coverage a
   assert.match(await page.locator('#report').textContent(),/Wrong|does not state/);
   assert.match(await page.locator('#report').textContent(),/Previous build/);
   await page.locator('#report [data-locate-subject="plant/A/X"]').last().click();await ready(page);
-  assert.equal(await page.locator('#canvas').getAttribute('data-design-snapshot'),'previous');
   assert.match(await page.locator('#view-context').textContent(),/Previous build/);
   assert.equal(await page.locator('#detail-title').textContent(),'plant/A/X');
   assert.deepEqual(errors,[]);await page.close();

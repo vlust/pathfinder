@@ -3,7 +3,7 @@ load("@pf/harness.star", "CableType", "Core")
 load("@pf/components.star", "Attribute", "ConductorType")
 
 # Source: https://catalog.belden.com/techdata/EN/9842_techdata.pdf
-# Core IDs 1..4 are our assembly identifiers; the product identifies them by colour.
+# Core IDs 1..4 are our own identifiers; the product identifies them by colour.
 Belden9842 = CableType("hardware.Belden9842",
     pin_names = {"a1": "A.1", "a2": "A.2", "a3": "A.3", "a4": "A.4",
                  "b1": "B.1", "b2": "B.2", "b3": "B.3", "b4": "B.4",
@@ -21,7 +21,7 @@ Belden9842 = CableType("hardware.Belden9842",
     against the foil for the whole length, so it is at the screen's potential
     at both ends and has no ends of its own to connect: landing the drain is
     landing the screen end. The pairs are insulated from each other and from
-    the screen. Core numbers are assembly identifiers; use the specified
+    the screen. Core numbers are our own identifiers; use the specified
     stripe colours to identify them.
     """)
 RedWire = CableType("hardware.RedWire05", cores = {"1": Core("RD", mm2(0.5))}, part = {"kind": "wire"})
@@ -67,10 +67,10 @@ UnmeasuredWire = CableType("hardware.DemoWire05U", part = {"kind": "wire"},
     cores = {"1": Core("GN", mm2(0.5))},
     doc = "A 0.5 mm2 wire whose insulation diameter nobody has recorded.")
 
-# Assembly adapters keep stock construction/allocation choices out of system sheets.
+# Adapters keep stock construction/allocation choices out of system sheets.
 load("@pf/generics.star", _GenericCable = "Cable")
 def SignalCable(name, ITF, A, B, length, core_map = None):
-    """Two-core cable; assemblies should state their circuit-to-core map.
+    """Two-core cable; the sheet using it states its circuit-to-core map.
 
     The field-order default is retained for older configurable examples.
     """

@@ -1,9 +1,19 @@
 """Authored prose, read the way it was written."""
 
 def clean(raw):
-    """Drop the common indentation of a triple-quoted string's continuation
-    lines, and its surrounding blank lines. Interior breaks are kept. Returns
-    None for text that says nothing."""
+    """Authored prose as it was written: the common indentation of a
+    triple-quoted string's continuation lines and its surrounding blank lines
+    dropped, interior breaks kept. None for text that says nothing.
+
+    Args:
+      raw: the text, or None.
+
+    Examples:
+
+    ```python
+    doc = clean(doc)
+    ```
+    """
     if raw == None:
         return None
     if type(raw) != "string":

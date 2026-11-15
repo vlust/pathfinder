@@ -1,10 +1,9 @@
 """Reusable generic electrical hardware. These types require product selection.
 
-Pin and attribute declarations live here; assemblies only allocate instances.
+Pin and attribute declarations live here; sheets only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
 load("@pf/components.star", "ComponentType", "Attribute", "Pin")
-load("@pf/conditions.star", "Not", "energised")
 load("@pf/symbols.star", "Terminal")
 load("@pf/representations.star", "connector_faces")
 
@@ -33,16 +32,12 @@ Splice3 = ComponentType("hardware.Splice3", pins = {"p1": Pin("1", Net), "p2": P
     nets = [["1", "2", "3"]],
     doc = "Three wire entries joined by one physical splice.")
 # An interface relay with one changeover contact, numbered to EN 50005:
-# coil A1 and A2, common 11, normally closed 12, normally open 14. Both
-# contacts are nets with a condition, so neither is always joined: the
-# common reaches 12 as shipped and 14 while the coil is energised.
+# coil A1 and A2, common 11, normally closed 12, normally open 14. Its
+# contacts join nothing in the design: which one is closed is a state, so a
+# trace stops at them. The contact form is the part's `contacts`.
 Relay1CO = ComponentType("hardware.Relay1CO",
     pins = {"A1": Pin("A1", Net), "A2": Pin("A2", Net),
             "c11": Pin("11", Net), "c12": Pin("12", Net), "c14": Pin("14", Net)},
-    nets = [
-        {"name": "nc", "ports": ["11", "12"], "when": Not(energised("A1", "A2"))},
-        {"name": "no", "ports": ["11", "14"], "when": energised("A1", "A2")},
-    ],
     part = Part(kind = "interface-relay", contacts = "1 CO"),
     doc = """Interface relay, one changeover contact, 24 V DC coil.
 
@@ -70,7 +65,7 @@ def test_connector(contacts, columns = 2):
         pins = {"p" + name: Pin(name, Net) for name in names},
         part = Part(kind = "generic-%d-contact-connector" % contacts),
         representations = connector_faces("hardware.TestConnector%d" % contacts, names, columns),
-        doc = """%d isolated numbered contacts for the harness examples; choose a compatible product before assembly.
+        doc = """%d isolated numbered contacts for the harness examples; choose a compatible product before building.
 
         The mating and wire-entry faces are an authored %d-column layout on a
         nominal pitch, drawn to show how the two sides relate. They are not a

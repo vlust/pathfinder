@@ -8,6 +8,23 @@
 Nothing on this sheet says which terminal point a circuit lands on. That is
 inside the cabinet, where the manufacturers' pin numbers are, and the field
 knows only the cable and the block it lands on.
+
+The cabinet states no wire. Its policy, `lib/wiring.star`, derives thirteen
+wires from the potentials it states, lands each on the nearest free point
+of the measured layout, colours it by potential and ferrules each end as
+its contact allows. The same cabinet wired by hand is the fixture
+`pathfinder/tests/fixtures/cabinet-io-authored`; one colour differs on
+purpose: the transmitter's lead is fed from the EL3054's +24 V point, so the
+rule makes it red where the hand-wired sheet made it white.
+
+Worth looking at: the EL3204 puts channel 2 on points 5 and 6, not 3 and 4,
+because the types carry the manufacturer's own table. X1.F1 is a fuse block
+whose two points are separate. X1.J, a jumper bar, is what makes X1.N1 to
+X1.N5 one 0 V rail, so it is in the drawing and on the bill.
+
+Not said here: the EtherCAT topology (an RJ45 port is not one potential), and
+the strip's end plates and marking strips, which are not selected. The end
+cap states no height, so whether the panel is clear is not known.
 """
 load("//lib/interfaces.star", "Dc24V", "DigitalIn24V")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
@@ -60,4 +77,4 @@ require("isolated", at = [temperature.p, coil.out])
 require("voltage-drop", at = W103, max_percent = 3)
 
 Frame("FRAME")
-Skid(name = "IO-STAND")
+System(name = "IO-STAND")

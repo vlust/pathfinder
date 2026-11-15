@@ -2,7 +2,7 @@
 //! kernel's invariants and whose shared aspects read.
 use std::path::Path;
 
-use pf_assemblies::mates;
+use pf_aspects::mates;
 use pf_ir::InstanceKind;
 
 const EXAMPLES: [&str; 11] = [
@@ -15,8 +15,8 @@ const EXAMPLES: [&str; 11] = [
     "validation-review/plant.star",
     "layout-placements/plant.star",
     "stand-showcase/plant.star",
-    "relay-valve/plant.star",
     "relay-cabinet/plant.star",
+    "explicit-panel/plant.star",
 ];
 
 #[test]
@@ -26,7 +26,7 @@ fn every_example_evaluates_to_a_valid_design() {
         let design = pf_eval::evaluate(&root.join(example))
             .unwrap_or_else(|error| panic!("{example}: {error}"));
         design.validate().unwrap();
-        pf_assemblies::check(&design).unwrap();
+        pf_aspects::check(&design).unwrap();
         assert!(design.diagnostics.is_empty(), "{example}");
         // Every type an instance names by a record is in the table once.
         assert!(design.types.len() > 1, "{example}");
@@ -34,22 +34,20 @@ fn every_example_evaluates_to_a_valid_design() {
 }
 
 #[test]
-fn stand_1_is_the_record_counts_the_paper_design_predicted() {
+fn stand_1_has_the_record_counts_its_sheets_state() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/stand-1/plant.star");
     let design = pf_eval::evaluate(&path).unwrap();
-    // docs/v2/paper/01-stand-1.md: 59 instances became 75, because W1 is a
-    // module of 8 cores and W101 to W104 modules of 2. Design 14 took the
-    // lead-end module and its 8 ferrules out again: a ferrule is how an end
-    // is finished, a termination, not an instance with pins of its own.
+    // W1 is a module of 8 cores and W101 to W104 modules of 2. A ferrule
+    // is how an end is finished, a termination, not an instance with pins
+    // of its own, so the lead ends add none.
     assert_eq!(design.instances.len(), 66);
     assert_eq!(design.ports.len(), 140);
     let module = |owner: &str| design.instance(owner).unwrap().kind == InstanceKind::Module;
     let owned = design.nets.iter().filter(|net| module(&net.owner)).count();
     // One net per terminal, contact, core and tube, one more for the tank's
-    // volume, and the regulator's and three valve seats', each of these
-    // joined only in a state but the regulator.
-    assert_eq!((owned, design.nets.len() - owned), (70, 59));
-    // The potential the paper walks: fourteen ports from the valve coil to
+    // volume, and the regulator's. A valve seat joins nothing.
+    assert_eq!((owned, design.nets.len() - owned), (70, 56));
+    // The potential fourteen ports from the valve coil to
     // the output card, through six components' own nets; the ferrule's two
     // are gone, and the core lands on the junction box's terminal.
     let nodes = design.nodes().unwrap();

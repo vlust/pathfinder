@@ -24,27 +24,121 @@ def _assembly(kind, attrs):
     aspect("assembly", {"kind": kind} | attrs)
 
 def Board(**attrs):
-    """This module is built as one printed circuit board."""
+    """This module is built as one printed circuit board.
+
+    That is its `assembly` aspect: the kind decides which crate builds it and
+    where its parts are counted. No crate lays out a board yet.
+
+    Args:
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
+        are the policies the assembly and every assembly inside it that states
+        none of its own follow.
+
+    Examples:
+
+    ```python
+    Board(name = "PCB-1")
+    ```
+    """
     _assembly("board", attrs)
 
 def Cabinet(**attrs):
-    """This module is built as one cabinet or enclosure."""
+    """This module is built as one cabinet or enclosure.
+
+    `pf-cabinet` lays it out: from the `Panel` its sheet states, or from a
+    measured `.layout.json` beside the sheet.
+
+    Args:
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
+        are the policies the assembly and every assembly inside it that states
+        none of its own follow.
+
+    Examples:
+
+    ```python
+    Cabinet(name = "CAB-1", wiring = ControlWiring, layout = ControlLayout)
+    ```
+    """
     _assembly("cabinet", attrs)
 
 def Harness(**attrs):
-    """This module is built as one harness."""
+    """This module is built as one harness.
+
+    `pf-harness` routes it on the `.formboard.json` beside its sheet.
+
+    Args:
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
+        are the policies the assembly and every assembly inside it that states
+        none of its own follow.
+
+    Examples:
+
+    ```python
+    Harness(name = "W-FIELD-1")
+    ```
+    """
     _assembly("harness", attrs)
 
 def Skid(**attrs):
-    """This module is built as one skid or stand."""
+    """This module is built as one skid or stand. No crate builds a skid yet.
+
+    Args:
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
+        are the policies the assembly and every assembly inside it that states
+        none of its own follow.
+
+    Examples:
+
+    ```python
+    Skid(name = "FRAME-1")
+    ```
+    """
     _assembly("skid", attrs)
+
+def System(**attrs):
+    """This module is the top level: the assemblies and the field parts, and
+    what joins them to each other.
+
+    It is built as nothing in one piece, so no assembly crate takes it.
+
+    Args:
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
+        are the policies the assembly and every assembly inside it that states
+        none of its own follow.
+
+    Examples:
+
+    ```python
+    System(name = "STAND-1")
+    ```
+    """
+    _assembly("system", attrs)
 
 _LENSES = ["overview", "electrical", "fluidic"]
 
 def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol = None):
-    """How a viewer names and draws this module: what it is called (`kind`),
-    what it is for, the drawing it opens on (`lens`), its symbol, and `draw`,
-    which overrides whether a parent draws it as a `box` or a `connection`.
+    """How a viewer names and draws this module. It creates no ports, nets or
+    parts; it is the module's `presentation` aspect, and a component type's
+    `purpose` sets the same aspect on each instance.
+
+    Args:
+      kind: what the module is called, as a reader would name it.
+      purpose: what this one is for; it may be computed from config.
+      lens: the drawing it opens on: `overview`, `electrical` or `fluidic`.
+      draw: `box` or `connection`, overriding how a parent draws it; a set of
+        crimped lead ends stays a place with `draw = "box"`.
+      symbol: the symbol the module is drawn as, its anchors on its io.
+
+    Examples:
+
+    ```python
+    Presentation(kind = "terminal strip", purpose = "field landing", lens = "electrical")
+    ```
     """
     stated = {}
     for key, value in [("kind", kind), ("purpose", purpose), ("lens", lens), ("draw", draw)]:
@@ -67,10 +161,25 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
 _SUBJECTS = ["component", "module_instance", "port", "net"]
 
 def require(check, at, **params):
-    """State a requirement on this module: a named check, what it is about
-    (components, modules, ports, port groups, or nets), and its parameters.
-    A check engine verifies it; a check nobody implements is reported
-    insufficient rather than passed.
+    """State a requirement on this module: a named check, what it is about,
+    and its parameters.
+
+    The crate that owns the subject verifies it: `pf-checks` for `connected`,
+    `isolated` and `max-length`, `pf-cabinet` for a cabinet's `panel`. A check
+    nobody verifies is reported insufficient rather than passed.
+
+    Args:
+      check: the check's name.
+      at: what it is about: components, modules, ports, port groups or nets,
+        or a list of them.
+      **params: the check's parameters, such as `limit = mm(500)`.
+
+    Examples:
+
+    ```python
+    require("isolated", at = [supply.p, supply.n])
+    require("max-length", at = [w1], limit = mm(500))
+    ```
     """
     if type(check) != "string" or not check.strip():
         fail("require needs a check name")
@@ -94,5 +203,21 @@ def require(check, at, **params):
            ({"params": params} if params else {}), append = True)
 
 def Part(**fields):
-    """Purchased-part identity: the `part` aspect of a component, as data."""
+    """Purchased-part identity, as data: the `part` aspect of a component.
+
+    Only an instance with a part is counted on a bill of materials, once, and
+    the whole record is the grouping key. A part states its dimensions as the
+    datasheet gives them: `width` along a rail, `height` on the panel, `depth`
+    off it.
+
+    Args:
+      **fields: the part's identity and data: `kind`, `manufacturer`, `mpn`,
+        `designation`, dimensions.
+
+    Examples:
+
+    ```python
+    Part(kind = "terminal", manufacturer = "Phoenix Contact", mpn = "3209510", width = mm(5.2))
+    ```
+    """
     return fields

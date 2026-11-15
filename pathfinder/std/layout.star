@@ -41,13 +41,25 @@ def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance =
                  margin = mm(30), spare = 0.0):
     """How a project's cabinets are laid out where their sheets do not say.
 
-    `rail` is what every rail is cut from, `duct` runs above every rail and
-    below the last, and `end` closes every row unless the row says
-    otherwise: each is a part record from a library. `gap` is the least
-    space between two rows on one rail, `clearance` the space between a
-    part and a duct, `margin` the space from the plate's edge to a rail's
-    ends. `spare` is the share of every rail left free when the plate's
-    size is not stated, so a cabinet is built with room to change.
+    A cabinet takes it as `Cabinet(layout = ...)`, and every cabinet inside it
+    that states none of its own follows it.
+
+    Args:
+      rail: the part every rail is cut from.
+      duct: the part that runs above every rail and below the last.
+      end: the part that closes every row unless the row says otherwise.
+      gap: the least space between two rows on one rail.
+      clearance: the space between a part and a duct.
+      margin: the space from the plate's edge to a rail's ends.
+      spare: the share of every rail left free when the plate's size is not
+        stated, so a cabinet is built with room to change; from 0 to below 1.
+
+    Examples:
+
+    ```python
+    ControlLayout = LayoutPolicy(rail = NS_35_7_5_PERF, duct = CD_40X60_CUS,
+        end = CLIPFIX_35, gap = mm(10))
+    ```
     """
     if type(spare) not in ["int", "float"] or spare < 0 or spare >= 1:
         fail("spare is a share of the rail, from 0 up to but not including 1")
@@ -64,7 +76,17 @@ def LayoutPolicy(rail = None, duct = None, end = None, gap = mm(10), clearance =
 
 def Gap(length):
     """Space kept as written: along a rail inside a `Rail`, between two rails
-    inside a `Panel`."""
+    inside a `Panel`.
+
+    Args:
+      length: the space, in mm.
+
+    Examples:
+
+    ```python
+    Rail(Row(x0), Gap(mm(10)), Row(supply))
+    ```
+    """
     return {"pf": "gap", "gap": _mm(length, "Gap")}
 
 _ENDS = ["both", "left", "right"]
@@ -80,8 +102,20 @@ def _parts(items, into):
     return into
 
 def Row(*parts, ends = "both"):
-    """Parts that stand together on one rail, in this order. `ends` says
-    which ends the policy's end brackets close: both, left, right, or None."""
+    """Parts that stand together on one rail, in this order.
+
+    Args:
+      *parts: components or modules, or lists of them.
+      ends: which ends the policy's end brackets close: `both`, `left`,
+        `right`, or None.
+
+    Examples:
+
+    ```python
+    Row(coupler, inputs, outputs, endcap)
+    Row(supply, ends = None)
+    ```
+    """
     if ends != None and ends not in _ENDS:
         fail("ends is both, left, right or None")
     found = _parts(parts, [])
@@ -91,7 +125,17 @@ def Row(*parts, ends = "both"):
 
 def Rail(*items):
     """One rail's contents from the left: rows and gaps. A part on its own is
-    a row of one."""
+    a row of one.
+
+    Args:
+      *items: `Row`s, `Gap`s, parts or lists of parts.
+
+    Examples:
+
+    ```python
+    Rail(Row(relays), Gap(mm(15)), Row(strip))
+    ```
+    """
     contents = []
     for item in items:
         if type(item) in ["component", "module_instance", "list", "tuple"]:
@@ -105,9 +149,27 @@ def Rail(*items):
     return {"pf": "rail", "rail": contents}
 
 def Panel(*items, plate = None):
-    """This assembly's mounting plate: its rails from the top, with gaps
-    between them, and its size if it is fixed. Everything not on a rail is
-    reported as unplaced."""
+    """This cabinet's mounting plate: its rails from the top, with gaps between
+    them, and its size if it is fixed.
+
+    It is stated as the cabinet's `panel` requirement, which `pf-cabinet`
+    answers: everything not on a rail is reported as unplaced. Stated in a
+    sheet that is not a cabinet, nothing verifies it. A measured layout file
+    beside the sheet still wins, and is checked against it.
+
+    Args:
+      *items: `Rail`s from the top, and `Gap`s between them.
+      plate: the plate's `(width, height)`, when it is fixed.
+
+    Examples:
+
+    ```python
+    Panel(
+        Rail(Row(x0), Gap(mm(10)), Row(coupler, inputs, outputs)),
+        Rail(Row(relays), Gap(mm(15)), Row(strip)),
+        plate = (mm(400), mm(520)))
+    ```
+    """
     rails = []
     subjects = []
     for item in items:

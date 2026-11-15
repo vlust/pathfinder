@@ -14,6 +14,9 @@ An instance whose contacts do not all reach an anchor keeps its labelled box.
 """
 load("@pf/drawing.star", "symbol")
 
+"""One clamping point joining two connections at the same potential;
+anchors `a` and `b`.
+"""
 Terminal = symbol(
     "pf.terminal", size = (72, 32),
     draw = ["M 0 16 L 27 16", "M 45 16 L 72 16",
@@ -22,6 +25,7 @@ Terminal = symbol(
     doc = "One clamping point joining two connections at the same potential.",
 )
 
+"""A two-port valve, seen from the process side; anchors `a` and `b`."""
 Valve = symbol(
     "pf.valve", size = (120, 56),
     draw = ["M 0 28 L 34 28", "M 86 28 L 120 28",
@@ -34,6 +38,9 @@ Valve = symbol(
     """,
 )
 
+"""The coil of an actuator, seen from the electrical side; anchors `A1`
+and `A2`.
+"""
 Coil = symbol(
     "pf.coil", size = (96, 48),
     draw = ["M 0 24 L 30 24", "M 66 24 L 96 24",
@@ -46,8 +53,18 @@ Coil = symbol(
 def tank(wells):
     """A vertical vessel with one thermowell per probe.
 
-    Well anchors are named after the pins they land on, so an instance with
-    `well1`, `well2`, ... needs no explicit binding.
+    Its anchors are `N1` at the top, `N2` at the side, `N4` at the bottom, and
+    `well1`, `well2`, … for the wells, named after the pins they land on, so an
+    instance with those pins needs no explicit binding.
+
+    Args:
+      wells: how many thermowells, from 1.
+
+    Examples:
+
+    ```python
+    Tank = ComponentType("demo.Tank", pins = {"N1": Line, "well1": Line}, symbol = tank(1))
+    ```
     """
     height = max(170, 112 + (wells - 1) * 26)
     rows = [56 + i * 26 for i in range(wells)]
@@ -62,11 +79,22 @@ def tank(wells):
     )
 
 def connector(contacts, gender):
-    """A mating connector with `contacts` rows: face on the left, back on the right.
+    """A mating connector with `contacts` rows: face on the left, back on the
+    right.
 
     Anchors are numbered rather than named after an interface, so one drawing
-    serves every interface of the same size. Bind them to the real contacts:
-    `connector(2, "male")(face1 = "face.p", back1 = "back.p", ...)`.
+    serves every interface of the same size: `face1`, `face2`, … and `back1`,
+    `back2`, …. Bind them to the real contacts.
+
+    Args:
+      contacts: how many rows.
+      gender: `male` or `female`, which decides how a contact is drawn.
+
+    Examples:
+
+    ```python
+    symbol = connector(2, "male")(face1 = "face.p", back1 = "back.p", face2 = "face.n", back2 = "back.n")
+    ```
     """
     height = 28 * contacts + 32
     rows = [32 + i * 28 for i in range(contacts)]
@@ -79,6 +107,7 @@ def connector(contacts, gender):
                   {"back%d" % (i + 1): (328, y) for i, y in enumerate(rows)},
     )
 
+"""A crimped sleeve on one conductor; anchors `core` and `lead`."""
 Ferrule = symbol(
     "pf.ferrule", size = (104, 40),
     draw = ["M 0 20 H 104",
@@ -88,6 +117,7 @@ Ferrule = symbol(
     doc = "A crimped sleeve on one conductor, ready to land on a terminal.",
 )
 
+"""A manually operated two-port valve; anchors `a` and `b`."""
 HandValve = symbol(
     "pf.hand-valve", size = (120, 72),
     draw = ["M 0 44 L 34 44", "M 86 44 L 120 44",
@@ -101,6 +131,7 @@ HandValve = symbol(
     """,
 )
 
+"""A self-operated pressure regulator; anchors `inlet` and `outlet`."""
 Regulator = symbol(
     "pf.regulator", size = (152, 88),
     draw = ["M 0 60 L 50 60", "M 102 60 L 152 60",
@@ -117,6 +148,7 @@ Regulator = symbol(
     """,
 )
 
+"""A supplied medium entering the drawing; anchor `port`."""
 Supply = symbol(
     "pf.supply", size = (104, 100),
     draw = [{"d": "M 20 88 L 20 48 A 20 20 0 0 1 60 48 L 60 88 Z", "fill": "surface"},
@@ -126,6 +158,7 @@ Supply = symbol(
     doc = "A supplied medium entering the drawing: a cylinder with its outlet valve.",
 )
 
+"""A discharge leaving the drawing to atmosphere; anchor `port`."""
 Vent = symbol(
     "pf.vent", size = (76, 60),
     draw = ["M 0 30 L 36 30", "M 36 30 L 72 8", "M 36 30 L 72 52"],
@@ -133,6 +166,7 @@ Vent = symbol(
     doc = "A discharge leaving the drawing: an open outlet to atmosphere.",
 )
 
+"""A field instrument seen from the process side; anchor `process`."""
 Transmitter = symbol(
     "pf.transmitter", size = (104, 52),
     draw = ["M 0 26 L 32 26", "M 18 16 L 18 36",
@@ -145,6 +179,7 @@ Transmitter = symbol(
     """,
 )
 
+"""The two-wire signal side of a field instrument; anchors `1` and `2`."""
 LoopSource = symbol(
     "pf.loop.2wire", size = (104, 52),
     draw = ["M 0 26 L 32 26", "M 72 26 L 104 26",
@@ -154,6 +189,7 @@ LoopSource = symbol(
     doc = "The two-wire signal side of a field instrument: a loop current source.",
 )
 
+"""A resistance sensing element; anchors `1` and `2`."""
 Rtd = symbol(
     "pf.rtd", size = (104, 56),
     draw = ["M 0 28 L 30 28", "M 74 28 L 104 28",
@@ -167,6 +203,7 @@ Rtd = symbol(
     """,
 )
 
+"""A closed pocket in a vessel wall; anchor `well`."""
 Well = symbol(
     "pf.well", size = (104, 56),
     draw = ["M 0 28 L 30 28", "M 30 10 L 30 46",

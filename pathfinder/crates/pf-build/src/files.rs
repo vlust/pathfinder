@@ -1,0 +1,274 @@
+//! What a build reads beside the sheets: each assembly's layout or
+//! formboard, the parts a layout names, wiring locks, and attribute values
+//! from outside the source. Which file a sheet may have is decided by its
+//! kind, in [`AssemblyCrate::of`].
+use std::collections::BTreeMap;
+
+use pf_aspects::{aspect, Assembly, AssemblyKind};
+use pf_cabinet::{Layout, LayoutError};
+use pf_eval::Diagnostic;
+use pf_harness::{Formboard, FormboardError};
+use pf_ir::Design;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::BuildError;
+
+/// What a build read that is not in the design, by the module type each
+/// file lies beside: a harness sheet's formboard, and the layout of any
+/// other assembly's sheet.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layouts {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub formboards: BTreeMap<String, Formboard>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<String, Layout>,
+    /// The library parts the layouts name, as their libraries defined them
+    /// when the build read them: a rail, a duct, an end bracket. Kept with
+    /// the build, so a saved one bills and draws the same parts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, Value>,
+    /// The wiring each sheet's assemblies were built with, as `pf lock`
+    /// wrote it: input, like a layout, so a saved build is held to it too.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub locks: BTreeMap<String, pf_wiring::Lock>,
+    /// Attribute values from outside the source, by the file they came from:
+    /// a measured length, a parameter database. Kept with the build.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, Input>,
+}
+
+/// One file of attribute values from outside the source: what supplied them,
+/// and the values, by instance path and attribute name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    pub source: String,
+    pub values: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+impl Input {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+}
+
+/// Apply input values. An attribute the source wrote stays: authored beats
+/// input, and a disagreement is a finding. One no source wrote, or a tool
+/// derived, takes the input's value, recorded as input. An instance the
+/// design does not have is a warning, since one file may serve several
+/// configurations.
+pub(crate) fn apply_inputs(
+    design: &mut Design,
+    inputs: &BTreeMap<String, Input>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<(String, String, String)> {
+    let mut disagree = vec![];
+    for (file, input) in inputs {
+        for (path, values) in &input.values {
+            let Some(instance) = design.instances.iter_mut().find(|i| i.path == *path) else {
+                absent(
+                    diagnostics,
+                    file.clone(),
+                    &[format!("{path} is not in this build")],
+                );
+                continue;
+            };
+            for (attribute, value) in values {
+                let authored = instance.attributes.contains_key(attribute)
+                    && !instance.provenance.contains_key(attribute);
+                if authored {
+                    if instance.attributes[attribute] != *value {
+                        disagree.push((path.clone(), attribute.clone(), format!(
+                            "{attribute} is {} in the source and {} in {} ({file}); the source's stands",
+                            instance.attributes[attribute], value, input.source)));
+                    }
+                    continue;
+                }
+                instance.attributes.insert(attribute.clone(), value.clone());
+                instance.provenance.insert(
+                    attribute.clone(),
+                    pf_ir::Provenance::Input {
+                        source: input.source.clone(),
+                    },
+                );
+            }
+        }
+    }
+    disagree
+}
+
+impl Layouts {
+    pub fn is_empty(&self) -> bool {
+        self.formboards.is_empty()
+            && self.placements.is_empty()
+            && self.parts.is_empty()
+            && self.locks.is_empty()
+            && self.inputs.is_empty()
+    }
+}
+
+/// The crate that turns an assembly of one kind into what a workshop needs.
+/// [`AssemblyCrate::of`] is the one table that says which kind each takes;
+/// neither crate decides for itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssemblyCrate {
+    /// `pf-harness`: a harness on its formboard.
+    Harness,
+    /// `pf-cabinet`: a cabinet on its panel.
+    Cabinet,
+}
+
+impl AssemblyCrate {
+    /// Which crate builds an assembly of `kind`, if any does yet.
+    pub fn of(kind: AssemblyKind) -> Option<Self> {
+        match kind {
+            AssemblyKind::Harness => Some(Self::Harness),
+            AssemblyKind::Cabinet => Some(Self::Cabinet),
+            // A board, a skid and a system have no crate and no layout yet.
+            _ => None,
+        }
+    }
+
+    /// The file it reads beside an assembly's sheet.
+    pub fn file_suffix(self) -> &'static str {
+        match self {
+            Self::Harness => pf_harness::FILE_SUFFIX,
+            Self::Cabinet => pf_cabinet::FILE_SUFFIX,
+        }
+    }
+}
+
+/// The files a build reads beside a sheet, by their suffix: what a watch
+/// has to watch besides the sheets.
+pub const READS: [&str; 2] = [pf_harness::FILE_SUFFIX, pf_cabinet::FILE_SUFFIX];
+
+/// The kind a module states, if it states one.
+pub(crate) fn kind_of(instance: &pf_ir::Instance) -> Option<AssemblyKind> {
+    aspect::<Assembly>(instance, "assembly")
+        .ok()
+        .flatten()
+        .map(|a| a.kind)
+}
+
+/// The assemblies `which` takes, in path order.
+pub fn taken(design: &Design, which: AssemblyCrate) -> Vec<&pf_ir::Instance> {
+    let mut found: Vec<_> = (design.instances.iter())
+        .filter(|i| kind_of(i).and_then(AssemblyCrate::of) == Some(which))
+        .collect();
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+fn beside(sheet: &str, suffix: &str) -> String {
+    format!("{}{suffix}", sheet.strip_suffix(".star").unwrap_or(sheet))
+}
+
+/// The formboard file of a sheet: `harness.star` has `harness.formboard.json`.
+pub fn formboard_name(sheet: &str) -> String {
+    beside(sheet, pf_harness::FILE_SUFFIX)
+}
+
+/// The layout file of a sheet: `cabinet.star` has `cabinet.layout.json`.
+pub fn layout_name(sheet: &str) -> String {
+    beside(sheet, pf_cabinet::FILE_SUFFIX)
+}
+
+/// The wiring lock of a sheet: `cabinet.star` has `cabinet.wiring.lock.json`.
+pub fn lock_name(sheet: &str) -> String {
+    beside(sheet, pf_wiring::LOCK_SUFFIX)
+}
+
+/// Read the layout file beside each sheet that has one: a formboard for a
+/// sheet built as a harness, a layout for a cabinet. A sheet without one is
+/// not an error; a file beside a sheet whose kind no crate lays out that way
+/// is.
+pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
+    let mut layouts = Layouts::default();
+    let design = &evaluated.design;
+    let beside = |instance: &pf_ir::Instance, suffix: &str| {
+        let (sheet, path) = evaluated.sheets.get_key_value(instance.ty.as_ref()?)?;
+        let name = beside(&path.file_name()?.to_string_lossy(), suffix);
+        let file = path.with_file_name(name);
+        file.is_file().then(|| (sheet.clone(), file))
+    };
+    for module in (design.instances.iter()).filter(|i| i.kind == pf_ir::InstanceKind::Module) {
+        let kind = kind_of(module);
+        let wanted = kind
+            .and_then(AssemblyCrate::of)
+            .map(AssemblyCrate::file_suffix);
+        for suffix in [pf_harness::FILE_SUFFIX, pf_cabinet::FILE_SUFFIX] {
+            let Some((sheet, file)) = beside(module, suffix).filter(|_| wanted != Some(suffix))
+            else {
+                continue;
+            };
+            let what = match kind {
+                Some(kind) => {
+                    format!("{sheet} builds a {kind}, and no crate reads a {suffix} for a {kind}")
+                }
+                None => format!("{sheet} states no kind, so no crate reads a {suffix} beside it"),
+            };
+            return Err(BuildError::Misplaced(file.display().to_string(), what));
+        }
+    }
+    let read = |file: &std::path::Path| std::fs::read_to_string(file).map_err(|e| e.to_string());
+    for harness in taken(design, AssemblyCrate::Harness) {
+        let Some((sheet, file)) = beside(harness, pf_harness::FILE_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.formboards.entry(sheet) {
+            let board = read(&file)
+                .map_err(FormboardError)
+                .and_then(|text| Formboard::parse(&text))
+                .map_err(|error| BuildError::Formboard(file.display().to_string(), error))?;
+            slot.insert(board);
+        }
+    }
+    for assembly in taken(design, AssemblyCrate::Cabinet) {
+        let Some((sheet, file)) = beside(assembly, pf_cabinet::FILE_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.placements.entry(sheet) {
+            let layout = read(&file)
+                .map_err(LayoutError)
+                .and_then(|text| Layout::parse(&text))
+                .map_err(|error| BuildError::Layout(file.display().to_string(), error))?;
+            // A part the layout names is looked up the way a load() in the
+            // sheet beside it would find it.
+            let parts = pf_eval::library_values(&file, &layout.references(), &Default::default())
+                .map_err(|error| {
+                BuildError::Layout(file.display().to_string(), LayoutError(error.to_string()))
+            })?;
+            layouts.parts.extend(parts);
+            slot.insert(layout);
+        }
+    }
+    for module in design
+        .instances
+        .iter()
+        .filter(|i| i.kind == pf_ir::InstanceKind::Module)
+    {
+        let Some((sheet, file)) = beside(module, pf_wiring::LOCK_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.locks.entry(sheet) {
+            let lock = read(&file)
+                .and_then(|text| pf_wiring::Lock::parse(&text))
+                .map_err(|error| BuildError::Lock(file.display().to_string(), error))?;
+            slot.insert(lock);
+        }
+    }
+    Ok(layouts)
+}
+
+/// A layout file names something its assembly was built without. That is a
+/// warning and not an error: the same file serves every configuration of
+/// its sheet.
+pub(crate) fn absent(diagnostics: &mut Vec<Diagnostic>, file: String, messages: &[String]) {
+    diagnostics.extend(messages.iter().map(|message| Diagnostic {
+        level: pf_eval::Level::Warning,
+        at: file.clone(),
+        message: message.clone(),
+    }));
+}

@@ -14,6 +14,22 @@ _Cable = Module("@pf/Cable.star")
 
 def Core(colour, gauge, insulation = None, stranding = None):
     # A core states a code the viewer can actually paint, so an unreadable
+    """One conductor of a cable product, as its datasheet states it.
+
+    Args:
+      colour: a code `colour` accepts, which the viewer can paint.
+      gauge: its size, `mm2(...)` or `awg(...)`.
+      insulation: the insulation's outside diameter in mm, when the datasheet
+        gives it; a contact may take the gauge and not close over it.
+      stranding: `solid`, `stranded` or `fine`, which decides how an end is
+        finished.
+
+    Examples:
+
+    ```python
+    cores = {"1": Core("WHBU", awg(24)), "2": Core("BUWH", awg(24), stranding = "fine")}
+    ```
+    """
     # colour is an authoring error rather than a grey line nobody can explain.
     checked = _colour(colour)
     if not hasattr(gauge, "unit") or gauge.unit not in ["mm2", "AWG"] or gauge.value < 0 or (gauge.unit == "mm2" and gauge.value == 0):
@@ -43,7 +59,11 @@ def _wire(type_name, core, part, datasheet, doc):
         attributes = {"length": Attribute(mm, required = True)} | fixed,
         part = part, datasheet = datasheet, doc = doc)
 
-    def instantiate(name, length = None, tag = None, a = None, b = None):
+    def instantiate(name, length = None, tag = None, a = None, b = None, describe = False):
+        # A type can be described without being instantiated, as
+        # ComponentType's constructors can.
+        if describe:
+            return Constructor(name, describe = True)
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
         ends = {key: value for key, value in [("a", a), ("b", b)] if value != None}
@@ -54,10 +74,34 @@ def _wire(type_name, core, part, datasheet, doc):
 def CableType(type_name, cores, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None, pin_names = {}):
     """Define a cable product: its cores, how they are twisted and screened.
 
-    The result is a constructor. `pin_names` gives each conductor end a
-    parameter, `{"a1": "A.1", "b1": "B.1", "aS": "A.S"}`, so a sheet connects
-    `a1 = ...`; an end with no parameter is reached through `pins = {"A.1":
-    ...}`. A cable of one core and no screen is a wire, with ends `a` and `b`.
+    The result is a constructor taking `name`, `length`, `tag` and the
+    conductor ends. A cable of several conductors is a module with one
+    component per core and screen; a cable of one core and no screen is a
+    wire, one component with ends `a` and `b`. Pair membership joins nothing.
+    A drain lies against its screen, so the two are one potential at each end
+    and the cable exposes it once: landing the drain is landing the screen end.
+    Without a parameter an end is reached through `pins = {"A.1": ...}`.
+
+    Args:
+      type_name: the product's name, `library.Name`.
+      cores: core id to `Core(...)`.
+      pairs: pair name to its two core ids.
+      screens: screen id to `{"cores": [...], "layers": ["foil", "braid"],
+        "drain": id, "drain_gauge": awg(24)}`.
+      jacket: the jacket material.
+      part: the cable's part record.
+      datasheet: an http(s) link to the product's page.
+      doc: what the product is.
+      pin_names: a parameter for each conductor end, `{"a1": "A.1", "aS": "A.S"}`.
+
+    Examples:
+
+    ```python
+    Belden9842 = CableType("hardware.Belden9842",
+        cores = {"1": Core("WHBU", awg(24)), "2": Core("BUWH", awg(24))},
+        pairs = {"P1": ["1", "2"]}, pin_names = {"a1": "A.1", "b1": "B.1"})
+    Belden9842("W1", a1 = x1.p1, b1 = x2.p1, length = mm(2500))
+    ```
     """
     if not cores:
         fail("a cable needs at least one core")
@@ -111,7 +155,10 @@ def CableType(type_name, cores, pairs = {}, screens = {}, jacket = "", part = {}
         fail("cable pin_names must not shadow conductor ends or constructor parameters")
     Ends = interface(**{id: Net for id in conductors})
 
-    def instantiate(name, pins = {}, length = None, tag = None, **connections):
+    def instantiate(name, pins = {}, length = None, tag = None, describe = False, **connections):
+        if describe:
+            return {"kind": "cable", "aspects": {"part": stated},
+                    "type": {"name": type_name} | ({"doc": clean(doc)} if clean(doc) != None else {})}
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
         landed = {"A": {}, "B": {}}

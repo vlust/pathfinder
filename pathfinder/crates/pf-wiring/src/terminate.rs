@@ -1,5 +1,5 @@
 //! The terminate pass: how every conductor end nobody terminated is finished,
-//! chosen where it lands (design 14).
+//! chosen where it lands.
 //!
 //! The decision needs four things only the joint sees: what the contact
 //! takes (its landing table), what each conductor is (its stranding and
@@ -9,7 +9,7 @@
 //! one the pass made is marked derived and made again on every build.
 use std::collections::{BTreeMap, BTreeSet};
 
-use pf_assemblies::{landings, terminations, Conductor, Finding, Landing, Outcome, Size};
+use pf_aspects::{landings, terminations, Conductor, Finding, Landing, Outcome, Size};
 use pf_ir::{Design, Port};
 use serde_json::{json, Value};
 
@@ -44,8 +44,8 @@ fn choose(
         .get("gauge")
         .cloned()
         .unwrap_or(Value::Null);
-    let size: Option<pf_assemblies::Quantity> = serde_json::from_value(gauge.clone()).ok();
-    let takes = |form: &pf_assemblies::Form| {
+    let size: Option<pf_aspects::Quantity> = serde_json::from_value(gauge.clone()).ok();
+    let takes = |form: &pf_aspects::Form| {
         let count = form.conductors.unwrap_or(1) as usize;
         count == group.len()
             && (form.stranding.as_deref()).is_none_or(|s| strands.iter().all(|t| *t == s))
@@ -54,7 +54,7 @@ fn choose(
                     .as_ref()
                     .is_some_and(|q| form.gauge.iter().any(|g| g.accepts(q))))
     };
-    let mut forms: Vec<&pf_assemblies::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
+    let mut forms: Vec<&pf_aspects::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
     if forms.is_empty() {
         return Err(format!(
             "the contact states no way to land {} {} end{}",

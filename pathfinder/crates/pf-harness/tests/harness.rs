@@ -1,4 +1,4 @@
-use pf_assemblies::{conductors, Finding, Outcome};
+use pf_aspects::{conductors, Finding, Outcome};
 use pf_harness::{route, unrouted, Formboard, Harness};
 use pf_ir::{Design, Instance, InstanceKind, Net, Port};
 use serde_json::{json, Value};
@@ -22,7 +22,6 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
-        when: None,
     });
     id
 }
@@ -461,13 +460,6 @@ fn a_harness_is_its_own_unit_and_one_without_a_board_says_so() {
     let found = conductors(&design).unwrap();
     let (harness, _) = route(&design, &found, H, &board(json!({}))).unwrap();
     assert!(harness.routes.iter().all(|r| r.carrier != "plant/H/SUB/W9"));
-    assert_eq!(
-        pf_harness::harnesses(&design)
-            .iter()
-            .map(|i| i.path.as_str())
-            .collect::<Vec<_>>(),
-        ["plant/H", "plant/H/SUB"]
-    );
     let finding = unrouted(&design, &found, "plant/H/SUB", "sub.formboard.json").unwrap();
     assert_eq!(
         (finding.outcome, finding.message.as_str(), finding.id.as_str()),

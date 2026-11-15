@@ -1,6 +1,148 @@
-//! Pathfinder's kernel, version 2: three records, four invariants, and the
-//! two derivations every consumer shares. docs/v2/kernel.md is the contract;
-//! anything that does not fit there is a library, a derivation or a consumer.
+//! Pathfinder's kernel: a source of truth for what connects to what, in any
+//! physical domain, with the path preserved.
+//!
+//! This doc comment is the whole contract of the kernel. Anything that does
+//! not fit in it is a library, a derivation or a consumer, and must not need
+//! the kernel to change: a new record needs a reason it cannot be an aspect,
+//! and a new invariant a reason it cannot be a check.
+//!
+//! # Three records
+//!
+//! **[`Instance`].** A node of the design tree. Every instance owns nets. A
+//! *module* also owns children and declares io; a *component* also owns
+//! ports. From outside, both are a thing with connections.
+//!
+//! ```text
+//! {"path": "plant/CAB-1/X10", "parent": "plant/CAB-1", "kind": "component",
+//!  "type": "pf.Connector", "attributes": {"gender": "female"},
+//!  "aspects": {"part": {…}, "mating": {…}}}
+//! {"path": "plant/CAB-1", "parent": "plant", "kind": "module",
+//!  "io": {"x10.loop_p": "plant/net:CAB-1.x10.loop_p"},
+//!  "aspects": {"assembly": {"kind": "cabinet"}}}
+//! ```
+//!
+//! **[`Port`].** One contact of a component, in one domain, on exactly one
+//! net owned by an ancestor module. "Which net is this pin on" is a field
+//! read.
+//!
+//! ```text
+//! {"id": "plant/CAB-1/X10:face.1", "instance": "plant/CAB-1/X10", "name": "face.1",
+//!  "domain": "electrical", "net": "plant/net:CAB-1.x10.loop_p"}
+//! ```
+//!
+//! **[`Net`].** An ideal junction of ports, owned by an instance, joining
+//! ports within it. A module's net joins ports of its descendants: the
+//! authored connection between parts, and the ports name it. A component's
+//! net joins ports of itself and names them: a wire's two ends, a terminal's
+//! two sides, a connector contact's face and crimp, the three branches of a
+//! tee. One record type; the owner decides which way the reference runs.
+//!
+//! ```text
+//! {"id": "plant/CAB-1/net:back.loop_p", "owner": "plant/CAB-1", "domain": "electrical", "name": "back.loop_p"}
+//! {"id": "plant/CAB-1/X10/net:1", "owner": "plant/CAB-1/X10", "domain": "electrical", "name": "1",
+//!  "ports": ["plant/CAB-1/X10:face.1", "plant/CAB-1/X10:back.1"]}
+//! ```
+//!
+//! A net has a name and, optionally, a class: one word the kernel stores and
+//! never reads (`dc24v`, `pe`) saying what the net carries. The class is
+//! stated on a net type and travels with it into whichever module owns the
+//! net; a net keeps the first class stated for it. Everything a wire knows
+//! about itself (gauge, colour, length) belongs to the wire, which is a
+//! component.
+//!
+//! Beside the records, a [`Design`] carries one table of the library types
+//! its instances reference by name, written once per type: pin table,
+//! attribute schema, datasheet. The kernel stores it unread, so that
+//! `design.json` is self-contained for consumers that cannot load Starlark.
+//!
+//! # Four invariants
+//!
+//! [`Design::validate`] checks these on every evaluated and every loaded
+//! design. A design that breaks one does not exist.
+//!
+//! 1. Instance paths form a tree rooted at a module. A component has no
+//!    children; a module has no ports.
+//! 2. A net's ports all lie within its owner: ports of the owner itself, or
+//!    of its descendants. A net never mixes domains.
+//! 3. A port names exactly one net, owned by an ancestor module, and is named
+//!    by at most one net owned by its own component.
+//! 4. A module's io fields name distinct nets owned by the module or by an
+//!    ancestor.
+//!
+//! Nothing else is an invariant. Whether a wire fits a contact, whether two
+//! housings mate, whether a cable reaches: those are checks, an optional
+//! layer outside the kernel. A check produces a finding and never stops a
+//! build.
+//!
+//! # Derived, never stored as truth
+//!
+//! **Nodes** ([`Node`]). Ports joined transitively through nets: one
+//! electrical potential, one connected volume, one signal. Every net is
+//! followed, whoever owns it. Tracing follows copper, and copper is what a
+//! wire is.
+//!
+//! The design never knows what state a part is in. A relay's contacts and a
+//! valve's seat join nothing: a trace stops at them, and whether one is
+//! normally open or closed is a plain attribute of its type, for a
+//! simulation to read.
+//!
+//! **Borders** ([`Boundary`]). For each io field of a module: the ports on
+//! that net inside the module, and the ports on it outside. Where a module
+//! is reached is derived, never declared. Which of several inside ports is
+//! the plug is a judgement a library makes from the mating aspect.
+//!
+//! Both are recomputed on every build ([`Design::derive`]) and ignored when a
+//! saved design is loaded.
+//!
+//! # Attribute sources
+//!
+//! An instance's attributes are one flat map of values, and a value has a
+//! source ([`Provenance`]):
+//!
+//! | Source | Meaning | Example |
+//! |---|---|---|
+//! | authored | written in the sheet; a constraint when another source exists | `length = mm(320)` |
+//! | derived | computed by a named tool from the design | a cabinet's estimated wire length |
+//! | input | supplied to the evaluation from outside | a parameter database, an as-built record |
+//!
+//! Resolution is authored, else input, else derived; a disagreement is a
+//! finding. The kernel records the source per attribute and resolves
+//! nothing itself. Starlark is hermetic, so an input reaches the evaluation
+//! as a file passed to the build, never by a query from inside a sheet. A
+//! record a tool made says so with an `origin` (`{"origin": "derived",
+//! "tool": "pf-wiring"}`), and [`Design::clear_derived`] forgets a tool's
+//! records with its values.
+//!
+//! # Aspects
+//!
+//! Everything that is not connectivity is an aspect: typed data under a
+//! name, attached to an instance, stored by the kernel unread. The kernel
+//! checks that an aspect name is one of [`ASPECTS`] or namespaced
+//! (`library.name`), and nothing about its contents. The crate that owns an
+//! aspect defines its Rust type, parses it, and fails loudly on what it does
+//! not understand. Kinds and domains are such words: the kernel compares them
+//! for equality and never enumerates them.
+//!
+//! To the kernel a wire and a two-point terminal are the same thing: two
+//! ports and a net of their own. That a wire's ends are in different places
+//! is its `conductor` aspect. How an end is finished (a ferrule, a crimp) is
+//! not connectivity either: it is a `terminations` entry, never an instance.
+//! An instance is something with connectivity of its own, or something
+//! traced or tested; a line on a bill of materials alone does not make one.
+//!
+//! # Simulation is a consumer
+//!
+//! A model is an aspect on any instance: what to put in place of everything
+//! inside it, attached to its ports. A simulation chooses per instance
+//! whether to use the model or descend into the children; an instance with
+//! neither is ideal, and its nets are shorts. The kernel knows none of this.
+//!
+//! # Not in the kernel
+//!
+//! Links and roles, declared access, mating tables, layout, placements and
+//! routes, symbols and drawings, overlays, check engines, and io aliases
+//! (two fields on one net). Each was in an earlier draft and no design
+//! needed it.
 
 mod derive;
 mod diff;
@@ -151,10 +293,6 @@ pub struct Net {
     /// The owner's own ports this net joins, when the owner is a component.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<String>,
-    /// Reserved: a condition under which this net exists. Version 2 rejects
-    /// a net that has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub when: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

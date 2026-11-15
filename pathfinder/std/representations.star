@@ -24,11 +24,24 @@ def _rect(x, y, w, h):
     return "M %s %s L %s %s L %s %s L %s %s Z" % (
         _n(x), _n(y), _n(x + w), _n(y), _n(x + w), _n(y + h), _n(x), _n(y + h))
 
-def contact_grid(contacts, columns, pitch = 4.2, margin = 3.2, radius = 1.5):
+def contact_grid(contacts, columns, pitch = 4.2, margin = 3.2):
     """Cavity centres for a rectangular grid, filled left to right, top down.
 
-    Returns (width, height, [(contact, x, y)]) in millimetres. Numbering order
-    is the caller's claim about the part, not something the grid can know.
+    Returns `(width, height, [(contact, x, y)])` in millimetres. Numbering order
+    is the caller's claim about the part, not something the grid can know. The
+    caller draws each cavity at a centre, with its own radius.
+
+    Args:
+      contacts: the contact names, in the order they fill the grid.
+      columns: how many across.
+      pitch: the distance between two centres, in mm.
+      margin: the distance from the outline to the outer centres, in mm.
+
+    Examples:
+
+    ```python
+    width, height, centres = contact_grid(["1", "2", "3", "4"], 2)
+    ```
     """
     if type(contacts) != "list" or not contacts:
         fail("a contact grid needs a list of contact names")
@@ -46,10 +59,28 @@ def terminal_face(name, contacts, size, columns = 2, label = "Connection level",
     """The one face of a terminal block: the points a wire lands on, as numbered.
 
     A terminal has no mating face to mirror, so this is drawn as it is read.
-    `contacts` is in reading order — left to right, top to bottom — because how
-    a part numbers its points is the part's claim, not the grid's. `size` is
-    the part's own outline; where the points sit inside it is authored, and the
-    view says so.
+    How a part numbers its points is the part's claim, not the grid's. `size`
+    is the part's own outline; where the points sit inside it is authored, and
+    the view says so.
+
+    Args:
+      name: the view's id, `library.name`.
+      contacts: the point names in reading order, left to right, top to bottom.
+      size: the part's outline, `(width, height)` in mm.
+      columns: how many points across.
+      label: the view's title.
+      radius: each point's radius in mm; a share of the cell by default.
+      source: where the outline came from.
+      doc: what the view shows.
+      prefix: a prefix to the port each region reaches, when a point's name is
+        not its port's.
+
+    Examples:
+
+    ```python
+    face = terminal_face("beckhoff.el1008.face", [str(i) for i in range(1, 9)], (12, 100),
+        source = "Beckhoff documentation: terminal points 1 to 8")
+    ```
     """
     if type(contacts) != "list" or not contacts:
         fail("a terminal face needs a list of terminal point names")
@@ -82,13 +113,31 @@ def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius =
 
     The two views are mirrored about the vertical axis because they are
     opposite sides of one part. Cavity 1 remains cavity 1 in both; only the
-    shape that means it moves. Return them in that order.
+    shape that means it moves. Returns them in that order. The region keeps
+    the cavity's own name, because that is what is printed on the part.
 
-    Where one cavity's contact spans two ports — a mating end and a crimp end —
-    `mating_port` and `wire_port` prefix the port each face reaches. The region
-    keeps the cavity's own name, because that is what is printed on the part.
+    Args:
+      name: the views' id prefix, `library.name`.
+      contacts: the cavity names, in the order they fill the grid.
+      columns: how many across.
+      pitch: the distance between two centres, in mm.
+      margin: the distance from the outline to the outer centres, in mm.
+      radius: each cavity's radius, in mm.
+      keyed: whether the outline is drawn with a key.
+      source: where the geometry came from.
+      doc: what the views show.
+      mating_port: a prefix to the port the mating face reaches, `face.`, where
+        one cavity's contact spans two ports.
+      wire_port: a prefix to the port the wire-entry face reaches, `back.`.
+
+    Examples:
+
+    ```python
+    mating, entry = connector_faces("demo.x4", ["1", "2", "3", "4"], 2,
+        source = "Illustrative grid", mating_port = "face.", wire_port = "back.")
+    ```
     """
-    width, height, centres = contact_grid(contacts, columns, pitch, margin, radius)
+    width, height, centres = contact_grid(contacts, columns, pitch, margin)
     faces = []
     for kind, label, prefix in [("mating-face", "Mating face", mating_port),
                                 ("wire-entry", "Wire entry", wire_port)]:

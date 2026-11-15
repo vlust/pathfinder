@@ -321,11 +321,11 @@ Component("K3", pins = {"+24 V": None, "2": None, "4": None, "in": None, "a": Li
         ),
         (
             "[{'ports': ['a', 'b'], 'when': {'state': 'closed'}}]",
-            "state closed is not one of the type's states",
+            "a record with ports and a name",
         ),
         (
             "[{'ports': ['a', 'b'], 'role': 'contact'}]",
-            "a record with ports, a name and a `when`",
+            "a record with ports and a name",
         ),
         ("'a-b'", "nets must be a list"),
         ("[[1, 2]]", "a list of pin names"),

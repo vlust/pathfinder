@@ -12,8 +12,9 @@ contact switches +24 V out to a valve on strip X3, and the valve returns on
 
 The relays are what separates the EtherCAT outputs from the field: a coil
 draws 9 mA from an output that may source 0.5 A, and the contact carries up
-to 6 A that the output never sees. A relay's contacts are conditional nets,
-so the valve is on +24 V only in the state that energises the coil.
+to 6 A that the output never sees. A relay's contacts join nothing in the
+design, so a trace from +24 V stops at the contact and the valve is a
+potential of its own.
 
 This sheet states no wire. The project's wiring policy derives them from the
 potentials stated here, lands each on the nearest free point the layout

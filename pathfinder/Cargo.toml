@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pf-ir", "crates/pf-assemblies", "crates/pf-eval", "crates/pf-harness", "crates/pf-cabinet", "crates/pf-checks", "crates/pf-wiring", "crates/pf-cli"]
+members = ["crates/pf-ir", "crates/pf-aspects", "crates/pf-eval", "crates/pf-harness", "crates/pf-cabinet", "crates/pf-checks", "crates/pf-wiring", "crates/pf-build", "crates/pf-cli"]
 resolver = "2"
 
 [workspace.package]
@@ -8,12 +8,13 @@ edition = "2021"
 
 [workspace.dependencies]
 pf-ir = { path = "crates/pf-ir" }
-pf-assemblies = { path = "crates/pf-assemblies" }
+pf-aspects = { path = "crates/pf-aspects" }
 pf-eval = { path = "crates/pf-eval" }
 pf-harness = { path = "crates/pf-harness" }
 pf-cabinet = { path = "crates/pf-cabinet" }
 pf-checks = { path = "crates/pf-checks" }
 pf-wiring = { path = "crates/pf-wiring" }
+pf-build = { path = "crates/pf-build" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

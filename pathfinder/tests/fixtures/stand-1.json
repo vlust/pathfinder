@@ -12,7 +12,7 @@
       },
       "aspects": {
         "assembly": {
-          "kind": "skid",
+          "kind": "system",
           "name": "STAND-1"
         }
       }
@@ -612,7 +612,8 @@
       },
       "aspects": {
         "part": {
-          "kind": "solenoid-valve"
+          "kind": "solenoid-valve",
+          "normally": "closed"
         },
         "presentation": {
           "symbol": {
@@ -653,7 +654,7 @@
       "kind": "component",
       "type": "hardware.IsolationValve",
       "attributes": {
-        "open": true
+        "normally": "open"
       },
       "aspects": {
         "part": {
@@ -1366,7 +1367,8 @@
       },
       "aspects": {
         "part": {
-          "kind": "solenoid-valve"
+          "kind": "solenoid-valve",
+          "normally": "closed"
         },
         "presentation": {
           "symbol": {
@@ -3845,35 +3847,6 @@
       "name": "card.vent_ret"
     },
     {
-      "id": "plant/FV-201/net:seat",
-      "owner": "plant/FV-201",
-      "domain": "fluidic",
-      "name": "seat",
-      "ports": [
-        "plant/FV-201:a",
-        "plant/FV-201:b"
-      ],
-      "when": {
-        "energised": [
-          "A1",
-          "A2"
-        ]
-      }
-    },
-    {
-      "id": "plant/HV-001/net:seat",
-      "owner": "plant/HV-001",
-      "domain": "fluidic",
-      "name": "seat",
-      "ports": [
-        "plant/HV-001:a",
-        "plant/HV-001:b"
-      ],
-      "when": {
-        "state": "open"
-      }
-    },
-    {
       "id": "plant/JB-1/X2/1/net:a",
       "owner": "plant/JB-1/X2/1",
       "domain": "electrical",
@@ -4033,22 +4006,6 @@
         "plant/TK-100:N2",
         "plant/TK-100:N4"
       ]
-    },
-    {
-      "id": "plant/VV-202/net:seat",
-      "owner": "plant/VV-202",
-      "domain": "fluidic",
-      "name": "seat",
-      "ports": [
-        "plant/VV-202:a",
-        "plant/VV-202:b"
-      ],
-      "when": {
-        "energised": [
-          "A1",
-          "A2"
-        ]
-      }
     },
     {
       "id": "plant/W-FIELD-1/W1/1/net:a",
@@ -4709,18 +4666,18 @@
       }
     },
     "hardware.IsolationValve": {
-      "nets": [
-        {
-          "name": "seat",
-          "ports": [
-            "a",
-            "b"
+      "attributes": {
+        "normally": {
+          "allowed": [
+            "open",
+            "closed"
           ],
-          "when": {
-            "state": "open"
-          }
+          "default": "open",
+          "doc": "the position the valve is fitted in",
+          "required": false,
+          "type": "string"
         }
-      ],
+      },
       "pins": {
         "a": {
           "domain": "fluidic"
@@ -4729,9 +4686,6 @@
           "domain": "fluidic"
         }
       },
-      "states": [
-        "open"
-      ],
       "symbols": {
         "pf.hand-valve": {
           "anchors": {
@@ -4775,22 +4729,7 @@
       "pins": {}
     },
     "hardware.NormallyClosedSolenoid": {
-      "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins a to b while the coil is\nenergised, a net with a condition, so it is no part of what is always\njoined and is followed in a state that energises the coil.",
-      "nets": [
-        {
-          "name": "seat",
-          "ports": [
-            "a",
-            "b"
-          ],
-          "when": {
-            "energised": [
-              "A1",
-              "A2"
-            ]
-          }
-        }
-      ],
+      "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins nothing in the design, so a\ntrace along the line stops at it; that it opens is a state.",
       "pins": {
         "A1": {
           "domain": "electrical"
@@ -5357,7 +5296,7 @@
       }
     },
     "plant.star": {
-      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes."
+      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares."
     }
   },
   "derived": {
@@ -7948,28 +7887,6 @@
             "plant/W-FIELD-1/X1:face.7",
             "plant/W-FIELD-1/X1:face.8"
           ]
-        ]
-      }
-    ],
-    "actuations": [
-      {
-        "instance": "plant/FV-201",
-        "coil": [
-          "plant/FV-201:A1",
-          "plant/FV-201:A2"
-        ],
-        "closes": [
-          "plant/FV-201/net:seat"
-        ]
-      },
-      {
-        "instance": "plant/VV-202",
-        "coil": [
-          "plant/VV-202:A1",
-          "plant/VV-202:A2"
-        ],
-        "closes": [
-          "plant/VV-202/net:seat"
         ]
       }
     ],

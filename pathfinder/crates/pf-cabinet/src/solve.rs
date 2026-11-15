@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use pf_assemblies::{aspect, Part, Requirement, Requirements};
+use pf_aspects::{aspect, Part, Requirement, Requirements};
 use pf_ir::{Design, Instance};
 use serde_json::{json, Value};
 
@@ -315,7 +315,7 @@ fn solve_panel(
     let height = fixed.map_or((y * 10.0).ceil() / 10.0, |(_, h)| h);
     let layout = Layout {
         assembly: None,
-        units: Some("mm".into()),
+        units: "mm".into(),
         panel: Some(Panel { width, height }),
         rails: placed_rails,
         ducts,

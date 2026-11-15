@@ -5,6 +5,23 @@ GN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT
 
 Valves, the regulator, and tank declare ports, not unconditional continuity.
 Only tubes, wires, terminals, and connector contacts join nodes.
+
+CAB-1 is a Beckhoff and WAGO cabinet on a measured 500 x 440 mm plate.
+W-FIELD-1 is a removable field harness: three Phoenix COMBICON plugs, two
+Belden 9842 pair cables and a generic actuator cable, laid out on its
+formboard; screens bond to PE at the cabinet end only. JB-1 is a junction
+box of twelve WAGO field terminals. Following TT-101 contact 1 reaches K2
+point 1 through W101, X2.1, harness core W1, the mated connector, a cabinet
+wire and a terminal.
+
+The spare second RTD circuit is wired through to JB-1. Configs:
+`second_probe` installs TT-102 on it, `include_position` removes ZS-201,
+`larger_tank` doubles the tank; inside, `CAB-1.vent_channel` moves the vent
+output and `W-FIELD-1.longer` lengthens W1. `build-demo.sh` builds the
+three comparisons against the baseline.
+
+Field instruments, enclosures and the actuator cable are generic. PLC
+logic, EtherCAT order and strain relief are outside this example.
 """
 load("//lib/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V", "DigitalIn24V", "Dc24V")
 load("@hardware/electrical.star", "ControlSupply")
@@ -94,7 +111,7 @@ Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.fill,
 Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.vent,
     core_map = {"out": "1", "ret": "2"}, length = mm(3000))
 Frame("FRAME")
-Skid(name = "STAND-SHOWCASE")
+System(name = "STAND-SHOWCASE")
 
 def optional_field():
     if second_probe:

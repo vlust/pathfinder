@@ -5,6 +5,17 @@ GN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT
 
 Valves, the regulator, and tank declare ports, not unconditional continuity.
 Only tubes, wires, terminals, and connector contacts join nodes.
+
+The parameterised twin of stand-1. `n_probes` (1 to 8) adds, per probe, a
+probe and its field cable, two terminals in each strip, two harness lead
+ends, a tank well and two RTD card pins, allocated by
+`field_allocation()` in `lib/interfaces.star`. Existing probes keep their
+identities and their nodes, so a build with `--config n_probes=2 --against`
+the default shows only the added hardware.
+
+`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's
+shortage at its source line; 12 gives the ten allocated terminals and two
+spares.
 """
 load("//lib/interfaces.star", "field_interface", "field_allocation", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/process.star", "GasSupply", "IsolationValve", "PressureRegulator", "NormallyClosedSolenoid",
@@ -54,4 +65,4 @@ Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.loop, length = mm(2000)
 Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.do[0], length = mm(2000))
 Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.do[1], length = mm(3000))
 Frame("FRAME")
-Skid(name = "STAND-1")
+System(name = "STAND-1")

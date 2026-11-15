@@ -60,4 +60,4 @@ require("isolated", at = [temperature.p, coil.out])
 require("voltage-drop", at = W103, max_percent = 3)
 
 Frame("FRAME")
-Skid(name = "IO-STAND")
+System(name = "IO-STAND")

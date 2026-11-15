@@ -39,12 +39,40 @@ question, not a rule of the drawing."""
 def Cable(name, ITF, A, B, core_map = None, gauge = mm2(0.5), shield = None, twisted = True,
           jacket = "PUR", length = mm(0), colours = None, core_colours = None,
           aS = None, bS = None, tag = None):
-    """Generic cable with one core per field of `ITF`, from end A to end B.
+    """A generic cable with one core per field of `ITF`, from end A to end B.
 
     A generic cable has no manufacturer to state its construction, so it takes
-    its core order from a named scheme and records which one it used. An
-    authored `core_colours` is a stated construction and overrides the scheme.
-    A `shield` is one more conductor, with ends `aS` and `bS` of its own.
+    its core order from DIN 47100 and records the scheme it used in its part.
+    An authored `core_colours` is a stated construction and overrides the
+    scheme. Each core is a component, `W1/7`, with its colour, gauge, length
+    and, when allocated, its circuit. Assignments are design data, not a
+    manufacturer's validation.
+
+    Args:
+      name: the cable's name.
+      ITF: the interface its cores carry, one core per field.
+      A: the interface instance end A lands on.
+      B: the interface instance end B lands on.
+      core_map: field to core designation, every field once, as `allocation`
+        checks it; without it each core is named after its field.
+      gauge: every core's cross-section.
+      shield: an overall screen, `{"layers": ["foil"]}`, one more conductor.
+      twisted: whether the cores are twisted, recorded in the part.
+      jacket: the jacket material, recorded in the part.
+      length: the cut length.
+      colours: core colours in field order, when there is no allocation.
+      core_colours: core designation to colour, required with `core_map`.
+      aS: what the screen's end A lands on.
+      bS: what the screen's end B lands on.
+      tag: the cable's tag on drawings.
+
+    Examples:
+
+    ```python
+    Cable(name = "W1", ITF = Signals, A = source, B = destination,
+        core_map = {"enable": "7", "return_": "2"},
+        core_colours = {"7": "GN", "2": "BN"}, length = mm(1200))
+    ```
     """
     _checked(ITF, name, A, "A")
     _checked(ITF, name, B, "B")
@@ -75,7 +103,31 @@ def Cable(name, ITF, A, B, core_map = None, gauge = mm2(0.5), shield = None, twi
         tag = tag, **ends)
 
 def Connector(name, ITF, face, back, gender, pinout = None, tag = None):
-    """A mating connector with one contact per field of `ITF`, `face.*` to `back.*`."""
+    """A generic mating connector with one contact per field of `ITF`,
+    `face.*` to `back.*`.
+
+    Each contact is one net joining its mating end and the end a wire lands
+    on. Two connectors whose faces sit on the same nets are a mated pair;
+    whether their pinouts and genders agree is a check's finding, not an
+    evaluation error.
+
+    Args:
+      name: the connector's name.
+      ITF: the interface its contacts carry.
+      face: the interface instance its mating face is on.
+      back: the interface instance its wire ends are on.
+      gender: `male` or `female`, recorded in its part.
+      pinout: field to contact designation, every field once; without it each
+        contact is named after its field.
+      tag: the connector's tag on drawings.
+
+    Examples:
+
+    ```python
+    Connector(name = "J1", ITF = Signals, face = mating, back = internal,
+        gender = "female", pinout = {"enable": "7", "return_": "2"})
+    ```
+    """
     _checked(ITF, name, face, "face")
     _checked(ITF, name, back, "back")
     if gender not in ["male", "female"]:

@@ -1,0 +1,337 @@
+//! What a project can use, read from the code: each library, its files, and
+//! the types each file defines, with their kind and the first line of their
+//! doc. `pf library` prints it.
+//!
+//! A file is evaluated the way a `load()` would evaluate it, and each public
+//! name is read for what it is: a constructor that can describe itself
+//! (`describe = True`, as every `ComponentType` and `CableType` constructor
+//! can) is a component, a conductor or a cable; a `Module(...)` is a module;
+//! an `interface(...)` an interface; a record with a `kind` a part. A sheet
+//! in a library, one that declares `config` or `io`, is itself a module.
+//! Anything else, a helper function or a table, is not a type.
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use starlark::docs::{DocItem, DocMember};
+use starlark::syntax::ast::{Expr, Stmt};
+use starlark::syntax::{AstModule, Dialect};
+use std::collections::BTreeMap;
+
+use starlark::values::{OwnedFrozenValue, ValueLike};
+
+use crate::build::Build;
+use crate::interfaces::InterfaceValue;
+use crate::modules::ModuleCallable;
+use crate::{absolute, docs, library_roots, module_docstring, standard_root};
+use crate::{EvalError, EvaluateOptions, ModuleRoots, Store};
+
+/// What a library type is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Component,
+    Conductor,
+    Cable,
+    Module,
+    Interface,
+    Part,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Component => "component",
+            Kind::Conductor => "conductor",
+            Kind::Cable => "cable",
+            Kind::Module => "module",
+            Kind::Interface => "interface",
+            Kind::Part => "part",
+        }
+    }
+}
+
+/// One type a file defines.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Defined {
+    pub name: String,
+    pub kind: Kind,
+    /// The first line of its doc; none when it has no doc.
+    pub doc: Option<String>,
+}
+
+/// One file of a library.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct File {
+    /// Its path inside the library.
+    pub path: String,
+    pub defines: Vec<Defined>,
+    /// Why it could not be read, when it could not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// One library: `@pf`, a named one from `pathfinder.json`, or the
+/// project's own `//lib`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Library {
+    pub name: String,
+    pub root: PathBuf,
+    pub files: Vec<File>,
+}
+
+/// Every library a project in `project` can load from, in the order a
+/// reader looks for them: `@pf`, the named libraries, then `//lib`.
+pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
+    let project = absolute(project);
+    let std_root = absolute(&standard_root());
+    let named = library_roots(&project.join("_"), &EvaluateOptions::default())?;
+    let roots = ModuleRoots {
+        project_root: project.clone(),
+        std_root: std_root.clone(),
+        libraries: named.clone(),
+    };
+    let build =
+        Build::new("library", "library").map_err(|e| EvalError::new("library", e.to_string()))?;
+    let store = Store::new(build, roots, Default::default(), "library")?;
+    let mut found = vec![("@pf".to_owned(), std_root)];
+    found.extend(
+        named
+            .into_iter()
+            .map(|(name, root)| (format!("@{name}"), root)),
+    );
+    let own = project.join("lib");
+    if own.is_dir() {
+        found.push(("//lib".to_owned(), own));
+    }
+    Ok(found
+        .into_iter()
+        .map(|(name, root)| Library {
+            files: files(&root)
+                .into_iter()
+                .map(|path| read(&store, &root, &path))
+                .collect(),
+            name,
+            root,
+        })
+        .collect())
+}
+
+/// Every `.star` file under `root`, sorted.
+fn files(root: &Path) -> Vec<PathBuf> {
+    let mut found = vec![];
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "star") {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The first line of a doc, its summary: the first paragraph on one line,
+/// or none for a doc that says nothing.
+fn first_line(doc: &str) -> Option<String> {
+    let summary: Vec<&str> = (doc.lines().map(str::trim))
+        .skip_while(|line| line.is_empty())
+        .take_while(|line| !line.is_empty())
+        .collect();
+    (!summary.is_empty()).then(|| summary.join(" "))
+}
+
+fn read(store: &Store, root: &Path, path: &Path) -> File {
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned();
+    let failed = |error: String| File {
+        path: relative.clone(),
+        defines: vec![],
+        error: Some(error),
+    };
+    let source = match std::fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(error) => return failed(error.to_string()),
+    };
+    let ast = match AstModule::parse(&relative, source, &Dialect::Standard) {
+        Ok(ast) => ast,
+        Err(error) => return failed(error.to_string()),
+    };
+    // A sheet is a module type of its own, used as Module("@lib/sheet.star").
+    if declares(&ast) {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        return File {
+            path: relative.clone(),
+            defines: vec![Defined {
+                name: stem.into_owned(),
+                kind: Kind::Module,
+                doc: module_docstring(&ast).as_deref().and_then(first_line),
+            }],
+            error: None,
+        };
+    }
+    let above = docs::assigned(&ast);
+    let module = match store.load_library(path, &relative) {
+        Ok(module) => module,
+        Err(error) => return failed(error.diagnostic.message),
+    };
+    let mut defines = vec![];
+    let mut names: Vec<String> = module
+        .names()
+        .map(|n| n.as_str().to_owned())
+        .filter(|n| !n.starts_with('_'))
+        .collect();
+    names.sort();
+    // A name the file only loaded is the other file's, not this one's.
+    let own: Vec<&String> = names.iter().filter(|n| assigns(&ast, n)).collect();
+    for name in own {
+        let Ok(value) = module.get(name) else {
+            continue;
+        };
+        let written = above.get(name.as_str()).and_then(|doc| first_line(doc));
+        if let Some((kind, doc)) = classify(&value) {
+            defines.push(Defined {
+                name: name.clone(),
+                kind,
+                doc: doc.or(written),
+            });
+        }
+    }
+    // A constructor is a component, a conductor or a cable by what it says
+    // it makes, and its doc is its type's.
+    let constructors: Vec<&str> = (defines.iter())
+        .filter(|d| d.kind == Kind::Component)
+        .map(|d| d.name.as_str())
+        .collect();
+    let said = described(store, path, &constructors);
+    defines.retain_mut(|defined| {
+        if defined.kind != Kind::Component {
+            return true;
+        }
+        let Some(described) = said.get(&defined.name) else {
+            return false;
+        };
+        let aspects = &described["aspects"];
+        defined.kind = if aspects.get("conductor").is_some() {
+            Kind::Conductor
+        } else if described["kind"] == "cable" {
+            Kind::Cable
+        } else {
+            Kind::Component
+        };
+        defined.doc = described["type"]["doc"]
+            .as_str()
+            .and_then(first_line)
+            .or(defined.doc.take());
+        true
+    });
+    File {
+        path: relative,
+        defines,
+        error: None,
+    }
+}
+
+/// Whether a file declares `config` or `io` at its top level: a sheet.
+fn declares(ast: &AstModule) -> bool {
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return false;
+    };
+    stmts.iter().any(|stmt| match &stmt.node {
+        Stmt::Assign(assign) => match &assign.rhs.node {
+            Expr::Call(callee, _) => matches!(&callee.node,
+                Expr::Identifier(name) if name.node.ident == "config" || name.node.ident == "io"),
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+/// Whether a file assigns or defines `name` at its top level.
+fn assigns(ast: &AstModule, name: &str) -> bool {
+    let Stmt::Statements(stmts) = &ast.statement().node else {
+        return false;
+    };
+    stmts.iter().any(|stmt| match &stmt.node {
+        Stmt::Assign(assign) => {
+            let mut found = false;
+            assign
+                .lhs
+                .visit_lvalue(|ident| found |= ident.ident == name);
+            found
+        }
+        Stmt::Def(def) => def.name.ident == name,
+        _ => false,
+    })
+}
+
+/// What a value is, as a library type, and the first line of its own doc.
+fn classify(value: &OwnedFrozenValue) -> Option<(Kind, Option<String>)> {
+    let live = value.value();
+    if let Some(module) = live.downcast_ref::<ModuleCallable>() {
+        let doc = std::fs::read_to_string(&module.path)
+            .ok()
+            .and_then(|source| AstModule::parse("sheet", source, &Dialect::Standard).ok())
+            .and_then(|ast| module_docstring(&ast))
+            .as_deref()
+            .and_then(first_line);
+        return Some((Kind::Module, doc));
+    }
+    if live.downcast_ref::<InterfaceValue>().is_some() {
+        return Some((Kind::Interface, None));
+    }
+    if let DocItem::Member(DocMember::Function(function)) = live.documentation() {
+        // A type constructor describes itself; any other function is no type.
+        function.find_param_with_name("describe")?;
+        return Some((Kind::Component, None));
+    }
+    let record = live.to_json_value().ok()?;
+    let object = record.as_object()?;
+    (object.get("kind").is_some_and(|k| k.is_string()) && !object.contains_key("pf")).then(|| {
+        let doc = object
+            .get("doc")
+            .and_then(|d| d.as_str())
+            .and_then(first_line);
+        (Kind::Part, doc)
+    })
+}
+
+/// What each type constructor a file defines says it makes, by name:
+/// evaluated as a small file beside the project that loads them and calls
+/// each with `describe = True`, which makes nothing.
+fn described(store: &Store, path: &Path, names: &[&str]) -> BTreeMap<String, serde_json::Value> {
+    if names.is_empty() {
+        return BTreeMap::new();
+    }
+    let label = store.roots.label(path);
+    let aliases: Vec<String> = (names.iter().enumerate())
+        .map(|(i, name)| format!("_{i} = {name:?}"))
+        .collect();
+    let calls: Vec<String> = (names.iter().enumerate())
+        .map(|(i, name)| format!("{name:?}: _{i}(None, describe = True)"))
+        .collect();
+    let source = format!(
+        "load({label:?}, {})\ndescribed = {{{}}}\n",
+        aliases.join(", "),
+        calls.join(", ")
+    );
+    let snippet = store.roots.project_root.join("_pf_library_describe.star");
+    let Ok(module) = store.evaluate_library_source(&snippet, source, "pf library") else {
+        return BTreeMap::new();
+    };
+    module
+        .get("described")
+        .ok()
+        .and_then(|value| value.value().to_json_value().ok())
+        .and_then(|json| serde_json::from_value(json).ok())
+        .unwrap_or_default()
+}

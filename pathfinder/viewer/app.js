@@ -653,9 +653,6 @@
       coloured ? "Wire colours · grey if unspecified" : "Electrical";
     $("legend-logical").hidden = !wired;
     $("legend-logical").classList.toggle("domain-ink", wired && !coloured);
-    // The schematic shows the key for a contact that joins only in a state
-    // when it draws one; no other view draws one.
-    if (view !== "schematic") $("legend-conditional").hidden = true;
     // A legend names what is actually on the sheet, so which representation
     // Layout chose decides which physical keys are worth showing.
     $("legend-route").hidden = capability?.provider !== "loom";

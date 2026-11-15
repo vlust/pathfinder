@@ -1,26 +1,41 @@
 """The names every sheet starts with.
 
-The evaluator's own builtins are few: `net`, `interface`, `io`, `config`,
-`Module`, `Component`, `aspect`, `NotConnected`, `check`, `warn`, `error`,
-and the quantity constructors. Everything else an author normally calls is
+The evaluator's own builtins are few: `net`, `interface`, `array`,
+`conforms`, `io`, `config`, `Module`, `Interface`, `Component`, `aspect`,
+`NotConnected`, `check`, `warn`, `error`, and the quantity constructors. Everything else an author normally calls is
 std, and the handful of names here are the ones a sheet would otherwise
 load on its first line every time.
 
 This file and what it loads are evaluated with the builtins alone.
 """
 load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness",
-     _Skid = "Skid", _Presentation = "Presentation",
+     _Skid = "Skid", _System = "System", _Presentation = "Presentation",
      _require = "require", _Part = "Part")
 
 # The two domains as net types: a type where one is declared (`io(Net)`, a
 # pin, an interface field), a constructor where one is made (`pe = Net()`).
+"""The electrical net type, `net("electrical")`: a pin, an io or an
+interface field declared `Net` is electrical, and `Net()` makes a net.
+"""
 Net = net("electrical")
+"""The fluidic net type, `net("fluidic")`: a pipe, a tube or a process
+port, and `Line()` makes one.
+"""
 Line = net("fluidic")
 
+"""This module is built as one printed circuit board; see `Board`."""
 Board = _Board
+"""This module is built as one cabinet; see `Cabinet`."""
 Cabinet = _Cabinet
+"""This module is built as one harness; see `Harness`."""
 Harness = _Harness
+"""This module is built as one skid; see `Skid`."""
 Skid = _Skid
+"""This module is the top level; see `System`."""
+System = _System
+"""How a viewer names and draws this module; see `Presentation`."""
 Presentation = _Presentation
+"""State a requirement on this module; see `require`."""
 require = _require
+"""Purchased-part identity; see `Part`."""
 Part = _Part

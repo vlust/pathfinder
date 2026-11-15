@@ -1,7 +1,14 @@
-"""Detailed Assembly review: complete, partial, empty, missing and previous data.
+"""Detailed Layout review: complete, partial, empty, missing and previous data.
 
 The sheets say what is connected. Where each assembly's hardware sits is the
 *.layout.json file beside its sheet, one per assembly.
+
+CAB-1 has UNPLACED, real hardware with no recorded position: it stays in the
+tree and the Schematic, and no position is invented for it. In NESTED only
+BANK/X1 is placed. EMPTY has an explicitly empty layout. FRAME has no
+physical representation. PCB-PLACED is a board, and no crate lays out a board
+yet. `include_cabinet = False` against the default shows a removed cabinet
+whose old layout is still inspectable.
 """
 include_cabinet = config("include_cabinet", bool, default = True)
 Panel = Module("cabinet.star")
@@ -16,4 +23,4 @@ cabinet()
 Nested(name = "NESTED")
 BoardModule(name = "PCB-PLACED")
 Empty(name = "EMPTY")
-Skid(name = "PLACEMENT-PROOF")
+System(name = "PLACEMENT-PROOF")

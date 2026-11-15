@@ -2,6 +2,23 @@
 
 def allocation(fields, assigned):
     # None retains the logical names for older, unallocated designs.
+    """Which physical designation each interface field is on: a contact, a
+    terminal position, a core.
+
+    Every field is assigned exactly once, each designation is a nonempty name
+    without separators, and no two fields share one. With no assignment each
+    field keeps its own name.
+
+    Args:
+      fields: the interface's fields, in order.
+      assigned: field name to designation, or None.
+
+    Examples:
+
+    ```python
+    pinout = allocation(ITF.fields, {"loop_p": "1", "loop_n": "2"})
+    ```
+    """
     if assigned == None:
         return {f: f for f in fields}
     if sorted(assigned.keys()) != sorted(fields):

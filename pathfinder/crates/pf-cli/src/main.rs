@@ -7,9 +7,7 @@ use std::{
 };
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use pf_assemblies::Outcome;
-use pf_cli::Built;
-use pf_ir::Design;
+use pf_build::{Built, Domain};
 
 mod serve;
 mod watch;
@@ -79,11 +77,6 @@ enum Command {
         source: Source,
         #[arg(long, value_enum, default_value = "electrical")]
         domain: DomainArg,
-        /// Connectivity in a state: PATH.STATE=BOOL, a relay `plant/K12.energised=true`
-        /// or a valve `plant/HV-001.open=false`; repeat for several. Without it,
-        /// what is always joined; with `--assume shipped`, the as-shipped state
-        #[arg(long, value_name = "PATH.STATE=BOOL")]
-        assume: Vec<String>,
     },
     /// Print the engineering check findings as JSON
     Findings(Source),
@@ -97,6 +90,13 @@ enum Command {
     Lock(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
+    /// Print what a project can use: each library, its files, and the types
+    /// each file defines with their kind and the first line of their doc
+    Library {
+        /// The project's directory; the current one by default
+        #[arg(default_value = ".")]
+        project: PathBuf,
+    },
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
 }
@@ -111,54 +111,7 @@ fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
 }
 
 fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
-    let mut config = BTreeMap::new();
-    for (name, value) in &source.config {
-        if config.insert(name.clone(), value.clone()).is_some() {
-            return Err(format!("duplicate config override {name:?}").into());
-        }
-    }
-    let root = &source.root;
-    let (design, diagnostics, layouts) = if root.extension().is_some_and(|ext| ext == "json") {
-        if !config.is_empty() {
-            return Err("--config requires a .star source".into());
-        }
-        // A saved design is its three records and its types. Whatever was
-        // derived when it was written is dropped here and derived again.
-        // The layout files it was built with are input, and are kept.
-        #[derive(serde::Deserialize)]
-        struct Saved {
-            #[serde(flatten)]
-            design: Design,
-            #[serde(default)]
-            layouts: pf_cli::Layouts,
-        }
-        let saved: Saved = serde_json::from_slice(&fs::read(root)?)?;
-        (saved.design, vec![], saved.layouts)
-    } else {
-        let evaluated = pf_eval::evaluate_with_options(
-            root,
-            &pf_eval::EvaluateOptions {
-                config,
-                ..Default::default()
-            },
-        )?;
-        let layouts = pf_cli::layouts(&evaluated)?;
-        (evaluated.design, evaluated.diagnostics, layouts)
-    };
-    let mut layouts = layouts;
-    for file in &source.input {
-        let input = pf_cli::Input::parse(&fs::read_to_string(file)?)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
-        let name = file
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        layouts.inputs.insert(name, input);
-    }
-    // Source and saved inputs take the same path from here: the invariants
-    // are checked and everything a consumer reads is derived.
-    let built = pf_cli::derive_with(design, diagnostics, layouts)?;
+    let built = pf_build::load(&source.root, config(source)?, &source.input)?;
     for diagnostic in &built.derived.diagnostics {
         eprintln!(
             "{:?} {}: {}",
@@ -166,6 +119,17 @@ fn load(source: &Source) -> Result<Built, Box<dyn Error>> {
         );
     }
     Ok(built)
+}
+
+/// The `--config` overrides, each named once.
+fn config(source: &Source) -> Result<BTreeMap<String, serde_json::Value>, Box<dyn Error>> {
+    let mut config = BTreeMap::new();
+    for (name, value) in &source.config {
+        if config.insert(name.clone(), value.clone()).is_some() {
+            return Err(format!("duplicate config override {name:?}").into());
+        }
+    }
+    Ok(config)
 }
 
 fn baseline(build: &Build) -> Result<Option<Built>, Box<dyn Error>> {
@@ -194,33 +158,14 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn 
         return Err("comparison requires designs with the same root instance".into());
     }
     let json = serde_json::to_string_pretty(&built)? + "\n";
-    let html = pf_cli::render_html_against(&built, previous)?;
+    let html = pf_build::render_html_against(&built, previous)?;
     fs::create_dir_all(&build.output)?;
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
     publish(&build.output.join("design.json"), &json)?;
     publish_status(&build.output, "ready", None)?;
-    let design = &built.design;
-    println!(
-        "built {} instances, {} ports, {} nets, {} nodes, 0 errors",
-        design.instances.len(),
-        design.ports.len(),
-        design.nets.len(),
-        built.derived.nodes.len()
-    );
+    print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
-    if let Some(previous) = previous {
-        let delta = pf_ir::diff(&previous.design, design);
-        println!(
-            "diff: +{} / -{} / ~{} instances; +{} / -{} / ~{} ports",
-            delta.instances.added.len(),
-            delta.instances.removed.len(),
-            delta.instances.changed.len(),
-            delta.ports.added.len(),
-            delta.ports.removed.len(),
-            delta.ports.changed.len()
-        );
-    }
     Ok(())
 }
 
@@ -255,38 +200,7 @@ fn publish(path: &Path, contents: &str) -> std::io::Result<()> {
 /// every difference the rule makes, so a change to a rule or a sheet is a
 /// finding and a diff, never a silent change on the shop floor.
 fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
-    if source.root.extension().is_some_and(|ext| ext == "json") {
-        return Err(
-            "pf lock reads a .star source: a lock is written beside the sheet it pins".into(),
-        );
-    }
-    let evaluated = pf_eval::evaluate_with_options(
-        &source.root,
-        &pf_eval::EvaluateOptions {
-            config: source.config.iter().cloned().collect(),
-            ..Default::default()
-        },
-    )?;
-    let sheets = evaluated.sheets.clone();
-    let layouts = pf_cli::layouts(&evaluated)?;
-    let built = pf_cli::derive_with(evaluated.design, evaluated.diagnostics, layouts)?;
-    let mut written: BTreeMap<PathBuf, pf_wiring::Lock> = BTreeMap::new();
-    for module in built
-        .design
-        .instances
-        .iter()
-        .filter(|i| i.aspects.contains_key("realized"))
-    {
-        let Some(sheet) = module.ty.as_ref().and_then(|ty| sheets.get(ty)) else {
-            continue;
-        };
-        let name = pf_cli::lock_name(&sheet.file_name().unwrap_or_default().to_string_lossy());
-        // One lock per sheet: every instance of it is wired by the same rule
-        // from the same points, so the first one speaks for all.
-        written
-            .entry(sheet.with_file_name(name))
-            .or_insert_with(|| pf_wiring::lock_of(&built.design, &module.path));
-    }
+    let written = pf_build::locks(&source.root, config(source)?)?;
     if written.is_empty() {
         println!("nothing to lock: no assembly here has a wiring policy");
     }
@@ -300,77 +214,17 @@ fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
 fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
-        Command::Check(source) => {
-            let built = load(&source)?;
-            let findings = &built.derived.findings;
-            let count = |outcome| findings.iter().filter(|f| f.outcome == outcome).count();
-            let (failed, unresolved) = (count(Outcome::Fail), count(Outcome::Insufficient));
-            // A rule that could not be applied has not been passed, so a design
-            // with open questions is never reported as a validated one.
-            let verdict = if failed > 0 {
-                "checks failed"
-            } else if unresolved > 0 {
-                "not validated: some checks could not conclude"
-            } else if count(Outcome::Pass) == 0 {
-                "no engineering checks applied"
-            } else {
-                "all applicable checks passed"
-            };
-            println!(
-                "checked {}: {} instances, 0 errors\n{}: {} passed, {failed} failed, {unresolved} insufficient, {} not applicable",
-                built.design.root,
-                built.design.instances.len(),
-                verdict,
-                count(Outcome::Pass),
-                count(Outcome::NotApplicable),
-            );
-            for finding in findings
-                .iter()
-                .filter(|f| matches!(f.outcome, Outcome::Fail | Outcome::Insufficient))
-            {
-                println!(
-                    "  {:?} {} — {}",
-                    finding.outcome,
-                    finding.subjects.join(" "),
-                    finding.message
-                );
-            }
-        }
-        Command::Netlist {
-            source,
-            domain,
-            assume,
-        } => {
+        Command::Check(source) => print!("{}", pf_build::verdict(&load(&source)?)),
+        Command::Netlist { source, domain } => {
             let built = load(&source)?;
             let domain = match domain {
-                DomainArg::Electrical => pf_assemblies::Domain::Electrical,
-                DomainArg::Fluidic => pf_assemblies::Domain::Fluidic,
+                DomainArg::Electrical => Domain::Electrical,
+                DomainArg::Fluidic => Domain::Fluidic,
             };
-            if assume.is_empty() {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&pf_cli::netlist(&built, domain.as_str()))?
-                );
-            } else {
-                let mut assumptions = pf_assemblies::Assumptions::new();
-                for one in assume.iter().filter(|a| *a != "shipped") {
-                    let (key, value) = one
-                        .split_once('=')
-                        .ok_or("--assume takes PATH.STATE=BOOL")?;
-                    let (path, state) = key
-                        .rsplit_once('.')
-                        .ok_or("--assume takes PATH.STATE=BOOL")?;
-                    let value: bool = value
-                        .parse()
-                        .map_err(|_| format!("--assume {one}: true or false"))?;
-                    assumptions
-                        .entry(path.to_owned())
-                        .or_default()
-                        .insert(state.to_owned(), value);
-                }
-                let nodes = pf_cli::netlist_under(&built, domain.as_str(), &assumptions)?;
-                println!("{}", serde_json::to_string_pretty(&nodes)?);
-            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&pf_build::netlist(&built, domain.as_str()))?
+            );
         }
         Command::Findings(source) => println!(
             "{}",
@@ -378,18 +232,19 @@ fn run() -> Result<(), Box<dyn Error>> {
         ),
         Command::Bom(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_cli::bom(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::bom(&load(&source)?))?
         ),
         Command::Connections(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_cli::connections(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::connections(&load(&source)?))?
         ),
         Command::Cutlist(source) => println!(
             "{}",
-            serde_json::to_string_pretty(&pf_cli::cutlist(&load(&source)?))?
+            serde_json::to_string_pretty(&pf_build::cutlist(&load(&source)?))?
         ),
         Command::Lock(source) => lock(&source)?,
         Command::Watch(args) => watch::watch(&args)?,
+        Command::Library { project } => print!("{}", pf_build::library(&project)?),
         Command::Lsp => pf_cli::lsp::serve()?,
     }
     Ok(())

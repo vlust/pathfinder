@@ -1,16 +1,16 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
 load("@pf/components.star", "ComponentType", "ConductorType", "Attribute", "Pin")
-load("@pf/conditions.star", "energised", "state")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
 GasSupply = ComponentType("hardware.GasSupply", pins = {"port": Line},
     attributes = {"pressure": Attribute(bar, required = True)}, symbol = Supply)
-# A hand valve's line runs through its seat when it is open. It is fitted
-# open unless an instance says `open = False`.
+# A hand valve's seat joins nothing: whether it is open is a state, and the
+# design knows none, so a trace stops at it. How it is fitted is an attribute
+# for a simulation to read.
 IsolationValve = ComponentType("hardware.IsolationValve", pins = {"a": Line, "b": Line},
-    states = {"open": True},
-    nets = [{"name": "seat", "ports": ["a", "b"], "when": state("open")}],
+    attributes = {"normally": Attribute(str, default = "open", allowed = ["open", "closed"],
+        doc = "the position the valve is fitted in")},
     part = Part(kind = "hand-valve"), symbol = HandValve)
 # Gas flows through a regulator, so its inlet and outlet are one node; the
 # pressure behind it is not the pressure in front of it, so they are two
@@ -19,17 +19,15 @@ PressureRegulator = ComponentType("hardware.PressureRegulator", pins = {"inlet":
     nets = [["inlet", "outlet"]], separates = True,
     attributes = {"outlet_pressure": Attribute(bar, required = True)}, part = Part(kind = "regulator"), symbol = Regulator)
 NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
-    pins = {"a": Line, "b": Line, "A1": Net, "A2": Net}, part = Part(kind = "solenoid-valve"),
+    pins = {"a": Line, "b": Line, "A1": Net, "A2": Net},
+    part = Part(kind = "solenoid-valve", normally = "closed"),
     symbol = {"fluidic": Valve, "electrical": Coil},
-    # The seat joins the line only while the coil carries current.
-    nets = [{"name": "seat", "ports": ["a", "b"], "when": energised("A1", "A2")}],
     doc = """Normally closed solenoid valve, energize to open.
 
     Ports a and b are the process line; A1 and A2 are the 24 V coil. The
     two domains share one physical valve but never join: the coil is not
-    part of the process path. The seat joins a to b while the coil is
-    energised, a net with a condition, so it is no part of what is always
-    joined and is followed in a state that energises the coil.
+    part of the process path. The seat joins nothing in the design, so a
+    trace along the line stops at it; that it opens is a state.
     """)
 VentBoundary = ComponentType("hardware.VentBoundary", pins = {"port": Line}, symbol = Vent)
 LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": Pin("1", Net), "b": Pin("2", Net)},
@@ -38,7 +36,7 @@ LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": Pin("1", Net), 
 
     It declares no continuity. An open switch joins nothing, so a drawing may
     not read a path through it; that it closes at all is what the switch is
-    for, not something the graph can assume.
+    for, and a state, which the design does not know.
     """)
 PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"process": Line, "p": Pin("1", Net), "n": Pin("2", Net)},
     part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource})

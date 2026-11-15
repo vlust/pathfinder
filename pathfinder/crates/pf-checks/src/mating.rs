@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pf_assemblies::{
+use pf_aspects::{
     aspect, landings, AspectError, Conductor, Face, Finding, Insulation, Landing, Mate, Mating,
     Outcome, Quantity, Size,
 };

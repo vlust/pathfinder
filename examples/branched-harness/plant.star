@@ -21,4 +21,4 @@ node_b = Enclosure(name = "NODE-B", tag = "NODE-B", ITF = Node, pinout = NODE_PI
 Trunk(name = "W-TRUNK-1", CTRL = Ctrl, NODE = Node,
       ctrl_pinout = CTRL_PINOUT, node_pinout = NODE_PINOUT,
       ctrl = ctrl.link, a = node_a.link, b = node_b.link)
-Skid(name = "BRANCHED-1")
+System(name = "BRANCHED-1")

@@ -1,4 +1,4 @@
-use pf_assemblies::{aspect, conductors, mates, Assembly, AssemblyKind, Gender, Mating};
+use pf_aspects::{aspect, conductors, mates, Assembly, AssemblyKind, Gender, Mating};
 use pf_eval::{evaluate, evaluate_with_options, EvalError, EvaluateOptions, Evaluation};
 use pf_ir::Design;
 use serde_json::json;
@@ -112,7 +112,7 @@ fn plant_connects_probe_to_card_through_fourteen_ports() {
         .collect();
     assert_eq!(assemblies.len(), 4);
     assert_eq!(assemblies[0].0, "plant");
-    assert_eq!(assemblies[0].1.kind, AssemblyKind::Skid);
+    assert_eq!(assemblies[0].1.kind, AssemblyKind::System);
     assert_eq!(assemblies[0].1.attrs["frame"], json!({"kind": "frame"}));
     let cable = graph.instance("plant/W-FIELD-1/W1").unwrap();
     assert_eq!(
@@ -631,7 +631,10 @@ fn the_prelude_gives_every_sheet_the_std_names_it_would_load_first() {
         json!({"kind": "terminal strip", "lens": "electrical", "draw": "box"})
     );
     for (source, expected) in [
-        ("Board()\nSkid()", "already states its \"assembly\" aspect"),
+        (
+            "Board()\nSystem()",
+            "already states its \"assembly\" aspect",
+        ),
         (
             "Presentation()",
             "Presentation needs kind, purpose, lens, draw, or symbol",

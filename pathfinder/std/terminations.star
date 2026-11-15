@@ -54,7 +54,27 @@ def _part(part):
     return part
 
 def Termination(form, parts = [], ends = None, to = None, on = None):
-    """Parts applied to conductor ends, in a form a landing table names."""
+    """Parts applied to conductor ends, in a form a landing table names.
+
+    The specific forms below are this with the form filled in. A termination
+    names its ends one of three ways, or none, with `land`.
+
+    Args:
+      form: the landing form: `ferrule`, `twin-ferrule`, `crimp`, `lug`,
+        `bare`, `plug`.
+      parts: the parts applied, each a `Part(...)`.
+      ends: the conductor end ports themselves, `W1.a`.
+      to: the point at each conductor's other end, for a wire a policy derived
+        and so has no name in the sheet.
+      on: nets, ports or interface instances; every conductor end on them
+        inside this module.
+
+    Examples:
+
+    ```python
+    terminate(Termination("solder", [SLEEVE], on = jb))
+    ```
+    """
     if type(form) != "string" or not form:
         fail("a termination needs a form such as \"ferrule\"")
     if type(parts) not in ["list", "tuple"]:
@@ -67,37 +87,147 @@ def Termination(form, parts = [], ends = None, to = None, on = None):
     return entry
 
 def Ferrule(part, ends = None, to = None, on = None):
-    """One ferrule per end."""
+    """One ferrule per end.
+
+    Args:
+      part: the ferrule, a `Part(...)`.
+      ends: the conductor end ports themselves, `W1.a`.
+      to: the point at each conductor's other end, for a wire a policy derived
+        and so has no name in the sheet.
+      on: nets, ports or interface instances; every conductor end on them
+        inside this module.
+
+    Examples:
+
+    ```python
+    terminate(Ferrule(FERRULE_05, on = jb))
+    ```
+    """
     return Termination("ferrule", [part], ends = ends, to = to, on = on)
 
 def TwinFerrule(part, ends = None, to = None, on = None):
-    """One ferrule taking two ends."""
+    """One ferrule taking two ends.
+
+    Args:
+      part: the twin ferrule, a `Part(...)`.
+      ends: the conductor end ports themselves, `W1.a`.
+      to: the point at each conductor's other end, for a wire a policy derived
+        and so has no name in the sheet.
+      on: nets, ports or interface instances; every conductor end on them
+        inside this module.
+
+    Examples:
+
+    ```python
+    land(X1L.p3, TwinFerrule(TWIN_FERRULE_05, to = [coupler.us_p, coupler.up_p]))
+    ```
+    """
     return Termination("twin-ferrule", [part], ends = ends, to = to, on = on)
 
 def Crimp(*parts, ends = None, to = None, on = None):
-    """A crimp contact, and its seal or anything crimped with it, per end."""
+    """A crimp contact, and its seal or anything crimped with it, per end.
+
+    Args:
+      *parts: the contact and what is crimped with it.
+      ends: the conductor end ports themselves, `W1.a`.
+      to: the point at each conductor's other end, for a wire a policy derived
+        and so has no name in the sheet.
+      on: nets, ports or interface instances; every conductor end on them
+        inside this module.
+
+    Examples:
+
+    ```python
+    terminate(Crimp(CONTACT, SEAL, ends = [w1.a, w2.a]))
+    ```
+    """
     return Termination("crimp", list(parts), ends = ends, to = to, on = on)
 
 def Lug(part, ends = None, to = None, on = None):
-    """A ring or fork lug per end."""
+    """A ring or fork lug per end.
+
+    Args:
+      part: the lug, a `Part(...)`.
+      ends: the conductor end ports themselves, `W1.a`.
+      to: the point at each conductor's other end, for a wire a policy derived
+        and so has no name in the sheet.
+      on: nets, ports or interface instances; every conductor end on them
+        inside this module.
+
+    Examples:
+
+    ```python
+    land(stud.PE, Lug(RING_M6, to = [bond.a]))
+    ```
+    """
     return Termination("lug", [part], ends = ends, to = to, on = on)
 
 def Bare(ends = None, to = None, on = None):
-    """Stripped and landed as it is: a solid conductor in a push-in clamp."""
+    """Stripped and landed as it is: a solid conductor in a push-in clamp.
+
+    Args:
+      ends: the conductor end ports themselves, `W1.a`.
+      to: the point at each conductor's other end, for a wire a policy derived
+        and so has no name in the sheet.
+      on: nets, ports or interface instances; every conductor end on them
+        inside this module.
+
+    Examples:
+
+    ```python
+    land(x1.p1, Bare(ends = [w1.a]))
+    ```
+    """
     return Termination("bare", [], ends = ends, to = to, on = on)
 
 def CavityPlug(part):
-    """A plug in a cavity no wire uses. It terminates a contact, not an end."""
+    """A plug in a cavity no wire uses. It terminates a contact, not an end.
+
+    Args:
+      part: the plug, a `Part(...)`.
+
+    Examples:
+
+    ```python
+    land(x1.face4, CavityPlug(PLUG))
+    ```
+    """
     return Termination("plug", [part])
 
 def land(at, *terminations):
-    """Terminations made where the ends land, at the contact `at`."""
+    """Terminations made where the ends land, at the contact `at`.
+
+    A termination that names no ends finishes every end landing there. It is
+    stated in a module that sees all of those ends, and billed to the lowest
+    assembly that holds them.
+
+    Args:
+      at: the contact, a port.
+      *terminations: what is made there.
+
+    Examples:
+
+    ```python
+    land(X1L.p3, TwinFerrule(TWIN_FERRULE_05, to = [coupler.us_p, coupler.up_p]))
+    ```
+    """
     if type(at) != "port":
         fail("land takes the contact the ends land on, a port")
     for termination in terminations:
         aspect("terminations", termination | {"at": at.id}, append = True)
 
 def terminate(*terminations):
-    """Terminations made before the ends are landed anywhere."""
+    """Terminations made before the ends are landed anywhere, such as a bought
+    harness's crimped leads.
+
+    Args:
+      *terminations: what is made.
+
+    Examples:
+
+    ```python
+    terminate(Ferrule(FERRULE_05, on = jb))
+    ```
+    """
     for termination in terminations:
         aspect("terminations", termination, append = True)

@@ -1,7 +1,7 @@
 //! The two lists a harness is built from: what joins what, and what to cut.
 use std::collections::BTreeMap;
 
-use pf_assemblies::{aspect, Conductor, End, Part};
+use pf_aspects::{aspect, Conductor, End, Part};
 use pf_ir::{Design, InstanceKind, Port};
 use serde_json::{json, Value};
 

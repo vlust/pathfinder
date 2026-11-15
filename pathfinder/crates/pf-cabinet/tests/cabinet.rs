@@ -1,4 +1,4 @@
-use pf_assemblies::{conductors, Finding, Outcome};
+use pf_aspects::{conductors, Finding, Outcome};
 use std::collections::BTreeMap;
 
 use pf_cabinet::{annotate, arrange, mounted, Arrangement, Layout, TOOL};
@@ -23,7 +23,6 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
-        when: None,
     });
 }
 
@@ -151,7 +150,6 @@ fn said(findings: &[Finding], id: &str) -> (Outcome, String) {
 fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
     let design = cabinet();
     let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
-    assert!(cab.measured);
     // Nothing on a rail is given an offset: each part starts where the one
     // before it ends, and is drawn about its centre at the size it states.
     let k2 = &cab.placed["plant/CAB/K2"];
@@ -439,7 +437,7 @@ fn a_part_mounted_into_placed_parts_is_where_they_are() {
 }
 
 #[test]
-fn a_layout_without_units_orders_a_drawing_and_computes_nothing() {
+fn placing_one_child_places_only_it_and_a_nested_assembly_is_one_object() {
     let mut design = cabinet();
     module(&mut design, "plant/CAB/BANK", json!({}));
     part(&mut design, "plant/CAB/BANK/X7", &[], None);
@@ -450,21 +448,14 @@ fn a_layout_without_units_orders_a_drawing_and_computes_nothing() {
         json!({"assembly": {"kind": "board"}}),
     );
     part(&mut design, "plant/CAB/PCB/P1", &[], None);
-    let drawing = Layout::parse(
-        &json!({"placements": {
+    let layout = Layout::parse(
+        &json!({"units": "mm", "placements": {
         "K1": {"at": [0, 0], "rotation": 90}, "BANK/X7": {"at": [10, 0]}, "PCB": {"at": [50, 0]}}})
         .to_string(),
     )
     .unwrap();
-    let (cab, findings) = arranged(&design, &drawing);
-    assert!(!cab.measured);
-    assert!(findings.is_empty() && cab.estimates.is_empty() && cab.rails.is_empty());
-    let k1 = &cab.placed["plant/CAB/K1"];
-    assert_eq!(
-        (k1.rotation, k1.width),
-        (Some(90.0), None),
-        "a drawing has no sizes"
-    );
+    let (cab, _) = arranged(&design, &layout);
+    assert_eq!(cab.placed["plant/CAB/K1"].rotation, Some(90.0));
     // Placing one child of a module does not place the others. A nested
     // assembly is one object here, and what is in it is its own layout's.
     assert!(cab.unplaced.contains(&"plant/CAB/BANK/X8".to_owned()));
@@ -472,31 +463,33 @@ fn a_layout_without_units_orders_a_drawing_and_computes_nothing() {
         .unplaced
         .iter()
         .any(|path| path.starts_with("plant/CAB/PCB")));
-    assert_eq!(
-        pf_cabinet::assemblies(&design)
-            .iter()
-            .map(|i| i.path.as_str())
-            .collect::<Vec<_>>(),
-        ["plant/CAB", "plant/CAB/PCB"]
-    );
     let placed =
-        Layout::parse(&json!({"placements": {"BANK": {"at": [0, 0]}}}).to_string()).unwrap();
+        Layout::parse(&json!({"units": "mm", "placements": {"BANK": {"at": [0, 0]}}}).to_string())
+            .unwrap();
     assert!(!arranged(&design, &placed)
         .0
         .unplaced
         .iter()
         .any(|path| path.contains("BANK")));
+    // This crate lays out cabinets; a board is not one.
+    let refused = arrange(&design, &[], "plant/CAB/PCB", &layout, &BTreeMap::new()).unwrap_err();
+    assert!(
+        refused
+            .0
+            .contains("plant/CAB/PCB is a board, and this crate lays out cabinets"),
+        "{refused}"
+    );
 }
 
 #[test]
 fn a_layout_that_does_not_read_or_does_not_fit_is_refused() {
     let refused = |edit: &dyn Fn(&mut Value)| file(edit).unwrap_err().0;
-    assert!(refused(&|f| f["units"] = json!("in")).contains("a measured layout is in mm"));
+    assert!(refused(&|f| f["units"] = json!("in")).contains("a layout is measured, in mm"));
     assert!(refused(&|f| f["sections"] = json!([])).contains("unknown field `sections`"));
     assert!(refused(&|f| {
         f.as_object_mut().unwrap().remove("units");
     })
-    .contains("a panel, a rail or a duct is a dimension"));
+    .contains("missing field `units`"));
     // A position on a rail follows from what comes before it; it is not stated.
     assert!(
         refused(&|f| f["placements"] = json!({"K1": {"rail": "R1", "offset": 0}}))

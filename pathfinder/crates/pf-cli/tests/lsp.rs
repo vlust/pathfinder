@@ -122,3 +122,38 @@ fn loads_are_rendered_by_library_name_or_relative_to_the_file() {
         "lib/interfaces.star"
     );
 }
+
+#[test]
+fn hover_shows_what_a_builtin_and_a_prelude_name_say_about_themselves() {
+    let context = Context::new();
+    let environment = context.get_environment(&file("examples/relay-cabinet/plant.star"));
+    let summary = |name: &str| {
+        environment
+            .members
+            .get(name)
+            .and_then(|item| item.get_doc_summary())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // A builtin, a std function every sheet has, and a std value.
+    assert!(summary("Component").starts_with("One component"));
+    assert!(summary("Cabinet").starts_with("This module is built as one cabinet"));
+    assert!(summary("System").starts_with("This module is the top level"));
+    assert!(summary("Net").starts_with("The electrical net type"));
+}
+
+#[test]
+fn the_standard_library_takes_no_argument_it_does_not_use() {
+    let context = Context::new();
+    for entry in std::fs::read_dir(repo().join("pathfinder/std")).unwrap() {
+        let path = entry.unwrap().path();
+        let uri = LspUri::File(path.clone());
+        let source = context.get_load_contents(&uri).unwrap().unwrap();
+        let result = context.parse_file_with_contents(&uri, source);
+        let unused: Vec<_> = (result.diagnostics.iter())
+            .map(|d| &d.message)
+            .filter(|m| m.starts_with("Unused argument"))
+            .collect();
+        assert!(unused.is_empty(), "{}: {unused:?}", path.display());
+    }
+}

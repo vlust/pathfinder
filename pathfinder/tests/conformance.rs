@@ -2,9 +2,8 @@
 //!
 //! Each case's nodes and boundaries are frozen in a golden under
 //! `tests/conformance/`, at the path of its source. The goldens were first
-//! written from a tree that produced the same nodes as kernel v1, after the
-//! port renames recorded in docs/v2/decisions.md; from then on they move only
-//! when a design changes on purpose. After reviewing such a change,
+//! written from a tree that produced the same nodes as kernel v1; from then
+//! on they move only when a design changes on purpose. After reviewing such a change,
 //! regenerate them with PF_UPDATE_GOLDEN=1 and review their diff like any
 //! other source change.
 //!
@@ -29,8 +28,8 @@ const EXAMPLES: [&str; 11] = [
     "validation-review",
     "layout-placements",
     "stand-showcase",
-    "relay-valve",
     "relay-cabinet",
+    "explicit-panel",
 ];
 
 /// Fixtures that are designs of their own, relative to tests/fixtures.

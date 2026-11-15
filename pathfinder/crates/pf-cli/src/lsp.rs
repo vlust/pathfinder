@@ -55,9 +55,12 @@ impl Context {
                 .map(|name| name.as_str().to_owned())
                 .collect()
         });
+        // Hover over a name a sheet uses without loading it shows what the
+        // builtin or the prelude's std function says about itself.
+        let docs = pf_eval::docs::ambient().unwrap_or_else(|_| globals.documentation());
         Self {
             names: names.into_iter().collect(),
-            docs: globals.documentation(),
+            docs,
         }
     }
     fn file(uri: &LspUri) -> Result<&Path, String> {

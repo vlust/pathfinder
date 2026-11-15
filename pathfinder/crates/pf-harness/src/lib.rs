@@ -2,6 +2,10 @@
 //! board each conductor takes, and whether it was cut long enough to get
 //! there.
 //!
+//! This is the assembly crate for harnesses, at the explicit stage: it
+//! builds exactly the formboard a file pins and reports what is not on it.
+//! It chooses no route or position on its own.
+//!
 //! The design says what is connected to what. The formboard is a file of its
 //! own beside the harness's sheet, `<sheet>.formboard.json`: nodes, some of
 //! them placing an instance of the harness, and the segments between them
@@ -18,7 +22,7 @@ mod reports;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
-use pf_assemblies::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
+use pf_aspects::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
 use pf_ir::{within, Design, Index, Instance, InstanceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -187,13 +191,6 @@ fn is_harness(instance: &Instance) -> bool {
         .ok()
         .flatten()
         .is_some_and(|assembly| assembly.kind == AssemblyKind::Harness)
-}
-
-/// The modules a design builds as harnesses, in path order.
-pub fn harnesses(design: &Design) -> Vec<&Instance> {
-    let mut found: Vec<_> = design.instances.iter().filter(|i| is_harness(i)).collect();
-    found.sort_by(|a, b| a.path.cmp(&b.path));
-    found
 }
 
 /// The nearest assembly an instance is part of. A nested assembly is its
@@ -370,7 +367,7 @@ pub fn route(
     // What an end lands on that is hardware: another conductor is not a
     // place, and where it is comes from that conductor's own ends, below.
     let conducting: BTreeSet<&str> = conductors.iter().map(|c| c.instance.as_str()).collect();
-    let landed = |end: &pf_assemblies::End| -> BTreeSet<&str> {
+    let landed = |end: &pf_aspects::End| -> BTreeSet<&str> {
         (end.lands.iter())
             .filter_map(|port| instance_of.get(port.as_str()))
             .filter(|instance| !conducting.contains(*instance))

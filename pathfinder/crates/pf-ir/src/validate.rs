@@ -116,14 +116,6 @@ impl Design {
                     "a net is identified by its owner's path, '/net:', and a name",
                 ));
             }
-            // A condition belongs to a part: a relay's contact, a valve's
-            // seat. A module's net is a connection someone made, and is made.
-            if net.when.is_some() && kind(&net.owner) != Some(InstanceKind::Component) {
-                return Err(IrError::new(
-                    &net.id,
-                    "only a component's own net may carry `when`",
-                ));
-            }
         }
 
         // 3. A port names exactly one net, owned by an ancestor module.
@@ -206,13 +198,11 @@ impl Design {
                         format!("a {} net cannot join {} port {id}", net.domain, port.domain),
                     ));
                 }
-                // One junction is one net in any one state: a relay's common
-                // contact is on its closed and its open net, each with a
-                // condition, and on at most one net that has none.
-                if net.when.is_none() && !joined.insert(id.as_str()) {
+                // One junction is one net.
+                if !joined.insert(id.as_str()) {
                     return Err(IrError::new(
                         id,
-                        "a port is named by at most one unconditional net of its own component",
+                        "a port is named by at most one net of its own component",
                     ));
                 }
             }

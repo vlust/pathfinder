@@ -26,8 +26,9 @@ fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> s
                 snapshot(&path, output, files)?;
             }
         } else if path.extension().is_some_and(|ext| ext == "star")
-            || path.to_string_lossy().ends_with(pf_harness::FILE_SUFFIX)
-            || path.to_string_lossy().ends_with(pf_cabinet::FILE_SUFFIX)
+            || pf_build::READS
+                .iter()
+                .any(|suffix| path.to_string_lossy().ends_with(suffix))
         {
             let mut hash = DefaultHasher::new();
             // A removed or temporarily unreadable file is a change too.

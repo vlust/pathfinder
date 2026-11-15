@@ -6,9 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use pf_assemblies::{mates, Assembly};
-use pf_cli::Built;
-use pf_ir::{Design, Node};
+use pf_build::{Built, Design, Node, Outcome};
 use serde_json::{json, Value};
 
 struct Output(PathBuf);
@@ -84,8 +82,8 @@ fn built(source: &Path, config: &[(&str, Value)]) -> Built {
     };
     let evaluated =
         pf_eval::evaluate_with_options(source, &options).unwrap_or_else(|error| panic!("{error}"));
-    let layouts = pf_cli::layouts(&evaluated).unwrap();
-    pf_cli::derive_with(evaluated.design, evaluated.diagnostics, layouts).unwrap()
+    let layouts = pf_build::layouts(&evaluated).unwrap();
+    pf_build::build(evaluated.design, evaluated.diagnostics, layouts).unwrap()
 }
 
 fn read(path: &Path) -> Value {
@@ -122,7 +120,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(String::from_utf8_lossy(&result.stdout)
-        .contains("built 66 instances, 140 ports, 129 nets, 13 nodes, 0 errors"));
+        .contains("built 66 instances, 140 ports, 126 nets, 13 nodes, 0 errors"));
     let saved = read(&out.0.join("design.json"));
     assert_eq!(saved["version"], 2);
     // One file: the three records and the types, and what was derived.
@@ -146,7 +144,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
 fn html_cannot_be_terminated_by_authored_data() {
     let mut design = built(&stand(), &[]);
     // The template's own script count is the baseline; authored data must not add one.
-    let expected = pf_cli::render_html(&design)
+    let expected = pf_build::render_html(&design)
         .unwrap()
         .matches("</script>")
         .count();
@@ -154,7 +152,7 @@ fn html_cannot_be_terminated_by_authored_data() {
     design.design.instances[0]
         .attributes
         .insert("tag".into(), payload.into());
-    let html = pf_cli::render_html(&design).unwrap();
+    let html = pf_build::render_html(&design).unwrap();
     assert!(!html.contains("<script>alert"));
     assert_eq!(html.matches("</script>").count(), expected);
     assert_eq!(
@@ -290,7 +288,7 @@ fn explicit_and_configurable_stands_preserve_physical_connectivity() {
         groups
     };
     assert_eq!(groups(&explicit), groups(&configurable));
-    assert_eq!(pf_cli::bom(&explicit), pf_cli::bom(&configurable));
+    assert_eq!(pf_build::bom(&explicit), pf_build::bom(&configurable));
 }
 
 #[test]
@@ -311,7 +309,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     for name in ["W101", "W102", "W103", "W104"] {
         assert!(before.design.instance(&format!("plant/{name}")).is_some());
     }
-    let delta = pf_ir::diff(&before.design, &after.design);
+    let delta = pf_build::diff(&before.design, &after.design);
     assert!(delta.instances.removed.is_empty());
     assert!(delta.ports.removed.is_empty());
     for path in [
@@ -340,7 +338,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
     let added = node(&after, "plant/TT-102:1");
     assert!(added.ports.contains(&"plant/CAB-1/A_RTD:3".into()));
     assert_eq!(added.ports.len(), 14);
-    // The fill valve has no unconditional path between inlet and outlet.
+    // The fill valve joins nothing between inlet and outlet.
     let inlet = node(&before, "plant/FV-201:a");
     assert!(inlet.ports.contains(&"plant/PR-100:outlet".into()));
     assert!(!inlet.ports.contains(&"plant/FV-201:b".into()));
@@ -758,7 +756,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
     // Inlining a second authored payload cannot terminate scripts or expand tokens.
     let current_built = built(&stand(), &[("n_probes", json!(2))]);
     let mut hostile = built(&stand(), &[]);
-    let expected = pf_cli::render_html_against(&current_built, Some(&hostile))
+    let expected = pf_build::render_html_against(&current_built, Some(&hostile))
         .unwrap()
         .matches("</script>")
         .count();
@@ -766,7 +764,7 @@ fn against_reads_baseline_before_overwriting_and_preserves_output_on_bad_baselin
         "tag".into(),
         "</script><script>alert(1)</script>__PF_DESIGN_JSON__".into(),
     );
-    let safe = pf_cli::render_html_against(&current_built, Some(&hostile)).unwrap();
+    let safe = pf_build::render_html_against(&current_built, Some(&hostile)).unwrap();
     assert_eq!(safe.matches("</script>").count(), expected);
     assert_eq!(
         inlined(&safe, "previous"),
@@ -827,7 +825,7 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         String::from_utf8_lossy(&output.stderr)
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report, pf_cli::connections(&graph));
+    assert_eq!(report, pf_build::connections(&graph));
     let connection = report["connections"]
         .as_array()
         .unwrap()
@@ -869,7 +867,7 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
     assert_eq!(core["attributes"]["circuit"], "fill_out");
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", pins = {\"1\": n})\nComponent(\"Y\", pins = {\"1\": n})\nComponent(\"Z\", pins = {\"1\": n})").unwrap();
-    let report = pf_cli::connections(&pf_cli::derive(branch.design, vec![]).unwrap());
+    let report = pf_build::connections(&pf_build::derive(branch.design, vec![]).unwrap());
     assert_eq!(report["connections"].as_array().unwrap().len(), 1);
     assert_eq!(
         report["connections"][0]["status"],
@@ -890,7 +888,7 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         "Component(\"K\", pins = {\"1\": None, \"2\": None}, nets = [[\"1\", \"2\"]], attributes = {\"length\": mm(40)})",
     )
     .unwrap();
-    let report = pf_cli::connections(&pf_cli::derive(link.design, vec![]).unwrap());
+    let report = pf_build::connections(&pf_build::derive(link.design, vec![]).unwrap());
     assert!(report["conductors"].as_array().unwrap().is_empty());
 }
 
@@ -939,7 +937,7 @@ fn strip_positions_and_connector_pins_can_be_allocated_independently() {
 fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths() {
     let source = example("harnessing/plant.star");
     let graph = built(&source, &[]);
-    let cuts = pf_cli::cutlist(&graph);
+    let cuts = pf_build::cutlist(&graph);
     let rows = cuts.as_array().unwrap();
     assert_eq!(rows.len(), 16); // two cables, thirteen loose wires, one sleeve
     let row = |path: &str| {
@@ -958,7 +956,7 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
         .starts_with("plant/DATA-LINK/W1/")));
     let short = row("plant/SPLIT-HARNESS/W5");
     assert_eq!(short["length"], json!({"value":900,"unit":"mm"}));
-    let parts = pf_cli::bom(&graph);
+    let parts = pf_build::bom(&graph);
     let breakout = parts
         .as_array()
         .unwrap()
@@ -972,7 +970,7 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
         .find(|item| item["quantity"] == 3)
         .unwrap();
     assert_eq!(red["total_length"], json!({"value":1200.0,"unit":"mm"}));
-    let connections = pf_cli::connections(&graph);
+    let connections = pf_build::connections(&graph);
     let conductors = connections["conductors"].as_array().unwrap();
     let of = |path: &str| {
         conductors
@@ -1192,7 +1190,6 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         "plant/W-FIELD-1/SHIELD-BOND:PE"
     ));
     assert_eq!(before.derived.mates.len(), 3);
-    assert_eq!(mates(&before.design).unwrap(), before.derived.mates);
 
     let added = built(&source, &[("second_probe", json!(true))]);
     assert!(connected(&added, "plant/TT-102:1", "plant/CAB-1/K2:5"));
@@ -1226,16 +1223,11 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         .any(|i| i.path.starts_with("plant/W106")));
     assert!(connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:2"));
     assert!(!connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:5"));
-    assert_ne!(pf_cli::bom(&before), pf_cli::bom(&revised));
+    assert_ne!(pf_build::bom(&before), pf_build::bom(&revised));
     let cable = revised.design.instance("plant/W-FIELD-1/W1").unwrap();
     assert_eq!(cable.attributes["length"]["value"], 6500);
-    let assembly: Assembly = pf_assemblies::aspect(
-        revised.design.instance("plant/W-FIELD-1").unwrap(),
-        "assembly",
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(assembly.kind, pf_assemblies::AssemblyKind::Harness);
+    let harness = revised.design.instance("plant/W-FIELD-1").unwrap();
+    assert_eq!(harness.aspects["assembly"]["kind"], "harness");
 }
 
 /// Each node's ports, leaving out the ports of every conductor: the circuit
@@ -1262,23 +1254,23 @@ fn cabinet_io_is_wired_by_rule_into_the_circuit_its_hand_wired_sheet_has() {
     // The sheet states no wire, and the policy derives the thirteen the
     // hand-wired cabinet has, joining exactly the same points.
     assert_eq!(points(&derived), points(&authored));
-    let wires: Vec<&pf_ir::Instance> = (derived.design.instances.iter())
+    let wires: Vec<&pf_build::Instance> = (derived.design.instances.iter())
         .filter(|i| {
             i.origin
-                == Some(pf_ir::Provenance::Derived {
-                    tool: pf_wiring::TOOL.into(),
+                == Some(pf_build::Provenance::Derived {
+                    tool: "pf-wiring".into(),
                 })
         })
         .collect();
     assert_eq!(wires.len(), 13);
-    let colour = |i: &&pf_ir::Instance| i.attributes["colour"].as_str().unwrap().to_owned();
+    let colour = |i: &&pf_build::Instance| i.attributes["colour"].as_str().unwrap().to_owned();
     let mut count = std::collections::BTreeMap::new();
     for wire in &wires {
         *count.entry(colour(wire)).or_insert(0) += 1;
     }
     // Colour follows the potential. The transmitter's lead is fed from the
     // +24 V point of its terminal, so it is red where the hand-drawn sheet
-    // made it white: the disagreement design 13 found.
+    // made it white, because it is "the loop".
     assert_eq!(
         count,
         [
@@ -1309,13 +1301,6 @@ fn cabinet_io_is_wired_by_rule_into_the_circuit_its_hand_wired_sheet_has() {
             .filter(|n| n.domain == "electrical")
             .count()
     );
-    let mut restored = derived.design.clone();
-    pf_wiring::restore(&mut restored);
-    assert!(!restored.instances.iter().any(|i| i.origin.is_some()));
-    assert!(restored
-        .nets
-        .iter()
-        .any(|n| n.id == "plant/CAB-IO/net:+24V-F"));
 }
 
 #[test]
@@ -1433,55 +1418,29 @@ fn pf_lock_writes_the_wiring_beside_the_sheet_and_nothing_where_there_is_no_poli
 }
 
 #[test]
-fn a_relay_and_two_valves_join_in_a_state_and_requirements_say_which() {
-    let source = example("relay-valve/plant.star");
-    let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
-    assert!(
-        text.contains("all applicable checks passed: 6 passed, 0 failed"),
-        "{text}"
-    );
-    let findings: Value = serde_json::from_slice(&cli(&["findings"], &source).stdout).unwrap();
-    let said: Vec<&str> = findings
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["message"].as_str().unwrap())
-        .collect();
-    assert!(
-        said.contains(&"all subjects are connected, with FV-201 energised and HV-001 open"),
-        "{said:?}"
-    );
-    // The netlist in a state: gas reaches the vessel only with both valves open.
-    let gas = |assume: &[&str]| -> Vec<Vec<String>> {
-        let mut args = vec!["netlist", "--domain", "fluidic"];
-        for one in assume {
-            args.extend(["--assume", one]);
-        }
-        let nodes: Vec<Node> = serde_json::from_slice(&cli(&args, &source).stdout).unwrap();
-        nodes.into_iter().map(|n| n.ports).collect()
+fn a_relay_contact_and_a_valve_seat_are_open_ends() {
+    // The design knows no state: a trace stops at a relay's contacts and at
+    // a valve's seat, whichever way they are fitted.
+    let joined = |graph: &Built, a: &str, b: &str| {
+        graph
+            .derived
+            .nodes
+            .iter()
+            .any(|n| n.ports.contains(&a.to_owned()) && n.ports.contains(&b.to_owned()))
     };
-    let reaches = |nodes: &[Vec<String>]| {
-        nodes.iter().any(|n| {
-            n.contains(&"plant/GN2-SUPPLY:port".to_owned())
-                && n.contains(&"plant/FV-201:b".to_owned())
-        })
-    };
-    assert!(!reaches(&gas(&[])));
-    assert!(!reaches(&gas(&["shipped"])));
-    assert!(!reaches(&gas(&["plant/FV-201.energised=true"])));
-    assert!(reaches(&gas(&[
-        "plant/FV-201.energised=true",
-        "plant/HV-001.open=true"
-    ])));
-    // Each coil's actuation is in the build.
-    let graph = built(&source, &[]);
-    let relay = graph
-        .derived
-        .actuations
-        .iter()
-        .find(|a| a.instance == "plant/K12")
-        .unwrap();
-    assert_eq!(relay.closes, ["plant/K12/net:no"]);
+    let relays = built(&example("relay-cabinet/plant.star"), &[]);
+    for contact in ["12", "14"] {
+        assert!(!joined(
+            &relays,
+            "plant/CAB-RL/KA1:11",
+            &format!("plant/CAB-RL/KA1:{contact}")
+        ));
+    }
+    let stand = built(&example("stand-showcase/plant.star"), &[]);
+    assert!(!joined(&stand, "plant/FV-201:a", "plant/FV-201:b"));
+    assert!(!joined(&stand, "plant/HV-001:a", "plant/HV-001:b"));
+    // The regulator keeps its net and still separates two pressures.
+    assert!(joined(&stand, "plant/PR-100:inlet", "plant/PR-100:outlet"));
 }
 
 #[test]
@@ -1520,23 +1479,23 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
         found.unwrap_or_else(|| panic!("no finding {id}"))
     };
     let short = finding("route-length:plant/SPLIT-HARNESS/W5");
-    assert_eq!(short.outcome, pf_assemblies::Outcome::Fail);
+    assert_eq!(short.outcome, Outcome::Fail);
     assert_eq!(
         short.message,
         "W5 is cut 900 mm and routed 1100 mm: 200 mm short"
     );
     assert_eq!(
         finding("route-membership:plant/DATA-LINK").outcome,
-        pf_assemblies::Outcome::Insufficient
+        Outcome::Insufficient
     );
     // Which wire is in which cavity is read from each contact's own net.
     let fit = |cavity: &str| finding(&format!("contact-wire:plant/MATED-PAIR/X1:{cavity}"));
-    assert_eq!(fit("1").outcome, pf_assemblies::Outcome::Pass);
+    assert_eq!(fit("1").outcome, Outcome::Pass);
     assert_eq!(
         fit("2").message,
         "cavity 2: 2.5 mm2 is not among the accepted sizes (0.5 mm2, 0.75 mm2); 3.4 mm insulation is outside the accepted 1.3–2.1 mm"
     );
-    assert_eq!(fit("3").outcome, pf_assemblies::Outcome::Insufficient);
+    assert_eq!(fit("3").outcome, Outcome::Insufficient);
     assert_eq!(fit("4").message, "no contact is stated for cavity 4");
     let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
     assert!(
@@ -1546,7 +1505,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
     assert!(text.contains("Fail plant/SPLIT-HARNESS/W5"), "{text}");
 
     // The cut list and the connection table say where each cut runs.
-    let cuts = pf_cli::cutlist(&graph);
+    let cuts = pf_build::cutlist(&graph);
     let cut = |path: &str| {
         cuts.as_array()
             .unwrap()
@@ -1559,7 +1518,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
         json!({"segments": ["S1", "S3"], "length": {"value": 1100.0, "unit": "mm"}})
     );
     assert_eq!(cut("plant/DATA-LINK/W1").get("route"), None);
-    let table = pf_cli::connections(&graph);
+    let table = pf_build::connections(&graph);
     let row = table["conductors"]
         .as_array()
         .unwrap()
@@ -1654,10 +1613,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
     let cabinets = &graph.derived.arrangements;
     assert_eq!(cabinets.len(), 1);
     let cab = &cabinets[0];
-    assert_eq!(
-        (cab.assembly.as_str(), cab.measured),
-        ("plant/CAB-IO", true)
-    );
+    assert_eq!(cab.assembly, "plant/CAB-IO");
     // Sixteen blocks side by side by their own datasheet widths, between
     // two end brackets of 9.5 mm.
     assert_eq!(cab.rails["R2"].used, Some(103.2));
@@ -1679,7 +1635,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
     );
     assert_eq!(
         finding("wire-length:plant/CAB-IO/W1").outcome,
-        pf_assemblies::Outcome::NotApplicable
+        Outcome::NotApplicable
     );
     // A wire the sheet states is held to the way it has to go.
     let authored = built(&fixture("cabinet-io-authored/plant.star"), &[]);
@@ -1695,16 +1651,13 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
     );
     // The end cap states its width and no height: its rail's fill is
     // known, and whether the panel is clear is not.
-    assert_eq!(
-        finding("rail-fill:plant/CAB-IO#R1").outcome,
-        pf_assemblies::Outcome::Pass
-    );
+    assert_eq!(finding("rail-fill:plant/CAB-IO#R1").outcome, Outcome::Pass);
     assert_eq!(
         finding("panel-fit:plant/CAB-IO").message,
         "K7 states no height, so whether everything fits the panel without overlapping is not known"
     );
     // The layout's mounting hardware is on the assembly's bill.
-    let bill = pf_cli::bom(&graph);
+    let bill = pf_build::bom(&graph);
     let cabinet = bill
         .as_array()
         .unwrap()
@@ -1743,8 +1696,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         .starts_with("plant/CAB-IO/"));
     assert!(graph.layouts.placements.contains_key("cabinet.star"));
 
-    // A layout that only orders a drawing computes nothing, and says what
-    // it leaves out.
+    // A layout says what it leaves out. A board has no crate, so no layout.
     let review = built(&example("layout-placements/plant.star"), &[]);
     let at = |path: &str| {
         review
@@ -1752,18 +1704,73 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
             .arrangements
             .iter()
             .find(|a| a.assembly == path)
-            .unwrap()
     };
-    assert_eq!(at("plant/CAB-1").unplaced, ["plant/CAB-1/UNPLACED"]);
-    assert_eq!(at("plant/NESTED").unplaced, ["plant/NESTED/BANK/X2"]);
-    assert!(at("plant/EMPTY").placed.is_empty());
-    // One board sheet, two instances, one layout.
     assert_eq!(
-        at("plant/PCB-PLACED").placed.len(),
-        at("plant/CAB-1/PCB-1").placed.len()
+        at("plant/CAB-1").unwrap().unplaced,
+        ["plant/CAB-1/UNPLACED"]
     );
-    assert!(review.derived.arrangements.iter().all(|a| !a.measured));
-    assert!(review.derived.findings.is_empty());
+    assert_eq!(
+        at("plant/NESTED").unwrap().unplaced,
+        ["plant/NESTED/BANK/X2"]
+    );
+    assert!(at("plant/EMPTY").unwrap().placed.is_empty());
+    assert!(at("plant/PCB-PLACED").is_none() && at("plant/CAB-1/PCB-1").is_none());
+}
+
+#[test]
+fn a_layout_beside_a_sheet_whose_kind_has_no_crate_fails_the_build() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(&root, "Board()\n").unwrap();
+    fs::write(project.0.join("plant.layout.json"), r#"{"units": "mm"}"#).unwrap();
+    let output = cli(&["check"], &root);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        said.contains("plant.layout.json")
+            && said.contains(
+                "plant.star builds a board, and no crate reads a .layout.json for a board"
+            ),
+        "{said}"
+    );
+    // A formboard beside a cabinet is the wrong file for its crate.
+    fs::remove_file(project.0.join("plant.layout.json")).unwrap();
+    fs::write(&root, "Cabinet()\n").unwrap();
+    fs::write(project.0.join("plant.formboard.json"), "{}").unwrap();
+    let said = String::from_utf8_lossy(&cli(&["check"], &root).stderr).into_owned();
+    assert!(
+        said.contains("builds a cabinet, and no crate reads a .formboard.json for a cabinet"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_panel_stated_outside_a_cabinet_is_not_verified() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(
+        &root,
+        "load(\"@pf/layout.star\", \"Panel\", \"Rail\")\nk = Component(\"K1\")\nPanel(Rail(k))\nBoard()\n",
+    )
+    .unwrap();
+    let graph = built(&root, &[]);
+    let panel = graph
+        .derived
+        .findings
+        .iter()
+        .find(|f| f.check == "panel")
+        .unwrap();
+    assert_eq!(panel.outcome, Outcome::Insufficient);
+    assert!(
+        panel
+            .message
+            .contains("no check engine present implements it"),
+        "{}",
+        panel.message
+    );
+    assert!(graph.derived.arrangements.is_empty());
 }
 
 #[test]
@@ -1794,17 +1801,17 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     );
     // Everything downstream reads it as the wire's length.
     assert_eq!(
-        pf_cli::cutlist(&graph)[0]["length"],
+        pf_build::cutlist(&graph)[0]["length"],
         json!({"value": 120.0, "unit": "mm"})
     );
     assert_eq!(
-        pf_cli::connections(&graph)["conductors"][0]["attributes"]["length"]["value"],
+        pf_build::connections(&graph)["conductors"][0]["attributes"]["length"]["value"],
         120.0
     );
     let finding = |id: &str| graph.derived.findings.iter().find(|f| f.id == id).unwrap();
     assert_eq!(
         finding("wire-length:plant/W1").outcome,
-        pf_assemblies::Outcome::NotApplicable
+        Outcome::NotApplicable
     );
     // The blocks state a width and no height: how much rail they take is
     // known, and whether they clear each other on the panel is not.
@@ -1839,7 +1846,7 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     // One that does not read fails, and names the file.
     fs::write(
         project.0.join("plant.layout.json"),
-        r#"{"placements": {"Z": {"at": [0, 0]}}}"#,
+        r#"{"units": "mm", "placements": {"Z": {"at": [0, 0]}}}"#,
     )
     .unwrap();
     let warned = cli(&["check"], &root);
@@ -1858,7 +1865,7 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     let error = String::from_utf8(failed.stderr).unwrap();
     assert!(!failed.status.success());
     assert!(
-        error.contains("plant.layout.json") && error.contains("a measured layout is in mm"),
+        error.contains("plant.layout.json") && error.contains("a layout is measured, in mm"),
         "{error}"
     );
 }
@@ -1869,7 +1876,10 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
     let cab = (graph.derived.arrangements.iter())
         .find(|a| a.assembly == "plant/CAB-RL")
         .unwrap();
-    assert_eq!(cab.source.as_deref(), Some(pf_cabinet::solve::SOLVED));
+    assert!(cab
+        .source
+        .as_deref()
+        .is_some_and(|s| s.starts_with("Solved by pf-cabinet from the Panel")));
     assert!(cab.unplaced.is_empty());
     // The bus block in the order the sheet states, after the supply side.
     let r1 = &cab.rails["R1"].holds;
@@ -1886,7 +1896,7 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
     let panel = (graph.derived.findings.iter())
         .find(|f| f.check == "panel")
         .unwrap();
-    assert_eq!(panel.outcome, pf_assemblies::Outcome::Pass);
+    assert_eq!(panel.outcome, Outcome::Pass);
     // A requirement pf-cabinet answers is not reported as unchecked.
     assert!(!graph
         .derived
@@ -1929,7 +1939,7 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
     let panel = (pinned.derived.findings.iter())
         .find(|f| f.check == "panel")
         .unwrap();
-    assert_eq!(panel.outcome, pf_assemblies::Outcome::Fail);
+    assert_eq!(panel.outcome, Outcome::Fail);
     assert!(
         panel
             .message
@@ -1937,4 +1947,44 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
         "{}",
         panel.message
     );
+}
+
+#[test]
+fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
+    let project = example("relay-cabinet");
+    let output = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .arg("library")
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // @pf, @hardware and the project's own lib/, in that order, as trees.
+    let at = |name: &str| {
+        text.find(&format!("{name}  "))
+            .unwrap_or_else(|| panic!("{name}"))
+    };
+    assert!(at("@pf") < at("@hardware") && at("@hardware") < at("//lib"));
+    assert!(text.contains("├── beckhoff.star") && text.contains("└── wago.star"));
+    // Each type with its kind and the first line of its doc.
+    let line = |name: &str| {
+        text.lines()
+            .find(|l| l.split_whitespace().next() == Some(name) || l.contains(&format!(" {name} ")))
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .to_owned()
+    };
+    assert!(
+        line("EK1100").contains("component") && line("EK1100").contains("EtherCAT Bus Coupler")
+    );
+    assert!(line("HookupWire").contains("conductor"));
+    assert!(line("Belden9842").contains("cable"));
+    assert!(line("TerminalStrip").contains("module"));
+    assert!(line("Ac230").contains("interface"));
+    assert!(line("FERRULE_05").contains("part"));
+    // A type without a doc line says so.
+    assert!(line("Ac230").ends_with("(no doc)"));
 }

@@ -8,9 +8,11 @@ A code is not a scheme, and neither is a pinout. Where a manufacturer states
 its own construction, that construction wins over any scheme here.
 """
 
-# The codes a colour may be written with, and the plain name for each. The
-# viewer paints exactly this set; anything else is a code we cannot honestly
-# draw, so it is rejected at the source rather than guessed at on screen.
+"""The codes a colour may be written with, and the plain name for each.
+
+The viewer paints exactly this set; anything else is a code nobody can
+honestly draw, so it is rejected at the source rather than guessed at.
+"""
 COLOUR_NAMES = {
     "BK": "black",
     "BN": "brown",
@@ -33,7 +35,17 @@ def colour(code):
 
     "RD" is solid red; "WHBU" and the equivalent "WH/BU" are blue over white,
     base first. Stripe order is part of the identity: WHBU and BUWH are two
-    different products, so neither is normalised into the other.
+    different products, so neither is normalised into the other. Only the codes
+    in `COLOUR_NAMES` are accepted, at most three.
+
+    Args:
+      code: the code, solid or striped, with or without slashes.
+
+    Examples:
+
+    ```python
+    Core(colour("WH/BU"), awg(24))
+    ```
     """
     if type(code) != "string":
         fail("a colour code must be a string, got " + type(code))
@@ -51,7 +63,17 @@ def colour(code):
     return "".join(parts)
 
 def colour_name(code):
-    """The plain reading of a code, for diagnostics rather than for drawings."""
+    """The plain reading of a code, for diagnostics rather than for drawings.
+
+    Args:
+      code: a colour code `colour` accepts.
+
+    Examples:
+
+    ```python
+    colour_name("WHBU")  # "blue on white"
+    ```
+    """
     canonical = colour(code)
     return " on ".join(reversed([COLOUR_NAMES[canonical[i:i + 2]] for i in range(0, len(canonical), 2)]))
 
@@ -75,7 +97,16 @@ def din47100(n):
     This is a core numbering scheme, not a pair scheme and not a pinout: core
     11 is grey/pink because it is the eleventh core, not because of what it
     carries. It fails rather than repeating itself, because a colour that
-    appears twice in one cable identifies nothing.
+    appears twice in one cable identifies nothing. It is transcribed to core 44.
+
+    Args:
+      n: how many cores, from 1.
+
+    Examples:
+
+    ```python
+    cores = {str(i + 1): Core(c, mm2(0.5)) for i, c in enumerate(din47100(12))}
+    ```
     """
     if type(n) != "int" or n < 1:
         fail("din47100 needs a positive core count")
@@ -91,8 +122,19 @@ def fixture_core_colours(n):
     cores it repeats, so two cores in one cable can share a colour. Use
     `din47100` for a scheme with a source, or the manufacturer's own
     construction for a real cable.
+
+    Args:
+      n: how many colours.
+
+    Examples:
+
+    ```python
+    colours = fixture_core_colours(4)
+    ```
     """
     return [_DIN_47100[i % 10] for i in range(n)]
 
-# The old name for the palette above. It was never IEC and never about pairs.
+"""The old name of `fixture_core_colours`. It was never IEC and never about
+pairs.
+"""
 iec_pair_colours = fixture_core_colours

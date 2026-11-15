@@ -9,7 +9,7 @@ is across their run, as the catalogue gives it.
 - COMBICON cable/cable connectors, sourced 2026-09-21: four positions in one
   row, 5.08 mm pitch, screw terminations. IC is the inverted pin-contact
   counterpart to the MSTB socket-contact plug. Cavities 1..4 are
-  assembly-applied position IDs, not moulded markings, and the faces are
+  position IDs we apply, not moulded markings, and the faces are
   schematic grids, not production drawings.
 - PT push-in terminal blocks, their FBS plug-in bridges and the PT 4-HESI
   fuse block, sourced 2026-11-14.
@@ -19,7 +19,6 @@ is across their run, as the catalogue gives it.
   bracket and the D-ST end cover. Sourced 2026-11-14.
 """
 load("@pf/components.star", "ComponentType", "Pin")
-load("@pf/conditions.star", "Not", "energised")
 load("@pf/representations.star", "connector_faces")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 
@@ -39,7 +38,7 @@ def _housing(mpn, role, url, size):
         nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _CAVITIES],
         representations = connector_faces("phoenix." + mpn, _CAVITIES, 4,
             pitch = 5.08, keyed = False, mating_port = "face.", wire_port = "back.",
-            source = "Schematic grid at catalogue pitch; assembly position IDs 1..4; not a manufacturer orientation drawing"),
+            source = "Schematic grid at catalogue pitch; applied position IDs 1..4; not a manufacturer orientation drawing"),
         mating = Mating(face = ["face." + c for c in _CAVITIES],
             family = _FAMILY, role = role, cavities = _CAVITIES,
             mates_with = [face_id(_FAMILY, opposite)],
@@ -208,10 +207,6 @@ _RSC_POINT = Landing(
 PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21",
     pins = {"A1": Pin("A1", Net), "A2": Pin("A2", Net),
             "c11": Pin("11", Net), "c12": Pin("12", Net), "c14": Pin("14", Net)},
-    nets = [
-        {"name": "nc", "ports": ["11", "12"], "when": Not(energised("A1", "A2"))},
-        {"name": "no", "ports": ["11", "14"], "when": energised("A1", "A2")},
-    ],
     part = Part(kind = "relay-module", manufacturer = "Phoenix Contact", mpn = "2966171",
         designation = "PLC-RSC- 24DC/21", series = "PLC-INTERFACE", contacts = "1 CO",
         coil = "24 V DC", colour = "gray", width = mm(6.2), height = mm(80), depth = mm(94)),
@@ -225,8 +220,8 @@ PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21",
     most 250 V AC/DC and carries 6 A continuously, 10 A inrush for 4 s; at
     24 V DC13 it switches 2 A. Coil and contact are safely isolated, 4 kV.
 
-    The common 11 reaches 12 as shipped and 14 while the coil is energised;
-    neither is always joined, so both are nets with a condition. 6.2 mm wide,
+    The contacts join nothing in the design: whether 11 reaches 12 or 14 is
+    a state, so a trace stops there; `contacts` says the form. 6.2 mm wide,
     80 mm tall and 94 mm deep, mounted on NS 35/7,5 in rows with no gap.
     """)
 

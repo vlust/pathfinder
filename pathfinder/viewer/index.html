@@ -418,14 +418,6 @@
     .edge.logical-link.domain-ink { stroke:var(--electrical); }
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
     .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:0 4; }
-    /* A contact that joins only in a state, a relay contact or a valve seat,
-       is the open contact: dashed in its domain's ink, never dotted like a
-       net with no conductor, and what closes it is written on it. */
-    .edge.conditional,.wire-paint.conditional { stroke-dasharray:6 3.5; stroke-linecap:butt; }
-    .condition-label { fill:var(--muted); font:italic 9.5px var(--sans); paint-order:stroke; stroke:var(--paper); stroke-width:3px; stroke-linejoin:round; cursor:pointer; }
-    .condition-label:hover,.condition-label.selected { fill:var(--ink); }
-    .condition-caption { font-style:italic; }
-    .legend-domain.conditional::before { border-top:2px dashed var(--muted); }
     /* A run of harness is neither a wire nor a net, so it is drawn as neither:
        it is the jacketed bundle itself, a pale band with a dark edge, and the
        conductors inside it are exposed only when one is being followed. The
@@ -567,12 +559,6 @@
     .finding-where { display:flex; flex-wrap:wrap; gap:.1rem .7rem; margin:.2rem 0 0; }
     .finding-where .link { font-size:.75rem; color:var(--muted); }
     .record-list li { margin:.3rem 0; }
-    /* What a part joins in a state: the net, its pins, and under them what
-       closes it, in the same muted voice as a hint. */
-    .condition-pins { color:var(--muted); font:.75rem var(--mono); }
-    .condition-text { display:block; color:var(--muted); font-size:.75rem; font-style:italic; margin-top:.1rem; }
-    .actuation { margin:.6rem 0 .2rem; font-size:.8rem; }
-    .actuation-verb { color:var(--muted); font-size:.8rem; }
     /* A contact table is a card like the hardware it lists: one frame, a
        header band, hairline rows. Pins and nets are identifiers, so mono. */
     .pin-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin:1rem 0; font-size:.76rem; border:1px solid var(--line); border-radius:var(--radius); }
@@ -710,7 +696,7 @@
         <span id="view-context"></span>
       </div>
       <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain conditional" id="legend-conditional" hidden>Joins only in a state</span><span class="legend-domain route" id="legend-route" hidden>Harness bundle</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
+      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Harness bundle</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
       <section id="components" aria-label="Drawing"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
       <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
       <p id="layout-status" role="status" hidden>Laying out graph…</p>

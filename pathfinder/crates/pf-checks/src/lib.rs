@@ -1,7 +1,6 @@
 //! The checks that need nothing but the design: whether stated subjects are
-//! one potential, whether they are kept apart, in the as-built state or in an
-//! assumed one (`assume = {valve: {"open": False}}`), and whether a stated
-//! length is within a limit; and, in [`mating`] and [`contacts`], whether mated housings
+//! one potential, whether they are kept apart, and whether a stated length
+//! is within a limit; and, in [`mating`] and [`contacts`], whether mated housings
 //! are a pair as products and whether each contact takes the wire in it.
 //!
 //! A sheet states a requirement with `require(check, at = [...], ...)` and
@@ -14,12 +13,12 @@ use std::collections::HashMap;
 mod mating;
 pub use mating::{contacts, mating};
 
-use pf_assemblies::{aspect, AspectError, Finding, Outcome, Requirement, Requirements};
+use pf_aspects::{aspect, AspectError, Finding, Outcome, Requirement, Requirements};
 use pf_ir::{Design, Index, Node};
 use serde_json::Value;
 
-/// The checks this engine implements. A build passes these to
-/// `pf_assemblies::unverified`, so nothing is reported twice.
+/// The requirements this crate verifies, wherever they are stated. A build
+/// asks for them, so nothing is reported twice.
 pub const IMPLEMENTED: [&str; 3] = ["connected", "isolated", "max-length"];
 
 fn millimetres(value: Option<&Value>) -> Option<f64> {
@@ -55,32 +54,6 @@ fn potentials(
         (_, _, true) => (Outcome::Pass, "no two subjects are connected".into()),
         _ => (Outcome::Fail, "at least two subjects are connected".into()),
     }
-}
-
-/// A requirement's `assume`: a list of `Assume(instance, state = value)`,
-/// as std writes it, or a map of instance path to states.
-fn assumptions(value: &Value) -> Result<pf_assemblies::Assumptions, AspectError> {
-    let fail = |message: String| AspectError::new("requirements", format!("assume: {message}"));
-    if let Some(list) = value.as_array() {
-        let mut out = pf_assemblies::Assumptions::new();
-        for entry in list {
-            let instance = entry.get("instance").and_then(Value::as_str);
-            let states = entry.get("states").and_then(Value::as_object);
-            let (Some(instance), Some(states)) = (instance, states) else {
-                return Err(fail("each entry is Assume(instance, state = value)".into()));
-            };
-            for (state, value) in states {
-                let value = value
-                    .as_bool()
-                    .ok_or_else(|| fail(format!("{state} is True or False")))?;
-                out.entry(instance.to_owned())
-                    .or_default()
-                    .insert(state.clone(), value);
-            }
-        }
-        return Ok(out);
-    }
-    serde_json::from_value(value.clone()).map_err(|e| fail(e.to_string()))
 }
 
 /// Whether every subject's length is within `limit`. The length is the
@@ -137,32 +110,7 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
         let stated = aspect::<Requirements>(instance, "requirements")?.unwrap_or_default();
         for (nth, requirement) in stated.0.iter().enumerate() {
             let (outcome, message) = match requirement.check.as_str() {
-                check @ ("connected" | "isolated") => match requirement.params.get("assume") {
-                    // In a state: the nodes with the conditional nets that
-                    // hold there, a valve closed or a relay energised.
-                    Some(assume) => {
-                        let assume = assumptions(assume)?;
-                        let nodes = pf_assemblies::nodes_under(design, &assume)?;
-                        let mut node_of: HashMap<&str, &str> = HashMap::new();
-                        for node in &nodes {
-                            for id in node.ports.iter().chain(&node.nets) {
-                                node_of.insert(id, &node.id);
-                            }
-                        }
-                        let (outcome, message) = potentials(check, requirement, &node_of);
-                        let state: Vec<String> = (assume.iter())
-                            .flat_map(|(path, states)| {
-                                states.iter().map(move |(state, value)| {
-                                    let name =
-                                        path.rsplit_once('/').map_or(path.as_str(), |(_, n)| n);
-                                    format!("{name} {}{state}", if *value { "" } else { "not " })
-                                })
-                            })
-                            .collect();
-                        (outcome, format!("{message}, with {}", state.join(" and ")))
-                    }
-                    None => potentials(check, requirement, &node_of),
-                },
+                check @ ("connected" | "isolated") => potentials(check, requirement, &node_of),
                 "max-length" => max_length(&index, requirement),
                 _ => continue,
             };

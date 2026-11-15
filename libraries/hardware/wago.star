@@ -12,7 +12,7 @@ used for is a convention a drawing has to state, not something the block
 enforces.
 
 Nothing here selects the end and intermediate plates, marking strips, or end
-stops a built strip needs. A strip that is going to be assembled is not
+stops a built strip needs. A strip that is going to be built is not
 complete as a list of blocks.
 """
 
@@ -151,11 +151,10 @@ TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width 
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
     doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
 
-    Its two points are joined by the fuse, and a component's own net is its
-    as-shipped state: the holder down and the fuse intact. So the supply
-    reaches everything behind the block, which is what "where does this
-    supply reach" has to answer. A blown fuse or an open holder is a
-    condition on that net, and conditions are not modelled yet.
+    Its two points are joined by the fuse, as built: the holder down and the
+    fuse intact. So the supply reaches everything behind the block, which is
+    what "where does this supply reach" has to answer. A blown fuse or an
+    open holder is a state, and the design knows none.
 
     The block itself is rated 250 V and 6.3 A and comes with its end plate;
     what the circuit behind it is actually rated for is decided by the fuse

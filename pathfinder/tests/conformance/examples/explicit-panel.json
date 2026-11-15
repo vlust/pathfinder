@@ -1,0 +1,240 @@
+{
+  "boundaries": [
+    {
+      "field": "in1.feed",
+      "inside": [
+        "plant/CAB-EX/X2.1:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/ZS-1:1"
+      ]
+    },
+    {
+      "field": "in1.sig",
+      "inside": [
+        "plant/CAB-EX/X2.2:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/ZS-1:2"
+      ]
+    },
+    {
+      "field": "in2.feed",
+      "inside": [
+        "plant/CAB-EX/X2.3:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/ZS-2:1"
+      ]
+    },
+    {
+      "field": "in2.sig",
+      "inside": [
+        "plant/CAB-EX/X2.4:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/ZS-2:2"
+      ]
+    },
+    {
+      "field": "mains.L",
+      "inside": [
+        "plant/CAB-EX/G1:L",
+        "plant/CAB-EX/X0.L:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/MAINS:L"
+      ]
+    },
+    {
+      "field": "mains.N",
+      "inside": [
+        "plant/CAB-EX/G1:N",
+        "plant/CAB-EX/X0.N:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/MAINS:N"
+      ]
+    },
+    {
+      "field": "mains.PE",
+      "inside": [
+        "plant/CAB-EX/G1:PE",
+        "plant/CAB-EX/X0.PE:1"
+      ],
+      "module": "plant/CAB-EX",
+      "outside": [
+        "plant/MAINS:PE"
+      ]
+    }
+  ],
+  "nodes": [
+    [
+      "plant/CAB-EX/F1:1",
+      "plant/CAB-EX/F1:2",
+      "plant/CAB-EX/G1:+",
+      "plant/CAB-EX/K1:+24 V",
+      "plant/CAB-EX/K1:Up +24 V",
+      "plant/CAB-EX/K1:Us +24 V",
+      "plant/CAB-EX/K2:+24 V",
+      "plant/CAB-EX/K3:+24 V",
+      "plant/CAB-EX/W1:a",
+      "plant/CAB-EX/W1:b",
+      "plant/CAB-EX/W2:a",
+      "plant/CAB-EX/W2:b",
+      "plant/CAB-EX/W3:a",
+      "plant/CAB-EX/W3:b",
+      "plant/CAB-EX/W4:a",
+      "plant/CAB-EX/W4:b",
+      "plant/CAB-EX/W5:a",
+      "plant/CAB-EX/W5:b",
+      "plant/CAB-EX/W6:a",
+      "plant/CAB-EX/W6:b",
+      "plant/CAB-EX/X1.BP1:1",
+      "plant/CAB-EX/X1.BP1:2",
+      "plant/CAB-EX/X1.BP2:1",
+      "plant/CAB-EX/X1.BP2:2",
+      "plant/CAB-EX/X1.P1:1",
+      "plant/CAB-EX/X1.P1:2",
+      "plant/CAB-EX/X1.P1:bridge",
+      "plant/CAB-EX/X1.P2:1",
+      "plant/CAB-EX/X1.P2:2",
+      "plant/CAB-EX/X1.P2:bridge",
+      "plant/CAB-EX/X1.P3:1",
+      "plant/CAB-EX/X1.P3:2",
+      "plant/CAB-EX/X1.P3:bridge",
+      "plant/CAB-EX/X2.1:1",
+      "plant/CAB-EX/X2.1:2",
+      "plant/CAB-EX/X2.1:bridge",
+      "plant/CAB-EX/X2.3:1",
+      "plant/CAB-EX/X2.3:2",
+      "plant/CAB-EX/X2.3:bridge",
+      "plant/ZS-1:1",
+      "plant/ZS-2:1"
+    ],
+    [
+      "plant/CAB-EX/G1:-",
+      "plant/CAB-EX/K1:0 V",
+      "plant/CAB-EX/K1:Up 0 V",
+      "plant/CAB-EX/K1:Us 0 V",
+      "plant/CAB-EX/K2:0 V",
+      "plant/CAB-EX/K3:0 V",
+      "plant/CAB-EX/W7:a",
+      "plant/CAB-EX/W7:b",
+      "plant/CAB-EX/W8:a",
+      "plant/CAB-EX/W8:b",
+      "plant/CAB-EX/W9:a",
+      "plant/CAB-EX/W9:b",
+      "plant/CAB-EX/X1.BM1:1",
+      "plant/CAB-EX/X1.BM1:2",
+      "plant/CAB-EX/X1.BM2:1",
+      "plant/CAB-EX/X1.BM2:2",
+      "plant/CAB-EX/X1.M1:1",
+      "plant/CAB-EX/X1.M1:2",
+      "plant/CAB-EX/X1.M1:bridge",
+      "plant/CAB-EX/X1.M2:1",
+      "plant/CAB-EX/X1.M2:2",
+      "plant/CAB-EX/X1.M2:bridge",
+      "plant/CAB-EX/X1.M3:1",
+      "plant/CAB-EX/X1.M3:2",
+      "plant/CAB-EX/X1.M3:bridge"
+    ],
+    [
+      "plant/CAB-EX/G1:13"
+    ],
+    [
+      "plant/CAB-EX/G1:14"
+    ],
+    [
+      "plant/CAB-EX/G1:L",
+      "plant/CAB-EX/X0.L:1",
+      "plant/CAB-EX/X0.L:2",
+      "plant/CAB-EX/X0.L:bridge",
+      "plant/MAINS:L"
+    ],
+    [
+      "plant/CAB-EX/G1:N",
+      "plant/CAB-EX/X0.N:1",
+      "plant/CAB-EX/X0.N:2",
+      "plant/CAB-EX/X0.N:bridge",
+      "plant/MAINS:N"
+    ],
+    [
+      "plant/CAB-EX/G1:PE",
+      "plant/CAB-EX/K1:PE",
+      "plant/CAB-EX/K2:PE",
+      "plant/CAB-EX/K3:PE",
+      "plant/CAB-EX/X0.PE:1",
+      "plant/CAB-EX/X0.PE:2",
+      "plant/CAB-EX/X0.PE:bridge",
+      "plant/CAB-EX/X0.PE:rail",
+      "plant/MAINS:PE"
+    ],
+    [
+      "plant/CAB-EX/K2:1",
+      "plant/CAB-EX/W10:a",
+      "plant/CAB-EX/W10:b",
+      "plant/CAB-EX/X2.2:1",
+      "plant/CAB-EX/X2.2:2",
+      "plant/CAB-EX/X2.2:bridge",
+      "plant/ZS-1:2"
+    ],
+    [
+      "plant/CAB-EX/K2:2"
+    ],
+    [
+      "plant/CAB-EX/K2:3"
+    ],
+    [
+      "plant/CAB-EX/K2:4"
+    ],
+    [
+      "plant/CAB-EX/K2:5",
+      "plant/CAB-EX/W11:a",
+      "plant/CAB-EX/W11:b",
+      "plant/CAB-EX/X2.4:1",
+      "plant/CAB-EX/X2.4:2",
+      "plant/CAB-EX/X2.4:bridge",
+      "plant/ZS-2:2"
+    ],
+    [
+      "plant/CAB-EX/K2:6"
+    ],
+    [
+      "plant/CAB-EX/K2:7"
+    ],
+    [
+      "plant/CAB-EX/K2:8"
+    ],
+    [
+      "plant/CAB-EX/K3:1"
+    ],
+    [
+      "plant/CAB-EX/K3:2"
+    ],
+    [
+      "plant/CAB-EX/K3:3"
+    ],
+    [
+      "plant/CAB-EX/K3:4"
+    ],
+    [
+      "plant/CAB-EX/K3:5"
+    ],
+    [
+      "plant/CAB-EX/K3:6"
+    ],
+    [
+      "plant/CAB-EX/K3:7"
+    ],
+    [
+      "plant/CAB-EX/K3:8"
+    ]
+  ]
+}
