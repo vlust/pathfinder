@@ -15,6 +15,45 @@ const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
+// The viewer's two typefaces, vendored beside it under the SIL Open Font
+// License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
+const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
+const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grotesk.woff2");
+
+/// Standard base64 with padding, for inlining a font as a data URL.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, byte)| n | (u32::from(*byte) << (16 - 8 * i)));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+/// The `@font-face` rules for the vendored typefaces, each inlined whole.
+fn fonts_css() -> String {
+    let face = |family: &str, bytes: &[u8], weights: &str| {
+        format!(
+            "@font-face {{ font-family:\"{family}\"; src:url(data:font/woff2;base64,{}) format(\"woff2\"); font-weight:{weights}; font-display:swap; }}",
+            base64(bytes)
+        )
+    };
+    format!(
+        "{}\n    {}",
+        face("Red Hat Mono", RED_HAT_MONO, "300 700"),
+        face("Hanken Grotesk", HANKEN_GROTESK, "100 900")
+    )
+}
 
 /// Inline data as inert JSON, escaping HTML raw-text terminators. No network
 /// access or file fetches are needed when the generated page opens from disk.
@@ -39,11 +78,13 @@ pub fn render_html_against(
     // never be interpreted as a second template substitution.
     let json = inline_json(design)?;
     let comparison = inline_json(&previous)?;
+    let fonts = fonts_css();
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
         ("__PF_ELK_JS__", ELK),
         ("__PF_ELK_LICENSE__", ELK_LICENSE),
+        ("__PF_FONTS_CSS__", fonts.as_str()),
         ("__PF_MODEL_JS__", MODEL),
         ("__PF_UI_JS__", UI),
         ("__PF_INSPECTOR_JS__", INSPECTOR),
@@ -66,4 +107,19 @@ pub fn render_html_against(
             line.to_owned()
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    #[test]
+    fn base64_matches_the_standard_alphabet_and_padding() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
 }

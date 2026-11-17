@@ -3,121 +3,141 @@
     {
       "field": "actuators.c1",
       "inside": [
-        "plant/CAB-1/X11/X:face.1"
+        "plant/CAB-1/X11:face.1"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X2/X:face.1"
+        "plant/W-FIELD-1/X2:face.1"
       ]
     },
     {
       "field": "actuators.c2",
       "inside": [
-        "plant/CAB-1/X11/X:face.2"
+        "plant/CAB-1/X11:face.2"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X2/X:face.2"
+        "plant/W-FIELD-1/X2:face.2"
       ]
     },
     {
       "field": "actuators.c3",
       "inside": [
-        "plant/CAB-1/X11/X:face.3"
+        "plant/CAB-1/X11:face.3"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X2/X:face.3"
+        "plant/W-FIELD-1/X2:face.3"
       ]
     },
     {
       "field": "actuators.c4",
       "inside": [
-        "plant/CAB-1/X11/X:face.4"
+        "plant/CAB-1/X11:face.4"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X2/X:face.4"
+        "plant/W-FIELD-1/X2:face.4"
       ]
     },
     {
       "field": "analog.c1",
       "inside": [
-        "plant/CAB-1/X10/X:face.1"
+        "plant/CAB-1/X10:face.1"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:face.1"
+        "plant/W-FIELD-1/X1:face.1"
       ]
     },
     {
       "field": "analog.c2",
       "inside": [
-        "plant/CAB-1/X10/X:face.2"
+        "plant/CAB-1/X10:face.2"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:face.2"
+        "plant/W-FIELD-1/X1:face.2"
       ]
     },
     {
       "field": "analog.c3",
       "inside": [
-        "plant/CAB-1/X10/X:face.3"
+        "plant/CAB-1/X10:face.3"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:face.3"
+        "plant/W-FIELD-1/X1:face.3"
       ]
     },
     {
       "field": "analog.c4",
       "inside": [
-        "plant/CAB-1/X10/X:face.4"
+        "plant/CAB-1/X10:face.4"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:face.4"
+        "plant/W-FIELD-1/X1:face.4"
+      ]
+    },
+    {
+      "field": "analog_screen",
+      "inside": [
+        "plant/CAB-1/X1.S1:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-FIELD-1/W-D1:b"
       ]
     },
     {
       "field": "auxiliary.c1",
       "inside": [
-        "plant/CAB-1/X12/X:face.1"
+        "plant/CAB-1/X12:face.1"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X3/X:face.1"
+        "plant/W-FIELD-1/X3:face.1"
       ]
     },
     {
       "field": "auxiliary.c2",
       "inside": [
-        "plant/CAB-1/X12/X:face.2"
+        "plant/CAB-1/X12:face.2"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X3/X:face.2"
+        "plant/W-FIELD-1/X3:face.2"
       ]
     },
     {
       "field": "auxiliary.c3",
       "inside": [
-        "plant/CAB-1/X12/X:face.3"
+        "plant/CAB-1/X12:face.3"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X3/X:face.3"
+        "plant/W-FIELD-1/X3:face.3"
       ]
     },
     {
       "field": "auxiliary.c4",
       "inside": [
-        "plant/CAB-1/X12/X:face.4"
+        "plant/CAB-1/X12:face.4"
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/X3/X:face.4"
+        "plant/W-FIELD-1/X3:face.4"
+      ]
+    },
+    {
+      "field": "auxiliary_screen",
+      "inside": [
+        "plant/CAB-1/X1.S3:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-FIELD-1/W-D3:b"
       ]
     },
     {
@@ -147,250 +167,7 @@
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/PS-1:PE",
-        "plant/W-FIELD-1/SHIELD-BOND:PE",
-        "plant/W-FIELD-1/W-D1:b",
-        "plant/W-FIELD-1/W-D3:b"
-      ]
-    },
-    {
-      "field": "back.c1",
-      "inside": [
-        "plant/CAB-1/X10/X:back.1"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/CAB-1/W-X10-1:a"
-      ]
-    },
-    {
-      "field": "back.c2",
-      "inside": [
-        "plant/CAB-1/X10/X:back.2"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/CAB-1/W-X10-2:a"
-      ]
-    },
-    {
-      "field": "back.c3",
-      "inside": [
-        "plant/CAB-1/X10/X:back.3"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/CAB-1/W-X10-3:a"
-      ]
-    },
-    {
-      "field": "back.c4",
-      "inside": [
-        "plant/CAB-1/X10/X:back.4"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/CAB-1/W-X10-4:a"
-      ]
-    },
-    {
-      "field": "face.c1",
-      "inside": [
-        "plant/CAB-1/X10/X:face.1"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/W-FIELD-1/X1/X:face.1"
-      ]
-    },
-    {
-      "field": "face.c2",
-      "inside": [
-        "plant/CAB-1/X10/X:face.2"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/W-FIELD-1/X1/X:face.2"
-      ]
-    },
-    {
-      "field": "face.c3",
-      "inside": [
-        "plant/CAB-1/X10/X:face.3"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/W-FIELD-1/X1/X:face.3"
-      ]
-    },
-    {
-      "field": "face.c4",
-      "inside": [
-        "plant/CAB-1/X10/X:face.4"
-      ],
-      "module": "plant/CAB-1/X10",
-      "outside": [
-        "plant/W-FIELD-1/X1/X:face.4"
-      ]
-    },
-    {
-      "field": "back.c1",
-      "inside": [
-        "plant/CAB-1/X11/X:back.1"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/CAB-1/W-X11-1:a"
-      ]
-    },
-    {
-      "field": "back.c2",
-      "inside": [
-        "plant/CAB-1/X11/X:back.2"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/CAB-1/W-X11-2:a"
-      ]
-    },
-    {
-      "field": "back.c3",
-      "inside": [
-        "plant/CAB-1/X11/X:back.3"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/CAB-1/W-X11-3:a"
-      ]
-    },
-    {
-      "field": "back.c4",
-      "inside": [
-        "plant/CAB-1/X11/X:back.4"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/CAB-1/W-X11-4:a"
-      ]
-    },
-    {
-      "field": "face.c1",
-      "inside": [
-        "plant/CAB-1/X11/X:face.1"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/W-FIELD-1/X2/X:face.1"
-      ]
-    },
-    {
-      "field": "face.c2",
-      "inside": [
-        "plant/CAB-1/X11/X:face.2"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/W-FIELD-1/X2/X:face.2"
-      ]
-    },
-    {
-      "field": "face.c3",
-      "inside": [
-        "plant/CAB-1/X11/X:face.3"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/W-FIELD-1/X2/X:face.3"
-      ]
-    },
-    {
-      "field": "face.c4",
-      "inside": [
-        "plant/CAB-1/X11/X:face.4"
-      ],
-      "module": "plant/CAB-1/X11",
-      "outside": [
-        "plant/W-FIELD-1/X2/X:face.4"
-      ]
-    },
-    {
-      "field": "back.c1",
-      "inside": [
-        "plant/CAB-1/X12/X:back.1"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/CAB-1/W-X12-1:a"
-      ]
-    },
-    {
-      "field": "back.c2",
-      "inside": [
-        "plant/CAB-1/X12/X:back.2"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/CAB-1/W-X12-2:a"
-      ]
-    },
-    {
-      "field": "back.c3",
-      "inside": [
-        "plant/CAB-1/X12/X:back.3"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/CAB-1/W-X12-3:a"
-      ]
-    },
-    {
-      "field": "back.c4",
-      "inside": [
-        "plant/CAB-1/X12/X:back.4"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/CAB-1/W-X12-4:a"
-      ]
-    },
-    {
-      "field": "face.c1",
-      "inside": [
-        "plant/CAB-1/X12/X:face.1"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/W-FIELD-1/X3/X:face.1"
-      ]
-    },
-    {
-      "field": "face.c2",
-      "inside": [
-        "plant/CAB-1/X12/X:face.2"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/W-FIELD-1/X3/X:face.2"
-      ]
-    },
-    {
-      "field": "face.c3",
-      "inside": [
-        "plant/CAB-1/X12/X:face.3"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/W-FIELD-1/X3/X:face.3"
-      ]
-    },
-    {
-      "field": "face.c4",
-      "inside": [
-        "plant/CAB-1/X12/X:face.4"
-      ],
-      "module": "plant/CAB-1/X12",
-      "outside": [
-        "plant/W-FIELD-1/X3/X:face.4"
+        "plant/PS-1:PE"
       ]
     },
     {
@@ -632,121 +409,141 @@
     {
       "field": "actuators.c1",
       "inside": [
-        "plant/W-FIELD-1/X2/X:face.1"
+        "plant/W-FIELD-1/X2:face.1"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X11/X:face.1"
+        "plant/CAB-1/X11:face.1"
       ]
     },
     {
       "field": "actuators.c2",
       "inside": [
-        "plant/W-FIELD-1/X2/X:face.2"
+        "plant/W-FIELD-1/X2:face.2"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X11/X:face.2"
+        "plant/CAB-1/X11:face.2"
       ]
     },
     {
       "field": "actuators.c3",
       "inside": [
-        "plant/W-FIELD-1/X2/X:face.3"
+        "plant/W-FIELD-1/X2:face.3"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X11/X:face.3"
+        "plant/CAB-1/X11:face.3"
       ]
     },
     {
       "field": "actuators.c4",
       "inside": [
-        "plant/W-FIELD-1/X2/X:face.4"
+        "plant/W-FIELD-1/X2:face.4"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X11/X:face.4"
+        "plant/CAB-1/X11:face.4"
       ]
     },
     {
       "field": "analog.c1",
       "inside": [
-        "plant/W-FIELD-1/X1/X:face.1"
+        "plant/W-FIELD-1/X1:face.1"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X10/X:face.1"
+        "plant/CAB-1/X10:face.1"
       ]
     },
     {
       "field": "analog.c2",
       "inside": [
-        "plant/W-FIELD-1/X1/X:face.2"
+        "plant/W-FIELD-1/X1:face.2"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X10/X:face.2"
+        "plant/CAB-1/X10:face.2"
       ]
     },
     {
       "field": "analog.c3",
       "inside": [
-        "plant/W-FIELD-1/X1/X:face.3"
+        "plant/W-FIELD-1/X1:face.3"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X10/X:face.3"
+        "plant/CAB-1/X10:face.3"
       ]
     },
     {
       "field": "analog.c4",
       "inside": [
-        "plant/W-FIELD-1/X1/X:face.4"
+        "plant/W-FIELD-1/X1:face.4"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X10/X:face.4"
+        "plant/CAB-1/X10:face.4"
+      ]
+    },
+    {
+      "field": "analog_screen",
+      "inside": [
+        "plant/W-FIELD-1/W-D1:b"
+      ],
+      "module": "plant/W-FIELD-1",
+      "outside": [
+        "plant/CAB-1/X1.S1:1"
       ]
     },
     {
       "field": "auxiliary.c1",
       "inside": [
-        "plant/W-FIELD-1/X3/X:face.1"
+        "plant/W-FIELD-1/X3:face.1"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X12/X:face.1"
+        "plant/CAB-1/X12:face.1"
       ]
     },
     {
       "field": "auxiliary.c2",
       "inside": [
-        "plant/W-FIELD-1/X3/X:face.2"
+        "plant/W-FIELD-1/X3:face.2"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X12/X:face.2"
+        "plant/CAB-1/X12:face.2"
       ]
     },
     {
       "field": "auxiliary.c3",
       "inside": [
-        "plant/W-FIELD-1/X3/X:face.3"
+        "plant/W-FIELD-1/X3:face.3"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X12/X:face.3"
+        "plant/CAB-1/X12:face.3"
       ]
     },
     {
       "field": "auxiliary.c4",
       "inside": [
-        "plant/W-FIELD-1/X3/X:face.4"
+        "plant/W-FIELD-1/X3:face.4"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/X12/X:face.4"
+        "plant/CAB-1/X12:face.4"
+      ]
+    },
+    {
+      "field": "auxiliary_screen",
+      "inside": [
+        "plant/W-FIELD-1/W-D3:b"
+      ],
+      "module": "plant/W-FIELD-1",
+      "outside": [
+        "plant/CAB-1/X1.S3:1"
       ]
     },
     {
@@ -870,26 +667,13 @@
       ]
     },
     {
-      "field": "pe",
-      "inside": [
-        "plant/W-FIELD-1/SHIELD-BOND:PE",
-        "plant/W-FIELD-1/W-D1:b",
-        "plant/W-FIELD-1/W-D3:b"
-      ],
-      "module": "plant/W-FIELD-1",
-      "outside": [
-        "plant/CAB-1/X1.PE:1",
-        "plant/PS-1:PE"
-      ]
-    },
-    {
       "field": "A.1",
       "inside": [
         "plant/W-FIELD-1/W1/1:a"
       ],
       "module": "plant/W-FIELD-1/W1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:back.1"
+        "plant/W-FIELD-1/X1:back.1"
       ]
     },
     {
@@ -899,7 +683,7 @@
       ],
       "module": "plant/W-FIELD-1/W1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:back.2"
+        "plant/W-FIELD-1/X1:back.2"
       ]
     },
     {
@@ -909,7 +693,7 @@
       ],
       "module": "plant/W-FIELD-1/W1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:back.3"
+        "plant/W-FIELD-1/X1:back.3"
       ]
     },
     {
@@ -919,7 +703,7 @@
       ],
       "module": "plant/W-FIELD-1/W1",
       "outside": [
-        "plant/W-FIELD-1/X1/X:back.4"
+        "plant/W-FIELD-1/X1:back.4"
       ]
     },
     {
@@ -989,7 +773,7 @@
       ],
       "module": "plant/W-FIELD-1/W2",
       "outside": [
-        "plant/W-FIELD-1/X2/X:back.1"
+        "plant/W-FIELD-1/X2:back.1"
       ]
     },
     {
@@ -999,7 +783,7 @@
       ],
       "module": "plant/W-FIELD-1/W2",
       "outside": [
-        "plant/W-FIELD-1/X2/X:back.2"
+        "plant/W-FIELD-1/X2:back.2"
       ]
     },
     {
@@ -1009,7 +793,7 @@
       ],
       "module": "plant/W-FIELD-1/W2",
       "outside": [
-        "plant/W-FIELD-1/X2/X:back.3"
+        "plant/W-FIELD-1/X2:back.3"
       ]
     },
     {
@@ -1019,7 +803,7 @@
       ],
       "module": "plant/W-FIELD-1/W2",
       "outside": [
-        "plant/W-FIELD-1/X2/X:back.4"
+        "plant/W-FIELD-1/X2:back.4"
       ]
     },
     {
@@ -1069,7 +853,7 @@
       ],
       "module": "plant/W-FIELD-1/W3",
       "outside": [
-        "plant/W-FIELD-1/X3/X:back.1"
+        "plant/W-FIELD-1/X3:back.1"
       ]
     },
     {
@@ -1079,7 +863,7 @@
       ],
       "module": "plant/W-FIELD-1/W3",
       "outside": [
-        "plant/W-FIELD-1/X3/X:back.2"
+        "plant/W-FIELD-1/X3:back.2"
       ]
     },
     {
@@ -1089,7 +873,7 @@
       ],
       "module": "plant/W-FIELD-1/W3",
       "outside": [
-        "plant/W-FIELD-1/X3/X:back.3"
+        "plant/W-FIELD-1/X3:back.3"
       ]
     },
     {
@@ -1099,7 +883,7 @@
       ],
       "module": "plant/W-FIELD-1/W3",
       "outside": [
-        "plant/W-FIELD-1/X3/X:back.4"
+        "plant/W-FIELD-1/X3:back.4"
       ]
     },
     {
@@ -1161,246 +945,6 @@
       ],
       "module": "plant/W-FIELD-1/W3",
       "outside": []
-    },
-    {
-      "field": "back.c1",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:back.1"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/W-FIELD-1/W1/1:a"
-      ]
-    },
-    {
-      "field": "back.c2",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:back.2"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/W-FIELD-1/W1/2:a"
-      ]
-    },
-    {
-      "field": "back.c3",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:back.3"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/W-FIELD-1/W1/3:a"
-      ]
-    },
-    {
-      "field": "back.c4",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:back.4"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/W-FIELD-1/W1/4:a"
-      ]
-    },
-    {
-      "field": "face.c1",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:face.1"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/CAB-1/X10/X:face.1"
-      ]
-    },
-    {
-      "field": "face.c2",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:face.2"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/CAB-1/X10/X:face.2"
-      ]
-    },
-    {
-      "field": "face.c3",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:face.3"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/CAB-1/X10/X:face.3"
-      ]
-    },
-    {
-      "field": "face.c4",
-      "inside": [
-        "plant/W-FIELD-1/X1/X:face.4"
-      ],
-      "module": "plant/W-FIELD-1/X1",
-      "outside": [
-        "plant/CAB-1/X10/X:face.4"
-      ]
-    },
-    {
-      "field": "back.c1",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:back.1"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/W-FIELD-1/W2/1:a"
-      ]
-    },
-    {
-      "field": "back.c2",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:back.2"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/W-FIELD-1/W2/2:a"
-      ]
-    },
-    {
-      "field": "back.c3",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:back.3"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/W-FIELD-1/W2/3:a"
-      ]
-    },
-    {
-      "field": "back.c4",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:back.4"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/W-FIELD-1/W2/4:a"
-      ]
-    },
-    {
-      "field": "face.c1",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:face.1"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/CAB-1/X11/X:face.1"
-      ]
-    },
-    {
-      "field": "face.c2",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:face.2"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/CAB-1/X11/X:face.2"
-      ]
-    },
-    {
-      "field": "face.c3",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:face.3"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/CAB-1/X11/X:face.3"
-      ]
-    },
-    {
-      "field": "face.c4",
-      "inside": [
-        "plant/W-FIELD-1/X2/X:face.4"
-      ],
-      "module": "plant/W-FIELD-1/X2",
-      "outside": [
-        "plant/CAB-1/X11/X:face.4"
-      ]
-    },
-    {
-      "field": "back.c1",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:back.1"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/W-FIELD-1/W3/1:a"
-      ]
-    },
-    {
-      "field": "back.c2",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:back.2"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/W-FIELD-1/W3/2:a"
-      ]
-    },
-    {
-      "field": "back.c3",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:back.3"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/W-FIELD-1/W3/3:a"
-      ]
-    },
-    {
-      "field": "back.c4",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:back.4"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/W-FIELD-1/W3/4:a"
-      ]
-    },
-    {
-      "field": "face.c1",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:face.1"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/CAB-1/X12/X:face.1"
-      ]
-    },
-    {
-      "field": "face.c2",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:face.2"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/CAB-1/X12/X:face.2"
-      ]
-    },
-    {
-      "field": "face.c3",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:face.3"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/CAB-1/X12/X:face.3"
-      ]
-    },
-    {
-      "field": "face.c4",
-      "inside": [
-        "plant/W-FIELD-1/X3/X:face.4"
-      ],
-      "module": "plant/W-FIELD-1/X3",
-      "outside": [
-        "plant/CAB-1/X12/X:face.4"
-      ]
     },
     {
       "field": "A.n",
@@ -1616,20 +1160,20 @@
       "plant/CAB-1/K4:+24 V",
       "plant/CAB-1/K5:+24 V",
       "plant/CAB-1/K6:+24 V",
-      "plant/CAB-1/W-F1:a",
-      "plant/CAB-1/W-F1:b",
-      "plant/CAB-1/W-K1:a",
-      "plant/CAB-1/W-K1:b",
-      "plant/CAB-1/W-K2:a",
-      "plant/CAB-1/W-K2:b",
-      "plant/CAB-1/W-P1:a",
-      "plant/CAB-1/W-P1:b",
-      "plant/CAB-1/W-S1:a",
-      "plant/CAB-1/W-S1:b",
-      "plant/CAB-1/W-X10-3:a",
-      "plant/CAB-1/W-X10-3:b",
-      "plant/CAB-1/W-X12-3:a",
-      "plant/CAB-1/W-X12-3:b",
+      "plant/CAB-1/W12:a",
+      "plant/CAB-1/W12:b",
+      "plant/CAB-1/W18:a",
+      "plant/CAB-1/W18:b",
+      "plant/CAB-1/W1:a",
+      "plant/CAB-1/W1:b",
+      "plant/CAB-1/W21:a",
+      "plant/CAB-1/W21:b",
+      "plant/CAB-1/W2:a",
+      "plant/CAB-1/W2:b",
+      "plant/CAB-1/W3:a",
+      "plant/CAB-1/W3:b",
+      "plant/CAB-1/W4:a",
+      "plant/CAB-1/W4:b",
       "plant/CAB-1/X1.3:1",
       "plant/CAB-1/X1.3:2",
       "plant/CAB-1/X1.3:jumper",
@@ -1643,10 +1187,10 @@
       "plant/CAB-1/X1.L:3",
       "plant/CAB-1/X1.L:4",
       "plant/CAB-1/X1.L:jumper",
-      "plant/CAB-1/X10/X:back.3",
-      "plant/CAB-1/X10/X:face.3",
-      "plant/CAB-1/X12/X:back.3",
-      "plant/CAB-1/X12/X:face.3",
+      "plant/CAB-1/X10:back.3",
+      "plant/CAB-1/X10:face.3",
+      "plant/CAB-1/X12:back.3",
+      "plant/CAB-1/X12:face.3",
       "plant/JB-1/X2.11:1",
       "plant/JB-1/X2.11:2",
       "plant/JB-1/X2.11:jumper",
@@ -1659,10 +1203,10 @@
       "plant/W-FIELD-1/W1/3:b",
       "plant/W-FIELD-1/W3/3:a",
       "plant/W-FIELD-1/W3/3:b",
-      "plant/W-FIELD-1/X1/X:back.3",
-      "plant/W-FIELD-1/X1/X:face.3",
-      "plant/W-FIELD-1/X3/X:back.3",
-      "plant/W-FIELD-1/X3/X:face.3",
+      "plant/W-FIELD-1/X1:back.3",
+      "plant/W-FIELD-1/X1:face.3",
+      "plant/W-FIELD-1/X3:back.3",
+      "plant/W-FIELD-1/X3:face.3",
       "plant/W102/1:a",
       "plant/W102/1:b",
       "plant/W106/1:a",
@@ -1685,18 +1229,18 @@
       "plant/CAB-1/K6:6",
       "plant/CAB-1/K6:7",
       "plant/CAB-1/K6:8",
-      "plant/CAB-1/W-K3:a",
-      "plant/CAB-1/W-K3:b",
-      "plant/CAB-1/W-K4:a",
-      "plant/CAB-1/W-K4:b",
-      "plant/CAB-1/W-V2:a",
-      "plant/CAB-1/W-V2:b",
-      "plant/CAB-1/W-V4:a",
-      "plant/CAB-1/W-V4:b",
-      "plant/CAB-1/W-X11-2:a",
-      "plant/CAB-1/W-X11-2:b",
-      "plant/CAB-1/W-X11-4:a",
-      "plant/CAB-1/W-X11-4:b",
+      "plant/CAB-1/W16:a",
+      "plant/CAB-1/W16:b",
+      "plant/CAB-1/W17:a",
+      "plant/CAB-1/W17:b",
+      "plant/CAB-1/W27:a",
+      "plant/CAB-1/W27:b",
+      "plant/CAB-1/W29:a",
+      "plant/CAB-1/W29:b",
+      "plant/CAB-1/W5:a",
+      "plant/CAB-1/W5:b",
+      "plant/CAB-1/W6:a",
+      "plant/CAB-1/W6:b",
       "plant/CAB-1/X1.12:1",
       "plant/CAB-1/X1.12:2",
       "plant/CAB-1/X1.12:jumper",
@@ -1723,10 +1267,10 @@
       "plant/CAB-1/X1.N5:1",
       "plant/CAB-1/X1.N5:2",
       "plant/CAB-1/X1.N5:jumper",
-      "plant/CAB-1/X11/X:back.2",
-      "plant/CAB-1/X11/X:back.4",
-      "plant/CAB-1/X11/X:face.2",
-      "plant/CAB-1/X11/X:face.4",
+      "plant/CAB-1/X11:back.2",
+      "plant/CAB-1/X11:back.4",
+      "plant/CAB-1/X11:face.2",
+      "plant/CAB-1/X11:face.4",
       "plant/FV-201:A2",
       "plant/JB-1/X2.6:1",
       "plant/JB-1/X2.6:2",
@@ -1740,10 +1284,10 @@
       "plant/W-FIELD-1/W2/2:b",
       "plant/W-FIELD-1/W2/4:a",
       "plant/W-FIELD-1/W2/4:b",
-      "plant/W-FIELD-1/X2/X:back.2",
-      "plant/W-FIELD-1/X2/X:back.4",
-      "plant/W-FIELD-1/X2/X:face.2",
-      "plant/W-FIELD-1/X2/X:face.4",
+      "plant/W-FIELD-1/X2:back.2",
+      "plant/W-FIELD-1/X2:back.4",
+      "plant/W-FIELD-1/X2:face.2",
+      "plant/W-FIELD-1/X2:face.4",
       "plant/W103/2:a",
       "plant/W103/2:b",
       "plant/W104/2:a",
@@ -1759,8 +1303,15 @@
       "plant/CAB-1/X1.PE:2",
       "plant/CAB-1/X1.PE:jumper",
       "plant/CAB-1/X1.PE:rail",
+      "plant/CAB-1/X1.S1:1",
+      "plant/CAB-1/X1.S1:2",
+      "plant/CAB-1/X1.S1:jumper",
+      "plant/CAB-1/X1.S1:rail",
+      "plant/CAB-1/X1.S3:1",
+      "plant/CAB-1/X1.S3:2",
+      "plant/CAB-1/X1.S3:jumper",
+      "plant/CAB-1/X1.S3:rail",
       "plant/PS-1:PE",
-      "plant/W-FIELD-1/SHIELD-BOND:PE",
       "plant/W-FIELD-1/W-D1:a",
       "plant/W-FIELD-1/W-D1:b",
       "plant/W-FIELD-1/W-D3:a",
@@ -1776,45 +1327,45 @@
     ],
     [
       "plant/CAB-1/K2:1",
-      "plant/CAB-1/W-T1:a",
-      "plant/CAB-1/W-T1:b",
-      "plant/CAB-1/W-X10-1:a",
-      "plant/CAB-1/W-X10-1:b",
+      "plant/CAB-1/W23:a",
+      "plant/CAB-1/W23:b",
+      "plant/CAB-1/W7:a",
+      "plant/CAB-1/W7:b",
       "plant/CAB-1/X1.1:1",
       "plant/CAB-1/X1.1:2",
       "plant/CAB-1/X1.1:jumper",
-      "plant/CAB-1/X10/X:back.1",
-      "plant/CAB-1/X10/X:face.1",
+      "plant/CAB-1/X10:back.1",
+      "plant/CAB-1/X10:face.1",
       "plant/JB-1/X2.1:1",
       "plant/JB-1/X2.1:2",
       "plant/JB-1/X2.1:jumper",
       "plant/TT-101:1",
       "plant/W-FIELD-1/W1/1:a",
       "plant/W-FIELD-1/W1/1:b",
-      "plant/W-FIELD-1/X1/X:back.1",
-      "plant/W-FIELD-1/X1/X:face.1",
+      "plant/W-FIELD-1/X1:back.1",
+      "plant/W-FIELD-1/X1:face.1",
       "plant/W101/1:a",
       "plant/W101/1:b"
     ],
     [
       "plant/CAB-1/K2:2",
-      "plant/CAB-1/W-T2:a",
-      "plant/CAB-1/W-T2:b",
-      "plant/CAB-1/W-X10-2:a",
-      "plant/CAB-1/W-X10-2:b",
+      "plant/CAB-1/W22:a",
+      "plant/CAB-1/W22:b",
+      "plant/CAB-1/W8:a",
+      "plant/CAB-1/W8:b",
       "plant/CAB-1/X1.2:1",
       "plant/CAB-1/X1.2:2",
       "plant/CAB-1/X1.2:jumper",
-      "plant/CAB-1/X10/X:back.2",
-      "plant/CAB-1/X10/X:face.2",
+      "plant/CAB-1/X10:back.2",
+      "plant/CAB-1/X10:face.2",
       "plant/JB-1/X2.2:1",
       "plant/JB-1/X2.2:2",
       "plant/JB-1/X2.2:jumper",
       "plant/TT-101:2",
       "plant/W-FIELD-1/W1/2:a",
       "plant/W-FIELD-1/W1/2:b",
-      "plant/W-FIELD-1/X1/X:back.2",
-      "plant/W-FIELD-1/X1/X:face.2",
+      "plant/W-FIELD-1/X1:back.2",
+      "plant/W-FIELD-1/X1:face.2",
       "plant/W101/2:a",
       "plant/W101/2:b"
     ],
@@ -1826,41 +1377,41 @@
     ],
     [
       "plant/CAB-1/K2:5",
-      "plant/CAB-1/W-T3:a",
-      "plant/CAB-1/W-T3:b",
-      "plant/CAB-1/W-X12-1:a",
-      "plant/CAB-1/W-X12-1:b",
+      "plant/CAB-1/W25:a",
+      "plant/CAB-1/W25:b",
+      "plant/CAB-1/W9:a",
+      "plant/CAB-1/W9:b",
       "plant/CAB-1/X1.9:1",
       "plant/CAB-1/X1.9:2",
       "plant/CAB-1/X1.9:jumper",
-      "plant/CAB-1/X12/X:back.1",
-      "plant/CAB-1/X12/X:face.1",
+      "plant/CAB-1/X12:back.1",
+      "plant/CAB-1/X12:face.1",
       "plant/JB-1/X2.9:1",
       "plant/JB-1/X2.9:2",
       "plant/JB-1/X2.9:jumper",
       "plant/W-FIELD-1/W3/1:a",
       "plant/W-FIELD-1/W3/1:b",
-      "plant/W-FIELD-1/X3/X:back.1",
-      "plant/W-FIELD-1/X3/X:face.1"
+      "plant/W-FIELD-1/X3:back.1",
+      "plant/W-FIELD-1/X3:face.1"
     ],
     [
       "plant/CAB-1/K2:6",
-      "plant/CAB-1/W-T4:a",
-      "plant/CAB-1/W-T4:b",
-      "plant/CAB-1/W-X12-2:a",
-      "plant/CAB-1/W-X12-2:b",
+      "plant/CAB-1/W10:a",
+      "plant/CAB-1/W10:b",
+      "plant/CAB-1/W24:a",
+      "plant/CAB-1/W24:b",
       "plant/CAB-1/X1.10:1",
       "plant/CAB-1/X1.10:2",
       "plant/CAB-1/X1.10:jumper",
-      "plant/CAB-1/X12/X:back.2",
-      "plant/CAB-1/X12/X:face.2",
+      "plant/CAB-1/X12:back.2",
+      "plant/CAB-1/X12:face.2",
       "plant/JB-1/X2.10:1",
       "plant/JB-1/X2.10:2",
       "plant/JB-1/X2.10:jumper",
       "plant/W-FIELD-1/W3/2:a",
       "plant/W-FIELD-1/W3/2:b",
-      "plant/W-FIELD-1/X3/X:back.2",
-      "plant/W-FIELD-1/X3/X:face.2"
+      "plant/W-FIELD-1/X3:back.2",
+      "plant/W-FIELD-1/X3:face.2"
     ],
     [
       "plant/CAB-1/K2:7"
@@ -1870,23 +1421,23 @@
     ],
     [
       "plant/CAB-1/K3:1",
-      "plant/CAB-1/W-P2:a",
-      "plant/CAB-1/W-P2:b",
-      "plant/CAB-1/W-X10-4:a",
-      "plant/CAB-1/W-X10-4:b",
+      "plant/CAB-1/W11:a",
+      "plant/CAB-1/W11:b",
+      "plant/CAB-1/W20:a",
+      "plant/CAB-1/W20:b",
       "plant/CAB-1/X1.4:1",
       "plant/CAB-1/X1.4:2",
       "plant/CAB-1/X1.4:jumper",
-      "plant/CAB-1/X10/X:back.4",
-      "plant/CAB-1/X10/X:face.4",
+      "plant/CAB-1/X10:back.4",
+      "plant/CAB-1/X10:face.4",
       "plant/JB-1/X2.4:1",
       "plant/JB-1/X2.4:2",
       "plant/JB-1/X2.4:jumper",
       "plant/PT-101:2",
       "plant/W-FIELD-1/W1/4:a",
       "plant/W-FIELD-1/W1/4:b",
-      "plant/W-FIELD-1/X1/X:back.4",
-      "plant/W-FIELD-1/X1/X:face.4",
+      "plant/W-FIELD-1/X1:back.4",
+      "plant/W-FIELD-1/X1:face.4",
       "plant/W102/2:a",
       "plant/W102/2:b"
     ],
@@ -1901,23 +1452,23 @@
     ],
     [
       "plant/CAB-1/K4:1",
-      "plant/CAB-1/W-V1:a",
-      "plant/CAB-1/W-V1:b",
-      "plant/CAB-1/W-X11-1:a",
-      "plant/CAB-1/W-X11-1:b",
+      "plant/CAB-1/W13:a",
+      "plant/CAB-1/W13:b",
+      "plant/CAB-1/W26:a",
+      "plant/CAB-1/W26:b",
       "plant/CAB-1/X1.5:1",
       "plant/CAB-1/X1.5:2",
       "plant/CAB-1/X1.5:jumper",
-      "plant/CAB-1/X11/X:back.1",
-      "plant/CAB-1/X11/X:face.1",
+      "plant/CAB-1/X11:back.1",
+      "plant/CAB-1/X11:face.1",
       "plant/FV-201:A1",
       "plant/JB-1/X2.5:1",
       "plant/JB-1/X2.5:2",
       "plant/JB-1/X2.5:jumper",
       "plant/W-FIELD-1/W2/1:a",
       "plant/W-FIELD-1/W2/1:b",
-      "plant/W-FIELD-1/X2/X:back.1",
-      "plant/W-FIELD-1/X2/X:face.1",
+      "plant/W-FIELD-1/X2:back.1",
+      "plant/W-FIELD-1/X2:face.1",
       "plant/W103/1:a",
       "plant/W103/1:b"
     ],
@@ -1932,23 +1483,23 @@
     ],
     [
       "plant/CAB-1/K4:5",
-      "plant/CAB-1/W-V3:a",
-      "plant/CAB-1/W-V3:b",
-      "plant/CAB-1/W-X11-3:a",
-      "plant/CAB-1/W-X11-3:b",
+      "plant/CAB-1/W14:a",
+      "plant/CAB-1/W14:b",
+      "plant/CAB-1/W28:a",
+      "plant/CAB-1/W28:b",
       "plant/CAB-1/X1.11:1",
       "plant/CAB-1/X1.11:2",
       "plant/CAB-1/X1.11:jumper",
-      "plant/CAB-1/X11/X:back.3",
-      "plant/CAB-1/X11/X:face.3",
+      "plant/CAB-1/X11:back.3",
+      "plant/CAB-1/X11:face.3",
       "plant/JB-1/X2.7:1",
       "plant/JB-1/X2.7:2",
       "plant/JB-1/X2.7:jumper",
       "plant/VV-202:A1",
       "plant/W-FIELD-1/W2/3:a",
       "plant/W-FIELD-1/W2/3:b",
-      "plant/W-FIELD-1/X2/X:back.3",
-      "plant/W-FIELD-1/X2/X:face.3",
+      "plant/W-FIELD-1/X2:back.3",
+      "plant/W-FIELD-1/X2:face.3",
       "plant/W104/1:a",
       "plant/W104/1:b"
     ],
@@ -1963,22 +1514,22 @@
     ],
     [
       "plant/CAB-1/K5:1",
-      "plant/CAB-1/W-S2:a",
-      "plant/CAB-1/W-S2:b",
-      "plant/CAB-1/W-X12-4:a",
-      "plant/CAB-1/W-X12-4:b",
+      "plant/CAB-1/W15:a",
+      "plant/CAB-1/W15:b",
+      "plant/CAB-1/W19:a",
+      "plant/CAB-1/W19:b",
       "plant/CAB-1/X1.8:1",
       "plant/CAB-1/X1.8:2",
       "plant/CAB-1/X1.8:jumper",
-      "plant/CAB-1/X12/X:back.4",
-      "plant/CAB-1/X12/X:face.4",
+      "plant/CAB-1/X12:back.4",
+      "plant/CAB-1/X12:face.4",
       "plant/JB-1/X2.12:1",
       "plant/JB-1/X2.12:2",
       "plant/JB-1/X2.12:jumper",
       "plant/W-FIELD-1/W3/4:a",
       "plant/W-FIELD-1/W3/4:b",
-      "plant/W-FIELD-1/X3/X:back.4",
-      "plant/W-FIELD-1/X3/X:face.4",
+      "plant/W-FIELD-1/X3:back.4",
+      "plant/W-FIELD-1/X3:face.4",
       "plant/W106/2:a",
       "plant/W106/2:b",
       "plant/ZS-201:2"

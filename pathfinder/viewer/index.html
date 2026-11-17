@@ -1,208 +1,353 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pathfinder</title>
   <style>
+    /* THE LOOK. The viewer wears the instrument theme of the test tooling
+       (tesco, TestHub), which the `visualize` package defines (0.1.26); its
+       tokens and patterns are taken over by hand, not installed, and its two
+       typefaces are vendored beside the viewer (fonts/, SIL OFL 1.1).
+
+       Black ground, white ink, visible 1 px lines, no curves in the
+       interface. Text is never grey: hierarchy comes from size and typeface.
+       Each colour has one job:
+         white   what is selected            mint   done, passed, added
+         lime    what is active now: the     amber  needs a look, changed
+                 potential being followed    red    fault, removed
+       Red Hat Mono carries labels, controls and everything the design names
+       (a tag, a pin, a net, a value); labels and controls are set in
+       uppercase, what the design names stays as written. Hanken Grotesk
+       carries prose. The one curve left is the line on a sheet: it bends on
+       an easing, so a line never reads as the edge of a card. */
+    __PF_FONTS_CSS__
     :root {
-      /* The interface speaks in a plain sans; anything the design itself
-         names — a tag, a pin, a net — is set in mono, so a reader can tell at
-         a glance which words they could search for or type into a source. */
-      font:13px/1.45 var(--sans);
-      color-scheme:light;
-      /* Neutral graphite on white. The sheet sits a step below the panels so
-         hardware reads as objects laid on it; nothing in the chrome is warm,
-         which leaves colour free to mean domains, insulation and the trace. */
-      --paper:#ffffff; --sheet:#f4f5f7; --surface:#f0f2f5; --ink:#12151a; --muted:#5d6471;
-      --line:#e2e5ea; --control-line:#c9ced6; --frame:#8e96a3; --hover:#eceef2; --selection:#e3e7ee;
-      --grid:#dfe2e7; --symbol:#2a2f37;
-      --electrical:#0a78b8; --fluidic:#cf5f10; --harness:#5b6474; --faded:.22;
-      --added:#18804a; --removed:#d02e45; --changed:#a86d05;
-      --shadow:0 1px 2px #12151a14,0 2px 8px #12151a0d;
-      --radius:6px;
-      --sans:"Inter","Inter Variable","IBM Plex Sans","Segoe UI",system-ui,"Noto Sans",sans-serif;
-      --mono:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,"Cascadia Code","Liberation Mono",monospace;
+      font:var(--w-text) 13px/1.45 var(--sans);
+      color-scheme:dark;
+      /* Neutral greys, a hair cool. The pane ground and the recessed ground
+         are one black; panes are told apart by their lines. */
+      --paper:#0a0a0b; --well:#0a0a0b; --sheet:#0a0a0b; --surface:#141517; --hover:#1f2023; --selection:#2e3034;
+      --line:#43464b; --control-line:#9a9ea5; --frame:#9a9ea5; --grid:#383a3f; --band:#141517;
+      --ink:#ededed; --ink-strong:#ffffff; --ink-2:#e4e5e7; --muted:#c3c6cb; --symbol:#e4e5e7;
+      /* Light ink on black reads thinner than dark on white. */
+      --w-text:450;
+      --accent:#d8f24a; --accent-hover:#e9ff72; --on-accent:#000000;
+      /* Status: an ink and the soft ground it sits on for text on the page,
+         and a fill that looks the same in both themes, always with black ink. */
+      --run:#d8f24a; --run-bg:#2b3110; --active-bg:#1d2210;
+      --warn:#ffb020; --warn-bg:#3b2900; --fault:#ff6459; --fault-bg:#3f0e0a; --ok:#5ff2c0; --ok-bg:#0b3528;
+      --run-fill:#d8f24a; --warn-fill:#ffb020; --fault-fill:#ff4438; --ok-fill:#5ff2c0; --on-fill:#000000;
+      --electrical:#74b1f2; --fluidic:#f39a52; --harness:#9a9ea5; --faded:.2;
+      --added:var(--ok); --removed:var(--fault); --changed:var(--warn);
+      --shadow:none;
+      --radius:0; --head:44px;
+      --sans:"Hanken Grotesk",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+      --mono:"Red Hat Mono","SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+      /* Registration marks on the corners of what floats above the panes. */
+      --ticks:
+        linear-gradient(var(--ink),var(--ink)) left top / 12px 1px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) left top / 1px 12px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) right top / 12px 1px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) right top / 1px 12px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) left bottom / 12px 1px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) left bottom / 1px 12px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) right bottom / 12px 1px no-repeat,
+        linear-gradient(var(--ink),var(--ink)) right bottom / 1px 12px no-repeat;
+      /* Reserved for what is actually in fault. */
+      --hazard:repeating-linear-gradient(-45deg,var(--fault-fill) 0 10px,transparent 10px 20px);
       color:var(--ink); background:var(--paper);
     }
-    :root[data-theme=dark] {
-      color-scheme:dark;
-      /* Dark is neutral grey on near-black with no hue in it, for the same
-         reason light has no warmth: colour on the sheet is kept for meaning. */
-      --paper:#171717; --sheet:#0f0f0f; --surface:#202020; --ink:#ededed; --muted:#a1a1a1;
-      --line:#2a2a2a; --control-line:#3d3d3d; --frame:#636363; --hover:#232323; --selection:#2d2d2d;
-      --grid:#1e1e1e; --symbol:#c2c2c2;
-      --electrical:#45b4f0; --fluidic:#f39440; --harness:#8f8f8f; --faded:.22;
-      --added:#5fd08a; --removed:#ff6b7d; --changed:#f2c14e;
-      --shadow:0 1px 2px #0008,0 4px 14px #0006;
+    :root[data-theme=light] {
+      color-scheme:light;
+      --paper:#ffffff; --well:#ffffff; --sheet:#ffffff; --surface:#f3f4ee; --hover:#e9ebe0; --selection:#d9dccc;
+      /* Tiling lines recede; outlines stay black. */
+      --line:#aeb3a6; --control-line:#000000; --frame:#000000; --grid:#c4c7ba; --band:#f3f4ee;
+      --ink:#000000; --ink-strong:#000000; --ink-2:#0b0d09; --muted:#23271f; --symbol:#0b0d09;
+      --w-text:400;
+      --accent:#000000; --accent-hover:#2c3126; --on-accent:#ffffff;
+      --run:#4f6400; --run-bg:#eef7b4; --active-bg:#f3f8c9;
+      --warn:#8a5200; --warn-bg:#ffe9b8; --fault:#c8160b; --fault-bg:#ffdedb; --ok:#006b4a; --ok-bg:#c9f7e6;
+      --electrical:#1a5fb4; --fluidic:#c25a0e; --harness:#23271f;
     }
     * { box-sizing:border-box; }
+    /* No curves, anywhere in the interface. */
+    *,*::before,*::after { border-radius:0 !important; }
     [hidden] { display:none !important; }
-    body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; }
+    /* Grayscale smoothing thins light-on-dark text, so only light uses it. */
+    :root[data-theme=light] { -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
+    body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--line); }
     button,input,select { font:inherit; }
-    button { color:inherit; background:var(--paper); border:1px solid var(--control-line); border-radius:var(--radius); padding:.36rem .7rem; cursor:pointer; }
-    button:hover { background:var(--hover); }
-    :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
-    header { padding:0 1rem; height:48px; border-bottom:1px solid var(--line); display:flex; gap:.9rem; align-items:center; flex-wrap:wrap; }
+    /* Labels and controls: uppercase mono. What the design names stays as
+       written. A button is outlined, and fills white under the pointer. */
+    button { color:var(--ink); background:transparent; border:1px solid var(--control-line); padding:0 10px; height:28px; cursor:pointer;
+      font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+    button:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+    :focus-visible { outline:2px solid var(--run); outline-offset:1px; }
+    ::selection { background:var(--run-bg); }
+    ::-webkit-scrollbar { width:10px; height:10px; }
+    ::-webkit-scrollbar-thumb { background:var(--control-line); border:3px solid var(--paper); }
+    ::-webkit-scrollbar-track { background:transparent; }
     h1,h2,h3 { font-family:var(--sans); letter-spacing:-.005em; }
-    /* The mark is two contacts and the run between them: the one thing every
-       sheet in this viewer draws. */
-    h1 { font-size:.95rem; margin:0; font-weight:650; display:flex; align-items:center; gap:.55rem; }
-    h1::before { content:""; width:22px; height:12px; flex:none; background:
-      radial-gradient(circle at 3px 9px,var(--ink) 2.4px,transparent 2.9px),
-      radial-gradient(circle at 19px 3px,var(--ink) 2.4px,transparent 2.9px),
-      linear-gradient(var(--ink),var(--ink)) 3px 8.25px/8px 1.5px no-repeat,
-      linear-gradient(var(--ink),var(--ink)) 11px 2.25px/8px 1.5px no-repeat,
-      linear-gradient(var(--ink),var(--ink)) 10.25px 2.25px/1.5px 7.5px no-repeat; }
-    h2 { font-size:.95rem; font-weight:650; margin:.3rem 0 1rem; }
-    h3 { font-size:.85rem; font-weight:650; }
+    h2 { font-size:13px; font-weight:600; margin:.3rem 0 1rem; }
+    h3 { font-size:13px; font-weight:600; }
     p { line-height:1.5; }
-    #summary { color:var(--muted); margin:0; font-size:.8rem; padding-left:.9rem; border-left:1px solid var(--line); }
-    #live { margin-left:auto; color:var(--muted); font-size:.75rem; display:inline-flex; align-items:center; gap:.4rem; }
-    #live::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--frame); }
-    .appearance { display:flex; align-items:center; gap:.5rem; }
-    .appearance label { margin:0; color:var(--muted); font-size:.75rem; }
-    .appearance select { width:auto; padding:.28rem .45rem; font-size:.8rem; }
-    .workspace { display:grid; grid-template-columns:272px minmax(320px,1fr) 360px; flex:1; min-height:0; }
-    .workspace.validation-focus { grid-template-columns:272px minmax(320px,1fr); }
-    aside { padding:1rem; overflow:auto; }
-    .sidebar { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-    .inspector { border-left:1px solid var(--line); padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-    #detail-scroll { flex:1; min-height:0; overflow:auto; padding:1rem; }
-    /* The preview keeps the top of the inspector: a face is read against the
-       details beside it, so neither should push the other out of view. It is
-       resizable because how much room a face deserves is the reader's call. */
+    /* A label: the small uppercase mono every key, heading and control wears. */
+    .doc-block h3,.face-block h3,.pin-table th,.bom-table th { font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    /* Five regions, and nothing outside them: the tree, the toolbar over the
+       drawing, the drawing, the sidebar, and the bottom bar. They are tiled on
+       one-pixel gaps over the line colour, so every border is the same
+       hairline and none is drawn twice. */
+    /* The sidebar's width is the reader's: its left edge is dragged, and the
+       width is kept (--sidebar-width, set from storage before first paint). */
+    .workspace { display:grid; grid-template-columns:272px minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
+    .workspace > * { background:var(--paper); }
+    .tree { display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:0; }
+    .drawing { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
+    /* The bottom bar is the status line: a row of cells on one line, each
+       ruled off from the next, the way tesco's header carries its facts. */
+    .bottom-bar { display:flex; align-items:stretch; gap:0; height:36px; flex:none; padding:0; margin-top:1px; background:var(--paper); font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
+    .bottom-bar > * { display:inline-flex; align-items:center; border-right:1px solid var(--line); }
+    /* The potential being followed is the one active thing: a lime plate. */
+    #followed:not([hidden]) { display:inline-flex; align-items:stretch; gap:0; padding:0; color:var(--on-fill); background:var(--run-fill); }
+    #followed-name { display:inline-flex; align-items:center; gap:9px; padding:0 14px 0 16px; font:600 12px var(--mono); letter-spacing:0; text-transform:none; }
+    #followed-name::before { content:""; width:9px; height:9px; background:currentColor; animation:pf-pulse 1.6s ease-in-out infinite; }
+    @keyframes pf-pulse { 50% { opacity:.25; } }
+    @media (prefers-reduced-motion:reduce) { #followed-name::before { animation:none; } }
+    #followed button { height:auto; padding:0 12px; border:0; border-left:1px solid #0003; color:var(--on-fill); background:transparent; }
+    #followed button:hover { color:var(--run-fill); background:var(--on-fill); }
+    #finding-counts { gap:0; }
+    /* A count is an annunciator plate: lit in its status fill only when it
+       needs a look, outlined otherwise. */
+    .count { height:auto; padding:0 14px; border:0; border-left:1px solid var(--line); color:var(--ink); background:transparent; }
+    #finding-counts .count:first-child { border-left:0; }
+    .count.fail:not([data-count="0"]) { color:var(--on-fill); background:var(--fault-fill); }
+    .count.insufficient:not([data-count="0"]) { color:var(--on-fill); background:var(--warn-fill); }
+    .count:hover { color:var(--paper); background:var(--ink); }
+    #freshness { padding:0 14px; color:var(--ink); }
+    #freshness::before { content:""; width:8px; height:8px; margin-right:8px; box-shadow:inset 0 0 0 1.5px var(--muted); }
+    #freshness[data-state=ready]::before,#freshness[data-state=checking]::before { background:var(--ok); box-shadow:none; }
+    #freshness[data-state=building]::before { background:var(--run-fill); box-shadow:none; }
+    #freshness[data-state=failed] { color:var(--fault); }
+    #freshness[data-state=failed]::before { background:var(--fault-fill); box-shadow:none; }
+    /* The theme is one button, as in tesco and TestHub: a cell at the end
+       of the bar holding a sun while dark, a moon while light. */
+    #theme { margin-left:auto; display:inline-flex; align-items:center; justify-content:center; width:46px; height:auto; padding:0;
+      color:var(--ink); background:transparent; border:0; border-left:1px solid var(--line); }
+    #theme:hover { color:var(--ink); background:var(--hover); }
+    #theme svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    #theme .theme-moon { display:none; }
+    :root[data-theme=light] #theme .theme-sun { display:none; }
+    :root[data-theme=light] #theme .theme-moon { display:block; }
+    /* The trace table floats above the drawing: registration marks say so. */
+    #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:48px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
+      padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:20; }
+    #trace::backdrop { background:transparent; }
+    .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 12.5px var(--mono); color:var(--ink-strong); }
+    .trace-head button { margin-left:auto; height:26px; }
+    #trace .pin-table { margin:0; }
+    aside { overflow:auto; }
+    .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    /* A splitter: a grip on the seam, lit in lime on hover and drag. */
+    .edge-handle { position:absolute; z-index:3; touch-action:none; }
+    #sidebar-edge { left:0; top:0; bottom:0; width:5px; cursor:col-resize; }
+    #picture-edge { left:0; right:0; bottom:-3px; height:6px; cursor:row-resize; }
+    #sidebar-edge:hover,#sidebar-edge.dragging { background:linear-gradient(var(--run),var(--run)) left/2px 100% no-repeat; }
+    #picture-edge:hover,#picture-edge.dragging { background:linear-gradient(var(--run),var(--run)) center/100% 2px no-repeat; }
+    /* The sidebar's three zones. Identity and Picture have fixed heights, so
+       the zones under them stand at the same place for every selection. */
+    /* Identity: five lines, each one line high whether it has anything or
+       not, so a line is found by where it is: name, type, parent, purpose,
+       attributes. The name is the pane's head, a head high, so its rule runs
+       on from the toolbar's and the tree's. */
+    #identity { flex:none; height:calc(var(--head) + 98px); padding:0 0 9px; border-bottom:1px solid var(--line); overflow:hidden; }
+    .identity-name { height:var(--head); line-height:var(--head); padding:0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
+      font:600 15px/var(--head) var(--mono); color:var(--ink-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:13.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .identity-line[data-line=type] { font-size:15px; font-weight:600; color:var(--ink-strong); }
+    .identity-line[data-line=parent] { font:12px/20px var(--mono); color:var(--muted); }
+    .identity-line[data-line=attributes] { font:12.5px/20px var(--mono); color:var(--ink-strong); }
+    /* The picture's height is the reader's too: its lower edge is dragged.
+       The face lies on the dot grid of a plot well, edge to edge. */
+    #picture { position:relative; flex:none; height:var(--picture-height,240px); display:flex; flex-direction:column; padding:0; border-bottom:1px solid var(--line); }
+    #picture-bar { display:flex; align-items:stretch; height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
+    #picture-tabs { display:flex; flex:1; }
+    #picture-fit { height:auto; border:0; border-left:1px solid var(--line); padding:0 14px; }
+    #picture-frame { flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
+      background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/16px 16px,var(--paper); }
+    #picture-frame.panning { cursor:grabbing; }
+    #picture-frame svg { display:block; width:100%; height:100%; }
+    #picture.empty #picture-frame { cursor:default; background:var(--paper); }
+    #picture.empty #picture-bar { border-bottom-color:transparent; }
+    #picture.empty #picture-fit { border-left-color:transparent; }
+    /* A table in the sidebar is as wide as the sidebar, whatever its width:
+       a value too long for its column wraps, and nothing is cut off. */
+    #tab-panel .pin-table { table-layout:auto; width:100%; }
+    #tab-panel .pin-table :is(td,th) { overflow-wrap:anywhere; }
+    /* A column's key is never broken: the values under it wrap instead. */
+    #tab-panel .pin-table th { overflow-wrap:normal; white-space:nowrap; }
+    /* In the sidebar every column is as wide as what it holds: no column is
+       given room it does not use. */
+    #tab-panel .pin-table thead th:first-child { width:auto; }
+    #tabs { flex:1; min-height:0; display:flex; flex-direction:column; }
+    /* Tabs are cells of one strip, ruled off from each other; the chosen
+       one is solid white, as tesco's views and TestHub's sections are. */
+    #tab-bar { display:flex; height:var(--head); flex:none; padding:0; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+    .tab,.picture-tab { flex:none; height:100%; padding:0 14px; border:0; border-right:1px solid var(--line); color:var(--ink); background:transparent; font-size:11px; white-space:nowrap; }
+    .tab:hover,.picture-tab:hover { color:var(--ink); background:var(--hover); border-color:var(--line); }
+    .tab[aria-selected=true],.picture-tab[aria-selected=true] { color:var(--paper); background:var(--ink); }
+    .picture-tab { font-size:10.5px; }
+    .table-tabs { display:inline-flex; margin:12px 20px 0; border:1px solid var(--control-line); }
+    .table-tabs .tab { height:26px; border-right:0; }
+    .table-tabs .tab + .tab { border-left:1px solid var(--control-line); }
+    #tab-panel { flex:1; min-height:0; overflow:auto; padding:0 0 20px; }
+    /* A block of the Documentation tab and a face of a connector each open
+       with a key. */
+    .doc-block { padding:14px 20px 4px; }
+    .doc-block + .doc-block { border-top:1px solid var(--line); }
+    .doc-block h3 { margin:0 0 6px; }
+    .face-block h3 { margin:0; padding:14px 20px 8px; }
+    .face-block + .face-block { border-top:1px solid var(--line); margin-top:12px; }
+    .face-block .pin-table { margin-top:0; }
+    .doc-block .pin-table { margin:8px -20px 0; width:calc(100% + 40px) !important; }
+    .facts thead { display:none; }
+    /* A fact's key is the design's own word (pairs, jacket), so it stays as
+       written; only the interface's labels are set in capitals. */
+    .facts td:first-child { font:12px var(--mono); color:var(--muted); }
+    .finding-check,.finding-source { display:block; font:11.5px var(--mono); color:var(--muted); }
+    .carries-count { margin:0; padding:12px 20px; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); border-bottom:1px solid var(--line); }
+    .member-row.core td:first-child { padding-left:34px; }
+    tr.selectable { cursor:pointer; }
+    tr.selectable:hover { background:var(--hover); }
     #preview:not([hidden]) { display:flex; flex-direction:column; gap:.5rem; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
     #preview-choices { display:flex; flex-wrap:wrap; gap:.35rem; }
-    .view-choice,.drawing-choice { background:transparent; border:1px solid var(--line); color:var(--muted); border-radius:999px; padding:.2rem .6rem; font:.72rem var(--sans); cursor:pointer; }
+    .view-choice,.drawing-choice { background:transparent; border:1px solid var(--control-line); color:var(--ink); padding:.2rem .6rem; font:500 10.5px var(--mono); cursor:pointer; }
     .view-choice[aria-pressed=true],.drawing-choice[aria-pressed=true] { color:var(--paper); background:var(--ink); border-color:var(--ink); }
-    #preview-frame { resize:vertical; overflow:hidden; height:34vh; min-height:110px; max-height:70vh; background:var(--sheet); border:1px solid var(--line); border-radius:var(--radius); }
+    #preview-frame { resize:vertical; overflow:hidden; height:34vh; min-height:110px; max-height:70vh; background:var(--well); border:1px solid var(--line); }
     #preview-canvas { display:block; width:100%; height:100%; }
     .view-art { fill:none; stroke:var(--ink); stroke-width:1.1; vector-effect:non-scaling-stroke; }
     .view-art.fill-surface { fill:var(--paper); }
     .view-art.fill-ink { fill:var(--ink); }
     .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; cursor:pointer; }
-    /* A contact takes the ink of the domain its net is in, the same ink the
-       schematic gives that connection. A contact on no net keeps the neutral
-       stroke: an unconnected point is not a connection of either kind. */
-    .pin-region.electrical { stroke:var(--electrical); }
-    .pin-region.fluidic { stroke:var(--fluidic); }
-    .pin-region:hover { stroke:var(--ink); }
-    .pin-region.highlight { stroke:var(--ink); stroke-width:2.4; fill:color-mix(in srgb,var(--ink) 10%,transparent); }
-    .pin-region.selected { fill:var(--ink); fill-opacity:.22; stroke:var(--ink); stroke-width:3; }
-    .region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; pointer-events:none; }
-    .pin-region.highlight + .region-label,.pin-region.selected + .region-label { fill:var(--ink); }
+    /* A contact on the potential being followed is lit lime: it is the
+       active thing. Pointing at one outlines it white. */
+    .pin-region:hover { stroke:var(--ink-strong); stroke-width:2; }
+    .pin-region.highlight { stroke:var(--run); stroke-width:2.4; fill:color-mix(in srgb,var(--run) 35%,transparent); }
+    .pin-region.selected { fill:var(--ink-strong); fill-opacity:.3; stroke:var(--ink-strong); stroke-width:3; }
+    .region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; pointer-events:none; font-family:var(--mono); }
+    .pin-region.highlight + .region-label,.pin-region.selected + .region-label { fill:var(--ink-strong); }
     .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
     .landmark-label { fill:var(--muted); text-anchor:middle; }
-    #preview-note { margin:0; }
     #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
     main { min-width:0; min-height:0; display:flex; flex-direction:column; }
-    input,select { width:100%; background:var(--paper); border:1px solid var(--control-line); color:inherit; border-radius:var(--radius); padding:.45rem .6rem; }
-    input:hover,select:hover { border-color:var(--frame); }
-    input[type=search] { padding-left:1.9rem; background:var(--surface) no-repeat .6rem 50%/13px 13px; border-color:transparent;
-      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238e96a3' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
-    input[type=search]:focus { background-color:var(--paper); border-color:var(--control-line); }
-    input::placeholder { color:var(--muted); opacity:1; }
-    label { font-size:.8rem; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
-    input[type=checkbox] { width:auto; accent-color:var(--ink); }
-    .sidebar h2 { margin:1.1rem 0 .3rem; font-size:.75rem; color:var(--muted); font-weight:600; }
-    .tree-hint { font-size:.7rem; margin:0 0 .65rem; color:var(--muted); }
-    #tree-scroll { flex:1; min-height:0; overflow:auto; padding:3px; }
+    input,select { width:100%; background:transparent; border:1px solid var(--control-line); color:inherit; padding:0 10px; height:30px; font:400 12px var(--mono); }
+    input:hover,select:hover { background:var(--hover); }
+    /* The search is the tree pane's head: a head high, its rule in line with
+       the toolbar's and the sidebar's. */
+    input[type=search] { flex:none; height:var(--head); padding:0 20px 0 42px; border:0; border-bottom:1px solid var(--line); font:12.5px var(--mono);
+      background:transparent no-repeat 20px 50%/13px 13px;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23c3c6cb' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E"); }
+    input[type=search]:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
+    input::placeholder { color:var(--muted); opacity:1; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+    label { font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
+    input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
+    #tree-scroll { flex:1; min-height:0; overflow:auto; padding:6px 0 20px; }
     #instances, #instances ul { list-style:none; margin:0; padding:0; }
-    /* Nesting is drawn as the same eased elbow a wire takes on the sheet. */
+    /* Nesting is drawn as square elbows on the line colour. */
+    #instances > li { padding-left:8px; }
     #instances ul { margin-left:10px; padding-left:12px; }
     #instances li { position:relative; }
-    #instances ul > li::before { content:""; position:absolute; left:-12px; top:-2px; width:9px; height:17px; border:solid var(--line); border-width:0 0 1px 1px; border-bottom-left-radius:6px; }
+    #instances ul > li::before { content:""; position:absolute; left:-12px; top:-2px; width:9px; height:17px; border:solid var(--line); border-width:0 0 1px 1px; }
     #instances ul > li:not(:last-child)::after { content:""; position:absolute; left:-12px; top:0; bottom:0; border-left:1px solid var(--line); }
-    .tree-row { display:flex; align-items:center; min-height:28px; border-radius:var(--radius); margin:1px 0; }
+    .tree-row { display:flex; align-items:center; min-height:28px; margin:0; }
     .tree-row:hover { background:var(--hover); }
-    #instances button { background:transparent; border:0; border-radius:var(--radius); text-align:left; font:.8rem var(--mono); }
-    #instances button:hover { background:transparent; }
-    #instances .tree-toggle, #instances .tree-open, .tree-spacer { flex:0 0 22px; width:22px; padding:.2rem 0; text-align:center; color:var(--muted); font-size:.7rem; }
+    /* The open sheet is the tree's one white row: where the drawing is. */
+    .tree-row:has([aria-current=location]) { box-shadow:inset 4px 0 var(--ink); background:var(--selection); }
+    #instances button { height:auto; background:transparent; border:0; text-align:left; font:400 12.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--ink); }
+    #instances button:hover { background:transparent; color:var(--ink-strong); }
+    #instances .tree-toggle, .tree-spacer { flex:0 0 22px; width:22px; padding:.2rem 0; text-align:center; color:var(--ink); font-size:.7rem; }
     #instances .tree-toggle { font-size:0; position:relative; height:22px; }
-    #instances .tree-toggle::before { content:""; position:absolute; left:8px; top:7.5px; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); transition:transform .15s; }
+    #instances .tree-toggle::before { content:""; position:absolute; left:8px; top:7.5px; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); transition:transform .1s; }
     #instances .tree-toggle[aria-expanded=true]::before { transform:translate(-1px,-1.5px) rotate(45deg); }
-    #instances .tree-toggle:hover { color:var(--ink); }
-    /* Opening a drawing is offered where the pointer is, not on every row. It
-       stays in the tab order and shows itself when reached from the keyboard. */
-    #instances .tree-open { opacity:0; font-size:.8rem; }
-    .tree-row:hover .tree-open,#instances .tree-open:focus-visible { opacity:1; }
-    #instances .tree-open:hover { color:var(--ink); }
     #instances .tree-select { flex:1; min-width:0; padding:.3rem .3rem; overflow-wrap:anywhere; }
     #instances .tree-name { display:block; }
     #instances .diff-mark:not(:empty) { display:block; margin:.15rem 0 0; font-size:.65rem; }
     .diff-mark:empty { display:none; }
-    #instances .assembly { font-weight:650; }
-    .tree-row:has(.selected) { background:var(--selection); }
-    /* A branch the potential passes through carries a dot. The tree is never
-       faded, so it cannot mark the trace the way a sheet does; a dot is the
-       quietest mark that still answers where the potential goes. */
-    .tree-row.on-trace .tree-name { font-weight:650; }
-    .tree-row.on-trace::after { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:var(--ink); margin:0 .5rem 0 .2rem; }
-    .tree-viewing { font:600 .62rem var(--sans); color:var(--muted); padding:.1rem .4rem; border:1px solid var(--line); border-radius:999px; margin-right:.2rem; }
-    #instances [aria-current=location] .tree-name { font-weight:700; }
+    #instances .assembly { font-weight:600; color:var(--ink-strong); }
     summary { cursor:pointer; }
-    #results { padding:0; list-style:none; margin:0; max-height:220px; overflow:auto; flex-shrink:0; }
-    #results button { text-align:left; overflow-wrap:anywhere; width:100%; margin-top:.25rem; font:.78rem var(--mono); padding:.45rem .6rem; border-color:var(--line); }
-    .result-name { display:block; }
-    .result-context { display:block; font:.68rem var(--sans); color:var(--muted); margin-top:.2rem; }
-    .toolbar { display:flex; align-items:center; gap:.35rem; padding:.45rem .75rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-    .toolbar > button,.viewer-help summary { min-width:30px; height:30px; padding:0 .6rem; border-color:var(--line); color:var(--muted); font-size:.8rem; }
-    .toolbar > button:hover,.viewer-help summary:hover { color:var(--ink); }
-    #breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:.1rem; flex:1; font:.85rem var(--mono); color:var(--muted); }
-    #breadcrumb button { background:transparent; border:0; color:var(--muted); padding:.3rem .45rem; }
+    #results { padding:0; list-style:none; margin:0; max-height:240px; overflow:auto; flex-shrink:0; border-bottom:1px solid var(--line); }
+    #results:empty { border:0; }
+    #results button { display:block; height:auto; text-align:left; overflow-wrap:anywhere; width:100%; margin:0; font:400 12.5px var(--mono); letter-spacing:0; text-transform:none; padding:8px 20px; border:0; border-bottom:1px solid var(--line); color:var(--ink); background:transparent; }
+    #results button:hover { color:var(--ink); background:var(--hover); }
+    #results li:last-child button { border-bottom:0; }
+    .result-name { display:block; color:var(--ink-strong); }
+    .result-context { display:block; font:12px var(--sans); color:var(--muted); margin-top:.15rem; }
+    /* The toolbar is the drawing pane's head: the breadcrumb, then cells for
+       the view, the domain and the zoom. */
+    .toolbar { display:flex; flex-wrap:wrap; align-items:stretch; gap:0; min-height:var(--head); flex:none; padding:0; border-bottom:1px solid var(--line); }
+    /* Too narrow for one row, the cells wrap onto a second row of the same
+       height rather than leave a control off the end. */
+    .toolbar > * { height:calc(var(--head) - 1px); }
+    /* A control with nothing to do in this view keeps its place, unseen. */
+    .toolbar .idle { visibility:hidden; }
+    #breadcrumb { display:flex; align-items:center; flex-wrap:nowrap; overflow:hidden; gap:0; flex:1; min-width:120px; padding:0 14px; font:400 12.5px var(--mono); color:var(--muted); }
+    #breadcrumb button { height:28px; border:0; color:var(--muted); padding:0 6px; font:inherit; letter-spacing:0; text-transform:none; text-decoration:none; }
     #breadcrumb button:hover { background:var(--hover); color:var(--ink); }
-    #breadcrumb [aria-current=location] { font-weight:650; color:var(--ink); }
-    /* The view chooses which question is being asked of this scope; the domain
-       toggles choose which connection domains answer it. They are different
-       questions, so they are different controls, and both stay visible whether
-       or not this scope has the data to answer them. */
-    .view-toolbar { display:flex; align-items:center; gap:1rem; padding:.45rem .75rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-    .control-group { display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; }
-    .control-label { color:var(--muted); font-size:.72rem; }
-    /* A view is one choice from a set, so the set is one track and the choice
-       is the raised piece of it. Pressed state is a raised surface and weight
-       as well as colour: which view you are in must be readable without
-       seeing the difference between two inks. */
-    #view-choices,#domain-choices,.view-track { display:flex; gap:2px; flex-wrap:wrap; background:var(--surface); padding:2px; border-radius:calc(var(--radius) + 2px); }
-    .toolbar-choice { background:transparent; border:0; color:var(--muted); min-height:28px; padding:.25rem .75rem; font-size:.78rem; border-radius:var(--radius); }
-    .toolbar-choice:hover { background:transparent; color:var(--ink); }
-    .toolbar-choice[aria-pressed=true] { color:var(--ink); background:var(--paper); font-weight:600; box-shadow:var(--shadow); }
-    :root[data-theme=dark] .toolbar-choice[aria-pressed=true] { background:var(--selection); }
-    /* A domain toggle carries a swatch of the ink its connections are drawn
-       in, hollow while that domain is hidden. */
-    [data-domain-choice]::before { content:""; display:inline-block; width:12px; height:0; border-top:2px solid currentColor; vertical-align:middle; margin:-2px .45rem 0 0; opacity:.35; }
-    [data-domain-choice=electrical]::before { color:var(--electrical); }
-    [data-domain-choice=fluidic]::before { color:var(--fluidic); }
-    [data-domain-choice][aria-pressed=true]::before { opacity:1; }
-    #view-context { color:var(--muted); font-size:.72rem; margin-left:auto; }
-    #report { flex:1; min-height:0; overflow:auto; padding:1rem; }
+    #breadcrumb [aria-current=location] { font-weight:600; color:var(--ink-strong); }
+    /* A choice from a set is a row of cells, ruled off from each other; the
+       chosen one is solid white, and its label is set in weight as well, so
+       which view you are in reads without telling two inks apart. */
+    .switch,.zoom { display:inline-flex; flex-wrap:nowrap; align-items:stretch; border:0; border-left:1px solid var(--line); background:transparent; }
+    .toolbar-choice,.zoom button { height:auto; border:0; color:var(--ink); background:transparent; padding:0 14px; font-size:11px; }
+    .toolbar-choice + .toolbar-choice,.zoom button + button { border-left:1px solid var(--line); }
+    .toolbar-choice:hover,.zoom button:hover { color:var(--ink); background:var(--hover); }
+    .toolbar-choice[aria-pressed=true],.toolbar-choice[aria-pressed=true]:hover { color:var(--paper); background:var(--ink); font-weight:600; }
+    .zoom button { min-width:44px; padding:0 12px; font-size:12px; }
+    /* A choice is as wide pressed as not: its bold label's room is kept by an
+       unseen copy, so pressing one moves no other control. */
+    .toolbar-choice[data-label] { display:inline-grid; align-content:center; justify-items:center; }
+    .toolbar-choice[data-label]::after { content:attr(data-label); font-weight:600; height:0; overflow:hidden; visibility:hidden; }
+    /* The domain is which sheet of the schematic is on screen, so its choice
+       is a pair of folder tabs on the sheet, as tesco's Alerts and Log are on
+       their pane: they hang from the toolbar's rule at the sheet's corner,
+       out of the toolbar's row, so nothing moves when they come and go. The
+       open tab is the sheet's own ground under a white rule; each carries
+       its domain's ink. */
+    .toolbar { position:relative; z-index:5; }
+    #domain-choices { position:absolute; top:100%; left:0; margin-top:1px; height:31px; border:0; gap:0; background:transparent; }
+    #domain-choices .toolbar-choice { display:inline-flex; align-items:center; gap:8px; height:31px; padding:0 14px;
+      color:var(--ink); background:var(--hover); border:1px solid var(--control-line); border-top:0; font-weight:500; }
+    #domain-choices .toolbar-choice + .toolbar-choice { border-left:0; }
+    #domain-choices .toolbar-choice::after { display:none; }
+    #domain-choices .toolbar-choice::before { content:""; width:8px; height:8px; flex:none; background:var(--electrical); }
+    #domain-choices .toolbar-choice[data-domain-choice=fluidic]::before { background:var(--fluidic); }
+    #domain-choices .toolbar-choice:hover { background:var(--selection); }
+    #domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover {
+      color:var(--ink-strong); background:var(--sheet); font-weight:600; box-shadow:inset 0 -2px 0 var(--ink); }
+    #report { flex:1; min-height:0; overflow:auto; padding:0 0 20px; background:var(--paper); }
     #report h2 { margin:0 0 .8rem; }
-    .report-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.5rem; }
+    .report-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:var(--head); padding:7px 20px; border-bottom:1px solid var(--line); }
     .report-controls label { margin:0; }
     .report-controls select { width:auto; display:block; }
-    .report-controls .report-action { min-height:36px; font-size:.8rem; }
+    .report-controls .report-action { height:30px; }
     .report-summary { font-weight:700; }
-    .bom-assembly { margin:1rem 0; }
-    .bom-assembly > summary { padding:.6rem .8rem; background:var(--surface); font-weight:650; border-radius:var(--radius); }
-    .bom-table { width:100%; border-collapse:collapse; font-size:.8rem; }
-    .bom-table th,.bom-table td { padding:.55rem .65rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-    .bom-table th { white-space:nowrap; color:var(--muted); font-weight:500; }
-    .bom-table td:not(:first-child) { min-width:85px; }
+    .bom-assembly { margin:0; }
+    .bom-assembly > summary { padding:.6rem 20px; background:var(--surface); font-weight:600; }
+    .bom-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .bom-table th,.bom-table td { padding:8px 12px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    .bom-table :is(th,td):first-child { padding-left:20px; }
+    .bom-table th { white-space:nowrap; height:36px; vertical-align:middle; background:var(--paper); position:sticky; top:0; z-index:1; }
+    /* A sortable column's key is its own button, drawn as the key it is. */
+    .bom-table th button { height:auto; padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; }
+    .bom-table th button:hover { background:transparent; color:var(--ink-strong); }
+    .bom-table td:not(:first-child) { min-width:85px; font-family:var(--mono); font-size:12px; }
     .bom-table td:first-child { min-width:230px; max-width:440px; overflow-wrap:anywhere; }
-    .bom-table tr.selected { background:var(--selection); box-shadow:inset 3px 0 var(--ink); }
-    .bom-table .link { text-align:left; font:650 .8rem var(--mono); min-height:32px; }
-    .bom-spec,.bom-sources { margin-top:.4rem; color:var(--muted); font-size:.7rem; overflow-wrap:anywhere; }
-    .bom-spec { font-family:var(--mono); font-size:.66rem; }
+    .bom-table tbody tr:hover { background:var(--hover); }
+    .bom-table tr.selected { background:var(--selection); box-shadow:inset 4px 0 var(--ink); }
+    .bom-table .link { height:auto; text-align:left; font:600 12.5px var(--mono); min-height:24px; color:var(--ink-strong); }
+    .bom-spec,.bom-sources { margin-top:.4rem; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+    .bom-spec { font-family:var(--mono); font-size:11px; }
     .bom-sources { max-height:4rem; overflow:auto; }
-    #view-notice { margin:0; padding:.5rem 1rem; background:var(--surface); border-bottom:1px solid var(--line); font-size:.75rem; line-height:1.6; }
-    #show-all-domains { margin-left:.5rem; text-decoration:underline; }
-    #view-empty { position:absolute; top:1rem; left:1rem; right:1rem; color:var(--muted); }
-    #view-empty p { margin:0 0 .8rem; max-width:56ch; }
-    /* An action offered in place of a drawing is a button, not a hint: it has
-       to look like the thing that answers the question a different way. */
-    #view-empty-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
-    .empty-action { color:var(--ink); min-height:34px; }
     /* A carrier is a connection you can open. It is drawn as the bundle it is —
        one heavy route rather than a wire per core — because what it contains is
        inside it, not on this sheet. */
@@ -241,7 +386,7 @@
     .carrier:hover .carrier-label { fill:var(--ink); }
     .carrier.quiet { --kind:var(--control-line); }
     .carrier.quiet .carrier-label { fill:var(--control-line); }
-    .carrier.selected .carrier-casing { stroke:var(--ink); }
+    .carrier.selected .carrier-casing { stroke:var(--ink-strong); }
     .carrier.added { --kind:var(--added); }
     .carrier.removed { --kind:var(--removed); } .carrier.removed .carrier-casing { stroke-dasharray:7 5; }
     .carrier.changed { --kind:var(--changed); }
@@ -254,7 +399,7 @@
     .carrier-branch-point.harness .carrier-branch { stroke:var(--harness); }
     .carrier-branch-point.pipe .carrier-branch { stroke:var(--fluidic); }
     .carrier-branch-point:hover .carrier-branch { fill:var(--hover); }
-    .carrier-branch-point.selected .carrier-branch { fill:var(--selection); stroke-width:3.4; }
+    .carrier-branch-point.selected .carrier-branch { fill:var(--selection); stroke:var(--ink-strong); stroke-width:3.4; }
     .carrier-branch-point.added .carrier-branch { stroke:var(--added); }
     .carrier-branch-point.removed .carrier-branch { stroke:var(--removed); stroke-dasharray:4 3; }
     .carrier-branch-point.changed .carrier-branch { stroke:var(--changed); }
@@ -281,28 +426,16 @@
        its place on the drawing: a filter hides connections, not hardware. */
     .boundary-access.quiet .boundary-mark,.boundary-access.quiet .boundary-detail { stroke:var(--line); }
     .boundary-access.quiet .boundary-label { fill:var(--line); }
-    .boundary-access.selected .boundary-mark { fill:var(--selection); stroke-width:2.4; }
-    .boundary-access.selected .boundary-label { fill:var(--ink); font-weight:700; }
+    .boundary-access.selected .boundary-mark { fill:var(--selection); stroke:var(--ink-strong); stroke-width:2.4; }
+    .boundary-access.selected .boundary-label { fill:var(--ink-strong); font-weight:700; }
     .boundary-access:focus-visible .boundary-mark { stroke:var(--ink); stroke-width:3; }
     .contact-table td:nth-child(2) { color:var(--ink); }
-    /* The key floats on the sheet it explains, out of the way of the toolbar. */
-    main { position:relative; }
-    .legend { color:var(--muted); font-size:.72rem; padding:.3rem .7rem; display:flex; gap:.9rem; flex-wrap:wrap; position:absolute; z-index:2; right:.75rem; bottom:.75rem; max-width:calc(100% - 1.5rem);
-      background:color-mix(in srgb,var(--paper) 88%,transparent); backdrop-filter:blur(6px); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); pointer-events:none; }
-    .legend:not(:has(> :not([hidden]))) { display:none; }
-    .legend-domain { display:inline-flex; align-items:center; gap:.4rem; }
-    .legend-domain::before { content:""; width:1.2rem; border-top:2px solid currentColor; border-radius:2px; }
-    .legend-domain.logical::before { border-top:2px dotted var(--wire-unknown); }
-    .legend-domain.logical.domain-ink::before { border-top-color:var(--electrical); }
-    #comparison-legend { display:inline-flex; gap:.8rem; }
-    .electrical { color:var(--electrical); }
-    .fluidic { color:var(--fluidic); }
     /* Scrollbars are noise on a sheet that is browsed by wheel and drag; the
        area still scrolls, so panning and reveal-on-focus keep working. */
     /* The sheet is a faint dot grid that pans with the drawing, so moving the
        view reads as moving paper rather than as the hardware sliding about. */
     #components { flex:1; overflow:auto; position:relative; overscroll-behavior:contain; scrollbar-width:none;
-      background:var(--sheet) radial-gradient(circle,var(--grid) 1px,transparent 1.3px) 0 0/18px 18px local; }
+      background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/28px 28px local,var(--sheet); }
     #components::-webkit-scrollbar { display:none; }
     /* Marks the far corner of a sheet scaled as a picture mid-zoom (see zoomTo). */
     #zoom-extent { position:absolute; left:0; top:0; width:1px; height:1px; visibility:hidden; pointer-events:none; }
@@ -316,20 +449,26 @@
        lines are floored at one screen pixel (--hairline, set with the zoom) so
        they stay crisp rather than fading to grey. */
     #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
-    #layout-status { padding:.45rem 1rem; margin:0; border-top:1px solid var(--line); font-size:.75rem; color:var(--muted); }
-    #layout-status:empty { display:none; }
     /* Hardware is a card laid on the sheet: a white face, a crisp frame in a
        neutral grey rather than the ink, and a header band that separates what
        the part is from the contacts it offers. */
-    .box { fill:var(--paper); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
-    .box:hover { stroke:var(--ink); }
+    /* Hardware is a card drawn as tesco draws a panel floating above its
+       panes: a quiet hairline frame, a registration mark on each corner, a
+       head holding its designator in mono over a rule, and its contacts
+       ruled under it like the rows of a table. The lines between cards keep
+       their eased bends, so a line never reads as the edge of a card. */
+    .box { fill:var(--paper); stroke:var(--line); stroke-width:max(1px,var(--hairline)); }
+    .card-ticks { fill:none; stroke:var(--ink); stroke-width:max(1.5px,calc(1.5 * var(--hairline))); pointer-events:none; }
+    .box:hover { stroke:var(--control-line); }
     .box.assembly { stroke-width:1.5; }
     .box.boundary { stroke-dasharray:5 4; fill:var(--surface); }
-    .node-header { fill:var(--surface); pointer-events:none; }
+    .node-header { fill:transparent; pointer-events:none; }
+    /* What is selected is white: the frame, and a raised head. */
+    .box.selected ~ .node-header { fill:var(--selection); }
     .node-rule { stroke:var(--line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
-    .node-title { fill:var(--ink); font:650 13px var(--mono); pointer-events:none; }
-    .node-subtitle { fill:var(--muted); font:10.5px var(--sans); pointer-events:none; }
-    .socket-label { fill:var(--muted); font:10px var(--mono); pointer-events:none; }
+    .node-title { fill:var(--ink-strong); font:600 13px var(--mono); pointer-events:none; }
+    .node-subtitle { fill:var(--ink-2); font:10.5px var(--sans); pointer-events:none; }
+    .socket-label { fill:var(--ink-2); font:10px var(--mono); pointer-events:none; }
     /* A symbol is line art in the viewer's own palette: the author chooses the
        shape and where connections reach it, never a colour. The frame beneath
        it carries selection and keeps the whole node clickable. */
@@ -341,9 +480,9 @@
     .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
     .symbol.changed path { stroke:var(--changed); }
     .box.symbol-group { fill:var(--paper); stroke:var(--muted); }
-    .box.symbol-group.selected { fill:var(--selection); stroke:var(--ink); }
+    .box.symbol-group.selected { fill:var(--selection); stroke:var(--ink-strong); }
     .box.symbol-frame { fill:transparent; stroke:none; }
-    .box.symbol-frame.selected { fill:var(--selection); stroke:var(--ink); stroke-width:1; }
+    .box.symbol-frame.selected { fill:var(--selection); stroke:var(--ink-strong); stroke-width:1; }
     /* A symbol has no card to outline, so pointing at one raises its frame:
        the same faint ground and hairline a card shows, around the shape. */
     .box.symbol-frame:hover { fill:var(--hover); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
@@ -355,14 +494,9 @@
        contact on a symbol is the small square around its anchor. */
     .socket { fill:transparent; stroke:none; cursor:pointer; }
     .socket.row:hover { fill:var(--hover); }
-    .socket.anchor:hover { fill:color-mix(in srgb,var(--electrical) 18%,transparent); }
-    .socket.fluidic.anchor:hover { fill:color-mix(in srgb,var(--fluidic) 18%,transparent); }
+    .socket.anchor:hover { fill:color-mix(in srgb,var(--ink) 12%,transparent); }
     .pin-rule { stroke:var(--line); }
-    .edge { fill:none; stroke:var(--electrical); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
-    .edge.fluidic { stroke:var(--fluidic); }
-    /* A bundle carries more conductors, not more current: its label says how
-       many. Weight is reserved for the followed potential. */
-    .edge.bundle { stroke-width:max(1.5px,var(--hairline)); }
+    .edge { fill:none; stroke:var(--symbol); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
     .parent-net { cursor:pointer; }
     .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
@@ -371,8 +505,7 @@
     .parent-net.highlight .net-tag-tip { stroke:var(--ink); }
     .parent-net.highlight .net-tag-label { fill:var(--ink); }
     .parent-net.added .net-tag-label { fill:var(--added); } .parent-net.removed .net-tag-label { fill:var(--removed); } .parent-net.changed .net-tag-label { fill:var(--changed); }
-    .junction-dot { fill:var(--electrical); stroke:none; }
-    .junction-dot.fluidic { fill:var(--fluidic); }
+    .junction-dot { fill:var(--symbol); stroke:none; }
     .junction-dot.added { fill:var(--added); } .junction-dot.removed { fill:var(--removed); } .junction-dot.changed { fill:var(--changed); }
     /* An outline is stated in pixels but drawn through the drawing's own
        transform, so its width follows the scale rather than the reader. A
@@ -389,8 +522,8 @@
        reach its lettering, so it shows focus the way it shows hover. */
     #canvas path:focus-visible { stroke:var(--ink); stroke-opacity:.4; }
     .parent-net:focus-visible .net-tag-label { fill:var(--ink); text-decoration:underline; }
-    .edge-label { fill:var(--muted); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
-    .on-trace > .edge-label { fill:var(--ink); }
+    .edge-label { fill:var(--ink-2); font:10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .on-trace > .edge-label { fill:var(--ink-strong); }
     /* A conductor is a plain line in its insulation colour. The focus and the
        comparison rules name two classes where this names one, so they outrank
        it: following, selection and comparison recolour a conductor the way
@@ -415,7 +548,6 @@
     /* Dotted, on round caps, so it reads as a line of points rather than as a
        broken wire. */
     .edge.logical-link { stroke:var(--wire-unknown); stroke-width:max(1.5px,var(--hairline)); stroke-dasharray:0 4; stroke-linecap:round; }
-    .edge.logical-link.domain-ink { stroke:var(--electrical); }
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
     .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:0 4; }
     /* A run of harness is neither a wire nor a net, so it is drawn as neither:
@@ -428,7 +560,7 @@
     :root[data-theme=dark] { --loom-shell:#c4c4c4; --loom-jacket:#a3a3a3; --loom-boot:#5f5f5f; --loom-edge:#050505; }
     .route-casing { fill:none; stroke:var(--loom-edge); stroke-width:15; stroke-linecap:round; stroke-linejoin:round; }
     .route-fill { fill:none; stroke:var(--loom-jacket); stroke-width:12; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
-    .route-casing.selected { stroke:var(--ink); stroke-width:17; }
+    .route-casing.selected { stroke:var(--ink-strong); stroke-width:17; }
     g[data-section]:hover .route-fill { stroke:var(--loom-shell); }
     .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:3.4; stroke-linecap:butt; pointer-events:none; }
     .route-conductor { fill:none; stroke-width:2.2; stroke-linecap:butt; pointer-events:none; }
@@ -444,6 +576,7 @@
     .route-branch .loom-boot { stroke:none; }
     .loom-lug { fill:none; stroke:var(--loom-boot); stroke-width:3.4; }
     .loom-lead { fill:none; stroke:var(--loom-edge); stroke-width:2; stroke-linecap:round; }
+    .loom-bare { fill:none; stroke:var(--loom-boot); stroke-width:1.2; stroke-linecap:round; }
     .loom-break { fill:none; stroke:var(--loom-edge); stroke-width:1.5; stroke-linecap:round; }
     .loom-rib { fill:none; stroke:var(--loom-edge); stroke-width:1; opacity:.55; }
     .loom-glyph { pointer-events:none; }
@@ -456,10 +589,10 @@
     .route-branch.selected .loom-boot-casing,.route-branch:focus-visible .loom-boot-casing { fill:var(--ink); stroke:var(--ink); stroke-width:4; }
     .box.route-placement.glyph { fill:transparent; stroke:transparent; }
     .box.route-placement.glyph:hover { fill:var(--hover); stroke:var(--frame); }
-    .box.route-placement.glyph.selected { fill:var(--selection); stroke:var(--ink); stroke-width:1.2; filter:none; }
+    .box.route-placement.glyph.selected { fill:var(--selection); stroke:var(--ink-strong); stroke-width:1.2; filter:none; }
     .box.route-placement.glyph:is(.added,.changed) { stroke-width:1.6; }
     .box.route-placement.glyph.removed { stroke-width:1.6; }
-    .box.route-placement { fill:var(--paper); stroke-width:1.5; cursor:pointer; }
+    .box.route-placement { fill:var(--paper); stroke-width:1.2; cursor:pointer; }
     /* The panel sheet is the plate as built, in millimetres. Mounting
        hardware is drawn quietly, in the plate's own greys; parts are drawn in
        the colour they are moulded in, which says what they look like and
@@ -470,7 +603,7 @@
     .panel-duct-slot { fill:none; stroke:var(--control-line); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
     .panel-rail { fill:var(--sheet); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
     .panel-rail-slot { fill:none; stroke:var(--control-line); stroke-width:9; stroke-linecap:round; pointer-events:none; }
-    .panel-duct-group.selected .panel-duct,.panel-rail-group.selected .panel-rail,.panel-item-group.selected .panel-item { stroke:var(--ink); stroke-width:2.4; fill:var(--selection); }
+    .panel-duct-group.selected .panel-duct,.panel-rail-group.selected .panel-rail,.panel-item-group.selected .panel-item { stroke:var(--ink-strong); stroke-width:2.4; fill:var(--selection); }
     .panel-item { fill:var(--surface); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); cursor:pointer; }
     .panel-label { fill:var(--ink); font:10px var(--mono); pointer-events:none; }
     .panel-label.strong { font-weight:650; }
@@ -484,16 +617,6 @@
     .box.panel-part.bridge { fill-opacity:.85; }
     .box.panel-part.highlight { stroke:var(--ink); stroke-width:2.4; }
     :root[data-theme=dark] { --part-gray:#5b5f66; --part-blue:#2f5f9e; --part-earth:#6f7f2a; --part-black:#2a2c30; --part-red:#9e3a33; --part-green:#2f6b3c; }
-    .legend-domain.route { color:var(--muted); }
-    .legend-domain.route::before { height:7px; border:1.5px solid var(--loom-edge); background:var(--loom-jacket); border-radius:4px; }
-    /* A carrier key names a kind of run, not a domain: it appears only on a
-       sheet that actually draws one. */
-    .legend-carrier { display:inline-flex; align-items:center; gap:.4rem; }
-    .legend-carrier::before { content:""; width:1.2rem; border-top:4px solid currentColor; border-radius:3px; }
-    .legend-carrier.harness { color:var(--muted); }
-    .legend-carrier.harness::before { height:7px; border:1.5px solid var(--loom-edge); background:var(--loom-jacket); border-radius:4px; }
-    .legend-carrier.wiring { color:var(--electrical); }
-    .legend-carrier.pipe { color:var(--fluidic); }
     /* FOLLOWING A POTENTIAL.
      *
      * The viewer highlights one thing and one thing only: the potential the
@@ -518,15 +641,19 @@
     #canvas[data-following] > g:not(.on-trace):not(defs) { opacity:var(--faded); transition:opacity .18s; }
     #canvas[data-following] > g:not(.on-trace) .edge-hit,
     #canvas[data-following] > g:not(.on-trace) .carrier-hit { cursor:pointer; }
-    .socket.highlight { fill:color-mix(in srgb,var(--electrical) 13%,transparent); }
-    .socket.fluidic.highlight { fill:color-mix(in srgb,var(--fluidic) 13%,transparent); }
-    .socket-label.highlight { fill:var(--ink); font-weight:600; }
+    /* A contact on the followed potential is its row of the card on the
+       active ground, with a lime bar on the card's edge. */
+    .socket.highlight { fill:transparent; }
+    .socket-band,.socket-bar { fill:transparent; pointer-events:none; }
+    .socket-band.highlight { fill:var(--active-bg); }
+    .socket-bar.highlight { fill:var(--run); }
+    .socket-label.highlight { fill:var(--ink-strong); font-weight:700; }
     /* Selection is its own mark and a neutral one: it says which object the
        panel is describing and nothing about what that object is connected to.
        Hardware on the potential keeps the trace ink over it, because being
        traced outranks being read. A connection is the exception that proves
        the rule — choosing one follows it, so it is already the potential. */
-    .box.selected { stroke:var(--ink); stroke-width:max(2px,calc(1.8 * var(--hairline))); filter:drop-shadow(0 2px 6px #12151a24); }
+    .box.selected { stroke:var(--ink-strong); stroke-width:max(1.6px,calc(1.6 * var(--hairline))); }
     .edge.selected { stroke-width:max(2.6px,calc(2.2 * var(--hairline))); }
     .added { color:var(--added); } .removed { color:var(--removed); } .changed { color:var(--changed); }
     .box.added,.edge.added { stroke:var(--added); }
@@ -542,177 +669,152 @@
     .swatch-rim { fill:none; stroke:color-mix(in srgb,var(--ink) 28%,transparent); stroke-width:1; }
     .swatch-rim.unspecified { stroke:var(--wire-unknown); stroke-dasharray:2 1.6; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }
-    .link { background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%; }
-    .link:hover { text-decoration:underline; text-underline-offset:3px; }
+    /* A link is white and underlined; lime means active, never clickable. */
+    .link { height:auto; background:transparent; border:0; color:var(--ink); text-align:left; padding:.2rem 0; overflow-wrap:anywhere; max-width:100%;
+      font:inherit; letter-spacing:0; text-transform:none; text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; }
+    .link:hover { color:var(--ink-strong); background:transparent; text-decoration-color:var(--ink-strong); }
     #detail > .link { display:block; margin:.3rem 0; }
     #detail > .diff-mark:not(:empty) { display:block; margin:0 0 .5rem; }
     .record-list { padding-left:1rem; }
-    /* An outcome is a word, not a colour: "insufficient" is not a warning
-       shade of "pass", and a reader must not have to decode a palette. */
-    .finding-list { list-style:none; padding:0; }
-    .finding { border-left:3px solid var(--line); padding:.1rem 0 .1rem .6rem; margin:.6rem 0; }
-    .finding.fail { border-left-color:var(--removed); }
-    .finding.insufficient { border-left-color:var(--changed); }
-    .finding.pass { border-left-color:var(--added); }
-    .finding-outcome { display:block; font-size:.72rem; font-weight:600; color:var(--muted); }
-    .finding-message { display:block; margin:.15rem 0; }
+    /* A finding is a row of the list: its outcome an annunciator plate, its
+       message, and the check that made it, in mono. An outcome is a word as
+       well as a colour: "insufficient" is not a warning shade of "pass". */
+    .finding-list { list-style:none; padding:0; margin:0; }
+    .finding { padding:12px 20px; margin:0; border-bottom:1px solid var(--line); }
+    .finding-outcome { display:inline-flex; align-items:center; height:18px; padding:0 7px; font:600 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
+    .finding.fail .finding-outcome { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
+    .finding.insufficient .finding-outcome { color:var(--on-fill); background:var(--warn-fill); box-shadow:none; }
+    .finding.pass .finding-outcome { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
+    .finding-message { display:block; margin:6px 0 2px; color:var(--ink); }
     .finding-where { display:flex; flex-wrap:wrap; gap:.1rem .7rem; margin:.2rem 0 0; }
     .finding-where .link { font-size:.75rem; color:var(--muted); }
     .record-list li { margin:.3rem 0; }
-    /* A contact table is a card like the hardware it lists: one frame, a
-       header band, hairline rows. Pins and nets are identifiers, so mono. */
-    .pin-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin:1rem 0; font-size:.76rem; border:1px solid var(--line); border-radius:var(--radius); }
-    /* The frame is rounded without clipping, which would take the caption
-       with it: the corner cells round their own backgrounds instead. */
-    .pin-table > :is(thead,tbody):first-of-type > tr:first-child > :first-child { border-top-left-radius:calc(var(--radius) - 1px); }
-    .pin-table > :is(thead,tbody):first-of-type > tr:first-child > :last-child { border-top-right-radius:calc(var(--radius) - 1px); }
-    .pin-table > tbody:last-child > tr:last-child > :first-child { border-bottom-left-radius:calc(var(--radius) - 1px); }
-    .pin-table > tbody:last-child > tr:last-child > :last-child { border-bottom-right-radius:calc(var(--radius) - 1px); }
+    /* A table is full-bleed and ruled, like tesco's step list: small
+       uppercase keys over mono rows, the first column on the pane's 20 px
+       edge. Pins and nets are identifiers, so mono. */
+    .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; border-spacing:0; margin:0; font-size:12px; }
     .pin-table caption { text-align:left; font-weight:650; margin-bottom:.5rem; font-size:.8rem; }
-    .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:.4rem .55rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
-    .pin-table > :last-child > tr:last-child > * { border-bottom:0; }
-    .pin-table td { font-family:var(--mono); }
-    .pin-table th { color:var(--muted); font-weight:500; }
+    .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+    .pin-table :is(th,td):first-child { padding-left:20px; }
+    .pin-table :is(th,td):last-child { padding-right:16px; }
+    .pin-table td { font-family:var(--mono); color:var(--ink); }
+    .pin-table th { height:34px; vertical-align:middle; overflow-wrap:normal; }
     .pin-table thead th:first-child { width:24%; }
     .pin-table:not(.contact-table) thead th:first-child { width:32%; }
     .pin-table .pin-group th { padding-top:.7rem; color:var(--ink); font:650 .76rem var(--mono); background:var(--paper); }
     .pin-table .link { font-size:inherit; }
-    .pin-table thead { background:var(--surface); }
+    .pin-table thead { background:transparent; }
     .pin-table .net-row { cursor:pointer; }
     .pin-table .net-row:hover { background:var(--hover); }
-    .pin-table .net-row.highlight { background:var(--selection); }
-    .pin-table .net-row.highlight td { font-weight:650; }
-    .pin-table .net-row.highlight td:first-child { box-shadow:inset 2px 0 var(--ink); }
-    .pin-table .net-row td { vertical-align:middle; padding:.3rem .5rem; }
+    /* A row on the highlighted potential is the active thing, marked the way
+       tesco marks the step it is running: the active ground and a lime bar
+       down its left edge. */
+    .pin-table .net-row.highlight { background:var(--active-bg); }
+    .pin-table .net-row.highlight td { color:var(--ink-strong); font-weight:600; }
+    .pin-table .net-row.highlight td:first-child { box-shadow:inset 4px 0 var(--run); }
+    .pin-table .net-row td { vertical-align:middle; }
 
     .net-name { overflow-wrap:anywhere; }
     .net-select { display:block; width:100%; border:0; background:transparent; padding:.2rem 0; text-align:left; font:inherit; }
     .net-select[aria-pressed=true] { font-weight:650; }
-    .pin-table .net-link { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--control-line); }
-    .pin-table .net-link:hover { text-decoration-color:var(--ink); }
-    .viewer-help { position:relative; }
-    .viewer-help summary { border:1px solid var(--line); border-radius:var(--radius); list-style:none; display:flex; align-items:center; }
-    .viewer-help summary::-webkit-details-marker { display:none; }
-    .help-content { position:absolute; z-index:10; right:0; top:calc(100% + 6px); width:min(380px,85vw); padding:.6rem 1rem; background:var(--paper); border:1px solid var(--line); border-radius:calc(var(--radius) + 2px); box-shadow:var(--shadow),0 12px 32px #12151a1f; font-size:.8rem; color:var(--muted); }
-    .datasheet-link { display:inline-block; color:var(--ink); margin:.4rem 0; text-underline-offset:3px; }
+    .pin-table .link { padding:0; }
+    .datasheet-link { display:inline-block; color:var(--ink); margin:2px 0 6px; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; text-decoration-thickness:1px; text-underline-offset:3px; }
     .attribute-table th { width:35%; }
     .conductor-name { font-weight:700; }
     .conductor-meta { color:var(--muted); margin-left:.5rem; }
     .conductor-nets { display:flex; flex-wrap:wrap; gap:.1rem .6rem; }
-    pre { white-space:pre-wrap; overflow-wrap:anywhere; font:.75rem/1.6 var(--mono); color:var(--muted); background:var(--surface); padding:.7rem; border:1px solid var(--line); border-radius:var(--radius); }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--mono); color:var(--ink-2); background:var(--well); padding:.7rem; border:1px solid var(--line); border-radius:var(--radius); }
     hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
     .muted { color:var(--muted); }
     #detail-title { overflow-wrap:anywhere; font:650 .95rem var(--mono); margin-bottom:.2rem; }
     .detail-identity { font-size:1.05rem; font-weight:650; margin:.2rem 0 .6rem; }
     .detail-purpose { margin:.4rem 0; }
-    .doc-text { margin:.5rem 0; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .doc-text { margin:4px 0 10px; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); }
     /* Everything the panel keeps but does not lead with wears one shape, so a
        reader learns once where the rest of a part's story is kept. */
     .panel-aside { border-top:1px solid var(--line); padding-top:.6rem; margin-top:.7rem; }
     .panel-aside > summary { color:var(--muted); font-size:.8rem; }
     .panel-aside[open] > summary { color:var(--ink); }
     .panel-aside .pin-table { margin:.6rem 0; }
-    /* What is being followed is a state of the whole viewer, not part of what
-       the panel happens to be describing, so it keeps its own line at the foot
-       of the inspector instead of being scrolled away under a table. */
-    #highlight-status:not([hidden]) { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap;
-      margin:.6rem; padding:.55rem .7rem .55rem .8rem; border:1px solid var(--line); border-radius:calc(var(--radius) + 2px);
-      background:var(--surface); font-size:.8rem; }
-    #highlight-status::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--ink); flex:none; }
-    #highlight-status button { white-space:nowrap; margin-left:auto; border:1px solid var(--line); background:var(--paper); border-radius:var(--radius); padding:.2rem .6rem; font-size:.75rem; }
-    #highlight-status button:hover { text-decoration:none; border-color:var(--control-line); }
-    #highlight-summary { color:var(--muted); flex:1; min-width:0; }
-    #highlight-summary .net-link { color:var(--ink); font:650 .8rem var(--mono); padding:0; text-decoration:none; }
-    #highlight-summary .net-link:hover { text-decoration:underline; }
-    /* A comparison is a state of the whole sheet, so it gets a band of its
-       own above the toolbar, in the changed ink, with its one control inline. */
-    #comparison:not([hidden]) { display:flex; align-items:center; gap:1rem; flex-wrap:wrap; border-bottom:1px solid var(--line); padding:.45rem .75rem; font-size:.78rem;
-      background:color-mix(in srgb,var(--changed) 7%,var(--paper)); }
-    #comparison::before { content:""; width:8px; height:8px; border-radius:2px; background:var(--changed); flex:none; }
-    #comparison label { margin:0 0 0 auto; display:inline-flex; align-items:center; gap:.4rem; color:var(--ink); }
     .hint { color:var(--muted); font-size:.8rem; }
     @media(max-width:1100px) {
-      .workspace { grid-template-columns:220px minmax(300px,1fr) 280px; }
-      .workspace.validation-focus { grid-template-columns:220px minmax(300px,1fr); }
+      .workspace { grid-template-columns:220px minmax(300px,1fr) var(--sidebar-width,280px); }
     }
-    #build-freshness { margin:0; padding:.55rem 1rem; border-bottom:1px solid var(--line); background:var(--surface); font-size:.8rem; }
-    .validation-summary { border:1px solid var(--line); border-left-width:4px; border-radius:var(--radius); margin-bottom:1rem; padding:.85rem 1rem; background:var(--surface); }
-    .validation-summary[data-verdict=fail] { border-left-color:var(--removed); background:color-mix(in srgb,var(--removed) 8%,var(--paper)); }
-    .validation-summary[data-verdict=insufficient] { border-left-color:var(--changed); background:color-mix(in srgb,var(--changed) 9%,var(--paper)); }
-    .validation-summary[data-verdict=pass] { border-left-color:var(--added); background:color-mix(in srgb,var(--added) 9%,var(--paper)); }
-    .validation-summary[data-verdict=not-applicable] { border-left-color:var(--electrical); background:color-mix(in srgb,var(--electrical) 7%,var(--paper)); }
+    .validation-summary { border:1px solid var(--line); border-left-width:4px; margin:12px 20px; padding:.85rem 1rem; }
+    .validation-summary[data-verdict=fail] { border-left-color:var(--fault-fill); }
+    .validation-summary[data-verdict=insufficient] { border-left-color:var(--warn-fill); }
+    .validation-summary[data-verdict=pass] { border-left-color:var(--ok-fill); }
+    .validation-summary[data-verdict=not-applicable] { border-left-color:var(--control-line); }
     .validation-summary p { margin:.2rem 0; }
     .validation-counts { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; }
-    .validation-count { border:1px solid currentColor; border-radius:999px; padding:.18rem .48rem; font-size:.78rem; background:var(--paper); }
-    .validation-count.fail,.validation-outcome.fail { color:var(--removed); }
-    .validation-count.insufficient,.validation-outcome.insufficient { color:var(--changed); }
-    .validation-count.pass,.validation-outcome.pass { color:var(--added); }
-    .validation-count.not-applicable,.validation-outcome.not-applicable { color:var(--muted); }
-    .validation-hidden, .finding-stale { border-left:3px solid currentColor; padding-left:.6rem; }
+    /* Outcomes are annunciator plates: a status fill with black ink, or an
+       outline where nothing needs a look. */
+    .validation-count,.validation-outcome { display:inline-flex; align-items:center; height:20px; padding:0 8px; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
+    :is(.validation-count,.validation-outcome).fail { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
+    :is(.validation-count,.validation-outcome).insufficient { color:var(--on-fill); background:var(--warn-fill); box-shadow:none; }
+    :is(.validation-count,.validation-outcome).pass { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
+    .validation-hidden, .finding-stale { border-left:2px solid currentColor; padding-left:.6rem; }
     .finding-subject-line { display:flex; flex-wrap:wrap; gap:.4rem; margin:.4rem 0; overflow-wrap:anywhere; }
     .finding-subject > rect, .pin-region.finding-subject { stroke-dasharray:4 3; stroke-width:3px; }
     .validation-table td { max-width:38rem; overflow-wrap:anywhere; }
-    .validation-table tbody tr[data-outcome] td:first-child { border-left:4px solid var(--line); }
-    .validation-table tbody tr[data-outcome=fail] { background:color-mix(in srgb,var(--removed) 6%,var(--paper)); }
-    .validation-table tbody tr[data-outcome=fail] td:first-child { border-left-color:var(--removed); }
-    .validation-table tbody tr[data-outcome=insufficient] { background:color-mix(in srgb,var(--changed) 7%,var(--paper)); }
-    .validation-table tbody tr[data-outcome=insufficient] td:first-child { border-left-color:var(--changed); }
-    .validation-table tbody tr[data-outcome=pass] { background:color-mix(in srgb,var(--added) 5%,var(--paper)); }
-    .validation-table tbody tr[data-outcome=pass] td:first-child { border-left-color:var(--added); }
-    .validation-outcome { display:inline-block; border:1px solid currentColor; border-radius:999px; padding:.2rem .45rem; font-weight:700; white-space:nowrap; }
-    .validation-outcome.unrecorded { color:var(--muted); }
-    .validation-detail-row td { padding:0 1rem 1rem 1.4rem; background:var(--paper); border-left:4px solid var(--control-line); }
-    .validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
-    .validation-expansion .finding { padding:.3rem 0 .3rem .8rem; }
+    .validation-table tbody tr[data-outcome] td:first-child { box-shadow:inset 4px 0 var(--line); }
+    .validation-table tbody tr[data-outcome=fail] td:first-child { box-shadow:inset 4px 0 var(--fault-fill); }
+    .validation-table tbody tr[data-outcome=insufficient] td:first-child { box-shadow:inset 4px 0 var(--warn-fill); }
+    .validation-table tbody tr[data-outcome=pass] td:first-child { box-shadow:inset 4px 0 var(--ok-fill); }
+    .validation-detail-row td { padding:0 20px 14px 22px; box-shadow:inset 4px 0 var(--control-line); }
+    .validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); background:var(--ticks),var(--paper); }
+    .validation-expansion .finding { padding:.5rem 0; }
     @media(max-width:800px) {
       body { height:auto; min-height:100vh; }
-      header { gap:.7rem; } #live { margin-left:0; } .appearance { margin-left:auto; }
-      .workspace,.workspace.validation-focus { flex:none; grid-template-columns:1fr; }
-      .sidebar { height:380px; } #results { max-height:120px; } main { min-height:600px; } #components { min-height:450px; }
-      aside { border:0; border-bottom:1px solid var(--line); }
+      .workspace { flex:none; grid-template-columns:1fr; }
+      .tree { height:380px; } #results { max-height:120px; } main { min-height:600px; } #components { min-height:450px; }
     }
   </style>
   <script>
     try {
-      if (localStorage.getItem("pf-theme") === "dark") document.documentElement.dataset.theme = "dark";
+      // Dark is the default, as in the test tooling; light is the reader's choice.
+      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
+      // The sidebar's width and the picture's height, as the reader left them.
+      for (const [key, name] of [["pf-sidebar-width", "--sidebar-width"], ["pf-picture-height", "--picture-height"]]) {
+        const value = Number(localStorage.getItem(key));
+        if (value > 0) document.documentElement.style.setProperty(name, `${value}px`);
+      }
     } catch (_) { /* File previews can run with storage disabled. */ }
   </script>
 </head>
 <body>
-  <header><h1>Pathfinder</h1><p id="summary" role="status">Loading design…</p><span id="live">Offline viewer</span><div class="appearance"><label for="theme">Appearance</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div></header>
-  <p id="build-freshness" role="status" hidden></p>
   <div class="workspace">
-    <aside class="sidebar" aria-label="Instance navigation">
-      <label for="search">Find hardware or nets</label><input id="search" type="search" placeholder="Name, tag, part number, net…"><ul id="results"></ul>
-      <h2>Instances</h2>
+    <aside class="tree" data-region="tree" aria-label="Tree">
+      <input id="search" type="search" placeholder="Search" aria-label="Search"><ul id="results"></ul>
       <div id="tree-scroll"><ul id="instances"></ul></div>
     </aside>
     <main>
-      <div id="comparison" hidden><span id="diff-summary"></span><label><input id="changes-only" type="checkbox"> Hide unchanged</label></div>
-      <div class="toolbar"><nav id="breadcrumb" aria-label="Scope breadcrumb"></nav><button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button id="fit" title="Fit the whole drawing in view">Fit</button><details class="viewer-help"><summary>Help</summary><div class="help-content"><p>Click a component, on a sheet or in the tree, to read it: its physical view and its contact table fill the panel, and the drawing does not change.</p><p>Click a contact — a row in that table, a contact on the physical view, a pin on the sheet — or a wire, to follow its potential. It is marked wherever it goes, in every view, while the rest of the sheet stands back and the tree marks the branches it passes through. Reading other components never disturbs it; Escape clears it.</p><p>The foot of the panel names the potential being followed. That name opens the net's own record.</p><p>Double-click a module or folded connection to open its drawing.</p><p>Scroll to zoom · right-drag to pan · Fit to see the whole drawing.</p><p>Connectivity answers what connects to what; Assembly answers which physical objects are here and how they are arranged. Both are available at every scope, and switching between them keeps your selection and the potential you are following.</p><p>BOM answers what hardware and material this scope contains, including everything nested inside it. It counts only parts the design actually records, once each, and returns you to the drawing you were last reading.</p><p>Validation shows the recorded checks for this scope. Domain, outcome and comparison filters narrow its table; the full-scope verdict remains visible. Finding and BOM row selections do not follow a potential. Locate/Open navigate to their subjects explicitly. A failed live build keeps the last good graph visibly stale.</p><p>The domain toggles are independent, and both may be off. In Connectivity that hides the connections themselves. In Assembly it only quietens the wiring: a housing still occupies its space whether or not its connections are shown. In the BOM they narrow the rows, never the scope: unclassified material stays listed and the full-scope total stays beside the filtered count.</p><p>A filled dot marks where wires connect; wires that cross without a dot are not connected.</p></div></details></div>
-      <div class="view-toolbar">
-        <span class="control-group" role="group" aria-labelledby="view-label"><span class="control-label" id="view-label">View</span><span id="view-choices" role="group" aria-label="Drawing"></span><span class="view-track"><button id="bom-choice" data-view-choice="bom" class="toolbar-choice" aria-pressed="false">BOM</button><button id="validation-choice" data-view-choice="validation" class="toolbar-choice" aria-pressed="false">Validation</button></span></span>
-        <span class="control-group"><span class="control-label" id="domain-label">Domains</span><span id="domain-choices" role="group" aria-labelledby="domain-label"></span></span>
-        <span id="view-context"></span>
+      <div class="toolbar" data-region="toolbar">
+        <nav id="breadcrumb" aria-label="Scope"></nav>
+        <span id="view-choices" class="switch" role="group" aria-label="View"></span>
+        <span id="domain-choices" class="switch" role="group" aria-label="Domain" hidden></span>
+        <span id="zoom" class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></span>
       </div>
-      <p id="view-notice" role="status" hidden><span id="view-hidden"></span><button id="show-all-domains" class="link">Show all domains</button></p>
-      <div class="legend" id="drawing-legend"><span class="legend-domain electrical">Electrical</span><span class="legend-domain fluidic">Fluidic</span><span class="legend-domain logical" id="legend-logical" hidden>No conductor authored</span><span class="legend-domain route" id="legend-route" hidden>Harness bundle</span><span class="legend-carrier harness" id="legend-harness" hidden>Harness</span><span class="legend-carrier wiring" id="legend-wiring" hidden>Cable</span><span class="legend-carrier pipe" id="legend-pipe" hidden>Pipe</span><span id="comparison-legend" hidden><span class="added">+ Added</span><span class="removed">− Removed</span><span class="changed">~ Changed</span></span></div>
-      <section id="components" aria-label="Drawing"><div id="view-empty" hidden><p id="view-empty-text"></p><span id="view-empty-actions"></span></div><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Connected hardware"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
-      <section id="report" aria-label="Scoped report" tabindex="0" hidden></section>
-      <p id="layout-status" role="status" hidden>Laying out graph…</p>
+      <div class="drawing" data-region="drawing">
+        <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
+        <section id="report" aria-label="Report" tabindex="0" hidden></section>
+      </div>
     </main>
-    <aside class="inspector" aria-label="Selection">
-      <section id="preview" hidden aria-label="Physical views">
-        <div id="preview-choices" role="group" aria-label="Choose a view"></div>
-        <div id="preview-frame"><svg id="preview-canvas" role="img"></svg></div>
-        <details class="hint"><summary>Representation details</summary><p id="preview-note"></p></details>
-      </section>
-      <div id="detail-scroll">
-        <h2 id="detail-title">Selection</h2><div id="detail"></div>
-      </div>
-      <p id="highlight-status" role="status" hidden><span id="highlight-summary"></span><button id="clear" class="link">Clear</button></p>
+    <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Selection">
+      <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
+      <header id="identity" class="zone" data-zone="identity"></header>
+      <section id="picture" class="zone" data-zone="picture" hidden><div id="picture-bar"><div id="picture-tabs" role="tablist"></div><button id="picture-fit" type="button">Fit</button></div><div id="picture-frame"></div><div id="picture-edge" class="edge-handle" role="separator" aria-orientation="horizontal" aria-label="Picture height"></div></section>
+      <section id="tabs" class="zone" data-zone="tabs" hidden><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
     </aside>
   </div>
+  <footer class="bottom-bar" data-region="bottom" aria-label="State">
+    <span id="followed" hidden><span id="followed-name"></span><button id="trace-open" type="button">Trace</button><button id="stop" type="button">Stop</button></span>
+    <span id="finding-counts"><button id="count-fail" class="count fail" type="button"></button><button id="count-insufficient" class="count insufficient" type="button"></button></span>
+    <span id="freshness"></span>
+    <button id="theme" type="button" class="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
+  </footer>
+  <dialog id="trace" aria-labelledby="trace-name"><div class="trace-head"><span id="trace-name"></span><button id="trace-close" type="button">Close</button></div>
+    <table class="pin-table"><thead><tr><th scope="col">Part</th><th scope="col">Pin</th><th scope="col">Net</th></tr></thead><tbody id="trace-rows"></tbody></table></dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <!-- ELK.js 0.10.0, Eclipse Public License 2.0. Source: https://github.com/kieler/elkjs/tree/0.10.0

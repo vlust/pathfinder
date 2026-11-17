@@ -175,17 +175,18 @@ const PF = (() => {
       const [x,y] = part.def.anchors[name];
       return ["WEST","EAST"].includes(anchorSide(part.def,x,y));
     }));
-    // Separate lanes keep extensions from crossing another representation. For
-    // drawings with top/bottom anchors, separate both axes to reserve those lanes.
+    // The schematic draws one domain at a time, so the representations share
+    // one place rather than standing in lanes side by side: each starts at
+    // the same corner (centred across, where its anchors are all on the
+    // sides), and the box is as large as the larger of them. Whichever domain
+    // is shown fills the box, and the box stands where it stands in both.
     const marginX = Math.max(24,...parts.flatMap(p=>p.sockets.map(s=>Math.min((s.physicalName || s.name).length,28)*6+16)));
     const widest = Math.max(...parts.map(p=>p.def.width));
-    let offsetX = marginX, offsetY = 32;
     for (const part of parts) {
-      part.x = offsetX + (vertical ? (widest-part.def.width)/2 : 0); part.y = offsetY;
-      offsetY += part.def.height + 40;
-      if (!vertical) offsetX += part.def.width + 40;
+      part.x = marginX + (vertical ? (widest-part.def.width)/2 : 0); part.y = 32;
     }
-    const width = Math.max(...parts.map(p=>p.x+p.def.width)) + marginX, height = offsetY - 16;
+    const width = Math.max(...parts.map(p=>p.x+p.def.width)) + marginX;
+    const height = 32 + Math.max(...parts.map(p=>p.def.height)) + 24;
     const anchors = {}, bindings = new Map(), sides = new Map();
     for (const part of parts) {
       part.extensions = [];
@@ -522,23 +523,6 @@ const PF = (() => {
     const names = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
     return [...names].filter(name => stable(before?.[name]) !== stable(after?.[name])).sort();
   }
-  // What kind of conductor an instance is, in the words its sheet used.
-  const conductorKind = (idx, path) => {
-    const instance = idx.instances.get(path);
-    return shown(instance).kind || aspects(instance).part?.kind || null;
-  };
-  // The individual conductors a connection carries, with the physical facts the
-  // build already holds. A connection never invents continuity: rows come from
-  // its own conductors, or from its nets when nothing physical carries them.
-  function conductors(idx, edge, scope) {
-    const label = net => netName(idx, net, scope).replace(/^io\./, "");
-    if (edge.conductors.length) return edge.conductors.map(path => {
-      const conductor = idx.conductors.get(path), nets = [conductor.a.net, conductor.b.net];
-      return {name: circuitName(idx, nets.map(label), nets, scope), conductor: path,
-        kind: conductorKind(idx, path), attrs: conductor.attributes || {}, nets};
-    });
-    return edge.nets.map(net => ({name: label(net), conductor: null, kind: null, attrs: {}, nets: [net]}));
-  }
   // Instances by name, tag, part number or what they are, and the nets
   // between parts by name. A part's own nets are found through the part.
   function search(idx, query) {
@@ -552,17 +536,17 @@ const PF = (() => {
     ];
   }
   // Leads are the finest physical granularity a drawing can show: one contact
-  // carrying one net, named as the io records it. Bundles are only re-formed
-  // where a connection leaves the product being drawn.
+  // carrying one net, named as the io records it.
   const ioLeads = (idx, instance) => Object.entries(instance?.io || {})
     .map(([name, net]) => ({name, net, field: ioField(name)}));
-  // The interface an io was declared with, where the sheet declared one.
-  const fieldInterface = (idx, instance, field) => aspects(instance)["pf.io"]?.[field]?.type || null;
   const localName = path => String(path).split("/").at(-1);
   // The circuit a conductor belongs to: the field both of its contacts agree on,
   // so `back.rtd1_p` meeting `a.rtd1_p` reads as `rtd1_p`. Contacts that disagree
   // fall back to the net's own name rather than inventing a shared circuit.
+  // Contacts naming the same field in full keep it whole, so the cabinet's
+  // `analog.c1` and `actuators.c1` stay two circuits on the overview.
   function circuitName(idx, contacts, nets, scope) {
+    if (contacts[0] && String(contacts[0]) === String(contacts[1])) return String(contacts[0]);
     const [a, b] = contacts.map(name => String(name).split(".").at(-1));
     if (a && a === b) return a;
     return netName(idx, nets[0], scope).replace(/^io\./, "");
@@ -599,11 +583,10 @@ const PF = (() => {
   }
   // A part's own nets at or under a path.
   const joinsWithin = (idx, path) => [...idx.joins].filter(([id]) => within(idx.nets.get(id).owner, path));
-  // A conductor is a connection: one circuit between two ends, a component
+  // A wire or a core is a line: one circuit between two ends, a component
   // with two pins; how its ends are finished is a termination, not a part
-  // of it. A bundle of conductors, a
-  // cable, is a connection where it links exactly two things and a place
-  // otherwise. An author's `draw` overrides either. An assembly is never
+  // of it. A cable is drawn as its cores where it links exactly two things,
+  // and as a place otherwise. An author's `draw` overrides either. An assembly is never
   // folded away by this rule: a harness is a body in the drawing that answers
   // connectivity.
   function foldsIntoConnection(idx, child, touching) {
@@ -893,28 +876,20 @@ const PF = (() => {
       });
       runs.push({a: ends[0], b: ends[1], nets, owner, conductor});
     }
-    // Products keep their connections bundled: their internals are not on this
-    // sheet, so an eight-core link to one of them is one connection, not eight.
-    // The sheet's own boundary is not a product: a harness drawing should show
-    // every core arriving at its leads, not one thick line leaving the page.
-    const product = box => !box?.boundary && !!aspects(box?.instance).assembly;
-    const bundled = new Set();
-    for (const [net, group] of byNet) if (group.some(lead => product(byId.get(lead.box)))) bundled.add(net);
-    for (const run of runs) if (run.nets.some(net => bundled.has(net))) for (const net of run.nets) bundled.add(net);
+    // Every sheet draws alike, whatever is inside the boxes: a drawn pin is
+    // one lead, on one net, and a line is one wire or core, or one net where
+    // nothing physical is drawn carrying it.
     const sockets = new Map();
     function contact(lead) {
-      const box = byId.get(lead.box), aggregate = bundled.has(lead.net);
-      const id = `socket:${lead.box}:${aggregate ? lead.field : lead.name}`;
+      const box = byId.get(lead.box), id = `socket:${lead.box}:${lead.name}`;
       if (!sockets.has(id)) {
-        const socket = {id, box: lead.box, name: aggregate ? lead.field : lead.name, nets: [], ports: [], bundle: null,
+        const socket = {id, box: lead.box, name: lead.name, nets: [], ports: [],
           domain: idx.nets.get(lead.net)?.domain || "electrical"};
         sockets.set(id, socket); box.sockets.push(socket);
       }
       const socket = sockets.get(id);
       if (!socket.nets.includes(lead.net)) socket.nets.push(lead.net);
       if (lead.port && !socket.ports.includes(lead.port)) socket.ports.push(lead.port);
-      if (aggregate && socket.nets.length > 1)
-        socket.bundle = (box.instance && fieldInterface(idx, box.instance, lead.field)) || lead.field;
       return socket;
     }
     const edges = new Map();
@@ -924,10 +899,9 @@ const PF = (() => {
       const domain = idx.nets.get(run.nets[0])?.domain;
       const key = JSON.stringify([[a.id, b.id].sort(), run.owner || "net", domain]);
       if (!edges.has(key)) edges.set(key, {id: `edge:${edges.size}`, a: a.id, b: b.id, nets: [], conductors: [],
-        material: 0, owner: run.owner || null, contacts: [run.a.name, run.b.name], domain});
+        owner: run.owner || null, contacts: [run.a.name, run.b.name], domain});
       const edge = edges.get(key);
       edge.nets.push(...run.nets);
-      if (run.owner) edge.material += 1;
       if (run.conductor) edge.conductors.push(run.conductor);
     }
     // A component that stays a place keeps every pin it has. A spare terminal
@@ -941,50 +915,16 @@ const PF = (() => {
     }
     for (const item of edges.values()) {
       item.nets = [...new Set(item.nets)];
-      item.bundle = sockets.get(item.a).bundle || sockets.get(item.b).bundle;
-      // How many circuits the connection is: one per run of material, or
-      // one per net where nothing physical carries it.
-      item.count = item.material || item.nets.length;
       if (item.owner) {
         const instance = idx.instances.get(item.owner);
         item.carrier = instance?.parent && folded.has(instance.parent) ? instance.parent : item.owner;
       }
     }
-    // An interface is one drawing pin only while it stays bundled. If its
-    // conductors are drawn separately, give each net its own endpoint; sharing
-    // a pin would let the router draw different potentials as a joined trunk.
-    for (const socket of [...sockets.values()]) {
-      if (!socket.bundle) continue;
-      const incident = [...edges.values()].filter(edge=>edge.a===socket.id || edge.b===socket.id);
-      if (!incident.length || incident.some(edge=>edge.count!==1)) continue;
-      const endpoints = incident.map(edge=>({edge,nets:socket.nets.filter(net=>edge.nets.includes(net))}));
-      if (endpoints.some(end=>end.nets.length!==1)) continue;
-      const nets = [...new Set(endpoints.flatMap(end=>end.nets))];
-      if (nets.length < 2) continue;
-      const box = byId.get(socket.box), replacements = new Map();
-      for (const net of nets) {
-        const lead = leads.find(lead=>lead.box===socket.box && lead.net===net);
-        const name = lead?.name || idx.nets.get(net)?.name || net;
-        const pin = {...socket,id:`${socket.id}:net:${net}`,name,label:name,nets:[net],bundle:null,
-          ports:socket.ports.filter(id=>idx.ports.get(id)?.net===net)};
-        replacements.set(net,pin); sockets.set(pin.id,pin);
-      }
-      box.sockets.splice(box.sockets.indexOf(socket),1,...replacements.values());
-      sockets.delete(socket.id);
-      for (const {edge,nets:[net]} of endpoints) {
-        if (edge.a===socket.id) edge.a=replacements.get(net).id;
-        if (edge.b===socket.id) edge.b=replacements.get(net).id;
-      }
-    }
-    for (const edge of edges.values()) if (edge.count===1) edge.bundle=null;
     const carried = new Map();
     for (const item of edges.values()) if (item.carrier) carried.set(item.carrier, (carried.get(item.carrier) || 0) + 1);
     for (const item of edges.values()) {
       const circuit = circuitName(idx, item.contacts, item.nets, scope), name = item.carrier ? localName(item.carrier) : null;
-      const a = sockets.get(item.a), b = sockets.get(item.b);
-      const interfaceName = a.name === b.name ? a.name : null;
-      if (item.count > 1) item.label = [name || interfaceName, `${item.count} connections`].filter(Boolean).join(" · ");
-      else if (name) item.label = carried.get(item.carrier) > 1 ? `${name} · ${circuit}` : name;
+      if (name) item.label = carried.get(item.carrier) > 1 ? `${name} · ${circuit}` : name;
       else item.label = circuit || item.nets[0];
     }
     // Keep logical socket names for interface grouping and symbol bindings.
@@ -992,7 +932,7 @@ const PF = (() => {
     // never from a symbol row or from the transitive electrical potential.
     for (const socket of sockets.values()) {
       const box = byId.get(socket.box);
-      if (!box.instance || socket.bundle || socket.domain !== 'electrical' || box.boundary) continue;
+      if (!box.instance || socket.domain !== 'electrical' || box.boundary) continue;
       const owner = box.instance.path;
       const ports = idx.design.ports.filter(p => within(p.instance, owner) && socket.nets.includes(p.net));
       socket.physicalPorts = ports.map(p => p.id);
@@ -1120,15 +1060,12 @@ const PF = (() => {
     const code=value.trim().toUpperCase().replace(/[\s/+-]/g,'');
     const parts=code.match(/.{2}/g) || [];
     if (code.length % 2 || !parts.length || parts.length > 3 || parts.some(p=>!wireSwatches[p]))
-      return {colours:[],label:`Unrecognized wire colour: ${value}`};
+      return {colours:[],label:`Unrecognized colour: ${value}`};
     return {colours:parts.map(p=>wireSwatches[p]),inks:parts.map(p=>`var(--wire-${p},${wireSwatches[p]})`),label:parts.join('/')};
   }
-  // The colour a connection is drawn in: the insulation colour its one
-  // conductor records. Several conductors are not one colour, and a net that
-  // no conductor carries has none.
+  // The colour a line is drawn in: the insulation colour of the wire or
+  // core it is. A net that no conductor carries has none.
   function edgeColour(idx, edge) {
-    if (edge.count > 1 || edge.conductors.length > 1)
-      return {colours:[],label:'Multiple conductors — expand to inspect colours'};
     const colourOf = conductor => wireColour(conductor?.attributes?.colour);
     if (edge.conductors.length) return colourOf(idx.conductors.get(edge.conductors[0]));
     // A termination stub may inherit the colour of the one adjacent conductor
@@ -1142,7 +1079,7 @@ const PF = (() => {
   return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
     DOMAINS, domainSet, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedContacts, interconnect,
     symbolViewForDomains, initialDomains, projectSchematic, identity, doc, sourceOf, presented, instanceDomains,
-    paragraphs, changedKeys, conductors, conductorKind, circuitName, symbolFor, placeSymbol, anchorSide, views,
+    paragraphs, changedKeys, circuitName, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf};
 })();
 if (typeof module !== "undefined") module.exports = PF;

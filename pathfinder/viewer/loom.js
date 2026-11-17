@@ -11,7 +11,7 @@
  * read back out of the drawing.
  */
 const PFLoom = (() => {
-  const {svg, activate, short, localName, quantity} = PFUI;
+  const {svg, activate, short, localName, quantity, CHANGES, said} = PFUI;
   const MARGIN = 120, BAND = 8;
   // How much sheet a placed body would like: room for its name, and for its
   // face where the component has one. None of these is a dimension of a part,
@@ -117,18 +117,26 @@ const PFLoom = (() => {
     sleeve: {box: [-16, -10, 16, 10], tip: 16, centred: true, draw: () => [
       svg("rect", {x: -16, y: -9, width: 32, height: 18, rx: 4, class: "loom-boot"}),
       ...[-8, 0, 8].map(x => svg("path", {d: `M${x},-9 V9`, class: "loom-rib"}))]},
+    // A conductor's own end leaving the run, landed elsewhere: the lead and
+    // its stripped tip, nothing a reader could take for a housing.
+    end: {box: [-2, -4, 24, 4], tip: 24, draw: () => [
+      svg("path", {d: "M0,0 H15", class: "loom-lead"}),
+      svg("path", {d: "M15,0 H23", class: "loom-bare"})]},
     part: {box: [-14, -11, 14, 11], tip: 14, centred: true, draw: () => [
       svg("rect", {x: -14, y: -11, width: 28, height: 22, rx: 4, class: "loom-shell"})]},
   };
   function glyphOf(merged, point, body) {
     const placed = merged.instances.get(point.instance);
+    if (merged.conductors.has(point.instance)) return "end";
     const kind = [PF.identity(placed).type, placed?.aspects?.part?.kind]
       .filter(Boolean).join(" ").toLowerCase();
     if (/splice/.test(kind)) return "splice";
-    if (/ring|lug|eyelet|spade|fork|stud|earth|ground/.test(kind)) return "ring";
+    // A part with a mating face is a connector, whatever its kind's words
+    // happen to contain ("pluggable" holds "lug").
+    if (body.representation || /connector|plug|receptacle|header|housing/.test(kind)) return "connector";
+    if (/\bring|\blug|eyelet|spade|fork|stud|earth|ground/.test(kind)) return "ring";
     if (/ferrule|lead/.test(kind)) return "leads";
     if (/sleeve|shrink|boot|grommet|conduit|clip|tie/.test(kind)) return "sleeve";
-    if (body.representation || /connector|plug|receptacle|header|housing/.test(kind)) return "connector";
     if (/cable|cord/.test(kind)) return "cable";
     return "part";
   }
@@ -197,7 +205,6 @@ const PFLoom = (() => {
     const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
-    ctx.empty("");
     const {bounds} = loom;
     // A routed loom draws its parts as small side views, so the authored
     // arrangement is drawn as it is. Cards with faces need the room `sized` finds.
@@ -256,9 +263,11 @@ const PFLoom = (() => {
       // run of harness has width on the sheet, and a line has none to aim at.
       const [nx, ny] = [normal[0] * 14, normal[1] * 14];
       const band = `M ${x1 + nx} ${y1 + ny} L ${x2 + nx} ${y2 + ny} L ${x2 - nx} ${y2 - ny} L ${x1 - nx} ${y1 - ny} Z`;
+      // A section carries cables and single wires; each is counted by its word.
+      const members = section.carries || [], wires = members.filter(path => merged.conductors.has(path)).length;
       const hit = svg("path", {d: band, class: "route-hit",
-        "aria-label": `Route ${section.id} · ${(section.carries || []).length} cables · ${section.length ? quantity(section.length) : "length not authored"}`});
-      activate(hit, () => ctx.selectAspect({kind: "section", id: section.id, section}));
+        "aria-label": `Route ${section.id} · ${members.length - wires} cables · ${wires} wires · ${section.length ? quantity(section.length) : "length not authored"}`});
+      activate(hit, () => ctx.selectSection(scope, section.id));
       group.appendChild(hit);
       // The length is what a formboard is read for, so it leads, set along
       // the run and turned to stay upright; the run's name follows it, quieter.
@@ -275,21 +284,22 @@ const PFLoom = (() => {
       // letting the caption reach under the boot or part at either end.
       if (measure.length * 6.6 + 7 + name.length * 6 <= length - 44)
         caption.appendChild(svg("tspan", {class: "route-name", dx: 7}, name));
-      caption.addEventListener("click", () => ctx.selectAspect({kind: "section", id: section.id, section}));
+      caption.addEventListener("click", () => ctx.selectSection(scope, section.id));
       // Captions are laid over everything else, so a boot or a part at the
       // end of a short run never covers the length it is read for.
       const captionGroup = svg("g", {"data-section-caption": section.id, class: followed.length || chosen ? "on-trace" : ""});
       captionGroup.appendChild(caption);
       captions.push(captionGroup);
-      group.appendChild(svg("title", {}, `${section.id}\n${(section.carries || []).map(localName).join(", ") || "carries nothing"}`));
+      group.appendChild(svg("title", {}, said(`${section.id} · Harness bundle`,
+        (section.carries || []).map(localName).join(", ") || "carries nothing")));
       canvas.appendChild(group);
     }
 
     for (const point of loom.points) {
       const [x, y] = at(point);
       if (point.kind === "branch") {
-        const chosen = ctx.selected.kind === "branch" && ctx.selected.id === point.id;
-        const group = svg("g", {"data-branch": point.id, class: chosen ? "on-trace" : ""});
+        const chosen = false;
+        const group = svg("g", {"data-branch": point.id});
         const directions = loom.sections.filter(one => one.from && one.to && (one.from === point || one.to === point))
           .map(one => { const [ox, oy] = at(one.from === point ? one.to : one.from), length = Math.hypot(ox - x, oy - y) || 1;
             return [(ox - x) / length, (oy - y) / length]; });
@@ -301,7 +311,6 @@ const PFLoom = (() => {
           shape.appendChild(svg("rect", {x: part.from, y: -part.thick / 2, width: part.to - part.from, height: part.thick, rx: 3,
             class: layer, transform: `translate(${x},${y}) rotate(${part.angle})`}));
         shape.appendChild(svg("title", {}, `${point.label || point.id}\nThe bundle divides here; the conductors do not.`));
-        activate(shape, () => ctx.selectAspect({kind: "branch", id: point.id, point}));
         shape.setAttribute("aria-label", `Breakout ${point.label || point.id}`);
         group.append(shape, svg("text", {...branchCaption(directions, x, y), class: "route-point-label"},
           short(point.label || point.id, 24)));
@@ -331,9 +340,10 @@ const PFLoom = (() => {
         const {dir, inline} = facing(loom.sections, point, at);
         const centred = glyph.centred || inline;
         const shift = centred && !glyph.centred ? -(glyph.box[0] + glyph.box[2]) / 2 : 0;
-        // Opening the part opens what it shows: the connector, not the
-        // module wrapped around it, which has no drawing of its own.
-        const group = svg("g", {"data-placed": point.instance, "data-glyph": kind, "data-open": subject,
+        // A module at the end of a run (a cable's flying-lead end) is
+        // entered by a double click.
+        const group = svg("g", {"data-placed": point.instance, "data-glyph": kind,
+          ...(placed?.kind === "module" ? {"data-open": point.instance} : {}),
           transform: `translate(${x},${y})`, class: followed || chosen ? "on-trace" : ""});
         const art = svg("g", {transform: `rotate(${Math.atan2(dir[1], dir[0]) * 180 / Math.PI}) translate(${shift},0)`});
         const [x0, y0, x1, y1] = glyph.box, pad = 5;
@@ -341,7 +351,7 @@ const PFLoom = (() => {
         // underneath is only the picture of the part.
         const frame = svg("rect", {x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad, rx: 5,
           class: `box route-placement glyph ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${chosen ? "selected" : ""}`});
-        activate(frame, () => ctx.select("instances", subject));
+        activate(frame, () => ctx.pick("instances", subject));
         frame.setAttribute("aria-label", `${subject} · ${kindOf}`);
         const picture = svg("g", {class: `loom-glyph ${followed ? "highlight" : ""}`});
         picture.append(...glyph.draw());
@@ -353,20 +363,22 @@ const PFLoom = (() => {
         const anchor = across ? (dir[0] > 0 ? "start" : "end") : "middle";
         const lines = across ? [cy - 1, cy + 13] : dir[1] > 0 ? [cy + 11, cy + 25] : [cy - 17, cy - 3];
         const name = svg("text", {x: cx, y: lines[0], "text-anchor": anchor, class: "route-part-name"}, short(localName(point.instance), 22));
-        name.addEventListener("click", () => ctx.select("instances", subject));
+        name.addEventListener("click", () => ctx.pick("instances", subject));
         group.append(art, name,
           svg("text", {x: cx, y: lines[1], "text-anchor": anchor, class: "route-part-type"}, short(point.label || kindOf, 30)),
-          svg("title", {}, `${point.instance}\n${identity.type}`));
+          svg("title", {}, said(point.instance, identity.type, CHANGES[ctx.mark("instances", point.instance)])));
         canvas.appendChild(group);
         continue;
       }
-      // The whole card opens, its face included, on the part the face is of.
-      const group = svg("g", {"data-placed": point.instance, "data-open": representation ? facePath : point.instance,
+      // A card, its face included, selects the part; a module's card enters
+      // it on a double click.
+      const group = svg("g", {"data-placed": point.instance,
+        ...(placed?.kind === "module" ? {"data-open": point.instance} : {}),
         transform: `translate(${x},${y}) rotate(${point.rotation || 0})`,
         class: followed || selected ? "on-trace" : ""});
-      const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h, rx: 4,
+      const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h, rx: 0,
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
-      activate(rect, () => ctx.select("instances", point.instance));
+      activate(rect, () => ctx.pick("instances", point.instance));
       rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);
       // A body squeezed by its neighbours gives up what it can spare, in the
       // order a reader can spare it: the face goes before the type, and the
@@ -379,12 +391,14 @@ const PFLoom = (() => {
         svg("text", {x: 0, y: -h / 2 + 31, "text-anchor": "middle", class: "node-subtitle"},
           fits(point.label || identity.type, w - 14, SUBTITLE)));
       group.appendChild(
-        svg("title", {}, `${point.instance}\n${identity.type}${point.rotation ? `\nRotated ${point.rotation}°` : ""}`));
+        svg("title", {}, said(point.instance, identity.type, point.rotation ? `Rotated ${point.rotation}°` : "",
+          CHANGES[ctx.mark("instances", point.instance)])));
       if (representation && h >= 86 && w >= 56) {
         const face = svg("svg", {x: -w / 2 + 12, y: -h / 2 + 42, width: w - 24, height: h - 52,
           viewBox: `0 0 ${representation.width} ${representation.height}`,
           "aria-label": `${representation.label} of ${facePath}`, "data-representation": representation.id});
         PFInspector.drawPhysical(ctx, face, representation, facePath, {idx: merged, filterDomains: true});
+        face.addEventListener("click", () => ctx.pick("instances", point.instance));
         face.appendChild(svg("title", {}, representation.source || "Authored component representation"));
         group.appendChild(face);
       }
@@ -393,24 +407,6 @@ const PFLoom = (() => {
 
     canvas.append(...captions);
 
-    // Only what is hidden for now belongs beside the drawing.
-    const notices = [];
-    if (!ctx.domains.size) notices.push("No connection domains selected; physical hardware remains visible.");
-    const hiddenPorts = [...ctx.highlight.ports].filter(id => {
-      const port = traced?.ports.get(id);
-      return port && PF.within(port.instance, scope) && !ctx.domains.has(port.domain);
-    }).length;
-    if (provider !== "loom" && hiddenPorts)
-      notices.push(`${hiddenPorts} followed contacts are in a hidden domain`);
-    if (hiddenConductors) notices.push(
-      `${hiddenConductors} followed conductors run through this loom in a hidden domain`);
-    if (!sameSnapshot && ctx.highlight.ports.size)
-      notices.push("The followed potential belongs to another snapshot; its overlay is not shown on this layout.");
-    if (!loom.points.length) ctx.empty(capability.unplaced?.length
-      ? "No component placements recorded in this layout."
-      : "This authored layout contains no placements or routes.");
-    ctx.notice(notices.join(" · "));
-    ctx.status("");
     ctx.finish(ticket, {view: "layout", provider, availability: capability.availability,
       sections: String(loom.sections.length)});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll:true});

@@ -61,7 +61,7 @@ test('crossings mark authored joins with dots and leave every other crossing pla
   const context = {PFUI:{cachedLayout:()=>null}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./schematic.js',import.meta.url),'utf8'),context);
   const {crossings} = context.module.exports;
-  const edge = (id,nets) => ({id,nets,domain:'electrical',count:1});
+  const edge = (id,nets) => ({id,nets,domain:'electrical'});
   const a = edge('a',['shared']), b = edge('b',['other']);
   const route = (id,points) => ({id,sections:[{startPoint:points[0],bendPoints:points.slice(1,-1),endPoint:points.at(-1)}]});
   const horizontal = route('a',[{x:0,y:20},{x:80,y:20}]);
@@ -77,11 +77,9 @@ test('crossings mark authored joins with dots and leave every other crossing pla
   assert.deepEqual([result.junctions[0].x,result.junctions[0].y],[40,20]);
   const branch = route('b',[{x:0,y:20},{x:40,y:20},{x:40,y:40}]);
   assert.equal(crossings([horizontal,branch],map).junctions.length,1,'shared trunk gets a dot at the branch');
-  b.bundle = 'multi';
-  assert.equal(crossings([horizontal,vertical],map).junctions.length,0,'a bundle is not one joined conductor');
-  b.bundle = null; b.nets = ['other'];
+  b.nets = ['other'];
   const bend = route('a',[{x:0,y:20},{x:40,y:20},{x:40,y:60}]);
-  assert.match(crossings([bend,vertical],map).paths.get(bend.sections[0]),/L32,20 Q40,20 40,28/,'a corner is eased');
+  assert.match(crossings([bend,vertical],map).paths.get(bend.sections[0]),/L26,20 Q40,20 40,34/,'a corner is eased on a wide bend');
 });
 
 // A potential is the derived node: every net a part's own net joins. The
@@ -101,35 +99,37 @@ test('derived potentials span cabinet, contacts, harness, terminals, and field c
   assert.equal(node('plant/PR-100:outlet').id,node('plant/FV-201:a').id,'a tube joins the ports at its ends');
 });
 
-test('drawings unfold conductors inside a product and bundle only where a connection leaves one',()=>{
+test('every sheet draws one line per wire or core and one pin per net, the overview included',()=>{
   const view=PF.project(idx,'plant');
   assert(view.boxes.some(b=>b.id==='plant/CAB-1'));
-  assert(!view.boxes.some(b=>b.id==='plant/W101'),'a cable linking exactly two things folds into a connection');
+  assert(!view.boxes.some(b=>b.id==='plant/W101'),'a cable linking exactly two things folds into its cores');
   assert(!view.boxes.some(b=>b.id==='plant/L-001'));
   for(const e of view.edges) assert(view.sockets.has(e.a)&&view.sockets.has(e.b));
-  const harness=view.edges.filter(e=>e.bundle==='Field' && e.count===8);
-  assert.equal(harness.length,2,'cabinet and junction box each reach the harness as one bundled connection');
-  assert.deepEqual([harness[0].count,harness[0].bundle],[8,'Field']);
+  // Nothing is bundled where a line reaches an assembly drawn elsewhere: the
+  // cabinet and the junction box reach the harness one net at a time.
+  for(const sheet of ['plant','plant/CAB-1','plant/W-FIELD-1','plant/JB-1']) {
+    const drawn=PF.project(idx,sheet);
+    assert([...drawn.sockets.values()].every(s=>s.nets.length===1),`${sheet}: a drawn pin is one net`);
+    assert(drawn.edges.every(e=>e.conductors.length<=1&&(e.conductors.length===1||e.nets.length===1)),
+      `${sheet}: a line is one wire or core, or one net`);
+  }
+  const harness=view.edges.filter(e=>[e.a,e.b].some(id=>view.sockets.get(id).box==='plant/W-FIELD-1'));
+  assert.equal(harness.length,16,'cabinet and junction box each reach the harness by eight lines');
   // Every field cable lands on component pins at both ends, so each is drawn
-  // wire by wire and named after the interface field it carries. A bundle is
-  // re-formed only where a connection reaches a product drawn elsewhere, as the
-  // harness above does. The probe is drawn no differently from the transmitter.
+  // core by core and named after the circuit it carries.
   for(const carrier of ['plant/W101','plant/W102','plant/W103','plant/W104']) {
-    const wires=view.edges.filter(e=>e.carrier===carrier);
-    assert.equal(wires.length,2,`${carrier} draws both of its wires`);
-    assert(wires.every(e=>e.count===1&&e.label.startsWith(carrier.split('/')[1]+' · ')));
-    for (const wire of wires) for (const id of [wire.a,wire.b])
-      assert.equal(view.sockets.get(id).nets.length,1,`${carrier}: separate conductors never share a bundled pin`);
-    assert.equal(new Set(wires.flatMap(wire=>[wire.a,wire.b])).size,4,`${carrier}: each of the two wires has its own endpoints`);
+    const cores=view.edges.filter(e=>e.carrier===carrier);
+    assert.equal(cores.length,2,`${carrier} draws both of its cores`);
+    assert(cores.every(e=>e.label.startsWith(carrier.split('/')[1]+' · ')));
+    assert.equal(new Set(cores.flatMap(core=>[core.a,core.b])).size,4,`${carrier}: each of the two cores has its own endpoints`);
   }
   const tube=view.edges.find(e=>e.carrier==='plant/L-001');
-  assert.deepEqual([tube.label,tube.count,tube.domain],['L-001',1,'fluidic']);
+  assert.deepEqual([tube.label,tube.domain],['L-001','fluidic']);
 
   const cabinet=PF.project(idx,'plant/CAB-1');
   assert(cabinet.boxes.some(b=>b.boundary));
   assert(cabinet.boxes.some(b=>b.id==='plant/CAB-1/X1'),'a terminal strip is a place, not a connection');
-  assert(cabinet.edges.every(e=>e.count===1),'cabinet wiring is drawn conductor by conductor');
-  assert(cabinet.edges.every(e=>!e.bundle&&!/wires/.test(e.label)),'individual wires never carry an interface name');
+  assert(cabinet.edges.every(e=>!/wires/.test(e.label)),'a wire never carries an interface name');
   // A connector's physical pin (`face.7`) names no circuit, so every wire
   // reaching one is named after its net; on either side of a terminal the two
   // wires keep their own names at one potential.
@@ -144,7 +144,7 @@ test('drawings unfold conductors inside a product and bundle only where a connec
   assert(!harnessView.boxes.some(b=>b.id==='plant/W-FIELD-1/W1'));
   const cores=harnessView.edges.filter(e=>e.carrier==='plant/W-FIELD-1/W1');
   assert.equal(cores.length,8,'every core of the harness cable is its own line');
-  assert(cores.every(e=>e.count===1&&e.label.startsWith('W1 · ')));
+  assert(cores.every(e=>e.label.startsWith('W1 · ')));
   assert.equal(harnessView.edges.length,16,'8 leads in, 8 cores out to the leads');
   assert(cores.every(e=>e.b.startsWith('socket:@boundary:jb:')),'each core is itself a lead: its crimped end is a termination, not a place');
   assert.deepEqual(harnessView.boxes.filter(b=>!b.boundary).map(b=>b.id),['plant/W-FIELD-1/X1']);
@@ -156,22 +156,6 @@ test('drawings unfold conductors inside a product and bundle only where a connec
 
   const junction=PF.project(idx,'plant/JB-1');
   assert(junction.boxes.some(b=>b.id==='plant/JB-1/X2'),'a strip wired only to the sheet edge stays a box');
-  assert(junction.edges.every(e=>e.count===1));
-});
-
-test('a connection lists the physical conductors it carries',()=>{
-  const view=PF.project(idx,'plant');
-  const rows=view.edges.filter(e=>e.carrier==='plant/W101').flatMap(edge=>PF.conductors(idx,edge));
-  assert.deepEqual(rows.map(r=>r.name).sort(),['n','p']);
-  assert.equal(rows[0].kind,'core');
-  assert.equal(rows[0].attrs.gauge.unit,'mm2');
-  assert(rows[0].attrs.colour);
-  assert(rows.every(r=>r.nets.length===2&&r.nets.every(net=>idx.nets.has(net))));
-  const bundleOnly=view.edges.find(e=>e.bundle==='Field' && e.count===8);
-  const bundled=PF.conductors(idx,bundleOnly);
-  assert.equal(bundled.length,8,'a bundle without physical carriers lists its nets');
-  assert(bundled.every(r=>r.conductor===null&&r.nets.length===1));
-  assert(bundled.some(r=>r.name.endsWith('rtd1_p')));
 });
 
 test('diff preserves removed records and compares object data independent of key order',()=>{
@@ -652,7 +636,7 @@ test('wire colours preserve stripe order and reject unknown metadata safely',()=
   for(const value of [null,{},'','BUX','url(https://example.com)']) assert.deepEqual(PF.wireColour(value).colours,[]);
 });
 
-test('conductor colour follows the conductor, never transitive potentials or bundles',()=>{
+test('a line takes the colour of its wire or core, never of a transitive potential',()=>{
   // R and K are wires and T is a terminal between them. Each conductor's ends
   // sit on the nets an edge is drawn between.
   const port=(component,name,net)=>({id:`${component}:${name}`,instance:component,name,net,domain:'electrical'});
@@ -661,12 +645,11 @@ test('conductor colour follows the conductor, never transitive potentials or bun
     ports:[port('p/R','1','a'),port('p/R','2','b'),port('p/T','1','b'),port('p/T','2','c'),port('p/K','1','c'),port('p/K','2','d')],
     nets:['a','b','c','d'].map(id=>({id,owner:'p',domain:'electrical',name:id})),
     derived:{conductors:[conductor('p/R','a','b',{colour:'RD'}),conductor('p/K','c','d',{colour:'BK'})]}}));
-  const edge=(nets,conductors=[])=>({nets,conductors,count:1});
+  const edge=(nets,conductors=[])=>({nets,conductors});
   assert.equal(PF.edgeColour(idx,edge(['a'])).label,'RD');
   assert.equal(PF.edgeColour(idx,edge(['d'])).label,'BK');
   assert.deepEqual(PF.edgeColour(idx,edge(['b','c'])).colours,[],'a terminal between two wires is neither colour');
   assert.equal(PF.edgeColour(idx,edge(['b'],['p/R'])).label,'RD','a conductor drawn as itself is its own colour');
-  assert.deepEqual(PF.edgeColour(idx,{...edge(['a'],['p/R']),count:2}).colours,[]);
   // A connection with no conductor behind it is continuity the design states,
   // not a wire whose colour was left out, and it says so.
   const logical=PF.edgeColour(idx,edge(['missing']));
@@ -944,8 +927,6 @@ test('a BOM comparison keeps each snapshot to its own membership, quantities and
   assert.equal(cuts.previous.total_length,null);
   assert.equal(cuts.lengthDelta,null,"no delta is invented against an unknown previous total");
   assert.equal(row("valve").changed,false);
-  assert.deepEqual(PFBom.ordered(data,{},true).map(one=>`${one.assembly}:${one.part.kind}`),
-    ["p/CAB:bolt","p/CAB:connector","p/CAB/W:wire"],"hiding unchanged rows leaves exactly the rows that differ");
   assert.equal(PFBom.report(PF.index(previous),PF.index(previous),"p").rows.every(one=>!one.changed&&!one.delta),true,
     "a build compared with itself reports no change at all");
 });
@@ -1042,7 +1023,6 @@ test('Validation comparisons distinguish resolved, removed, changed and new with
     {cross:'resolved',assembly:'removed',neutral:'changed',unknown:'removed',new:'new'});
   assert.equal(data.rows.find(r=>r.id==='assembly').current,null);
   const equal=PFValidation.report(PF.index(before),PF.index(before),'p');
-  assert.deepEqual(PFValidation.ordered(equal,PF.DOMAINS,{},true),[]);
   assert.equal(equal.current.verdict.state,'fail');
 });
 test('Validation scopes diagnostics separately and resolves local route references in their own snapshots',()=>{
@@ -1317,7 +1297,7 @@ test('a conductor is drawn as a line or component, and a terminal is not',()=>{
   assert(boxes.includes('p/K1'),'a terminal between the same two things is still a place');
   assert(!boxes.includes('p/W2'),'a wire with its ferrules is one line too');
   const lead=view.edges.find(edge=>edge.carrier==='p/W2');
-  assert.deepEqual([lead.count,lead.conductors,lead.nets],[1,['p/W2'],['p/net:n3','p/net:n4']],
+  assert.deepEqual([lead.conductors,lead.nets],[['p/W2'],['p/net:n3','p/net:n4']],
     'between its two ends, as the one conductor it is');
   assert(!view.boxes.some(box=>box.junction),'with no stop at a ferrule');
   assert.equal(PF.edgeColour(idx,lead).colours.length,1,'whose colour it is drawn in');

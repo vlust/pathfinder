@@ -1,5 +1,5 @@
 use pf_aspects::{conductors, Finding, Outcome};
-use pf_harness::{route, unrouted, Formboard, Harness};
+use pf_harness::{route, unrouted, Formboard, Harness, MemberKind};
 use pf_ir::{Design, Instance, InstanceKind, Net, Port};
 use serde_json::{json, Value};
 
@@ -538,4 +538,96 @@ fn a_board_that_does_not_read_or_does_not_fit_is_refused() {
         &file(&|f| f["assembly"] = json!("H")).unwrap()
     )
     .is_ok());
+}
+
+#[test]
+fn a_section_lists_its_cables_with_their_cores_in_their_own_order_then_its_wires() {
+    let mut design = Design::new("plant");
+    module(&mut design, H, json!({"assembly": {"kind": "harness"}}));
+    part(
+        &mut design,
+        "plant/H/X1",
+        &[
+            ("1", "c.x"),
+            ("2", "c.y"),
+            ("3", "screen"),
+            ("4", "d.1"),
+            ("5", "e.1"),
+            ("6", "f.1"),
+        ],
+    );
+    part(&mut design, "plant/H/X2", &[("1", "e.2"), ("2", "f.2")]);
+    // W10 declares its end A as y, then x: its own order puts core 2,
+    // which is on y, before core 1. Its screen's drain follows the screen.
+    module(
+        &mut design,
+        "plant/H/W10",
+        json!({"part": {"kind": "cable", "diameter": {"value": 6.1, "unit": "mm"}},
+               "pf.io": {"A": {"type": "Ends", "at": 0, "fields": ["A.y", "A.x"]}}}),
+    );
+    let cable = design.instances.last_mut().unwrap();
+    cable.io.insert("A.y".into(), format!("{H}/net:c.y"));
+    cable.io.insert("A.x".into(), format!("{H}/net:c.x"));
+    wire(&mut design, "plant/H/W10/1", "c.x", "w10.1", None);
+    wire(&mut design, "plant/H/W10/2", "c.y", "w10.2", None);
+    wire(&mut design, "plant/H/W10/S", "screen", "w10.s", None);
+    wire(&mut design, "plant/H/W10/D", "screen", "w10.s", None);
+    (design.instances.last_mut().unwrap().attributes).insert("shield".into(), json!("S"));
+    module(
+        &mut design,
+        "plant/H/W2",
+        json!({"part": {"kind": "cable"}}),
+    );
+    wire(&mut design, "plant/H/W2/1", "d.1", "w2.1", None);
+    // Two single wires; one states its insulation's outside diameter.
+    wire(&mut design, "plant/H/W-A10", "e.1", "e.2", None);
+    wire(&mut design, "plant/H/W-A2", "f.1", "f.2", None);
+    (design.instances.last_mut().unwrap().attributes)
+        .insert("insulation".into(), json!({"value": 1.6, "unit": "mm"}));
+    design.validate().unwrap();
+    let file = json!({"units": "mm",
+        "nodes": {"X1": {"instance": "X1", "at": [0, 0]}, "B": {"at": [200, 0]},
+            "X2": {"instance": "X2", "at": [400, 0]},
+            "L10": {"instance": "W10", "at": [400, 50]}, "L2": {"instance": "W2", "at": [400, 100]}},
+        "segments": {"TRUNK": {"from": "X1", "to": "B", "length": 200},
+            "S2": {"from": "B", "to": "X2", "length": 200},
+            "S10": {"from": "B", "to": "L10", "length": 200},
+            "S20": {"from": "B", "to": "L2", "length": 200}}});
+    let (harness, _) = routed(&design, &Formboard::parse(&file.to_string()).unwrap());
+    let trunk = &harness.segments["TRUNK"];
+    let shape: Vec<(&str, MemberKind, Vec<&str>, Option<f64>)> = (trunk.members.iter())
+        .map(|m| {
+            (
+                m.path.as_str(),
+                m.kind.clone(),
+                m.cores.iter().map(String::as_str).collect(),
+                m.diameter,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            ("plant/H/W2", MemberKind::Cable, vec!["plant/H/W2/1"], None),
+            (
+                "plant/H/W10",
+                MemberKind::Cable,
+                vec![
+                    "plant/H/W10/2",
+                    "plant/H/W10/1",
+                    "plant/H/W10/S",
+                    "plant/H/W10/D"
+                ],
+                Some(6.1)
+            ),
+            ("plant/H/W-A2", MemberKind::Wire, vec![], Some(1.6)),
+            ("plant/H/W-A10", MemberKind::Wire, vec![], None),
+        ]
+    );
+    assert_eq!(trunk.without_diameter, ["plant/H/W2", "plant/H/W-A10"]);
+    // A branch carries only what runs through it.
+    let leads: Vec<&str> = (harness.segments["S10"].members.iter())
+        .map(|m| m.path.as_str())
+        .collect();
+    assert_eq!(leads, ["plant/H/W10"]);
 }

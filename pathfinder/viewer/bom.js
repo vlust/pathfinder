@@ -120,10 +120,10 @@ const PFBom = (() => {
     }
     return {scope, comparison: !!previous, current: now, previous: before, rows: [...rows.values()]};
   }
-  function ordered(report, state = {}, changesOnly = false) {
+  function ordered(report, state = {}) {
     const key = row => state.sort === "quantity" ? row.current.quantity
       : state.sort === "length" ? row.current.total_length?.value ?? null : title(row.part);
-    return report.rows.filter(row => !changesOnly || row.changed).sort((a,b) => {
+    return [...report.rows].sort((a,b) => {
       const group = a.assembly.localeCompare(b.assembly);
       if (group) return group;
       const x = key(a), y = key(b);
@@ -160,174 +160,79 @@ const PFBom = (() => {
   const lengthText = value => value.total_length ? `${value.total_length.value} mm`
     : value.known_length ? `${value.known_length.value} mm known; ${value.missing_lengths} unrecorded` : "Not recorded";
   const deltaText = number => number > 0 ? `+${number}` : String(number);
-  const countText = (number, noun) => `${number} ${number === 1 ? noun : noun + "s"}`;
   // A termination read from where the reader stands: its ends, and the
   // contact it is made at.
-  const formName = form => form ? form[0].toUpperCase() + form.slice(1).replaceAll("-", " ") : "Termination";
   const ends = (termination, scope) => {
     const shown = termination.ends.map(end => relative(end, scope)).join(" + ");
     return termination.at ? `${shown} at ${relative(termination.at, scope)}` : shown;
   };
+  // One table for the scope: a heading row per assembly, a row per part.
+  // The sortable columns sort on a click and reverse on the next.
+  const SORTS = [["part", "Part"], ["quantity", "Quantity"], ["length", "Material length"]];
   function render(ctx, ticket) {
     const {$, el, button} = PFUI, host = $("report"), state = ctx.reportState();
     const focused = host.contains(document.activeElement) ? document.activeElement.dataset.reportFocus : null;
-    const data = report(ctx.current, ctx.old, ctx.scope, ctx.domains);
-    const rows = ordered(data, state, ctx.changesOnly);
+    const data = report(ctx.current, ctx.old, ctx.scope);
+    const rows = ordered(data, state);
     host.replaceChildren(); host.setAttribute("aria-label", `Bill of materials of ${ctx.scope}`);
-    const heading = el("h2", "Bill of materials"), controls = el("div", undefined, "report-controls");
-    const sorting = el("select"), label = el("label", "Sort within assemblies "); label.appendChild(sorting);
-    sorting.dataset.reportFocus = "sort";
-    for (const [value, text] of [["part","Part"],["quantity","Quantity"],["length","Material length"]]) {
-      const option = el("option", text); option.value = value; sorting.appendChild(option);
-    }
-    sorting.value = state.sort;
-    sorting.addEventListener("change", () => ctx.updateReport({sort: sorting.value}));
-    const direction = button(state.descending ? "Descending ↓" : "Ascending ↑",
-      () => ctx.updateReport({descending: !state.descending}), "report-action");
-    direction.dataset.reportFocus = "direction";
+    const controls = el("div", undefined, "report-controls");
     const download = button("Export CSV", () => {
       const url = URL.createObjectURL(new Blob([csv(data, rows)], {type:"text/csv;charset=utf-8"}));
       const link = el("a"); link.href = url; link.download = `${ctx.scope.replaceAll("/", "-")}-bom.csv`;
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     }, "report-action");
     download.dataset.reportFocus = "export";
-    controls.append(label, direction, download,
-      button(`Return to ${ctx.lastDrawing === "layout" ? "Layout" : "Schematic"}`,
-        () => ctx.setView(ctx.lastDrawing), "report-action"));
-    const shown = rows.reduce((sum,row) => sum + (row.termination || row.mounting ? 0 : row.current.quantity), 0);
-    const finishing = rows.reduce((sum,row) => sum + (row.termination ? row.current.quantity : 0), 0);
-    const mounting = rows.reduce((sum,row) => sum + (row.mounting ? row.current.quantity : 0), 0);
-    const summary = el("p", `${shown} of ${data.current.fullCount} recorded part instances shown` +
-      (data.current.terminationCount ? ` · ${finishing} of ${countText(data.current.terminationCount, "termination part")}` : "") +
-      (data.current.mountingCount ? ` · ${mounting} of ${countText(data.current.mountingCount, "mounting part")}` : "") +
-      ` · ${countText(rows.length, "row")}` +
-      (data.comparison ? ` · Previous scope: ${data.previous.fullCount} recorded part instances` : ""), "report-summary");
-    summary.setAttribute("role", "status");
-    host.append(heading, controls, summary);
-    host.appendChild(el("p", "Includes this scope and nested assemblies. Unclassified material stays visible under domain filters. Only explicitly recorded Parts are counted, the parts each termination fits to conductor ends, and the mounting hardware each layout places.", "hint"));
-    const notices = [];
-    if (!ctx.domains.size) notices.push("No connection domains selected; unclassified material remains visible.");
-    if (data.current.count < data.current.fullCount || data.previous.count < data.previous.fullCount)
-      notices.push("Domain filters hide some recorded parts. Full-scope totals are unchanged.");
-    if (ctx.changesOnly) notices.push("Unchanged BOM rows are hidden.");
-    ctx.notice(notices); ctx.empty(""); ctx.status("");
-    if (!rows.length) host.appendChild(el("p", data.current.fullCount || data.previous.fullCount
-      ? "No parts match these filters." : "No parts recorded in this scope.", "report-empty"));
+    controls.append(download);
+    host.appendChild(controls);
+    const table = el("table", undefined, "bom-table"), head = el("thead"), header = el("tr");
+    for (const [key, name] of SORTS) {
+      const cell = el("th"); cell.scope = "col";
+      const sort = button(name + (state.sort === key ? (state.descending ? " ↓" : " ↑") : ""),
+        () => ctx.updateReport(state.sort === key ? {descending: !state.descending} : {sort: key, descending: false}), "column-sort");
+      sort.dataset.reportFocus = `sort-${key}`; sort.dataset.sort = key;
+      cell.appendChild(sort); header.appendChild(cell);
+    }
+    if (data.comparison) for (const name of ["Previous", "Δ quantity", "Previous length", "Δ length"]) {
+      const cell = el("th", name); cell.scope = "col"; header.appendChild(cell);
+    }
+    head.appendChild(header); table.appendChild(head);
     const groups = new Map();
     for (const row of rows) {
       if (!groups.has(row.assembly)) groups.set(row.assembly, []);
       groups.get(row.assembly).push(row);
     }
     for (const [assembly, items] of groups) {
-      const section = el("details", undefined, "bom-assembly"); section.dataset.assembly = assembly;
-      section.open = !state.collapsed.has(assembly);
-      section.appendChild(el("summary", `${relative(assembly, ctx.scope)} · ${countText(items.reduce((sum,row)=>sum+row.current.quantity,0), "current part")}`));
-      section.addEventListener("toggle", () => {
-        if (!section.isConnected) return;
-        if (section.open) state.collapsed.delete(assembly); else state.collapsed.add(assembly);
-      });
-      const table = el("table", undefined, "bom-table"), head = el("thead"), header = el("tr");
-      const columns = ["Part / specification", "Quantity", "Material length"];
-      if (data.comparison) columns.push("Previous", "Δ quantity", "Previous length", "Δ length");
-      for (const name of columns) { const cell = el("th",name); cell.scope="col"; header.appendChild(cell); }
-      head.appendChild(header); table.appendChild(head);
-      const body = el("tbody");
+      const body = el("tbody"); body.dataset.assembly = assembly;
+      const group = el("tr", undefined, "bom-group"), heading = el("th", relative(assembly, ctx.scope));
+      heading.colSpan = data.comparison ? 7 : 3; heading.scope = "rowgroup";
+      group.appendChild(heading); body.appendChild(group);
       for (const row of items) {
         const tr = el("tr"); tr.dataset.bomRow = row.id;
-        tr.addEventListener("click", event => { if (!event.target.closest("button")) ctx.selectBom(row); });
-        if (ctx.selected.kind === "bom" && ctx.selected.id === row.id) tr.classList.add("selected");
-        const name = el("td"), select = button(title(row.part), () => ctx.selectBom(row), "link");
-        select.dataset.reportFocus = row.id; select.setAttribute("aria-pressed",String(ctx.selected.kind === "bom" && ctx.selected.id === row.id));
-        name.append(select, el("div", specification(row.part), "bom-spec"));
-        const neutral = [...row.current.items, ...row.previous.items].some(item => !item.domains.length);
-        const domains = [...new Set([...row.current.items, ...row.previous.items].flatMap(item => item.domains))];
-        name.appendChild(el("div", [...domains.map(PFUI.domainLabel), ...(neutral ? ["Unclassified material"] : [])].join(" · "), "hint"));
+        const name = el("td");
+        name.append(el("div", title(row.part), "bom-title"), el("div", specification(row.part), "bom-spec"));
         const sources = row.current.quantity ? row.current.items : row.previous.items;
-        name.appendChild(el("div", row.termination ? `Finishes ${sources.map(item => ends(item.termination, ctx.scope)).join(", ")}`
-          : row.mounting ? `Mounting · ${sources.map(item => item.mounting.label).join(", ")}`
-          : sources.map(item => `${relative(item.path, ctx.scope)}${item.tag !== item.path.split("/").at(-1) ? ` (${item.tag})` : ""}`).join(", "), "bom-sources"));
+        const where = el("div", undefined, "bom-sources");
+        if (row.termination) where.textContent = sources.map(item => ends(item.termination, ctx.scope)).join(", ");
+        else if (row.mounting) where.textContent = sources.map(item => item.mounting.label).join(", ");
+        else sources.forEach((item, n) => {
+          if (n) where.append(", ");
+          const one = button(relative(item.path, ctx.scope), () => ctx.select("instances", item.path), "link");
+          one.dataset.bomInstance = item.path;
+          where.appendChild(one);
+        });
+        name.appendChild(where);
         tr.append(name, el("td",String(row.current.quantity)), el("td",lengthText(row.current)));
         if (data.comparison) tr.append(el("td",String(row.previous.quantity)), el("td",deltaText(row.delta)),
           el("td",lengthText(row.previous)), el("td",row.lengthDelta === null ? "Not recorded" : `${deltaText(row.lengthDelta)} mm`));
         body.appendChild(tr);
       }
-      table.appendChild(body); section.appendChild(table); host.appendChild(section);
+      table.appendChild(body);
     }
+    host.appendChild(table);
     host.scrollTo(state.left, state.top);
     if (focused) host.querySelector(`[data-report-focus="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
     ctx.finish(ticket, {provider:"bom", availability:"ready", rows:String(rows.length)});
   }
-  function inspect(ctx) {
-    const {$, el, button} = PFUI, panel = $("detail"), selection = ctx.selected;
-    $("preview").hidden = true; $("detail-title").textContent = "BOM constituents"; panel.replaceChildren();
-    const data = report(ctx.current, ctx.old, selection.scope, ctx.domains);
-    let row = data.rows.find(row => row.id === selection.id);
-    if (!row) {
-      row = report(ctx.current, ctx.old, selection.scope).rows.find(row => row.id === selection.id);
-      if (row) panel.appendChild(el("p", "This selected part group is hidden by the domain filters.", "hint"));
-    }
-    if (!row) { panel.appendChild(el("p", "This part group is no longer recorded.")); return; }
-    panel.append(el("h3",title(row.part)), el("p",`${row.current.quantity} current · ${lengthText(row.current)}`));
-    if (data.comparison) panel.appendChild(el("p",`${row.previous.quantity} previous · ${lengthText(row.previous)} · Quantity change ${deltaText(row.delta)}`));
-    panel.appendChild(el("pre",JSON.stringify(row.part,null,2)));
-    if (row.termination) return inspectTerminations(ctx, row, selection.scope, data.comparison);
-    if (row.mounting) {
-      const list = el("ul", undefined, "record-list");
-      for (const item of row.current.items.length ? row.current.items : row.previous.items)
-        list.appendChild(el("li", `${item.mounting.label} · ${item.mounting.where}`));
-      panel.append(el("p", `Mounting hardware of ${relative(row.assembly, selection.scope)}: placed by its layout, in no schematic.`, "hint"), list);
-      return;
-    }
-    const paths = [...new Set([...row.current.instances, ...row.previous.instances])].sort();
-    const list = el("ul",undefined,"record-list");
-    for (const path of paths) {
-      const now = row.current.items.find(item=>item.path===path), before = row.previous.items.find(item=>item.path===path);
-      const item = el("li"), currentExists = ctx.current.instances.has(path);
-      const select = button(relative(path, selection.scope), () => ctx.select("instances",path), "link");
-      select.dataset.bomInstance = path;
-      // Only the snapshots this constituent is actually in get a length. A
-      // part it has left says nothing about what it measures now; that belongs
-      // to whichever group it moved to.
-      const measure = (label, item) => item ? `${label}: ${item.length ?? "not recorded"}${item.length != null ? " mm" : ""}` : null;
-      item.append(select, el("p", [!data.comparison ? null : now ? "Current" : "Previous only in this group",
-        before && now ? "Also in previous group" : null,
-        measure(data.comparison ? "Current length" : "Length", now),
-        data.comparison ? measure("Previous length", before) : null]
-        .filter(Boolean).join(" · "), "hint"));
-      if (!now && currentExists) item.appendChild(el("p","Inspection opens this instance's current specification.","hint"));
-      const locate = button("Locate", () => ctx.locateInstance(path)); locate.dataset.locateInstance = path;
-      item.appendChild(locate); list.appendChild(item);
-    }
-    panel.appendChild(list);
-  }
-  // A termination part has no instance to open: each entry names the ends
-  // it finishes, and opens and locates the wire it is on.
-  function inspectTerminations(ctx, row, scope, comparison) {
-    const {$, el, button} = PFUI, list = el("ul", undefined, "record-list");
-    const labels = [...new Set([...row.current.terminations, ...row.previous.terminations])].sort();
-    for (const label of labels) {
-      const now = row.current.items.find(item => item.termination.label === label);
-      const one = now || row.previous.items.find(item => item.termination.label === label);
-      const item = el("li"), select = button(ends(one.termination, scope), () => ctx.select("instances", one.path), "link");
-      select.dataset.bomTermination = label;
-      item.append(select, el("p", [formName(one.termination.form),
-        `on ${relative(one.path, scope)}`, comparison ? (now ? "Current" : "Previous only in this group") : null]
-        .filter(Boolean).join(" · "), "hint"));
-      if (ctx.current.instances.has(one.path)) {
-        const locate = button("Locate", () => ctx.locateInstance(one.path)); locate.dataset.locateInstance = one.path;
-        item.appendChild(locate);
-      }
-      // Where it ends up: the component whose contact the end lands in.
-      const host = one.termination.fittedAt && ctx.current.ports.get(one.termination.fittedAt)?.instance;
-      if (host) {
-        const open = button(`Fitted at ${relative(host, scope)}`, () => ctx.select("instances", host), "link");
-        open.dataset.bomFittedAt = host;
-        item.appendChild(open);
-      }
-      list.appendChild(item);
-    }
-    $("detail").appendChild(list);
-  }
-  return {inventory, snapshot, report, ordered, csv, render, inspect, title};
+  return {inventory, snapshot, report, ordered, csv, render, title};
 })();
 if (typeof module !== "undefined") module.exports = PFBom;

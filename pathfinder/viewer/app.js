@@ -8,30 +8,36 @@
 "use strict";
 (() => {
   const {$, el, button, localName, domainLabel, STATES} = PFUI;
-  $("theme").value = document.documentElement.dataset.theme;
-  $("theme").addEventListener("change", () => {
-    document.documentElement.dataset.theme = $("theme").value;
-    try { localStorage.setItem("pf-theme", $("theme").value); } catch (_) { /* Storage is optional. */ }
+  // Nothing selected: the sidebar shows the sheet that is open.
+  const NOTHING = {kind: "none"};
+  // The theme is one button, as in the test tooling: it switches to the
+  // other theme, and says which it switches to.
+  function renderTheme() {
+    const other = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    $("theme").setAttribute("aria-label", `Switch to ${other} theme`);
+    $("theme").title = `Switch to ${other} theme`;
+  }
+  $("theme").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("pf-theme", next); } catch (_) { /* Storage is optional. */ }
+    renderTheme();
   });
+  renderTheme();
   let design = JSON.parse($("design").textContent);
   const previous = JSON.parse($("previous").textContent);
   let current, old, merged, changes, affected;
-  let scope = design.root, selected = {kind: "instances", id: design.root};
+  let scope = design.root, selected = NOTHING;
   let drawingSnapshot = null;
   const drawingIndex = () => drawingSnapshot === "previous" && old ? old : merged;
   const expanded = new Set([design.root]);
-  // The view is the question being asked and the domains are which connection
-  // domains answer it. Both belong to the reader rather than to a scope: moving
-  // into a cabinet changes the object under study, never the question.
+  // The view is the question being asked. Schematic answers it in one domain
+  // at a time; Layout draws both, because there they share the space.
   const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", validation:"Validation"};
-  // A drawing that cannot be opened stays in the toolbar and says why. None
-  // is switched off: where hardware sits comes from the formboard or layout
-  // file beside a sheet, and a scope without one says so itself.
-  const UNAVAILABLE = {};
   const reportProviders = {bom:PFBom, validation:PFValidation};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
-  let view = "schematic", lastDrawing = "schematic", domains = new Set(PF.DOMAINS);
+  let view = "schematic", lastDrawing = "schematic", domain = "electrical";
   // One viewport per drawing of one scope in one domain set. A table's scroll
   // and a sheet's pan answer to different gestures, so they never share a slot.
   const viewports = new Map();
@@ -52,49 +58,27 @@
     }
     renderCanvas();
   }
-  function revealFindings() {
-    reportState(scope,"validation").outcome="all";
-    changesOnly=false;$("changes-only").checked=false;setDomains(PF.DOMAINS);
-  }
-  function locateSubject(ref,snapshotName,open=false) {
-    const idx=snapshotName==="previous" ? old : current;
-    if(!idx)return;
-    const resolved=PF.subject(idx,ref),owner=resolved.owners[0] || ref.scope;
-    if(!owner)return;
-    rememberViewport();
-    drawingSnapshot=snapshotName;lastProjection=null;
-    scope=ref.scope || (open ? owner : idx.instances.get(owner)?.parent || owner);
-    view=lastDrawing;
-    // Keep the finding selected. Locating evidence never follows its potential.
-    if(selected.kind!=="finding") selected={kind:"instances",id:owner};
-    revealAncestors(scope,true);renderTree();renderDetail();renderCanvas();scrollTreeTo(owner);
-  }
   function updateReport(next) {
     rememberViewport(); Object.assign(reportState(), next); renderCanvas();
   }
-  function selectBom(row) {
-    drawingSnapshot=null;lastProjection=null;
-    selected = {kind:"bom", id:row.id, scope};
-    renderDetail(); renderTree(); renderCanvas();
-  }
-  function locateInstance(path) {
-    drawingSnapshot=null;lastProjection=null;
-    const instance = merged.instances.get(path);
-    if (!instance) return;
-    enter(instance.parent || path); setView(lastDrawing); select("instances",path);
-  }
-  const domainMask = () => PF.DOMAINS.filter(d => domains.has(d)).join("+") || "none";
-  const viewportKey = () => `${scope}|${view}|${domainMask()}|${drawingSnapshot || "current"}`;
+  // The domains the scope's schematic has, and the one it shows: the chosen
+  // one where it has both, else the one it has.
+  const scopeDomains = (path = scope) => PF.instanceDomains(drawingIndex(), path);
+  const shownDomain = () => { const has = scopeDomains(); return has.length === 1 ? has[0] : domain; };
+  const shownDomains = () => view === "schematic" ? new Set([shownDomain()]) : new Set(PF.DOMAINS);
+  const domainMask = () => PF.DOMAINS.filter(d => shownDomains().has(d)).join("+");
+  // A drawing keeps its place on the paper whichever domain it shows.
+  const viewportKey = () => `${scope}|${view}|${drawingSnapshot || "current"}`;
   let shownViewport = null;
-  // Following a potential is the viewer's one highlight. Hardware is selected,
-  // which changes what the panel describes and nothing else; a potential is
-  // followed, which marks it on every sheet at once. Keeping them apart is
-  // what makes a trace readable: a drawing where choosing anything lights
-  // something up has no highlight left to spend on the thing being traced.
+  // Following a potential is the viewer's one highlight: it marks the
+  // potential on every sheet at once. Hardware is selected, which changes
+  // what the panel describes; a selection highlights only where it is on one
+  // potential (a wire, a terminal), and a part on several leaves the
+  // highlight to the reader, so a drawing never lights up on its own.
   let highlightNets = new Set(), highlightPorts = new Set(), highlightConductors = new Set();
   let highlightInstances = new Set(), followed = null;
-  let highlightSnapshot = "current", changesOnly = false, generation = 0, zoom = 1, shownZoom = 1, settleZoom, lastLayout, lastProjection;
-  const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4;
+  let highlightSnapshot = "current", generation = 0, zoom = 1, shownZoom = 1, settleZoom, lastLayout, lastProjection;
+  const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4, SIDEBAR_MIN = 280;
   // Opening a sheet fits it, but not below the size at which its lettering can
   // still be read: a sheet too large for that opens at this scale instead, and
   // Fit remains the way to see all of it at once.
@@ -126,12 +110,11 @@
     }
     return null;
   }
-  // One projection per scope and domain set, so the inspector can say how an
-  // object is drawn without repeating the work the canvas already did.
+  // One projection per scope, of both domains: the schematic is laid out from
+  // all of it and draws one domain, so switching moves no part.
   function viewProjection() {
-    const mask = domainMask();
-    if (!lastProjection || lastProjection.scope !== scope || lastProjection.mask !== mask)
-      lastProjection = Object.assign(PF.projectSchematic(drawingIndex(),scope,domains),{scope,mask});
+    if (!lastProjection || lastProjection.scope !== scope)
+      lastProjection = Object.assign(PF.projectSchematic(drawingIndex(),scope,PF.DOMAINS),{scope});
     return lastProjection;
   }
   const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
@@ -145,10 +128,6 @@
     if (!plans.has(key)) plans.set(key, PF.interconnect(drawingIndex(), path));
     return plans.get(key);
   }
-  // The status line reports only what needs attention: a layout that is taking
-  // long enough to notice, or one that failed. What the drawing contains is the
-  // drawing's job to show, so a finished render says nothing.
-  function status(text) { const line = $("layout-status"); line.textContent = text; line.hidden = !text; }
   // The shared context every panel reads. Nothing here is a copy: a getter
   // returns the one piece of state the shell owns, so a drawing and the
   // inspector can never disagree about what is selected.
@@ -161,37 +140,29 @@
     get affected() { return affected; },
     get scope() { return scope; },
     get selected() { return selected; },
-    get domains() { return domains; },
+    get domains() { return shownDomains(); },
+    get domain() { return shownDomain(); },
     get view() { return view; },
     get freshness() { return freshness; },
     get lastDrawing() { return lastDrawing; },
-    get changesOnly() { return changesOnly; },
-    // Whether any drawing reads a layout. None does until the files are read.
-    get layouts() { return !Object.hasOwn(UNAVAILABLE, "layout"); },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, conductors: highlightConductors,
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
-    projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor, status,
-    select, selectConnection, selectAspect, selectBoundary, selectNet, followNet, followPort, enter, setView,
-    reportState, updateReport, selectBom, locateInstance, selectFinding, locateSubject, revealFindings,
+    projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor,
+    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView,
+    reportState, updateReport, selectFinding,
     selectionPath, stale: ticket => ticket !== generation,
-    empty: showEmpty, notice: showNotice,
     setLayout(size) { lastLayout = size; restoreViewport(); },
     finish(ticket, data) {
       if (ticket !== generation) return;
       Object.assign($("canvas").dataset, {scope, view, domains: domainMask(), render: String(ticket),
-        highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, designSnapshot:drawingSnapshot || "current", ...data});
+        highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, designSnapshot:drawingSnapshot || "current",
+        selected: selected.kind === "none" ? "" : selected.kind === "instances" ? selected.id : `${selected.kind}:${selected.id}`,
+        followed: followed || "", ...data});
       // One attribute carries the trace to the stylesheet, which is what lets
       // the sheet stand back as a whole while the potential stands forward.
       if (followed) $("canvas").dataset.following = "true"; else delete $("canvas").dataset.following;
-      renderHighlightStatus();
-      const row=selected.kind==="finding" ? PFValidation.report(current,old,selected.scope).rows.find(row=>row.id===selected.id) : null;
-      const evidence=drawingSnapshot==="previous" ? row?.previous : row?.finding;
-      const owners=evidence?.coverage || [];
-      for(const node of $("canvas").querySelectorAll("[data-instance],[data-placed],[data-port-id]")) {
-        const owner=node.dataset.instance || node.dataset.placed || drawingIndex().ports.get(node.dataset.portId)?.instance;
-        node.classList.toggle("finding-subject",!!owner && owners.some(path=>PF.within(path,owner)));
-      }
+      renderBottomBar();
     },
   };
   function refreshIndex() {
@@ -208,42 +179,29 @@
     }
     lastProjection = null; plans.clear();
     if (!merged.instances.has(scope)) scope = design.root;
-    if (selected.kind === "connection") {
-      if (!selected.edge?.nets.every(net => merged.nets.has(net))) selected = {kind:"instances", id:scope};
-    } else if (["bom","finding"].includes(selected.kind)) {
-      if (!merged.instances.has(selected.scope)) selected = {kind:"instances",id:scope};
-    } else if (selected.kind === "boundary") {
-      // A boundary access survives a rebuild when the design still resolves it.
-      if (!merged.boundaries.has(selected.id)) selected = {kind:"instances", id:scope};
-    } else if (selected.kind === "mounting") {
-      // A rail, a duct or a bracket survives a rebuild when the layout still has it.
+    if (selected.kind === "mounting") {
+      // A rail, a duct or a bracket survives when the layout still has it.
       const arranged = merged.arrangements.get(selected.scope);
       const [what, id] = selected.id.split(/:(.*)/s);
       const kept = what === "rail" ? arranged?.rails?.[id] : what === "duct" ? arranged?.ducts?.[id]
         : arranged?.items?.find(item => item.id === id);
-      if (!kept) selected = {kind:"instances", id:scope};
-    } else if (selected.kind === "section" || selected.kind === "branch") {
-      // A run of harness survives a rebuild when the layout still declares it.
-      const loom = PF.loom(merged, scope);
-      const kept = selected.kind === "section" ? loom?.sections.some(s => s.id === selected.id)
-        : loom?.points.some(p => p.id === selected.id);
-      if (!kept) selected = {kind:"instances", id:scope};
-    } else if (!merged[selected.kind]?.has(selected.id)) selected = {kind:"instances", id:scope};
+      if (!kept) selected = NOTHING;
+    } else if (selected.kind === "section") {
+      if (!merged.harnesses.get(selected.scope)?.segments?.[selected.id]) selected = NOTHING;
+    } else if (selected.kind === "instances") {
+      if (!merged.instances.has(selected.id)) selected = NOTHING;
+    } else if (selected.kind !== "none" && !merged[selected.kind]?.has(selected.id)) selected = NOTHING;
     for (const path of expanded) if (!merged.instances.has(path)) expanded.delete(path);
     for (const key of viewports.keys()) if (!merged.instances.has(key.split("|")[0])) viewports.delete(key);
-    $("summary").textContent = design.root;
     document.title = `${design.root} — Pathfinder`;
-    $("comparison").hidden = !previous;
-    $("comparison-legend").hidden = !previous;
-    const counts = Object.values(changes).flatMap(values => [...values.values()]);
-    $("diff-summary").textContent = `Compared with previous build: ${counts.filter(x=>x==="added").length} added · ${counts.filter(x=>x==="removed").length} removed · ${counts.filter(x=>x==="changed").length} changed records`;
   }
   function selectionPath() {
+    if (selected.kind === "none") return null;
     if (["bom","finding"].includes(selected.kind)) return selected.scope;
     // A boundary belongs to the module whose boundary it is, wherever it is
     // drawn: selecting CAB-1's connector from the stand root selects CAB-1.
     if (selected.kind === "boundary") return merged.boundaries.get(selected.id)?.scope || scope;
-    if (selected.kind === "section" || selected.kind === "branch") return scope;
+    if (selected.kind === "section") return selected.scope;
     if (selected.kind === "mounting") return selected.scope;
     if (selected.kind === "connection") {
       const socket = lastProjection?.sockets.get(selected.edge?.a);
@@ -254,46 +212,20 @@
     return selected.kind === "instances" ? selected.id : record?.instance || record?.owner ||
       merged.ports.get(record?.ports?.[0])?.instance;
   }
-  function revealAncestors(path, includeSelf = false) {
-    let at = merged.instances.get(path);
-    if (!includeSelf) at = merged.instances.get(at?.parent);
-    while (at) { expanded.add(at.path); at = merged.instances.get(at.parent); }
-  }
-  function scrollTreeTo(path) {
-    const row = [...$("instances").querySelectorAll(".tree-row")].find(row => row.dataset.path === path);
-    if (!row || !row.getClientRects().length) return;
-    const viewport = $("tree-scroll"), bounds = viewport.getBoundingClientRect(), target = row.getBoundingClientRect();
-    if (target.top < bounds.top) viewport.scrollTop += target.top - bounds.top;
-    else if (target.bottom > bounds.bottom) viewport.scrollTop += target.bottom - bounds.bottom;
-  }
-  function inspectInDrawing(kind, id) {
-    rememberViewport();drawingSnapshot=null;lastProjection=null;
-    const record = merged[kind].get(id);
-    scope = kind === "instances" ? record.parent || id : record.owner || scope;
-    // A search result must be locatable even when the comparison filter hid it.
-    if (changesOnly && !affected.has(kind === "instances" ? id : record.owner)) {
-      changesOnly = false; $("changes-only").checked = false;
-    }
-    select(kind, id);
-  }
   function renderTree() {
     const viewport = $("tree-scroll"), scroll = viewport.scrollTop;
     const focused = $("instances").contains(document.activeElement) ? document.activeElement : null;
     const focusPath = focused?.dataset.treePath, focusAction = focused?.dataset.treeAction;
-    const selectedPath = selectionPath();
     const children = new Map();
     for (const i of merged.design.instances) {
       if (!children.has(i.parent)) children.set(i.parent, []);
       children.get(i.parent).push(i);
     }
     function branch(instance) {
-      if (changesOnly && !affected.has(instance.path)) return null;
       const item = el("li"), name = instance.path.split("/").at(-1);
-      // The tree is one of the sheets a trace is read on, not a separate index
-      // of the design: it marks every branch the potential passes through, so
-      // the path down to traced hardware is readable without opening anything.
-      const row = el("div", undefined, `tree-row ${selectedPath === instance.path ? "selected" : ""} ` +
-        `${highlightInstances.has(instance.path) ? "on-trace" : ""}`);
+      // The tree is the design's instances and nothing about the selection,
+      // the trace or where the drawing is.
+      const row = el("div", undefined, "tree-row");
       row.dataset.path = instance.path;
       function control(text, action, className, actionName, label) {
         const node = button(text, action, className);
@@ -301,10 +233,11 @@
         node.setAttribute("aria-label", label); node.title = label;
         return node;
       }
-      const choose = control(undefined, () => inspectInDrawing("instances", instance.path),
+      const choose = control(undefined, () => pick("instances", instance.path),
         `tree-select ${instance.aspects?.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select", `Select ${instance.path}`);
       choose.dataset.instance = instance.path;
-      choose.setAttribute("aria-pressed", String(selectedPath === instance.path));
+      // A double click on a module enters it.
+      if (instance.kind === "module") choose.addEventListener("dblclick", () => enter(instance.path));
       choose.append(el("span", name, "tree-name"), badge("instances", instance.path));
       const descendants = (children.get(instance.path) || []).map(branch).filter(Boolean);
       if (descendants.length) {
@@ -319,14 +252,6 @@
         item.append(row, list);
       } else { row.appendChild(el("span", undefined, "tree-spacer")); item.appendChild(row); }
       row.appendChild(choose);
-      if (scope === instance.path) {
-        const viewing = el("span", "Viewing", "tree-viewing");
-        row.setAttribute("aria-current", "location"); row.appendChild(viewing);
-      }
-      {
-        const open = control("→", () => enter(instance.path), "tree-open", "open", `Open drawing ${instance.path}`);
-        open.dataset.openInstance = instance.path; row.appendChild(open);
-      }
       return item;
     }
     $("instances").replaceChildren(...(children.get(null) || []).map(branch).filter(Boolean));
@@ -351,18 +276,17 @@
     }));
   }
   function renderSearch() {
-    const matches = PF.search(merged, $("search").value);
+    const matches = PF.search(merged, $("search").value).filter(one => one.kind === "instances");
     $("results").replaceChildren(...matches.slice(0,100).map(({kind,id}) => {
       const item = el("li");
       const record = merged[kind].get(id);
-      const result = button(undefined, () => inspectInDrawing(kind,id), "search-result");
+      const result = button(undefined, () => pick(kind,id), "search-result");
       result.dataset.resultId = id; result.title = id;
       const name = kind === "instances" ? id.split("/").at(-1) : record.name || id;
       const parent = kind === "instances" ? record.parent : record.owner;
-      result.append(el("span", name, "result-name"), el("span", parent ? `${kind === "nets" ? "Net · " : ""}in ${parent}` : "Design root", "result-context"), badge(kind,id));
+      result.append(el("span", name, "result-name"), el("span", parent || "", "result-context"), badge(kind,id));
       item.appendChild(result); return item;
     }));
-    if (matches.length > 100) $("results").appendChild(el("li",`${matches.length} matches; refine your search to see more.`));
   }
   function snapshotFor(kind, id) { return drawingSnapshot==="previous" && old?.[kind]?.has(id) ? old : mark(kind,id) === "removed" ? old : current; }
   // The drawing at rest: nothing followed, nothing standing back.
@@ -392,116 +316,89 @@
     for (const path of highlightConductors) reach(path);
     followed = highlightNets.size ? nets[0] || null : null;
   }
-  // A connection is a view-level object: the physical run a drawing shows,
-  // rather than one arbitrary net or conductor inside it.
-  function selectConnection(edge) {
-    const removed = edge.nets.some(id => mark("nets",id) === "removed") || edge.conductors.some(id => mark("instances",id) === "removed");
-    selected = {kind:"connection", id:edge.id, edge};
-    // Following a connection follows its whole potential, through every module,
-    // assembly, and component it reaches.
-    nodeHighlight(removed ? old : current, edge.nets);
-    renderDetail(); renderTree(); renderCanvas();
+  // A selection names one thing, and changes what the sidebar shows and
+  // which thing the drawing marks. It never moves the drawing: the scope,
+  // the view and the domain stay as they are. A link in a table row selects
+  // this way, and carries the row's potential with it: that potential is
+  // highlighted, so its row is marked in the table the selection opens.
+  function select(kind, id, net = null) {
+    if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
+    selected = {kind, id};
+    renderDetail(); renderCanvas();
   }
-  // A run of harness and a breakout are view-level objects too: they belong to
-  // the layout rather than to the connection graph, and selecting one says
-  // what it carries without asserting any continuity.
+  // The one potential a thing is on, as the nets to highlight: a conductor's,
+  // or a component's whose every pin is on one. Anything on several
+  // potentials, or on none, has no one to highlight.
+  function potentialOf(idx, path) {
+    const conductor = idx.conductors.get(path);
+    if (conductor) return conductor.a?.net ? [conductor.a.net] : null;
+    if (idx.instances.get(path)?.kind !== "component") return null;
+    const ports = idx.instancePorts.get(path) || [];
+    const nodes = new Set(ports.map(port => port.net ? idx.netNode.get(port.net)?.id ?? port.net : `unconnected:${port.id}`));
+    return ports.length && nodes.size === 1 && ports[0].net ? [ports[0].net] : null;
+  }
+  // A click on a thing in the drawing or the tree selects it, and highlights
+  // its potential when it is on exactly one. On several, the highlight is
+  // left as it was: the reader picks one from the Connections table.
+  function pick(kind, id) {
+    const idx = snapshotFor(kind, id), nets = kind === "instances" ? potentialOf(idx, id) : null;
+    if (nets) { nodeHighlight(idx, nets); renderTrace(); }
+    selected = {kind, id};
+    renderDetail(); if (nets) PFInspector.refreshHighlight(ctx); renderCanvas();
+  }
+  // Mounting hardware: a part of the layout with no instance of its own.
   function selectAspect(selection) {
     selected = selection;
-    renderDetail(); renderTree(); renderCanvas();
+    renderDetail(); renderCanvas();
   }
-  // Selecting a boundary opens its contacts. It follows nothing: a connector
-  // is not one potential, and choosing which of its contacts to follow is the
-  // reader's next move rather than a consequence of clicking the housing.
-  function selectBoundary(id) {
+  // A section of a harness's formboard, named by its harness and its id.
+  function selectSection(harness, id, net = null) {
+    if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
+    selected = {kind:"section", id, scope:harness};
+    renderDetail(); renderCanvas();
+  }
+  // A place a module is reached from outside is hardware: the one part that
+  // provides it, or else the module whose boundary it is.
+  function selectAccess(id) {
     const access = merged.boundaries.get(id);
     if (!access) return;
-    // A single piece of exposed hardware is selected just like that same
-    // component elsewhere. Groups spanning several parts keep their contact view.
-    if (access.owners.length === 1 && merged.instances.has(access.owners[0]))
-      return select("instances", access.owners[0]);
-    selected = {kind:"boundary", id};
-    revealAncestors(selectionPath());
-    renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
+    pick("instances", access.owners.length === 1 && merged.instances.has(access.owners[0]) ? access.owners[0] : access.scope);
   }
-  function selectNet(nets) {
-    nodeHighlight(snapshotFor("nets",nets[0]),nets);
-    selected = {kind:"nets",id:nets[0]};
-    renderDetail(); renderTree(); renderCanvas();
+  function clearSelection() {
+    if (selected.kind === "none") return;
+    selected = NOTHING;
+    renderDetail(); renderCanvas();
   }
+  // Following a potential marks it in the drawing and names it in the bottom
+  // bar. The sidebar keeps showing what it showed, its rows on the potential
+  // marked. A row of a table and a contact in the picture follow this way.
   function followNet(id) {
     nodeHighlight(snapshotFor("nets", id), [id]);
-    PFInspector.refreshHighlight(ctx); renderTree(); renderCanvas();
-  }
-  // A contact, wherever it is drawn — a pin on a sheet, a cavity on a face, a
-  // terminal point on a placed part. Choosing one follows its potential and
-  // opens the part it belongs to, because that is the one gesture the reader
-  // makes: this pin, where does it go, and what am I holding while it goes
-  // there. The contact table stays on screen to take the next one.
-  function followPort(id) {
-    const idx = snapshotFor("ports", id), port = idx?.ports.get(id);
-    if (!port) return;
-    selected = {kind: "instances", id: port.instance};
-    nodeHighlight(idx, [port.net]);
-    revealAncestors(port.instance);
-    renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(port.instance);
-  }
-  function select(kind,id,boundary = false) {
-    selected = {kind,id,boundary}; const idx = snapshotFor(kind,id);
-    const record = idx?.[kind].get(id);
-    if (record && kind !== "instances") {
-      const nets = kind === "ports" ? [record.net] : kind === "nets" ? [id] : kind === "nodes" ? record.nets : [];
-      nodeHighlight(idx,nets);
-    }
-    // Choosing hardware changes what the panel describes and nothing else. The
-    // potential being followed is the reader's place in the design: it is not
-    // a casualty of reading the parts it passes through, and the first click
-    // of a double-click never disturbs it.
-    revealAncestors(selectionPath());
-    renderDetail(); renderTree(); renderCanvas(); scrollTreeTo(selectionPath());
+    PFInspector.refreshHighlight(ctx); renderTrace(); renderCanvas();
   }
   function enter(path) {
     rememberViewport();drawingSnapshot=null;lastProjection=null;
-    scope = path; selected = {kind:"instances",id:path}; revealAncestors(path, true);
-    renderTree(); renderViewChoice(); renderDetail(); renderCanvas(); scrollTreeTo(path);
-  }
-  // Opening something by double-click goes to a drawing of it. A part with no
-  // layout to show — a cable, a splice — would open on an empty page, so it
-  // opens on its schematic, which is the drawing it does have.
-  function open(path) {
-    if (view === "layout" && PFLayout.capability(ctx, path).provider === "none") view = lastDrawing = "schematic";
-    enter(path);
+    scope = path; selected = NOTHING;
+    if (view === "layout" && !offered("layout")) view = lastDrawing = "schematic";
+    renderTree(); renderViewChoice(); renderDetail(); renderCanvas();
   }
   // Changing the view changes the question, never the answer already found: the
   // selection and the followed potential are the reader's place in the design.
   function setView(name) {
-    if (!Object.hasOwn(VIEWS, name) || Object.hasOwn(UNAVAILABLE, name) || name === view) return;
+    if (!Object.hasOwn(VIEWS, name) || !offered(name) || name === view) return;
     rememberViewport();
     view = name;
     if (!isReportView(name)) lastDrawing = name;
     renderViewChoice(); renderDetail(); renderCanvas();
   }
-  // Each domain is its own switch. Turning one off never turns the other on,
-  // and turning both off is a state the viewer has to answer for rather than
-  // a state it refuses to enter.
-  function toggleDomain(domain) {
-    if (!PF.DOMAINS.includes(domain)) return;
-    rememberViewport();
-    if (domains.has(domain)) domains.delete(domain); else domains.add(domain);
-    lastProjection = null;
-    renderViewChoice(); renderDetail(); renderCanvas();
+  // The schematic's domain. Switching changes which connections are drawn
+  // and nothing else.
+  function setDomain(next) {
+    if (!PF.DOMAINS.includes(next) || next === domain) return;
+    domain = next;
+    renderViewChoice(); renderCanvas();
   }
-  function setDomains(next) {
-    rememberViewport();
-    domains = PF.domainSet(next);
-    lastProjection = null;
-    renderViewChoice(); renderDetail(); renderCanvas();
-  }
-  function renderDetail() {
-    const centralValidation=view==="validation", inspector=document.querySelector(".inspector");
-    inspector.hidden=centralValidation;
-    document.querySelector(".workspace").classList.toggle("validation-focus",centralValidation);
-    if (!centralValidation) PFInspector.render(ctx);
-  }
+  function renderDetail() { PFInspector.render(ctx); }
   function applyZoom() {
     if (!lastLayout) return;
     const canvas = $("canvas");
@@ -589,96 +486,51 @@
     zoom = Math.max(floor, Math.min(1,(stage.clientWidth-20)/lastLayout.width,(stage.clientHeight-20)/lastLayout.height));
     applyZoom(); stage.scrollTo(0,0);
   }
-  function renderHighlightStatus() {
-    const status = $("highlight-status");
-    status.hidden = !highlightPorts.size && !highlightNets.size;
-    if (status.hidden) return;
-    const idx = highlightSnapshot === "previous" ? old : current;
-    const owners = new Set([...highlightPorts].map(id=>idx?.ports.get(id)?.instance).filter(Boolean));
-    // The trace names the potential in full — a name cut down to its last word
-    // is not an identity — and the name is the way into the net's own record.
-    // One control, where the trace is reported, rather than one in every row
-    // of every table that happens to mention a net.
-    const name = button(netLabel(followed), () => select("nets", followed), "link net-link");
-    name.title = `Open net details: ${netLabel(followed)}`;
-    $("highlight-summary").replaceChildren(document.createTextNode("Following "), name,
-      document.createTextNode(` · ${highlightPorts.size} ports across ${owners.size} objects` +
-        (highlightSnapshot === "previous" ? " (previous build)" : "")));
+  // The bottom bar is state, left to right: what is followed, the findings
+  // in this scope, how fresh the build is, and the theme.
+  function renderBottomBar() {
+    $("followed").hidden = !followed;
+    if (followed) $("followed-name").textContent = netLabel(followed) +
+      (highlightSnapshot === "previous" ? " (previous build)" : "");
+    const verdict = PF.verdict(PF.findings(current, scope));
+    $("count-fail").textContent = `${verdict.fail} failed`;
+    $("count-insufficient").textContent = `${verdict.insufficient} insufficient`;
+    // A count is coloured only when it needs attention.
+    $("count-fail").dataset.count = verdict.fail; $("count-insufficient").dataset.count = verdict.insufficient;
+    $("freshness").textContent = {offline: "Offline", checking: "Live", ready: "Live", building: "Building",
+      failed: "Build failed", unavailable: "Live paused", unknown: "Live"}[freshness.state] || "Live";
+    $("freshness").dataset.state = freshness.state;
   }
-  // Both views are offered at every scope. Whether this scope has the data to
-  // answer either is the view's own business to report: a control that vanished
-  // when the answer was "nothing recorded" would hide the question as well.
+  // A view is offered where clicking it shows something: Layout only where
+  // the scope has a layout to draw.
+  function offered(name, path = scope) {
+    return name !== "layout" || PFLayout.capability(ctx, path).provider !== "none";
+  }
   function renderViewChoice() {
     const focused = document.activeElement;
     const restore = focused?.dataset?.viewChoice || focused?.dataset?.domainChoice;
-    $("view-choices").replaceChildren(...Object.entries(VIEWS).filter(([name]) => !isReportView(name)).map(([name,label]) => {
+    $("view-choices").replaceChildren(...Object.entries(VIEWS).filter(([name]) => offered(name)).map(([name,label]) => {
       const choice = button(label, () => setView(name), "toolbar-choice");
-      choice.dataset.viewChoice = name;
+      choice.dataset.viewChoice = name; choice.dataset.label = label;
       choice.setAttribute("aria-pressed", String(view === name));
-      if (Object.hasOwn(UNAVAILABLE, name)) { choice.disabled = true; choice.title = UNAVAILABLE[name]; }
       return choice;
     }));
-    for(const name of Object.keys(reportProviders))
-      $(`${name}-choice`).setAttribute("aria-pressed",String(view===name));
-    $("domain-choices").replaceChildren(...PF.DOMAINS.map(domain => {
-      const choice = button(domainLabel(domain), () => toggleDomain(domain), "toolbar-choice");
-      choice.dataset.domainChoice = domain;
-      choice.setAttribute("aria-pressed", String(domains.has(domain)));
+    // Only where the scope has both domains: a choice of one is not a
+    // choice. Outside Schematic its place stays, empty, so no control in the
+    // toolbar moves when the view changes; zoom keeps its place the same way.
+    $("domain-choices").hidden = scopeDomains().length < 2;
+    $("domain-choices").classList.toggle("idle", view !== "schematic");
+    $("domain-choices").replaceChildren(...PF.DOMAINS.map(one => {
+      const choice = button(domainLabel(one), () => setDomain(one), "toolbar-choice");
+      choice.dataset.domainChoice = one; choice.dataset.label = domainLabel(one);
+      choice.setAttribute("aria-pressed", String(shownDomain() === one));
       return choice;
     }));
-    // Toggling a domain re-renders the control that was pressed, so the focus
-    // has to be put back on it or the keyboard loses its place mid-gesture.
+    // Pressing a choice re-renders it, so the focus has to be put back on it
+    // or the keyboard loses its place mid-gesture.
     if (restore) document.querySelector(
       `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
-    const capability = view === "layout" ? PFLayout.capability(ctx, scope) : null;
-    renderViewContext(capability);
-    renderLegend(capability);
-  }
-  // The scope's own name for what is being shown. The renderers describe their
-  // content; naming the view and the scope is the shell's job.
-  function renderViewContext(capability) {
-    const identity = PF.identity(merged.instances.get(scope));
-    $("view-context").textContent = [identity.type, VIEWS[view], capability?.label, !isReportView() && drawingSnapshot==="previous" ? "Previous build" : null].filter(Boolean).join(" · ");
-  }
-  function renderLegend(capability) {
-    $("drawing-legend").hidden = isReportView();
-    for (const domain of PF.DOMAINS)
-      document.querySelector(`.legend-domain.${domain}`).hidden = !domains.has(domain);
-    // Wire colours are authored material, painted when the electrical domain is
-    // read on its own. Beside fluidic lines the domain colour is what tells the
-    // two apart, so the combined view draws every electrical connection in it.
-    const wired = domains.has("electrical") && view === "schematic";
-    const coloured = wired && !domains.has("fluidic");
-    document.querySelector(".legend-domain.electrical").textContent =
-      coloured ? "Wire colours · grey if unspecified" : "Electrical";
-    $("legend-logical").hidden = !wired;
-    $("legend-logical").classList.toggle("domain-ink", wired && !coloured);
-    // A legend names what is actually on the sheet, so which representation
-    // Layout chose decides which physical keys are worth showing.
-    $("legend-route").hidden = capability?.provider !== "loom";
-    // A carrier key is earned by a carrier being drawn in that colour. Naming
-    // a pipe on a sheet with no pipe on it would be a claim about the design.
-    const carriers = capability?.provider === "interconnections" ? capability.plan.carriers : [];
-    const inks = new Set(carriers.map(carrier => {
-      const material = PFLayout.material(ctx, carrier);
-      return material === "pipe" ? "pipe" : carrier.kind === "harness" ? "harness" : material;
-    }));
-    for (const ink of ["harness", "wiring", "pipe"]) $(`legend-${ink}`).hidden = !inks.has(ink);
-  }
-  // A message about what this drawing is not showing, and the toggles that
-  // would show it. It is a status line, never a replacement for the drawing.
-  function showNotice(messages) {
-    const lines = (Array.isArray(messages) ? messages : [messages]).filter(Boolean);
-    $("view-hidden").textContent = lines.join(" ");
-    $("view-notice").hidden = !lines.length;
-    $("show-all-domains").hidden = domains.size === PF.DOMAINS.length;
-  }
-  // What the drawing cannot show, said in the drawing's own place, with the
-  // actions that would answer the question a different way.
-  function showEmpty(text, actions = []) {
-    $("view-empty").hidden = !text;
-    $("view-empty-text").textContent = text || "";
-    $("view-empty-actions").replaceChildren(...actions.map(item => button(item.label, item.action, "empty-action")));
+    $("zoom").classList.toggle("idle", isReportView());
   }
   async function renderCanvas() {
     const ticket = ++generation;
@@ -686,7 +538,6 @@
     renderViewChoice();
     const isReport = isReportView();
     $("components").hidden = isReport; $("report").hidden = !isReport;
-    for (const id of ["zoom-in", "zoom-out", "fit"]) $(id).hidden = isReport;
     if (isReport) {
       // Hide the canvas and invalidate its active viewport slot, so returning
       // restores the saved drawing even if no other drawing ran in between.
@@ -696,32 +547,48 @@
     if (view === "layout") return PFLayout.render(ctx, ticket);
     await PFSchematic.render(ctx, ticket);
   }
-  $("show-all-domains").addEventListener("click",()=>setDomains(PF.DOMAINS));
-  for(const name of Object.keys(reportProviders))
-    $(`${name}-choice`).addEventListener("click",()=>setView(name));
   $("report").addEventListener("scroll",()=>{
     if (isReportView()) Object.assign(reportState(), {top:$("report").scrollTop,left:$("report").scrollLeft});
   });
   $("search").addEventListener("input",renderSearch);
-  $("changes-only").addEventListener("change",()=>{changesOnly=$("changes-only").checked;renderTree();renderCanvas();});
-  function clearHighlight() {
-    const followed = ["connection","section","branch"].includes(selected.kind);
-    if (!highlightNets.size && !highlightPorts.size && !followed) return;
+  // Stopping following changes nothing else.
+  function stopFollowing() {
+    if (!followed) return;
     resetTrace();
-    renderTree();
-    // The connection that was followed is part of the same gesture, so clearing
-    // returns the drawing to its unselected state instead of leaving one edge marked.
-    if (followed) { selected = {kind:"instances", id:scope}; renderDetail(); }
+    $("trace").close();
     PFInspector.refreshHighlight(ctx);
     renderCanvas();
   }
-  $("clear").addEventListener("click",clearHighlight);
-  document.addEventListener("keydown",event=>{
-    // A key pressed between two clicks makes them two clicks: releasing a
-    // trace and choosing the same wire again is not asking to open it.
-    lastRelease = null;
-    if (event.key === "Escape" && !event.target.matches("input,select,textarea")) clearHighlight();
-  });
+  $("stop").addEventListener("click",stopFollowing);
+  // The trace table: every contact on the followed potential, the only place
+  // the trace is listed. A row names a part, and clicking it selects that part.
+  function renderTrace() {
+    const idx = highlightSnapshot === "previous" ? old : current;
+    const rows = [...highlightPorts].map(id => idx?.ports.get(id)).filter(Boolean)
+      .filter(port => !idx.conductors.has(port.instance))
+      .sort((a, b) => a.instance.localeCompare(b.instance, undefined, {numeric: true}) ||
+        a.name.localeCompare(b.name, undefined, {numeric: true}));
+    $("trace-name").textContent = followed ? netLabel(followed) : "";
+    const body = $("trace-rows");
+    body.replaceChildren(...rows.map(port => {
+      const tr = el("tr", undefined, "selectable");
+      tr.dataset.select = port.instance; tr.dataset.portId = port.id;
+      tr.append(el("td", port.instance.startsWith(design.root + "/") ? port.instance.slice(design.root.length + 1) : port.instance),
+        el("td", port.name), el("td", netLabel(port.net)));
+      tr.addEventListener("click", () => select("instances", port.instance));
+      return tr;
+    }));
+  }
+  // The sidebar's width: its left edge is dragged. At its narrowest a
+  // Connections table still fits, its values wrapping; at its widest the
+  // drawing keeps the room the grid gives it.
+  PFUI.sizeBy($("sidebar-edge"), {key: "pf-sidebar-width", property: "--sidebar-width", axis: "x", sign: -1,
+    size: () => $("inspector").getBoundingClientRect().width,
+    limits: () => [SIDEBAR_MIN, window.innerWidth - $("instances").closest(".tree").getBoundingClientRect().width - 320]});
+  $("trace-open").addEventListener("click", () => { renderTrace(); $("trace").show(); });
+  $("trace-close").addEventListener("click", () => $("trace").close());
+  // A count opens Validation.
+  for (const id of ["count-fail", "count-insufficient"]) $(id).addEventListener("click", () => setView("validation"));
   $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
   $("zoom-out").addEventListener("click",()=>zoomTo(shownZoom/1.25));
   $("fit").addEventListener("click",() => fitToView());
@@ -736,44 +603,46 @@
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
     zoomTo(shownZoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY,true);
   },{passive:false});
-  // Double-clicking anything marked data-open opens its drawing. The pair of
-  // clicks is recognised here rather than taken from the browser: the first
-  // click redraws the sheet, and a browser counts a second click as a double
-  // only when it lands on the element the first one pressed, which by then
-  // has been replaced. So two clicks count as one double-click when they come
-  // close together in time and place and land on the same openable thing,
-  // whatever happened to the elements in between. Taking the second click
-  // before it reaches the sheet also spares a redraw of a selection about to
-  // be left behind.
-  //
-  // The pair is read from pointer releases, which always reach whatever is
-  // under the pointer; a click whose press was redrawn away may instead be
-  // given to the sheet itself. The click that follows an opening release is
-  // swallowed, so it does not also select something in the drawing just opened.
+  // Esc stops the highlighting, as the bottom bar's Stop does.
+  document.addEventListener("keydown", event => {
+    // A key pressed between two clicks makes them two clicks.
+    lastRelease = null;
+    if (event.key === "Escape" && !event.target.matches?.("input,select,textarea")) stopFollowing();
+  });
+  // A double click on a module or an assembly, anything drawn with
+  // data-open, enters it. The pair of clicks is recognised here rather than
+  // taken from the browser: the first click selects, which redraws the
+  // sheet, and a browser counts a second click as a double only when it
+  // lands on the element the first one pressed, which by then has been
+  // replaced. So two releases count as a double click when they come close
+  // together in time and place on the same module, in the same drawing. The
+  // click that follows an entering release is swallowed, so it does not
+  // also select something in the drawing just opened.
   const DOUBLE_MS = 500, DOUBLE_PX = 6;
-  let lastRelease = null, opened = false;
+  let lastRelease = null, entered = false;
   const openable = event => {
     const at = target => target?.closest?.("[data-open]")?.dataset.open;
-    return (event.target.isConnected && at(event.target)) || at(document.elementFromPoint(event.clientX,event.clientY));
+    return (event.target.isConnected && at(event.target)) || at(document.elementFromPoint(event.clientX, event.clientY));
   };
-  $("canvas").addEventListener("pointerup",event=>{
+  $("canvas").addEventListener("pointerup", event => {
     if (event.button !== 0) return;
-    // A pair belongs to one drawing: a release on the sheet just opened
-    // never completes a pair begun on the sheet it replaced.
     const path = openable(event), previous = lastRelease;
-    lastRelease = path ? {path, scope, view, time:event.timeStamp, x:event.clientX, y:event.clientY} : null;
-    if (!path || !merged.instances.has(path) || !previous || previous.path !== path ||
-      previous.scope !== scope || previous.view !== view ||
-      event.timeStamp - previous.time > DOUBLE_MS ||
+    lastRelease = path ? {path, scope, view, time: event.timeStamp, x: event.clientX, y: event.clientY} : null;
+    if (!path || merged.instances.get(path)?.kind !== "module" || !previous || previous.path !== path ||
+      previous.scope !== scope || previous.view !== view || event.timeStamp - previous.time > DOUBLE_MS ||
       Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > DOUBLE_PX) return;
-    lastRelease = null; opened = true; open(path);
-  },true);
-  $("canvas").addEventListener("click",event=>{
-    if (!opened) return;
-    opened = false; event.stopPropagation();
-  },true);
-  // A release that opens nothing must not leave the next click swallowed.
-  $("canvas").addEventListener("pointerdown",()=>{ opened = false; },true);
+    lastRelease = null; entered = true; enter(path);
+  }, true);
+  $("canvas").addEventListener("click", event => {
+    if (!entered) return;
+    entered = false; event.stopPropagation();
+  }, true);
+  // A release that enters nothing must not leave the next click swallowed.
+  $("canvas").addEventListener("pointerdown", () => { entered = false; }, true);
+  // A click on the paper, on nothing drawn, clears the selection.
+  stage.addEventListener("click", event => {
+    if (event.button === 0 && (event.target === stage || event.target === $("canvas"))) clearSelection();
+  });
   // Panning starts past a small threshold, so a right click that never moves
   // stays a click rather than a nudge of the sheet.
   let pan = null;
@@ -802,18 +671,12 @@
   function setFreshness(next) {
     if(PF.stable(next)===PF.stable(freshness))return;
     freshness=next;
-    const banner=$("build-freshness");banner.hidden=["ready","offline"].includes(next.state);
-    banner.dataset.state=next.state;
-    banner.textContent=next.state==="failed" ? `Build failed — showing the last good design. ${next.error || ""}`
-      : next.state==="building" ? "Building — showing the last good design and its checks."
-      : "Build freshness unavailable — displayed checks may be stale.";
-    renderDetail();if(view==="validation")renderCanvas();
+    renderBottomBar();if(view==="validation")renderCanvas();
   }
   refreshIndex();
-  // A design may still declare the lens it was written for. That seeds the
-  // domains once, at the door; from then on the toggles say what is shown, and
-  // no later rebuild or navigation quietly re-applies the author's choice.
-  domains = PF.initialDomains(merged, design.root);
+  // A design may declare the lens it was written for. That chooses the
+  // schematic's domain once, at the door; from then on the switch says.
+  if (!PF.initialDomains(merged, design.root).has("electrical")) domain = "fluidic";
   renderTree();renderViewChoice();renderDetail();renderCanvas();
   if(location.protocol === "http:" || location.protocol === "https:") {
     let content=PF.stable(design);
@@ -842,12 +705,11 @@
         const fingerprint=PF.stable(next);
         if(fingerprint!==content && (!after || after.state==="ready")) {
           design=next;content=fingerprint;rememberViewport();refreshIndex();renderTree();renderSearch();
-          highlightNets.clear();highlightPorts.clear();highlightConductors.clear();renderDetail();renderCanvas();
+          resetTrace();renderDetail();renderCanvas();
         }
-        setFreshness(after || {state:"unknown"});
-        $("live").textContent=after?.state==="failed" ? "Live · build failed" : "Live · checking every second";
+        setFreshness(after || {state:"ready"});
       } catch(error) {
-        setFreshness({state:"unavailable",error:String(error)});$("live").textContent="Live paused · retrying";
+        setFreshness({state:"unavailable",error:String(error)});
       } finally {setTimeout(poll,1000);}
     }
     setTimeout(poll,1000);

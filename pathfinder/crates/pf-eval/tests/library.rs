@@ -69,6 +69,9 @@ fn a_component_type_is_one_record_and_each_instance_one_component() {
                 "3": {"domain": "electrical", "parameter": "spare", "optional": true},
                 "service": {"domain": "fluidic"},
             },
+            // The order the type declares its pins in, which a map keyed by
+            // name does not keep.
+            "pin_order": ["1", "2", "3", "service"],
             "nets": [["1", "2"]],
             "attributes": {"rating": {"type": "int", "default": 24, "required": false, "allowed": null, "doc": ""}},
             "datasheet": "https://example.com/device.pdf",

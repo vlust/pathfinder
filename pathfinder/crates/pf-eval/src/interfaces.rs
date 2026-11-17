@@ -63,12 +63,15 @@ impl IoValue {
     /// Every net this connection is made of, by its field path under `name`:
     /// `x10.loop_p`, `rtd[0].p`. A module's io is recorded this way, each
     /// field its own net.
+    /// Every field's net, in the order the interface declares its fields.
     pub fn fields(&self, name: &str, out: &mut Vec<(String, NetValue)>) {
         match self {
             Self::Net(net) => out.push((name.to_owned(), net.clone())),
             Self::Bundle(bundle) => {
-                for (field, value) in &bundle.fields {
-                    value.fields(&format!("{name}.{field}"), out);
+                for field in &bundle.spec.field_order {
+                    if let Some(value) = bundle.fields.get(field) {
+                        value.fields(&format!("{name}.{field}"), out);
+                    }
                 }
             }
             Self::Array(values) => {

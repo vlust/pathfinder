@@ -110,18 +110,6 @@
     "reveal": "always"
   },
   {
-    "label": "Pathfinder: build showcase comparisons",
-    "command": "bash",
-    "args": [
-      "examples/stand-showcase/build-demo.sh"
-    ],
-    "cwd": "$ZED_WORKTREE_ROOT",
-    "save": "all",
-    "allow_concurrent_runs": false,
-    "use_new_terminal": false,
-    "reveal": "always"
-  },
-  {
     "label": "Pathfinder: watch showcase",
     "command": "bash",
     "args": [

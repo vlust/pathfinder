@@ -1155,7 +1155,7 @@ fn source_and_saved_design_rebuild_the_same_findings() {
 }
 
 #[test]
-fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
+fn showcase_routes_field_circuits_and_lands_each_drain_on_its_own_pe_block() {
     let source = example("stand-showcase/plant.star");
     let before = built(&source, &[]);
     for (field, card) in [
@@ -1171,6 +1171,8 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
     }
     assert!(!connected(&before, "plant/FV-201:a", "plant/FV-201:b"));
     assert!(!connected(&before, "plant/TT-101:1", "plant/TT-101:2"));
+    // The spare RTD circuit is wired through from JB-1 to K2.
+    assert!(connected(&before, "plant/JB-1/X2.9:2", "plant/CAB-1/K2:5"));
     // A fuse conducts as shipped, so the supply reaches what is behind it.
     assert!(connected(
         &before,
@@ -1182,51 +1184,24 @@ fn showcase_routes_field_circuits_and_preserves_spares_across_revisions() {
         "plant/PS-1:+",
         "plant/CAB-1/K1:Up +24 V"
     ));
-    // Each Belden screen is landed at the cabinet end on the bond stud, and
-    // its far end is at that potential with nothing else on it.
+    // Each Belden screen is landed at the cabinet end, by its drain, on a PE
+    // block of its own.
+    for (drain, block) in [
+        ("plant/W-FIELD-1/W-D1", "plant/CAB-1/X1.S1:1"),
+        ("plant/W-FIELD-1/W-D3", "plant/CAB-1/X1.S3:1"),
+    ] {
+        let wire = (before.derived.conductors.iter())
+            .find(|c| c.instance == drain)
+            .unwrap();
+        assert_eq!(wire.b.lands, vec![block.to_owned()], "{drain}");
+    }
     assert!(connected(
         &before,
-        "plant/W-FIELD-1/W1/S:b",
-        "plant/W-FIELD-1/SHIELD-BOND:PE"
+        "plant/W-FIELD-1/W1/S:a",
+        "plant/CAB-1/X1.PE:1"
     ));
     assert_eq!(before.derived.mates.len(), 3);
-
-    let added = built(&source, &[("second_probe", json!(true))]);
-    assert!(connected(&added, "plant/TT-102:1", "plant/CAB-1/K2:5"));
-    assert!(connected(&added, "plant/TT-102:2", "plant/CAB-1/K2:6"));
-    let original_rtd = before
-        .derived
-        .nodes
-        .iter()
-        .find(|n| n.ports.contains(&"plant/TT-101:1".into()))
-        .unwrap();
-    assert!(added
-        .derived
-        .nodes
-        .iter()
-        .any(|n| n.ports == original_rtd.ports));
-
-    let revised = built(
-        &source,
-        &[
-            ("include_position", json!(false)),
-            ("CAB-1.vent_channel", json!(3)),
-            ("W-FIELD-1.longer", json!(true)),
-            ("larger_tank", json!(true)),
-        ],
-    );
-    assert!(revised.design.instance("plant/ZS-201").is_none());
-    assert!(!revised
-        .design
-        .instances
-        .iter()
-        .any(|i| i.path.starts_with("plant/W106")));
-    assert!(connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:2"));
-    assert!(!connected(&revised, "plant/VV-202:A1", "plant/CAB-1/K4:5"));
-    assert_ne!(pf_build::bom(&before), pf_build::bom(&revised));
-    let cable = revised.design.instance("plant/W-FIELD-1/W1").unwrap();
-    assert_eq!(cable.attributes["length"]["value"], 6500);
-    let harness = revised.design.instance("plant/W-FIELD-1").unwrap();
+    let harness = before.design.instance("plant/W-FIELD-1").unwrap();
     assert_eq!(harness.aspects["assembly"]["kind"], "harness");
 }
 

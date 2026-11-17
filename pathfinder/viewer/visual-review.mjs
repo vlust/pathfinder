@@ -12,33 +12,31 @@ const design=JSON.parse(readFileSync(root+'/'+input+'/design.json'));const idx=P
 const browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
-const ready=()=>page.waitForFunction(()=>document.getElementById('canvas').dataset.render||
-  /failed/.test(document.getElementById('layout-status').textContent));
-// The domains are two independent toggles rather than one selector, so a
-// capture names the set it wants and presses whichever buttons disagree.
-async function setDomains(active){
-  for(const domain of PF.DOMAINS){
-    const toggle=page.locator(`button[data-domain-choice="${domain}"]`);
-    if(await toggle.getAttribute('aria-pressed')===String(active.includes(domain))) continue;
-    await toggle.click(); await ready();
+const ready=()=>page.waitForFunction(()=>document.getElementById('canvas').dataset.render);
+// The schematic shows one domain; the switch is there where a scope has both.
+async function setDomain(domain){
+  const choice=page.locator(`button[data-domain-choice="${domain}"]`);
+  if(await choice.isVisible() && await choice.getAttribute('aria-pressed')!=='true'){await choice.click();await ready();}
+}
+// Entering a module from the tree, with the branches above it opened first.
+async function open(path){
+  const parts=path.split('/');
+  for(let n=2;n<parts.length;n++){
+    const toggle=page.locator(`#instances button[data-toggle="${parts.slice(0,n).join('/')}"]`);
+    if(await toggle.count() && await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
   }
+  await page.locator(`#instances button[data-instance="${path}"]`).dblclick();await ready();
 }
 const captures=[],sheets=[],views=[];
 await page.goto('file://'+root+'/'+input+'/index.html');await ready();
 const styles=await page.locator('style').allTextContents();
 for(const module of design.instances.filter(i=>i.kind==='module')) {
   await page.locator('[data-view-choice="schematic"]').click();await ready();
-  await page.locator('#search').fill(module.path);
-  await page.locator(`#results button[data-result-id="${module.path}"]`).click();await ready();
-  await page.locator(`#instances button[data-open-instance="${module.path}"]`).click();await ready();
-  await page.locator('#search').fill('');
+  await open(module.path);
   const present=PF.instanceDomains(idx,module.path);
-  const masks=present.length>1?[PF.DOMAINS,['fluidic'],['electrical']]:[present.length?present:PF.DOMAINS];
-  for(const mask of masks) {
-    const label=mask.length===PF.DOMAINS.length?'both-domains':mask.join('+');
-    await setDomains(mask);await ready();
-    const status=await page.locator('#layout-status').textContent();
-    if(status.includes('failed')) {errors.push(status);continue;}
+  for(const domain of present.length?present:['electrical']) {
+    const label=domain;
+    await setDomain(domain);
     const capture=await page.evaluate(()=>{
       const canvas=document.getElementById('canvas');
       const cards=[...canvas.querySelectorAll('g[data-instance]')].map(g=>{
@@ -52,21 +50,20 @@ for(const module of design.instances.filter(i=>i.kind==='module')) {
     captures.push(...capture.cards.map(c=>({...c,scope:module.path,label})));
     sheets.push({scope:module.path,label,svg:capture.sheet});
   }
-  // Keep the actual shell around each destination, including unavailable/empty
-  // Layout states and report filters. A report is never captured as stale SVG.
+  // Keep the actual shell around each view this scope offers. A report is
+  // never captured as stale SVG.
   for (const view of ['schematic','layout','bom','validation']) {
+    if(!await page.locator(`[data-view-choice="${view}"]`).count()) continue;
     await page.locator(`[data-view-choice="${view}"]`).click();await ready();
-    await setDomains(PF.DOMAINS);await ready();
-    const status=await page.locator('#layout-status').textContent();
-    if(status.includes('failed'))errors.push(`${module.path} ${view}: ${status}`);
     for(const theme of ['light','dark']) {
-      await page.locator('#theme').selectOption(theme);
+      // The theme is one button that switches to the other theme.
+      if (await page.evaluate(()=>document.documentElement.dataset.theme)!==theme) await page.locator('#theme').click();
       const file=`${module.path.replaceAll('/','_')}-${view}-${theme}`;
       await page.locator('main').screenshot({path:`${root}/${output}/${file}.png`});
-      views.push({scope:module.path,view,theme,file,domains:[...PF.DOMAINS],
+      views.push({scope:module.path,view,theme,file,
         provider:await page.locator('#canvas').getAttribute('data-provider')});
     }
-    await page.locator('#theme').selectOption('light');
+    if (await page.evaluate(()=>document.documentElement.dataset.theme)!=='light') await page.locator('#theme').click();
   }
 }
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');

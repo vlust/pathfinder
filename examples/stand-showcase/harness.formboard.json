@@ -8,21 +8,26 @@
     "W1": {"instance": "W1", "at": [900, 40]},
     "W2": {"instance": "W2", "at": [900, 160]},
     "W3": {"instance": "W3", "at": [900, 280]},
-    "SHIELD-BOND": {"instance": "SHIELD-BOND", "at": [0, 400]},
+    "W-D1": {"instance": "W-D1", "at": [0, -40]},
+    "W-D3": {"instance": "W-D3", "at": [0, 360]},
     "H1": {"instance": "H1", "at": [430, 240]},
+    "BD1": {"at": [90, 40], "label": "W1 drain out"},
+    "BD3": {"at": [90, 280], "label": "W3 drain out"},
     "B1": {"at": [240, 160], "label": "Cabinet fan-in"},
     "B2": {"at": [660, 160], "label": "JB fan-out"}
   },
   "segments": {
-    "S1": {"from": "X1", "to": "B1", "length": 400},
+    "S1": {"from": "X1", "to": "BD1", "length": 60},
+    "S1B": {"from": "BD1", "to": "B1", "length": 340},
     "S2": {"from": "X2", "to": "B1", "length": 400},
-    "S3": {"from": "X3", "to": "B1", "length": 400},
+    "S3": {"from": "X3", "to": "BD3", "length": 60},
+    "S3B": {"from": "BD3", "to": "B1", "length": 340},
     "TRUNK": {"from": "B1", "to": "B2", "length": 4200},
     "S4": {"from": "B2", "to": "W1", "length": 400, "label": "Analog leads"},
     "S5": {"from": "B2", "to": "W2", "length": 400, "label": "Valve leads"},
     "S6": {"from": "B2", "to": "W3", "length": 400, "label": "Auxiliary leads"},
-    "D1": {"from": "X1", "to": "SHIELD-BOND", "length": 150, "label": "Screen bond"},
-    "D3": {"from": "X3", "to": "SHIELD-BOND", "length": 150, "label": "Screen bond"}
+    "D1": {"from": "BD1", "to": "W-D1", "length": 120, "label": "W1 drain"},
+    "D3": {"from": "BD3", "to": "W-D3", "length": 120, "label": "W3 drain"}
   },
-  "source": "Authored flattened harness layout; a cable placed at a node has its flying-lead end there, and the screen bond leads are estimated"
+  "source": "Authored flattened harness layout; a cable placed at a node has its flying-lead end there, and the drain leads are estimated"
 }

@@ -43,8 +43,25 @@ def _point(datasheet, ferrule):
         ],
         source = datasheet)
 
+def _point_1mm2(datasheet):
+    """What one clamping point of a 1 mm² block takes, from its own table:
+    solid, stranded and fine-stranded copper 0.14 to 1.5 mm² (24 to 16 AWG),
+    stripped 9 to 11 mm, one conductor; a fine-stranded end also in an
+    insulated ferrule 0.14 to 0.75 mm²."""
+    return Landing(
+        gauge = [(mm2(0.14), mm2(1.5)), (awg(24), awg(16))],
+        insulation = UNLIMITED,
+        strip = (mm(9), mm(11)),
+        forms = [
+            Form("bare", stranding = "solid"),
+            Form("bare", stranding = "stranded"),
+            Form("bare", stranding = "fine"),
+            Form("ferrule", stranding = "fine", gauge = [(mm2(0.14), mm2(0.75))]),
+        ],
+        source = datasheet)
+
 def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, separates = False, ferrule = None,
-           rail_foot = False):
+           rail_foot = False, point = None):
     """A through block: its points, and the block that joins them.
 
     The points are numbered here in the order a strip is read. The part itself
@@ -68,7 +85,7 @@ def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, separ
                 ([] if separates else ["jumper"])],
         separates = separates,
         construction = (["rail"] if rail_foot else []) + ([] if separates else ["jumper"]),
-        landing = {"p%d" % (i + 1): _point(datasheet, ferrule) for i in range(points)},
+        landing = {"p%d" % (i + 1): point or _point(datasheet, ferrule) for i in range(points)},
         doc = doc)
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201
@@ -91,6 +108,31 @@ TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray", hei
     It is 48.5 mm tall, reaches 32.9 mm in front of the DIN-35 rail, and has
     two jumper slots. Housing is polyamide PA66.
     """ % _conductors("1"))
+
+# Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2000-1201
+# Read from the product page on 15 Nov 2026.
+TopJobS_2000_1201 = _block("2000-1201", "through-terminal-block", 2, "gray", width = 3.5, height = 48.5,
+    point = _point_1mm2("https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2000-1201"),
+    datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2000-1201",
+    doc = """2-conductor through terminal block, 1 mm² nominal, 3.5 mm wide, gray.
+
+    The small block of the family: two clamping points on one potential, for
+    conductors down to 0.14 mm² (24 AWG), which the 2.5 mm² blocks do not take.
+
+    Rated 800 V and 13.5 A at overvoltage category III / pollution degree 3,
+    17.5 A at the largest cross-section. Under UL 1059 it is 600 V and 15 A,
+    under CSA C22.2 No 158 600 V and 10 A. In an Ex e II installation it is
+    550 V and 13 A, or 12 A once a jumper is fitted.
+
+    Solid, stranded and fine-stranded copper from 0.14 to 1.5 mm² (24 to 16
+    AWG), stripped 9 to 11 mm; a fine-stranded conductor in an insulated
+    ferrule from 0.14 to 0.75 mm². Pushed in without the operating tool, a
+    solid conductor has to be 0.5 to 1.5 mm² and a ferruled one 0.5 to
+    0.75 mm².
+
+    It is 48.5 mm tall, reaches 32.9 mm in front of the DIN-35 rail, and has
+    two jumper slots.
+    """)
 
 # Source: https://pim.galco.com/Manufacturer/Wago/TechDocument/Data%20Sheet/2002-1204_dat.pdf
 TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue", height = 48.5,

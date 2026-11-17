@@ -5,10 +5,12 @@
  * instances, ports, and conductors they are both drawings of.
  */
 const PFSchematic = (() => {
-  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout} = PFUI;
+  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout, CHANGES, said, ticks} = PFUI;
   // How far a wire's corner is eased, in drawing units: enough to read as a
   // bend in a conductor, small enough that neighbouring runs stay parallel.
-  const CORNER = 8;
+  // A line bends on a wide easing, so it reads as a line against the square
+  // cards it joins and never as the edge of one.
+  const CORNER = 14;
   const round = value => Math.round(value * 100) / 100;
   // A caption stacks a mono name over sans lines; the sans face stands taller
   // above its baseline, so the lines are spaced for it rather than for mono.
@@ -17,58 +19,26 @@ const PFSchematic = (() => {
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
 
-  // What this drawing is not showing, and why. Filtering never removes a fact
-  // from the design, so everything hidden is counted rather than forgotten.
-  function renderDomainState(ctx, projection) {
-    const active = ctx.domains, merged = ctx.merged;
-    const messages = [];
-    if (projection.hidden.boxes || projection.hidden.edges)
-      messages.push(`${projection.hidden.boxes} objects and ${projection.hidden.edges} connections hidden by the domain filter.`);
-    const selected = ctx.selected, record = merged[selected.kind]?.get(selected.id);
-    const domains = selected.kind === "instances" ? PF.instanceDomains(merged,selected.id) :
-      selected.kind === "connection" ? [selected.edge?.domain].filter(Boolean) :
-      [record?.domain || merged.nets.get(record?.a)?.domain].filter(Boolean);
-    if (domains.length && !domains.some(domain=>active.has(domain)))
-      messages.push("Selection is outside the shown domains; its details remain available.");
-    // A followed potential survives a domain being switched off. Saying how much
-    // of it is out of sight is the difference between a filter and a loss.
-    if (active.size < PF.DOMAINS.length) {
-      const idx = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
-      const hiddenPorts = [...ctx.highlight.ports].filter(id=>{
-        const port = idx?.ports.get(id);
-        return port && PF.within(port.instance,ctx.scope) && !active.has(port.domain);
-      }).length;
-      if (hiddenPorts) messages.push(`${hiddenPorts} highlighted ports in this module are in a hidden domain.`);
-    }
-    // Both domains off is a state the reader chose, not a broken drawing: the
-    // connections go, the objects the graph classifies in neither stay.
-    if (!active.size) messages.unshift("No connection domains are selected, so no connections are drawn.");
-    ctx.notice(messages);
-    const label = active.size ? `${[...active].map(domainLabel).join(" and ")} schematic` : "Schematic";
-    ctx.empty(projection.boxes.length ? "" :
-      active.size ? `Nothing in this scope is connected in the ${[...active].map(domainLabel).join(" or ").toLowerCase()} domain. Try another domain or another module.`
-        : "No connection domains are selected, and nothing in this scope is drawn without them.");
+  function renderDomainState(ctx) {
+    const label = ctx.domains.size === 1 ? `${domainLabel([...ctx.domains][0])} schematic` : "Schematic";
     PFUI.$("canvas").setAttribute("aria-label",`${label} of ${ctx.scope}`);
   }
   // A conductor is one plain line in its insulation colour, striped where the
-  // insulation is. Following, selection and comparison recolour the line as
-  // they do any other connection; the colour is back as soon as they end.
-  // Beside fluidic lines the domain colour is the distinction that matters, so
-  // there a conductor is drawn as any electrical connection is. A net
-  // connection has no conductor to draw: it is continuity the design states
-  // without an authored wire, so it stays a quiet dashed hairline.
-  function paintWire(target, d, classes, colour, coloured, attrs = {}) {
+  // insulation is; one that states no colour is neutral grey and says so in
+  // its hover text. Several conductors in one run are neutral ink. A connection
+  // with no conductor behind it is continuity the design states without a
+  // wire: a quiet dotted line. Following, selection and comparison recolour
+  // the line as they do any other connection.
+  function paintWire(target, d, classes, colour, attrs = {}) {
     if(colour.logical) {
-      const link=svg('path',{d,class:`${classes} logical-link ${coloured?'':'domain-ink'}`,...attrs});
-      link.appendChild(svg('title',{},colour.label));
-      target.appendChild(link);
+      target.appendChild(svg('path',{d,class:`${classes} logical-link`,...attrs}));
       return;
     }
-    if(!coloured) { target.appendChild(svg('path',{d,class:classes,...attrs})); return; }
-    const group=svg('g',{'data-wire-colour':colour.label,class:'wire-paint-group'});
-    group.appendChild(svg('title',{},colour.label));
+    const unstated = colour.label === 'Colour unspecified';
+    if(!colour.colours.length && !unstated) { target.appendChild(svg('path',{d,class:classes,...attrs})); return; }
+    const group=svg('g',{'data-wire-colour':colour.label,class:'wire-paint-group',...(unstated?{'data-colour':'unstated'}:{})});
     group.appendChild(svg('path',{d,class:`${classes} wire-paint`,style:`--wire:${colour.inks?.[0] || 'var(--wire-unknown)'}`,...attrs}));
-    const state=classes.replace(/\bedge\b/,'');
+    const state=classes.replace(/edge/,'');
     (colour.inks || []).slice(1).forEach((stroke,i)=>group.appendChild(svg('path',{
       d,class:`wire-paint wire-stripe ${state}`,style:`--wire:${stroke}`,
       'stroke-dasharray':`5 ${colour.colours.length===3?19:10}`,'stroke-dashoffset':-i*8})));
@@ -141,8 +111,7 @@ const PFSchematic = (() => {
       if (!inside(p.x,h.a.x,h.b.x) || !inside(p.y,v.a.y,v.b.y)) continue;
       // A meeting of two corners alone has no through wire to join.
       if (!room(h,p) && !room(v,p)) continue;
-      const connected = a.edge.domain === b.edge.domain && !a.edge.bundle && !b.edge.bundle &&
-        a.edge.count === 1 && b.edge.count === 1 && a.edge.nets.some(n=>b.edge.nets.includes(n));
+      const connected = a.edge.domain === b.edge.domain && a.edge.nets.some(n=>b.edge.nets.includes(n));
       if (!connected) continue;
       const key = `${p.x},${p.y}`;
       if (!junctions.has(key)) junctions.set(key, {...p, edge:room(h,p) >= room(v,p) ? h.edge : v.edge});
@@ -166,18 +135,18 @@ const PFSchematic = (() => {
     return {paths, junctions:[...junctions.values()]};
   }
   async function render(ctx, ticket) {
-    const merged = ctx.merged, active = ctx.domains, electrical = active.has("electrical");
-    const coloured = electrical && !active.has("fluidic");
+    // Laid out from both domains, drawn in one: the parts keep their places
+    // whichever domain is shown.
+    const merged = ctx.merged, domain = ctx.domain, active = new Set([domain]), electrical = domain === "electrical";
+    const shows = socket => socket.domain === domain;
+    const drawnBox = box => box.sockets.length ? box.sockets.some(shows) :
+      !box.boundary && (!box.instance || !PF.instanceDomains(merged, box.instance.path).length ||
+        PF.instanceDomains(merged, box.instance.path).includes(domain));
     const projection = ctx.projection();
     if (ctx.selected.kind === "connection") ctx.selected.edge = projection.edges.find(e=>e.id === ctx.selected.id) || ctx.selected.edge;
-    renderDomainState(ctx, projection);
+    renderDomainState(ctx);
     let {boxes,edges,sockets} = projection;
     const {mark, stateOf, edgeState} = ctx;
-    if (ctx.changesOnly) {
-      edges=edges.filter(edge=>edgeState(edge));
-      const connected=new Set(edges.flatMap(edge=>[sockets.get(edge.a).box,sockets.get(edge.b).box]));
-      boxes=boxes.filter(box=>ctx.affected.has(box.id) || connected.has(box.id));
-    }
     for(const box of boxes) {
       box.identity = box.instance ? PF.identity(box.instance) : null;
       const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s=>s.nets)) : null;
@@ -192,7 +161,9 @@ const PFSchematic = (() => {
       const circuitPurpose = box.identity?.purpose && box.sockets.some(socket=>socket.nets.some(net=>
         merged.nets.get(net)?.name?.split('.').at(-1) === box.identity.purpose));
       box.purposeLines = !box.boundary && box.identity?.purpose && !circuitPurpose ? wrapText(box.identity.purpose,38) : [];
-      box.headerHeight = 56 + box.purposeLines.length * 14;
+      // The head holds the designator, the type and the purpose lines, and
+      // ends where the first contact row begins.
+      box.headerHeight = 64 + box.purposeLines.length * 14;
       // A part's own net joins its pins, so each pin finds the contact drawn
       // for it; a contact drawn only by net is found by the net it carries.
       // One net of several pins is drawn from its first pin to each of the
@@ -297,7 +268,6 @@ const PFSchematic = (() => {
       }
       return graph;
     }
-    const slow = setTimeout(()=>{ if(!ctx.stale(ticket)) ctx.status("Laying out graph…"); },200);
     try {
       const probe=await layOut(build(null)).catch(()=>null);
       if(ctx.stale(ticket)) return;
@@ -325,44 +295,70 @@ const PFSchematic = (() => {
       const canvas=PFUI.$("canvas"); canvas.replaceChildren();
       ctx.setLayout({width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)});
       const edgeMap=new Map(edges.map(e=>[e.id,e]));
-      const crossing = crossings(layout.edges || [], edgeMap);
+      const routes = (layout.edges || []).filter(route => edgeMap.get(route.id)?.domain === domain);
+      const crossing = crossings(routes, edgeMap);
       // A connection is on the focus when it carries one of its conductors or
       // runs on one of its nets, and it is the subject when it was chosen.
       const carrying = edge => edge.conductors.some(id=>ctx.highlight.conductors.has(id)) ||
         edge.nets.some(id=>ctx.highlight.nets.has(id));
-      const chosen = edge => ctx.selected.kind==="connection" && ctx.selected.id===edge.id;
-      const onEdgeFocus = edge => carrying(edge) || chosen(edge);
-      const edgeClasses = edge => `edge ${edge.domain} ${edge.bundle?"bundle":""} ${edgeState(edge)} ${
-        carrying(edge) ? "highlight" : ""} ${chosen(edge) ? "selected" : ""}`;
-      const openable=(node,edge)=>{
-        if(merged.instances.get(edge.carrier)?.kind === "module") node.dataset.open=edge.carrier;
+      // The wire or core a pin of a box is the end of: a cable drawn as a
+      // place shows each core's ends as its rows.
+      const endOf = socket => {
+        const ports = socket?.physicalPorts || [];
+        const owner = ports.length === 1 ? merged.ports.get(ports[0])?.instance : null;
+        return owner && merged.conductors.has(owner) ? owner : null;
       };
+      // A line that is a wire or a core is that wire or core; a line through
+      // a part drawn as a connection is that part; a line running into a
+      // core's end on a cable's box is that core.
+      const thing = edge => edge.conductors.length === 1 ? edge.conductors[0] : edge.carrier ||
+        endOf(sockets.get(edge.a)) || endOf(sockets.get(edge.b)) || null;
+      const chosen = edge => ctx.selected.kind==="instances" && (edge.conductors.includes(ctx.selected.id) ||
+        edge.carrier===ctx.selected.id || thing(edge)===ctx.selected.id);
+      // A line that is no conductor of its own (continuity into a module's
+      // boundary) still stands for its potential: a click highlights it, and
+      // selects nothing.
+      const onePotential = edge => edge.nets.length > 0 &&
+        new Set(edge.nets.map(net => merged.netNode.get(net)?.id ?? net)).size === 1;
+      // A double click on a line carried by a module (a cable, a harness)
+      // enters that module.
+      const opens = edge => merged.instances.get(edge.carrier)?.kind === "module" ? edge.carrier : null;
+      const onEdgeFocus = edge => carrying(edge) || chosen(edge);
+      const edgeClasses = edge => `edge ${edge.domain} ${edgeState(edge)} ${
+        carrying(edge) ? "highlight" : ""} ${chosen(edge) ? "selected" : ""}`;
       // A connection on the focus is drawn after the ones that are not, so it
       // runs over its neighbours instead of under them. Order is the only way
       // to say that on a sheet where every wire is the same kind of object.
       const raised=[];
-      for(const route of layout.edges || []) {
+      for(const route of routes) {
         const edge=edgeMap.get(route.id), state=edgeState(edge);
         const onFocus=onEdgeFocus(edge);
-        const group=svg("g",{"data-edge-id":edge.id,"data-conductors":edge.conductors.join(" "),
+        const group=svg("g",{"data-edge-id":edge.id,"data-conductors":edge.conductors.join(" "),"data-nets":edge.nets.join(" "),
           class:onFocus?"on-trace":""});
         const ink=svg("g");
         group.appendChild(ink);
         for(const section of route.sections || []) {
           const d=crossing.paths.get(section), classes=edgeClasses(edge);
-          if(electrical && edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge),coloured);
+          if(edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge));
           else ink.append(svg("path",{d,class:classes}));
-          const hit=svg("path",{d,class:"edge-hit","aria-label":`${edge.label} · ${edge.count} ${edge.count>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`});
-          if(coloured) hit.appendChild(svg('title',{},PF.edgeColour(merged,edge).label));
-          activate(hit,()=>ctx.selectConnection(edge)); openable(hit,edge); group.appendChild(hit);
+          const hit=svg("path",{d,class:"edge-hit","aria-label":edge.label});
+          if(thing(edge)) activate(hit,()=>ctx.pick("instances",thing(edge)));
+          else if(onePotential(edge)) activate(hit,()=>ctx.followNet(edge.nets[0]));
+          if(opens(edge)) hit.dataset.open=opens(edge);
+          group.appendChild(hit);
         }
         for(const label of route.labels || []) {
           const text=svg("text",{x:label.x,y:label.y+11,class:"edge-label"},short(edge.label));
-          text.addEventListener("click",()=>ctx.selectConnection(edge)); openable(text,edge); group.appendChild(text);
+          if(thing(edge)) text.addEventListener("click",()=>ctx.pick("instances",thing(edge)));
+          else if(onePotential(edge)) text.addEventListener("click",()=>ctx.followNet(edge.nets[0]));
+          if(opens(edge)) text.dataset.open=opens(edge);
+          group.appendChild(text);
         }
-        const facts=[edge.carrier?`Carried by ${edge.carrier}`:null, edge.bundle?`Interface ${edge.bundle}`:null,
-          `${edge.count} ${edge.count>1?"connections":edge.domain==="fluidic"?"lines":"conductors"}`, state||null].filter(Boolean);
-        group.appendChild(svg("title",{},`${edge.label}\n${facts.join(" · ")}`));
+        // What the line's look says, in words: no conductor behind it, a
+        // colour nobody stated, what a comparison found.
+        const look=edge.domain==='electrical' ? PF.edgeColour(merged,edge) : {};
+        group.appendChild(svg("title",{},said(edge.label, edge.carrier?`Carried by ${edge.carrier}`:null,
+          look.logical?"No conductor authored":look.label==='Colour unspecified'?"Colour not stated":null, CHANGES[state])));
         if(onFocus) raised.push(group); else canvas.appendChild(group);
       }
       for(const group of raised) canvas.appendChild(group);
@@ -372,16 +368,18 @@ const PFSchematic = (() => {
       const raisedMarks = svg("g", {class:"crossing-marks on-trace"});
       const layerFor = edge => onEdgeFocus(edge) ? raisedMarks : marks;
       for (const junction of crossing.junctions) {
-        const colour = coloured && junction.edge.domain==="electrical" ? PF.edgeColour(merged,junction.edge) : null;
+        const colour = junction.edge.domain==="electrical" ? PF.edgeColour(merged,junction.edge) : null;
         const dot = svg("circle", {cx:junction.x,cy:junction.y,r:4,class:`junction-dot ${edgeClasses(junction.edge)}`,
           ...(colour?.inks && !edgeState(junction.edge) ? {style:`fill:${colour.inks[0]}`} : {})});
         dot.appendChild(svg("title", {}, "Connected junction"));
-        dot.addEventListener("click",()=>ctx.selectConnection(junction.edge)); layerFor(junction.edge).appendChild(dot);
+        if(thing(junction.edge)) dot.addEventListener("click",()=>ctx.pick("instances",thing(junction.edge)));
+        layerFor(junction.edge).appendChild(dot);
       }
       canvas.append(marks, raisedMarks);
       const boxMap=new Map(boxes.map(box=>[box.id,box]));
       for(const placed of layout.children || []) {
         const box=boxMap.get(placed.id), path=box.instance?.path;
+        if (!drawnBox(box)) continue;
         const count=box.highlightCount, symbol=box.symbol?.drawn ? box.symbol.def : null;
         const selected=ctx.selected;
         // Hardware is on the focus when one of its own contacts is, or when it
@@ -389,10 +387,13 @@ const PFSchematic = (() => {
         const onFocus=!!count || (selected.kind==="instances"&&selected.id===path) ||
           box.joins.some(join=>ctx.highlight.nets.has(join.net)) ||
           box.sockets.some(socket=>socket.nets.some(net=>ctx.highlight.nets.has(net)));
+        // A module's box, all of it, is entered by a double click.
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,
-          "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-trace":""});
+          "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-trace":"",
+          ...(box.instance?.kind==="module"&&!box.boundary?{"data-open":path}:{})});
         if (box.boundary) {
           for (const p of placed.ports || []) {
+            if (!shows(sockets.get(p.id))) continue;
             const socket=sockets.get(p.id), x=p.x+3, y=p.y+3, east=p.parentSide?p.parentSide==='WEST':x>placed.width/2, sign=east?-1:1;
             const active=socket.nets.some(net=>ctx.highlight.nets.has(net));
             const tag=svg("g",{class:`parent-net ${socket.domain} ${stateOf("nets",socket.nets)} ${active?"highlight":""}`,
@@ -401,12 +402,17 @@ const PFSchematic = (() => {
             tag.appendChild(svg("text",{x:x+sign*11,y:y+3.5,"text-anchor":east?"end":"start",class:"net-tag-label"},socket.name));
             tag.appendChild(svg("circle",{cx:x,cy:y,r:0,class:"socket boundary-anchor"}));
             tag.appendChild(svg("title",{},`${socket.name}\nContinues in the parent drawing\n${socket.nets.map(ctx.netLabel).join("\n")}`));
-            activate(tag,()=>ctx.selectNet(socket.nets)); group.appendChild(tag);
+            group.appendChild(tag);
           }
           canvas.appendChild(group); continue;
         }
-        const rect=box.junction ? null : svg("rect",{width:placed.width,height:placed.height,rx:symbol?4:5,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
-        if(rect && path){ activate(rect,()=>ctx.select("instances",path,box.boundary?box.id:false)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); if(box.instance.kind==="module"&&!box.boundary) rect.dataset.open=path; }
+        // A part drawn in both domains is framed around the half shown: its
+        // own height, unless a lead of it leaves through the bottom edge.
+        const shownParts=box.symbol?.grouped ? box.symbol.parts.filter(part=>part.domain===domain) : [];
+        const frameHeight=shownParts.length && !box.sockets.some(socket=>shows(socket) && box.symbol.sides?.get(socket.id)==="SOUTH")
+          ? Math.max(...shownParts.map(part=>part.y+part.def.height))+24 : placed.height;
+        const rect=box.junction ? null : svg("rect",{width:placed.width,height:frameHeight,rx:0,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
+        if(rect && path){ activate(rect,()=>ctx.pick("instances",path)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); }
         if(rect) group.appendChild(rect);
         // Pins of one node share their spine, so a followed or changed link
         // is drawn over the quiet ones rather than under them.
@@ -416,17 +422,16 @@ const PFSchematic = (() => {
         const routes=internalRoutes(box,placed,id=>18+labelOf(sockets.get(id)).length*6);
         const attention=({net})=>(mark("nets",net)?1:0)+(ctx.highlight.nets.has(net)?2:0);
         // A conductor drawn on its own is coloured as its insulation; a
-        // junction inside any other part is named by what that part is.
-        const colour = !box.joins.length ? null : merged.conductors.has(path)
-          ? PF.edgeColour(merged,{count:1,conductors:[path],nets:[]}) : {colours:[],label:box.identity.type};
-        for (const {id,net,a,b} of [...box.joins].sort((x,y)=>attention(x)-attention(y))) {
+        // junction inside any other part is drawn in the part's ink.
+        const colour = box.joins.length && merged.conductors.has(path)
+          ? PF.edgeColour(merged,{conductors:[path],nets:[]}) : null;
+        for (const {id,net,a,b} of [...box.joins].filter(join=>shows(join.a)).sort((x,y)=>attention(x)-attention(y))) {
           const d=routes.get(id);
           const wire=svg("path",{d,class:`edge internal-connection ${a.domain} ${mark("nets",net)} ${ctx.highlight.nets.has(net)?"highlight":""}`,"data-net-id":net,"data-join":id});
           const hit=svg("path",{d,class:"edge-hit","aria-label":`${box.identity.type} · ${a.name} to ${b.name}`});
-          activate(hit,()=>ctx.select("nets",net));
-          if(electrical && a.domain==='electrical') {
-            paintWire(group,d,wire.getAttribute('class'),colour,coloured,{'data-net-id':net,'data-join':id});
-            hit.appendChild(svg('title',{},colour.label));
+          activate(hit,()=>ctx.pick("instances",path));
+          if(colour && a.domain==='electrical') {
+            paintWire(group,d,wire.getAttribute('class'),colour,{'data-net-id':net,'data-join':id});
             group.appendChild(hit);
           } else group.append(wire,hit);
         }
@@ -438,34 +443,36 @@ const PFSchematic = (() => {
             target.appendChild(art);
           };
           if (box.symbol.grouped) {
-            for (const part of box.symbol.parts) {
+            for (const part of box.symbol.parts.filter(part=>part.domain===domain)) {
               const active = part.sockets.length <= 2 && part.sockets.some(socket=>socket.nets.some(net=>ctx.highlight.nets.has(net)));
               drawArt({draw:part.extensions},group,active);
               drawArt(part.def,group,active,{transform:`translate(${part.x},${part.y})`,
                 "data-symbol-part":part.domain,"data-symbol-name":part.symbol?.drawn ? part.symbol.name : ""});
-              group.appendChild(svg("text",{x:part.x+part.def.width/2,y:part.y-10,"text-anchor":"middle",class:"node-subtitle"},domainLabel(part.domain)));
             }
           } else drawArt(symbol,group,!!count && box.sockets.length <= 2);
           const caption=captionOf(box), label=placed.labels?.find(l=>l.id==="caption");
           const at={x:(label?.x ?? 0)+(label?.width ?? placed.width)/2, y:(label?.y ?? -40)+12};
           box.captionLines.forEach((line,i)=>{
             const text=svg("text",{x:at.x,y:at.y+i*CAPTION_LINE,"text-anchor":"middle",class:`${i?"node-subtitle":"node-title"} caption`},line);
-            text.addEventListener("click",()=>ctx.select("instances",path));
-            if(box.instance.kind==="module") text.dataset.open=path;
+            text.addEventListener("click",()=>ctx.pick("instances",path));
             group.appendChild(text);
           });
-          group.appendChild(svg("title",{},`${path}\n${caption}\nDrawn as ${box.symbol.name}`));
+          group.appendChild(svg("title",{},said(path, caption, `Drawn as ${box.symbol.name}`, CHANGES[mark("instances",path)])));
         } else if(!box.junction){
-          // The header band sits just inside the frame so the frame stays one
-          // unbroken line; it stops short of the first contact row.
-          const band=box.purposeLines.length*14+50, w=placed.width, r=4.25, i=.75;
-          group.append(svg("path",{class:"node-header",d:`M${i},${band} V${i+r} Q${i},${i} ${i+r},${i} H${w-i-r} Q${w-i},${i} ${w-i},${i+r} V${band} Z`}),
+          // The head sits just inside the frame so the frame stays one
+          // unbroken line, and ends where the first contact row begins; a
+          // rule divides what the part is from the contacts it offers. A card
+          // carries registration marks on its corners, as a panel floating
+          // above tesco's panes does.
+          const band=box.purposeLines.length*14+55, w=placed.width, i=.75;
+          group.append(svg("path",{class:"node-header",d:`M${i},${band} V${i} H${w-i} V${band} Z`}),
             svg("path",{class:"node-rule",d:`M0,${band} H${w}`}));
+          if(!box.boundary) group.appendChild(svg("path",{class:"card-ticks",d:ticks(w,frameHeight)}));
           const subtitle = box.boundary ? `${localName(path)} · ${box.field}` : box.identity.type;
-          group.append(svg("text",{x:12,y:23,class:"node-title"},short(box.boundary?`${box.field} · to parent`:localName(path),28)),
-            svg("text",{x:12,y:42,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),
-            svg("title",{},`${path}\n${subtitle}${box.identity.purpose?"\n"+box.identity.purpose:""}`));
-          box.purposeLines.forEach((line,i)=>group.appendChild(svg("text",{x:12,y:61+i*14,class:"node-subtitle"},line)));
+          group.append(svg("text",{x:12,y:24,class:"node-title"},short(box.boundary?`${box.field} · to parent`:localName(path),28)),
+            svg("text",{x:12,y:43,class:"node-subtitle"},short(`${subtitle}${mark("instances",path)?" · "+mark("instances",path):""}`,37)),
+            svg("title",{},said(path, subtitle, box.identity.purpose, CHANGES[mark("instances",path)])));
+          box.purposeLines.forEach((line,i)=>group.appendChild(svg("text",{x:12,y:61+i*14,class:"node-subtitle node-purpose"},line)));
         }
         // A wire ends flush on the box, so a contact is the row it lands on
         // rather than a mark on the frame: the rows are ruled like a table and
@@ -474,7 +481,7 @@ const PFSchematic = (() => {
         if(!symbol && !box.junction)
           rows.slice(1).forEach((y,i)=>group.appendChild(svg("path",{class:"node-rule pin-rule",d:`M0,${(rows[i]+y)/2} H${placed.width}`})));
         if(box.junction) {
-          const colour=coloured && box.sockets[0]?.domain==="electrical" ? PF.edgeColour(merged,{count:1,conductors:[],nets:box.sockets[0].nets}) : null;
+          const colour=box.sockets[0]?.domain==="electrical" ? PF.edgeColour(merged,{conductors:[],nets:box.sockets[0].nets}) : null;
           const active=box.sockets.some(socket=>socket.nets.some(n=>ctx.highlight.nets.has(n)));
           const state=stateOf("nets",box.sockets.flatMap(s=>s.nets));
           group.appendChild(svg("circle",{cx:placed.width/2,cy:placed.height/2,r:4,
@@ -482,16 +489,27 @@ const PFSchematic = (() => {
             ...(colour?.inks && !state ? {style:`fill:${colour.inks[0]}`} : {})}));
         }
         for(const p of placed.ports || []) {
+          if (!shows(sockets.get(p.id))) continue;
           const socket=sockets.get(p.id), active=socket.nets.some(n=>ctx.highlight.nets.has(n));
           const [x,y]=[p.x+3,p.y+3], east=x>placed.width/2;
           const text=socket.label || socket.name;
+          // A contact is pointed at by its label, so the card's body between
+          // the labels still selects the card.
           const reach=Math.min(placed.width/2,Math.min(text.length,28)*6+20);
-          const region=symbol || box.junction ? {x:x-7,y:y-7,width:14,height:14,rx:3}
+          const region=symbol || box.junction ? {x:x-7,y:y-7,width:14,height:14}
             : {x:east?placed.width-reach:0,y:y-12,width:reach,height:24};
+          // A contact on the followed potential lights its half of the row on
+          // the active ground, with a lime bar on the card's edge, as a table
+          // row on it does. Neither takes a click.
+          const half=placed.width/2;
+          if(!symbol && !box.junction) group.appendChild(svg("rect",{x:east?half:0,y:y-12,width:half,height:24,class:`socket-band ${active?"highlight":""}`}));
           const row=svg("rect",{...region,class:`socket ${symbol||box.junction?"anchor":"row"} ${socket.domain} ${stateOf("ports",socket.ports)||stateOf("nets",socket.nets)} ${active?"highlight":""}`,"data-port-id":socket.ports[0]||"","aria-label":socket.ports[0]||`${box.id} ${socket.name}`});
-          activate(row,()=>{ if(socket.ports.length) ctx.followPort(socket.ports[0]); else if(socket.nets.length) ctx.selectNet(socket.nets); });
-          const detail=socket.bundle?`${socket.bundle} · ${socket.nets.length} connections`:"one conductor";
-          row.appendChild(svg("title",{},`${text} · ${detail}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(row);
+          // A pin is a way in: it selects its part, or the core it is the
+          // end of, and highlights its potential, so its row is marked.
+          const owner=endOf(socket) || path;
+          if(owner) activate(row,()=>socket.nets.length===1 ? ctx.select("instances",owner,socket.nets[0]) : ctx.pick("instances",owner));
+          row.appendChild(svg("title",{},`${text}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(row);
+          if(!symbol && !box.junction) group.appendChild(svg("rect",{x:east?placed.width-4:0,y:y-12,width:4,height:24,class:`socket-bar ${active?"highlight":""}`}));
           if(symbol) {
             const side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);
             const label={WEST:{x:x+8,y:y-5,"text-anchor":"start"},EAST:{x:x-8,y:y-5,"text-anchor":"end"},
@@ -503,9 +521,8 @@ const PFSchematic = (() => {
         }
         canvas.appendChild(group);
       }
-      clearTimeout(slow); ctx.status("");
       ctx.finish(ticket, {view: "schematic"});
-    } catch(error) { clearTimeout(slow); if(!ctx.stale(ticket)) ctx.status(`Layout failed: ${error.message}`); }
+    } catch(error) { if(!ctx.stale(ticket)) console.error(error); }
   }
   return {render, paintWire, crossings};
 })();

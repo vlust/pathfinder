@@ -90,6 +90,7 @@ fn designs_report_no_pathfinder_names_as_undefined() {
         "examples/stand-showcase/cabinet.star",
         "examples/stand-showcase/harness.star",
         "examples/stand-showcase/lib/interfaces.star",
+        "examples/stand-showcase/lib/policies.star",
         "libraries/hardware/wago.star",
     ] {
         let uri = file(design);

@@ -66,6 +66,17 @@
         },
         "pf.io": {
           "x10": {
+            "at": 0,
+            "fields": [
+              "x10.loop_p",
+              "x10.loop_n",
+              "x10.fill_out",
+              "x10.fill_ret",
+              "x10.vent_out",
+              "x10.vent_ret",
+              "x10.rtd1_p",
+              "x10.rtd1_n"
+            ],
             "type": "Field"
           }
         }
@@ -158,9 +169,31 @@
       "aspects": {
         "pf.io": {
           "a": {
+            "at": 0,
+            "fields": [
+              "a.loop_p",
+              "a.loop_n",
+              "a.fill_out",
+              "a.fill_ret",
+              "a.vent_out",
+              "a.vent_ret",
+              "a.rtd1_p",
+              "a.rtd1_n"
+            ],
             "type": "Field"
           },
           "b": {
+            "at": 1,
+            "fields": [
+              "b.loop_p",
+              "b.loop_n",
+              "b.fill_out",
+              "b.fill_ret",
+              "b.vent_out",
+              "b.vent_ret",
+              "b.rtd1_p",
+              "b.rtd1_n"
+            ],
             "type": "Field"
           }
         },
@@ -715,15 +748,43 @@
         },
         "pf.io": {
           "do": {
+            "at": 3,
+            "fields": [
+              "do[0].out",
+              "do[0].ret",
+              "do[1].out",
+              "do[1].ret"
+            ],
             "type": "array(DigitalOut24V, 2)"
           },
           "field": {
+            "at": 0,
+            "fields": [
+              "field.loop_p",
+              "field.loop_n",
+              "field.fill_out",
+              "field.fill_ret",
+              "field.vent_out",
+              "field.vent_ret",
+              "field.rtd1_p",
+              "field.rtd1_n"
+            ],
             "type": "Field"
           },
           "loop": {
+            "at": 2,
+            "fields": [
+              "loop.p",
+              "loop.n"
+            ],
             "type": "Loop420"
           },
           "rtd": {
+            "at": 1,
+            "fields": [
+              "rtd[0].p",
+              "rtd[0].n"
+            ],
             "type": "array(Rtd2Wire, 1)"
           }
         }
@@ -782,9 +843,31 @@
       "aspects": {
         "pf.io": {
           "a": {
+            "at": 0,
+            "fields": [
+              "a.loop_p",
+              "a.loop_n",
+              "a.fill_out",
+              "a.fill_ret",
+              "a.vent_out",
+              "a.vent_ret",
+              "a.rtd1_p",
+              "a.rtd1_n"
+            ],
             "type": "Field"
           },
           "b": {
+            "at": 1,
+            "fields": [
+              "b.loop_p",
+              "b.loop_n",
+              "b.fill_out",
+              "b.fill_ret",
+              "b.vent_out",
+              "b.vent_ret",
+              "b.rtd1_p",
+              "b.rtd1_n"
+            ],
             "type": "Field"
           }
         },
@@ -1441,9 +1524,31 @@
         },
         "pf.io": {
           "cab": {
+            "at": 0,
+            "fields": [
+              "cab.loop_p",
+              "cab.loop_n",
+              "cab.fill_out",
+              "cab.fill_ret",
+              "cab.vent_out",
+              "cab.vent_ret",
+              "cab.rtd1_p",
+              "cab.rtd1_n"
+            ],
             "type": "Field"
           },
           "jb": {
+            "at": 1,
+            "fields": [
+              "jb.loop_p",
+              "jb.loop_n",
+              "jb.fill_out",
+              "jb.fill_ret",
+              "jb.vent_out",
+              "jb.vent_ret",
+              "jb.rtd1_p",
+              "jb.rtd1_n"
+            ],
             "type": "Field"
           }
         },
@@ -1625,9 +1730,31 @@
         },
         "pf.io": {
           "A": {
+            "at": 0,
+            "fields": [
+              "A.loop_p",
+              "A.loop_n",
+              "A.fill_out",
+              "A.fill_ret",
+              "A.vent_out",
+              "A.vent_ret",
+              "A.rtd1_p",
+              "A.rtd1_n"
+            ],
             "type": "Field"
           },
           "B": {
+            "at": 1,
+            "fields": [
+              "B.loop_p",
+              "B.loop_n",
+              "B.fill_out",
+              "B.fill_ret",
+              "B.vent_out",
+              "B.vent_ret",
+              "B.rtd1_p",
+              "B.rtd1_n"
+            ],
             "type": "Field"
           }
         },
@@ -2123,9 +2250,19 @@
         },
         "pf.io": {
           "A": {
+            "at": 0,
+            "fields": [
+              "A.p",
+              "A.n"
+            ],
             "type": "Rtd2Wire"
           },
           "B": {
+            "at": 1,
+            "fields": [
+              "B.p",
+              "B.n"
+            ],
             "type": "Rtd2Wire"
           }
         },
@@ -2262,9 +2399,19 @@
         },
         "pf.io": {
           "A": {
+            "at": 0,
+            "fields": [
+              "A.p",
+              "A.n"
+            ],
             "type": "Loop420"
           },
           "B": {
+            "at": 1,
+            "fields": [
+              "B.p",
+              "B.n"
+            ],
             "type": "Loop420"
           }
         },
@@ -2401,9 +2548,19 @@
         },
         "pf.io": {
           "A": {
+            "at": 0,
+            "fields": [
+              "A.out",
+              "A.ret"
+            ],
             "type": "DigitalOut24V"
           },
           "B": {
+            "at": 1,
+            "fields": [
+              "B.out",
+              "B.ret"
+            ],
             "type": "DigitalOut24V"
           }
         },
@@ -2540,9 +2697,19 @@
         },
         "pf.io": {
           "A": {
+            "at": 0,
+            "fields": [
+              "A.out",
+              "A.ret"
+            ],
             "type": "DigitalOut24V"
           },
           "B": {
+            "at": 1,
+            "fields": [
+              "B.out",
+              "B.ret"
+            ],
             "type": "DigitalOut24V"
           }
         },
@@ -4583,9 +4750,14 @@
       "doc": "Control cabinet: field connector, terminal strip, and IO cards.\n\nField circuits arrive on connector X10, cross terminal strip X1, and continue\nto the card pins. Each crossing keeps two named connections at one potential."
     },
     "hardware.CabinetEnclosure": {
+      "pin_order": [],
       "pins": {}
     },
     "hardware.CurrentInput": {
+      "pin_order": [
+        "1",
+        "2"
+      ],
       "pins": {
         "1": {
           "domain": "electrical",
@@ -4598,6 +4770,12 @@
       }
     },
     "hardware.DigitalOutput": {
+      "pin_order": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
       "pins": {
         "1": {
           "domain": "electrical",
@@ -4618,6 +4796,7 @@
       }
     },
     "hardware.Frame": {
+      "pin_order": [],
       "pins": {}
     },
     "hardware.GasSupply": {
@@ -4630,6 +4809,9 @@
           "type": "bar"
         }
       },
+      "pin_order": [
+        "port"
+      ],
       "pins": {
         "port": {
           "domain": "fluidic"
@@ -4678,6 +4860,10 @@
           "type": "string"
         }
       },
+      "pin_order": [
+        "a",
+        "b"
+      ],
       "pins": {
         "a": {
           "domain": "fluidic"
@@ -4726,10 +4912,17 @@
       }
     },
     "hardware.JunctionEnclosure": {
+      "pin_order": [],
       "pins": {}
     },
     "hardware.NormallyClosedSolenoid": {
       "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins nothing in the design, so a\ntrace along the line stops at it; that it opens is a state.",
+      "pin_order": [
+        "a",
+        "b",
+        "A1",
+        "A2"
+      ],
       "pins": {
         "A1": {
           "domain": "electrical"
@@ -4824,6 +5017,10 @@
           "outlet"
         ]
       ],
+      "pin_order": [
+        "inlet",
+        "outlet"
+      ],
       "pins": {
         "inlet": {
           "domain": "fluidic"
@@ -4880,6 +5077,11 @@
       }
     },
     "hardware.PressureTransmitter": {
+      "pin_order": [
+        "process",
+        "1",
+        "2"
+      ],
       "pins": {
         "1": {
           "domain": "electrical",
@@ -4959,6 +5161,11 @@
     },
     "hardware.Pt100Probe": {
       "doc": "Temperature measurement at the tank well.",
+      "pin_order": [
+        "1",
+        "2",
+        "well"
+      ],
       "pins": {
         "1": {
           "domain": "electrical",
@@ -5037,6 +5244,10 @@
       }
     },
     "hardware.RtdInput1": {
+      "pin_order": [
+        "1",
+        "2"
+      ],
       "pins": {
         "1": {
           "domain": "electrical",
@@ -5066,6 +5277,10 @@
           "a",
           "b"
         ]
+      ],
+      "pin_order": [
+        "a",
+        "b"
       ],
       "pins": {
         "a": {
@@ -5136,6 +5351,12 @@
             "N4"
           ]
         }
+      ],
+      "pin_order": [
+        "N1",
+        "N2",
+        "N4",
+        "well1"
       ],
       "pins": {
         "N1": {
@@ -5228,6 +5449,10 @@
           "b"
         ]
       ],
+      "pin_order": [
+        "a",
+        "b"
+      ],
       "pins": {
         "a": {
           "domain": "fluidic"
@@ -5238,6 +5463,9 @@
       }
     },
     "hardware.VentBoundary": {
+      "pin_order": [
+        "port"
+      ],
       "pins": {
         "port": {
           "domain": "fluidic"

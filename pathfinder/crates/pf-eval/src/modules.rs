@@ -422,6 +422,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let mut fields = vec![];
             value.fields(&name, &mut fields);
             let label = ty.label(store);
+            let order: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
             let mut state = store.state.borrow_mut();
             let instance = state.build.current_mut();
             for (field, net) in fields {
@@ -440,11 +441,14 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 .aspects
                 .entry(IO_ASPECT.into())
                 .or_insert_with(|| serde_json::json!({}));
-            declared[&name] = if optional {
-                serde_json::json!({"type": label, "optional": true})
-            } else {
-                serde_json::json!({"type": label})
-            };
+            // Where it stands among the module's io, and its fields in the
+            // interface's order: the order the sheet declares them in, which a
+            // map of names does not keep.
+            let at = declared.as_object().map_or(0, |io| io.len());
+            declared[&name] = serde_json::json!({"type": label, "at": at, "fields": order});
+            if optional {
+                declared[&name]["optional"] = true.into();
+            }
         }
         store
             .contexts

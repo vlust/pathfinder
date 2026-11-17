@@ -12,7 +12,7 @@
  * each other assert nothing about what is joined to what.
  */
 const PFLayout = (() => {
-  const {svg, activate, short, localName} = PFUI;
+  const {svg, activate, short, localName, CHANGES, said, ticks} = PFUI;
   const elk = new ELK();
   const HEADER = 62, ROW = 36, TAB = 13, GAP = 18, BRANCH = 9;
 
@@ -60,7 +60,9 @@ const PFLayout = (() => {
     // layout to open, and what it is made of is in its schematic.
     if (PF.carries(idx, scope))
       return {provider: "none", availability: "unavailable", label: "No layout of its own",
-        reason: `${localName(scope)} is conducting material and nothing else; its conductors are in its schematic.`};
+        reason: idx.instances.get(scope)?.aspects?.part?.kind === "cable"
+          ? `${localName(scope)} is a cable; its cores are in its schematic.`
+          : `${localName(scope)} is wires and nothing else; they are in its schematic.`};
     // What physically stands here and what runs between it. A scope with
     // nothing to connect has no interconnections to show.
     const plan = PF.interconnect(ctx.merged, scope);
@@ -95,14 +97,11 @@ const PFLayout = (() => {
     if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
     if (["loom", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
     if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
-    // An absent layout is one fact about this scope, not a reason to send the
-    // reader somewhere else: Schematic is offered, never substituted.
+    // A scope with no layout is not offered Layout; a rebuild can still
+    // leave one here, and then the sheet is empty.
     PFUI.$("canvas").replaceChildren();
     PFUI.$("canvas").setAttribute("aria-label", `Layout of ${ctx.scope}`);
-    ctx.empty(chosen.reason, [{label: "Open Schematic", action: () => ctx.setView("schematic")}]);
-    ctx.notice([]);
     ctx.setLayout({width: 400, height: 250});
-    ctx.status("");
     ctx.finish(ticket, {view: "layout", provider: chosen.provider, availability: chosen.availability});
   }
 
@@ -115,7 +114,6 @@ const PFLayout = (() => {
   // routes crossing join nothing.
   async function interconnections(ctx, ticket, chosen) {
     const canvas = PFUI.$("canvas"), merged = ctx.merged, plan = chosen.plan;
-    ctx.empty("");
     // Routes carry their own label and their ends carry access marks, so the
     // arrangement needs room between bodies rather than the tight packing a
     // schematic wants.
@@ -236,7 +234,7 @@ const PFLayout = (() => {
     const laid = sided.error ? sided : await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
     if (laid.error) {
-      ctx.status(`Layout failed: ${laid.error.message || laid.error}`);
+      console.error(laid.error);
       ctx.finish(ticket, {view: "layout", provider: "interconnections", availability: "error"});
       return;
     }
@@ -261,7 +259,6 @@ const PFLayout = (() => {
         x += body.width + TAB;
       });
     }
-    let quietened = 0;
 
     // Routes first, so the hardware they run between sits on top of them.
     for (const edge of laid.edges || []) {
@@ -271,34 +268,34 @@ const PFLayout = (() => {
       const d = (edge.sections || []).map(section => PFUI.roundedPath(
         [section.startPoint, ...(section.bendPoints || []), section.endPoint], 14)).join(" ");
       if (!d) continue;
-      const domains = carrierDomains(ctx, carrier);
-      const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
       // Only the members this end actually carries count as followed. A trunk
       // that carries none of them is not on the potential being traced.
-      const followed = !quiet && carries(ctx, run);
+      const followed = carries(ctx, run);
       const state = ctx.mark("instances", carrier.id);
       const chosen = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
       const made = material(ctx, carrier);
       const group = svg("g", {"data-carrier": carrier.id, "data-route": edge.id,
         "data-carrier-material": made || "mixed",
-        class: `carrier ${carrier.kind} ${made} ${state} ${quiet ? "quiet" : ""} ${followed ? "carrying" : ""}` +
+        class: `carrier ${carrier.kind} ${made} ${state} ${followed ? "carrying" : ""}` +
           (chosen ? " selected" : "") + (followed || chosen ? " on-trace" : "")});
       group.append(svg("path", {d, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
       const hit = svg("path", {d, class: "carrier-hit"});
-      // Safe as the first click of a double-click: a carrier that carries the
-      // focus is already part of it, so choosing it says which assembly it is
-      // and leaves the potential being followed exactly where it was.
-      activate(hit, () => ctx.select("instances", carrier.id));
-      hit.dataset.open = carrier.id;
+      // A carrier is on several potentials, so choosing it highlights
+      // nothing and leaves a potential being followed where it was; a
+      // double click enters it.
+      activate(hit, () => ctx.pick("instances", carrier.id));
+      if (carrier.instance?.kind === "module") hit.dataset.open = carrier.id;
       hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier)}`);
-      group.append(hit, svg("title", {}, `${carrier.id}\n${runLabel(carrier)}`));
+      // A carrier's look says what it carries; its hover text says it in words.
+      const holds = carrier.kind === "harness" ? "Harness" : {wiring: "Electrical", pipe: "Fluidic"}[made];
+      group.append(hit, svg("title", {}, said(carrier.id, runLabel(carrier), holds, CHANGES[state])));
       const placedLabel = (edge.labels || [])[0];
       if (placedLabel) {
         const text = svg("text", {x: placedLabel.x + placedLabel.width / 2,
           y: placedLabel.y + placedLabel.height - 3, "text-anchor": "middle",
           class: "carrier-label"}, placedLabel.text);
-        text.addEventListener("click", () => ctx.select("instances", carrier.id));
-        text.dataset.open = carrier.id;
+        text.addEventListener("click", () => ctx.pick("instances", carrier.id));
+        if (carrier.instance?.kind === "module") text.dataset.open = carrier.id;
         group.appendChild(text);
       }
       canvas.appendChild(group);
@@ -315,11 +312,11 @@ const PFLayout = (() => {
       // A ring, never a filled dot: the ends meet here on the sheet, and their
       // meeting joins nothing. Where the bundle really divides is inside it.
       const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
-      activate(ring, () => ctx.select("instances", carrier.id));
-      ring.dataset.open = carrier.id;
+      activate(ring, () => ctx.pick("instances", carrier.id));
+      if (carrier.instance?.kind === "module") ring.dataset.open = carrier.id;
       ring.setAttribute("aria-label", `${carrier.id} · ${PF.identity(carrier.instance).type}`);
-      group.append(ring, svg("title", {},
-        `${carrier.id}\n${carrier.ends.length} ends left common by this carrier`));
+      group.append(ring, svg("title", {}, said(carrier.id, `${carrier.ends.length} ends joined inside it`,
+        CHANGES[ctx.mark("instances", carrier.id)])));
       canvas.appendChild(group);
     }
     // An end landed on nothing: the carrier has it, so the drawing shows it
@@ -337,9 +334,7 @@ const PFLayout = (() => {
       const ring = svg("g", {class: "carrier-free-end"});
       ring.append(svg("rect", {x: x - 10, y: y - 10, width: 20, height: 20, class: "boundary-hit"}),
         ...mark(end.access?.kind || "leads", x - TAB / 2, y));
-      activate(ring, () => end.access ? ctx.selectBoundary(end.access.id) : ctx.select("instances", carrier.id));
-      if (end.access?.owners.length === 1)
-        ring.dataset.open = end.access.owners[0];
+      activate(ring, () => end.access ? ctx.selectAccess(end.access.id) : ctx.pick("instances", carrier.id));
       ring.setAttribute("aria-label", `${carrier.id} · ${name} · landed on nothing`);
       group.append(ring, svg("title", {}, `${carrier.id} · ${name}`));
       const caption = (node.labels || [])[0];
@@ -360,15 +355,17 @@ const PFLayout = (() => {
       });
       const group = svg("g", {"data-equipment": body.id, transform: `translate(${node.x},${node.y})`,
         class: followed || selected ? "on-trace" : ""});
-      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 5,
+      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 0,
         class: `box ${body.instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
           ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
-      activate(shape, () => ctx.select("instances", body.id));
-      shape.setAttribute("aria-label", `${body.id} · ${identity.type}`);
+      activate(shape, () => ctx.pick("instances", body.id));
       if (body.instance.kind === "module") shape.dataset.open = body.id;
-      group.append(shape,
+      shape.setAttribute("aria-label", `${body.id} · ${identity.type}`);
+
+      group.append(shape, svg("path", {class: "card-ticks", d: ticks(node.width, node.height)}),
         svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(body.id), 22)),
-        svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)));
+        svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)),
+        svg("title", {}, said(body.id, identity.type, CHANGES[ctx.mark("instances", body.id)])));
       for (const one of body.access) {
         const port = (node.ports || []).find(item => item.id === `access:${one.id}`);
         if (!port) continue;
@@ -379,17 +376,13 @@ const PFLayout = (() => {
         // for a plug standing out of its own wall, whose name stays inside.
         const drawAccess = (access, x, atY, {outside = false, flange = outside ? -direction : 0,
           from = x, mate = null} = {}) => {
-          const domains = accessDomains(ctx, access);
-          const quiet = domains.size > 0 && ![...domains].some(domain => ctx.domains.has(domain));
-          if (quiet) quietened += 1;
           const carrying = access.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
           const hardware = access.owners.length === 1 ? access.owners[0] : null;
-          const selected = ctx.selected.kind === "boundary" && ctx.selected.id === access.id ||
-            hardware && ctx.selected.kind === "instances" && ctx.selected.id === hardware;
+          const selected = hardware && ctx.selected.kind === "instances" && ctx.selected.id === hardware;
           const point = svg("g", {"data-boundary": access.id, "data-access-kind": access.kind,
             "data-access-side": outside ? "carrier" : "equipment",
             ...(hardware ? {"data-component": hardware} : {}), ...(mate ? {"data-mate": mate} : {}),
-            class: `boundary-access ${quiet ? "quiet" : ""} ${carrying ? "carrying" : ""} ${selected ? "selected" : ""}`});
+            class: `boundary-access ${carrying ? "carrying" : ""} ${selected ? "selected" : ""}`});
           const text = accessCaption(access, outside);
           const arrangedLabel = outside && port.labels?.find(label => label.id === `access-label:${access.id}`);
           const textX = arrangedLabel ? port.x + arrangedLabel.x : from + (outside ? direction : -direction) * TAB;
@@ -403,8 +396,7 @@ const PFLayout = (() => {
               "text-anchor": arrangedLabel || toward > 0 ? "start" : "end", class: "boundary-label"}, text));
           if (arrangedLabel) point.appendChild(svg("rect", {x: textX, y: textY - 12,
             width: arrangedLabel.width, height: arrangedLabel.height, class: "boundary-hit"}));
-          activate(point, () => ctx.selectBoundary(access.id));
-          if (hardware) point.dataset.open = hardware;
+          activate(point, () => ctx.selectAccess(access.id));
           point.setAttribute("aria-label", hardware || `${access.scope} · ${PF.boundaryName(access)}`);
           point.appendChild(svg("title", {}, hardware || `${access.scope} · ${PF.boundaryName(access)}`));
           group.appendChild(point);
@@ -450,14 +442,6 @@ const PFLayout = (() => {
     }
     ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
 
-    const notices = [];
-    if (quietened) notices.push(`${quietened} access points are in a hidden domain`);
-    // A body plugged into several others needs an arrangement no example has
-    // shown yet. Leaving those mates off without a word would read as none.
-    if (unjoined) notices.push(`${unjoined} ${unjoined === 1 ? "mate" : "mates"} between equipment here not drawn: ` +
-      "a body plugged into several others is not arranged yet");
-    ctx.notice(notices.join(" · "));
-    ctx.status("");
     ctx.finish(ticket, {view: "layout", provider: "interconnections",
       availability: chosen.availability, carriers: String(plan.carriers.length),
       mates: String(joined.size / 2),

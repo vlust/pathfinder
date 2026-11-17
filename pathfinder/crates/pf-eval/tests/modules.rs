@@ -198,7 +198,12 @@ fn an_io_net_nobody_passed_belongs_to_the_parent_and_the_boundary_is_derived() {
     let cab = graph.instance("plant/CAB-1").unwrap();
     assert_eq!(cab.io["field.p"], "plant/net:CAB-1.field.p");
     assert_eq!(cab.io["field.n"], "plant/net:CAB-1.field.n");
-    assert_eq!(cab.aspects["pf.io"], json!({"field": {"type": "Loop"}}));
+    // Each io records where the sheet declares it and its fields in the
+    // interface's order, which `io`, a map, does not keep.
+    assert_eq!(
+        cab.aspects["pf.io"],
+        json!({"field": {"type": "Loop", "at": 0, "fields": ["field.p", "field.n"]}})
+    );
     assert_eq!(net_of(&graph, "plant/TT:p"), "plant/net:CAB-1.field.p");
     assert_eq!(net_of(&graph, "plant/CAB-1/K1:in"), "plant/CAB-1/net:card");
     // The root has no parent, so its io net is its own.
@@ -206,7 +211,7 @@ fn an_io_net_nobody_passed_belongs_to_the_parent_and_the_boundary_is_derived() {
     assert_eq!(root.io["feed"], "plant/net:feed");
     assert_eq!(
         root.aspects["pf.io"],
-        json!({"feed": {"type": "Net", "optional": true}})
+        json!({"feed": {"type": "Net", "at": 0, "fields": ["feed"], "optional": true}})
     );
 
     let boundaries = graph.boundaries().unwrap();
@@ -456,7 +461,16 @@ fn interfaces_pass_through_modules_as_views_arrays_and_slices() {
     );
     assert_eq!(
         leaf.aspects["pf.io"]["spare"],
-        json!({"type": "array(Net, 1)"})
+        json!({"type": "array(Net, 1)", "at": 1, "fields": ["spare[0]"]})
+    );
+    assert_eq!(
+        leaf.aspects["pf.io"]["signal"]["fields"],
+        json!([
+            "signal.pair.p",
+            "signal.pair.n",
+            "signal.channels[0]",
+            "signal.channels[1]"
+        ])
     );
 }
 

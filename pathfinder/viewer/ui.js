@@ -81,9 +81,49 @@ const PFUI = (() => {
       return pending.then(layout => structuredClone(layout));
     };
   }
+  // A region whose size is the reader's: dragging its edge sets a length on
+  // the document, kept between selections and reloads under `key`. The new
+  // length is `size()` plus the pointer's travel along the axis (times
+  // `sign`), within what `limits` says the room allows.
+  const stored = key => { try { return Number(localStorage.getItem(key)) || 0; } catch (_) { return 0; } };
+  function sizeBy(handle, {key, property, axis, size, limits, sign = 1}) {
+    const apply = value => {
+      const [low, high] = limits();
+      const next = Math.round(Math.min(Math.max(value, low), Math.max(low, high)));
+      document.documentElement.style.setProperty(property, `${next}px`);
+      return next;
+    };
+    handle.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const start = axis === "x" ? event.clientX : event.clientY, from = size();
+      let last = from;
+      handle.setPointerCapture(event.pointerId); handle.classList.add("dragging");
+      const move = moved => { last = apply(from + sign * ((axis === "x" ? moved.clientX : moved.clientY) - start)); };
+      const end = () => {
+        handle.removeEventListener("pointermove", move); handle.classList.remove("dragging");
+        try { localStorage.setItem(key, String(last)); } catch (_) { /* Storage is optional. */ }
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", end, {once: true});
+      handle.addEventListener("pointercancel", end, {once: true});
+    });
+    // A length kept from a wider window is brought inside this one.
+    if (stored(key)) apply(stored(key));
+  }
   const OUTCOMES = {pass:"Pass", fail:"Fail", insufficient:"Insufficient information",
     "not-applicable":"Not applicable"};
   const STATES = {added:"+",removed:"−",changed:"~"};
-  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, OUTCOMES, STATES};
+  // A mark explains itself where it is drawn, in its hover text, rather than
+  // in a key elsewhere: what a comparison found about a thing, in words.
+  const CHANGES = {added:"Added since the previous build", removed:"Removed since the previous build", changed:"Changed since the previous build"};
+  const said = (...lines) => lines.filter(Boolean).join("\n");
+  // Registration marks on a card's four corners, as the test tooling marks
+  // what stands apart from the sheet it lies on.
+  const ticks = (width, height, size = 10) => [
+    `M0,${size} V0 H${size}`, `M${width - size},0 H${width} V${size}`,
+    `M${width},${height - size} V${height} H${width - size}`, `M${size},${height} H0 V${height - size}`].join(" ");
+  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, OUTCOMES, STATES,
+    CHANGES, said, ticks};
 })();
 if (typeof module !== "undefined") module.exports = PFUI;

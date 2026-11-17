@@ -260,6 +260,9 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
                      ({"optional": True} if field["optional"] else {}) |
                      ({"doc": field["doc"]} if field["doc"] else {})
                  for physical, field in declared.items()},
+        # The pins in the order the type declares them, which the map above,
+        # keyed by name, does not keep.
+        "pin_order": list(declared),
     }
     if own:
         record["nets"] = own

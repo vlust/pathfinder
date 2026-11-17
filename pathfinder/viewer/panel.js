@@ -14,7 +14,7 @@
  * bracket, is no instance. It is drawn, and selecting it opens its part.
  */
 const PFPanel = (() => {
-  const {svg, activate, short, localName} = PFUI;
+  const {svg, activate, short, localName, CHANGES} = PFUI;
   // Drawing units per millimetre, and the sheet's margin around the plate.
   const SCALE = 3, MARGIN = 70;
   // The height a part that states none is drawn at, in mm.
@@ -37,7 +37,6 @@ const PFPanel = (() => {
     const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
-    ctx.empty("");
 
     // The sheet is the plate, or where there is none, everything on it.
     const placed = Object.entries(arranged.placed || {});
@@ -115,11 +114,17 @@ const PFPanel = (() => {
       canvas.appendChild(group);
     }
 
-    // A body at its size, or at a nominal height in a dashed outline.
+    // A body at its size, or at a nominal size in a dashed outline. A part
+    // that states no size at all has no shape to turn, so it is the nominal
+    // square whatever its rotation.
     const bodyRect = (at, width, height, rotation = 0) => {
+      if (!width && !height) {
+        const half = NOMINAL / 2;
+        return {x: X(at[0] - half), y: Y(at[1] - half), width: NOMINAL * SCALE, height: NOMINAL * SCALE};
+      }
       const turn = (rotation || 0) * Math.PI / 180, c = Math.abs(Math.cos(turn)), s = Math.abs(Math.sin(turn));
-      const w = (width || 0) * c + (height || NOMINAL) * s, h = (width || 0) * s + (height || NOMINAL) * c;
-      return {x: X(at[0] - w / 2), y: Y(at[1] - h / 2), width: Math.max(w, 1) * SCALE, height: h * SCALE};
+      const w = (width || NOMINAL) * c + (height || NOMINAL) * s, h = (width || NOMINAL) * s + (height || NOMINAL) * c;
+      return {x: X(at[0] - w / 2), y: Y(at[1] - h / 2), width: w * SCALE, height: h * SCALE};
     };
     // Lettering a body has room for: across it when it is wide enough, up it
     // when it is a slice on a rail.
@@ -162,18 +167,19 @@ const PFPanel = (() => {
       const box = fitted
         ? {x: X(one.at[0] - one.width / 2), y: Y(one.at[1]) - 6, width: one.width * SCALE, height: 12}
         : bodyRect(one.at, one.width, one.height, one.rotation);
-      if (!fitted && !(one.width && one.height)) unsized.push(localName(path));
+      if (!fitted && one.width && !one.height) unsized.push(localName(path));
       const followed = sameSnapshot && [...ctx.highlight.ports].some(id => {
         const port = traced?.ports.get(id);
         return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
       });
       const selected = chosen("instances", path);
-      const group = svg("g", {"data-placed": path, "data-open": path,
+      // A module placed on the plate is entered by a double click.
+      const group = svg("g", {"data-placed": path, ...(instance?.kind === "module" ? {"data-open": path} : {}),
         class: `panel-body ${fitted ? "fitted" : ""} ${followed || selected ? "on-trace" : ""}`});
-      const rect = svg("rect", {...box, rx: fitted ? 2 : 1.5,
+      const rect = svg("rect", {...box, rx: 0,
         class: `box panel-part ${tint(part)} ${fitted ? "bridge" : ""} ${one.width && one.height || fitted ? "" : "unsized"} ` +
           `${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
-      activate(rect, () => ctx.select("instances", path));
+      activate(rect, () => ctx.pick("instances", path));
       rect.setAttribute("aria-label", `${path} · ${identity.type}`);
       group.appendChild(rect);
       // A face drawn to the same size as the body is the body seen from the
@@ -185,30 +191,26 @@ const PFPanel = (() => {
         const drawn = svg("svg", {x: box.x, y: box.y, width: box.width, height: box.height,
           viewBox: `0 0 ${face.width} ${face.height}`, "aria-label": `${face.label} of ${path}`,
           "data-representation": face.id});
-        PFInspector.drawPhysical(ctx, drawn, face, path, {idx: merged, filterDomains: true});
+        // The face is the part seen from the front: a click on it selects the
+        // part, and a click on one of its contacts selects the part with
+        // that contact's potential highlighted, so its row is marked.
+        PFInspector.drawPhysical(ctx, drawn, face, path, {idx: merged, filterDomains: true,
+          onContact: port => ctx.select("instances", path, port.net)});
+        drawn.addEventListener("click", () => ctx.pick("instances", path));
         drawn.appendChild(svg("title", {}, face.source || "Authored component representation"));
         group.appendChild(drawn);
         group.appendChild(svg("text", {x: box.x + box.width / 2, y: box.y - 4, "text-anchor": "middle",
           class: "panel-label"}, short(localName(path), Math.max(3, Math.floor(box.width / 5)))));
       } else if (!fitted) caption(group, box, localName(path), part?.designation || part?.mpn || identity.type);
       const size = one.width && one.height ? `${mmText(one.width)} × ${mmText(one.height)}`
-        : one.width ? `${mmText(one.width)} wide; no height stated, drawn ${NOMINAL} mm` : "no size stated";
+        : one.width ? `${mmText(one.width)} wide; no height stated, drawn ${NOMINAL} mm` : `no size stated, drawn ${NOMINAL} mm square`;
       group.appendChild(svg("title", {}, `${path}\n${identity.type}\n${size}` +
         (one.rail ? `\non rail ${one.rail}${one.offset != null ? ` at ${mmText(one.offset)}` : ""}` : "") +
-        (fitted ? `\nfitted into ${one.on.map(localName).join(", ")}` : "")));
+        (fitted ? `\nfitted into ${one.on.map(localName).join(", ")}` : "") +
+        (CHANGES[ctx.mark("instances", path)] ? `\n${CHANGES[ctx.mark("instances", path)]}` : "")));
       canvas.appendChild(group);
     }
 
-    const notices = [];
-    if (!ctx.domains.size) notices.push("No connection domains selected; physical hardware remains visible.");
-    const unplaced = arranged.unplaced || [];
-    if (unplaced.length) notices.push(`${unplaced.length} ${unplaced.length === 1 ? "part has" : "parts have"} no place on the panel: ` +
-      unplaced.slice(0, 6).map(localName).join(", ") + (unplaced.length > 6 ? ", …" : ""));
-    if (unsized.length) notices.push(`${unsized.join(", ")} ${unsized.length === 1 ? "states" : "state"} no height; drawn ${NOMINAL} mm tall, dashed`);
-    if (!sameSnapshot && ctx.highlight.ports.size)
-      notices.push("The followed potential belongs to another snapshot; its overlay is not shown on this layout.");
-    ctx.notice(notices.join(" · "));
-    ctx.status("");
     ctx.finish(ticket, {view: "layout", provider: "panel", availability: capability.availability,
       placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length)});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
