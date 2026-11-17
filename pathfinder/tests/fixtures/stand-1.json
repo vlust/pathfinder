@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "root": "plant",
   "instances": [
     {
@@ -437,6 +437,16 @@
       },
       "aspects": {
         "mating": {
+          "allocation": {
+            "fill_out": "3",
+            "fill_ret": "4",
+            "loop_n": "2",
+            "loop_p": "1",
+            "rtd1_n": "8",
+            "rtd1_p": "7",
+            "vent_out": "5",
+            "vent_ret": "6"
+          },
           "face": [
             "face.1",
             "face.2",
@@ -447,17 +457,7 @@
             "face.7",
             "face.8"
           ],
-          "gender": "female",
-          "pinout": {
-            "fill_out": "3",
-            "fill_ret": "4",
-            "loop_n": "2",
-            "loop_p": "1",
-            "rtd1_n": "8",
-            "rtd1_p": "7",
-            "vent_out": "5",
-            "vent_ret": "6"
-          }
+          "gender": "female"
         },
         "part": {
           "gender": "female",
@@ -708,10 +708,10 @@
       "kind": "module",
       "type": "junction.star",
       "io": {
-        "do[0].out": "plant/net:JB-1.do[0].out",
-        "do[0].ret": "plant/net:JB-1.do[0].ret",
-        "do[1].out": "plant/net:JB-1.do[1].out",
-        "do[1].ret": "plant/net:JB-1.do[1].ret",
+        "do[0].out": "plant/net:fill.out",
+        "do[0].ret": "plant/net:fill.ret",
+        "do[1].out": "plant/net:vent_coil.out",
+        "do[1].ret": "plant/net:vent_coil.ret",
         "field.fill_out": "plant/net:JB-1.field.fill_out",
         "field.fill_ret": "plant/net:JB-1.field.fill_ret",
         "field.loop_n": "plant/net:JB-1.field.loop_n",
@@ -720,10 +720,10 @@
         "field.rtd1_p": "plant/net:JB-1.field.rtd1_p",
         "field.vent_out": "plant/net:JB-1.field.vent_out",
         "field.vent_ret": "plant/net:JB-1.field.vent_ret",
-        "loop.n": "plant/net:JB-1.loop.n",
-        "loop.p": "plant/net:JB-1.loop.p",
-        "rtd[0].n": "plant/net:JB-1.rtd[0].n",
-        "rtd[0].p": "plant/net:JB-1.rtd[0].p"
+        "loop.n": "plant/net:pressure.n",
+        "loop.p": "plant/net:pressure.p",
+        "rtd[0].n": "plant/net:rtd1.n",
+        "rtd[0].p": "plant/net:rtd1.p"
       },
       "attributes": {
         "ITF": {
@@ -815,14 +815,14 @@
         "a.rtd1_p": "plant/net:JB-1.field.rtd1_p",
         "a.vent_out": "plant/net:JB-1.field.vent_out",
         "a.vent_ret": "plant/net:JB-1.field.vent_ret",
-        "b.fill_out": "plant/net:JB-1.do[0].out",
-        "b.fill_ret": "plant/net:JB-1.do[0].ret",
-        "b.loop_n": "plant/net:JB-1.loop.n",
-        "b.loop_p": "plant/net:JB-1.loop.p",
-        "b.rtd1_n": "plant/net:JB-1.rtd[0].n",
-        "b.rtd1_p": "plant/net:JB-1.rtd[0].p",
-        "b.vent_out": "plant/net:JB-1.do[1].out",
-        "b.vent_ret": "plant/net:JB-1.do[1].ret"
+        "b.fill_out": "plant/net:fill.out",
+        "b.fill_ret": "plant/net:fill.ret",
+        "b.loop_n": "plant/net:pressure.n",
+        "b.loop_p": "plant/net:pressure.p",
+        "b.rtd1_n": "plant/net:rtd1.n",
+        "b.rtd1_p": "plant/net:rtd1.p",
+        "b.vent_out": "plant/net:vent_coil.out",
+        "b.vent_ret": "plant/net:vent_coil.ret"
       },
       "attributes": {
         "ITF": {
@@ -1102,228 +1102,6 @@
       }
     },
     {
-      "path": "plant/L-001",
-      "parent": "plant",
-      "kind": "component",
-      "type": "hardware.Tube",
-      "attributes": {
-        "dn": {
-          "unit": "DN",
-          "value": 6
-        },
-        "length": {
-          "unit": "mm",
-          "value": 1500
-        },
-        "pn": {
-          "unit": "bar",
-          "value": 250
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "part": {
-          "dn": {
-            "unit": "DN",
-            "value": 6
-          },
-          "kind": "tube",
-          "pn": {
-            "unit": "bar",
-            "value": 250
-          }
-        }
-      }
-    },
-    {
-      "path": "plant/L-002",
-      "parent": "plant",
-      "kind": "component",
-      "type": "hardware.Tube",
-      "attributes": {
-        "dn": {
-          "unit": "DN",
-          "value": 6
-        },
-        "length": {
-          "unit": "mm",
-          "value": 400
-        },
-        "pn": {
-          "unit": "bar",
-          "value": 250
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "part": {
-          "dn": {
-            "unit": "DN",
-            "value": 6
-          },
-          "kind": "tube",
-          "pn": {
-            "unit": "bar",
-            "value": 250
-          }
-        }
-      }
-    },
-    {
-      "path": "plant/L-003",
-      "parent": "plant",
-      "kind": "component",
-      "type": "hardware.Tube",
-      "attributes": {
-        "dn": {
-          "unit": "DN",
-          "value": 6
-        },
-        "length": {
-          "unit": "mm",
-          "value": 600
-        },
-        "pn": {
-          "unit": "bar",
-          "value": 40
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "part": {
-          "dn": {
-            "unit": "DN",
-            "value": 6
-          },
-          "kind": "tube",
-          "pn": {
-            "unit": "bar",
-            "value": 40
-          }
-        }
-      }
-    },
-    {
-      "path": "plant/L-004",
-      "parent": "plant",
-      "kind": "component",
-      "type": "hardware.Tube",
-      "attributes": {
-        "dn": {
-          "unit": "DN",
-          "value": 6
-        },
-        "length": {
-          "unit": "mm",
-          "value": 800
-        },
-        "pn": {
-          "unit": "bar",
-          "value": 40
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "part": {
-          "dn": {
-            "unit": "DN",
-            "value": 6
-          },
-          "kind": "tube",
-          "pn": {
-            "unit": "bar",
-            "value": 40
-          }
-        }
-      }
-    },
-    {
-      "path": "plant/L-005",
-      "parent": "plant",
-      "kind": "component",
-      "type": "hardware.Tube",
-      "attributes": {
-        "dn": {
-          "unit": "DN",
-          "value": 6
-        },
-        "length": {
-          "unit": "mm",
-          "value": 500
-        },
-        "pn": {
-          "unit": "bar",
-          "value": 40
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "part": {
-          "dn": {
-            "unit": "DN",
-            "value": 6
-          },
-          "kind": "tube",
-          "pn": {
-            "unit": "bar",
-            "value": 40
-          }
-        }
-      }
-    },
-    {
-      "path": "plant/L-006",
-      "parent": "plant",
-      "kind": "component",
-      "type": "hardware.Tube",
-      "attributes": {
-        "dn": {
-          "unit": "DN",
-          "value": 10
-        },
-        "length": {
-          "unit": "mm",
-          "value": 3000
-        },
-        "pn": {
-          "unit": "bar",
-          "value": 40
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "part": {
-          "dn": {
-            "unit": "DN",
-            "value": 10
-          },
-          "kind": "tube",
-          "pn": {
-            "unit": "bar",
-            "value": 40
-          }
-        }
-      }
-    },
-    {
       "path": "plant/PR-100",
       "parent": "plant",
       "kind": "component",
@@ -1492,7 +1270,7 @@
         "ITF": {
           "type": "Field"
         },
-        "core_map": {
+        "conductor_map": {
           "fill_out": "3",
           "fill_ret": "4",
           "loop_n": "2",
@@ -1588,119 +1366,19 @@
     {
       "path": "plant/W-FIELD-1/W1",
       "parent": "plant/W-FIELD-1",
-      "kind": "module",
-      "type": "@pf/Cable.star",
-      "io": {
-        "A.fill_out": "plant/W-FIELD-1/net:A.fill_out",
-        "A.fill_ret": "plant/W-FIELD-1/net:A.fill_ret",
-        "A.loop_n": "plant/W-FIELD-1/net:A.loop_n",
-        "A.loop_p": "plant/W-FIELD-1/net:A.loop_p",
-        "A.rtd1_n": "plant/W-FIELD-1/net:A.rtd1_n",
-        "A.rtd1_p": "plant/W-FIELD-1/net:A.rtd1_p",
-        "A.vent_out": "plant/W-FIELD-1/net:A.vent_out",
-        "A.vent_ret": "plant/W-FIELD-1/net:A.vent_ret",
-        "B.fill_out": "plant/net:JB-1.field.fill_out",
-        "B.fill_ret": "plant/net:JB-1.field.fill_ret",
-        "B.loop_n": "plant/net:JB-1.field.loop_n",
-        "B.loop_p": "plant/net:JB-1.field.loop_p",
-        "B.rtd1_n": "plant/net:JB-1.field.rtd1_n",
-        "B.rtd1_p": "plant/net:JB-1.field.rtd1_p",
-        "B.vent_out": "plant/net:JB-1.field.vent_out",
-        "B.vent_ret": "plant/net:JB-1.field.vent_ret"
-      },
+      "kind": "component",
+      "type": "pf.Cable",
       "attributes": {
-        "ITF": {
-          "type": "Field"
-        },
-        "conductors": {
-          "fill_out": {
-            "circuit": "fill_out",
-            "colour": "GN",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "3",
-            "kind": "core"
-          },
-          "fill_ret": {
-            "circuit": "fill_ret",
-            "colour": "YE",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "4",
-            "kind": "core"
-          },
-          "loop_n": {
-            "circuit": "loop_n",
-            "colour": "BN",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "2",
-            "kind": "core"
-          },
-          "loop_p": {
-            "circuit": "loop_p",
-            "colour": "WH",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "1",
-            "kind": "core"
-          },
-          "rtd1_n": {
-            "circuit": "rtd1_n",
-            "colour": "RD",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "8",
-            "kind": "core"
-          },
-          "rtd1_p": {
-            "circuit": "rtd1_p",
-            "colour": "BU",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "7",
-            "kind": "core"
-          },
-          "vent_out": {
-            "circuit": "vent_out",
-            "colour": "GY",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "5",
-            "kind": "core"
-          },
-          "vent_ret": {
-            "circuit": "vent_ret",
-            "colour": "PK",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "6",
-            "kind": "core"
-          }
-        },
         "length": {
           "unit": "mm",
           "value": 18000
-        },
+        }
+      },
+      "aspects": {
         "part": {
+          "kind": "cable",
           "spec": {
-            "cores": 8,
+            "conductors": 8,
             "gauge": {
               "unit": "mm2",
               "value": 0.5
@@ -1710,273 +1388,9 @@
             "twisted": true
           }
         },
-        "purpose": "8 cores, PUR jacket",
-        "screen": null,
-        "tag": null
-      },
-      "aspects": {
-        "part": {
-          "kind": "cable",
-          "spec": {
-            "cores": 8,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
-        },
-        "pf.io": {
-          "A": {
-            "at": 0,
-            "fields": [
-              "A.loop_p",
-              "A.loop_n",
-              "A.fill_out",
-              "A.fill_ret",
-              "A.vent_out",
-              "A.vent_ret",
-              "A.rtd1_p",
-              "A.rtd1_n"
-            ],
-            "type": "Field"
-          },
-          "B": {
-            "at": 1,
-            "fields": [
-              "B.loop_p",
-              "B.loop_n",
-              "B.fill_out",
-              "B.fill_ret",
-              "B.vent_out",
-              "B.vent_ret",
-              "B.rtd1_p",
-              "B.rtd1_n"
-            ],
-            "type": "Field"
-          }
-        },
         "presentation": {
           "kind": "cable",
-          "purpose": "8 cores, PUR jacket"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/1",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "loop_p",
-        "colour": "WH",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/2",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "loop_n",
-        "colour": "BN",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/3",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "fill_out",
-        "colour": "GN",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/4",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "fill_ret",
-        "colour": "YE",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/5",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "vent_out",
-        "colour": "GY",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/6",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "vent_ret",
-        "colour": "PK",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/7",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "rtd1_p",
-        "colour": "BU",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W-FIELD-1/W1/8",
-      "parent": "plant/W-FIELD-1/W1",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "rtd1_n",
-        "colour": "RD",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 18000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
+          "purpose": "8 conductors, PUR jacket"
         }
       }
     },
@@ -1990,6 +1404,16 @@
       },
       "aspects": {
         "mating": {
+          "allocation": {
+            "fill_out": "3",
+            "fill_ret": "4",
+            "loop_n": "2",
+            "loop_p": "1",
+            "rtd1_n": "8",
+            "rtd1_p": "7",
+            "vent_out": "5",
+            "vent_ret": "6"
+          },
           "face": [
             "face.1",
             "face.2",
@@ -2000,17 +1424,7 @@
             "face.7",
             "face.8"
           ],
-          "gender": "male",
-          "pinout": {
-            "fill_out": "3",
-            "fill_ret": "4",
-            "loop_n": "2",
-            "loop_p": "1",
-            "rtd1_n": "8",
-            "rtd1_p": "7",
-            "vent_out": "5",
-            "vent_ret": "6"
-          }
+          "gender": "male"
         },
         "part": {
           "gender": "male",
@@ -2180,47 +1594,19 @@
     {
       "path": "plant/W101",
       "parent": "plant",
-      "kind": "module",
-      "type": "@pf/Cable.star",
-      "io": {
-        "A.n": "plant/net:rtd1.n",
-        "A.p": "plant/net:rtd1.p",
-        "B.n": "plant/net:JB-1.rtd[0].n",
-        "B.p": "plant/net:JB-1.rtd[0].p"
-      },
+      "kind": "component",
+      "type": "pf.Cable",
       "attributes": {
-        "ITF": {
-          "type": "Rtd2Wire"
-        },
-        "conductors": {
-          "n": {
-            "circuit": "n",
-            "colour": "BN",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "2",
-            "kind": "core"
-          },
-          "p": {
-            "circuit": "p",
-            "colour": "WH",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "1",
-            "kind": "core"
-          }
-        },
         "length": {
           "unit": "mm",
           "value": 2500
-        },
+        }
+      },
+      "aspects": {
         "part": {
+          "kind": "cable",
           "spec": {
-            "cores": 2,
+            "conductors": 2,
             "gauge": {
               "unit": "mm2",
               "value": 0.5
@@ -2230,146 +1616,28 @@
             "twisted": true
           }
         },
-        "purpose": "2 cores, PUR jacket",
-        "screen": null,
-        "tag": null
-      },
-      "aspects": {
-        "part": {
-          "kind": "cable",
-          "spec": {
-            "cores": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
-        },
-        "pf.io": {
-          "A": {
-            "at": 0,
-            "fields": [
-              "A.p",
-              "A.n"
-            ],
-            "type": "Rtd2Wire"
-          },
-          "B": {
-            "at": 1,
-            "fields": [
-              "B.p",
-              "B.n"
-            ],
-            "type": "Rtd2Wire"
-          }
-        },
         "presentation": {
           "kind": "cable",
-          "purpose": "2 cores, PUR jacket"
-        }
-      }
-    },
-    {
-      "path": "plant/W101/1",
-      "parent": "plant/W101",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "p",
-        "colour": "WH",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 2500
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W101/2",
-      "parent": "plant/W101",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "n",
-        "colour": "BN",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 2500
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
+          "purpose": "2 conductors, PUR jacket"
         }
       }
     },
     {
       "path": "plant/W102",
       "parent": "plant",
-      "kind": "module",
-      "type": "@pf/Cable.star",
-      "io": {
-        "A.n": "plant/net:pressure.n",
-        "A.p": "plant/net:pressure.p",
-        "B.n": "plant/net:JB-1.loop.n",
-        "B.p": "plant/net:JB-1.loop.p"
-      },
+      "kind": "component",
+      "type": "pf.Cable",
       "attributes": {
-        "ITF": {
-          "type": "Loop420"
-        },
-        "conductors": {
-          "n": {
-            "circuit": "n",
-            "colour": "BN",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "2",
-            "kind": "core"
-          },
-          "p": {
-            "circuit": "p",
-            "colour": "WH",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "1",
-            "kind": "core"
-          }
-        },
         "length": {
           "unit": "mm",
           "value": 2000
-        },
+        }
+      },
+      "aspects": {
         "part": {
+          "kind": "cable",
           "spec": {
-            "cores": 2,
+            "conductors": 2,
             "gauge": {
               "unit": "mm2",
               "value": 0.5
@@ -2379,146 +1647,28 @@
             "twisted": true
           }
         },
-        "purpose": "2 cores, PUR jacket",
-        "screen": null,
-        "tag": null
-      },
-      "aspects": {
-        "part": {
-          "kind": "cable",
-          "spec": {
-            "cores": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
-        },
-        "pf.io": {
-          "A": {
-            "at": 0,
-            "fields": [
-              "A.p",
-              "A.n"
-            ],
-            "type": "Loop420"
-          },
-          "B": {
-            "at": 1,
-            "fields": [
-              "B.p",
-              "B.n"
-            ],
-            "type": "Loop420"
-          }
-        },
         "presentation": {
           "kind": "cable",
-          "purpose": "2 cores, PUR jacket"
-        }
-      }
-    },
-    {
-      "path": "plant/W102/1",
-      "parent": "plant/W102",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "p",
-        "colour": "WH",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 2000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W102/2",
-      "parent": "plant/W102",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "n",
-        "colour": "BN",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 2000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
+          "purpose": "2 conductors, PUR jacket"
         }
       }
     },
     {
       "path": "plant/W103",
       "parent": "plant",
-      "kind": "module",
-      "type": "@pf/Cable.star",
-      "io": {
-        "A.out": "plant/net:fill.out",
-        "A.ret": "plant/net:fill.ret",
-        "B.out": "plant/net:JB-1.do[0].out",
-        "B.ret": "plant/net:JB-1.do[0].ret"
-      },
+      "kind": "component",
+      "type": "pf.Cable",
       "attributes": {
-        "ITF": {
-          "type": "DigitalOut24V"
-        },
-        "conductors": {
-          "out": {
-            "circuit": "out",
-            "colour": "WH",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "1",
-            "kind": "core"
-          },
-          "ret": {
-            "circuit": "ret",
-            "colour": "BN",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "2",
-            "kind": "core"
-          }
-        },
         "length": {
           "unit": "mm",
           "value": 2000
-        },
+        }
+      },
+      "aspects": {
         "part": {
+          "kind": "cable",
           "spec": {
-            "cores": 2,
+            "conductors": 2,
             "gauge": {
               "unit": "mm2",
               "value": 0.5
@@ -2528,146 +1678,28 @@
             "twisted": true
           }
         },
-        "purpose": "2 cores, PUR jacket",
-        "screen": null,
-        "tag": null
-      },
-      "aspects": {
-        "part": {
-          "kind": "cable",
-          "spec": {
-            "cores": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
-        },
-        "pf.io": {
-          "A": {
-            "at": 0,
-            "fields": [
-              "A.out",
-              "A.ret"
-            ],
-            "type": "DigitalOut24V"
-          },
-          "B": {
-            "at": 1,
-            "fields": [
-              "B.out",
-              "B.ret"
-            ],
-            "type": "DigitalOut24V"
-          }
-        },
         "presentation": {
           "kind": "cable",
-          "purpose": "2 cores, PUR jacket"
-        }
-      }
-    },
-    {
-      "path": "plant/W103/1",
-      "parent": "plant/W103",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "out",
-        "colour": "WH",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 2000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W103/2",
-      "parent": "plant/W103",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "ret",
-        "colour": "BN",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 2000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
+          "purpose": "2 conductors, PUR jacket"
         }
       }
     },
     {
       "path": "plant/W104",
       "parent": "plant",
-      "kind": "module",
-      "type": "@pf/Cable.star",
-      "io": {
-        "A.out": "plant/net:vent_coil.out",
-        "A.ret": "plant/net:vent_coil.ret",
-        "B.out": "plant/net:JB-1.do[1].out",
-        "B.ret": "plant/net:JB-1.do[1].ret"
-      },
+      "kind": "component",
+      "type": "pf.Cable",
       "attributes": {
-        "ITF": {
-          "type": "DigitalOut24V"
-        },
-        "conductors": {
-          "out": {
-            "circuit": "out",
-            "colour": "WH",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "1",
-            "kind": "core"
-          },
-          "ret": {
-            "circuit": "ret",
-            "colour": "BN",
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "id": "2",
-            "kind": "core"
-          }
-        },
         "length": {
           "unit": "mm",
           "value": 3000
-        },
+        }
+      },
+      "aspects": {
         "part": {
+          "kind": "cable",
           "spec": {
-            "cores": 2,
+            "conductors": 2,
             "gauge": {
               "unit": "mm2",
               "value": 0.5
@@ -2677,99 +1709,9 @@
             "twisted": true
           }
         },
-        "purpose": "2 cores, PUR jacket",
-        "screen": null,
-        "tag": null
-      },
-      "aspects": {
-        "part": {
-          "kind": "cable",
-          "spec": {
-            "cores": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
-            },
-            "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
-        },
-        "pf.io": {
-          "A": {
-            "at": 0,
-            "fields": [
-              "A.out",
-              "A.ret"
-            ],
-            "type": "DigitalOut24V"
-          },
-          "B": {
-            "at": 1,
-            "fields": [
-              "B.out",
-              "B.ret"
-            ],
-            "type": "DigitalOut24V"
-          }
-        },
         "presentation": {
           "kind": "cable",
-          "purpose": "2 cores, PUR jacket"
-        }
-      }
-    },
-    {
-      "path": "plant/W104/1",
-      "parent": "plant/W104",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "out",
-        "colour": "WH",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 3000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
-        }
-      }
-    },
-    {
-      "path": "plant/W104/2",
-      "parent": "plant/W104",
-      "kind": "component",
-      "type": "pf.Core",
-      "attributes": {
-        "circuit": "ret",
-        "colour": "BN",
-        "gauge": {
-          "unit": "mm2",
-          "value": 0.5
-        },
-        "length": {
-          "unit": "mm",
-          "value": 3000
-        }
-      },
-      "aspects": {
-        "conductor": {
-          "a": "a",
-          "b": "b"
-        },
-        "presentation": {
-          "kind": "core"
+          "purpose": "2 conductors, PUR jacket"
         }
       }
     }
@@ -3074,35 +2016,35 @@
       "instance": "plant/FV-201",
       "name": "a",
       "domain": "fluidic",
-      "net": "plant/net:fill_a"
+      "net": "plant/net:L-003"
     },
     {
       "id": "plant/FV-201:b",
       "instance": "plant/FV-201",
       "name": "b",
       "domain": "fluidic",
-      "net": "plant/net:fill_b"
+      "net": "plant/net:L-004"
     },
     {
       "id": "plant/GN2-SUPPLY:port",
       "instance": "plant/GN2-SUPPLY",
       "name": "port",
       "domain": "fluidic",
-      "net": "plant/net:supply"
+      "net": "plant/net:L-001"
     },
     {
       "id": "plant/HV-001:a",
       "instance": "plant/HV-001",
       "name": "a",
       "domain": "fluidic",
-      "net": "plant/net:hv_a"
+      "net": "plant/net:L-001"
     },
     {
       "id": "plant/HV-001:b",
       "instance": "plant/HV-001",
       "name": "b",
       "domain": "fluidic",
-      "net": "plant/net:hv_b"
+      "net": "plant/net:L-002"
     },
     {
       "id": "plant/JB-1/X2/1:a",
@@ -3116,7 +2058,7 @@
       "instance": "plant/JB-1/X2/1",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.loop.p"
+      "net": "plant/net:pressure.p"
     },
     {
       "id": "plant/JB-1/X2/2:a",
@@ -3130,7 +2072,7 @@
       "instance": "plant/JB-1/X2/2",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.loop.n"
+      "net": "plant/net:pressure.n"
     },
     {
       "id": "plant/JB-1/X2/3:a",
@@ -3144,7 +2086,7 @@
       "instance": "plant/JB-1/X2/3",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.do[0].out"
+      "net": "plant/net:fill.out"
     },
     {
       "id": "plant/JB-1/X2/4:a",
@@ -3158,7 +2100,7 @@
       "instance": "plant/JB-1/X2/4",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.do[0].ret"
+      "net": "plant/net:fill.ret"
     },
     {
       "id": "plant/JB-1/X2/5:a",
@@ -3172,7 +2114,7 @@
       "instance": "plant/JB-1/X2/5",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.do[1].out"
+      "net": "plant/net:vent_coil.out"
     },
     {
       "id": "plant/JB-1/X2/6:a",
@@ -3186,7 +2128,7 @@
       "instance": "plant/JB-1/X2/6",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.do[1].ret"
+      "net": "plant/net:vent_coil.ret"
     },
     {
       "id": "plant/JB-1/X2/7:a",
@@ -3200,7 +2142,7 @@
       "instance": "plant/JB-1/X2/7",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.rtd[0].p"
+      "net": "plant/net:rtd1.p"
     },
     {
       "id": "plant/JB-1/X2/8:a",
@@ -3214,105 +2156,21 @@
       "instance": "plant/JB-1/X2/8",
       "name": "b",
       "domain": "electrical",
-      "net": "plant/net:JB-1.rtd[0].n"
-    },
-    {
-      "id": "plant/L-001:a",
-      "instance": "plant/L-001",
-      "name": "a",
-      "domain": "fluidic",
-      "net": "plant/net:supply"
-    },
-    {
-      "id": "plant/L-001:b",
-      "instance": "plant/L-001",
-      "name": "b",
-      "domain": "fluidic",
-      "net": "plant/net:hv_a"
-    },
-    {
-      "id": "plant/L-002:a",
-      "instance": "plant/L-002",
-      "name": "a",
-      "domain": "fluidic",
-      "net": "plant/net:hv_b"
-    },
-    {
-      "id": "plant/L-002:b",
-      "instance": "plant/L-002",
-      "name": "b",
-      "domain": "fluidic",
-      "net": "plant/net:reg_in"
-    },
-    {
-      "id": "plant/L-003:a",
-      "instance": "plant/L-003",
-      "name": "a",
-      "domain": "fluidic",
-      "net": "plant/net:reg_out"
-    },
-    {
-      "id": "plant/L-003:b",
-      "instance": "plant/L-003",
-      "name": "b",
-      "domain": "fluidic",
-      "net": "plant/net:fill_a"
-    },
-    {
-      "id": "plant/L-004:a",
-      "instance": "plant/L-004",
-      "name": "a",
-      "domain": "fluidic",
-      "net": "plant/net:fill_b"
-    },
-    {
-      "id": "plant/L-004:b",
-      "instance": "plant/L-004",
-      "name": "b",
-      "domain": "fluidic",
-      "net": "plant/net:tank_in"
-    },
-    {
-      "id": "plant/L-005:a",
-      "instance": "plant/L-005",
-      "name": "a",
-      "domain": "fluidic",
-      "net": "plant/net:tank_out"
-    },
-    {
-      "id": "plant/L-005:b",
-      "instance": "plant/L-005",
-      "name": "b",
-      "domain": "fluidic",
-      "net": "plant/net:vent_a"
-    },
-    {
-      "id": "plant/L-006:a",
-      "instance": "plant/L-006",
-      "name": "a",
-      "domain": "fluidic",
-      "net": "plant/net:vent_b"
-    },
-    {
-      "id": "plant/L-006:b",
-      "instance": "plant/L-006",
-      "name": "b",
-      "domain": "fluidic",
-      "net": "plant/net:vent_boundary"
+      "net": "plant/net:rtd1.n"
     },
     {
       "id": "plant/PR-100:inlet",
       "instance": "plant/PR-100",
       "name": "inlet",
       "domain": "fluidic",
-      "net": "plant/net:reg_in"
+      "net": "plant/net:L-002"
     },
     {
       "id": "plant/PR-100:outlet",
       "instance": "plant/PR-100",
       "name": "outlet",
       "domain": "fluidic",
-      "net": "plant/net:reg_out"
+      "net": "plant/net:L-003"
     },
     {
       "id": "plant/PT-101:1",
@@ -3340,7 +2198,7 @@
       "instance": "plant/TK-100",
       "name": "N1",
       "domain": "fluidic",
-      "net": "plant/net:tank_in"
+      "net": "plant/net:L-004"
     },
     {
       "id": "plant/TK-100:N2",
@@ -3354,7 +2212,7 @@
       "instance": "plant/TK-100",
       "name": "N4",
       "domain": "fluidic",
-      "net": "plant/net:tank_out"
+      "net": "plant/net:L-005"
     },
     {
       "id": "plant/TK-100:well1",
@@ -3389,7 +2247,7 @@
       "instance": "plant/VENT",
       "name": "port",
       "domain": "fluidic",
-      "net": "plant/net:vent_boundary"
+      "net": "plant/net:L-006"
     },
     {
       "id": "plant/VV-202:A1",
@@ -3410,182 +2268,70 @@
       "instance": "plant/VV-202",
       "name": "a",
       "domain": "fluidic",
-      "net": "plant/net:vent_a"
+      "net": "plant/net:L-005"
     },
     {
       "id": "plant/VV-202:b",
       "instance": "plant/VV-202",
       "name": "b",
       "domain": "fluidic",
-      "net": "plant/net:vent_b"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/1:a",
-      "instance": "plant/W-FIELD-1/W1/1",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.loop_p"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/1:b",
-      "instance": "plant/W-FIELD-1/W1/1",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.loop_p"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/2:a",
-      "instance": "plant/W-FIELD-1/W1/2",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.loop_n"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/2:b",
-      "instance": "plant/W-FIELD-1/W1/2",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.loop_n"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/3:a",
-      "instance": "plant/W-FIELD-1/W1/3",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.fill_out"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/3:b",
-      "instance": "plant/W-FIELD-1/W1/3",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.fill_out"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/4:a",
-      "instance": "plant/W-FIELD-1/W1/4",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.fill_ret"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/4:b",
-      "instance": "plant/W-FIELD-1/W1/4",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.fill_ret"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/5:a",
-      "instance": "plant/W-FIELD-1/W1/5",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.vent_out"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/5:b",
-      "instance": "plant/W-FIELD-1/W1/5",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.vent_out"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/6:a",
-      "instance": "plant/W-FIELD-1/W1/6",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.vent_ret"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/6:b",
-      "instance": "plant/W-FIELD-1/W1/6",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.vent_ret"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/7:a",
-      "instance": "plant/W-FIELD-1/W1/7",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.rtd1_p"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/7:b",
-      "instance": "plant/W-FIELD-1/W1/7",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.rtd1_p"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/8:a",
-      "instance": "plant/W-FIELD-1/W1/8",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.rtd1_n"
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/8:b",
-      "instance": "plant/W-FIELD-1/W1/8",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.field.rtd1_n"
+      "net": "plant/net:L-006"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.1",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.1",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.loop_p"
+      "net": "plant/net:JB-1.field.loop_p"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.2",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.2",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.loop_n"
+      "net": "plant/net:JB-1.field.loop_n"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.3",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.3",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.fill_out"
+      "net": "plant/net:JB-1.field.fill_out"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.4",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.4",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.fill_ret"
+      "net": "plant/net:JB-1.field.fill_ret"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.5",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.5",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.vent_out"
+      "net": "plant/net:JB-1.field.vent_out"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.6",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.6",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.vent_ret"
+      "net": "plant/net:JB-1.field.vent_ret"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.7",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.7",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.rtd1_p"
+      "net": "plant/net:JB-1.field.rtd1_p"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.8",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.8",
       "domain": "electrical",
-      "net": "plant/W-FIELD-1/net:A.rtd1_n"
+      "net": "plant/net:JB-1.field.rtd1_n"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.1",
@@ -3642,118 +2388,6 @@
       "name": "face.8",
       "domain": "electrical",
       "net": "plant/net:CAB-1.x10.rtd1_n"
-    },
-    {
-      "id": "plant/W101/1:a",
-      "instance": "plant/W101/1",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:rtd1.p"
-    },
-    {
-      "id": "plant/W101/1:b",
-      "instance": "plant/W101/1",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.rtd[0].p"
-    },
-    {
-      "id": "plant/W101/2:a",
-      "instance": "plant/W101/2",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:rtd1.n"
-    },
-    {
-      "id": "plant/W101/2:b",
-      "instance": "plant/W101/2",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.rtd[0].n"
-    },
-    {
-      "id": "plant/W102/1:a",
-      "instance": "plant/W102/1",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:pressure.p"
-    },
-    {
-      "id": "plant/W102/1:b",
-      "instance": "plant/W102/1",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.loop.p"
-    },
-    {
-      "id": "plant/W102/2:a",
-      "instance": "plant/W102/2",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:pressure.n"
-    },
-    {
-      "id": "plant/W102/2:b",
-      "instance": "plant/W102/2",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.loop.n"
-    },
-    {
-      "id": "plant/W103/1:a",
-      "instance": "plant/W103/1",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:fill.out"
-    },
-    {
-      "id": "plant/W103/1:b",
-      "instance": "plant/W103/1",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.do[0].out"
-    },
-    {
-      "id": "plant/W103/2:a",
-      "instance": "plant/W103/2",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:fill.ret"
-    },
-    {
-      "id": "plant/W103/2:b",
-      "instance": "plant/W103/2",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.do[0].ret"
-    },
-    {
-      "id": "plant/W104/1:a",
-      "instance": "plant/W104/1",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:vent_coil.out"
-    },
-    {
-      "id": "plant/W104/1:b",
-      "instance": "plant/W104/1",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.do[1].out"
-    },
-    {
-      "id": "plant/W104/2:a",
-      "instance": "plant/W104/2",
-      "name": "a",
-      "domain": "electrical",
-      "net": "plant/net:vent_coil.ret"
-    },
-    {
-      "id": "plant/W104/2:b",
-      "instance": "plant/W104/2",
-      "name": "b",
-      "domain": "electrical",
-      "net": "plant/net:JB-1.do[1].ret"
     }
   ],
   "nets": [
@@ -4094,76 +2728,6 @@
       ]
     },
     {
-      "id": "plant/L-001/net:a",
-      "owner": "plant/L-001",
-      "domain": "fluidic",
-      "name": "a",
-      "ports": [
-        "plant/L-001:a",
-        "plant/L-001:b"
-      ]
-    },
-    {
-      "id": "plant/L-002/net:a",
-      "owner": "plant/L-002",
-      "domain": "fluidic",
-      "name": "a",
-      "ports": [
-        "plant/L-002:a",
-        "plant/L-002:b"
-      ]
-    },
-    {
-      "id": "plant/L-003/net:a",
-      "owner": "plant/L-003",
-      "domain": "fluidic",
-      "name": "a",
-      "ports": [
-        "plant/L-003:a",
-        "plant/L-003:b"
-      ]
-    },
-    {
-      "id": "plant/L-004/net:a",
-      "owner": "plant/L-004",
-      "domain": "fluidic",
-      "name": "a",
-      "ports": [
-        "plant/L-004:a",
-        "plant/L-004:b"
-      ]
-    },
-    {
-      "id": "plant/L-005/net:a",
-      "owner": "plant/L-005",
-      "domain": "fluidic",
-      "name": "a",
-      "ports": [
-        "plant/L-005:a",
-        "plant/L-005:b"
-      ]
-    },
-    {
-      "id": "plant/L-006/net:a",
-      "owner": "plant/L-006",
-      "domain": "fluidic",
-      "name": "a",
-      "ports": [
-        "plant/L-006:a",
-        "plant/L-006:b"
-      ]
-    },
-    {
-      "id": "plant/PR-100/net:inlet",
-      "owner": "plant/PR-100",
-      "domain": "fluidic",
-      "name": "inlet",
-      "ports": [
-        "plant/PR-100:inlet",
-        "plant/PR-100:outlet"
-      ]
-    },
-    {
       "id": "plant/TK-100/net:volume",
       "owner": "plant/TK-100",
       "domain": "fluidic",
@@ -4172,86 +2736,6 @@
         "plant/TK-100:N1",
         "plant/TK-100:N2",
         "plant/TK-100:N4"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/1/net:a",
-      "owner": "plant/W-FIELD-1/W1/1",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/1:a",
-        "plant/W-FIELD-1/W1/1:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/2/net:a",
-      "owner": "plant/W-FIELD-1/W1/2",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/2:a",
-        "plant/W-FIELD-1/W1/2:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/3/net:a",
-      "owner": "plant/W-FIELD-1/W1/3",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/3:a",
-        "plant/W-FIELD-1/W1/3:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/4/net:a",
-      "owner": "plant/W-FIELD-1/W1/4",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/4:a",
-        "plant/W-FIELD-1/W1/4:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/5/net:a",
-      "owner": "plant/W-FIELD-1/W1/5",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/5:a",
-        "plant/W-FIELD-1/W1/5:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/6/net:a",
-      "owner": "plant/W-FIELD-1/W1/6",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/6:a",
-        "plant/W-FIELD-1/W1/6:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/7/net:a",
-      "owner": "plant/W-FIELD-1/W1/7",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/7:a",
-        "plant/W-FIELD-1/W1/7:b"
-      ]
-    },
-    {
-      "id": "plant/W-FIELD-1/W1/8/net:a",
-      "owner": "plant/W-FIELD-1/W1/8",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W-FIELD-1/W1/8:a",
-        "plant/W-FIELD-1/W1/8:b"
       ]
     },
     {
@@ -4335,134 +2819,6 @@
       ]
     },
     {
-      "id": "plant/W-FIELD-1/net:A.fill_out",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.fill_out"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.fill_ret",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.fill_ret"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.loop_n",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.loop_n"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.loop_p",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.loop_p"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.rtd1_n",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.rtd1_n"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.rtd1_p",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.rtd1_p"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.vent_out",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.vent_out"
-    },
-    {
-      "id": "plant/W-FIELD-1/net:A.vent_ret",
-      "owner": "plant/W-FIELD-1",
-      "domain": "electrical",
-      "name": "A.vent_ret"
-    },
-    {
-      "id": "plant/W101/1/net:a",
-      "owner": "plant/W101/1",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W101/1:a",
-        "plant/W101/1:b"
-      ]
-    },
-    {
-      "id": "plant/W101/2/net:a",
-      "owner": "plant/W101/2",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W101/2:a",
-        "plant/W101/2:b"
-      ]
-    },
-    {
-      "id": "plant/W102/1/net:a",
-      "owner": "plant/W102/1",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W102/1:a",
-        "plant/W102/1:b"
-      ]
-    },
-    {
-      "id": "plant/W102/2/net:a",
-      "owner": "plant/W102/2",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W102/2:a",
-        "plant/W102/2:b"
-      ]
-    },
-    {
-      "id": "plant/W103/1/net:a",
-      "owner": "plant/W103/1",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W103/1:a",
-        "plant/W103/1:b"
-      ]
-    },
-    {
-      "id": "plant/W103/2/net:a",
-      "owner": "plant/W103/2",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W103/2:a",
-        "plant/W103/2:b"
-      ]
-    },
-    {
-      "id": "plant/W104/1/net:a",
-      "owner": "plant/W104/1",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W104/1:a",
-        "plant/W104/1:b"
-      ]
-    },
-    {
-      "id": "plant/W104/2/net:a",
-      "owner": "plant/W104/2",
-      "domain": "electrical",
-      "name": "a",
-      "ports": [
-        "plant/W104/2:a",
-        "plant/W104/2:b"
-      ]
-    },
-    {
       "id": "plant/net:CAB-1.x10.fill_out",
       "owner": "plant",
       "domain": "electrical",
@@ -4509,30 +2865,6 @@
       "owner": "plant",
       "domain": "electrical",
       "name": "CAB-1.x10.vent_ret"
-    },
-    {
-      "id": "plant/net:JB-1.do[0].out",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.do[0].out"
-    },
-    {
-      "id": "plant/net:JB-1.do[0].ret",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.do[0].ret"
-    },
-    {
-      "id": "plant/net:JB-1.do[1].out",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.do[1].out"
-    },
-    {
-      "id": "plant/net:JB-1.do[1].ret",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.do[1].ret"
     },
     {
       "id": "plant/net:JB-1.field.fill_out",
@@ -4583,28 +2915,40 @@
       "name": "JB-1.field.vent_ret"
     },
     {
-      "id": "plant/net:JB-1.loop.n",
+      "id": "plant/net:L-001",
       "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.loop.n"
+      "domain": "fluidic",
+      "name": "L-001"
     },
     {
-      "id": "plant/net:JB-1.loop.p",
+      "id": "plant/net:L-002",
       "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.loop.p"
+      "domain": "fluidic",
+      "name": "L-002"
     },
     {
-      "id": "plant/net:JB-1.rtd[0].n",
+      "id": "plant/net:L-003",
       "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.rtd[0].n"
+      "domain": "fluidic",
+      "name": "L-003"
     },
     {
-      "id": "plant/net:JB-1.rtd[0].p",
+      "id": "plant/net:L-004",
       "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.rtd[0].p"
+      "domain": "fluidic",
+      "name": "L-004"
+    },
+    {
+      "id": "plant/net:L-005",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "L-005"
+    },
+    {
+      "id": "plant/net:L-006",
+      "owner": "plant",
+      "domain": "fluidic",
+      "name": "L-006"
     },
     {
       "id": "plant/net:fill.out",
@@ -4619,30 +2963,6 @@
       "name": "fill.ret"
     },
     {
-      "id": "plant/net:fill_a",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "fill_a"
-    },
-    {
-      "id": "plant/net:fill_b",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "fill_b"
-    },
-    {
-      "id": "plant/net:hv_a",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "hv_a"
-    },
-    {
-      "id": "plant/net:hv_b",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "hv_b"
-    },
-    {
       "id": "plant/net:pressure.n",
       "owner": "plant",
       "domain": "electrical",
@@ -4653,18 +2973,6 @@
       "owner": "plant",
       "domain": "electrical",
       "name": "pressure.p"
-    },
-    {
-      "id": "plant/net:reg_in",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "reg_in"
-    },
-    {
-      "id": "plant/net:reg_out",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "reg_out"
     },
     {
       "id": "plant/net:rtd1.n",
@@ -4679,24 +2987,6 @@
       "name": "rtd1.p"
     },
     {
-      "id": "plant/net:supply",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "supply"
-    },
-    {
-      "id": "plant/net:tank_in",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "tank_in"
-    },
-    {
-      "id": "plant/net:tank_out",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "tank_out"
-    },
-    {
       "id": "plant/net:tank_pressure",
       "owner": "plant",
       "domain": "fluidic",
@@ -4707,24 +2997,6 @@
       "owner": "plant",
       "domain": "fluidic",
       "name": "tank_well1"
-    },
-    {
-      "id": "plant/net:vent_a",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "vent_a"
-    },
-    {
-      "id": "plant/net:vent_b",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "vent_b"
-    },
-    {
-      "id": "plant/net:vent_boundary",
-      "owner": "plant",
-      "domain": "fluidic",
-      "name": "vent_boundary"
     },
     {
       "id": "plant/net:vent_coil.out",
@@ -4739,26 +3011,1025 @@
       "name": "vent_coil.ret"
     }
   ],
+  "connections": [
+    {
+      "id": "plant/W-FIELD-1/connection:W1.1",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.loop_p",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.1"
+      },
+      "b": {
+        "io": "jb.loop_p"
+      },
+      "by": "conductor",
+      "designator": "W1/1",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "loop_p",
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.2",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.loop_n",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.2"
+      },
+      "b": {
+        "io": "jb.loop_n"
+      },
+      "by": "conductor",
+      "designator": "W1/2",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "loop_n",
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.3",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.fill_out",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.3"
+      },
+      "b": {
+        "io": "jb.fill_out"
+      },
+      "by": "conductor",
+      "designator": "W1/3",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "fill_out",
+        "colour": "GN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.4",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.fill_ret",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.4"
+      },
+      "b": {
+        "io": "jb.fill_ret"
+      },
+      "by": "conductor",
+      "designator": "W1/4",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "fill_ret",
+        "colour": "YE",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.5",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.vent_out",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.5"
+      },
+      "b": {
+        "io": "jb.vent_out"
+      },
+      "by": "conductor",
+      "designator": "W1/5",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "vent_out",
+        "colour": "GY",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.6",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.vent_ret",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.6"
+      },
+      "b": {
+        "io": "jb.vent_ret"
+      },
+      "by": "conductor",
+      "designator": "W1/6",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "vent_ret",
+        "colour": "PK",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.7",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.rtd1_p",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.7"
+      },
+      "b": {
+        "io": "jb.rtd1_p"
+      },
+      "by": "conductor",
+      "designator": "W1/7",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "rtd1_p",
+        "colour": "BU",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/W-FIELD-1/connection:W1.8",
+      "owner": "plant/W-FIELD-1",
+      "net": "plant/net:JB-1.field.rtd1_n",
+      "a": {
+        "port": "plant/W-FIELD-1/X1:back.8"
+      },
+      "b": {
+        "io": "jb.rtd1_n"
+      },
+      "by": "conductor",
+      "designator": "W1/8",
+      "type": "pf.Cable",
+      "cable": "plant/W-FIELD-1/W1",
+      "attributes": {
+        "circuit": "rtd1_n",
+        "colour": "RD",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 18000
+        }
+      },
+      "aspects": {
+        "terminations": {
+          "b": {
+            "form": "ferrule",
+            "module": "plant/W-FIELD-1",
+            "origin": "authored",
+            "parts": [
+              {
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "insulated": true,
+                "kind": "ferrule",
+                "length": {
+                  "unit": "mm",
+                  "value": 8
+                },
+                "spec": "0.5 mm2",
+                "standard": "DIN 46228-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:L-001",
+      "owner": "plant",
+      "net": "plant/net:L-001",
+      "a": {
+        "port": "plant/GN2-SUPPLY:port"
+      },
+      "b": {
+        "port": "plant/HV-001:a"
+      },
+      "by": "pipe",
+      "type": "hardware.Tube",
+      "attributes": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "length": {
+          "unit": "mm",
+          "value": 1500
+        },
+        "pn": {
+          "unit": "bar",
+          "value": 250
+        }
+      },
+      "aspects": {
+        "part": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "kind": "tube",
+          "pn": {
+            "unit": "bar",
+            "value": 250
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:L-002",
+      "owner": "plant",
+      "net": "plant/net:L-002",
+      "a": {
+        "port": "plant/HV-001:b"
+      },
+      "b": {
+        "port": "plant/PR-100:inlet"
+      },
+      "by": "pipe",
+      "type": "hardware.Tube",
+      "attributes": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "length": {
+          "unit": "mm",
+          "value": 400
+        },
+        "pn": {
+          "unit": "bar",
+          "value": 250
+        }
+      },
+      "aspects": {
+        "part": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "kind": "tube",
+          "pn": {
+            "unit": "bar",
+            "value": 250
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:L-003",
+      "owner": "plant",
+      "net": "plant/net:L-003",
+      "a": {
+        "port": "plant/PR-100:outlet"
+      },
+      "b": {
+        "port": "plant/FV-201:a"
+      },
+      "by": "pipe",
+      "type": "hardware.Tube",
+      "attributes": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "length": {
+          "unit": "mm",
+          "value": 600
+        },
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "aspects": {
+        "part": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "kind": "tube",
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:L-004",
+      "owner": "plant",
+      "net": "plant/net:L-004",
+      "a": {
+        "port": "plant/FV-201:b"
+      },
+      "b": {
+        "port": "plant/TK-100:N1"
+      },
+      "by": "pipe",
+      "type": "hardware.Tube",
+      "attributes": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "length": {
+          "unit": "mm",
+          "value": 800
+        },
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "aspects": {
+        "part": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "kind": "tube",
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:L-005",
+      "owner": "plant",
+      "net": "plant/net:L-005",
+      "a": {
+        "port": "plant/TK-100:N4"
+      },
+      "b": {
+        "port": "plant/VV-202:a"
+      },
+      "by": "pipe",
+      "type": "hardware.Tube",
+      "attributes": {
+        "dn": {
+          "unit": "DN",
+          "value": 6
+        },
+        "length": {
+          "unit": "mm",
+          "value": 500
+        },
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "aspects": {
+        "part": {
+          "dn": {
+            "unit": "DN",
+            "value": 6
+          },
+          "kind": "tube",
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:L-006",
+      "owner": "plant",
+      "net": "plant/net:L-006",
+      "a": {
+        "port": "plant/VV-202:b"
+      },
+      "b": {
+        "port": "plant/VENT:port"
+      },
+      "by": "pipe",
+      "type": "hardware.Tube",
+      "attributes": {
+        "dn": {
+          "unit": "DN",
+          "value": 10
+        },
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        },
+        "pn": {
+          "unit": "bar",
+          "value": 40
+        }
+      },
+      "aspects": {
+        "part": {
+          "dn": {
+            "unit": "DN",
+            "value": 10
+          },
+          "kind": "tube",
+          "pn": {
+            "unit": "bar",
+            "value": 40
+          }
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W101.1",
+      "owner": "plant",
+      "net": "plant/net:rtd1.p",
+      "a": {
+        "port": "plant/TT-101:1"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/7:b"
+      },
+      "by": "conductor",
+      "designator": "W101/1",
+      "type": "pf.Cable",
+      "cable": "plant/W101",
+      "attributes": {
+        "circuit": "p",
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2500
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W101.2",
+      "owner": "plant",
+      "net": "plant/net:rtd1.n",
+      "a": {
+        "port": "plant/TT-101:2"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/8:b"
+      },
+      "by": "conductor",
+      "designator": "W101/2",
+      "type": "pf.Cable",
+      "cable": "plant/W101",
+      "attributes": {
+        "circuit": "n",
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2500
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W102.1",
+      "owner": "plant",
+      "net": "plant/net:pressure.p",
+      "a": {
+        "port": "plant/PT-101:1"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/1:b"
+      },
+      "by": "conductor",
+      "designator": "W102/1",
+      "type": "pf.Cable",
+      "cable": "plant/W102",
+      "attributes": {
+        "circuit": "p",
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W102.2",
+      "owner": "plant",
+      "net": "plant/net:pressure.n",
+      "a": {
+        "port": "plant/PT-101:2"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/2:b"
+      },
+      "by": "conductor",
+      "designator": "W102/2",
+      "type": "pf.Cable",
+      "cable": "plant/W102",
+      "attributes": {
+        "circuit": "n",
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W103.1",
+      "owner": "plant",
+      "net": "plant/net:fill.out",
+      "a": {
+        "port": "plant/FV-201:A1"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/3:b"
+      },
+      "by": "conductor",
+      "designator": "W103/1",
+      "type": "pf.Cable",
+      "cable": "plant/W103",
+      "attributes": {
+        "circuit": "out",
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W103.2",
+      "owner": "plant",
+      "net": "plant/net:fill.ret",
+      "a": {
+        "port": "plant/FV-201:A2"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/4:b"
+      },
+      "by": "conductor",
+      "designator": "W103/2",
+      "type": "pf.Cable",
+      "cable": "plant/W103",
+      "attributes": {
+        "circuit": "ret",
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 2000
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W104.1",
+      "owner": "plant",
+      "net": "plant/net:vent_coil.out",
+      "a": {
+        "port": "plant/VV-202:A1"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/5:b"
+      },
+      "by": "conductor",
+      "designator": "W104/1",
+      "type": "pf.Cable",
+      "cable": "plant/W104",
+      "attributes": {
+        "circuit": "out",
+        "colour": "WH",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        }
+      }
+    },
+    {
+      "id": "plant/connection:W104.2",
+      "owner": "plant",
+      "net": "plant/net:vent_coil.ret",
+      "a": {
+        "port": "plant/VV-202:A2"
+      },
+      "b": {
+        "port": "plant/JB-1/X2/6:b"
+      },
+      "by": "conductor",
+      "designator": "W104/2",
+      "type": "pf.Cable",
+      "cable": "plant/W104",
+      "attributes": {
+        "circuit": "ret",
+        "colour": "BN",
+        "gauge": {
+          "unit": "mm2",
+          "value": 0.5
+        },
+        "length": {
+          "unit": "mm",
+          "value": 3000
+        }
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E1",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.loop_p",
+      "a": {
+        "port": "plant/CAB-1/X10:face.1"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.1"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E2",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.loop_n",
+      "a": {
+        "port": "plant/CAB-1/X10:face.2"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.2"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E3",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.fill_out",
+      "a": {
+        "port": "plant/CAB-1/X10:face.3"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.3"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E4",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.fill_ret",
+      "a": {
+        "port": "plant/CAB-1/X10:face.4"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.4"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E5",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.vent_out",
+      "a": {
+        "port": "plant/CAB-1/X10:face.5"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.5"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E6",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.vent_ret",
+      "a": {
+        "port": "plant/CAB-1/X10:face.6"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.6"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E7",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.rtd1_p",
+      "a": {
+        "port": "plant/CAB-1/X10:face.7"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.7"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    },
+    {
+      "id": "plant/connection:mate.CAB-1.X10.face%2E8",
+      "owner": "plant",
+      "net": "plant/net:CAB-1.x10.rtd1_n",
+      "a": {
+        "port": "plant/CAB-1/X10:face.8"
+      },
+      "b": {
+        "port": "plant/W-FIELD-1/X1:face.8"
+      },
+      "by": "mate",
+      "origin": {
+        "origin": "derived",
+        "tool": "mating"
+      }
+    }
+  ],
   "types": {
     "@hardware/TerminalStrip.star": {
-      "doc": "Terminal strip: one spring terminal per circuit, plus unused spares.\n\nA terminal joins two separate connections into one node. The wire arriving on\nside a and the wire leaving on side b keep their own identity and their own\nnames; the terminal gives them the same potential."
-    },
-    "@pf/Cable.star": {
-      "doc": "A cable: a module with one component per conductor, from end A to end B.\n\nA cable carries several circuits, so it is not itself a conductor: it is a\nbundle of them, bought as one part.\n\nA core has a colour, a gauge, a cut length and a row in a continuity test, so\nit is a component, and the thing that owns several of them is a module. Each\ncore joins its two ends with a net of its own; nothing joins one core to\nanother, so a circuit that enters on one core leaves on the same one.\n\nA screen is a component too, and where it has a drain wire the drain is a\ncore lying against it: both ends of the two sit on one net, because that is\none potential, and the cable exposes it once. Landing the drain on earth is\nlanding the screen end.\n\nCall this through `Cable` in @pf/generics.star for a generic cable sized by\nan interface, or through `CableType` in @pf/harness.star for a product."
+      "doc": "Terminal strip: one spring terminal per circuit, plus unused spares.\n\nA terminal joins two separate connections into one node. The wire arriving on\nside a and the wire leaving on side b keep their own identity and their own\nnames; the terminal gives them the same node."
     },
     "cabinet.star": {
-      "doc": "Control cabinet: field connector, terminal strip, and IO cards.\n\nField circuits arrive on connector X10, cross terminal strip X1, and continue\nto the card pins. Each crossing keeps two named connections at one potential."
+      "doc": "Control cabinet: field connector, terminal strip, and IO cards.\n\nField circuits arrive on connector X10, cross terminal strip X1, and continue\nto the card pins. Each crossing keeps two named connections at one node."
     },
     "hardware.CabinetEnclosure": {
-      "pin_order": [],
-      "pins": {}
+      "port_order": [],
+      "ports": {}
     },
     "hardware.CurrentInput": {
-      "pin_order": [
+      "port_order": [
         "1",
         "2"
       ],
-      "pins": {
+      "ports": {
         "1": {
           "domain": "electrical",
           "parameter": "p"
@@ -4770,13 +4041,13 @@
       }
     },
     "hardware.DigitalOutput": {
-      "pin_order": [
+      "port_order": [
         "1",
         "2",
         "3",
         "4"
       ],
-      "pins": {
+      "ports": {
         "1": {
           "domain": "electrical",
           "parameter": "out1"
@@ -4796,8 +4067,8 @@
       }
     },
     "hardware.Frame": {
-      "pin_order": [],
-      "pins": {}
+      "port_order": [],
+      "ports": {}
     },
     "hardware.GasSupply": {
       "attributes": {
@@ -4809,10 +4080,10 @@
           "type": "bar"
         }
       },
-      "pin_order": [
+      "port_order": [
         "port"
       ],
-      "pins": {
+      "ports": {
         "port": {
           "domain": "fluidic"
         }
@@ -4860,11 +4131,11 @@
           "type": "string"
         }
       },
-      "pin_order": [
+      "port_order": [
         "a",
         "b"
       ],
-      "pins": {
+      "ports": {
         "a": {
           "domain": "fluidic"
         },
@@ -4912,18 +4183,18 @@
       }
     },
     "hardware.JunctionEnclosure": {
-      "pin_order": [],
-      "pins": {}
+      "port_order": [],
+      "ports": {}
     },
     "hardware.NormallyClosedSolenoid": {
       "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins nothing in the design, so a\ntrace along the line stops at it; that it opens is a state.",
-      "pin_order": [
-        "a",
-        "b",
+      "port_order": [
         "A1",
-        "A2"
+        "A2",
+        "a",
+        "b"
       ],
-      "pins": {
+      "ports": {
         "A1": {
           "domain": "electrical"
         },
@@ -5011,17 +4282,11 @@
           "type": "bar"
         }
       },
-      "nets": [
-        [
-          "inlet",
-          "outlet"
-        ]
-      ],
-      "pin_order": [
+      "port_order": [
         "inlet",
         "outlet"
       ],
-      "pins": {
+      "ports": {
         "inlet": {
           "domain": "fluidic"
         },
@@ -5029,7 +4294,6 @@
           "domain": "fluidic"
         }
       },
-      "separates": true,
       "symbols": {
         "pf.regulator": {
           "anchors": {
@@ -5077,12 +4341,12 @@
       }
     },
     "hardware.PressureTransmitter": {
-      "pin_order": [
-        "process",
+      "port_order": [
         "1",
-        "2"
+        "2",
+        "process"
       ],
-      "pins": {
+      "ports": {
         "1": {
           "domain": "electrical",
           "parameter": "p"
@@ -5161,12 +4425,12 @@
     },
     "hardware.Pt100Probe": {
       "doc": "Temperature measurement at the tank well.",
-      "pin_order": [
+      "port_order": [
         "1",
         "2",
         "well"
       ],
-      "pins": {
+      "ports": {
         "1": {
           "domain": "electrical",
           "parameter": "p"
@@ -5244,11 +4508,11 @@
       }
     },
     "hardware.RtdInput1": {
-      "pin_order": [
+      "port_order": [
         "1",
         "2"
       ],
-      "pins": {
+      "ports": {
         "1": {
           "domain": "electrical",
           "parameter": "ch1_p"
@@ -5278,11 +4542,11 @@
           "b"
         ]
       ],
-      "pin_order": [
+      "port_order": [
         "a",
         "b"
       ],
-      "pins": {
+      "ports": {
         "a": {
           "domain": "electrical"
         },
@@ -5302,7 +4566,7 @@
               16
             ]
           },
-          "doc": "One clamping point joining two connections at the same potential.",
+          "doc": "One clamping point joining two connections on the same node.",
           "draw": [
             {
               "d": "M 0 16 L 27 16"
@@ -5352,13 +4616,13 @@
           ]
         }
       ],
-      "pin_order": [
+      "port_order": [
         "N1",
         "N2",
         "N4",
         "well1"
       ],
-      "pins": {
+      "ports": {
         "N1": {
           "domain": "fluidic"
         },
@@ -5443,30 +4707,14 @@
           "type": "bar"
         }
       },
-      "nets": [
-        [
-          "a",
-          "b"
-        ]
-      ],
-      "pin_order": [
-        "a",
-        "b"
-      ],
-      "pins": {
-        "a": {
-          "domain": "fluidic"
-        },
-        "b": {
-          "domain": "fluidic"
-        }
-      }
+      "by": "pipe",
+      "domain": "fluidic"
     },
     "hardware.VentBoundary": {
-      "pin_order": [
+      "port_order": [
         "port"
       ],
-      "pins": {
+      "ports": {
         "port": {
           "domain": "fluidic"
         }
@@ -5498,30 +4746,17 @@
       }
     },
     "harness.star": {
-      "doc": "Field harness between the cabinet and the junction box.\n\nThe cabinet end is a male connector, so the harness can be unplugged without\ndisturbing the cabinet wiring. The junction-box end is flying leads: every core\nis crimped into a ferrule and lands on its own terminal. Continuity belongs to\nthe cable cores; the connector only mates its face to its back, and a ferrule\nis how an end is finished, not a connection."
+      "doc": "Field harness between the cabinet and the junction box.\n\nThe cabinet end is a male connector, so the harness can be unplugged without\ndisturbing the cabinet wiring. The junction-box end is flying leads: every\nconductor is crimped into a ferrule and lands on its own terminal. Each\nconductor runs from the connector's back to its lead; the connector only mates\nits face to its back, and a ferrule is how an end is finished, not a\nconnection."
     },
     "junction.star": {
-      "doc": "Junction box: the field harness lands on terminal strip X2.\n\nThe harness arrives as flying leads rather than a plug, so each core lands on\nits own terminal. Probe, transmitter, and valve cables leave from the other\nside of the same terminals, at the same potential under different names."
+      "doc": "Junction box: the field harness lands on terminal strip X2.\n\nThe harness arrives as flying leads rather than a plug, so each core lands on\nits own terminal. Probe, transmitter, and valve cables leave from the other\nside of the same terminals, at the same node under different names."
+    },
+    "pf.Cable": {
+      "by": "conductor",
+      "doc": "A generic cable, one conductor per field of an interface."
     },
     "pf.Connector": {
-      "doc": "One mating face and its back connections.\n\n`face.*` pins mate, `back.*` pins are wired inside the assembly, and one net\nper contact joins each pair. Two connectors whose faces sit on the same nets\nare a mated pair; whether they are one male and one female is a check's\nquestion, not a rule of the drawing."
-    },
-    "pf.Core": {
-      "doc": "One insulated conductor of a cable or a harness, end a to end b.",
-      "nets": [
-        [
-          "a",
-          "b"
-        ]
-      ],
-      "pins": {
-        "a": {
-          "domain": "electrical"
-        },
-        "b": {
-          "domain": "electrical"
-        }
-      }
+      "doc": "One mating face and its back connections.\n\n`face.*` ports mate, `back.*` ports are wired inside the assembly, and one net\nper port joins each pair. Two connectors whose faces sit on the same nets\nare a mated pair; whether they are one male and one female is a check's\nquestion, not a rule of the drawing."
     },
     "plant.star": {
       "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares."
@@ -5538,12 +4773,8 @@
           "plant/CAB-1/net:back.fill_out",
           "plant/CAB-1/net:card.fill_out",
           "plant/JB-1/X2/3/net:a",
-          "plant/W-FIELD-1/W1/3/net:a",
           "plant/W-FIELD-1/X1/net:3",
-          "plant/W-FIELD-1/net:A.fill_out",
-          "plant/W103/1/net:a",
           "plant/net:CAB-1.x10.fill_out",
-          "plant/net:JB-1.do[0].out",
           "plant/net:JB-1.field.fill_out",
           "plant/net:fill.out"
         ],
@@ -5556,12 +4787,8 @@
           "plant/FV-201:A1",
           "plant/JB-1/X2/3:a",
           "plant/JB-1/X2/3:b",
-          "plant/W-FIELD-1/W1/3:a",
-          "plant/W-FIELD-1/W1/3:b",
           "plant/W-FIELD-1/X1:back.3",
-          "plant/W-FIELD-1/X1:face.3",
-          "plant/W103/1:a",
-          "plant/W103/1:b"
+          "plant/W-FIELD-1/X1:face.3"
         ]
       },
       {
@@ -5573,12 +4800,8 @@
           "plant/CAB-1/net:back.fill_ret",
           "plant/CAB-1/net:card.fill_ret",
           "plant/JB-1/X2/4/net:a",
-          "plant/W-FIELD-1/W1/4/net:a",
           "plant/W-FIELD-1/X1/net:4",
-          "plant/W-FIELD-1/net:A.fill_ret",
-          "plant/W103/2/net:a",
           "plant/net:CAB-1.x10.fill_ret",
-          "plant/net:JB-1.do[0].ret",
           "plant/net:JB-1.field.fill_ret",
           "plant/net:fill.ret"
         ],
@@ -5591,12 +4814,8 @@
           "plant/FV-201:A2",
           "plant/JB-1/X2/4:a",
           "plant/JB-1/X2/4:b",
-          "plant/W-FIELD-1/W1/4:a",
-          "plant/W-FIELD-1/W1/4:b",
           "plant/W-FIELD-1/X1:back.4",
-          "plant/W-FIELD-1/X1:face.4",
-          "plant/W103/2:a",
-          "plant/W103/2:b"
+          "plant/W-FIELD-1/X1:face.4"
         ]
       },
       {
@@ -5608,13 +4827,9 @@
           "plant/CAB-1/net:back.loop_n",
           "plant/CAB-1/net:card.loop_n",
           "plant/JB-1/X2/2/net:a",
-          "plant/W-FIELD-1/W1/2/net:a",
           "plant/W-FIELD-1/X1/net:2",
-          "plant/W-FIELD-1/net:A.loop_n",
-          "plant/W102/2/net:a",
           "plant/net:CAB-1.x10.loop_n",
           "plant/net:JB-1.field.loop_n",
-          "plant/net:JB-1.loop.n",
           "plant/net:pressure.n"
         ],
         "ports": [
@@ -5626,12 +4841,8 @@
           "plant/JB-1/X2/2:a",
           "plant/JB-1/X2/2:b",
           "plant/PT-101:2",
-          "plant/W-FIELD-1/W1/2:a",
-          "plant/W-FIELD-1/W1/2:b",
           "plant/W-FIELD-1/X1:back.2",
-          "plant/W-FIELD-1/X1:face.2",
-          "plant/W102/2:a",
-          "plant/W102/2:b"
+          "plant/W-FIELD-1/X1:face.2"
         ]
       },
       {
@@ -5643,13 +4854,9 @@
           "plant/CAB-1/net:back.loop_p",
           "plant/CAB-1/net:card.loop_p",
           "plant/JB-1/X2/1/net:a",
-          "plant/W-FIELD-1/W1/1/net:a",
           "plant/W-FIELD-1/X1/net:1",
-          "plant/W-FIELD-1/net:A.loop_p",
-          "plant/W102/1/net:a",
           "plant/net:CAB-1.x10.loop_p",
           "plant/net:JB-1.field.loop_p",
-          "plant/net:JB-1.loop.p",
           "plant/net:pressure.p"
         ],
         "ports": [
@@ -5661,12 +4868,8 @@
           "plant/JB-1/X2/1:a",
           "plant/JB-1/X2/1:b",
           "plant/PT-101:1",
-          "plant/W-FIELD-1/W1/1:a",
-          "plant/W-FIELD-1/W1/1:b",
           "plant/W-FIELD-1/X1:back.1",
-          "plant/W-FIELD-1/X1:face.1",
-          "plant/W102/1:a",
-          "plant/W102/1:b"
+          "plant/W-FIELD-1/X1:face.1"
         ]
       },
       {
@@ -5678,13 +4881,9 @@
           "plant/CAB-1/net:back.rtd1_n",
           "plant/CAB-1/net:card.rtd1_n",
           "plant/JB-1/X2/8/net:a",
-          "plant/W-FIELD-1/W1/8/net:a",
           "plant/W-FIELD-1/X1/net:8",
-          "plant/W-FIELD-1/net:A.rtd1_n",
-          "plant/W101/2/net:a",
           "plant/net:CAB-1.x10.rtd1_n",
           "plant/net:JB-1.field.rtd1_n",
-          "plant/net:JB-1.rtd[0].n",
           "plant/net:rtd1.n"
         ],
         "ports": [
@@ -5696,12 +4895,8 @@
           "plant/JB-1/X2/8:a",
           "plant/JB-1/X2/8:b",
           "plant/TT-101:2",
-          "plant/W-FIELD-1/W1/8:a",
-          "plant/W-FIELD-1/W1/8:b",
           "plant/W-FIELD-1/X1:back.8",
-          "plant/W-FIELD-1/X1:face.8",
-          "plant/W101/2:a",
-          "plant/W101/2:b"
+          "plant/W-FIELD-1/X1:face.8"
         ]
       },
       {
@@ -5713,13 +4908,9 @@
           "plant/CAB-1/net:back.rtd1_p",
           "plant/CAB-1/net:card.rtd1_p",
           "plant/JB-1/X2/7/net:a",
-          "plant/W-FIELD-1/W1/7/net:a",
           "plant/W-FIELD-1/X1/net:7",
-          "plant/W-FIELD-1/net:A.rtd1_p",
-          "plant/W101/1/net:a",
           "plant/net:CAB-1.x10.rtd1_p",
           "plant/net:JB-1.field.rtd1_p",
-          "plant/net:JB-1.rtd[0].p",
           "plant/net:rtd1.p"
         ],
         "ports": [
@@ -5731,12 +4922,8 @@
           "plant/JB-1/X2/7:a",
           "plant/JB-1/X2/7:b",
           "plant/TT-101:1",
-          "plant/W-FIELD-1/W1/7:a",
-          "plant/W-FIELD-1/W1/7:b",
           "plant/W-FIELD-1/X1:back.7",
-          "plant/W-FIELD-1/X1:face.7",
-          "plant/W101/1:a",
-          "plant/W101/1:b"
+          "plant/W-FIELD-1/X1:face.7"
         ]
       },
       {
@@ -5748,12 +4935,8 @@
           "plant/CAB-1/net:back.vent_out",
           "plant/CAB-1/net:card.vent_out",
           "plant/JB-1/X2/5/net:a",
-          "plant/W-FIELD-1/W1/5/net:a",
           "plant/W-FIELD-1/X1/net:5",
-          "plant/W-FIELD-1/net:A.vent_out",
-          "plant/W104/1/net:a",
           "plant/net:CAB-1.x10.vent_out",
-          "plant/net:JB-1.do[1].out",
           "plant/net:JB-1.field.vent_out",
           "plant/net:vent_coil.out"
         ],
@@ -5766,12 +4949,8 @@
           "plant/JB-1/X2/5:a",
           "plant/JB-1/X2/5:b",
           "plant/VV-202:A1",
-          "plant/W-FIELD-1/W1/5:a",
-          "plant/W-FIELD-1/W1/5:b",
           "plant/W-FIELD-1/X1:back.5",
-          "plant/W-FIELD-1/X1:face.5",
-          "plant/W104/1:a",
-          "plant/W104/1:b"
+          "plant/W-FIELD-1/X1:face.5"
         ]
       },
       {
@@ -5783,12 +4962,8 @@
           "plant/CAB-1/net:back.vent_ret",
           "plant/CAB-1/net:card.vent_ret",
           "plant/JB-1/X2/6/net:a",
-          "plant/W-FIELD-1/W1/6/net:a",
           "plant/W-FIELD-1/X1/net:6",
-          "plant/W-FIELD-1/net:A.vent_ret",
-          "plant/W104/2/net:a",
           "plant/net:CAB-1.x10.vent_ret",
-          "plant/net:JB-1.do[1].ret",
           "plant/net:JB-1.field.vent_ret",
           "plant/net:vent_coil.ret"
         ],
@@ -5801,56 +4976,54 @@
           "plant/JB-1/X2/6:a",
           "plant/JB-1/X2/6:b",
           "plant/VV-202:A2",
-          "plant/W-FIELD-1/W1/6:a",
-          "plant/W-FIELD-1/W1/6:b",
           "plant/W-FIELD-1/X1:back.6",
-          "plant/W-FIELD-1/X1:face.6",
-          "plant/W104/2:a",
-          "plant/W104/2:b"
+          "plant/W-FIELD-1/X1:face.6"
         ]
       },
       {
-        "id": "node:plant/net:fill_a",
+        "id": "node:plant/net:L-001",
         "domain": "fluidic",
         "nets": [
-          "plant/L-002/net:a",
-          "plant/L-003/net:a",
-          "plant/PR-100/net:inlet",
-          "plant/net:fill_a",
-          "plant/net:hv_b",
-          "plant/net:reg_in",
-          "plant/net:reg_out"
+          "plant/net:L-001"
+        ],
+        "ports": [
+          "plant/GN2-SUPPLY:port",
+          "plant/HV-001:a"
+        ]
+      },
+      {
+        "id": "node:plant/net:L-002",
+        "domain": "fluidic",
+        "nets": [
+          "plant/net:L-002"
+        ],
+        "ports": [
+          "plant/HV-001:b",
+          "plant/PR-100:inlet"
+        ]
+      },
+      {
+        "id": "node:plant/net:L-003",
+        "domain": "fluidic",
+        "nets": [
+          "plant/net:L-003"
         ],
         "ports": [
           "plant/FV-201:a",
-          "plant/HV-001:b",
-          "plant/L-002:a",
-          "plant/L-002:b",
-          "plant/L-003:a",
-          "plant/L-003:b",
-          "plant/PR-100:inlet",
           "plant/PR-100:outlet"
         ]
       },
       {
-        "id": "node:plant/net:fill_b",
+        "id": "node:plant/net:L-004",
         "domain": "fluidic",
         "nets": [
-          "plant/L-004/net:a",
-          "plant/L-005/net:a",
           "plant/TK-100/net:volume",
-          "plant/net:fill_b",
-          "plant/net:tank_in",
-          "plant/net:tank_out",
-          "plant/net:tank_pressure",
-          "plant/net:vent_a"
+          "plant/net:L-004",
+          "plant/net:L-005",
+          "plant/net:tank_pressure"
         ],
         "ports": [
           "plant/FV-201:b",
-          "plant/L-004:a",
-          "plant/L-004:b",
-          "plant/L-005:a",
-          "plant/L-005:b",
           "plant/PT-101:process",
           "plant/TK-100:N1",
           "plant/TK-100:N2",
@@ -5859,18 +5032,14 @@
         ]
       },
       {
-        "id": "node:plant/net:hv_a",
+        "id": "node:plant/net:L-006",
         "domain": "fluidic",
         "nets": [
-          "plant/L-001/net:a",
-          "plant/net:hv_a",
-          "plant/net:supply"
+          "plant/net:L-006"
         ],
         "ports": [
-          "plant/GN2-SUPPLY:port",
-          "plant/HV-001:a",
-          "plant/L-001:a",
-          "plant/L-001:b"
+          "plant/VENT:port",
+          "plant/VV-202:b"
         ]
       },
       {
@@ -5882,400 +5051,6 @@
         "ports": [
           "plant/TK-100:well1",
           "plant/TT-101:well"
-        ]
-      },
-      {
-        "id": "node:plant/net:vent_b",
-        "domain": "fluidic",
-        "nets": [
-          "plant/L-006/net:a",
-          "plant/net:vent_b",
-          "plant/net:vent_boundary"
-        ],
-        "ports": [
-          "plant/L-006:a",
-          "plant/L-006:b",
-          "plant/VENT:port",
-          "plant/VV-202:b"
-        ]
-      }
-    ],
-    "potentials": [
-      {
-        "id": "potential:plant/CAB-1/net:back.fill_out",
-        "node": "node:plant/CAB-1/net:back.fill_out",
-        "nets": [
-          "plant/CAB-1/X1/3/net:a",
-          "plant/CAB-1/X10/net:3",
-          "plant/CAB-1/net:back.fill_out",
-          "plant/CAB-1/net:card.fill_out",
-          "plant/JB-1/X2/3/net:a",
-          "plant/W-FIELD-1/W1/3/net:a",
-          "plant/W-FIELD-1/X1/net:3",
-          "plant/W-FIELD-1/net:A.fill_out",
-          "plant/W103/1/net:a",
-          "plant/net:CAB-1.x10.fill_out",
-          "plant/net:JB-1.do[0].out",
-          "plant/net:JB-1.field.fill_out",
-          "plant/net:fill.out"
-        ],
-        "ports": [
-          "plant/CAB-1/A_DO:1",
-          "plant/CAB-1/X1/3:a",
-          "plant/CAB-1/X1/3:b",
-          "plant/CAB-1/X10:back.3",
-          "plant/CAB-1/X10:face.3",
-          "plant/FV-201:A1",
-          "plant/JB-1/X2/3:a",
-          "plant/JB-1/X2/3:b",
-          "plant/W-FIELD-1/W1/3:a",
-          "plant/W-FIELD-1/W1/3:b",
-          "plant/W-FIELD-1/X1:back.3",
-          "plant/W-FIELD-1/X1:face.3",
-          "plant/W103/1:a",
-          "plant/W103/1:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.fill_ret",
-        "node": "node:plant/CAB-1/net:back.fill_ret",
-        "nets": [
-          "plant/CAB-1/X1/4/net:a",
-          "plant/CAB-1/X10/net:4",
-          "plant/CAB-1/net:back.fill_ret",
-          "plant/CAB-1/net:card.fill_ret",
-          "plant/JB-1/X2/4/net:a",
-          "plant/W-FIELD-1/W1/4/net:a",
-          "plant/W-FIELD-1/X1/net:4",
-          "plant/W-FIELD-1/net:A.fill_ret",
-          "plant/W103/2/net:a",
-          "plant/net:CAB-1.x10.fill_ret",
-          "plant/net:JB-1.do[0].ret",
-          "plant/net:JB-1.field.fill_ret",
-          "plant/net:fill.ret"
-        ],
-        "ports": [
-          "plant/CAB-1/A_DO:2",
-          "plant/CAB-1/X1/4:a",
-          "plant/CAB-1/X1/4:b",
-          "plant/CAB-1/X10:back.4",
-          "plant/CAB-1/X10:face.4",
-          "plant/FV-201:A2",
-          "plant/JB-1/X2/4:a",
-          "plant/JB-1/X2/4:b",
-          "plant/W-FIELD-1/W1/4:a",
-          "plant/W-FIELD-1/W1/4:b",
-          "plant/W-FIELD-1/X1:back.4",
-          "plant/W-FIELD-1/X1:face.4",
-          "plant/W103/2:a",
-          "plant/W103/2:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.loop_n",
-        "node": "node:plant/CAB-1/net:back.loop_n",
-        "nets": [
-          "plant/CAB-1/X1/2/net:a",
-          "plant/CAB-1/X10/net:2",
-          "plant/CAB-1/net:back.loop_n",
-          "plant/CAB-1/net:card.loop_n",
-          "plant/JB-1/X2/2/net:a",
-          "plant/W-FIELD-1/W1/2/net:a",
-          "plant/W-FIELD-1/X1/net:2",
-          "plant/W-FIELD-1/net:A.loop_n",
-          "plant/W102/2/net:a",
-          "plant/net:CAB-1.x10.loop_n",
-          "plant/net:JB-1.field.loop_n",
-          "plant/net:JB-1.loop.n",
-          "plant/net:pressure.n"
-        ],
-        "ports": [
-          "plant/CAB-1/A_AI:2",
-          "plant/CAB-1/X1/2:a",
-          "plant/CAB-1/X1/2:b",
-          "plant/CAB-1/X10:back.2",
-          "plant/CAB-1/X10:face.2",
-          "plant/JB-1/X2/2:a",
-          "plant/JB-1/X2/2:b",
-          "plant/PT-101:2",
-          "plant/W-FIELD-1/W1/2:a",
-          "plant/W-FIELD-1/W1/2:b",
-          "plant/W-FIELD-1/X1:back.2",
-          "plant/W-FIELD-1/X1:face.2",
-          "plant/W102/2:a",
-          "plant/W102/2:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.loop_p",
-        "node": "node:plant/CAB-1/net:back.loop_p",
-        "nets": [
-          "plant/CAB-1/X1/1/net:a",
-          "plant/CAB-1/X10/net:1",
-          "plant/CAB-1/net:back.loop_p",
-          "plant/CAB-1/net:card.loop_p",
-          "plant/JB-1/X2/1/net:a",
-          "plant/W-FIELD-1/W1/1/net:a",
-          "plant/W-FIELD-1/X1/net:1",
-          "plant/W-FIELD-1/net:A.loop_p",
-          "plant/W102/1/net:a",
-          "plant/net:CAB-1.x10.loop_p",
-          "plant/net:JB-1.field.loop_p",
-          "plant/net:JB-1.loop.p",
-          "plant/net:pressure.p"
-        ],
-        "ports": [
-          "plant/CAB-1/A_AI:1",
-          "plant/CAB-1/X1/1:a",
-          "plant/CAB-1/X1/1:b",
-          "plant/CAB-1/X10:back.1",
-          "plant/CAB-1/X10:face.1",
-          "plant/JB-1/X2/1:a",
-          "plant/JB-1/X2/1:b",
-          "plant/PT-101:1",
-          "plant/W-FIELD-1/W1/1:a",
-          "plant/W-FIELD-1/W1/1:b",
-          "plant/W-FIELD-1/X1:back.1",
-          "plant/W-FIELD-1/X1:face.1",
-          "plant/W102/1:a",
-          "plant/W102/1:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.rtd1_n",
-        "node": "node:plant/CAB-1/net:back.rtd1_n",
-        "nets": [
-          "plant/CAB-1/X1/8/net:a",
-          "plant/CAB-1/X10/net:8",
-          "plant/CAB-1/net:back.rtd1_n",
-          "plant/CAB-1/net:card.rtd1_n",
-          "plant/JB-1/X2/8/net:a",
-          "plant/W-FIELD-1/W1/8/net:a",
-          "plant/W-FIELD-1/X1/net:8",
-          "plant/W-FIELD-1/net:A.rtd1_n",
-          "plant/W101/2/net:a",
-          "plant/net:CAB-1.x10.rtd1_n",
-          "plant/net:JB-1.field.rtd1_n",
-          "plant/net:JB-1.rtd[0].n",
-          "plant/net:rtd1.n"
-        ],
-        "ports": [
-          "plant/CAB-1/A_RTD:2",
-          "plant/CAB-1/X1/8:a",
-          "plant/CAB-1/X1/8:b",
-          "plant/CAB-1/X10:back.8",
-          "plant/CAB-1/X10:face.8",
-          "plant/JB-1/X2/8:a",
-          "plant/JB-1/X2/8:b",
-          "plant/TT-101:2",
-          "plant/W-FIELD-1/W1/8:a",
-          "plant/W-FIELD-1/W1/8:b",
-          "plant/W-FIELD-1/X1:back.8",
-          "plant/W-FIELD-1/X1:face.8",
-          "plant/W101/2:a",
-          "plant/W101/2:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.rtd1_p",
-        "node": "node:plant/CAB-1/net:back.rtd1_p",
-        "nets": [
-          "plant/CAB-1/X1/7/net:a",
-          "plant/CAB-1/X10/net:7",
-          "plant/CAB-1/net:back.rtd1_p",
-          "plant/CAB-1/net:card.rtd1_p",
-          "plant/JB-1/X2/7/net:a",
-          "plant/W-FIELD-1/W1/7/net:a",
-          "plant/W-FIELD-1/X1/net:7",
-          "plant/W-FIELD-1/net:A.rtd1_p",
-          "plant/W101/1/net:a",
-          "plant/net:CAB-1.x10.rtd1_p",
-          "plant/net:JB-1.field.rtd1_p",
-          "plant/net:JB-1.rtd[0].p",
-          "plant/net:rtd1.p"
-        ],
-        "ports": [
-          "plant/CAB-1/A_RTD:1",
-          "plant/CAB-1/X1/7:a",
-          "plant/CAB-1/X1/7:b",
-          "plant/CAB-1/X10:back.7",
-          "plant/CAB-1/X10:face.7",
-          "plant/JB-1/X2/7:a",
-          "plant/JB-1/X2/7:b",
-          "plant/TT-101:1",
-          "plant/W-FIELD-1/W1/7:a",
-          "plant/W-FIELD-1/W1/7:b",
-          "plant/W-FIELD-1/X1:back.7",
-          "plant/W-FIELD-1/X1:face.7",
-          "plant/W101/1:a",
-          "plant/W101/1:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.vent_out",
-        "node": "node:plant/CAB-1/net:back.vent_out",
-        "nets": [
-          "plant/CAB-1/X1/5/net:a",
-          "plant/CAB-1/X10/net:5",
-          "plant/CAB-1/net:back.vent_out",
-          "plant/CAB-1/net:card.vent_out",
-          "plant/JB-1/X2/5/net:a",
-          "plant/W-FIELD-1/W1/5/net:a",
-          "plant/W-FIELD-1/X1/net:5",
-          "plant/W-FIELD-1/net:A.vent_out",
-          "plant/W104/1/net:a",
-          "plant/net:CAB-1.x10.vent_out",
-          "plant/net:JB-1.do[1].out",
-          "plant/net:JB-1.field.vent_out",
-          "plant/net:vent_coil.out"
-        ],
-        "ports": [
-          "plant/CAB-1/A_DO:3",
-          "plant/CAB-1/X1/5:a",
-          "plant/CAB-1/X1/5:b",
-          "plant/CAB-1/X10:back.5",
-          "plant/CAB-1/X10:face.5",
-          "plant/JB-1/X2/5:a",
-          "plant/JB-1/X2/5:b",
-          "plant/VV-202:A1",
-          "plant/W-FIELD-1/W1/5:a",
-          "plant/W-FIELD-1/W1/5:b",
-          "plant/W-FIELD-1/X1:back.5",
-          "plant/W-FIELD-1/X1:face.5",
-          "plant/W104/1:a",
-          "plant/W104/1:b"
-        ]
-      },
-      {
-        "id": "potential:plant/CAB-1/net:back.vent_ret",
-        "node": "node:plant/CAB-1/net:back.vent_ret",
-        "nets": [
-          "plant/CAB-1/X1/6/net:a",
-          "plant/CAB-1/X10/net:6",
-          "plant/CAB-1/net:back.vent_ret",
-          "plant/CAB-1/net:card.vent_ret",
-          "plant/JB-1/X2/6/net:a",
-          "plant/W-FIELD-1/W1/6/net:a",
-          "plant/W-FIELD-1/X1/net:6",
-          "plant/W-FIELD-1/net:A.vent_ret",
-          "plant/W104/2/net:a",
-          "plant/net:CAB-1.x10.vent_ret",
-          "plant/net:JB-1.do[1].ret",
-          "plant/net:JB-1.field.vent_ret",
-          "plant/net:vent_coil.ret"
-        ],
-        "ports": [
-          "plant/CAB-1/A_DO:4",
-          "plant/CAB-1/X1/6:a",
-          "plant/CAB-1/X1/6:b",
-          "plant/CAB-1/X10:back.6",
-          "plant/CAB-1/X10:face.6",
-          "plant/JB-1/X2/6:a",
-          "plant/JB-1/X2/6:b",
-          "plant/VV-202:A2",
-          "plant/W-FIELD-1/W1/6:a",
-          "plant/W-FIELD-1/W1/6:b",
-          "plant/W-FIELD-1/X1:back.6",
-          "plant/W-FIELD-1/X1:face.6",
-          "plant/W104/2:a",
-          "plant/W104/2:b"
-        ]
-      },
-      {
-        "id": "potential:plant/net:fill_a",
-        "node": "node:plant/net:fill_a",
-        "nets": [
-          "plant/L-003/net:a",
-          "plant/net:fill_a",
-          "plant/net:reg_out"
-        ],
-        "ports": [
-          "plant/FV-201:a",
-          "plant/L-003:a",
-          "plant/L-003:b",
-          "plant/PR-100:outlet"
-        ]
-      },
-      {
-        "id": "potential:plant/net:fill_b",
-        "node": "node:plant/net:fill_b",
-        "nets": [
-          "plant/L-004/net:a",
-          "plant/L-005/net:a",
-          "plant/TK-100/net:volume",
-          "plant/net:fill_b",
-          "plant/net:tank_in",
-          "plant/net:tank_out",
-          "plant/net:tank_pressure",
-          "plant/net:vent_a"
-        ],
-        "ports": [
-          "plant/FV-201:b",
-          "plant/L-004:a",
-          "plant/L-004:b",
-          "plant/L-005:a",
-          "plant/L-005:b",
-          "plant/PT-101:process",
-          "plant/TK-100:N1",
-          "plant/TK-100:N2",
-          "plant/TK-100:N4",
-          "plant/VV-202:a"
-        ]
-      },
-      {
-        "id": "potential:plant/net:hv_a",
-        "node": "node:plant/net:hv_a",
-        "nets": [
-          "plant/L-001/net:a",
-          "plant/net:hv_a",
-          "plant/net:supply"
-        ],
-        "ports": [
-          "plant/GN2-SUPPLY:port",
-          "plant/HV-001:a",
-          "plant/L-001:a",
-          "plant/L-001:b"
-        ]
-      },
-      {
-        "id": "potential:plant/net:hv_b",
-        "node": "node:plant/net:fill_a",
-        "nets": [
-          "plant/L-002/net:a",
-          "plant/net:hv_b",
-          "plant/net:reg_in"
-        ],
-        "ports": [
-          "plant/HV-001:b",
-          "plant/L-002:a",
-          "plant/L-002:b",
-          "plant/PR-100:inlet"
-        ]
-      },
-      {
-        "id": "potential:plant/net:tank_well1",
-        "node": "node:plant/net:tank_well1",
-        "nets": [
-          "plant/net:tank_well1"
-        ],
-        "ports": [
-          "plant/TK-100:well1",
-          "plant/TT-101:well"
-        ]
-      },
-      {
-        "id": "potential:plant/net:vent_b",
-        "node": "node:plant/net:vent_b",
-        "nets": [
-          "plant/L-006/net:a",
-          "plant/net:vent_b",
-          "plant/net:vent_boundary"
-        ],
-        "ports": [
-          "plant/L-006:a",
-          "plant/L-006:b",
-          "plant/VENT:port",
-          "plant/VV-202:b"
         ]
       }
     ],
@@ -6547,45 +5322,45 @@
       {
         "module": "plant/JB-1",
         "field": "do[0].out",
-        "net": "plant/net:JB-1.do[0].out",
+        "net": "plant/net:fill.out",
         "inside": [
           "plant/JB-1/X2/3:b"
         ],
         "outside": [
-          "plant/W103/1:b"
+          "plant/FV-201:A1"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "do[0].ret",
-        "net": "plant/net:JB-1.do[0].ret",
+        "net": "plant/net:fill.ret",
         "inside": [
           "plant/JB-1/X2/4:b"
         ],
         "outside": [
-          "plant/W103/2:b"
+          "plant/FV-201:A2"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "do[1].out",
-        "net": "plant/net:JB-1.do[1].out",
+        "net": "plant/net:vent_coil.out",
         "inside": [
           "plant/JB-1/X2/5:b"
         ],
         "outside": [
-          "plant/W104/1:b"
+          "plant/VV-202:A1"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "do[1].ret",
-        "net": "plant/net:JB-1.do[1].ret",
+        "net": "plant/net:vent_coil.ret",
         "inside": [
           "plant/JB-1/X2/6:b"
         ],
         "outside": [
-          "plant/W104/2:b"
+          "plant/VV-202:A2"
         ]
       },
       {
@@ -6596,7 +5371,7 @@
           "plant/JB-1/X2/3:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/3:b"
+          "plant/W-FIELD-1/X1:back.3"
         ]
       },
       {
@@ -6607,7 +5382,7 @@
           "plant/JB-1/X2/4:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/4:b"
+          "plant/W-FIELD-1/X1:back.4"
         ]
       },
       {
@@ -6618,7 +5393,7 @@
           "plant/JB-1/X2/2:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/2:b"
+          "plant/W-FIELD-1/X1:back.2"
         ]
       },
       {
@@ -6629,7 +5404,7 @@
           "plant/JB-1/X2/1:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/1:b"
+          "plant/W-FIELD-1/X1:back.1"
         ]
       },
       {
@@ -6640,7 +5415,7 @@
           "plant/JB-1/X2/8:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/8:b"
+          "plant/W-FIELD-1/X1:back.8"
         ]
       },
       {
@@ -6651,7 +5426,7 @@
           "plant/JB-1/X2/7:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/7:b"
+          "plant/W-FIELD-1/X1:back.7"
         ]
       },
       {
@@ -6662,7 +5437,7 @@
           "plant/JB-1/X2/5:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/5:b"
+          "plant/W-FIELD-1/X1:back.5"
         ]
       },
       {
@@ -6673,51 +5448,51 @@
           "plant/JB-1/X2/6:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/6:b"
+          "plant/W-FIELD-1/X1:back.6"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "loop.n",
-        "net": "plant/net:JB-1.loop.n",
+        "net": "plant/net:pressure.n",
         "inside": [
           "plant/JB-1/X2/2:b"
         ],
         "outside": [
-          "plant/W102/2:b"
+          "plant/PT-101:2"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "loop.p",
-        "net": "plant/net:JB-1.loop.p",
+        "net": "plant/net:pressure.p",
         "inside": [
           "plant/JB-1/X2/1:b"
         ],
         "outside": [
-          "plant/W102/1:b"
+          "plant/PT-101:1"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "rtd[0].n",
-        "net": "plant/net:JB-1.rtd[0].n",
+        "net": "plant/net:rtd1.n",
         "inside": [
           "plant/JB-1/X2/8:b"
         ],
         "outside": [
-          "plant/W101/2:b"
+          "plant/TT-101:2"
         ]
       },
       {
         "module": "plant/JB-1",
         "field": "rtd[0].p",
-        "net": "plant/net:JB-1.rtd[0].p",
+        "net": "plant/net:rtd1.p",
         "inside": [
           "plant/JB-1/X2/7:b"
         ],
         "outside": [
-          "plant/W101/1:b"
+          "plant/TT-101:1"
         ]
       },
       {
@@ -6728,7 +5503,7 @@
           "plant/JB-1/X2/3:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/3:b"
+          "plant/W-FIELD-1/X1:back.3"
         ]
       },
       {
@@ -6739,7 +5514,7 @@
           "plant/JB-1/X2/4:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/4:b"
+          "plant/W-FIELD-1/X1:back.4"
         ]
       },
       {
@@ -6750,7 +5525,7 @@
           "plant/JB-1/X2/2:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/2:b"
+          "plant/W-FIELD-1/X1:back.2"
         ]
       },
       {
@@ -6761,7 +5536,7 @@
           "plant/JB-1/X2/1:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/1:b"
+          "plant/W-FIELD-1/X1:back.1"
         ]
       },
       {
@@ -6772,7 +5547,7 @@
           "plant/JB-1/X2/8:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/8:b"
+          "plant/W-FIELD-1/X1:back.8"
         ]
       },
       {
@@ -6783,7 +5558,7 @@
           "plant/JB-1/X2/7:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/7:b"
+          "plant/W-FIELD-1/X1:back.7"
         ]
       },
       {
@@ -6794,7 +5569,7 @@
           "plant/JB-1/X2/5:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/5:b"
+          "plant/W-FIELD-1/X1:back.5"
         ]
       },
       {
@@ -6805,95 +5580,95 @@
           "plant/JB-1/X2/6:a"
         ],
         "outside": [
-          "plant/W-FIELD-1/W1/6:b"
+          "plant/W-FIELD-1/X1:back.6"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.fill_out",
-        "net": "plant/net:JB-1.do[0].out",
+        "net": "plant/net:fill.out",
         "inside": [
           "plant/JB-1/X2/3:b"
         ],
         "outside": [
-          "plant/W103/1:b"
+          "plant/FV-201:A1"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.fill_ret",
-        "net": "plant/net:JB-1.do[0].ret",
+        "net": "plant/net:fill.ret",
         "inside": [
           "plant/JB-1/X2/4:b"
         ],
         "outside": [
-          "plant/W103/2:b"
+          "plant/FV-201:A2"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.loop_n",
-        "net": "plant/net:JB-1.loop.n",
+        "net": "plant/net:pressure.n",
         "inside": [
           "plant/JB-1/X2/2:b"
         ],
         "outside": [
-          "plant/W102/2:b"
+          "plant/PT-101:2"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.loop_p",
-        "net": "plant/net:JB-1.loop.p",
+        "net": "plant/net:pressure.p",
         "inside": [
           "plant/JB-1/X2/1:b"
         ],
         "outside": [
-          "plant/W102/1:b"
+          "plant/PT-101:1"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.rtd1_n",
-        "net": "plant/net:JB-1.rtd[0].n",
+        "net": "plant/net:rtd1.n",
         "inside": [
           "plant/JB-1/X2/8:b"
         ],
         "outside": [
-          "plant/W101/2:b"
+          "plant/TT-101:2"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.rtd1_p",
-        "net": "plant/net:JB-1.rtd[0].p",
+        "net": "plant/net:rtd1.p",
         "inside": [
           "plant/JB-1/X2/7:b"
         ],
         "outside": [
-          "plant/W101/1:b"
+          "plant/TT-101:1"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.vent_out",
-        "net": "plant/net:JB-1.do[1].out",
+        "net": "plant/net:vent_coil.out",
         "inside": [
           "plant/JB-1/X2/5:b"
         ],
         "outside": [
-          "plant/W104/1:b"
+          "plant/VV-202:A1"
         ]
       },
       {
         "module": "plant/JB-1/X2",
         "field": "b.vent_ret",
-        "net": "plant/net:JB-1.do[1].ret",
+        "net": "plant/net:vent_coil.ret",
         "inside": [
           "plant/JB-1/X2/6:b"
         ],
         "outside": [
-          "plant/W104/2:b"
+          "plant/VV-202:A2"
         ]
       },
       {
@@ -6989,7 +5764,7 @@
         "field": "jb.fill_out",
         "net": "plant/net:JB-1.field.fill_out",
         "inside": [
-          "plant/W-FIELD-1/W1/3:b"
+          "plant/W-FIELD-1/X1:back.3"
         ],
         "outside": [
           "plant/JB-1/X2/3:a"
@@ -7000,7 +5775,7 @@
         "field": "jb.fill_ret",
         "net": "plant/net:JB-1.field.fill_ret",
         "inside": [
-          "plant/W-FIELD-1/W1/4:b"
+          "plant/W-FIELD-1/X1:back.4"
         ],
         "outside": [
           "plant/JB-1/X2/4:a"
@@ -7011,7 +5786,7 @@
         "field": "jb.loop_n",
         "net": "plant/net:JB-1.field.loop_n",
         "inside": [
-          "plant/W-FIELD-1/W1/2:b"
+          "plant/W-FIELD-1/X1:back.2"
         ],
         "outside": [
           "plant/JB-1/X2/2:a"
@@ -7022,7 +5797,7 @@
         "field": "jb.loop_p",
         "net": "plant/net:JB-1.field.loop_p",
         "inside": [
-          "plant/W-FIELD-1/W1/1:b"
+          "plant/W-FIELD-1/X1:back.1"
         ],
         "outside": [
           "plant/JB-1/X2/1:a"
@@ -7033,7 +5808,7 @@
         "field": "jb.rtd1_n",
         "net": "plant/net:JB-1.field.rtd1_n",
         "inside": [
-          "plant/W-FIELD-1/W1/8:b"
+          "plant/W-FIELD-1/X1:back.8"
         ],
         "outside": [
           "plant/JB-1/X2/8:a"
@@ -7044,7 +5819,7 @@
         "field": "jb.rtd1_p",
         "net": "plant/net:JB-1.field.rtd1_p",
         "inside": [
-          "plant/W-FIELD-1/W1/7:b"
+          "plant/W-FIELD-1/X1:back.7"
         ],
         "outside": [
           "plant/JB-1/X2/7:a"
@@ -7055,7 +5830,7 @@
         "field": "jb.vent_out",
         "net": "plant/net:JB-1.field.vent_out",
         "inside": [
-          "plant/W-FIELD-1/W1/5:b"
+          "plant/W-FIELD-1/X1:back.5"
         ],
         "outside": [
           "plant/JB-1/X2/5:a"
@@ -7066,378 +5841,347 @@
         "field": "jb.vent_ret",
         "net": "plant/net:JB-1.field.vent_ret",
         "inside": [
-          "plant/W-FIELD-1/W1/6:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/6:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.fill_out",
-        "net": "plant/W-FIELD-1/net:A.fill_out",
-        "inside": [
-          "plant/W-FIELD-1/W1/3:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.3"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.fill_ret",
-        "net": "plant/W-FIELD-1/net:A.fill_ret",
-        "inside": [
-          "plant/W-FIELD-1/W1/4:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.4"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.loop_n",
-        "net": "plant/W-FIELD-1/net:A.loop_n",
-        "inside": [
-          "plant/W-FIELD-1/W1/2:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.2"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.loop_p",
-        "net": "plant/W-FIELD-1/net:A.loop_p",
-        "inside": [
-          "plant/W-FIELD-1/W1/1:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.1"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.rtd1_n",
-        "net": "plant/W-FIELD-1/net:A.rtd1_n",
-        "inside": [
-          "plant/W-FIELD-1/W1/8:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.8"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.rtd1_p",
-        "net": "plant/W-FIELD-1/net:A.rtd1_p",
-        "inside": [
-          "plant/W-FIELD-1/W1/7:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.7"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.vent_out",
-        "net": "plant/W-FIELD-1/net:A.vent_out",
-        "inside": [
-          "plant/W-FIELD-1/W1/5:a"
-        ],
-        "outside": [
-          "plant/W-FIELD-1/X1:back.5"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "A.vent_ret",
-        "net": "plant/W-FIELD-1/net:A.vent_ret",
-        "inside": [
-          "plant/W-FIELD-1/W1/6:a"
-        ],
-        "outside": [
           "plant/W-FIELD-1/X1:back.6"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.fill_out",
-        "net": "plant/net:JB-1.field.fill_out",
-        "inside": [
-          "plant/W-FIELD-1/W1/3:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/3:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.fill_ret",
-        "net": "plant/net:JB-1.field.fill_ret",
-        "inside": [
-          "plant/W-FIELD-1/W1/4:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/4:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.loop_n",
-        "net": "plant/net:JB-1.field.loop_n",
-        "inside": [
-          "plant/W-FIELD-1/W1/2:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/2:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.loop_p",
-        "net": "plant/net:JB-1.field.loop_p",
-        "inside": [
-          "plant/W-FIELD-1/W1/1:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/1:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.rtd1_n",
-        "net": "plant/net:JB-1.field.rtd1_n",
-        "inside": [
-          "plant/W-FIELD-1/W1/8:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/8:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.rtd1_p",
-        "net": "plant/net:JB-1.field.rtd1_p",
-        "inside": [
-          "plant/W-FIELD-1/W1/7:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/7:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.vent_out",
-        "net": "plant/net:JB-1.field.vent_out",
-        "inside": [
-          "plant/W-FIELD-1/W1/5:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/5:a"
-        ]
-      },
-      {
-        "module": "plant/W-FIELD-1/W1",
-        "field": "B.vent_ret",
-        "net": "plant/net:JB-1.field.vent_ret",
-        "inside": [
-          "plant/W-FIELD-1/W1/6:b"
         ],
         "outside": [
           "plant/JB-1/X2/6:a"
-        ]
-      },
-      {
-        "module": "plant/W101",
-        "field": "A.n",
-        "net": "plant/net:rtd1.n",
-        "inside": [
-          "plant/W101/2:a"
-        ],
-        "outside": [
-          "plant/TT-101:2"
-        ]
-      },
-      {
-        "module": "plant/W101",
-        "field": "A.p",
-        "net": "plant/net:rtd1.p",
-        "inside": [
-          "plant/W101/1:a"
-        ],
-        "outside": [
-          "plant/TT-101:1"
-        ]
-      },
-      {
-        "module": "plant/W101",
-        "field": "B.n",
-        "net": "plant/net:JB-1.rtd[0].n",
-        "inside": [
-          "plant/W101/2:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/8:b"
-        ]
-      },
-      {
-        "module": "plant/W101",
-        "field": "B.p",
-        "net": "plant/net:JB-1.rtd[0].p",
-        "inside": [
-          "plant/W101/1:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/7:b"
-        ]
-      },
-      {
-        "module": "plant/W102",
-        "field": "A.n",
-        "net": "plant/net:pressure.n",
-        "inside": [
-          "plant/W102/2:a"
-        ],
-        "outside": [
-          "plant/PT-101:2"
-        ]
-      },
-      {
-        "module": "plant/W102",
-        "field": "A.p",
-        "net": "plant/net:pressure.p",
-        "inside": [
-          "plant/W102/1:a"
-        ],
-        "outside": [
-          "plant/PT-101:1"
-        ]
-      },
-      {
-        "module": "plant/W102",
-        "field": "B.n",
-        "net": "plant/net:JB-1.loop.n",
-        "inside": [
-          "plant/W102/2:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/2:b"
-        ]
-      },
-      {
-        "module": "plant/W102",
-        "field": "B.p",
-        "net": "plant/net:JB-1.loop.p",
-        "inside": [
-          "plant/W102/1:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/1:b"
-        ]
-      },
-      {
-        "module": "plant/W103",
-        "field": "A.out",
-        "net": "plant/net:fill.out",
-        "inside": [
-          "plant/W103/1:a"
-        ],
-        "outside": [
-          "plant/FV-201:A1"
-        ]
-      },
-      {
-        "module": "plant/W103",
-        "field": "A.ret",
-        "net": "plant/net:fill.ret",
-        "inside": [
-          "plant/W103/2:a"
-        ],
-        "outside": [
-          "plant/FV-201:A2"
-        ]
-      },
-      {
-        "module": "plant/W103",
-        "field": "B.out",
-        "net": "plant/net:JB-1.do[0].out",
-        "inside": [
-          "plant/W103/1:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/3:b"
-        ]
-      },
-      {
-        "module": "plant/W103",
-        "field": "B.ret",
-        "net": "plant/net:JB-1.do[0].ret",
-        "inside": [
-          "plant/W103/2:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/4:b"
-        ]
-      },
-      {
-        "module": "plant/W104",
-        "field": "A.out",
-        "net": "plant/net:vent_coil.out",
-        "inside": [
-          "plant/W104/1:a"
-        ],
-        "outside": [
-          "plant/VV-202:A1"
-        ]
-      },
-      {
-        "module": "plant/W104",
-        "field": "A.ret",
-        "net": "plant/net:vent_coil.ret",
-        "inside": [
-          "plant/W104/2:a"
-        ],
-        "outside": [
-          "plant/VV-202:A2"
-        ]
-      },
-      {
-        "module": "plant/W104",
-        "field": "B.out",
-        "net": "plant/net:JB-1.do[1].out",
-        "inside": [
-          "plant/W104/1:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/5:b"
-        ]
-      },
-      {
-        "module": "plant/W104",
-        "field": "B.ret",
-        "net": "plant/net:JB-1.do[1].ret",
-        "inside": [
-          "plant/W104/2:b"
-        ],
-        "outside": [
-          "plant/JB-1/X2/6:b"
         ]
       }
     ],
     "conductors": [
       {
-        "instance": "plant/L-001",
+        "id": "plant/W-FIELD-1/connection:W1.1",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/1",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
         "a": {
           "name": "a",
-          "net": "plant/net:supply",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.1"
+          },
+          "net": "plant/net:JB-1.field.loop_p",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.1"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.loop_p"
+          },
+          "net": "plant/net:JB-1.field.loop_p",
+          "lands": [
+            "plant/JB-1/X2/1:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "loop_p",
+          "colour": "WH",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.2",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/2",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.2"
+          },
+          "net": "plant/net:JB-1.field.loop_n",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.2"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.loop_n"
+          },
+          "net": "plant/net:JB-1.field.loop_n",
+          "lands": [
+            "plant/JB-1/X2/2:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "loop_n",
+          "colour": "BN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.3",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/3",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.3"
+          },
+          "net": "plant/net:JB-1.field.fill_out",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.3"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.fill_out"
+          },
+          "net": "plant/net:JB-1.field.fill_out",
+          "lands": [
+            "plant/JB-1/X2/3:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "fill_out",
+          "colour": "GN",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.4",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/4",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.4"
+          },
+          "net": "plant/net:JB-1.field.fill_ret",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.4"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.fill_ret"
+          },
+          "net": "plant/net:JB-1.field.fill_ret",
+          "lands": [
+            "plant/JB-1/X2/4:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "fill_ret",
+          "colour": "YE",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.5",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/5",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.5"
+          },
+          "net": "plant/net:JB-1.field.vent_out",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.5"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.vent_out"
+          },
+          "net": "plant/net:JB-1.field.vent_out",
+          "lands": [
+            "plant/JB-1/X2/5:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "vent_out",
+          "colour": "GY",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.6",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/6",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.6"
+          },
+          "net": "plant/net:JB-1.field.vent_ret",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.6"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.vent_ret"
+          },
+          "net": "plant/net:JB-1.field.vent_ret",
+          "lands": [
+            "plant/JB-1/X2/6:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "vent_ret",
+          "colour": "PK",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.7",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/7",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.7"
+          },
+          "net": "plant/net:JB-1.field.rtd1_p",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.7"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.rtd1_p"
+          },
+          "net": "plant/net:JB-1.field.rtd1_p",
+          "lands": [
+            "plant/JB-1/X2/7:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "rtd1_p",
+          "colour": "BU",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/W-FIELD-1/connection:W1.8",
+        "owner": "plant/W-FIELD-1",
+        "designator": "W1/8",
+        "by": "conductor",
+        "cable": "plant/W-FIELD-1/W1",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/W-FIELD-1/X1:back.8"
+          },
+          "net": "plant/net:JB-1.field.rtd1_n",
+          "lands": [
+            "plant/W-FIELD-1/X1:back.8"
+          ]
+        },
+        "b": {
+          "name": "b",
+          "at": {
+            "io": "jb.rtd1_n"
+          },
+          "net": "plant/net:JB-1.field.rtd1_n",
+          "lands": [
+            "plant/JB-1/X2/8:a"
+          ]
+        },
+        "attributes": {
+          "circuit": "rtd1_n",
+          "colour": "RD",
+          "gauge": {
+            "unit": "mm2",
+            "value": 0.5
+          },
+          "length": {
+            "unit": "mm",
+            "value": 18000
+          }
+        }
+      },
+      {
+        "id": "plant/connection:L-001",
+        "owner": "plant",
+        "designator": "L-001",
+        "by": "pipe",
+        "a": {
+          "name": "a",
+          "at": {
+            "port": "plant/GN2-SUPPLY:port"
+          },
+          "net": "plant/net:L-001",
           "lands": [
             "plant/GN2-SUPPLY:port"
           ]
         },
         "b": {
           "name": "b",
-          "net": "plant/net:hv_a",
+          "at": {
+            "port": "plant/HV-001:a"
+          },
+          "net": "plant/net:L-001",
           "lands": [
             "plant/HV-001:a"
           ]
@@ -7458,17 +6202,26 @@
         }
       },
       {
-        "instance": "plant/L-002",
+        "id": "plant/connection:L-002",
+        "owner": "plant",
+        "designator": "L-002",
+        "by": "pipe",
         "a": {
           "name": "a",
-          "net": "plant/net:hv_b",
+          "at": {
+            "port": "plant/HV-001:b"
+          },
+          "net": "plant/net:L-002",
           "lands": [
             "plant/HV-001:b"
           ]
         },
         "b": {
           "name": "b",
-          "net": "plant/net:reg_in",
+          "at": {
+            "port": "plant/PR-100:inlet"
+          },
+          "net": "plant/net:L-002",
           "lands": [
             "plant/PR-100:inlet"
           ]
@@ -7489,17 +6242,26 @@
         }
       },
       {
-        "instance": "plant/L-003",
+        "id": "plant/connection:L-003",
+        "owner": "plant",
+        "designator": "L-003",
+        "by": "pipe",
         "a": {
           "name": "a",
-          "net": "plant/net:reg_out",
+          "at": {
+            "port": "plant/PR-100:outlet"
+          },
+          "net": "plant/net:L-003",
           "lands": [
             "plant/PR-100:outlet"
           ]
         },
         "b": {
           "name": "b",
-          "net": "plant/net:fill_a",
+          "at": {
+            "port": "plant/FV-201:a"
+          },
+          "net": "plant/net:L-003",
           "lands": [
             "plant/FV-201:a"
           ]
@@ -7520,17 +6282,26 @@
         }
       },
       {
-        "instance": "plant/L-004",
+        "id": "plant/connection:L-004",
+        "owner": "plant",
+        "designator": "L-004",
+        "by": "pipe",
         "a": {
           "name": "a",
-          "net": "plant/net:fill_b",
+          "at": {
+            "port": "plant/FV-201:b"
+          },
+          "net": "plant/net:L-004",
           "lands": [
             "plant/FV-201:b"
           ]
         },
         "b": {
           "name": "b",
-          "net": "plant/net:tank_in",
+          "at": {
+            "port": "plant/TK-100:N1"
+          },
+          "net": "plant/net:L-004",
           "lands": [
             "plant/TK-100:N1"
           ]
@@ -7551,17 +6322,26 @@
         }
       },
       {
-        "instance": "plant/L-005",
+        "id": "plant/connection:L-005",
+        "owner": "plant",
+        "designator": "L-005",
+        "by": "pipe",
         "a": {
           "name": "a",
-          "net": "plant/net:tank_out",
+          "at": {
+            "port": "plant/TK-100:N4"
+          },
+          "net": "plant/net:L-005",
           "lands": [
             "plant/TK-100:N4"
           ]
         },
         "b": {
           "name": "b",
-          "net": "plant/net:vent_a",
+          "at": {
+            "port": "plant/VV-202:a"
+          },
+          "net": "plant/net:L-005",
           "lands": [
             "plant/VV-202:a"
           ]
@@ -7582,17 +6362,26 @@
         }
       },
       {
-        "instance": "plant/L-006",
+        "id": "plant/connection:L-006",
+        "owner": "plant",
+        "designator": "L-006",
+        "by": "pipe",
         "a": {
           "name": "a",
-          "net": "plant/net:vent_b",
+          "at": {
+            "port": "plant/VV-202:b"
+          },
+          "net": "plant/net:L-006",
           "lands": [
             "plant/VV-202:b"
           ]
         },
         "b": {
           "name": "b",
-          "net": "plant/net:vent_boundary",
+          "at": {
+            "port": "plant/VENT:port"
+          },
+          "net": "plant/net:L-006",
           "lands": [
             "plant/VENT:port"
           ]
@@ -7613,241 +6402,16 @@
         }
       },
       {
-        "instance": "plant/W-FIELD-1/W1/1",
+        "id": "plant/connection:W101.1",
+        "owner": "plant",
+        "designator": "W101/1",
+        "by": "conductor",
+        "cable": "plant/W101",
         "a": {
           "name": "a",
-          "net": "plant/W-FIELD-1/net:A.loop_p",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.1"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.loop_p",
-          "lands": [
-            "plant/JB-1/X2/1:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "loop_p",
-          "colour": "WH",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
+          "at": {
+            "port": "plant/TT-101:1"
           },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/2",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.loop_n",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.2"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.loop_n",
-          "lands": [
-            "plant/JB-1/X2/2:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "loop_n",
-          "colour": "BN",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/3",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.fill_out",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.3"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.fill_out",
-          "lands": [
-            "plant/JB-1/X2/3:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "fill_out",
-          "colour": "GN",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/4",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.fill_ret",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.4"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.fill_ret",
-          "lands": [
-            "plant/JB-1/X2/4:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "fill_ret",
-          "colour": "YE",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/5",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.vent_out",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.5"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.vent_out",
-          "lands": [
-            "plant/JB-1/X2/5:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "vent_out",
-          "colour": "GY",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/6",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.vent_ret",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.6"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.vent_ret",
-          "lands": [
-            "plant/JB-1/X2/6:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "vent_ret",
-          "colour": "PK",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/7",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.rtd1_p",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.7"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.rtd1_p",
-          "lands": [
-            "plant/JB-1/X2/7:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "rtd1_p",
-          "colour": "BU",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W-FIELD-1/W1/8",
-        "a": {
-          "name": "a",
-          "net": "plant/W-FIELD-1/net:A.rtd1_n",
-          "lands": [
-            "plant/W-FIELD-1/X1:back.8"
-          ]
-        },
-        "b": {
-          "name": "b",
-          "net": "plant/net:JB-1.field.rtd1_n",
-          "lands": [
-            "plant/JB-1/X2/8:a"
-          ]
-        },
-        "attributes": {
-          "circuit": "rtd1_n",
-          "colour": "RD",
-          "gauge": {
-            "unit": "mm2",
-            "value": 0.5
-          },
-          "length": {
-            "unit": "mm",
-            "value": 18000
-          }
-        }
-      },
-      {
-        "instance": "plant/W101/1",
-        "a": {
-          "name": "a",
           "net": "plant/net:rtd1.p",
           "lands": [
             "plant/TT-101:1"
@@ -7855,7 +6419,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.rtd[0].p",
+          "at": {
+            "port": "plant/JB-1/X2/7:b"
+          },
+          "net": "plant/net:rtd1.p",
           "lands": [
             "plant/JB-1/X2/7:b"
           ]
@@ -7874,9 +6441,16 @@
         }
       },
       {
-        "instance": "plant/W101/2",
+        "id": "plant/connection:W101.2",
+        "owner": "plant",
+        "designator": "W101/2",
+        "by": "conductor",
+        "cable": "plant/W101",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/TT-101:2"
+          },
           "net": "plant/net:rtd1.n",
           "lands": [
             "plant/TT-101:2"
@@ -7884,7 +6458,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.rtd[0].n",
+          "at": {
+            "port": "plant/JB-1/X2/8:b"
+          },
+          "net": "plant/net:rtd1.n",
           "lands": [
             "plant/JB-1/X2/8:b"
           ]
@@ -7903,9 +6480,16 @@
         }
       },
       {
-        "instance": "plant/W102/1",
+        "id": "plant/connection:W102.1",
+        "owner": "plant",
+        "designator": "W102/1",
+        "by": "conductor",
+        "cable": "plant/W102",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/PT-101:1"
+          },
           "net": "plant/net:pressure.p",
           "lands": [
             "plant/PT-101:1"
@@ -7913,7 +6497,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.loop.p",
+          "at": {
+            "port": "plant/JB-1/X2/1:b"
+          },
+          "net": "plant/net:pressure.p",
           "lands": [
             "plant/JB-1/X2/1:b"
           ]
@@ -7932,9 +6519,16 @@
         }
       },
       {
-        "instance": "plant/W102/2",
+        "id": "plant/connection:W102.2",
+        "owner": "plant",
+        "designator": "W102/2",
+        "by": "conductor",
+        "cable": "plant/W102",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/PT-101:2"
+          },
           "net": "plant/net:pressure.n",
           "lands": [
             "plant/PT-101:2"
@@ -7942,7 +6536,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.loop.n",
+          "at": {
+            "port": "plant/JB-1/X2/2:b"
+          },
+          "net": "plant/net:pressure.n",
           "lands": [
             "plant/JB-1/X2/2:b"
           ]
@@ -7961,9 +6558,16 @@
         }
       },
       {
-        "instance": "plant/W103/1",
+        "id": "plant/connection:W103.1",
+        "owner": "plant",
+        "designator": "W103/1",
+        "by": "conductor",
+        "cable": "plant/W103",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/FV-201:A1"
+          },
           "net": "plant/net:fill.out",
           "lands": [
             "plant/FV-201:A1"
@@ -7971,7 +6575,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.do[0].out",
+          "at": {
+            "port": "plant/JB-1/X2/3:b"
+          },
+          "net": "plant/net:fill.out",
           "lands": [
             "plant/JB-1/X2/3:b"
           ]
@@ -7990,9 +6597,16 @@
         }
       },
       {
-        "instance": "plant/W103/2",
+        "id": "plant/connection:W103.2",
+        "owner": "plant",
+        "designator": "W103/2",
+        "by": "conductor",
+        "cable": "plant/W103",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/FV-201:A2"
+          },
           "net": "plant/net:fill.ret",
           "lands": [
             "plant/FV-201:A2"
@@ -8000,7 +6614,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.do[0].ret",
+          "at": {
+            "port": "plant/JB-1/X2/4:b"
+          },
+          "net": "plant/net:fill.ret",
           "lands": [
             "plant/JB-1/X2/4:b"
           ]
@@ -8019,9 +6636,16 @@
         }
       },
       {
-        "instance": "plant/W104/1",
+        "id": "plant/connection:W104.1",
+        "owner": "plant",
+        "designator": "W104/1",
+        "by": "conductor",
+        "cable": "plant/W104",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/VV-202:A1"
+          },
           "net": "plant/net:vent_coil.out",
           "lands": [
             "plant/VV-202:A1"
@@ -8029,7 +6653,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.do[1].out",
+          "at": {
+            "port": "plant/JB-1/X2/5:b"
+          },
+          "net": "plant/net:vent_coil.out",
           "lands": [
             "plant/JB-1/X2/5:b"
           ]
@@ -8048,9 +6675,16 @@
         }
       },
       {
-        "instance": "plant/W104/2",
+        "id": "plant/connection:W104.2",
+        "owner": "plant",
+        "designator": "W104/2",
+        "by": "conductor",
+        "cable": "plant/W104",
         "a": {
           "name": "a",
+          "at": {
+            "port": "plant/VV-202:A2"
+          },
           "net": "plant/net:vent_coil.ret",
           "lands": [
             "plant/VV-202:A2"
@@ -8058,7 +6692,10 @@
         },
         "b": {
           "name": "b",
-          "net": "plant/net:JB-1.do[1].ret",
+          "at": {
+            "port": "plant/JB-1/X2/6:b"
+          },
+          "net": "plant/net:vent_coil.ret",
           "lands": [
             "plant/JB-1/X2/6:b"
           ]
@@ -8123,7 +6760,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/1:b"
+          "plant/W-FIELD-1/connection:W1.1#b"
         ],
         "parts": [
           {
@@ -8148,7 +6785,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/2:b"
+          "plant/W-FIELD-1/connection:W1.2#b"
         ],
         "parts": [
           {
@@ -8173,7 +6810,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/3:b"
+          "plant/W-FIELD-1/connection:W1.3#b"
         ],
         "parts": [
           {
@@ -8198,7 +6835,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/4:b"
+          "plant/W-FIELD-1/connection:W1.4#b"
         ],
         "parts": [
           {
@@ -8223,7 +6860,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/5:b"
+          "plant/W-FIELD-1/connection:W1.5#b"
         ],
         "parts": [
           {
@@ -8248,7 +6885,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/6:b"
+          "plant/W-FIELD-1/connection:W1.6#b"
         ],
         "parts": [
           {
@@ -8273,7 +6910,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/7:b"
+          "plant/W-FIELD-1/connection:W1.7#b"
         ],
         "parts": [
           {
@@ -8298,7 +6935,7 @@
         "module": "plant/W-FIELD-1",
         "form": "ferrule",
         "ends": [
-          "plant/W-FIELD-1/W1/8:b"
+          "plant/W-FIELD-1/connection:W1.8#b"
         ],
         "parts": [
           {
@@ -8333,6 +6970,278 @@
         "coverage": [
           "plant/CAB-1/X10",
           "plant/W-FIELD-1/X1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.fill_out@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.fill_out"
+        ],
+        "message": "back.fill_out is not built in CAB-1: X1/3 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/3",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.fill_ret@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.fill_ret"
+        ],
+        "message": "back.fill_ret is not built in CAB-1: X1/4 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/4",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.loop_n@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.loop_n"
+        ],
+        "message": "back.loop_n is not built in CAB-1: X1/2 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/2",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.loop_p@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.loop_p"
+        ],
+        "message": "back.loop_p is not built in CAB-1: X1/1 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/1",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.rtd1_n@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.rtd1_n"
+        ],
+        "message": "back.rtd1_n is not built in CAB-1: X1/8 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/8",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.rtd1_p@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.rtd1_p"
+        ],
+        "message": "back.rtd1_p is not built in CAB-1: X1/7 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/7",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.vent_out@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.vent_out"
+        ],
+        "message": "back.vent_out is not built in CAB-1: X1/5 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/5",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:back.vent_ret@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:back.vent_ret"
+        ],
+        "message": "back.vent_ret is not built in CAB-1: X1/6 and X10 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/X1/6",
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.fill_out@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.fill_out"
+        ],
+        "message": "card.fill_out is not built in CAB-1: A_DO and X1/3 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_DO",
+          "plant/CAB-1/X1/3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.fill_ret@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.fill_ret"
+        ],
+        "message": "card.fill_ret is not built in CAB-1: A_DO and X1/4 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_DO",
+          "plant/CAB-1/X1/4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.loop_n@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.loop_n"
+        ],
+        "message": "card.loop_n is not built in CAB-1: A_AI and X1/2 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_AI",
+          "plant/CAB-1/X1/2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.loop_p@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.loop_p"
+        ],
+        "message": "card.loop_p is not built in CAB-1: A_AI and X1/1 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_AI",
+          "plant/CAB-1/X1/1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.rtd1_n@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.rtd1_n"
+        ],
+        "message": "card.rtd1_n is not built in CAB-1: A_RTD and X1/8 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_RTD",
+          "plant/CAB-1/X1/8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.rtd1_p@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.rtd1_p"
+        ],
+        "message": "card.rtd1_p is not built in CAB-1: A_RTD and X1/7 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_RTD",
+          "plant/CAB-1/X1/7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.vent_out@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.vent_out"
+        ],
+        "message": "card.vent_out is not built in CAB-1: A_DO and X1/5 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_DO",
+          "plant/CAB-1/X1/5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "open:plant/CAB-1/net:card.vent_ret@plant/CAB-1",
+        "check": "open",
+        "outcome": "fail",
+        "subjects": [
+          "plant/CAB-1/net:card.vent_ret"
+        ],
+        "message": "card.vent_ret is not built in CAB-1: A_DO and X1/6 are not joined",
+        "coverage": [
+          "plant/CAB-1",
+          "plant/CAB-1/A_DO",
+          "plant/CAB-1/X1/6"
         ],
         "domains": [
           "electrical"

@@ -1,7 +1,7 @@
 """Control cabinet: field connector, terminal strip, and IO cards.
 
 Field circuits arrive on connector X10, cross terminal strip X1, and continue
-to the card pins. Each crossing keeps two named connections at one potential.
+to the card pins. Each crossing keeps two named connections at one node.
 """
 load("@hardware/electrical.star", "CurrentInput", "DigitalOutput", "rtd_input")
 load("@hardware/mechanical.star", "CabinetEnclosure")
@@ -15,7 +15,7 @@ load("@pf/generics.star", "Connector")
 Strip = Module("@hardware/TerminalStrip.star")
 back = ITF("back")
 card = ITF("card")
-X10 = Connector(name = "X10", ITF = ITF, face = x10, back = back, gender = "female", pinout = pinout)
+X10 = Connector(name = "X10", ITF = ITF, face = x10, back = back, gender = "female", pins = pinout)
 Strip(name = "X1", ITF = ITF, a = back, b = card, n = n_terminals, positions = positions)
 RtdInput = rtd_input(1)
 RtdInput("A_RTD", ch1_p = card.rtd1_p, ch1_n = card.rtd1_n)

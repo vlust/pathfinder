@@ -2,7 +2,7 @@
 
 The harness arrives as flying leads rather than a plug, so each core lands on
 its own terminal. Probe, transmitter, and valve cables leave from the other
-side of the same terminals, at the same potential under different names.
+side of the same terminals, at the same node under different names.
 """
 load("//lib/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/mechanical.star", "JunctionEnclosure")

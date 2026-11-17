@@ -63,7 +63,7 @@ const REJECTED_BY_V1: [(&str, Now); 12] = [
     // Invariant 2: a net never mixes domains.
     ("cross-domain.star", Now::Rejects),
     // std's drawing helpers refuse geometry an author got wrong.
-    ("representation-contact.star", Now::Rejects),
+    ("representation-port.star", Now::Rejects),
     ("representation-geometry.star", Now::Rejects),
     ("representation-units.star", Now::Rejects),
     // Two male halves on one face: a pair as wired; whether it fits is the

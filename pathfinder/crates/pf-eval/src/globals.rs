@@ -21,10 +21,13 @@ use starlark::{
 };
 
 use crate::{
-    build::{check_aspect_name, ComponentSpec, OwnNet, PinNet},
+    build::{check_aspect_name, ComponentSpec, ConnectionSpec, Given, OwnNet, PortNet},
     interfaces::BundleValue,
     modules::ModuleValue,
-    values::{ComponentValue, NetType, NetValue, NotConnectedValue, PortGroupValue, PortValue},
+    values::{
+        ComponentValue, ConnectionValue, NetType, NetValue, NotConnectedValue, ParameterValue,
+        PortGroupValue, PortValue,
+    },
     Diagnostic, EvalError, Level, Store,
 };
 
@@ -116,6 +119,12 @@ pub(crate) fn net_value(value: Value) -> anyhow::Result<NetValue> {
     if let Some(port) = value.downcast_ref::<PortValue>() {
         return Ok(port.net.clone());
     }
+    // A parameter over several ports stands for the one net they are on.
+    if let Some(parameter) = value.downcast_ref::<ParameterValue>() {
+        if let Some(port) = parameter.ports.first() {
+            return Ok(port.net.clone());
+        }
+    }
     value.downcast_ref::<NetValue>().cloned().ok_or_else(|| {
         anyhow!(
             "expected a net or a component port; got {}",
@@ -126,8 +135,8 @@ pub(crate) fn net_value(value: Value) -> anyhow::Result<NetValue> {
 
 /// Bound recursion so cyclic or excessively nested metadata produces a source
 /// error. Check numbers and dict keys before JSON can coerce them to null/string.
-/// With `handles`, a net, port, component or module in the data is written as
-/// its id, so an aspect can name what it is about.
+/// With `handles`, a net, port, component, connection or module in the data
+/// is written as its id, so an aspect can name what it is about.
 pub(crate) fn metadata(
     value: Value,
     depth: usize,
@@ -168,6 +177,9 @@ pub(crate) fn metadata(
         }
         if let Some(component) = value.downcast_ref::<ComponentValue>() {
             return Ok(component.path.clone().into());
+        }
+        if let Some(connection) = value.downcast_ref::<ConnectionValue>() {
+            return Ok(connection.id.clone().into());
         }
         if let Some(module) = value.downcast_ref::<ModuleValue>() {
             return Ok(module.path.clone().into());
@@ -232,25 +244,25 @@ fn quantity<'v>(value: Value<'v>, unit: &str, heap: Heap<'v>) -> anyhow::Result<
 }
 
 fn strings(value: Value, label: &str) -> anyhow::Result<Vec<String>> {
-    let list =
-        ListRef::from_value(value).ok_or_else(|| anyhow!("{label} must be a list of pin names"))?;
+    let list = ListRef::from_value(value)
+        .ok_or_else(|| anyhow!("{label} must be a list of port names"))?;
     list.iter()
         .map(|item| {
             item.unpack_str()
                 .map(str::to_owned)
-                .ok_or_else(|| anyhow!("{label} must be a list of pin names"))
+                .ok_or_else(|| anyhow!("{label} must be a list of port names"))
         })
         .collect()
 }
 
-/// A component's own nets: each a list of its pin names, or a record with
-/// `ports` and a `name`. A bare list is named after its first pin.
+/// A component's own nets: each a list of its port names, or a record with
+/// `ports` and a `name`. A bare list is named after its first port.
 fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
         return Ok(vec![]);
     };
     let list = ListRef::from_value(value).ok_or_else(|| {
-        anyhow!("nets must be a list, each net a list of this component's pin names")
+        anyhow!("nets must be a list, each net a list of this component's port names")
     })?;
     list.iter()
         .map(|net| {
@@ -275,7 +287,7 @@ fn own_nets(value: Option<Value>) -> anyhow::Result<Vec<OwnNet>> {
                                 .to_owned(),
                         )
                     }
-                    _ => bail!("a net is a list of pin names, or a record with ports and a name"),
+                    _ => bail!("a net is a list of port names, or a record with ports and a name"),
                 }
             }
             Ok(declared)
@@ -289,7 +301,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// `net("electrical")` is the type std calls `Net` and `net("fluidic")`
     /// the one it calls `Line`: it declares an io, an interface field or a
-    /// pin, and calling it makes a net. A net assigned to a top-level
+    /// port, and calling it makes a net. A net assigned to a top-level
     /// variable takes its name; one made inside a function or a loop is
     /// given a name. A list of parts, `Net(["X1.N5", "1"])`, is joined with
     /// dots, and a dot written inside a part is escaped so names never
@@ -339,14 +351,14 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })
     }
 
-    /// Mark a pin left open on purpose.
+    /// Mark a port left open on purpose.
     ///
-    /// The pin still gets a net of its own; what changes is that nobody
+    /// The port still gets a net of its own; what changes is that nobody
     /// forgot it, which is recorded under `pf.not_connected`.
     ///
     /// # Arguments
     ///
-    /// * `domain`: the net type of a pin that is not electrical, `Line`.
+    /// * `domain`: the net type of a port that is not electrical, `Line`.
     ///
     /// Examples:
     ///
@@ -448,78 +460,77 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         quantity(value, "DN", heap)
     }
 
-    /// One component: its pins and the net each sits on, its own nets, the
+    /// One component: its ports and the net each sits on, its own nets, the
     /// library record it was made from, its attributes and its aspects.
     ///
     /// A sheet normally makes components through a library type
     /// (`ComponentType`); this is the primitive under it. The returned value
-    /// gives each pin as a port, `x.p` or `x["1"]`: one contact, with
-    /// `.net`, `.domain`, `.name` and `.component`. A port is accepted
-    /// wherever a net is, so giving a pin another component's port joins it
-    /// to that port's net. Two ports compare equal only when they are the
-    /// same contact. Pins sharing a dotted prefix form a group: `x.face`
-    /// holds `face.1`, `face.2`, … keyed by what follows the dot.
+    /// gives each port, `x.p` or `x["1"]`, with `.net`, `.domain`, `.name`
+    /// and `.component`. A port is accepted wherever a net is, so giving a
+    /// port another component's port joins it to that port's net. Two ports
+    /// compare equal only when they are the same port. Ports sharing a
+    /// dotted prefix form a group: `x.face` holds `face.1`, `face.2`, …
+    /// keyed by what follows the dot.
     ///
     /// Attributes and aspects are captured as JSON when the call is made:
     /// string keys, finite numbers, quantities, nested no deeper than 64.
-    /// A wire is a component too; what makes it a line in a drawing is its
-    /// `conductor` aspect.
+    /// A conductor is not a component: it is a `Connection`.
     ///
     /// # Arguments
     ///
     /// * `name`: the component's name in its module, its path's last part.
-    /// * `pins`: pin name to what it is on: a net or a port to join it, a
+    /// * `ports`: port name to what it is on: a net or a port to join it, a
     ///   net type (`Net`, `Line`) or `None` for a fresh net of its own, or
     ///   `NotConnected()` for one left open on purpose.
     /// * `nets`: the component's own junctions, each a list of two or more
-    ///   pins it joins, or a record `{"name": ..., "ports": [...]}`.
+    ///   ports it joins, or a record `{"name": ..., "ports": [...]}`.
     /// * `type`: the library type's name, or a record with a `name` that is
     ///   written once to the design's `types`.
     /// * `attributes`: the instance's values, one flat map.
     /// * `aspects`: typed data by aspect name, such as `part`.
-    /// * `pin_aliases`: a second attribute name for a pin whose name is not
-    ///   an identifier; it reaches nothing in the design.
+    /// * `parameters`: a name a sheet reaches a port by, where the port's
+    ///   own name is not an identifier; it reaches nothing in the design.
     ///
     /// Examples:
     ///
     /// ```python
-    /// x1 = Component("X1", pins = {"1": supply, "2": Net},
+    /// x1 = Component("X1", ports = {"1": supply, "2": Net},
     ///     nets = [["1", "2"]], type = "demo.Terminal")
     /// ```
     fn Component(
         name: &str,
-        #[starlark(require = named)] pins: Option<Value>,
+        #[starlark(require = named)] ports: Option<Value>,
         #[starlark(require = named)] nets: Option<Value>,
         #[starlark(require = named)] r#type: Option<Value>,
         #[starlark(require = named)] attributes: Option<Value>,
         #[starlark(require = named)] aspects: Option<Value>,
-        #[starlark(require = named)] pin_aliases: Option<Value>,
+        #[starlark(require = named)] parameters: Option<Value>,
         eval: &mut Evaluator,
     ) -> anyhow::Result<ComponentValue> {
         let attributes = record(attributes, "attributes", false)?;
         let aspects = record(aspects, "aspects", true)?;
-        let mut pin_nets = BTreeMap::new();
-        if let Some(pins) = pins.filter(|v| !v.is_none()) {
-            let dict = DictRef::from_value(pins)
-                .ok_or_else(|| anyhow!("pins must be a dictionary of pin name to net"))?;
+        let mut port_nets = BTreeMap::new();
+        if let Some(ports) = ports.filter(|v| !v.is_none()) {
+            let dict = DictRef::from_value(ports)
+                .ok_or_else(|| anyhow!("ports must be a dictionary of port name to net"))?;
             for (key, value) in dict.iter() {
                 let key = key
                     .unpack_str()
-                    .ok_or_else(|| anyhow!("pin names must be strings"))?;
+                    .ok_or_else(|| anyhow!("port names must be strings"))?;
                 let on = if value.is_none() {
-                    PinNet::Fresh {
+                    PortNet::Fresh {
                         domain: Domain::Electrical.as_str().into(),
                         class: None,
                         open: false,
                     }
                 } else if let Some(ty) = value.downcast_ref::<NetType>() {
-                    PinNet::Fresh {
+                    PortNet::Fresh {
                         domain: ty.domain.clone(),
                         class: ty.class.clone(),
                         open: false,
                     }
                 } else if let Some(open) = value.downcast_ref::<NotConnectedValue>() {
-                    PinNet::Fresh {
+                    PortNet::Fresh {
                         domain: open
                             .domain
                             .clone()
@@ -528,39 +539,44 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                         open: true,
                     }
                 } else {
-                    PinNet::On(net_value(value).map_err(|e| anyhow!("pin {key}: {e}"))?)
+                    PortNet::On(net_value(value).map_err(|e| anyhow!("port {key}: {e}"))?)
                 };
-                pin_nets.insert(key.to_owned(), on);
+                port_nets.insert(key.to_owned(), on);
             }
         }
         let mut aliases = BTreeMap::new();
-        if let Some(value) = pin_aliases.filter(|v| !v.is_none()) {
+        if let Some(value) = parameters.filter(|v| !v.is_none()) {
             let dict = DictRef::from_value(value)
-                .ok_or_else(|| anyhow!("pin_aliases must be a dictionary"))?;
+                .ok_or_else(|| anyhow!("parameters must be a dictionary"))?;
             for (alias, physical) in dict.iter() {
                 let alias = alias
                     .unpack_str()
-                    .ok_or_else(|| anyhow!("pin alias must be a string"))?;
-                let physical = physical
-                    .unpack_str()
-                    .ok_or_else(|| anyhow!("pin alias target must be a string"))?;
+                    .ok_or_else(|| anyhow!("a parameter must be a string"))?;
+                // A port by its name, or several ports one net goes on.
+                let markings: Vec<String> = match physical.unpack_str() {
+                    Some(one) => vec![one.to_owned()],
+                    None => strings(physical, "a parameter over several ports")
+                        .context("a parameter names a port by a string, or several by a list")?,
+                };
                 ensure!(
                     !alias.is_empty()
                         && alias.bytes().enumerate().all(|(i, c)| c == b'_'
                             || c.is_ascii_alphabetic()
                             || (i > 0 && c.is_ascii_digit())),
-                    "invalid pin alias {alias:?}"
+                    "invalid parameter {alias:?}"
                 );
+                for marking in &markings {
+                    ensure!(
+                        port_nets.contains_key(marking),
+                        "parameter {alias} refers to unknown port {marking}"
+                    );
+                }
                 ensure!(
-                    pin_nets.contains_key(physical),
-                    "pin alias {alias} refers to unknown physical pin {physical}"
+                    !port_nets.contains_key(alias) || markings == [alias],
+                    "parameter shadows port {alias}"
                 );
-                ensure!(
-                    !pin_nets.contains_key(alias) || alias == physical,
-                    "pin alias shadows physical pin {alias}"
-                );
-                if alias != physical {
-                    aliases.insert(alias.to_owned(), physical.to_owned());
+                if markings != [alias] {
+                    aliases.insert(alias.to_owned(), markings);
                 }
             }
         }
@@ -587,7 +603,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         };
         let built = state.build.component(ComponentSpec {
             name: name.to_owned(),
-            pins: pin_nets,
+            pins: port_nets,
             nets,
             ty,
             attributes,
@@ -608,7 +624,143 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 })
                 .collect(),
             path: built.path,
-            pin_aliases: aliases,
+            parameters: aliases,
+        })
+    }
+
+    /// One built span of a net, between two ends: a conductor, a pipe, or
+    /// two ports that touch.
+    ///
+    /// A sheet normally states one through a library type (`ConductorType`,
+    /// `CableType`); this is the primitive under them. Each end is a port, a
+    /// net or `None`. A port is that end. A net lands on the one port of that
+    /// net inside this module other than the other end, or, with none inside,
+    /// on this module's io field that names it, a flying lead. `None` is a
+    /// free end, landing nowhere; one end may be. A port nobody gave a net
+    /// joins the other end's net, two such ports make a net named after the
+    /// connection, and two different nets a sheet stated are an error: a
+    /// connection builds one net.
+    ///
+    /// # Arguments
+    ///
+    /// * `name`: its name in this module; a composed name is a list of parts.
+    /// * `a`: one end: a port, a net, or `None`.
+    /// * `b`: the other end.
+    /// * `by`: what builds it: `conductor`, `pipe` or `mate`.
+    /// * `designator`: what is printed on it, when that is not its name.
+    /// * `type`: the library type's name, or a record with a `name`.
+    /// * `cable`: the component it is one of several in.
+    /// * `attributes`: its values, one flat map.
+    /// * `aspects`: typed data by aspect name, such as `part`.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// Connection("W1", a = x1.p1, b = k1.a1, by = "conductor",
+    ///     attributes = {"colour": "RD", "gauge": mm2(0.75)})
+    /// ```
+    fn Connection<'v>(
+        name: Value<'v>,
+        #[starlark(require = named)] a: Value<'v>,
+        #[starlark(require = named)] b: Value<'v>,
+        #[starlark(require = named)] by: &str,
+        #[starlark(require = named)] designator: Option<&str>,
+        #[starlark(require = named)] r#type: Option<Value<'v>>,
+        #[starlark(require = named)] cable: Option<Value<'v>>,
+        #[starlark(require = named)] attributes: Option<Value<'v>>,
+        #[starlark(require = named)] aspects: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<ConnectionValue> {
+        let name = match name.unpack_str() {
+            Some(text) => text.to_owned(),
+            None => ListRef::from_value(name)
+                .ok_or_else(|| anyhow!("a connection's name is a string or a list of name parts"))?
+                .iter()
+                .map(|part| {
+                    part.unpack_str()
+                        .map(pf_ir::escape)
+                        .ok_or_else(|| anyhow!("name parts must be strings"))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?
+                .join("."),
+        };
+        ensure!(
+            !by.trim().is_empty(),
+            "{name}: by says what builds it, such as {}",
+            pf_aspects::words(pf_aspects::Domain::Electrical.as_str()).built()
+        );
+        let given = |value: Value<'v>, end: &str| -> anyhow::Result<Given> {
+            if value.is_none() {
+                return Ok(Given::Free);
+            }
+            if let Some(port) = value.downcast_ref::<PortValue>() {
+                return Ok(Given::Port(port.id.clone()));
+            }
+            if let Some(parameter) = value.downcast_ref::<ParameterValue>() {
+                return Ok(Given::OneOf(
+                    parameter.ports.iter().map(|port| port.id.clone()).collect(),
+                ));
+            }
+            if let Some(net) = value.downcast_ref::<NetValue>() {
+                return Ok(Given::Net(net.id.clone()));
+            }
+            bail!(
+                "{name}: end {end} takes a port, a net or None; got {}",
+                value.get_type()
+            )
+        };
+        let (a, b) = (given(a, "a")?, given(b, "b")?);
+        let cable = match cable.filter(|v| !v.is_none()) {
+            None => None,
+            Some(value) => Some(
+                value
+                    .downcast_ref::<ComponentValue>()
+                    .map(|c| c.path.clone())
+                    .ok_or_else(|| {
+                        anyhow!("{name}: cable takes the component it is one of several in")
+                    })?,
+            ),
+        };
+        let attributes = record(attributes, "attributes", false)?;
+        let aspects = record(aspects, "aspects", true)?;
+        let store = store(eval)?;
+        store.require_instance()?;
+        let mut state = store.state.borrow_mut();
+        let ty = match r#type.filter(|v| !v.is_none()) {
+            None => None,
+            Some(value) => Some(match value.unpack_str() {
+                Some(name) => name.to_owned(),
+                None => {
+                    let mut record = self::record(Some(value), "type", false)
+                        .context("type must be a name, or a record with a name")?;
+                    let name = record
+                        .remove("name")
+                        .and_then(|name| name.as_str().map(str::to_owned))
+                        .ok_or_else(|| anyhow!("a type record needs a name"))?;
+                    let record = serde_json::Value::Object(record.into_iter().collect());
+                    state.build.declare_type(&name, record)?;
+                    name
+                }
+            }),
+        };
+        let (id, net) = state.build.connection(ConnectionSpec {
+            name,
+            a,
+            b,
+            by: by.to_owned(),
+            designator: designator.map(str::to_owned),
+            ty,
+            cable,
+            attributes,
+            aspects,
+        })?;
+        let domain = (state.build.design.nets.iter())
+            .find(|n| n.id == net)
+            .map(|n| n.domain.clone())
+            .unwrap_or_default();
+        Ok(ConnectionValue {
+            id,
+            net: NetValue { id: net, domain },
         })
     }
 
@@ -703,6 +855,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// ```
     fn error(message: &str, eval: &mut Evaluator) -> anyhow::Result<NoneType> {
         Err(EvalError::new(location(eval), message).into())
+    }
+
+    /// The standard library's table of words, by domain: what each domain
+    /// calls a port, a net and what builds a connection (`std/domains.json`).
+    /// std reads it through `@pf/domains.star`; a sheet never needs it.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// domain_words()["electrical"]["port"]  # "pin"
+    /// ```
+    fn domain_words<'v>(heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        let table: serde_json::Value = serde_json::from_str(pf_aspects::table_json())?;
+        Ok(crate::interfaces::alloc_json(&table, heap, false))
     }
 
     /// Report `message` and carry on: the design still builds, and the

@@ -3,10 +3,10 @@ by rule.
 
 Every field circuit crosses terminal strip X1 and continues on hook-up wire to
 the terminal point that reads or drives it. The strip is where the field's
-names end and the cabinet's begin; the terminal point is where a potential
+names end and the cabinet's begin; the terminal point is where a net
 stops being wiring and becomes process data.
 
-This sheet states no wire. It says which points share a potential, and the
+This sheet states no wire. It says which ports are one net, and the
 project's wiring policy derives the wires: which points need one, where each
 end lands, its colour and its gauge. Every build checks the result has the
 nodes this sheet states. The same cabinet wired by hand is the test fixture
@@ -33,7 +33,7 @@ Presentation(kind = "control cabinet", lens = "electrical")
 # The three power contacts run the length of the block behind the terminals, so
 # every terminal that uses them sits on the same three nodes. The coupler is
 # what feeds them; PE reaches them through the mounting rail, which is a
-# mechanical bond this sheet states as a shared potential and not as a wire.
+# mechanical bond this sheet states as a shared net and not as a wire.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
 pe_rail = Net("PE-RAIL")
@@ -45,15 +45,15 @@ zero_v = Dc0("0V")
 
 # --- Supply: fuse, +24 V distribution, 0 V rail ------------------------------
 # The fuse is the one block on the strip whose two points are not one
-# potential, so the supply reaches the distribution block only through it.
+# node, so the supply reaches the distribution block only through it.
 fuse = TopJobS_2002_1611("X1.F1", p1 = supply.p, p2 = fused, purpose = "24 V DC control supply")
-TopJobS_2002_1401("X1.L", p1 = fused, purpose = "+24 V distribution")
+TopJobS_2002_1401("X1.L", p = fused, purpose = "+24 V distribution")
 
 # Five blue blocks made into one 0 V rail by the jumper bar that spans them.
 # Without the bar these are five separate blocks; the bar is the part that
 # commons them, and it is in the drawing because it is in the cabinet.
 zero = [TopJobS_2002_1204("X1.N1", p1 = supply.n, p2 = zero_v, purpose = "0 V rail")] + [
-    TopJobS_2002_1204("X1.N%d" % (i + 2), purpose = "0 V rail") for i in range(4)]
+    TopJobS_2002_1204("X1.N%d" % (i + 2), p = zero_v, purpose = "0 V rail") for i in range(4)]
 TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
 TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
 
@@ -73,7 +73,7 @@ returns = EL9187("K6", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
 EL9011("K7")
 
 # --- Field strip X1 ----------------------------------------------------------
-# Point 1 of each block faces the field; point 2 shares a potential with the
+# Point 1 of each block faces the field; point 2 is on the net of the
 # point that reads or drives it. The RTD is a two-wire sensor, so the
 # resistance of its pair is added to the sensor's. The transmitter is powered
 # from the terminal's own +24 V point and returns into the input beside it.

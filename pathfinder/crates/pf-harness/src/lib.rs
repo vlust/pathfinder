@@ -3,7 +3,7 @@
 //! there.
 //!
 //! This is the assembly crate for harnesses, at the explicit stage: it
-//! builds exactly the formboard a file pins and reports what is not on it.
+//! builds exactly the formboard a file ports and reports what is not on it.
 //! It chooses no route or position on its own.
 //!
 //! The design says what is connected to what. The formboard is a file of its
@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use pf_aspects::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
-use pf_ir::{within, Design, Index, Instance, InstanceKind};
+use pf_ir::{within, Design, Index, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -147,7 +147,8 @@ impl Formboard {
 pub struct Route {
     /// What is routed as one thing: a cable, or a conductor on its own.
     pub carrier: String,
-    /// The conductors it is made of. A wire is its own only one.
+    /// The conductors it is made of, by connection id. A conductor on its
+    /// own is its only one.
     pub conductors: Vec<String>,
     /// The nodes its two ends are at, when the board places them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -165,12 +166,12 @@ pub struct Route {
 }
 
 /// What runs through a section, as one thing a cut through the harness
-/// shows: a cable with its cores, or a single wire.
+/// shows: a cable with its conductors, or a conductor on its own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemberKind {
     Cable,
-    Wire,
+    Conductor,
 }
 
 /// One member of a section.
@@ -179,12 +180,11 @@ pub struct Member {
     pub path: String,
     pub kind: MemberKind,
     /// A cable's conductors that run through the section, in the cable's
-    /// own order: the order its ends declare them in, a screen's drain after
-    /// its screen.
+    /// own order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub cores: Vec<String>,
+    pub conductors: Vec<String>,
     /// Its outside diameter in mm, where its type states one: a cable's
-    /// part's `diameter`, a wire's `insulation`.
+    /// part's `diameter`, a conductor's `insulation`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diameter: Option<f64>,
 }
@@ -278,80 +278,63 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     x.len().cmp(&y.len())
 }
 
-/// The cable a conductor is a core of, when it is one: its parent, a module
-/// with a part.
-fn cable_of<'a>(index: &Index<'a>, assembly: &str, conductor: &str) -> Option<&'a Instance> {
-    let parent = index.instance(conductor)?.parent.as_deref()?;
-    (parent != assembly)
-        .then(|| index.instance(parent))
-        .flatten()
-        .filter(|i| {
-            i.kind == InstanceKind::Module && aspect::<Part>(i, "part").ok().flatten().is_some()
-        })
+/// The nearest assembly a conductor is built in: the module that states
+/// it, or the assembly it is part of.
+fn builder<'a>(index: &Index<'a>, conductor: &Conductor) -> Option<&'a str> {
+    let module = index.instance(&conductor.owner)?;
+    if module.aspects.contains_key("assembly") {
+        return Some(&module.path);
+    }
+    owner(index, &conductor.owner)
 }
 
-/// What runs through one section, as members: each cable with its cores in
-/// its own order, then each single wire.
+/// What a carrier is called in a harness and on its board: a cable's path,
+/// or for a conductor on its own its connection id.
+fn carrier_of(conductor: &Conductor) -> &str {
+    conductor.cable.as_deref().unwrap_or(&conductor.id)
+}
+
+/// What runs through one section, as members: each cable with its
+/// conductors in its own order, then each conductor on its own.
 fn members(
     index: &Index<'_>,
-    assembly: &str,
     conductors: &[&Conductor],
     carries: &[String],
 ) -> (Vec<Member>, Vec<String>) {
-    let by_path: HashMap<&str, &Conductor> = conductors
-        .iter()
-        .map(|c| (c.instance.as_str(), *c))
-        .collect();
+    let by_id: HashMap<&str, &Conductor> = conductors.iter().map(|c| (c.id.as_str(), *c)).collect();
     let mut cables: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    let mut wires = vec![];
-    for path in carries {
-        match cable_of(index, assembly, path) {
-            Some(cable) => cables.entry(cable.path.clone()).or_default().push(path),
-            None => wires.push(path.as_str()),
+    let mut alone = vec![];
+    for id in carries {
+        match by_id.get(id.as_str()).and_then(|c| c.cable.as_deref()) {
+            Some(cable) => cables.entry(cable.to_owned()).or_default().push(id),
+            None => alone.push(id.as_str()),
         }
     }
     let mut out = vec![];
     let mut cable_paths: Vec<&String> = cables.keys().collect();
     cable_paths.sort_by(|a, b| natural(a, b));
     for path in cable_paths {
-        let cable = index.instance(path).unwrap();
-        // The cable's own order: the fields of its end A, as declared, each
-        // the net a conductor's end a is on; a drain lies on its screen's
-        // nets and comes after it.
-        let fields = (cable.aspects.get("pf.io"))
-            .and_then(|io| io.get("A")?.get("fields")?.as_array().cloned())
-            .unwrap_or_default();
-        let order: Vec<&str> = (fields.iter())
-            .filter_map(|field| cable.io.get(field.as_str()?).map(String::as_str))
-            .collect();
-        let rank = |core: &str| {
-            let at = (by_path.get(core))
-                .and_then(|c| order.iter().position(|net| *net == c.a.net))
-                .unwrap_or(order.len());
-            let drain = index
-                .instance(core)
-                .is_some_and(|i| i.attributes.contains_key("shield"));
-            (at, drain)
-        };
-        let mut cores: Vec<&str> = cables[path].clone();
-        cores.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| natural(a, b)));
-        let part = aspect::<Part>(cable, "part").ok().flatten();
+        let mut members: Vec<&str> = cables[path].clone();
+        members.sort_by(|a, b| natural(a, b));
+        let part = index
+            .instance(path)
+            .and_then(|cable| aspect::<Part>(cable, "part").ok().flatten());
         out.push(Member {
             path: path.clone(),
             kind: MemberKind::Cable,
-            cores: cores.into_iter().map(str::to_owned).collect(),
+            conductors: members.into_iter().map(str::to_owned).collect(),
             diameter: part.and_then(|p| millimetres(p.0.get("diameter"))),
         });
     }
-    wires.sort_by(|a, b| natural(a, b));
-    for path in wires {
+    alone.sort_by(|a, b| natural(a, b));
+    for id in alone {
         out.push(Member {
-            path: path.to_owned(),
-            kind: MemberKind::Wire,
-            cores: vec![],
-            diameter: index
-                .instance(path)
-                .and_then(|i| millimetres(i.attributes.get("insulation"))),
+            path: id.to_owned(),
+            kind: MemberKind::Conductor,
+            conductors: vec![],
+            diameter: by_id
+                .get(id)
+                .and_then(|c| millimetres(c.attributes.get("insulation"))),
         });
     }
     let without = (out.iter())
@@ -389,14 +372,20 @@ struct Board<'a> {
     board: &'a Formboard,
     /// Each placed instance, as a path of the design, and its node.
     placed: Vec<(String, &'a str)>,
+    /// What each conductor is called: its designator, by connection id.
+    designators: HashMap<&'a str, &'a str>,
 }
 
 impl<'a> Board<'a> {
     fn named(&self, path: &str) -> String {
-        path.strip_prefix(self.harness)
+        if let Some(designator) = self.designators.get(path) {
+            return (*designator).to_owned();
+        }
+        let named = path
+            .strip_prefix(self.harness)
             .and_then(|rest| rest.strip_prefix('/'))
-            .unwrap_or(path)
-            .to_owned()
+            .unwrap_or(path);
+        pf_ir::unescape(named.strip_prefix("connection:").unwrap_or(named))
     }
 
     /// The node that places `path` or the nearest thing it is part of.
@@ -487,7 +476,22 @@ pub fn route(
             ));
         }
     }
-    let absolute = |path: &str| format!("{assembly}/{path}");
+    // A board names an instance by its path in the harness, and a
+    // conductor on its own, which is no instance, by its name.
+    let absolute = |path: &str| {
+        let instance = format!("{assembly}/{path}");
+        let conductor = format!("{assembly}/connection:{}", pf_ir::escape(path));
+        if index.instance(&instance).is_none()
+            && design.connections.iter().any(|c| c.id == conductor)
+        {
+            conductor
+        } else {
+            instance
+        }
+    };
+    let exists = |path: &str| {
+        index.instance(path).is_some() || design.connections.iter().any(|c| c.id == path)
+    };
     let mut absent = vec![];
     let mut placed = vec![];
     for (id, node) in &board.nodes {
@@ -496,7 +500,7 @@ pub fn route(
             // A sheet that is configured builds without some of what the
             // board places. The node is still a point of the board, and the
             // build says what it found nothing for.
-            if index.instance(&path).is_none() {
+            if !exists(&path) {
                 absent.push(format!(
                     "node {id} places {instance}, which {assembly} does not contain"
                 ));
@@ -509,42 +513,34 @@ pub fn route(
         harness: assembly,
         board,
         placed,
+        designators: (conductors.iter())
+            .map(|c| (c.id.as_str(), c.designator.as_str()))
+            .collect(),
     };
 
     // The conductors this harness is built from. One that is part of another
     // is routed with it, and one inside a nested assembly is that unit's.
     let mine: Vec<&Conductor> = (conductors.iter())
-        .filter(|c| owner(&index, &c.instance) == Some(assembly))
+        .filter(|c| c.by == "conductor" && builder(&index, c) == Some(assembly))
         .collect();
     let instance_of: HashMap<&str, &str> = (design.ports.iter())
         .map(|port| (port.id.as_str(), port.instance.as_str()))
         .collect();
-    // What an end lands on that is hardware: another conductor is not a
-    // place, and where it is comes from that conductor's own ends, below.
-    let conducting: BTreeSet<&str> = conductors.iter().map(|c| c.instance.as_str()).collect();
+    // The placed things an end lands on. An end landing on nothing placed,
+    // a drain in a splice the board does not place, is where the other
+    // conductors in the same port are, below.
     let landed = |end: &pf_aspects::End| -> BTreeSet<&str> {
         (end.lands.iter())
             .filter_map(|port| instance_of.get(port.as_str()))
-            .filter(|instance| !conducting.contains(*instance))
             .filter_map(|instance| on.node_of(instance))
             .collect()
     };
-    // The cores of one cable are carried together, so a cable is routed as
-    // one thing wherever its cores agree on where its two ends are.
+    // The conductors of one cable are carried together, so a cable is
+    // routed as one thing wherever they agree on where its two ends are.
     let mut groups: BTreeMap<&str, Vec<&Conductor>> = BTreeMap::new();
     for conductor in &mine {
-        let parent = index
-            .instance(&conductor.instance)
-            .and_then(|i| i.parent.as_deref());
-        let cable = parent.filter(|path| {
-            *path != assembly
-                && index.instance(path).is_some_and(|i| {
-                    i.kind == InstanceKind::Module
-                        && aspect::<Part>(i, "part").ok().flatten().is_some()
-                })
-        });
         groups
-            .entry(cable.unwrap_or(&conductor.instance))
+            .entry(carrier_of(conductor))
             .or_default()
             .push(conductor);
     }
@@ -558,7 +554,7 @@ pub fn route(
             // A cable whose cores part ways is routed core by core.
             for member in members {
                 carriers.push(Carrier {
-                    path: member.instance.clone(),
+                    path: member.id.clone(),
                     members: vec![member],
                     ends: [landed(&member.a), landed(&member.b)],
                 });
@@ -572,16 +568,19 @@ pub fn route(
         }
     }
 
-    // An end that lands on nothing placed may land on another conductor,
-    // a drain lead on a screen, and is then where that one's end is.
-    let end_of: HashMap<String, (usize, usize)> = (carriers.iter().enumerate())
-        .flat_map(|(i, carrier)| {
-            carrier.members.iter().flat_map(move |c| {
-                [(&c.a, 0), (&c.b, 1)]
-                    .map(|(end, n)| (format!("{}:{}", c.instance, end.name), (i, n)))
-            })
-        })
-        .collect();
+    // An end that lands on nothing placed may share its port with another
+    // conductor's end, a drain lead with its screen in a splice, and is then
+    // where that one's end is.
+    let mut end_of: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+    for (i, carrier) in carriers.iter().enumerate() {
+        for c in &carrier.members {
+            for (end, n) in [(&c.a, 0), (&c.b, 1)] {
+                for pin in &end.lands {
+                    end_of.entry(pin.as_str()).or_default().push((i, n));
+                }
+            }
+        }
+    }
     let direct: Vec<[BTreeSet<&str>; 2]> = carriers.iter().map(|c| c.ends.clone()).collect();
     for carrier in &mut carriers {
         for end in 0..2 {
@@ -593,6 +592,7 @@ pub fn route(
                     .flat_map(|c| if end == 0 { &c.a.lands } else { &c.b.lands });
             carrier.ends[end] = lands
                 .filter_map(|port| end_of.get(port.as_str()))
+                .flatten()
                 .flat_map(|(other, at)| direct[*other][*at].iter().copied())
                 .collect();
         }
@@ -603,9 +603,7 @@ pub fn route(
         for (id, segment) in &board.segments {
             for entry in &segment.carries {
                 let path = absolute(entry);
-                if within(&carrier.path, &path)
-                    || carrier.members.iter().any(|c| c.instance == path)
-                {
+                if within(&carrier.path, &path) || carrier.members.iter().any(|c| c.id == path) {
                     through.insert(id.as_str());
                 }
             }
@@ -655,7 +653,7 @@ pub fn route(
             .or_else(|| millimetres(carrier.members.first()?.attributes.get("length")));
         let mut found = Route {
             carrier: carrier.path.clone(),
-            conductors: carrier.members.iter().map(|c| c.instance.clone()).collect(),
+            conductors: carrier.members.iter().map(|c| c.id.clone()).collect(),
             from: None,
             to: None,
             segments: vec![],
@@ -777,7 +775,7 @@ pub fn route(
     }
     for (id, segment) in &board.segments {
         for entry in &segment.carries {
-            if index.instance(&absolute(entry)).is_none() {
+            if !exists(&absolute(entry)) {
                 absent.push(format!(
                     "segment {id} carries {entry}, which {assembly} does not contain"
                 ));
@@ -788,7 +786,7 @@ pub fn route(
     let nodes = (board.nodes.iter())
         .map(|(id, node)| {
             let instance = node.instance.as_deref().map(absolute);
-            let instance = instance.filter(|path| index.instance(path).is_some());
+            let instance = instance.filter(|path| exists(path));
             (
                 id.clone(),
                 Node {
@@ -802,7 +800,7 @@ pub fn route(
         .map(|(id, segment)| {
             let mut carries = carried.remove(id.as_str()).unwrap_or_default();
             carries.sort();
-            let (members, without_diameter) = members(&index, assembly, &mine, &carries);
+            let (members, without_diameter) = members(&index, &mine, &carries);
             (
                 id.clone(),
                 Section {
@@ -840,7 +838,7 @@ pub fn unrouted(
 ) -> Option<Finding> {
     let index = design.index();
     let count = (conductors.iter())
-        .filter(|c| owner(&index, &c.instance) == Some(assembly))
+        .filter(|c| c.by == "conductor" && builder(&index, c) == Some(assembly))
         .count();
     (count > 0).then(|| {
         Finding::new(
@@ -850,7 +848,8 @@ pub fn unrouted(
             Outcome::Insufficient,
             vec![assembly.to_owned()],
             format!(
-                "{assembly} has no formboard ({expected}), so where its {count} conductors run is not recorded"
+                "{assembly} has no formboard ({expected}), so where its {count} {}s run is not recorded",
+                pf_aspects::words(pf_aspects::Domain::Electrical.as_str()).built()
             ),
         )
     })

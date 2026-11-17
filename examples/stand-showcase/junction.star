@@ -2,13 +2,14 @@
 
 Each circuit arrives from the harness on point 1 of its block and leaves to
 its instrument on point 2. The blocks are WAGO's 1 mm² size, the one that
-takes the harness's 24 AWG cores.
+takes the harness's 24 AWG conductors.
 
     Rail 1  X2.1 … X2.12
 """
 load("@pf/layout.star", "Panel", "Rail", "Row")
 load("@hardware/wago.star", "TopJobS_2000_1201")
 load("@hardware/mechanical.star", "JunctionEnclosure")
+load("@hardware/electrical.star", "EarthStud")
 load("//lib/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Field", "Loop420", "Rtd2Wire")
 load("//lib/policies.star", "Layout")
 
@@ -19,6 +20,7 @@ pressure = io("pressure", Loop420)
 fill = io("fill", DigitalOut24V)
 vent = io("vent", DigitalOut24V)
 position = io("position", DigitalIn24V)
+earth = io("earth", Net)
 
 Presentation(kind = "junction box", lens = "electrical")
 
@@ -35,6 +37,10 @@ x2_9 = TopJobS_2000_1201("X2.9", p1 = field.rtd2_p, p2 = temperature2.p, purpose
 x2_10 = TopJobS_2000_1201("X2.10", p1 = field.rtd2_n, p2 = temperature2.n, purpose = "spare RTD −")
 x2_11 = TopJobS_2000_1201("X2.11", p1 = field.switch_feed, p2 = position.feed, purpose = "ZS-201 feed")
 x2_12 = TopJobS_2000_1201("X2.12", p1 = field.switch_sig, p2 = position.sig, purpose = "ZS-201 signal")
+
+# W3's screen lands here in a ring lug, so it is earthed at both ends: the
+# harness does that to show it can be.
+EarthStud("PE1", PE = earth, purpose = "W3 screen earth")
 
 JunctionEnclosure("ENCLOSURE")
 

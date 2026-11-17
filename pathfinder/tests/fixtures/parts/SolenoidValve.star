@@ -6,7 +6,7 @@ closed, and the coil is not part of the process path.
 
 valve = Component(
     name = "FV-101",
-    pins = {
+    ports = {
         "1": Net("coil_positive"),
         "2": Net("coil_return"),
         "a": Line("inlet"),

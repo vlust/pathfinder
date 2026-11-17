@@ -383,7 +383,7 @@
     {
       "field": "spare.n",
       "inside": [
-        "plant/W-TRUNK-1/W-S/2:b"
+        "plant/W-TRUNK-1/X1:back.6"
       ],
       "module": "plant/W-TRUNK-1",
       "outside": []
@@ -391,125 +391,9 @@
     {
       "field": "spare.p",
       "inside": [
-        "plant/W-TRUNK-1/W-S/1:b"
+        "plant/W-TRUNK-1/X1:back.5"
       ],
       "module": "plant/W-TRUNK-1",
-      "outside": []
-    },
-    {
-      "field": "A.n",
-      "inside": [
-        "plant/W-TRUNK-1/W-A/2:a"
-      ],
-      "module": "plant/W-TRUNK-1/W-A",
-      "outside": [
-        "plant/W-TRUNK-1/X1:back.2"
-      ]
-    },
-    {
-      "field": "A.p",
-      "inside": [
-        "plant/W-TRUNK-1/W-A/1:a"
-      ],
-      "module": "plant/W-TRUNK-1/W-A",
-      "outside": [
-        "plant/W-TRUNK-1/X1:back.1"
-      ]
-    },
-    {
-      "field": "B.n",
-      "inside": [
-        "plant/W-TRUNK-1/W-A/2:b"
-      ],
-      "module": "plant/W-TRUNK-1/W-A",
-      "outside": [
-        "plant/W-TRUNK-1/X2:back.2"
-      ]
-    },
-    {
-      "field": "B.p",
-      "inside": [
-        "plant/W-TRUNK-1/W-A/1:b"
-      ],
-      "module": "plant/W-TRUNK-1/W-A",
-      "outside": [
-        "plant/W-TRUNK-1/X2:back.1"
-      ]
-    },
-    {
-      "field": "A.n",
-      "inside": [
-        "plant/W-TRUNK-1/W-B/2:a"
-      ],
-      "module": "plant/W-TRUNK-1/W-B",
-      "outside": [
-        "plant/W-TRUNK-1/X1:back.4"
-      ]
-    },
-    {
-      "field": "A.p",
-      "inside": [
-        "plant/W-TRUNK-1/W-B/1:a"
-      ],
-      "module": "plant/W-TRUNK-1/W-B",
-      "outside": [
-        "plant/W-TRUNK-1/X1:back.3"
-      ]
-    },
-    {
-      "field": "B.n",
-      "inside": [
-        "plant/W-TRUNK-1/W-B/2:b"
-      ],
-      "module": "plant/W-TRUNK-1/W-B",
-      "outside": [
-        "plant/W-TRUNK-1/X3:back.2"
-      ]
-    },
-    {
-      "field": "B.p",
-      "inside": [
-        "plant/W-TRUNK-1/W-B/1:b"
-      ],
-      "module": "plant/W-TRUNK-1/W-B",
-      "outside": [
-        "plant/W-TRUNK-1/X3:back.1"
-      ]
-    },
-    {
-      "field": "A.n",
-      "inside": [
-        "plant/W-TRUNK-1/W-S/2:a"
-      ],
-      "module": "plant/W-TRUNK-1/W-S",
-      "outside": [
-        "plant/W-TRUNK-1/X1:back.6"
-      ]
-    },
-    {
-      "field": "A.p",
-      "inside": [
-        "plant/W-TRUNK-1/W-S/1:a"
-      ],
-      "module": "plant/W-TRUNK-1/W-S",
-      "outside": [
-        "plant/W-TRUNK-1/X1:back.5"
-      ]
-    },
-    {
-      "field": "B.n",
-      "inside": [
-        "plant/W-TRUNK-1/W-S/2:b"
-      ],
-      "module": "plant/W-TRUNK-1/W-S",
-      "outside": []
-    },
-    {
-      "field": "B.p",
-      "inside": [
-        "plant/W-TRUNK-1/W-S/1:b"
-      ],
-      "module": "plant/W-TRUNK-1/W-S",
       "outside": []
     }
   ],
@@ -523,8 +407,6 @@
       "plant/NODE-A/X1:face.1",
       "plant/NODE-A/X2/1:a",
       "plant/NODE-A/X2/1:b",
-      "plant/W-TRUNK-1/W-A/1:a",
-      "plant/W-TRUNK-1/W-A/1:b",
       "plant/W-TRUNK-1/X1:back.1",
       "plant/W-TRUNK-1/X1:face.1",
       "plant/W-TRUNK-1/X2:back.1",
@@ -539,8 +421,6 @@
       "plant/NODE-A/X1:face.2",
       "plant/NODE-A/X2/2:a",
       "plant/NODE-A/X2/2:b",
-      "plant/W-TRUNK-1/W-A/2:a",
-      "plant/W-TRUNK-1/W-A/2:b",
       "plant/W-TRUNK-1/X1:back.2",
       "plant/W-TRUNK-1/X1:face.2",
       "plant/W-TRUNK-1/X2:back.2",
@@ -555,8 +435,6 @@
       "plant/NODE-B/X1:face.1",
       "plant/NODE-B/X2/1:a",
       "plant/NODE-B/X2/1:b",
-      "plant/W-TRUNK-1/W-B/1:a",
-      "plant/W-TRUNK-1/W-B/1:b",
       "plant/W-TRUNK-1/X1:back.3",
       "plant/W-TRUNK-1/X1:face.3",
       "plant/W-TRUNK-1/X3:back.1",
@@ -571,8 +449,6 @@
       "plant/NODE-B/X1:face.2",
       "plant/NODE-B/X2/2:a",
       "plant/NODE-B/X2/2:b",
-      "plant/W-TRUNK-1/W-B/2:a",
-      "plant/W-TRUNK-1/W-B/2:b",
       "plant/W-TRUNK-1/X1:back.4",
       "plant/W-TRUNK-1/X1:face.4",
       "plant/W-TRUNK-1/X3:back.2",
@@ -583,8 +459,6 @@
       "plant/CTRL-1/X1:face.5",
       "plant/CTRL-1/X2/5:a",
       "plant/CTRL-1/X2/5:b",
-      "plant/W-TRUNK-1/W-S/1:a",
-      "plant/W-TRUNK-1/W-S/1:b",
       "plant/W-TRUNK-1/X1:back.5",
       "plant/W-TRUNK-1/X1:face.5"
     ],
@@ -593,8 +467,6 @@
       "plant/CTRL-1/X1:face.6",
       "plant/CTRL-1/X2/6:a",
       "plant/CTRL-1/X2/6:b",
-      "plant/W-TRUNK-1/W-S/2:a",
-      "plant/W-TRUNK-1/W-S/2:b",
       "plant/W-TRUNK-1/X1:back.6",
       "plant/W-TRUNK-1/X1:face.6"
     ]

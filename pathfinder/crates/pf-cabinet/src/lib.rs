@@ -2,7 +2,7 @@
 //! placed parts has to be.
 //!
 //! This is the assembly crate for cabinets, at the explicit stage: it builds
-//! exactly the layout a sheet describes or a layout file pins, derives every
+//! exactly the layout a sheet describes or a layout file ports, derives every
 //! millimetre from the parts' datasheets, and reports what is not described.
 //! It chooses no position on its own.
 //!
@@ -46,7 +46,7 @@ pub const FILE_SUFFIX: &str = ".layout.json";
 pub const TOOL: &str = "pf-cabinet";
 
 /// The things this crate concludes from a measured layout.
-pub const CHECKS: [&str; 3] = ["rail-fill", "panel-fit", "wire-length"];
+pub const CHECKS: [&str; 3] = ["rail-fill", "panel-fit", "conductor-length"];
 
 /// A DIN rail's profile when its part states none: EN 60715 TS 35.
 const RAIL_PROFILE: f64 = 35.0;
@@ -766,7 +766,7 @@ pub fn arrange(
     }
 
     // A part mounted into others, a bridge in the blocks it commons, is
-    // where they are. Every pin of it is joined by mounting, and the parts
+    // where they are. Every port of it is joined by mounting, and the parts
     // on the other side of those joins are placed, so its place is theirs:
     // the layout never states it and never has to.
     {
@@ -855,12 +855,16 @@ pub fn arrange(
 
     // What this assembly is built from and the layout does not mention: its
     // own components, and each nested assembly as the one object it is.
-    let conducting: BTreeSet<&str> = conductors.iter().map(|c| c.instance.as_str()).collect();
-    let inside_conductor = |at: &str| conducting.iter().any(|c| within(at, c));
+    // A cable is laid, not mounted: it has no place on the panel.
+    let cables: BTreeSet<&str> = (conductors.iter())
+        .filter_map(|c| c.cable.as_deref())
+        .collect();
     let mut unplaced: Vec<String> = (design.instances.iter())
         .filter(|i| owner(&index, &i.path) == Some(path))
         .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
-        .filter(|i| !inside_conductor(&i.path) && !placed.keys().any(|at| within(&i.path, at)))
+        .filter(|i| {
+            !cables.contains(i.path.as_str()) && !placed.keys().any(|at| within(&i.path, at))
+        })
         .map(|i| i.path.clone())
         .collect();
     unplaced.sort();
@@ -1070,25 +1074,24 @@ pub fn arrange(
         let end = |end: &pf_aspects::End| -> Vec<(&str, &Placed)> {
             let mut at: Vec<_> = (end.lands.iter())
                 .filter_map(|port| instance_of.get(port.as_str()))
-                .filter(|instance| !inside_conductor(instance))
                 .filter_map(|instance| place_of(instance))
                 .collect();
             at.sort_by_key(|(path, _)| *path);
             at.dedup_by_key(|(path, _)| *path);
             at
         };
-        for conductor in conductors {
-            if owner(&index, &conductor.instance) != Some(path) {
+        for conductor in conductors.iter().filter(|c| c.by == "conductor") {
+            if conductor.owner != path && owner(&index, &conductor.owner) != Some(path) {
                 continue;
             }
-            let wire = named(&conductor.instance);
+            let wire = conductor.designator.clone();
             let mut report = |outcome, message: String| {
                 findings.push(Finding::new(
                     &index,
-                    "wire-length",
-                    &conductor.instance,
+                    "conductor-length",
+                    &conductor.id,
                     outcome,
-                    vec![conductor.instance.clone()],
+                    vec![conductor.id.clone()],
                     message,
                 ));
             };
@@ -1117,11 +1120,11 @@ pub fn arrange(
             } else {
                 ducted.unwrap_or(direct)
             };
-            let own = index.instance(&conductor.instance);
+            let own = design.connections.iter().find(|c| c.id == conductor.id);
             // A length this tool wrote on an earlier build is not the sheet's.
             let authored = own
-                .filter(|i| !i.provenance.contains_key("length"))
-                .and_then(|i| millimetres(i.attributes.get("length")));
+                .filter(|c| !c.provenance.contains_key("length"))
+                .and_then(|c| millimetres(c.attributes.get("length")));
             let between = format!("{} and {}", named(a.0), named(b.0));
             match authored {
                 None => report(Outcome::NotApplicable, format!(
@@ -1132,7 +1135,7 @@ pub fn arrange(
                     "{wire} is {} and has {} to cover between {between}: {} to spare", mm(cut), mm(length), mm(cut - length))),
             }
             estimates.push(Estimate {
-                conductor: conductor.instance.clone(),
+                conductor: conductor.id.clone(),
                 from: a.0.to_owned(),
                 to: b.0.to_owned(),
                 length,
@@ -1157,7 +1160,7 @@ pub fn arrange(
     Ok((arrangement, findings))
 }
 
-/// Give each wire the sheet states no length for the length its layout
+/// Give each conductor the sheet states no length for the length its layout
 /// estimates, recorded as derived by this tool. An authored length stands:
 /// it is the constraint the estimate was held against.
 pub fn annotate(design: &mut Design, arrangements: &[Arrangement]) {
@@ -1166,10 +1169,10 @@ pub fn annotate(design: &mut Design, arrangements: &[Arrangement]) {
         .filter(|estimate| estimate.authored.is_none())
         .map(|estimate| (estimate.conductor.as_str(), estimate.length))
         .collect();
-    for instance in &mut design.instances {
-        if let Some(length) = estimated.get(instance.path.as_str()) {
+    for connection in &mut design.connections {
+        if let Some(length) = estimated.get(connection.id.as_str()) {
             let rounded = (length * 10.0).round() / 10.0;
-            instance.derive("length", json!({"value": rounded, "unit": "mm"}), TOOL);
+            connection.derive("length", json!({"value": rounded, "unit": "mm"}), TOOL);
         }
     }
 }

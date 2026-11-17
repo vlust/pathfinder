@@ -60,16 +60,20 @@ const PFLayout = (() => {
     // layout to open, and what it is made of is in its schematic.
     if (PF.carries(idx, scope))
       return {provider: "none", availability: "unavailable", label: "No layout of its own",
-        reason: idx.instances.get(scope)?.aspects?.part?.kind === "cable"
-          ? `${localName(scope)} is a cable; its cores are in its schematic.`
-          : `${localName(scope)} is wires and nothing else; they are in its schematic.`};
+        reason: `${localName(scope)} is a cable; its ${PF.words("electrical").built}s are in its parent's schematic.`};
+    // A harness is laid out on its formboard and nowhere else: without one,
+    // where its conductors run is not recorded, and the schematic already
+    // shows what they join.
+    if (instance.aspects?.assembly?.kind === "harness")
+      return {provider: "none", availability: "unavailable", label: "No formboard recorded",
+        reason: `No formboard is authored for ${localName(scope)}.`};
     // What physically stands here and what runs between it. A scope with
     // nothing to connect has no interconnections to show.
     const plan = PF.interconnect(ctx.merged, scope);
     if (plan.carriers.length || plan.bodies.some(body => body.access.length)) {
       // A boundary nobody declared is a gap in the record, not a reason to
       // leave the equipment out: it is drawn, and the gap is counted.
-      const undeclared = plan.carriers.some(carrier => carrier.ends.some(end => !end.access));
+      const undeclared = plan.carriers.some(carrier => carrier.ends.some(end => !end.access && !end.landed));
       return {provider: "interconnections", availability: undeclared ? "partial" : "ready",
         label: "System interconnections · schematic arrangement", plan};
     }
@@ -81,12 +85,12 @@ const PFLayout = (() => {
         : `No layout is authored for ${localName(scope)}.`};
   }
 
-  // The connection domains an access reaches, read from the nets its contacts
+  // The connection domains an access reaches, read from the nets its ports
   // are actually on. A boundary is never given a domain by its name.
   function accessDomains(ctx, access) {
     const domains = new Set();
-    for (const contact of access.contacts) {
-      const domain = contact.net && ctx.merged.nets.get(contact.net)?.domain;
+    for (const one of access.ports) {
+      const domain = one.net && ctx.merged.nets.get(one.net)?.domain;
       if (domain) domains.add(domain);
     }
     return domains;
@@ -269,10 +273,10 @@ const PFLayout = (() => {
         [section.startPoint, ...(section.bendPoints || []), section.endPoint], 14)).join(" ");
       if (!d) continue;
       // Only the members this end actually carries count as followed. A trunk
-      // that carries none of them is not on the potential being traced.
+      // that carries none of them is not on the node being traced.
       const followed = carries(ctx, run);
       const state = ctx.mark("instances", carrier.id);
-      const chosen = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
+      const chosen = isChosen(ctx, carrier);
       const made = material(ctx, carrier);
       const group = svg("g", {"data-carrier": carrier.id, "data-route": edge.id,
         "data-carrier-material": made || "mixed",
@@ -280,21 +284,21 @@ const PFLayout = (() => {
           (chosen ? " selected" : "") + (followed || chosen ? " on-trace" : "")});
       group.append(svg("path", {d, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
       const hit = svg("path", {d, class: "carrier-hit"});
-      // A carrier is on several potentials, so choosing it highlights
-      // nothing and leaves a potential being followed where it was; a
+      // A carrier is on several nodes, so choosing it highlights
+      // nothing and leaves a node being followed where it was; a
       // double click enters it.
-      activate(hit, () => ctx.pick("instances", carrier.id));
+      activate(hit, () => pickCarrier(ctx, carrier));
       if (carrier.instance?.kind === "module") hit.dataset.open = carrier.id;
       hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier)}`);
       // A carrier's look says what it carries; its hover text says it in words.
-      const holds = carrier.kind === "harness" ? "Harness" : {wiring: "Electrical", pipe: "Fluidic"}[made];
+      const holds = carrier.kind === "harness" ? "Harness" : made ? PF.words({wiring: "electrical", pipe: "fluidic"}[made]).name : undefined;
       group.append(hit, svg("title", {}, said(carrier.id, runLabel(carrier), holds, CHANGES[state])));
       const placedLabel = (edge.labels || [])[0];
       if (placedLabel) {
         const text = svg("text", {x: placedLabel.x + placedLabel.width / 2,
           y: placedLabel.y + placedLabel.height - 3, "text-anchor": "middle",
           class: "carrier-label"}, placedLabel.text);
-        text.addEventListener("click", () => ctx.pick("instances", carrier.id));
+        text.addEventListener("click", () => pickCarrier(ctx, carrier));
         if (carrier.instance?.kind === "module") text.dataset.open = carrier.id;
         group.appendChild(text);
       }
@@ -304,7 +308,7 @@ const PFLayout = (() => {
     for (const carrier of plan.carriers.filter(one => one.common)) {
       const node = placed.get(`branch:${carrier.id}`);
       if (!node) continue;
-      const selected = ctx.selected.kind === "instances" && ctx.selected.id === carrier.id;
+      const selected = isChosen(ctx, carrier);
       const x = node.x + node.width / 2, y = node.y + node.height / 2;
       const group = svg("g", {"data-carrier-branch": carrier.id,
         class: `carrier-branch-point ${carrier.kind} ${material(ctx, carrier)} ` +
@@ -312,9 +316,9 @@ const PFLayout = (() => {
       // A ring, never a filled dot: the ends meet here on the sheet, and their
       // meeting joins nothing. Where the bundle really divides is inside it.
       const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
-      activate(ring, () => ctx.pick("instances", carrier.id));
+      activate(ring, () => pickCarrier(ctx, carrier));
       if (carrier.instance?.kind === "module") ring.dataset.open = carrier.id;
-      ring.setAttribute("aria-label", `${carrier.id} · ${PF.identity(carrier.instance).type}`);
+      ring.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier)}`);
       group.append(ring, svg("title", {}, said(carrier.id, `${carrier.ends.length} ends joined inside it`,
         CHANGES[ctx.mark("instances", carrier.id)])));
       canvas.appendChild(group);
@@ -328,13 +332,13 @@ const PFLayout = (() => {
       loose += 1;
       const x = node.x + node.width / 2, y = node.y + node.height / 2;
       const name = end.access ? PF.boundaryName(end.access) : end.io;
-      const onFocus = end.access?.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
+      const onFocus = end.access?.ports.some(entry => entry.port && ctx.highlight.ports.has(entry.port));
       const group = svg("g", {"data-open-end": end.id,
         class: `carrier-open-end ${onFocus ? "on-trace" : ""}`});
       const ring = svg("g", {class: "carrier-free-end"});
       ring.append(svg("rect", {x: x - 10, y: y - 10, width: 20, height: 20, class: "boundary-hit"}),
         ...mark(end.access?.kind || "leads", x - TAB / 2, y));
-      activate(ring, () => end.access ? ctx.selectAccess(end.access.id) : ctx.pick("instances", carrier.id));
+      activate(ring, () => end.access ? ctx.selectAccess(end.access.id) : pickCarrier(ctx, carrier));
       ring.setAttribute("aria-label", `${carrier.id} · ${name} · landed on nothing`);
       group.append(ring, svg("title", {}, `${carrier.id} · ${name}`));
       const caption = (node.labels || [])[0];
@@ -376,7 +380,7 @@ const PFLayout = (() => {
         // for a plug standing out of its own wall, whose name stays inside.
         const drawAccess = (access, x, atY, {outside = false, flange = outside ? -direction : 0,
           from = x, mate = null} = {}) => {
-          const carrying = access.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
+          const carrying = access.ports.some(entry => entry.port && ctx.highlight.ports.has(entry.port));
           const hardware = access.owners.length === 1 ? access.owners[0] : null;
           const selected = hardware && ctx.selected.kind === "instances" && ctx.selected.id === hardware;
           const point = svg("g", {"data-boundary": access.id, "data-access-kind": access.kind,
@@ -420,7 +424,7 @@ const PFLayout = (() => {
         const landings = landingsOf(one);
         const gap = clearance(one);
         if (gap) {
-          const carrying = one.contacts.some(contact => contact.port && ctx.highlight.ports.has(contact.port));
+          const carrying = one.ports.some(entry => entry.port && ctx.highlight.ports.has(entry.port));
           group.appendChild(svg("path", {d: `M ${wall} ${y} L ${wall + direction * gap} ${y}`,
             class: `boundary-detail boundary-unresolved ${carrying ? "carrying" : ""}`,
             "data-attachment": one.id}));
@@ -482,11 +486,11 @@ const PFLayout = (() => {
   // so it keeps that room clear
   // instead of printing over a body.
   function caption(carrier) {
-    const text = short(`${localName(carrier.id)} · ${runLabel(carrier)}`, 46);
+    const text = short(`${carrier.name} · ${runLabel(carrier)}`, 46);
     return {id: `caption:${carrier.id}`, text, width: text.length * 5.9, height: 13};
   }
   // An end is named the way every other access is named. That nothing is landed
-  // on it is drawn — an open mark rather than a contact — and read from the key.
+  // on it is drawn — an open mark rather than a port — and read from the key.
   function openCaption(end) {
     const text = short(end.access ? label(end.access) : end.io, 46);
     return {id: `caption:${end.id}`, text, width: text.length * 5.9, height: 13};
@@ -498,7 +502,11 @@ const PFLayout = (() => {
   }
   const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;
   // The hardware kind is enough context beside the carrier name.
-  const runLabel = carrier => PF.identity(carrier.instance).type;
+  const runLabel = carrier => carrier.instance ? PF.identity(carrier.instance).type : carrier.what;
+  // A carrier is a cable or a harness, which is hardware, or one connection.
+  const pickCarrier = (ctx, carrier) => ctx.pick(carrier.connection ? "connections" : "instances", carrier.id);
+  const isChosen = (ctx, carrier) => ctx.selected.kind === (carrier.connection ? "connections" : "instances") &&
+    ctx.selected.id === carrier.id;
   // What a carrier is made of, read from the nets its own conductors sit on
   // rather than from its name or its part number. A run that carries nothing
   // but fluid lines is a pipe; one that carries nothing but conductors is
@@ -518,7 +526,7 @@ const PFLayout = (() => {
     }
     return domains;
   };
-  // Whether the followed potential runs through this particular run. Each run
+  // Whether the followed node runs through this particular run. Each run
   // answers for itself, so returning to a parent scope highlights the branches
   // that actually carry what is followed and leaves the others alone.
   function carries(ctx, run) {

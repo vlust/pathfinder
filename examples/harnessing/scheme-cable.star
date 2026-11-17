@@ -24,9 +24,7 @@ Multi = interface(
     c12 = Net,
 )
 A = Multi("A")
-B = Multi("B")
-Cable(name = "W1", ITF = Multi, A = A, B = B, length = mm(1500))
-Connector12(
+x1 = Connector12(
     "X1",
     p1 = A.c1,
     p2 = A.c2,
@@ -41,20 +39,10 @@ Connector12(
     p11 = A.c11,
     p12 = A.c12,
 )
-Connector12(
-    "X2",
-    p1 = B.c1,
-    p2 = B.c2,
-    p3 = B.c3,
-    p4 = B.c4,
-    p5 = B.c5,
-    p6 = B.c6,
-    p7 = B.c7,
-    p8 = B.c8,
-    p9 = B.c9,
-    p10 = B.c10,
-    p11 = B.c11,
-    p12 = B.c12,
-)
+x2 = Connector12("X2")
+Cable(name = "W1", ITF = Multi, A = A, length = mm(1500), B = {
+    "c1": x2.p1, "c2": x2.p2, "c3": x2.p3, "c4": x2.p4, "c5": x2.p5, "c6": x2.p6,
+    "c7": x2.p7, "c8": x2.p8, "c9": x2.p9, "c10": x2.p10, "c11": x2.p11, "c12": x2.p12,
+})
 Harness(name = "SCHEME-CABLE")
 Presentation(lens = "electrical")

@@ -1,7 +1,7 @@
-"""The potentials and connections this project's sheets share."""
+"""The nets and interfaces this project's sheets share."""
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
 
-# A supply's nets carry a class: this project's word for what a potential is.
+# A supply's nets carry a class: this project's word for what a net carries.
 Dc24 = net("electrical", netclass = "dc24v")
 Dc0 = net("electrical", netclass = "dc0v")
 Pe = net("electrical", netclass = "pe")

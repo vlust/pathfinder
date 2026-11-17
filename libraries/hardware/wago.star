@@ -1,8 +1,8 @@
 """WAGO TOPJOB S rail-mounted terminal blocks, from their own data sheets.
 
-A block of this family is one potential with several clamping points on it, so
+A block of this family is one node with several clamping points on it, so
 that is what these types declare: a numbered point per conductor, joined by the
-block that is what puts them at one potential. What a point accepts is the
+block that is what puts them at one node. What a point accepts is the
 manufacturer's own table, kept in the unit it was published in.
 
 Colour is a real distinction in this family and it is part of the item number
@@ -60,31 +60,33 @@ def _point_1mm2(datasheet):
         ],
         source = datasheet)
 
-def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, separates = False, ferrule = None,
+def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, fuse = False, ferrule = None,
            rail_foot = False, point = None):
-    """A through block: its points, and the block that joins them.
+    """A through block: its points, and the block that joins them. A fuse
+    block joins nothing: its points are two nodes, with the fuse between.
 
     The points are numbered here in the order a strip is read. The part itself
     carries no numbering — that is what the marking strip is for — so this is
     the drawing's designation for a clamping point, not a marking on the plastic.
+    A sheet reaches each point, `p1`, `p2`, …, or all of a through block's
+    points at once, `p`, where they are interchangeable ports of one node.
     """
     return ComponentType("wago.TopJobS_%s" % mpn.replace("-", "_"),
-        pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(points)} |
+        pins = {"p%d" % (i + 1): str(i + 1) for i in range(points)} |
+               ({} if fuse else {"p": [str(i + 1) for i in range(points)]}) |
                # A ground block's foot bonds it to the rail it snaps onto: a
                # connection made by mounting, which no wire lands on.
-               ({"rail": Pin("rail", Net, optional = True)} if rail_foot else {}) |
+               ({"rail": Pin("rail", optional = True)} if rail_foot else {}) |
                # The slot a jumper bar is pushed into: joined to the points
                # inside the block, and taken by mounting a bar, never a wire.
-               ({} if separates else {"jumper": Pin("jumper", Net, optional = True)}),
+               ({} if fuse else {"jumper": Pin("jumper", optional = True)}),
         # How much rail the block takes, which a cabinet layout adds up, and
         # how tall it stands on the panel, which the layout draws.
         part = Part(kind = kind, manufacturer = "WAGO", mpn = mpn,
             series = "TOPJOB S", colour = colour, width = mm(width), height = mm(height)),
         datasheet = datasheet,
-        nets = [[str(i + 1) for i in range(points)] + (["rail"] if rail_foot else []) +
-                ([] if separates else ["jumper"])],
-        separates = separates,
-        construction = (["rail"] if rail_foot else []) + ([] if separates else ["jumper"]),
+        nets = [] if fuse else [[str(i + 1) for i in range(points)] + (["rail"] if rail_foot else []) + ["jumper"]],
+        construction = (["rail"] if rail_foot else []) + ([] if fuse else ["jumper"]),
         landing = {"p%d" % (i + 1): point or _point(datasheet, ferrule) for i in range(points)},
         doc = doc)
 
@@ -93,9 +95,9 @@ TopJobS_2002_1201 = _block("2002-1201", "through-terminal-block", 2, "gray", hei
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201",
     doc = """2-conductor through terminal block, 2.5 mm² nominal, 5.2 mm wide, gray.
 
-    Two clamping points, one potential. A wire arriving on one side and a wire
+    Two clamping points, one node. A wire arriving on one side and a wire
     leaving on the other keep their own names and their own identity; what the
-    block gives them is the same potential.
+    block gives them is the same node.
 
     Rated 800 V and 24 A at overvoltage category III / pollution degree 3, and
     32 A where the current is shared rather than carried through one point.
@@ -116,7 +118,7 @@ TopJobS_2000_1201 = _block("2000-1201", "through-terminal-block", 2, "gray", wid
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2000-1201",
     doc = """2-conductor through terminal block, 1 mm² nominal, 3.5 mm wide, gray.
 
-    The small block of the family: two clamping points on one potential, for
+    The small block of the family: two clamping points on one node, for
     conductors down to 0.14 mm² (24 AWG), which the 2.5 mm² blocks do not take.
 
     Rated 800 V and 13.5 A at overvoltage category III / pollution degree 3,
@@ -139,7 +141,7 @@ TopJobS_2002_1204 = _block("2002-1204", "through-terminal-block", 2, "blue", hei
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1204",
     doc = """2-conductor through terminal block, 2.5 mm², 5.2 mm wide, blue.
 
-    Two clamping points on one potential, in the colour a neutral or a 0 V
+    Two clamping points on one node, in the colour a neutral or a 0 V
     return is conventionally given. Its data sheet states the same ratings as
     the grey block: 24 A, 32 A where the current is shared, 20 A under UL and
     CSA, and 22 A in an Ex e II installation falling to 20 A with a jumper.
@@ -173,7 +175,7 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray", hei
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/4-conductor-through-terminal-block/p/2002-1401",
     doc = """4-conductor through terminal block, 2.5 mm², 5.2 mm wide, gray.
 
-    Four clamping points on one potential, in the width of a two-point block:
+    Four clamping points on one node, in the width of a two-point block:
     this is how a supply reaches two loads without a jumper. All four are one
     node, so which pair faces the field is a layout decision and not an
     electrical one.
@@ -187,8 +189,8 @@ TopJobS_2002_1401 = _block("2002-1401", "through-terminal-block", 4, "gray", hei
 
 # Source: https://www.jprelec.co.uk/pdffiles/Data_Sheet2002-1611_30.01.2020%20(1).pdf
 # The fuse joins its two points, so a node runs through it; what is behind it
-# is still a different potential from what feeds it.
-TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2, height = 66.1, separates = True,
+# is still a different node from what feeds it.
+TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width = 6.2, height = 66.1, fuse = True,
     ferrule = (mm2(1), mm2(2.5)),
     datasheet = "https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-fuse-terminal-block/p/2002-1611",
     doc = """2-conductor fuse terminal block with a pivoting fuse holder, for a 5 x 20 mm fuse.
@@ -210,7 +212,7 @@ TopJobS_2002_1611 = _block("2002-1611", "fuse-terminal-block", 2, "gray", width 
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/jumper/p/2002-405
 TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
-    pins = {"p%d" % (i + 1): Pin(str(i + 1), Net) for i in range(5)},
+    pins = {"p%d" % (i + 1): str(i + 1) for i in range(5)},
     part = Part(kind = "jumper-bar", manufacturer = "WAGO", mpn = "2002-405",
         series = "TOPJOB S", colour = "light gray", ways = 5,
         width = mm(24.3), height = mm(4.1), depth = mm(19)),
@@ -221,7 +223,7 @@ TopJobS_2002_405 = ComponentType("wago.TopJobS_2002_405",
     doc = """5-way insulated jumper bar, commoning five adjacent 2002-series blocks.
 
     Pushed into the jumper slot of five blocks standing side by side, it makes
-    them one potential in the assignment 1-2-3-4-5. It is hardware in the
+    them one node in the assignment 1-2-3-4-5. It is hardware in the
     cabinet and a connection in the drawing at the same time: without it the
     blocks it spans are separate, and a drawing that shows them commoned
     without showing the bar has left out the part that does the commoning.

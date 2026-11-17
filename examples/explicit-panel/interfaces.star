@@ -1,4 +1,4 @@
-"""The potentials and connections this example's sheets share."""
+"""The nets and interfaces this example's sheets share."""
 Dc24 = net("electrical", netclass = "dc24v")
 Dc0 = net("electrical", netclass = "dc0v")
 Pe = net("electrical", netclass = "pe")

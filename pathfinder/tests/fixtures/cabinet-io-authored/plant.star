@@ -44,13 +44,13 @@ cab = CabinetModule(name = "CAB-IO", supply = supply)
 # Every field cable and its circuit-to-core assignment is named here, because
 # which core carries which conductor is a decision, not a consequence.
 W101 = Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = cab.temperature,
-    core_map = {"p": "1", "n": "2"}, length = mm(4200))
+    conductor_map = {"p": "1", "n": "2"}, length = mm(4200))
 W102 = Cable(name = "W102", ITF = Loop420, A = pressure, B = cab.pressure,
-    core_map = {"p": "1", "n": "2"}, length = mm(3600))
+    conductor_map = {"p": "1", "n": "2"}, length = mm(3600))
 W103 = Cable(name = "W103", ITF = DigitalOut24V, A = coil, B = cab.valve,
-    core_map = {"out": "1", "ret": "2"}, length = mm(2800))
+    conductor_map = {"out": "1", "ret": "2"}, length = mm(2800))
 W104 = Cable(name = "W104", ITF = DigitalIn24V, A = position, B = cab.position,
-    core_map = {"feed": "1", "sig": "2"}, length = mm(2900))
+    conductor_map = {"feed": "1", "sig": "2"}, length = mm(2900))
 
 # Stated constraints are checks. The engine verifies what it implements and
 # reports the rest as unverified, never as passed: nothing here computes a

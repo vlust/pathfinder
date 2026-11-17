@@ -10,8 +10,8 @@ inside the cabinet, where the manufacturers' pin numbers are, and the field
 knows only the cable and the block it lands on.
 
 The cabinet states no wire. Its policy, `lib/wiring.star`, derives thirteen
-wires from the potentials it states, lands each on the nearest free point
-of the measured layout, colours it by potential and ferrules each end as
+wires from the nets it states, lands each on the nearest free point
+of the measured layout, colours it by what its net carries and ferrules each end as
 its contact allows. The same cabinet wired by hand is the fixture
 `pathfinder/tests/fixtures/cabinet-io-authored`; one colour differs on
 purpose: the transmitter's lead is fed from the EL3054's +24 V point, so the
@@ -22,7 +22,7 @@ because the types carry the manufacturer's own table. X1.F1 is a fuse block
 whose two points are separate. X1.J, a jumper bar, is what makes X1.N1 to
 X1.N5 one 0 V rail, so it is in the drawing and on the bill.
 
-Not said here: the EtherCAT topology (an RJ45 port is not one potential), and
+Not said here: the EtherCAT topology (an RJ45 port is not one node), and
 the strip's end plates and marking strips, which are not selected. The end
 cap states no height, so whether the panel is clear is not known.
 """
@@ -61,13 +61,13 @@ cab = CabinetModule(name = "CAB-IO", supply = supply)
 # Every field cable and its circuit-to-core assignment is named here, because
 # which core carries which conductor is a decision, not a consequence.
 W101 = Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = cab.temperature,
-    core_map = {"p": "1", "n": "2"}, length = mm(4200))
+    conductor_map = {"p": "1", "n": "2"}, length = mm(4200))
 W102 = Cable(name = "W102", ITF = Loop420, A = pressure, B = cab.pressure,
-    core_map = {"p": "1", "n": "2"}, length = mm(3600))
+    conductor_map = {"p": "1", "n": "2"}, length = mm(3600))
 W103 = Cable(name = "W103", ITF = DigitalOut24V, A = coil, B = cab.valve,
-    core_map = {"out": "1", "ret": "2"}, length = mm(2800))
+    conductor_map = {"out": "1", "ret": "2"}, length = mm(2800))
 W104 = Cable(name = "W104", ITF = DigitalIn24V, A = position, B = cab.position,
-    core_map = {"feed": "1", "sig": "2"}, length = mm(2900))
+    conductor_map = {"feed": "1", "sig": "2"}, length = mm(2900))
 
 # Stated constraints are checks. The engine verifies what it implements and
 # reports the rest as unverified, never as passed: nothing here computes a

@@ -11,11 +11,11 @@ load("@hardware/cables.star", "HookupWire")
 load("@hardware/ferrules.star", "FERRULES")
 
 ControlWiring = WiringPolicy(
-    wire = HookupWire,
+    conductor = HookupWire,
     gauge = mm2(0.5),
     colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE"},
     default_colour = "WH",
-    # A potential that reaches several groups of points is wired as a star
+    # A net that reaches several groups of points is wired as a star
     # from the terminal block with the most free points.
     strategy = Star(hub = "terminal-block"),
     # A stranded end takes a ferrule from the generic DIN 46228 range; a

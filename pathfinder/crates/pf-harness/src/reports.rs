@@ -30,16 +30,15 @@ fn routed(route: &Route) -> Value {
 /// The connection table. `connections` is what has to be joined: each
 /// module net and the ports on it, with a fan-out left explicit, because a
 /// shared net does not say how it is wired. `conductors` is what joins them:
-/// one row per conductor, from what one end lands on to what the other does,
-/// and the run of its harness it takes where a formboard places it. A
-/// conductor that is part of another, the wire inside a wire with ferrules,
-/// is not a row of its own.
+/// one row per conductor or pipe, from what one end lands on to what the
+/// other does, and the run of its harness it takes where a formboard places
+/// it.
 pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harness]) -> Value {
     let index = design.index();
     let ports: BTreeMap<&str, &Port> = design.ports.iter().map(|p| (p.id.as_str(), p)).collect();
     let endpoint = |id: &str| {
         let port = ports[id];
-        json!({"port": port.id, "instance": port.instance, "pin": port.name})
+        json!({"port": port.id, "instance": port.instance, "name": port.name})
     };
     let mut on_net: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for port in &design.ports {
@@ -66,19 +65,25 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
         })
         .collect();
     let end = |end: &End| {
-        json!({"end": end.name, "net": end.net,
+        json!({"end": end.name, "at": end.at, "net": end.net,
             "lands": end.lands.iter().map(|id| endpoint(id)).collect::<Vec<_>>()})
     };
+    let types: BTreeMap<&str, Option<&str>> = (design.connections.iter())
+        .map(|c| (c.id.as_str(), c.ty.as_deref()))
+        .collect();
     let routes = routes(harnesses);
     let conductors: Vec<_> = conductors
         .iter()
         .map(|conductor| {
-            let instance = index.instance(&conductor.instance);
-            let mut row = json!({"conductor": conductor.instance,
-                "type": instance.and_then(|i| i.ty.as_deref()),
+            let mut row = json!({"conductor": conductor.id,
+                "designator": conductor.designator, "by": conductor.by,
+                "type": types.get(conductor.id.as_str()).copied().flatten(),
                 "from": end(&conductor.a), "to": end(&conductor.b),
                 "attributes": conductor.attributes});
-            if let Some(route) = routes.get(conductor.instance.as_str()) {
+            if let Some(cable) = &conductor.cable {
+                row["cable"] = json!(cable);
+            }
+            if let Some(route) = routes.get(conductor.id.as_str()) {
                 row["route"] = routed(route);
             }
             row
@@ -87,25 +92,41 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
     json!({"connections": connections, "conductors": conductors})
 }
 
-/// Material lengths explicitly authored on purchased instances: a cable, a
-/// wire, a tube, a sleeve. A cable is cut once, so its cores, which repeat
-/// its length, are not rows of their own. Beside each cut is the run its
-/// harness's formboard gives it, where there is one; no allowance is
-/// inferred from either.
+/// Material lengths on purchased things: a cable, a sleeve, and every
+/// conductor and pipe that is not one of a cable's. A cable is cut once, so
+/// its conductors, which repeat its length, are not rows of their own.
+/// Beside each cut is the run its harness's formboard gives it, where there
+/// is one; no allowance is inferred from either.
 pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
     let routes = routes(harnesses);
-    let rows: Vec<_> = design
+    let route = |row: &mut Value, id: &str| {
+        if let Some(route) = routes.get(id) {
+            row["route"] = routed(route);
+        }
+    };
+    let mut rows: Vec<_> = design
         .instances
         .iter()
         .filter_map(|instance| {
             let length = instance.attributes.get("length")?;
             let part = aspect::<Part>(instance, "part").ok().flatten()?;
             let mut row = json!({"instance": instance.path, "part": part, "length": length});
-            if let Some(route) = routes.get(instance.path.as_str()) {
-                row["route"] = routed(route);
-            }
+            route(&mut row, &instance.path);
             Some(row)
         })
         .collect();
+    for connection in design.connections.iter().filter(|c| c.cable.is_none()) {
+        let (Some(length), Some(part)) = (
+            connection.attributes.get("length"),
+            connection.aspects.get("part"),
+        ) else {
+            continue;
+        };
+        let mut row = json!({"connection": connection.id,
+            "designator": connection.designator.as_deref().unwrap_or(connection.name()),
+            "part": part, "length": length});
+        route(&mut row, &connection.id);
+        rows.push(row);
+    }
     json!(rows)
 }

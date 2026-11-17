@@ -1,3 +1,3 @@
 Sensor=Module('rtd.star')
 sensor=Sensor(name='TT')
-Component('card',pins={'1':sensor.rtd.p})
+Component('card',ports={'1':sensor.rtd.p})

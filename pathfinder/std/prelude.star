@@ -13,8 +13,8 @@ load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Ha
      _require = "require", _Part = "Part")
 
 # The two domains as net types: a type where one is declared (`io(Net)`, a
-# pin, an interface field), a constructor where one is made (`pe = Net()`).
-"""The electrical net type, `net("electrical")`: a pin, an io or an
+# port, an interface field), a constructor where one is made (`pe = Net()`).
+"""The electrical net type, `net("electrical")`: a port, an io or an
 interface field declared `Net` is electrical, and `Net()` makes a net.
 """
 Net = net("electrical")

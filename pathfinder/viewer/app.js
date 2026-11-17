@@ -3,7 +3,7 @@
  * The state lives here, and the drawings and the inspector read it through one
  * context object. That is what lets the schematic and the loom be two drawings
  * of one design: switching between them changes which renderer runs, never
- * which hardware is selected or which potential is being followed.
+ * which hardware is selected or which node is being followed.
  */
 "use strict";
 (() => {
@@ -70,12 +70,12 @@
   // A drawing keeps its place on the paper whichever domain it shows.
   const viewportKey = () => `${scope}|${view}|${drawingSnapshot || "current"}`;
   let shownViewport = null;
-  // Following a potential is the viewer's one highlight: it marks the
-  // potential on every sheet at once. Hardware is selected, which changes
+  // Following a node is the viewer's one highlight: it marks the
+  // node on every sheet at once. Hardware is selected, which changes
   // what the panel describes; a selection highlights only where it is on one
-  // potential (a wire, a terminal), and a part on several leaves the
+  // node (a wire, a terminal), and a part on several leaves the
   // highlight to the reader, so a drawing never lights up on its own.
-  let highlightNets = new Set(), highlightPorts = new Set(), highlightConductors = new Set();
+  let highlightNets = new Set(), highlightPorts = new Set(), highlightConnections = new Set();
   let highlightInstances = new Set(), followed = null;
   let highlightSnapshot = "current", generation = 0, zoom = 1, shownZoom = 1, settleZoom, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4, SIDEBAR_MIN = 280;
@@ -98,7 +98,7 @@
     const states=ids.map(id=>mark(kind,id));
     return states.includes("added") ? "added" : states.includes("removed") ? "removed" : states.includes("changed") ? "changed" : "";
   }
-  const edgeState = edge => stateOf("instances",edge.conductors) || stateOf("nets",edge.nets) ||
+  const edgeState = edge => stateOf("connections",edge.connections) || stateOf("nets",edge.nets) ||
     stateOf("nodes",edge.nets.map(n=>current.netNode.get(n)?.id || old?.netNode.get(n)?.id));
   // The nearest assembly around some hardware that has authored a layout: the
   // one that can say where this piece of it runs.
@@ -145,7 +145,7 @@
     get view() { return view; },
     get freshness() { return freshness; },
     get lastDrawing() { return lastDrawing; },
-    get highlight() { return {nets: highlightNets, ports: highlightPorts, conductors: highlightConductors,
+    get highlight() { return {nets: highlightNets, ports: highlightPorts, connections: highlightConnections,
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor,
@@ -160,7 +160,7 @@
         selected: selected.kind === "none" ? "" : selected.kind === "instances" ? selected.id : `${selected.kind}:${selected.id}`,
         followed: followed || "", ...data});
       // One attribute carries the trace to the stylesheet, which is what lets
-      // the sheet stand back as a whole while the potential stands forward.
+      // the sheet stand back as a whole while the node stands forward.
       if (followed) $("canvas").dataset.following = "true"; else delete $("canvas").dataset.following;
       renderBottomBar();
     },
@@ -203,11 +203,6 @@
     if (selected.kind === "boundary") return merged.boundaries.get(selected.id)?.scope || scope;
     if (selected.kind === "section") return selected.scope;
     if (selected.kind === "mounting") return selected.scope;
-    if (selected.kind === "connection") {
-      const socket = lastProjection?.sockets.get(selected.edge?.a);
-      const box = socket && !socket.box.startsWith("@boundary") && !socket.box.startsWith("junction:") ? socket.box : scope;
-      return selected.edge?.carrier || box;
-    }
     const record = merged[selected.kind]?.get(selected.id);
     return selected.kind === "instances" ? selected.id : record?.instance || record?.owner ||
       merged.ports.get(record?.ports?.[0])?.instance;
@@ -276,13 +271,14 @@
     }));
   }
   function renderSearch() {
-    const matches = PF.search(merged, $("search").value).filter(one => one.kind === "instances");
+    const matches = PF.search(merged, $("search").value);
     $("results").replaceChildren(...matches.slice(0,100).map(({kind,id}) => {
       const item = el("li");
       const record = merged[kind].get(id);
       const result = button(undefined, () => pick(kind,id), "search-result");
-      result.dataset.resultId = id; result.title = id;
-      const name = kind === "instances" ? id.split("/").at(-1) : record.name || id;
+      result.dataset.resultId = id; result.dataset.resultKind = kind; result.title = id;
+      const name = kind === "instances" ? id.split("/").at(-1) : kind === "connections" ? PF.connectionName(merged, id)
+        : PF.netName(merged, id);
       const parent = kind === "instances" ? record.parent : record.owner;
       result.append(el("span", name, "result-name"), el("span", parent || "", "result-context"), badge(kind,id));
       item.appendChild(result); return item;
@@ -291,57 +287,54 @@
   function snapshotFor(kind, id) { return drawingSnapshot==="previous" && old?.[kind]?.has(id) ? old : mark(kind,id) === "removed" ? old : current; }
   // The drawing at rest: nothing followed, nothing standing back.
   function resetTrace() {
-    highlightNets = new Set(); highlightPorts = new Set(); highlightConductors = new Set();
+    highlightNets = new Set(); highlightPorts = new Set(); highlightConnections = new Set();
     highlightInstances = new Set(); followed = null;
   }
-  // Following a potential: everything the node reaches, wherever it goes. A
-  // conductor belongs to it only when both its ends are on the node, because a
-  // wire that leaves the potential is not part of it. Which hardware is on it
-  // is derived rather than stated — a piece of hardware is on the potential
-  // because one of its contacts or one of its conductors is, never because of
-  // what it is called.
+  // Following a node: everything it reaches, wherever it goes, and every
+  // connection that builds one of its nets. Which hardware is on it is
+  // derived rather than stated — a piece of hardware is on the node because
+  // one of its ports is, never because of what it is called.
   function nodeHighlight(idx, nets) {
     highlightSnapshot = idx === old ? "previous" : "current";
-    highlightNets = new Set(); highlightPorts = new Set(); highlightConductors = new Set();
+    highlightNets = new Set(); highlightPorts = new Set(); highlightConnections = new Set();
     highlightInstances = new Set();
     for (const net of nets) {
       const node = idx.netNode.get(net);
-      for (const n of node?.nets || []) highlightNets.add(n);
+      for (const n of node?.nets || [net]) highlightNets.add(n);
       for (const p of node?.ports || []) highlightPorts.add(p);
     }
-    for (const conductor of idx.conductors.values())
-      if (highlightNets.has(conductor.a.net) && highlightNets.has(conductor.b.net)) highlightConductors.add(conductor.instance);
+    for (const net of highlightNets) for (const id of idx.netConnections.get(net) || []) highlightConnections.add(id);
     const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
     for (const id of highlightPorts) reach(idx.ports.get(id)?.instance);
-    for (const path of highlightConductors) reach(path);
+    for (const id of highlightConnections) reach(idx.conductors.get(id)?.cable);
     followed = highlightNets.size ? nets[0] || null : null;
   }
   // A selection names one thing, and changes what the sidebar shows and
   // which thing the drawing marks. It never moves the drawing: the scope,
   // the view and the domain stay as they are. A link in a table row selects
-  // this way, and carries the row's potential with it: that potential is
+  // this way, and carries the row's node with it: that node is
   // highlighted, so its row is marked in the table the selection opens.
   function select(kind, id, net = null) {
     if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
     selected = {kind, id};
     renderDetail(); renderCanvas();
   }
-  // The one potential a thing is on, as the nets to highlight: a conductor's,
-  // or a component's whose every pin is on one. Anything on several
-  // potentials, or on none, has no one to highlight.
-  function potentialOf(idx, path) {
-    const conductor = idx.conductors.get(path);
-    if (conductor) return conductor.a?.net ? [conductor.a.net] : null;
-    if (idx.instances.get(path)?.kind !== "component") return null;
+  // The one node a thing is on, as the nets to highlight: a net's, a
+  // connection's, or a component's whose every port is on one. Anything on
+  // several nodes, or on none, has no one to highlight.
+  function nodeOf(idx, kind, path) {
+    if (kind === "nets") return idx.nets.has(path) ? [path] : null;
+    if (kind === "connections") return idx.connections.get(path)?.net ? [idx.connections.get(path).net] : null;
+    if (kind !== "instances" || idx.instances.get(path)?.kind !== "component") return null;
     const ports = idx.instancePorts.get(path) || [];
     const nodes = new Set(ports.map(port => port.net ? idx.netNode.get(port.net)?.id ?? port.net : `unconnected:${port.id}`));
     return ports.length && nodes.size === 1 && ports[0].net ? [ports[0].net] : null;
   }
   // A click on a thing in the drawing or the tree selects it, and highlights
-  // its potential when it is on exactly one. On several, the highlight is
+  // its node when it is on exactly one. On several, the highlight is
   // left as it was: the reader picks one from the Connections table.
   function pick(kind, id) {
-    const idx = snapshotFor(kind, id), nets = kind === "instances" ? potentialOf(idx, id) : null;
+    const idx = snapshotFor(kind, id), nets = nodeOf(idx, kind, id);
     if (nets) { nodeHighlight(idx, nets); renderTrace(); }
     selected = {kind, id};
     renderDetail(); if (nets) PFInspector.refreshHighlight(ctx); renderCanvas();
@@ -369,9 +362,9 @@
     selected = NOTHING;
     renderDetail(); renderCanvas();
   }
-  // Following a potential marks it in the drawing and names it in the bottom
-  // bar. The sidebar keeps showing what it showed, its rows on the potential
-  // marked. A row of a table and a contact in the picture follow this way.
+  // Following a node marks it in the drawing and names it in the bottom
+  // bar. The sidebar keeps showing what it showed, its rows on the node
+  // marked. A row of a table and a port in the picture follow this way.
   function followNet(id) {
     nodeHighlight(snapshotFor("nets", id), [id]);
     PFInspector.refreshHighlight(ctx); renderTrace(); renderCanvas();
@@ -383,7 +376,7 @@
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas();
   }
   // Changing the view changes the question, never the answer already found: the
-  // selection and the followed potential are the reader's place in the design.
+  // selection and the followed node are the reader's place in the design.
   function setView(name) {
     if (!Object.hasOwn(VIEWS, name) || !offered(name) || name === view) return;
     rememberViewport();
@@ -560,24 +553,11 @@
     renderCanvas();
   }
   $("stop").addEventListener("click",stopFollowing);
-  // The trace table: every contact on the followed potential, the only place
-  // the trace is listed. A row names a part, and clicking it selects that part.
+  // The trace table: every port on the followed node, the only place
+  // the trace is listed, as a port table. A port's name selects its part.
   function renderTrace() {
-    const idx = highlightSnapshot === "previous" ? old : current;
-    const rows = [...highlightPorts].map(id => idx?.ports.get(id)).filter(Boolean)
-      .filter(port => !idx.conductors.has(port.instance))
-      .sort((a, b) => a.instance.localeCompare(b.instance, undefined, {numeric: true}) ||
-        a.name.localeCompare(b.name, undefined, {numeric: true}));
     $("trace-name").textContent = followed ? netLabel(followed) : "";
-    const body = $("trace-rows");
-    body.replaceChildren(...rows.map(port => {
-      const tr = el("tr", undefined, "selectable");
-      tr.dataset.select = port.instance; tr.dataset.portId = port.id;
-      tr.append(el("td", port.instance.startsWith(design.root + "/") ? port.instance.slice(design.root.length + 1) : port.instance),
-        el("td", port.name), el("td", netLabel(port.net)));
-      tr.addEventListener("click", () => select("instances", port.instance));
-      return tr;
-    }));
+    $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...highlightPorts]));
   }
   // The sidebar's width: its left edge is dragged. At its narrowest a
   // Connections table still fits, its values wrapping; at its widest the

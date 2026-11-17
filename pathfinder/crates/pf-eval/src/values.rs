@@ -51,7 +51,7 @@ impl<'v> StarlarkValue<'v> for NetValue {
 
 /// The nets of one domain, as a type and as a constructor: `net("electrical")`
 /// is what std calls `Net`. As a type it declares an io, an interface field
-/// or a pin; called, it makes a net in the module being evaluated, named by
+/// or a port; called, it makes a net in the module being evaluated, named by
 /// its argument or by the top-level variable it is assigned to.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
@@ -114,8 +114,9 @@ impl<'v> StarlarkValue<'v> for NetType {
     }
 }
 
-/// One contact of a component. A port is wherever a net is wanted, because a
-/// connection is made at a contact.
+/// One port of a component: a pin in the electrical domain, a port in the
+/// fluidic one. A port is wherever a net is wanted, because a connection is
+/// made at a port.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
@@ -159,8 +160,79 @@ impl<'v> StarlarkValue<'v> for PortValue {
     }
 }
 
+/// One connection as a sheet holds it: its id, and the net it builds.
+#[derive(
+    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct ConnectionValue {
+    pub id: String,
+    pub net: NetValue,
+}
+starlark_simple_value!(ConnectionValue);
+
+impl fmt::Display for ConnectionValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "connection({})", self.id)
+    }
+}
+
+#[starlark_value(type = "connection")]
+impl<'v> StarlarkValue<'v> for ConnectionValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        match attribute {
+            "id" => Some(heap.alloc(self.id.as_str())),
+            "net" => Some(heap.alloc(self.net.clone())),
+            "a" | "b" => Some(heap.alloc(ConnectionEndValue {
+                id: format!("{}#{attribute}", self.id),
+            })),
+            _ => None,
+        }
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        ["id", "net", "a", "b"].map(str::to_owned).to_vec()
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other
+            .downcast_ref::<Self>()
+            .is_some_and(|other| other.id == self.id))
+    }
+}
+
+/// One end of a connection, `w1.a`: what a termination names when it names
+/// an end itself. Its id is the connection's, `#`, and the end.
+#[derive(
+    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct ConnectionEndValue {
+    pub id: String,
+}
+starlark_simple_value!(ConnectionEndValue);
+
+impl fmt::Display for ConnectionEndValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "end({})", self.id)
+    }
+}
+
+#[starlark_value(type = "connection_end")]
+impl<'v> StarlarkValue<'v> for ConnectionEndValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        (attribute == "id").then(|| heap.alloc(self.id.as_str()))
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        vec!["id".into()]
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other.downcast_ref::<Self>() == Some(self))
+    }
+}
+
 /// The ports of one component whose physical names share a prefix: `x.face`
-/// for pins `face.1` and `face.2`. A group is a set of contacts, keyed by what
+/// for ports `face.1` and `face.2`. A group is a set of ports, keyed by what
 /// follows the prefix, never a new object in the design.
 #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct PortGroupValue {
@@ -191,14 +263,10 @@ impl<'v> StarlarkValue<'v> for PortGroupValue {
 
     fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
         let key = index.unpack_str().ok_or_else(|| {
-            starlark::Error::new_other(anyhow!("contact designation must be a string"))
+            starlark::Error::new_other(anyhow!("port designation must be a string"))
         })?;
         self.get_attr(key, heap).ok_or_else(|| {
-            starlark::Error::new_other(anyhow!(
-                "{}: no contact {}.{key}",
-                self.component,
-                self.prefix
-            ))
+            starlark::Error::new_other(anyhow!("{}: no port {}.{key}", self.component, self.prefix))
         })
     }
 
@@ -212,7 +280,9 @@ pub(crate) struct ComponentValue {
     pub path: String,
     pub pins: BTreeMap<String, PortValue>,
     // Source-level names are views of the same physical ports, never new ports.
-    pub pin_aliases: BTreeMap<String, String>,
+    /// How a sheet reaches ports by another name: one port, or several
+    /// one net goes on. Views of the same ports, never new ones.
+    pub parameters: BTreeMap<String, Vec<String>>,
 }
 starlark_simple_value!(ComponentValue);
 
@@ -223,7 +293,7 @@ impl fmt::Display for ComponentValue {
 }
 
 impl ComponentValue {
-    /// The pins named `prefix.<rest>`, keyed by `<rest>`.
+    /// The ports named `prefix.<rest>`, keyed by `<rest>`.
     pub fn group(&self, prefix: &str) -> Option<PortGroupValue> {
         let lead = format!("{prefix}.");
         let ports: BTreeMap<_, _> = self
@@ -245,12 +315,23 @@ impl ComponentValue {
 #[starlark_value(type = "component")]
 impl<'v> StarlarkValue<'v> for ComponentValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        let physical = self
-            .pin_aliases
-            .get(attribute)
-            .map(String::as_str)
-            .unwrap_or(attribute);
-        if let Some(port) = self.pins.get(physical) {
+        match self.parameters.get(attribute).map(Vec::as_slice) {
+            Some([one]) => return self.pins.get(one).map(|port| heap.alloc(port.clone())),
+            Some(several) => {
+                return Some(
+                    heap.alloc(ParameterValue {
+                        component: self.path.clone(),
+                        name: attribute.to_owned(),
+                        ports: several
+                            .iter()
+                            .filter_map(|marking| self.pins.get(marking).cloned())
+                            .collect(),
+                    }),
+                )
+            }
+            None => {}
+        }
+        if let Some(port) = self.pins.get(attribute) {
             return Some(heap.alloc(port.clone()));
         }
         self.group(attribute).map(|group| heap.alloc(group))
@@ -259,7 +340,7 @@ impl<'v> StarlarkValue<'v> for ComponentValue {
     fn dir_attr(&self) -> Vec<String> {
         self.pins
             .keys()
-            .chain(self.pin_aliases.keys())
+            .chain(self.parameters.keys())
             .cloned()
             .collect()
     }
@@ -267,15 +348,53 @@ impl<'v> StarlarkValue<'v> for ComponentValue {
     fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
         let pin = index
             .unpack_str()
-            .ok_or_else(|| starlark::Error::new_other(anyhow!("pin name must be a string")))?;
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("port name must be a string")))?;
         self.get_attr(pin, heap)
-            .ok_or_else(|| starlark::Error::new_other(anyhow!("{}: unknown pin {pin}", self.path)))
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("{}: unknown port {pin}", self.path)))
     }
 }
 
-/// A pin left open on purpose. Given for a pin, it makes the fresh net the
-/// pin would get anyway and records that nobody forgot it. Its domain is the
-/// pin's; a hand-written component with no declared domains says which.
+/// A parameter of a component that reaches several ports one net goes on,
+/// `x.p` for a distribution block's clamps. Where a net is wanted it is
+/// their net; as a conductor's end it is one of them with no conductor yet.
+#[derive(
+    Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
+)]
+pub(crate) struct ParameterValue {
+    pub component: String,
+    pub name: String,
+    pub ports: Vec<PortValue>,
+}
+starlark_simple_value!(ParameterValue);
+
+impl fmt::Display for ParameterValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "parameter({}.{})", self.component, self.name)
+    }
+}
+
+#[starlark_value(type = "parameter")]
+impl<'v> StarlarkValue<'v> for ParameterValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        match attribute {
+            "net" => self.ports.first().map(|port| heap.alloc(port.net.clone())),
+            "component" => Some(heap.alloc(self.component.as_str())),
+            _ => None,
+        }
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        vec!["net".into(), "component".into()]
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other.downcast_ref::<Self>() == Some(self))
+    }
+}
+
+/// A port left open on purpose. Given for a port, it makes the fresh net the
+/// port would get anyway and records that nobody forgot it. Its domain is the
+/// port's; a hand-written component with no declared domains says which.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]

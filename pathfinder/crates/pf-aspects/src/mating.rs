@@ -27,7 +27,7 @@ pub enum HousingRole {
 
 /// A measured value in the unit it was supplied in. Units are never converted:
 /// numerical equivalence between two units does not prove that a commercial
-/// wire size is approved for a contact specified in the other.
+/// wire size is approved for a crimp contact specified in the other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Quantity {
@@ -41,13 +41,13 @@ pub struct Quantity {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Face {
-    /// The component's own pins on this face, by name.
+    /// The component's own ports on this face, by name.
     pub ports: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gender: Option<Gender>,
-    /// Circuit field to contact designation, as allocated.
+    /// Circuit field to port designation, as allocated.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pinout: BTreeMap<String, String>,
+    pub allocation: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,11 +87,11 @@ impl Face {
 
     fn check(&self) -> Result<(), String> {
         if self.ports.is_empty() {
-            return Err("a mating face names at least one pin".into());
+            return Err("a mating face names at least one port".into());
         }
         let mut seen = std::collections::BTreeSet::new();
         if let Some(pin) = self.ports.iter().find(|pin| !seen.insert(pin.as_str())) {
-            return Err(format!("pin {pin} is on the face twice"));
+            return Err(format!("port {pin} is on the face twice"));
         }
         if self.cavities.is_empty() {
             let named = self.correspondence.keys().next();
@@ -103,7 +103,7 @@ impl Face {
         }
         if self.cavities.len() != self.ports.len() {
             return Err(format!(
-                "{} cavities for {} face pins; a face has one cavity per pin, in order",
+                "{} cavities for {} face ports; a face has one cavity per port, in order",
                 self.cavities.len(),
                 self.ports.len()
             ));
@@ -117,9 +117,9 @@ impl Face {
     }
 }
 
-/// The `mating` aspect. Written with one face as `{"face": [pins], ...}` and
+/// The `mating` aspect. Written with one face as `{"face": [ports], ...}` and
 /// with several, a bulkhead connector's two sides, as `{"faces": [{"ports":
-/// [pins], ...}, ...]}`.
+/// [ports], ...}, ...]}`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mating {
     pub faces: Vec<Face>,
@@ -143,7 +143,7 @@ impl TryFrom<&Value> for Mating {
             let mut one = record.clone();
             let ports = one
                 .remove("face")
-                .ok_or_else(|| fail("a mating aspect needs `face`, the pins that mate".into()))?;
+                .ok_or_else(|| fail("a mating aspect needs `face`, the ports that mate".into()))?;
             one.insert("ports".into(), ports);
             vec![Face::deserialize(Value::Object(one)).map_err(|error| fail(error.to_string()))?]
         };
@@ -167,7 +167,7 @@ pub struct Mate {
 
 /// Mated pairs: two faces of different components whose ports sit on exactly
 /// the same module nets. The derivation keys on face ports, so a housing with
-/// a net of its own that joins several contacts still mates. A face nothing
+/// a net of its own that joins several ports still mates. A face nothing
 /// else shares, or one three components share, forms no pair.
 pub fn mates(design: &Design) -> Result<Vec<Mate>, AspectError> {
     let nets: BTreeMap<&str, &str> = design
@@ -221,4 +221,63 @@ pub fn mates(design: &Design) -> Result<Vec<Mate>, AspectError> {
         .collect();
     mates.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(mates)
+}
+
+/// The tool mate connections are derived by.
+pub const MATING: &str = "mating";
+
+/// One connection built by `mate` per pair of mated ports: the ports of two
+/// mated faces that are on one net. Owned by the lowest module that holds
+/// both connectors, named after the first port, and derived, so a build
+/// makes them again from the faces.
+pub fn mate_connections(design: &Design, mates: &[Mate]) -> Vec<pf_ir::Connection> {
+    let net_of: BTreeMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    let index = design.index();
+    let mut out = vec![];
+    for mate in mates {
+        let [first, second] = &mate.faces[..] else {
+            continue;
+        };
+        let (a, b) = (&mate.connectors[0], &mate.connectors[1]);
+        // The lowest module holding both connectors.
+        let mut owner = index.instance(a).and_then(|i| i.parent.clone());
+        while let Some(path) = owner.clone() {
+            if pf_ir::within(b, &path) {
+                break;
+            }
+            owner = index.instance(&path).and_then(|i| i.parent.clone());
+        }
+        let Some(owner) = owner else { continue };
+        for port in first {
+            let Some(net) = net_of.get(port.as_str()) else {
+                continue;
+            };
+            let Some(other) = second.iter().find(|p| net_of.get(p.as_str()) == Some(net)) else {
+                continue;
+            };
+            let relative = port
+                .strip_prefix(&format!("{owner}/"))
+                .unwrap_or(port)
+                .replace(':', "/");
+            let name = std::iter::once("mate".to_owned())
+                .chain(relative.split('/').map(pf_ir::escape))
+                .collect::<Vec<_>>()
+                .join(".");
+            let mut connection = pf_ir::Connection::new(
+                &owner,
+                &name,
+                net,
+                "mate",
+                pf_ir::End::Port(port.clone()),
+                pf_ir::End::Port(other.clone()),
+            );
+            connection.origin = Some(pf_ir::Provenance::Derived {
+                tool: MATING.into(),
+            });
+            out.push(connection);
+        }
+    }
+    out
 }

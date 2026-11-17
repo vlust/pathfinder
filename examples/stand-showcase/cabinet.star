@@ -5,9 +5,9 @@ continues to the terminal point that reads or drives it. The strip is where
 the field's names end and the cabinet's begin.
 
     Rail 1  K1 K2 K3 K4 K5 K6 K7
-    Rail 2  X1.1 … X1.12 | X1.PE X1.S1 X1.S3 | X1.F1 X1.L | X1.N1 … X1.N5
+    Rail 2  X1.1 … X1.12 | X1.PE X1.S3 | X1.F1 X1.L | X1.N1 … X1.N5
 
-The wires are derived from the potentials below by the project's wiring
+The conductors are derived from the nets below by the project's wiring
 policy; the panel is derived from the `Panel` at the end.
 """
 load("@pf/layout.star", "Gap", "Panel", "Rail", "Row")
@@ -18,6 +18,7 @@ load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2
      "TopJobS_2002_1401", "TopJobS_2002_1611", "TopJobS_2002_405")
 load("@hardware/phoenix.star", "IC4")
 load("@hardware/mechanical.star", "CabinetEnclosure")
+load("@hardware/electrical.star", "EarthStud")
 load("//lib/interfaces.star", "Dc0", "Dc24", "DigitalIn24V", "DigitalOut24V", "Dc24V", "Four", "Loop420", "Rtd2Wire")
 load("//lib/policies.star", "Layout", "Wiring")
 
@@ -25,13 +26,14 @@ supply = io("supply", Dc24V)
 analog = io("analog", Four)
 actuators = io("actuators", Four)
 auxiliary = io("auxiliary", Four)
-# The drain of each screened field cable lands on a PE block of its own.
+# Where each screened field cable's screen is earthed: W1's drain on an earth
+# stud, W3's lead on a PE block.
 analog_screen = io("analog_screen", Net)
 auxiliary_screen = io("auxiliary_screen", Net)
 
 Presentation(kind = "control cabinet", lens = "electrical")
 
-# --- Potentials ----------------------------------------------------------------
+# --- Nets ----------------------------------------------------------------------
 # The field circuits, named where they enter: each is the field side of a
 # block on strip X1.
 temperature = Rtd2Wire("temperature")
@@ -44,7 +46,7 @@ fused = Dc24("+24V-F")
 zero = Dc0("0V")
 # The three power contacts run the length of the block behind the terminals,
 # so every terminal that uses them sits on the same three nodes. PE reaches
-# them through the mounting rail, a mechanical bond stated as a potential.
+# them through the mounting rail, a mechanical bond stated as a net.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
 pe_rail = Net("PE-RAIL")
@@ -77,26 +79,29 @@ x1_10 = TopJobS_2002_1201("X1.10", p1 = temperature2.n, p2 = k2.ch2_n, purpose =
 x1_11 = TopJobS_2002_1201("X1.11", p1 = vent.out, p2 = k4.out2, purpose = "VV-202 coil")
 x1_12 = TopJobS_2002_1204("X1.12", p1 = vent.ret, p2 = k6.p2, purpose = "VV-202 coil return")
 
-# Protective earth, and the two screen drains, each on its own block. A ground
+# Protective earth, and W3's screen drain lead, each on its own block. A ground
 # block's foot bonds it to the rail.
 x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail, purpose = "protective earth")
-x1_s1 = TopJobS_2002_1207("X1.S1", p1 = analog_screen, rail = pe_rail, purpose = "W1 screen drain")
-x1_s3 = TopJobS_2002_1207("X1.S3", p1 = auxiliary_screen, rail = pe_rail, purpose = "W3 screen drain")
+x1_s3 = TopJobS_2002_1207("X1.S3", p1 = auxiliary_screen, rail = pe_rail, purpose = "W3 screen drain lead")
 
-# The fuse is the one block whose two points are not one potential, so the
+# W1's drain lands straight on the cabinet's earth stud, in a ring lug: a
+# 24 AWG drain is too thin for a ground block, which takes 22 AWG and up.
+EarthStud("PE1", PE = analog_screen, purpose = "W1 screen earth")
+
+# The fuse is the one block whose two points are not one node, so the
 # supply reaches the distribution block only through it.
 x1_f1 = TopJobS_2002_1611("X1.F1", p1 = supply.p, p2 = fused, purpose = "24 V DC control circuit fuse")
-x1_l = TopJobS_2002_1401("X1.L", p1 = fused, purpose = "+24 V distribution")
+x1_l = TopJobS_2002_1401("X1.L", p = fused, purpose = "+24 V distribution")
 
 # Five blue blocks made one 0 V rail by the jumper bar in their jumper slots;
 # the bar is placed with them and never listed on a rail. The supply's 0 V
-# arrives on the first; the coupler's 0 V is named on the second, and its
-# wires land wherever the rail has a free point.
-x1_n1 = TopJobS_2002_1204("X1.N1", p1 = supply.n, purpose = "0 V distribution")
-x1_n2 = TopJobS_2002_1204("X1.N2", p1 = zero, purpose = "0 V distribution")
-x1_n3 = TopJobS_2002_1204("X1.N3", purpose = "0 V distribution")
-x1_n4 = TopJobS_2002_1204("X1.N4", purpose = "0 V distribution")
-x1_n5 = TopJobS_2002_1204("X1.N5", purpose = "0 V distribution")
+# arrives on the first; every other clamp is put on the cabinet's 0 V, and
+# its wires land wherever the rail has a free point on it.
+x1_n1 = TopJobS_2002_1204("X1.N1", p1 = supply.n, p2 = zero, purpose = "0 V distribution")
+x1_n2 = TopJobS_2002_1204("X1.N2", p = zero, purpose = "0 V distribution")
+x1_n3 = TopJobS_2002_1204("X1.N3", p = zero, purpose = "0 V distribution")
+x1_n4 = TopJobS_2002_1204("X1.N4", p = zero, purpose = "0 V distribution")
+x1_n5 = TopJobS_2002_1204("X1.N5", p = zero, purpose = "0 V distribution")
 TopJobS_2002_405("X1.J", p1 = x1_n1.jumper, p2 = x1_n2.jumper, p3 = x1_n3.jumper,
     p4 = x1_n4.jumper, p5 = x1_n5.jumper)
 
@@ -136,7 +141,7 @@ Panel(
     Rail(
         Row(x1_1, x1_2, x1_3, x1_4, x1_5, x1_6, x1_7, x1_8, x1_9, x1_10, x1_11, x1_12),
         Gap(mm(10)),
-        Row(x1_pe, x1_s1, x1_s3),
+        Row(x1_pe, x1_s3),
         Gap(mm(10)),
         Row(x1_f1, x1_l),
         Gap(mm(10)),

@@ -24,24 +24,18 @@ load("@pf/terminations.star", "Ferrule", "terminate")
 load("@hardware/ferrules.star", "FERRULE_05")
 CORES = {"1": "BN", "2": "WH"}
 
-back = CTRL("x1_back")
-a_back = NODE("x2_back")
-b_back = NODE("x3_back")
-X1 = Connector(name = "X1", ITF = CTRL, face = ctrl, back = back, gender = "male", pinout = ctrl_pinout)
-X2 = Connector(name = "X2", ITF = NODE, face = a, back = a_back, gender = "male", pinout = node_pinout)
-X3 = Connector(name = "X3", ITF = NODE, face = b, back = b_back, gender = "male", pinout = node_pinout)
+X1 = Connector(name = "X1", ITF = CTRL, face = ctrl, gender = "male", pins = ctrl_pinout)
+X2 = Connector(name = "X2", ITF = NODE, face = a, gender = "male", pins = node_pinout)
+X3 = Connector(name = "X3", ITF = NODE, face = b, gender = "male", pins = node_pinout)
 
 # Each leg is its own cable, leaving the same connector. Nothing crimps them
 # together, so the two legs stay two separate sets of conductors.
-leg_a = NODE("leg_a", p = back.a_p, n = back.a_n)
-leg_b = NODE("leg_b", p = back.b_p, n = back.b_n)
-Cable(name = "W-A", ITF = NODE, A = leg_a, B = a_back, length = mm(900),
-      core_map = node_pinout, core_colours = CORES)
-Cable(name = "W-B", ITF = NODE, A = leg_b, B = b_back, length = mm(1300),
-      core_map = node_pinout, core_colours = CORES)
-leg_spare = NODE("leg_spare", p = back.s_p, n = back.s_n)
-Cable(name = "W-S", ITF = NODE, A = leg_spare, B = spare, length = mm(1100),
-      core_map = node_pinout, core_colours = CORES)
+Cable(name = "W-A", ITF = NODE, A = {"p": X1.a_p, "n": X1.a_n}, B = X2, length = mm(900),
+      conductor_map = node_pinout, conductor_colours = CORES)
+Cable(name = "W-B", ITF = NODE, A = {"p": X1.b_p, "n": X1.b_n}, B = X3, length = mm(1300),
+      conductor_map = node_pinout, conductor_colours = CORES)
+Cable(name = "W-S", ITF = NODE, A = {"p": X1.s_p, "n": X1.s_n}, B = spare, length = mm(1100),
+      conductor_map = node_pinout, conductor_colours = CORES)
 # The spare leg's ends are crimped into ferrules, ready to land.
 terminate(Ferrule(FERRULE_05, on = spare))
 

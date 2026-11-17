@@ -220,8 +220,8 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         let Some(described) = said.get(&defined.name) else {
             return false;
         };
-        let aspects = &described["aspects"];
-        defined.kind = if aspects.get("conductor").is_some() {
+        let by = described["type"]["by"].as_str();
+        defined.kind = if matches!(by, Some("conductor" | "pipe")) && described["kind"] != "cable" {
             Kind::Conductor
         } else if described["kind"] == "cable" {
             Kind::Cable

@@ -26,6 +26,12 @@ fn net_of<'a>(design: &'a Design, port: &str) -> &'a str {
     &design.ports.iter().find(|p| p.id == port).unwrap().net
 }
 
+fn connection<'a>(design: &'a Design, id: &str) -> &'a pf_ir::Connection {
+    (design.connections.iter())
+        .find(|c| c.id == id)
+        .unwrap_or_else(|| panic!("no connection {id}"))
+}
+
 fn node_of(design: &Design, port: &str) -> Vec<String> {
     let nodes = design.nodes().unwrap();
     let node = nodes.iter().find(|n| n.ports.iter().any(|p| p == port));
@@ -37,11 +43,10 @@ fn node_of(design: &Design, port: &str) -> Vec<String> {
 const DEVICE: &str = r#"
 load("@pf/components.star", "ComponentType", "Pin", "Attribute")
 Device = ComponentType("test.Device", pins = {
-    "p": Pin("1", Net, required = True, doc = "Supply contact"),
-    "n": Pin("2", Net),
-    "spare": Pin("3", Net, optional = True),
-    "service": Line,
-}, attributes = {"rating": Attribute(int, default = 24)},
+    "p": Pin("1", required = True, doc = "Supply pin"),
+    "n": "2",
+    "spare": Pin("3", optional = True),
+}, ports = ["service"], attributes = {"rating": Attribute(int, default = 24)},
     nets = [["1", "2"]], part = Part(kind = "device"), part_attributes = {"rating": "rating"},
     datasheet = "https://example.com/device.pdf",
     doc = """A device.
@@ -63,15 +68,15 @@ fn a_component_type_is_one_record_and_each_instance_one_component() {
     assert_eq!(
         graph.types["test.Device"],
         json!({
-            "pins": {
-                "1": {"domain": "electrical", "parameter": "p", "required": true, "doc": "Supply contact"},
+            "ports": {
+                "1": {"domain": "electrical", "parameter": "p", "required": true, "doc": "Supply pin"},
                 "2": {"domain": "electrical", "parameter": "n"},
                 "3": {"domain": "electrical", "parameter": "spare", "optional": true},
                 "service": {"domain": "fluidic"},
             },
             // The order the type declares its pins in, which a map keyed by
             // name does not keep.
-            "pin_order": ["1", "2", "3", "service"],
+            "port_order": ["1", "2", "3", "service"],
             "nets": [["1", "2"]],
             "attributes": {"rating": {"type": "int", "default": 24, "required": false, "allowed": null, "doc": ""}},
             "datasheet": "https://example.com/device.pdf",
@@ -117,7 +122,7 @@ fn named_parameters_produce_the_same_design_as_pin_maps() {
         "{DEVICE}\nDevice(\"D\", p = source, n = return_net, service = service)"
     ));
     let physical = build(&format!(
-        "{DEVICE}\nDevice(\"D\", pins = {{\"1\": source, \"2\": return_net, \"service\": service}})"
+        "{DEVICE}\nDevice(\"D\", pins = {{\"1\": source, \"2\": return_net}}, ports = {{\"service\": service}})"
     ));
     assert_eq!(named, physical);
     let graph = build(&format!(
@@ -127,7 +132,7 @@ b = Device("B", pins = {{"1": source}})
 _same = None if a.p == a["1"] and a.n == a["2"] else fail("alias created a different net")
 _fresh = None if a.n != b.n else fail("implicit nets leaked between instances")
 _names = None if "p" in dir(a) and "n" in dir(a) else fail("aliases missing from discovery")
-Component("Witness", pins = {{"p": a.p, "n": a.n, "physical": a["2"]}})
+Component("Witness", ports = {{"p": a.p, "n": a.n, "physical": a["2"]}})
 "#
     ));
     assert_eq!(graph.instances.len(), 4);
@@ -143,29 +148,39 @@ Component("Witness", pins = {{"p": a.p, "n": a.n, "physical": a["2"]}})
 }
 
 #[test]
-fn pin_parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
+fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
     for (call, expected) in [
         ("Device(\"D\", pp = source)", "unknown parameter pp"),
-        ("Device(\"D\")", "missing required pin p (physical 1)"),
+        ("Device(\"D\")", "missing required pin p (marked 1)"),
         (
             "Device(\"D\", pins = {\"1\": None})",
             "missing required pin p",
         ),
-        ("Device(\"D\", p = None)", "pin parameter p cannot be None"),
+        ("Device(\"D\", p = None)", "parameter p cannot be None"),
         (
             "Device(\"D\", p = source, n = None)",
-            "pin parameter n cannot be None",
+            "parameter n cannot be None",
         ),
-        ("Device(\"D\", p = service)", "pin 1 expects electrical"),
+        (
+            "Device(\"D\", p = service)",
+            "pin 1 expects a net, a pin or a parameter over several pins",
+        ),
         (
             "Device(\"D\", p = source, service = source)",
-            "pin service expects fluidic",
+            "port service expects a line, a port or a parameter over several ports",
         ),
         (
             "Device(\"D\", pins = {\"1\": source}, p = source)",
-            "supplied through both pins and p",
+            "pin 1 is given through both pins and p",
         ),
-        ("Device(\"D\", pins = {\"p\": source})", "unknown pin p"),
+        (
+            "Device(\"D\", pins = {\"p\": source})",
+            "\"p\" is not one of its pins",
+        ),
+        (
+            "Device(\"D\", pins = {\"service\": service})",
+            "\"service\" is not one of its pins",
+        ),
         (
             "Device(\"D\", p = source, rating = \"bad\")",
             "attribute rating expects int",
@@ -179,31 +194,35 @@ fn pin_parameters_reject_typos_conflicts_missing_connections_and_wrong_domains()
         let at = fails(&format!("{DEVICE}\n{call}"), expected);
         assert!(at.contains("plant.star:"), "{call}: {at}");
     }
-    let load = "load(\"@pf/components.star\", \"ComponentType\", \"Pin\", \"Attribute\")\n";
+    let load =
+        "load(\"@pf/components.star\", \"ComponentType\", \"Pin\", \"Port\", \"Attribute\")\n";
     for (definition, expected) in [
-        ("ComponentType(\"D\", pins = {\"p\": Pin(\"1\", Net), \"n\": Pin(\"1\", Net)})", "duplicate physical pin 1"),
-        ("ComponentType(\"D\", pins = {\"p\": Pin(\"1\", Net), \"physical_p\": Pin(\"p\", Net)})", "shadows physical pin p"),
-        ("ComponentType(\"D\", pins = {\"name\": Pin(\"1\", Net)})", "conflicting pin parameter name"),
-        ("ComponentType(\"D\", pins = {\"a.b\": Pin(\"1\", Net)})", "conflicting pin parameter a.b"),
-        ("ComponentType(\"D\", pins = {\"for\": Pin(\"1\", Net)})", "conflicting pin parameter for"),
-        ("ComponentType(\"D\", pins = {\"rating\": Pin(\"1\", Net)}, attributes = {\"rating\": Attribute(int)})", "conflicting pin parameter rating"),
-        ("Pin(\"\", Net)", "nonempty physical marking"),
-        ("Pin(\"1\", int)", "domain must be Net or Line"),
-        ("Pin(\"1\", Net, required = 1)", "must be bool"),
-        ("Pin(\"1\", Net, required = True, optional = True)", "both required and optional"),
-        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Line}, nets = [[\"a\", \"b\"]])", "a net cannot cross domains"),
-        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [[\"a\", \"z\"]])", "names pin \"z\", which the type does not declare"),
-        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [[\"a\"]])", "a net joins at least two pins"),
-        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net, \"c\": Net}, nets = [[\"a\", \"b\"], [\"b\", \"c\"]])", "is on two nets"),
-        ("ComponentType(\"D\", pins = {\"a\": Net, \"b\": Net}, nets = [{\"ports\": [\"a\", \"b\"], \"when\": 1}])", "a record with ports and a name"),
-        ("ComponentType(\"D\", pins = {\"a\": Line, \"b\": Line}, states = {\"open\": True})", "extra named parameter"),
-        ("ComponentType(\"D\", pins = {\"a\": Net}, links = [])", "extra named parameter"),
-        ("ComponentType(\"D\", pins = {}, attributes = {\"tag\": Attribute(str)})", "reserved component attribute: tag"),
-        ("ComponentType(\"D\", pins = {}, attributes = {\"n\": Attribute(int, default = \"x\")})", "attribute default does not match int"),
-        ("ComponentType(\"D\", pins = {}, datasheet = \"ftp://x\")", "datasheet must be an HTTP(S) URL"),
-        ("ComponentType(\"D\", pins = {}, part_attributes = {\"a\": \"a\"})", "part_attributes requires a part dictionary"),
-        ("ComponentType(\"D\", pins = {}, aspects = {\"cooling\": {}})", "needs a namespaced name"),
-        ("ComponentType(\" \", pins = {})", "component type needs a name"),
+        ("ComponentType(\"D\", pins = {\"p\": \"1\", \"n\": \"1\"})", "duplicate pin 1"),
+        ("ComponentType(\"D\", pins = {\"p\": \"1\", \"physical_p\": \"p\"})", "parameter p shadows the pin p"),
+        ("ComponentType(\"D\", pins = {\"name\": \"1\"})", "conflicting parameter name"),
+        ("ComponentType(\"D\", pins = {\"a.b\": \"1\"})", "conflicting parameter a.b"),
+        ("ComponentType(\"D\", pins = {\"for\": \"1\"})", "conflicting parameter for"),
+        ("ComponentType(\"D\", pins = {\"rating\": \"1\"}, attributes = {\"rating\": Attribute(int)})", "conflicting parameter rating"),
+        ("ComponentType(\"D\", pins = {\"a\": Port(\"1\")})", "pins holds electrical places; \"a\" is declared for another domain"),
+        ("ComponentType(\"D\", pins = {\"a\": 1})", "pin \"a\" is a marking, a list of markings, or Pin(...)"),
+        ("ComponentType(\"D\", pins = \"1\")", "pins is a list of markings or a dictionary of parameters"),
+        ("Pin(\"\")", "a pin needs a nonempty marking"),
+        ("Port(\"\")", "a port needs a nonempty marking"),
+        ("Pin(\"1\", required = 1)", "must be bool"),
+        ("Pin(\"1\", required = True, optional = True)", "both required and optional"),
+        ("ComponentType(\"D\", pins = [\"a\"], ports = [\"b\"], nets = [[\"a\", \"b\"]])", "a net cannot cross domains"),
+        ("ComponentType(\"D\", pins = [\"a\", \"b\"], nets = [[\"a\", \"z\"]])", "names \"z\", which the type does not declare"),
+        ("ComponentType(\"D\", pins = [\"a\", \"b\"], nets = [[\"a\"]])", "a net joins at least two ports"),
+        ("ComponentType(\"D\", pins = [\"a\", \"b\", \"c\"], nets = [[\"a\", \"b\"], [\"b\", \"c\"]])", "pin \"b\" is on two nets"),
+        ("ComponentType(\"D\", pins = [\"a\", \"b\"], nets = [{\"ports\": [\"a\", \"b\"], \"when\": 1}])", "a record with ports and a name"),
+        ("ComponentType(\"D\", ports = [\"a\", \"b\"], states = {\"open\": True})", "extra named parameter"),
+        ("ComponentType(\"D\", pins = [\"a\"], links = [])", "extra named parameter"),
+        ("ComponentType(\"D\", attributes = {\"tag\": Attribute(str)})", "reserved component attribute: tag"),
+        ("ComponentType(\"D\", attributes = {\"n\": Attribute(int, default = \"x\")})", "attribute default does not match int"),
+        ("ComponentType(\"D\", datasheet = \"ftp://x\")", "datasheet must be an HTTP(S) URL"),
+        ("ComponentType(\"D\", part_attributes = {\"a\": \"a\"})", "part_attributes requires a part dictionary"),
+        ("ComponentType(\"D\", aspects = {\"cooling\": {}})", "needs a namespaced name"),
+        ("ComponentType(\" \")", "component type needs a name"),
     ] {
         fails(&format!("{load}{definition}"), expected);
     }
@@ -213,14 +232,14 @@ fn pin_parameters_reject_typos_conflicts_missing_connections_and_wrong_domains()
 fn a_type_carries_its_drawings_once_and_an_instance_references_them() {
     let graph = build(
         r#"
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Port")
 load("@pf/drawing.star", "symbol", "representation")
 load("@pf/symbols.star", "Valve", "Coil")
 face = representation("test.face", kind = "mating-face", size = (10, 10),
     draw = [{"d": "M 0 0 L 10 0 L 10 10 L 0 10 Z", "fill": "surface"}, "M 1 1 L 2 2"],
-    regions = {"1": {"circle": (3, 5, 2)}, "two": {"contact": "2", "rect": (6, 3, 3, 4), "label": "B"}},
+    regions = {"1": {"circle": (3, 5, 2)}, "two": {"port": "2", "rect": (6, 3, 3, 4), "label": "B"}},
     landmarks = {"key": {"label": "Key", "at": (5, 0)}}, source = "authored")
-V = ComponentType("test.Valve", pins = {"a": Line, "b": Line, "1": Net, "2": Net},
+V = ComponentType("test.Valve", pins = ["1", "2"], ports = ["a", "b"],
     symbol = {"fluidic": Valve, "electrical": Coil(A1 = "1", A2 = "2")}, representations = [face])
 V("V1")
 V("V2")
@@ -243,8 +262,8 @@ Presentation(kind = "skid", symbol = Box(**{"in": "feed"}))
     );
     assert_eq!(
         view["regions"],
-        json!([{"id": "1", "contact": "1", "shape": "circle", "cx": 3, "cy": 5, "r": 2},
-               {"id": "two", "contact": "2", "shape": "rect", "x": 6, "y": 3, "width": 3, "height": 4, "label": "B"}])
+        json!([{"id": "1", "port": "1", "shape": "circle", "cx": 3, "cy": 5, "r": 2},
+               {"id": "two", "port": "2", "shape": "rect", "x": 6, "y": 3, "width": 3, "height": 4, "label": "B"}])
     );
     // The instance says which drawings it uses and how anchors are bound;
     // the geometry is the type's, written once.
@@ -270,11 +289,11 @@ Presentation(kind = "skid", symbol = Box(**{"in": "feed"}))
 
     let load = "load(\"@pf/components.star\", \"ComponentType\")\nload(\"@pf/drawing.star\", \"symbol\", \"representation\")\nload(\"@pf/symbols.star\", \"Valve\")\n";
     for (source, expected) in [
-        ("ComponentType(\"T\", pins = {\"x\": Net}, symbol = Valve(a = \"y\"))", "binds anchor a to \"y\", which is not one of this component's pins"),
+        ("ComponentType(\"T\", pins = [\"x\"], symbol = Valve(a = \"y\"))", "binds anchor a to \"y\", which is not one of this component's ports"),
         ("Valve(c = \"x\")", "pf.valve has no anchor \"c\"; it declares a, b"),
-        ("Valve(a = 1)", "must be bound to a contact name"),
-        ("ComponentType(\"T\", pins = {\"x\": Net}, symbol = {\"thermal\": Valve})", "unknown symbol view \"thermal\""),
-        ("ComponentType(\"T\", pins = {\"x\": Net}, symbol = 3)", "symbol must be a symbol() value"),
+        ("Valve(a = 1)", "must be bound to a port name"),
+        ("ComponentType(\"T\", pins = [\"x\"], symbol = {\"thermal\": Valve})", "unknown symbol view \"thermal\""),
+        ("ComponentType(\"T\", pins = [\"x\"], symbol = 3)", "symbol must be a symbol() value"),
         ("symbol(\"a b\", size = (1, 1), draw = [\"M 0 0\"], anchors = {})", "symbol name must be"),
         ("symbol(\"s\", size = (0, 1), draw = [\"M 0 0\"], anchors = {})", "symbol width must be 0 to 2000"),
         ("symbol(\"s\", size = (1, 1), draw = [], anchors = {})", "draw needs 1 to 64 paths"),
@@ -285,7 +304,7 @@ Presentation(kind = "skid", symbol = Box(**{"in": "feed"}))
         ("representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"], regions = {\"1\": {}})", "needs exactly one of circle or rect"),
         ("representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"], regions = {\"1\": {\"circle\": (0, 0, 1), \"side\": 1}})", "undeclared field \"side\""),
         ("representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"], landmarks = {\"k\": {\"label\": \"K\", \"at\": (2, 2)}})", "landmark k lies outside the view"),
-        ("v = representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"])\nComponentType(\"T\", pins = {}, representations = [v, v])", "is attached to this component twice"),
+        ("v = representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"])\nComponentType(\"T\", representations = [v, v])", "is attached to this component twice"),
     ] {
         fails(&format!("{load}{source}"), expected);
     }
@@ -301,81 +320,85 @@ far = Field()
 "#;
 
 #[test]
-fn a_generic_cable_is_a_module_of_core_components() {
+fn a_generic_cable_is_one_part_and_a_connection_per_conductor() {
     let graph = build(&format!(
-        "{FIELD}\nCable(\"W1\", ITF = Field, A = back, B = far, length = mm(1800), core_map = PINS,\n    core_colours = {{\"1\": \"WH\", \"2\": \"BN\", \"3\": \"GN\"}}, tag = \"W-1\")"
-    ));
+        "{FIELD}\nComponent(\"B1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n, \"3\": back.rtd_p}})\n\
+         f1 = Component(\"F1\", ports = {{\"1\": None, \"2\": None, \"3\": None}})\n\
+         Cable(\"W1\", ITF = Field, A = back, B = {{\"loop_p\": f1[\"1\"], \"loop_n\": f1[\"2\"], \"rtd_p\": f1[\"3\"]}},\n\
+         length = mm(1800), conductor_map = PINS,\n    conductor_colours = {{\"1\": \"WH\", \"2\": \"BN\", \"3\": \"GN\"}}, tag = \"W-1\")"
+    ))
+    .design;
     let cable = graph.instance("plant/W1").unwrap();
-    assert_eq!(cable.ty.as_deref(), Some("@pf/Cable.star"));
+    assert_eq!(cable.kind, pf_ir::InstanceKind::Component);
+    assert_eq!(cable.ty.as_deref(), Some("pf.Cable"));
+    assert!(!graph.ports.iter().any(|p| p.instance == "plant/W1"));
     assert_eq!(
         cable.attributes["length"],
         json!({"value": 1800, "unit": "mm"})
     );
     assert_eq!(cable.attributes["tag"], "W-1");
     assert_eq!(cable.aspects["part"]["kind"], "cable");
-    assert_eq!(cable.aspects["part"]["spec"]["cores"], 3);
+    assert_eq!(cable.aspects["part"]["spec"]["conductors"], 3);
     assert!(cable.aspects["part"]["spec"].get("colour_scheme").is_none());
     assert_eq!(
         cable.aspects["presentation"],
-        json!({"kind": "cable", "purpose": "3 cores, PUR jacket"})
+        json!({"kind": "cable", "purpose": "3 conductors, PUR jacket"})
     );
-    // The cable's io is the caller's nets: nothing of its own is in between.
-    assert_eq!(cable.io["A.loop_p"], "plant/net:back.loop_p");
-    assert_eq!(cable.io["B.rtd_p"], "plant/net:far.rtd_p");
-    // A core is named by its allocation and carries its own identity.
-    let core = graph.instance("plant/W1/2").unwrap();
-    assert_eq!(core.ty.as_deref(), Some("pf.Core"));
+    // A conductor is named by its allocation and names its cable.
+    let two = connection(&graph, "plant/connection:W1.2");
+    assert_eq!(two.designator.as_deref(), Some("W1/2"));
+    assert_eq!(two.cable.as_deref(), Some("plant/W1"));
+    assert_eq!(two.by, "conductor");
     assert_eq!(
-        core.attributes,
+        two.attributes,
         serde_json::from_value(
             json!({"colour": "BN", "gauge": {"value": 0.5, "unit": "mm2"},
             "circuit": "loop_n", "length": {"value": 1800, "unit": "mm"}})
         )
         .unwrap()
     );
-    assert_eq!(net_of(&graph, "plant/W1/2:a"), "plant/net:back.loop_n");
-    assert_eq!(
-        node_of(&graph, "plant/W1/2:a"),
-        ["plant/W1/2:a", "plant/W1/2:b"]
-    );
-    assert_eq!(graph.types["pf.Core"]["nets"], json!([["a", "b"]]));
+    // End A was given a net with one pin, which it lands on; end B a pin
+    // given nothing, which joins that net.
+    assert_eq!(two.a.port(), Some("plant/B1:2"));
+    assert_eq!(two.net, "plant/net:back.loop_n");
+    assert_eq!(two.b.port(), Some("plant/F1:2"));
 
-    // With no allocation a core is named after its circuit, and a cable with
-    // no stated colours names the scheme it borrowed.
-    let graph = build(&format!("{FIELD}\nCable(\"W1\", ITF = Field, A = back, B = far, shield = \"braid\", aS = Net(\"pe\"))"));
-    let cores: Vec<_> = graph
-        .instances
-        .iter()
-        .filter(|i| i.path.starts_with("plant/W1/"))
-        .map(|i| i.name())
-        .collect();
-    assert_eq!(cores, ["S", "loop_n", "loop_p", "rtd_p"]);
+    // With no allocation a conductor is named after its circuit, and a
+    // cable with no stated colours names the scheme it borrowed.
+    let graph = build(&format!(
+        "{FIELD}\nx = Component(\"X\", ports = {{\"1\": None, \"2\": None, \"3\": None, \"pe\": None}})\n\
+         y = Component(\"Y\", ports = {{\"1\": None, \"2\": None, \"3\": None}})\n\
+         Cable(\"W1\", ITF = Field, A = {{\"loop_p\": x[\"1\"], \"loop_n\": x[\"2\"], \"rtd_p\": x[\"3\"]}},\n\
+         B = {{\"loop_p\": y[\"1\"], \"loop_n\": y[\"2\"], \"rtd_p\": y[\"3\"]}}, shield = \"braid\", aS = x.pe)"
+    ))
+    .design;
+    let names: Vec<_> = graph.connections.iter().map(|c| c.name()).collect();
+    assert_eq!(names, ["W1.S", "W1.loop_n", "W1.loop_p", "W1.rtd_p"]);
     assert_eq!(
         graph.instance("plant/W1").unwrap().aspects["part"]["spec"]["colour_scheme"],
         "DIN 47100"
     );
     assert_eq!(
-        graph.instance("plant/W1/loop_p").unwrap().attributes["colour"],
+        connection(&graph, "plant/connection:W1.loop_p").attributes["colour"],
         "WH"
     );
-    // The screen is one more conductor, with ends of its own.
-    let screen = graph.instance("plant/W1/S").unwrap();
-    assert_eq!(screen.ty.as_deref(), Some("pf.Screen"));
+    // The screen is one more conductor; its far end, given nothing, is free.
+    let screen = connection(&graph, "plant/connection:W1.S");
     assert_eq!(screen.attributes["layers"], json!(["braid"]));
-    assert_eq!(net_of(&graph, "plant/W1/S:a"), "plant/net:pe");
-    assert_eq!(net_of(&graph, "plant/W1/S:b"), "plant/net:W1.bS");
+    assert_eq!(screen.a.port(), Some("plant/X:pe"));
+    assert_eq!(screen.b, pf_ir::End::Free);
 
     for (call, expected) in [
         (
-            "Cable(\"W\", ITF = Field, A = back, B = far, core_map = PINS)",
-            "allocated cable needs core_colours for every physical core",
+            "Cable(\"W\", ITF = Field, A = back, B = far, conductor_map = PINS)",
+            "allocated cable needs conductor_colours for every physical conductor",
         ),
         (
-            "Cable(\"W\", ITF = Field, A = back, B = far, core_colours = {})",
-            "core_colours requires core_map",
+            "Cable(\"W\", ITF = Field, A = back, B = far, conductor_colours = {})",
+            "conductor_colours requires conductor_map",
         ),
         (
-            "Cable(\"W\", ITF = Field, A = back, B = far, core_map = {\"loop_p\": \"1\"})",
+            "Cable(\"W\", ITF = Field, A = back, B = far, conductor_map = {\"loop_p\": \"1\"})",
             "allocation must cover every interface field exactly once",
         ),
         (
@@ -402,9 +425,9 @@ fn a_generic_cable_is_a_module_of_core_components() {
 #[test]
 fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
     let graph = build(&format!(
-        "{FIELD}\nx10 = Connector(\"X10\", ITF = Field, face = face, back = back, gender = \"female\", pinout = PINS)\n\
-         Connector(\"X1\", ITF = Field, face = face, back = far, gender = \"male\", pinout = PINS, tag = \"P1\")\n\
-         Component(\"K\", pins = {{\"a\": x10.back[\"3\"], \"b\": x10[\"face.1\"]}})"
+        "{FIELD}\nx10 = Connector(\"X10\", ITF = Field, face = face, back = back, gender = \"female\", pins = PINS)\n\
+         Connector(\"X1\", ITF = Field, face = face, back = far, gender = \"male\", pins = PINS, tag = \"P1\")\n\
+         Component(\"K\", ports = {{\"a\": x10.back[\"3\"], \"b\": x10[\"face.1\"]}})"
     ));
     let x10 = graph.instance("plant/X10").unwrap();
     assert_eq!(x10.ty.as_deref(), Some("pf.Connector"));
@@ -416,7 +439,7 @@ fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
     assert_eq!(graph.instance("plant/X1").unwrap().attributes["tag"], "P1");
     let mating: Mating = aspect(x10, "mating").unwrap().unwrap();
     assert_eq!(mating.faces[0].ports, ["face.1", "face.2", "face.3"]);
-    assert_eq!(mating.faces[0].pinout["rtd_p"], "3");
+    assert_eq!(mating.faces[0].allocation["rtd_p"], "3");
     let own: Vec<_> = graph
         .nets
         .iter()
@@ -436,35 +459,36 @@ fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
     assert_eq!(pairs.len(), 1);
     assert_eq!(pairs[0].connectors, ["plant/X1", "plant/X10"]);
     assert_eq!(pairs[0].nets.len(), 3);
-    // One circuit through the pair: both contacts and what is behind them.
+    // One circuit through the pair: both pins and what is behind them.
     assert_eq!(node_of(&graph, "plant/X10:face.3").len(), 5);
 
     for (call, expected) in [
         ("Connector(\"X\", ITF = Field, face = face, back = back, gender = \"plug\")", "connector gender must be male or female"),
         ("Connector(\"X\", ITF = Field, face = Net(\"n\"), back = back, gender = \"male\")", "interface mismatch for face of X"),
-        ("Connector(\"X\", ITF = Field, face = face, back = back, gender = \"male\", pinout = {\"loop_p\": \"1\", \"loop_n\": \"1\", \"rtd_p\": \"2\"})", "duplicate physical designation: 1"),
+        ("Connector(\"X\", ITF = Field, face = face, back = back, gender = \"male\", pins = {\"loop_p\": \"1\", \"loop_n\": \"1\", \"rtd_p\": \"2\"})", "duplicate physical designation: 1"),
     ] {
         fails(&format!("{FIELD}\n{call}"), expected);
     }
 }
 
 const CABLES: &str = r#"
-load("@pf/harness.star", "CableType", "Core")
-Pair = CableType("test.Pair", pin_names = {"a1": "A.1", "a2": "A.2", "b1": "B.1", "b2": "B.2", "aS": "A.S", "bS": "B.S"},
-    cores = {"1": Core("WHBU", awg(24)), "2": Core("BUWH", awg(24), insulation = mm(1.2))},
+load("@pf/harness.star", "CableType", "Conductor")
+Pair = CableType("test.Pair", parameters = {"a1": "A.1", "a2": "A.2", "b1": "B.1", "b2": "B.2", "aS": "A.S", "bS": "B.S"},
+    conductors = {"1": Conductor("WHBU", awg(24)), "2": Conductor("BUWH", awg(24), insulation = mm(1.2))},
     pairs = {"P1": ["1", "2"]},
-    screens = {"S": {"cores": ["1", "2"], "layers": ["foil"], "drain": "D", "drain_gauge": awg(24)}},
+    screens = {"S": {"encloses": ["1", "2"], "layers": ["foil"], "drain": "D", "drain_gauge": awg(24)}},
     jacket = "PVC", part = {"manufacturer": "Acme", "mpn": "P-2"}, datasheet = "https://example.com/p2.pdf")
-Wire = CableType("test.Wire", cores = {"1": Core("RD", mm2(0.5), insulation = mm(1.6))}, part = {"kind": "wire"})
-x = Component("X", pins = {"1": None, "2": None, "pe": None})
+Wire = CableType("test.Wire", conductors = {"1": Conductor("RD", mm2(0.5), insulation = mm(1.6))}, part = {"kind": "conductor"})
+x = Component("X", ports = {"1": None, "2": None, "pe": None})
 "#;
 
 #[test]
-fn a_cable_product_is_a_module_of_cores_with_its_screen_and_drain_on_one_junction() {
+fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
     let graph = build(&format!(
-        "{CABLES}\nw = Pair(\"W1\", length = mm(2500), a1 = x[\"1\"], b2 = x[\"2\"], aS = x.pe)\n\
-         Component(\"Y\", pins = {{\"far\": w.B[\"1\"], \"screen\": w.B.S}})"
-    ));
+        "{CABLES}\ny = Component(\"Y\", ports = {{\"far\": None, \"screen\": None}})\n\
+         w = Pair(\"W1\", length = mm(2500), a1 = x[\"1\"], b1 = y.far, b2 = x[\"2\"], aS = x.pe, bS = y.screen)"
+    ))
+    .design;
     let cable = graph.instance("plant/W1").unwrap();
     assert_eq!(cable.aspects["part"]["type"], "test.Pair");
     assert_eq!(cable.aspects["part"]["mpn"], "P-2");
@@ -474,87 +498,72 @@ fn a_cable_product_is_a_module_of_cores_with_its_screen_and_drain_on_one_junctio
     );
     assert_eq!(
         cable.aspects["presentation"]["purpose"],
-        "2 cores, screened, PVC jacket"
+        "2 conductors, screened, PVC jacket"
     );
-    let children: Vec<_> = graph
-        .instances
-        .iter()
-        .filter(|i| i.path.starts_with("plant/W1/"))
-        .map(|i| i.name())
-        .collect();
-    assert_eq!(children, ["1", "2", "D", "S"]);
-    let core = graph.instance("plant/W1/2").unwrap();
-    assert_eq!(core.attributes["pair"], "P1");
+    // One connection per conductor that lands anywhere; the drain is no
+    // connection of its own: it is landed as its screen.
+    let names: Vec<_> = graph.connections.iter().map(|c| c.name()).collect();
+    assert_eq!(names, ["W1.1", "W1.2", "W1.S"]);
+    let two = connection(&graph, "plant/connection:W1.2");
+    assert_eq!(two.attributes["pair"], "P1");
     assert_eq!(
-        core.attributes["insulation"],
+        two.attributes["insulation"],
         json!({"value": 1.2, "unit": "mm"})
     );
+    assert_eq!(two.attributes["gauge"], json!({"value": 24, "unit": "AWG"}));
+    // End A of conductor 2 was given nothing: a free end.
+    assert_eq!(two.a, pf_ir::End::Free);
+    assert_eq!(two.b.port(), Some("plant/X:2"));
+    let screen = connection(&graph, "plant/connection:W1.S");
+    assert_eq!(screen.attributes["drain"], "D");
     assert_eq!(
-        core.attributes["gauge"],
+        screen.attributes["gauge"],
         json!({"value": 24, "unit": "AWG"})
     );
-    let drain = graph.instance("plant/W1/D").unwrap();
-    assert_eq!(drain.ty.as_deref(), Some("pf.Core"));
+    // Two free pins: the conductor implies their net.
+    assert_eq!(screen.net, "plant/net:W1.S");
     assert_eq!(
-        (&drain.attributes["colour"], &drain.attributes["shield"]),
-        (&json!("SN"), &json!("S"))
+        node_of(&graph, "plant/X:pe"),
+        ["plant/X:pe", "plant/Y:screen"]
     );
-    // Landing the drain is landing the screen end: both are on that net.
-    assert_eq!(net_of(&graph, "plant/W1/S:a"), "plant/net:X.pe");
-    assert_eq!(net_of(&graph, "plant/W1/D:a"), "plant/net:X.pe");
-    // The far end of the screen is at earth potential and landed on nothing
-    // but what the sheet put there.
-    let earth = node_of(&graph, "plant/X:pe");
-    assert_eq!(
-        earth,
-        [
-            "plant/W1/D:a",
-            "plant/W1/D:b",
-            "plant/W1/S:a",
-            "plant/W1/S:b",
-            "plant/X:pe",
-            "plant/Y:screen"
-        ]
-    );
-    // An end nobody landed still has a net, named after the cable and the end.
-    assert_eq!(net_of(&graph, "plant/W1/2:a"), "plant/net:W1.A.2");
-    assert_eq!(net_of(&graph, "plant/Y:far"), "plant/net:W1.B.1");
     // The pairs are insulated from each other.
-    assert_eq!(
-        node_of(&graph, "plant/X:1"),
-        ["plant/W1/1:a", "plant/W1/1:b", "plant/X:1", "plant/Y:far"]
-    );
+    assert_eq!(node_of(&graph, "plant/X:1"), ["plant/X:1", "plant/Y:far"]);
 
     // A conductor end with no parameter is reached by its physical name.
     let graph = build(&format!(
-        "{CABLES}\nPair(\"W1\", length = mm(10), pins = {{\"A.1\": x[\"1\"]}})"
+        "{CABLES}\nPair(\"W1\", length = mm(10), ends = {{\"A.1\": x[\"1\"]}})"
     ));
-    assert_eq!(net_of(&graph, "plant/W1/1:a"), "plant/net:X.1");
+    assert_eq!(
+        connection(&graph, "plant/connection:W1.1").a.port(),
+        Some("plant/X:1")
+    );
 
     for (call, expected) in [
         ("Pair(\"W\", a1 = x[\"1\"])", "length must be positive mm"),
         ("Pair(\"W\", length = mm(0))", "length must be positive mm"),
         ("Pair(\"W\", length = mm(1), aD = x.pe)", "unknown parameter aD; expected a1, a2, aS, b1, b2, bS"),
-        ("Pair(\"W\", length = mm(1), pins = {\"A.D\": x.pe})", "unknown conductor end A.D"),
-        ("Pair(\"W\", length = mm(1), pins = {\"A.1\": x.pe}, a1 = x.pe)", "supplied through both pins and a1"),
-        ("CableType(\"T\", cores = {})", "a cable needs at least one core"),
-        ("CableType(\"T\", cores = {\"1\": Core(\"RD\", mm2(1))}, pairs = {\"P\": [\"1\", \"1\"]})", "two distinct cores"),
-        ("CableType(\"T\", cores = {\"1\": Core(\"RD\", mm2(1)), \"2\": Core(\"BK\", mm2(1))}, screens = {\"S\": {\"cores\": [\"9\"], \"layers\": [\"foil\"]}})", "must identify the cores it encloses"),
-        ("CableType(\"T\", cores = {\"1\": Core(\"RD\", mm2(1)), \"2\": Core(\"BK\", mm2(1))}, screens = {\"S\": {\"cores\": [\"1\"], \"layers\": [\"paper\"]}})", "screen layers must be foil or braid"),
-        ("CableType(\"T\", cores = {\"1\": Core(\"RD\", mm2(1)), \"2\": Core(\"BK\", mm2(1))}, pin_names = {\"x\": \"A.9\"})", "unknown conductor end"),
-        ("CableType(\"T\", cores = {\"1\": Core(\"RD\", mm2(1)), \"S\": Core(\"BK\", mm2(1))}, screens = {\"S\": {\"cores\": [\"1\"], \"layers\": [\"foil\"]}})", "duplicate cable conductor: S"),
-        ("Core(\"RD\", mm(1))", "core gauge must be positive mm2 or a valid AWG size"),
-        ("Core(\"??\", mm2(1))", "??"),
+        ("Pair(\"W\", length = mm(1), ends = {\"A.D\": x.pe})", "unknown conductor end A.D"),
+        ("Pair(\"W\", length = mm(1), ends = {\"A.1\": x.pe}, a1 = x.pe)", "supplied through both ends and a1"),
+        ("CableType(\"T\", conductors = {})", "a cable needs at least one conductor"),
+        ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1))}, pairs = {\"P\": [\"1\", \"1\"]})", "two distinct conductors"),
+        ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1)), \"2\": Conductor(\"BK\", mm2(1))}, screens = {\"S\": {\"encloses\": [\"9\"], \"layers\": [\"foil\"]}})", "must identify the conductors it encloses"),
+        ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1)), \"2\": Conductor(\"BK\", mm2(1))}, screens = {\"S\": {\"encloses\": [\"1\"], \"layers\": [\"paper\"]}})", "screen layers must be foil or braid"),
+        ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1)), \"2\": Conductor(\"BK\", mm2(1))}, parameters = {\"x\": \"A.9\"})", "unknown conductor end"),
+        ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1)), \"S\": Conductor(\"BK\", mm2(1))}, screens = {\"S\": {\"encloses\": [\"1\"], \"layers\": [\"foil\"]}})", "duplicate cable conductor: S"),
+        ("Conductor(\"RD\", mm(1))", "conductor gauge must be positive mm2 or a valid AWG size"),
+        ("Conductor(\"??\", mm2(1))", "??"),
     ] {
         fails(&format!("{CABLES}\n{call}"), expected);
     }
 }
 
 #[test]
-fn a_single_wire_is_one_component_with_one_net() {
-    let graph = build(&format!("{CABLES}\nw = Wire(\"W5\", a = x[\"1\"], b = x[\"2\"], length = mm(900), tag = \"5\")\nWire(\"W6\", length = mm(100))"));
-    let wire = graph.instance("plant/W5").unwrap();
-    assert_eq!(wire.kind, pf_ir::InstanceKind::Component);
+fn a_single_conductor_is_one_connection_and_no_part() {
+    let graph = build(&format!(
+        "{CABLES}\nw = Wire(\"W5\", a = x[\"1\"], b = x[\"2\"], length = mm(900), tag = \"5\")\nWire(\"W6\", a = x.pe, length = mm(100))"
+    ));
+    assert!(graph.instance("plant/W5").is_none());
+    let wire = connection(&graph, "plant/connection:W5");
     assert_eq!(wire.ty.as_deref(), Some("test.Wire"));
     assert_eq!(
         wire.attributes,
@@ -562,17 +571,17 @@ fn a_single_wire_is_one_component_with_one_net() {
             "insulation": {"value": 1.6, "unit": "mm"}, "length": {"value": 900, "unit": "mm"}, "tag": "5"}))
         .unwrap()
     );
-    assert_eq!(wire.aspects["part"]["kind"], "wire");
+    assert_eq!(wire.aspects["part"]["kind"], "conductor");
+    assert_eq!(node_of(&graph, "plant/X:1"), ["plant/X:1", "plant/X:2"]);
     assert_eq!(
-        node_of(&graph, "plant/W5:a"),
-        ["plant/W5:a", "plant/W5:b", "plant/X:1", "plant/X:2"]
+        connection(&graph, "plant/connection:W6").b,
+        pf_ir::End::Free
     );
-    assert_eq!(net_of(&graph, "plant/W6:b"), "plant/net:W6.b");
     fails(
-        &format!("{CABLES}\nWire(\"W\", length = mm(1), colour = \"BK\")"),
+        &format!("{CABLES}\nWire(\"W\", a = x.pe, length = mm(1), colour = \"BK\")"),
         "extra named parameter",
     );
-    fails(&format!("{CABLES}\nCableType(\"T\", cores = {{\"1\": Core(\"RD\", mm2(1))}}, pin_names = {{\"x\": \"A.1\"}})"), "it takes no pin_names");
+    fails(&format!("{CABLES}\nCableType(\"T\", conductors = {{\"1\": Conductor(\"RD\", mm2(1))}}, parameters = {{\"x\": \"A.1\"}})"), "it takes no parameters");
 }
 
 #[test]
@@ -586,7 +595,7 @@ fn a_module_states_requirements_and_nobody_passes_one_unchecked() {
         .unwrap()
         .unwrap();
     assert_eq!(stated.0.len(), 3);
-    assert_eq!(stated.0[0].at, ["plant/W1", "plant/X"]);
+    assert_eq!(stated.0[0].at, ["plant/connection:W1", "plant/X"]);
     assert_eq!(
         stated.0[0].params["limit"],
         json!({"value": 5000, "unit": "mm"})
@@ -605,7 +614,7 @@ fn a_module_states_requirements_and_nobody_passes_one_unchecked() {
         ),
         (
             "require(\"c\", at = \"plant/X\")",
-            "takes components, modules, ports, port groups, or nets; got string",
+            "takes components, modules, ports, port groups, nets or connections; got string",
         ),
     ] {
         fails(&format!("{CABLES}\n{call}"), expected);
@@ -616,11 +625,11 @@ fn a_module_states_requirements_and_nobody_passes_one_unchecked() {
 fn the_mating_helpers_write_the_aspect_and_drop_what_the_contact_net_already_says() {
     let graph = build(
         r#"
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 def housing(role, key):
     return ComponentType("test.H.%s.%s" % (role, key),
-        pins = {"face1": Pin("face.1", Net), "back1": Pin("back.1", Net)},
+        pins = {"face1": "face.1", "back1": "back.1"},
         nets = [{"name": "1", "ports": ["face.1", "back.1"]}],
         mating = Mating(face = ["face.1"], family = "demo", role = role, key = key, cavities = ["1"],
             mates_with = [face_id("demo", "receptacle" if role == "plug" else "plug", key)],
@@ -638,7 +647,7 @@ housing("receptacle", "A")("X4", face1 = m)
     let face = &mating.faces[0];
     assert_eq!(face.id().as_deref(), Some("demo/plug/B"));
     assert_eq!(face.mates_with, ["demo/receptacle/B"]);
-    // What the contact takes is the type's, on the pin behind the cavity,
+    // What the crimp contact takes is the type's, on the pin behind the cavity,
     // under its physical name.
     let tables = landings(&graph).unwrap();
     let landing = &tables["test.H.plug.B"]["back.1"];
@@ -650,7 +659,7 @@ housing("receptacle", "A")("X4", face1 = m)
     assert_eq!(mates(&graph).unwrap().len(), 1);
     let load = "load(\"@pf/specs.star\", \"Form\", \"Landing\", \"Mating\", \"face_id\")\nload(\"@pf/components.star\", \"ComponentType\")\n";
     for (source, expected) in [
-        ("Mating(face = [])", "needs the list of pins that mate"),
+        ("Mating(face = [])", "needs the list of ports that mate"),
         ("Mating(face = [\"a\", \"a\"])", "on the mating face twice"),
         (
             "Mating(face = [\"a\"], role = \"socket\")",
@@ -662,10 +671,10 @@ housing("receptacle", "A")("X4", face1 = m)
         ),
         (
             "Mating(face = [\"a\", \"b\"], cavities = [\"1\"])",
-            "one cavity per pin",
+            "one cavity per port",
         ),
         (
-            "Mating(face = [\"a\"], cavities = [\"1\"], contacts = {})",
+            "Mating(face = [\"a\"], cavities = [\"1\"], ports = {})",
             "extra named parameter",
         ),
         (
@@ -679,8 +688,8 @@ housing("receptacle", "A")("X4", face1 = m)
         ),
         ("Form(\"glue\")", "termination must be one of"),
         (
-            "ComponentType(\"t\", pins = {\"a\": Net}, landing = {\"b\": Landing()})",
-            "landing names pin b, which the type does not have",
+            "ComponentType(\"t\", pins = [\"a\"], landing = {\"b\": Landing()})",
+            "landing names port b, which the type does not have",
         ),
         (
             "face_id(\"demo\", \"socket\")",
@@ -702,7 +711,7 @@ fn rejection_fixtures_keep_diagnostics_and_source_locations() {
         ),
         (
             "cross-domain.star",
-            "cannot join fluidic pin",
+            "cannot join fluidic port",
             "cross-domain.star:3:",
         ),
         (
@@ -721,9 +730,9 @@ fn rejection_fixtures_keep_diagnostics_and_source_locations() {
             "missing-config.star:1:",
         ),
         (
-            "representation-contact.star",
-            "not one of this component's pins",
-            "representation-contact.star:8:",
+            "representation-port.star",
+            "not one of this component's ports",
+            "representation-port.star:8:",
         ),
         (
             "representation-geometry.star",

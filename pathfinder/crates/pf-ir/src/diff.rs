@@ -16,6 +16,7 @@ pub struct DesignDiff {
     pub instances: Changes,
     pub ports: Changes,
     pub nets: Changes,
+    pub connections: Changes,
 }
 
 fn changes<T: PartialEq>(before: &[T], after: &[T], key: impl Fn(&T) -> &str) -> Changes {
@@ -40,12 +41,13 @@ fn changes<T: PartialEq>(before: &[T], after: &[T], key: impl Fn(&T) -> &str) ->
     }
 }
 
-/// Compare the three records of two designs. Record kinds stay separate so
+/// Compare the four records of two designs. Record kinds stay separate so
 /// an instance and a net cannot mask each other.
 pub fn diff(before: &Design, after: &Design) -> DesignDiff {
     DesignDiff {
         instances: changes(&before.instances, &after.instances, |x| &x.path),
         ports: changes(&before.ports, &after.ports, |x| &x.id),
         nets: changes(&before.nets, &after.nets, |x| &x.id),
+        connections: changes(&before.connections, &after.connections, |x| &x.id),
     }
 }

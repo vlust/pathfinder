@@ -4,21 +4,21 @@ manufacturer states about it.
 These record what a manufacturer states, in the units it states it. Nothing
 here is inferred: two housings are a pair as products because a record says
 they mate and says how their cavities correspond, never because they have the
-same number of contacts or opposite genders. A contact accepts a wire because
+same number of ports or opposite genders. A port accepts a wire because
 its accepted sizes say so, never because two numbers in different unit
 systems happen to be close.
 
 Which two connectors are a pair as wired is not stated at all. It is derived:
-two faces whose pins sit on the same nets are mated. Which wire sits in which
-cavity is derived the same way, from the contact's own net: its mating end is
+two faces whose ports sit on the same nets are mated. Which wire sits in which
+cavity is derived the same way, from the port's own net: its mating end is
 on the face, and what shares a net with its other end is the wire.
 
 What is absent is absent. An empty accepted-size list means nobody has said,
 which a check reports as insufficient information rather than as a pass.
 
-What a contact takes is a `Landing`, stated per pin on the component type.
+What a port takes is a `Landing`, stated per port on the component type.
 It is the same record for a terminal block's clamping point as for a crimp
-contact, so the check and the choice of ferrule read one fact.
+port, so the check and the choice of ferrule read one fact.
 """
 
 _ROLES = ["plug", "receptacle"]
@@ -96,7 +96,7 @@ opposed to one nobody stated.
 UNLIMITED = "unlimited"
 
 def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms = [], source = None):
-    """What one pin takes, as its manufacturer states it, in its own units.
+    """What one port takes, as its manufacturer states it, in its own units.
 
     A terminal block's clamping point and the crimp contact behind a connector
     cavity are both a landing: the check that verifies a wire and the pass that
@@ -109,7 +109,7 @@ def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms =
       insulation: the (smallest, largest) diameter a crimp barrel closes over,
         or `UNLIMITED` for a clamp that takes any; left out, nobody has said.
       strip: the strip length, or its (shortest, longest) range, in mm.
-      conductors: how many separate conductors the pin takes.
+      conductors: how many separate conductors the port takes.
       forms: the ways an end may be finished to land here, `Form(...)`.
       source: where the figures came from: a page, a table.
 
@@ -141,25 +141,25 @@ def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms =
 
 def Mating(face, family = None, role = None, key = None, shell = None, cavities = [],
            mates_with = [], correspondence = {}, gender = None,
-           pinout = {}, source = None):
+           allocation = {}, source = None):
     """One mating face of a connector, as the `mating` aspect records it.
 
     A check requires both housings to state the pairing, because a pairing only
-    one side agrees with is not a pairing. What the contact in each cavity
-    takes is the type's landing table, on the pin behind the cavity; a cavity
-    with none has no contact anybody specified.
+    one side agrees with is not a pairing. What the port in each cavity
+    takes is the type's landing table, on the port behind the cavity; a cavity
+    with none has no port anybody specified.
 
     Args:
-      face: the pins that meet the other connector.
+      face: the ports that meet the other connector.
       family: the connector family, as its manufacturer names it.
       role: `plug` or `receptacle`.
       key: the keying, where the family has several.
       shell: the shell size or style.
-      cavities: the housing's cavities, one per face pin, in the same order.
+      cavities: the housing's cavities, one per face port, in the same order.
       mates_with: face identities, `face_id(...)`, this housing is stated to mate.
       correspondence: this housing's cavity to the cavity it meets there.
       gender: `male` or `female`.
-      pinout: the contact designations a generic housing was allocated.
+      allocation: the port designations a generic housing was allocated.
       source: where the statement came from.
 
     Examples:
@@ -170,10 +170,10 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
         correspondence = {"1": "1", "2": "2"})
     ```
     """
-    if type(face) != "list" or not face or not all([type(pin) == "string" and pin for pin in face]):
-        fail("a mating face needs the list of pins that mate")
-    if len(face) != len({pin: True for pin in face}):
-        fail("a pin is on the mating face twice")
+    if type(face) != "list" or not face or not all([type(port) == "string" and port for port in face]):
+        fail("a mating face needs the list of ports that mate")
+    if len(face) != len({port: True for port in face}):
+        fail("a port is on the mating face twice")
     if family != None and (type(family) != "string" or not family.strip()):
         fail("a mating family is a nonempty name")
     if role != None and role not in _ROLES:
@@ -185,7 +185,7 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
     if len(cavities) != len({cavity: True for cavity in cavities}):
         fail("duplicate cavity in the layout")
     if cavities and len(cavities) != len(face):
-        fail("a face has one cavity per pin, in the same order")
+        fail("a face has one cavity per port, in the same order")
     if type(mates_with) != "list" or not all([type(id) == "string" for id in mates_with]):
         fail("mates_with must be a list of face identities")
     for cavity in correspondence:
@@ -197,7 +197,7 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
         if value != None:
             stated[name] = value
     for name, value in [("cavities", cavities), ("mates_with", mates_with),
-                        ("correspondence", correspondence), ("pinout", pinout)]:
+                        ("correspondence", correspondence), ("allocation", allocation)]:
         if value:
             stated[name] = value
     return stated

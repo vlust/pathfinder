@@ -13,11 +13,11 @@ whose contacts only pass through does not declare them, because it does not
 use them.
 
 What is deliberately absent: the two RJ45 ports on the coupler. An EtherCAT
-port is eight conductors and a screen, not one potential, and nothing here
+port is eight conductors and a screen, not one node, and nothing here
 states their pinout. The E-bus that carries the terminals' own communication
 is internal to the block and is not a wired connection either.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/representations.star", "terminal_face")
 
@@ -31,9 +31,9 @@ _READING_ORDER = ["1", "5", "2", "6", "3", "7", "4", "8"]
 
 # Every EtherCAT Terminal carries the same three power contacts along the
 # block, behind the terminal points. They are one contact each: the knife
-# passes straight through, so the terminals on a rail sit at one potential.
+# passes straight through, so the terminals on a rail sit at one node.
 def _power_contacts():
-    return {"pc_24v": Pin("+24 V", Net), "pc_0v": Pin("0 V", Net), "pc_pe": Pin("PE", Net)}
+    return {"pc_24v": "+24 V", "pc_0v": "0 V", "pc_pe": "PE"}
 
 # The power contacts join the next terminal by mounting it, never by a wire.
 _POWER_CONTACTS = ["+24 V", "0 V", "PE"]
@@ -57,12 +57,12 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
               nets = [], housing = _HOUSING, order = _READING_ORDER):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
-    `points` maps a pin parameter to the terminal point it lands on, which is
+    `points` maps a parameter to the terminal point it lands on, which is
     the manufacturer's connection table read the other way round.
     """
-    pins = {parameter: Pin(point, Net) for parameter, point in points.items()}
+    ports = {parameter: point for parameter, point in points.items()}
     return ComponentType("beckhoff." + mpn,
-        pins = pins | (_power_contacts() if contacts else {}),
+        pins = ports | (_power_contacts() if contacts else {}),
         # The width is the housing's, which is what the terminal takes of
         # the rail.
         part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn,
@@ -83,8 +83,8 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
 # names rather than invented numbers.
 EK1100 = ComponentType("beckhoff.EK1100",
     pins = {
-        "us_p": Pin("Us +24 V", Net), "us_n": Pin("Us 0 V", Net),
-        "up_p": Pin("Up +24 V", Net), "up_n": Pin("Up 0 V", Net),
+        "us_p": "Us +24 V", "us_n": "Us 0 V",
+        "up_p": "Up +24 V", "up_n": "Up 0 V",
     } | _power_contacts(),
     part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100",
         width = mm(44), height = mm(100), depth = mm(68)),
@@ -105,7 +105,7 @@ EK1100 = ComponentType("beckhoff.EK1100",
     to the mounting rail is mechanical and is not stated here as a pin.
 
     The two RJ45 ports are not declared. This type says nothing about EtherCAT
-    topology, only about the potentials that leave the coupler on wire.
+    topology, only about the nets that leave the coupler on wire.
     """)
 
 # Source: https://infosys.beckhoff.com/content/1033/el10xx_el11xx/1629658507.html
@@ -209,7 +209,7 @@ EL9187 = _terminal("EL9187", "potential-distribution-terminal",
 
 # Source: https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html
 # The page states a housing width of 5 mm and no height or depth.
-EL9011 = ComponentType("beckhoff.EL9011", pins = {},
+EL9011 = ComponentType("beckhoff.EL9011",
     part = Part(kind = "bus-end-cap", manufacturer = "Beckhoff", mpn = "EL9011", width = mm(5)),
     datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html",
     doc = """Bus end cap, closing the E-bus and the power contacts at the right of a block.

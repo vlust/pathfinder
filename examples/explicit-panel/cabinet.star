@@ -24,7 +24,7 @@ mains = io("mains", Ac230)
 in1 = io("in1", DigitalIn24V)
 in2 = io("in2", DigitalIn24V)
 
-# --- Potentials ----------------------------------------------------------------
+# --- Nets ----------------------------------------------------------------------
 psu_p = Dc24("+24V")
 fused = Dc24("+24V-F")
 zero_v = Dc0("0V")
@@ -49,12 +49,14 @@ k4 = EL9011("K4")
 # Three gray blocks are the +24 V rail and three blue ones the 0 V rail. A
 # two-way bridge between each neighbouring pair commons them; it sits in the
 # blocks' bridge slots, so it is placed with them and never listed on a rail.
-x1_p1 = PT_2_5("X1.P1", p1 = fused, purpose = "+24 V distribution")
-x1_p2 = PT_2_5("X1.P2", purpose = "+24 V distribution")
-x1_p3 = PT_2_5("X1.P3", purpose = "+24 V distribution")
-x1_m1 = PT_2_5_BU("X1.M1", p1 = zero_v, purpose = "0 V distribution")
-x1_m2 = PT_2_5_BU("X1.M2", purpose = "0 V distribution")
-x1_m3 = PT_2_5_BU("X1.M3", purpose = "0 V distribution")
+# A bridge is metal, not a statement: the sheet puts each block on its net,
+# both clamps at once, and a conductor lands on whichever is free.
+x1_p1 = PT_2_5("X1.P1", p = fused, purpose = "+24 V distribution")
+x1_p2 = PT_2_5("X1.P2", p = fused, purpose = "+24 V distribution")
+x1_p3 = PT_2_5("X1.P3", p = fused, purpose = "+24 V distribution")
+x1_m1 = PT_2_5_BU("X1.M1", p = zero_v, purpose = "0 V distribution")
+x1_m2 = PT_2_5_BU("X1.M2", p = zero_v, purpose = "0 V distribution")
+x1_m3 = PT_2_5_BU("X1.M3", p = zero_v, purpose = "0 V distribution")
 FBS_2_5("X1.BP1", p1 = x1_p1.bridge, p2 = x1_p2.bridge)
 FBS_2_5("X1.BP2", p1 = x1_p2.bridge, p2 = x1_p3.bridge)
 FBS_2_5("X1.BM1", p1 = x1_m1.bridge, p2 = x1_m2.bridge)
@@ -79,11 +81,11 @@ Layout = LayoutPolicy(
     clearance = mm(10),
     margin = mm(30))
 
-# The wires are derived from the potentials above, as in relay-cabinet: each
+# The wires are derived from the nets above, as in relay-cabinet: each
 # lands on the nearest free point the layout gives, and stranded ends get a
 # ferrule.
 Wiring = WiringPolicy(
-    wire = HookupWire,
+    conductor = HookupWire,
     gauge = mm2(0.75),
     colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE", "ac-l": "BK", "ac-n": "BU"},
     default_colour = "WH",

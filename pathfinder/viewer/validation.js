@@ -52,7 +52,14 @@ const PFValidation = (() => {
     const info=model.findingInfo(idx,finding), where=el("div",undefined,"finding-where");
     for (const ref of info.subjects) {
       const name=`${ref.scope ? ref.scope+" / " : ""}${ref.id}`, owner=ref.owners[0];
-      if (ref.resolved && owner && idx.instances.has(owner)) {
+      // A net or a connection is a selection of its own, named as a reader
+      // knows it.
+      if (ref.resolved && ["nets","connections"].includes(ref.kind)) {
+        const label=ref.kind==="nets" ? model.netName(idx,ref.id) : model.connectionName(idx,ref.id);
+        const subject=button(label,()=>ctx.select(ref.kind,ref.id,ref.kind==="nets" ? ref.id : idx.connections.get(ref.id)?.net),"link");
+        subject.dataset.findingSubject=ref.id; subject.dataset.findingKind=ref.kind; subject.title=ref.id;
+        where.appendChild(subject);
+      } else if (ref.resolved && owner && idx.instances.has(owner)) {
         const subject=button(name,()=>ctx.select("instances",owner),"link");
         subject.dataset.findingSubject=owner; where.appendChild(subject);
       } else where.appendChild(el("span",name));

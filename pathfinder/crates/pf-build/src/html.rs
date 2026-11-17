@@ -82,6 +82,8 @@ pub fn render_html_against(
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
+        // What each domain calls its things, the standard library's table.
+        ("__PF_DOMAINS_JSON__", pf_aspects::table_json()),
         ("__PF_ELK_JS__", ELK),
         ("__PF_ELK_LICENSE__", ELK_LICENSE),
         ("__PF_FONTS_CSS__", fonts.as_str()),

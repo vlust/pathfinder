@@ -11,7 +11,7 @@ Every part is a library type or part record read from its manufacturer's
 page: Phoenix PT push-in blocks, a QUINT4 supply, a PT 4-HESI fuse, four
 PLC-RSC relays, Beckhoff EK1100, EL1008, EL2008 and EL9011, on NS 35 rails
 and CD ducts. No wire is stated: `lib/wiring.star` derives every wire from
-the potentials, 0.75 mm2 and ferruled; the field cables' ferrules are stated
+the nets, 0.75 mm2 and ferruled; the field cables' ferrules are stated
 here, the sheet that sees both ends of each cable.
 
 There is no layout file. The cabinet's `Panel` says which rail each part is
@@ -44,13 +44,13 @@ def field(i):
     switch = DigitalIn24V("switch%d" % (i + 1))
     LimitSwitch("ZS-30%d" % (i + 1), tag = "ZS-30%d" % (i + 1), a = switch.feed, b = switch.sig)
     Cable(name = "W2%d" % (i + 1), ITF = DigitalIn24V, A = switch, B = getattr(cab, "in%d" % (i + 1)),
-        core_map = {"feed": "1", "sig": "2"}, length = mm(6000 + 1500 * i))
+        conductor_map = {"feed": "1", "sig": "2"}, length = mm(6000 + 1500 * i))
 
     coil = Switched24V("coil%d" % (i + 1))
     NormallyClosedSolenoid("FV-30%d" % (i + 1), tag = "FV-30%d" % (i + 1),
         a = Line("line%d_a" % (i + 1)), b = Line("line%d_b" % (i + 1)), A1 = coil.out, A2 = coil.ret)
     Cable(name = "W3%d" % (i + 1), ITF = Switched24V, A = coil, B = getattr(cab, "out%d" % (i + 1)),
-        core_map = {"out": "1", "ret": "2"}, length = mm(5000 + 1500 * i))
+        conductor_map = {"out": "1", "ret": "2"}, length = mm(5000 + 1500 * i))
 
 [field(i) for i in range(4)]
 

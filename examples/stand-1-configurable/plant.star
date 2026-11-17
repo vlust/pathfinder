@@ -31,34 +31,34 @@ FieldHarness = Module("harness.star")
 load("@hardware/cables.star", Cable = "SignalCable")
 
 # Equipment definitions live in the shared library; this sheet selects and connects instances.
-gn2 = GasSupply("GN2-SUPPLY", pins = {"port": Line("supply")}, pressure = bar(200))
-hv = IsolationValve("HV-001", pins = {"a": Line("hv_a"), "b": Line("hv_b")})
-reg = PressureRegulator("PR-100", pins = {"inlet": Line("reg_in"), "outlet": Line("reg_out")}, outlet_pressure = bar(30))
+gn2 = GasSupply("GN2-SUPPLY", pressure = bar(200))
+hv = IsolationValve("HV-001")
+reg = PressureRegulator("PR-100", outlet_pressure = bar(30))
 fill = DigitalOut24V("fill")
 vent_coil = DigitalOut24V("vent_coil")
-fv = NormallyClosedSolenoid("FV-201", pins = {"a": Line("fill_a"), "b": Line("fill_b"), "A1": fill.out, "A2": fill.ret}, tag = "FV-201")
-vv = NormallyClosedSolenoid("VV-202", pins = {"a": Line("vent_a"), "b": Line("vent_b"), "A1": vent_coil.out, "A2": vent_coil.ret}, tag = "VV-202")
+fv = NormallyClosedSolenoid("FV-201", pins = {"A1": fill.out, "A2": fill.ret}, tag = "FV-201")
+vv = NormallyClosedSolenoid("VV-202", pins = {"A1": vent_coil.out, "A2": vent_coil.ret}, tag = "VV-202")
 Tank = tank_type(n_probes)
-tank = Tank("TK-100", pins = {"N1": Line("tank_in"), "N2": Line("tank_pressure"), "N4": Line("tank_out")} |
+tank = Tank("TK-100", ports = {"N2": Line("tank_pressure")} |
     {"well%d" % (i + 1): Line("tank_well%d" % (i + 1)) for i in range(n_probes)})
-vent = VentBoundary("VENT", pins = {"port": Line("vent_boundary")})
+vent = VentBoundary("VENT")
 pressure = Loop420("pressure")
-PressureTransmitter("PT-101", pins = {"process": tank.N2, "1": pressure.p, "2": pressure.n}, tag = "PT-101")
+PressureTransmitter("PT-101", ports = {"process": tank.N2}, pins = {"1": pressure.p, "2": pressure.n}, tag = "PT-101")
 rtds = [Rtd2Wire("rtd%d" % (i + 1)) for i in range(n_probes)]
 probes = [Pt100Probe("TT-%d" % (101 + i), tag = "TT-%d" % (101 + i),
-    pins = {"1": rtds[i].p, "2": rtds[i].n, "well": tank["well%d" % (i + 1)]}) for i in range(n_probes)]
+    pins = {"1": rtds[i].p, "2": rtds[i].n}, ports = {"well": tank["well%d" % (i + 1)]}) for i in range(n_probes)]
 
-Tube("L-001", pins = {"a": gn2.port, "b": hv.a}, length = mm(1500), pn = bar(250))
-Tube("L-002", pins = {"a": hv.b, "b": reg.inlet}, length = mm(400), pn = bar(250))
-Tube("L-003", pins = {"a": reg.outlet, "b": fv.a}, length = mm(600), pn = bar(40))
-Tube("L-004", pins = {"a": fv.b, "b": tank.N1}, length = mm(800), pn = bar(40))
-Tube("L-005", pins = {"a": tank.N4, "b": vv.a}, length = mm(500), pn = bar(40))
-Tube("L-006", pins = {"a": vv.b, "b": vent.port}, length = mm(3000), pn = bar(40), dn = DN(10))
+Tube("L-001", a = gn2.port, b = hv.a, length = mm(1500), pn = bar(250))
+Tube("L-002", a = hv.b, b = reg.inlet, length = mm(400), pn = bar(250))
+Tube("L-003", a = reg.outlet, b = fv.a, length = mm(600), pn = bar(40))
+Tube("L-004", a = fv.b, b = tank.N1, length = mm(800), pn = bar(40))
+Tube("L-005", a = tank.N4, b = vv.a, length = mm(500), pn = bar(40))
+Tube("L-006", a = vv.b, b = vent.port, length = mm(3000), pn = bar(40), dn = DN(10))
 
 # Electrical: four short field cables at the default probe count.
 cab = CabinetModule(name = "CAB-1", ITF = Field, n_probes = n_probes, pinout = assigned, positions = assigned)
 jb = JunctionBox(name = "JB-1", ITF = Field, n_probes = n_probes, positions = assigned)
-FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field, pinout = assigned, core_map = assigned)
+FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field, pinout = assigned, conductor_map = assigned)
 probe_cables = [Cable(name = "W101" if i == 0 else "W%d" % (104 + i), ITF = Rtd2Wire,
     A = rtds[i], B = jb.rtd[i], length = mm(2500)) for i in range(n_probes)]
 Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.loop, length = mm(2000))

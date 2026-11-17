@@ -4,7 +4,7 @@ Two responsibilities live here and must not be confused. A *code* names one
 conductor's insulation: a base colour and the stripes printed over it. A
 *scheme* names an order: which core of a multi-core cable carries which code.
 
-A code is not a scheme, and neither is a pinout. Where a manufacturer states
+A code is not a scheme, and neither is a port assignment. Where a manufacturer states
 its own construction, that construction wins over any scheme here.
 """
 
@@ -44,7 +44,7 @@ def colour(code):
     Examples:
 
     ```python
-    Core(colour("WH/BU"), awg(24))
+    Conductor(colour("WH/BU"), awg(24))
     ```
     """
     if type(code) != "string":
@@ -94,7 +94,7 @@ _DIN_47100 = [
 def din47100(n):
     """The first n core colours of DIN 47100, in order.
 
-    This is a core numbering scheme, not a pair scheme and not a pinout: core
+    This is a core numbering scheme, not a pair scheme and not a port assignment: core
     11 is grey/pink because it is the eleventh core, not because of what it
     carries. It fails rather than repeating itself, because a colour that
     appears twice in one cable identifies nothing. It is transcribed to core 44.
@@ -105,7 +105,7 @@ def din47100(n):
     Examples:
 
     ```python
-    cores = {str(i + 1): Core(c, mm2(0.5)) for i, c in enumerate(din47100(12))}
+    conductors = {str(i + 1): Conductor(c, mm2(0.5)) for i, c in enumerate(din47100(12))}
     ```
     """
     if type(n) != "int" or n < 1:
@@ -115,7 +115,7 @@ def din47100(n):
              (len(_DIN_47100), n))
     return _DIN_47100[:n]
 
-def fixture_core_colours(n):
+def fixture_conductor_colours(n):
     """A repeating ten-colour palette for fixtures and examples.
 
     It is not a standard and states nothing about a real product: past ten
@@ -129,12 +129,12 @@ def fixture_core_colours(n):
     Examples:
 
     ```python
-    colours = fixture_core_colours(4)
+    colours = fixture_conductor_colours(4)
     ```
     """
     return [_DIN_47100[i % 10] for i in range(n)]
 
-"""The old name of `fixture_core_colours`. It was never IEC and never about
+"""The old name of `fixture_conductor_colours`. It was never IEC and never about
 pairs.
 """
-iec_pair_colours = fixture_core_colours
+iec_pair_colours = fixture_conductor_colours

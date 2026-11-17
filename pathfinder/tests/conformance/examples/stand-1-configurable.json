@@ -247,7 +247,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W103/1:b"
+        "plant/FV-201:A1"
       ]
     },
     {
@@ -257,7 +257,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W103/2:b"
+        "plant/FV-201:A2"
       ]
     },
     {
@@ -267,7 +267,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W104/1:b"
+        "plant/VV-202:A1"
       ]
     },
     {
@@ -277,7 +277,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W104/2:b"
+        "plant/VV-202:A2"
       ]
     },
     {
@@ -287,7 +287,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/3:b"
+        "plant/W-FIELD-1/X1:back.3"
       ]
     },
     {
@@ -297,7 +297,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/4:b"
+        "plant/W-FIELD-1/X1:back.4"
       ]
     },
     {
@@ -307,7 +307,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/2:b"
+        "plant/W-FIELD-1/X1:back.2"
       ]
     },
     {
@@ -317,7 +317,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/1:b"
+        "plant/W-FIELD-1/X1:back.1"
       ]
     },
     {
@@ -327,7 +327,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/8:b"
+        "plant/W-FIELD-1/X1:back.8"
       ]
     },
     {
@@ -337,7 +337,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/7:b"
+        "plant/W-FIELD-1/X1:back.7"
       ]
     },
     {
@@ -347,7 +347,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/5:b"
+        "plant/W-FIELD-1/X1:back.5"
       ]
     },
     {
@@ -357,7 +357,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W-FIELD-1/W1/6:b"
+        "plant/W-FIELD-1/X1:back.6"
       ]
     },
     {
@@ -367,7 +367,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W102/2:b"
+        "plant/PT-101:2"
       ]
     },
     {
@@ -377,7 +377,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W102/1:b"
+        "plant/PT-101:1"
       ]
     },
     {
@@ -387,7 +387,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W101/2:b"
+        "plant/TT-101:2"
       ]
     },
     {
@@ -397,7 +397,7 @@
       ],
       "module": "plant/JB-1",
       "outside": [
-        "plant/W101/1:b"
+        "plant/TT-101:1"
       ]
     },
     {
@@ -407,7 +407,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/3:b"
+        "plant/W-FIELD-1/X1:back.3"
       ]
     },
     {
@@ -417,7 +417,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/4:b"
+        "plant/W-FIELD-1/X1:back.4"
       ]
     },
     {
@@ -427,7 +427,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/2:b"
+        "plant/W-FIELD-1/X1:back.2"
       ]
     },
     {
@@ -437,7 +437,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/1:b"
+        "plant/W-FIELD-1/X1:back.1"
       ]
     },
     {
@@ -447,7 +447,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/8:b"
+        "plant/W-FIELD-1/X1:back.8"
       ]
     },
     {
@@ -457,7 +457,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/7:b"
+        "plant/W-FIELD-1/X1:back.7"
       ]
     },
     {
@@ -467,7 +467,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/5:b"
+        "plant/W-FIELD-1/X1:back.5"
       ]
     },
     {
@@ -477,7 +477,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W-FIELD-1/W1/6:b"
+        "plant/W-FIELD-1/X1:back.6"
       ]
     },
     {
@@ -487,7 +487,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W103/1:b"
+        "plant/FV-201:A1"
       ]
     },
     {
@@ -497,7 +497,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W103/2:b"
+        "plant/FV-201:A2"
       ]
     },
     {
@@ -507,7 +507,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W102/2:b"
+        "plant/PT-101:2"
       ]
     },
     {
@@ -517,7 +517,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W102/1:b"
+        "plant/PT-101:1"
       ]
     },
     {
@@ -527,7 +527,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W101/2:b"
+        "plant/TT-101:2"
       ]
     },
     {
@@ -537,7 +537,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W101/1:b"
+        "plant/TT-101:1"
       ]
     },
     {
@@ -547,7 +547,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W104/1:b"
+        "plant/VV-202:A1"
       ]
     },
     {
@@ -557,7 +557,7 @@
       ],
       "module": "plant/JB-1/X2",
       "outside": [
-        "plant/W104/2:b"
+        "plant/VV-202:A2"
       ]
     },
     {
@@ -643,7 +643,7 @@
     {
       "field": "jb.fill_out",
       "inside": [
-        "plant/W-FIELD-1/W1/3:b"
+        "plant/W-FIELD-1/X1:back.3"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -653,7 +653,7 @@
     {
       "field": "jb.fill_ret",
       "inside": [
-        "plant/W-FIELD-1/W1/4:b"
+        "plant/W-FIELD-1/X1:back.4"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -663,7 +663,7 @@
     {
       "field": "jb.loop_n",
       "inside": [
-        "plant/W-FIELD-1/W1/2:b"
+        "plant/W-FIELD-1/X1:back.2"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -673,7 +673,7 @@
     {
       "field": "jb.loop_p",
       "inside": [
-        "plant/W-FIELD-1/W1/1:b"
+        "plant/W-FIELD-1/X1:back.1"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -683,7 +683,7 @@
     {
       "field": "jb.rtd1_n",
       "inside": [
-        "plant/W-FIELD-1/W1/8:b"
+        "plant/W-FIELD-1/X1:back.8"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -693,7 +693,7 @@
     {
       "field": "jb.rtd1_p",
       "inside": [
-        "plant/W-FIELD-1/W1/7:b"
+        "plant/W-FIELD-1/X1:back.7"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -703,7 +703,7 @@
     {
       "field": "jb.vent_out",
       "inside": [
-        "plant/W-FIELD-1/W1/5:b"
+        "plant/W-FIELD-1/X1:back.5"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -713,331 +713,11 @@
     {
       "field": "jb.vent_ret",
       "inside": [
-        "plant/W-FIELD-1/W1/6:b"
+        "plant/W-FIELD-1/X1:back.6"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
         "plant/JB-1/X2/6:a"
-      ]
-    },
-    {
-      "field": "A.fill_out",
-      "inside": [
-        "plant/W-FIELD-1/W1/3:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.3"
-      ]
-    },
-    {
-      "field": "A.fill_ret",
-      "inside": [
-        "plant/W-FIELD-1/W1/4:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.4"
-      ]
-    },
-    {
-      "field": "A.loop_n",
-      "inside": [
-        "plant/W-FIELD-1/W1/2:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.2"
-      ]
-    },
-    {
-      "field": "A.loop_p",
-      "inside": [
-        "plant/W-FIELD-1/W1/1:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.1"
-      ]
-    },
-    {
-      "field": "A.rtd1_n",
-      "inside": [
-        "plant/W-FIELD-1/W1/8:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.8"
-      ]
-    },
-    {
-      "field": "A.rtd1_p",
-      "inside": [
-        "plant/W-FIELD-1/W1/7:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.7"
-      ]
-    },
-    {
-      "field": "A.vent_out",
-      "inside": [
-        "plant/W-FIELD-1/W1/5:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.5"
-      ]
-    },
-    {
-      "field": "A.vent_ret",
-      "inside": [
-        "plant/W-FIELD-1/W1/6:a"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/W-FIELD-1/X1:back.6"
-      ]
-    },
-    {
-      "field": "B.fill_out",
-      "inside": [
-        "plant/W-FIELD-1/W1/3:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/3:a"
-      ]
-    },
-    {
-      "field": "B.fill_ret",
-      "inside": [
-        "plant/W-FIELD-1/W1/4:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/4:a"
-      ]
-    },
-    {
-      "field": "B.loop_n",
-      "inside": [
-        "plant/W-FIELD-1/W1/2:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/2:a"
-      ]
-    },
-    {
-      "field": "B.loop_p",
-      "inside": [
-        "plant/W-FIELD-1/W1/1:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/1:a"
-      ]
-    },
-    {
-      "field": "B.rtd1_n",
-      "inside": [
-        "plant/W-FIELD-1/W1/8:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/8:a"
-      ]
-    },
-    {
-      "field": "B.rtd1_p",
-      "inside": [
-        "plant/W-FIELD-1/W1/7:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/7:a"
-      ]
-    },
-    {
-      "field": "B.vent_out",
-      "inside": [
-        "plant/W-FIELD-1/W1/5:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/5:a"
-      ]
-    },
-    {
-      "field": "B.vent_ret",
-      "inside": [
-        "plant/W-FIELD-1/W1/6:b"
-      ],
-      "module": "plant/W-FIELD-1/W1",
-      "outside": [
-        "plant/JB-1/X2/6:a"
-      ]
-    },
-    {
-      "field": "A.n",
-      "inside": [
-        "plant/W101/2:a"
-      ],
-      "module": "plant/W101",
-      "outside": [
-        "plant/TT-101:2"
-      ]
-    },
-    {
-      "field": "A.p",
-      "inside": [
-        "plant/W101/1:a"
-      ],
-      "module": "plant/W101",
-      "outside": [
-        "plant/TT-101:1"
-      ]
-    },
-    {
-      "field": "B.n",
-      "inside": [
-        "plant/W101/2:b"
-      ],
-      "module": "plant/W101",
-      "outside": [
-        "plant/JB-1/X2/8:b"
-      ]
-    },
-    {
-      "field": "B.p",
-      "inside": [
-        "plant/W101/1:b"
-      ],
-      "module": "plant/W101",
-      "outside": [
-        "plant/JB-1/X2/7:b"
-      ]
-    },
-    {
-      "field": "A.n",
-      "inside": [
-        "plant/W102/2:a"
-      ],
-      "module": "plant/W102",
-      "outside": [
-        "plant/PT-101:2"
-      ]
-    },
-    {
-      "field": "A.p",
-      "inside": [
-        "plant/W102/1:a"
-      ],
-      "module": "plant/W102",
-      "outside": [
-        "plant/PT-101:1"
-      ]
-    },
-    {
-      "field": "B.n",
-      "inside": [
-        "plant/W102/2:b"
-      ],
-      "module": "plant/W102",
-      "outside": [
-        "plant/JB-1/X2/2:b"
-      ]
-    },
-    {
-      "field": "B.p",
-      "inside": [
-        "plant/W102/1:b"
-      ],
-      "module": "plant/W102",
-      "outside": [
-        "plant/JB-1/X2/1:b"
-      ]
-    },
-    {
-      "field": "A.out",
-      "inside": [
-        "plant/W103/1:a"
-      ],
-      "module": "plant/W103",
-      "outside": [
-        "plant/FV-201:A1"
-      ]
-    },
-    {
-      "field": "A.ret",
-      "inside": [
-        "plant/W103/2:a"
-      ],
-      "module": "plant/W103",
-      "outside": [
-        "plant/FV-201:A2"
-      ]
-    },
-    {
-      "field": "B.out",
-      "inside": [
-        "plant/W103/1:b"
-      ],
-      "module": "plant/W103",
-      "outside": [
-        "plant/JB-1/X2/3:b"
-      ]
-    },
-    {
-      "field": "B.ret",
-      "inside": [
-        "plant/W103/2:b"
-      ],
-      "module": "plant/W103",
-      "outside": [
-        "plant/JB-1/X2/4:b"
-      ]
-    },
-    {
-      "field": "A.out",
-      "inside": [
-        "plant/W104/1:a"
-      ],
-      "module": "plant/W104",
-      "outside": [
-        "plant/VV-202:A1"
-      ]
-    },
-    {
-      "field": "A.ret",
-      "inside": [
-        "plant/W104/2:a"
-      ],
-      "module": "plant/W104",
-      "outside": [
-        "plant/VV-202:A2"
-      ]
-    },
-    {
-      "field": "B.out",
-      "inside": [
-        "plant/W104/1:b"
-      ],
-      "module": "plant/W104",
-      "outside": [
-        "plant/JB-1/X2/5:b"
-      ]
-    },
-    {
-      "field": "B.ret",
-      "inside": [
-        "plant/W104/2:b"
-      ],
-      "module": "plant/W104",
-      "outside": [
-        "plant/JB-1/X2/6:b"
       ]
     }
   ],
@@ -1051,12 +731,8 @@
       "plant/JB-1/X2/1:a",
       "plant/JB-1/X2/1:b",
       "plant/PT-101:1",
-      "plant/W-FIELD-1/W1/1:a",
-      "plant/W-FIELD-1/W1/1:b",
       "plant/W-FIELD-1/X1:back.1",
-      "plant/W-FIELD-1/X1:face.1",
-      "plant/W102/1:a",
-      "plant/W102/1:b"
+      "plant/W-FIELD-1/X1:face.1"
     ],
     [
       "plant/CAB-1/A_AI:2",
@@ -1067,12 +743,8 @@
       "plant/JB-1/X2/2:a",
       "plant/JB-1/X2/2:b",
       "plant/PT-101:2",
-      "plant/W-FIELD-1/W1/2:a",
-      "plant/W-FIELD-1/W1/2:b",
       "plant/W-FIELD-1/X1:back.2",
-      "plant/W-FIELD-1/X1:face.2",
-      "plant/W102/2:a",
-      "plant/W102/2:b"
+      "plant/W-FIELD-1/X1:face.2"
     ],
     [
       "plant/CAB-1/A_DO:1",
@@ -1083,12 +755,8 @@
       "plant/FV-201:A1",
       "plant/JB-1/X2/3:a",
       "plant/JB-1/X2/3:b",
-      "plant/W-FIELD-1/W1/3:a",
-      "plant/W-FIELD-1/W1/3:b",
       "plant/W-FIELD-1/X1:back.3",
-      "plant/W-FIELD-1/X1:face.3",
-      "plant/W103/1:a",
-      "plant/W103/1:b"
+      "plant/W-FIELD-1/X1:face.3"
     ],
     [
       "plant/CAB-1/A_DO:2",
@@ -1099,12 +767,8 @@
       "plant/FV-201:A2",
       "plant/JB-1/X2/4:a",
       "plant/JB-1/X2/4:b",
-      "plant/W-FIELD-1/W1/4:a",
-      "plant/W-FIELD-1/W1/4:b",
       "plant/W-FIELD-1/X1:back.4",
-      "plant/W-FIELD-1/X1:face.4",
-      "plant/W103/2:a",
-      "plant/W103/2:b"
+      "plant/W-FIELD-1/X1:face.4"
     ],
     [
       "plant/CAB-1/A_DO:3",
@@ -1115,12 +779,8 @@
       "plant/JB-1/X2/5:a",
       "plant/JB-1/X2/5:b",
       "plant/VV-202:A1",
-      "plant/W-FIELD-1/W1/5:a",
-      "plant/W-FIELD-1/W1/5:b",
       "plant/W-FIELD-1/X1:back.5",
-      "plant/W-FIELD-1/X1:face.5",
-      "plant/W104/1:a",
-      "plant/W104/1:b"
+      "plant/W-FIELD-1/X1:face.5"
     ],
     [
       "plant/CAB-1/A_DO:4",
@@ -1131,12 +791,8 @@
       "plant/JB-1/X2/6:a",
       "plant/JB-1/X2/6:b",
       "plant/VV-202:A2",
-      "plant/W-FIELD-1/W1/6:a",
-      "plant/W-FIELD-1/W1/6:b",
       "plant/W-FIELD-1/X1:back.6",
-      "plant/W-FIELD-1/X1:face.6",
-      "plant/W104/2:a",
-      "plant/W104/2:b"
+      "plant/W-FIELD-1/X1:face.6"
     ],
     [
       "plant/CAB-1/A_RTD:1",
@@ -1147,12 +803,8 @@
       "plant/JB-1/X2/7:a",
       "plant/JB-1/X2/7:b",
       "plant/TT-101:1",
-      "plant/W-FIELD-1/W1/7:a",
-      "plant/W-FIELD-1/W1/7:b",
       "plant/W-FIELD-1/X1:back.7",
-      "plant/W-FIELD-1/X1:face.7",
-      "plant/W101/1:a",
-      "plant/W101/1:b"
+      "plant/W-FIELD-1/X1:face.7"
     ],
     [
       "plant/CAB-1/A_RTD:2",
@@ -1163,29 +815,15 @@
       "plant/JB-1/X2/8:a",
       "plant/JB-1/X2/8:b",
       "plant/TT-101:2",
-      "plant/W-FIELD-1/W1/8:a",
-      "plant/W-FIELD-1/W1/8:b",
       "plant/W-FIELD-1/X1:back.8",
-      "plant/W-FIELD-1/X1:face.8",
-      "plant/W101/2:a",
-      "plant/W101/2:b"
+      "plant/W-FIELD-1/X1:face.8"
     ],
     [
       "plant/FV-201:a",
-      "plant/HV-001:b",
-      "plant/L-002:a",
-      "plant/L-002:b",
-      "plant/L-003:a",
-      "plant/L-003:b",
-      "plant/PR-100:inlet",
       "plant/PR-100:outlet"
     ],
     [
       "plant/FV-201:b",
-      "plant/L-004:a",
-      "plant/L-004:b",
-      "plant/L-005:a",
-      "plant/L-005:b",
       "plant/PT-101:process",
       "plant/TK-100:N1",
       "plant/TK-100:N2",
@@ -1194,19 +832,19 @@
     ],
     [
       "plant/GN2-SUPPLY:port",
-      "plant/HV-001:a",
-      "plant/L-001:a",
-      "plant/L-001:b"
+      "plant/HV-001:a"
     ],
     [
-      "plant/L-006:a",
-      "plant/L-006:b",
-      "plant/VENT:port",
-      "plant/VV-202:b"
+      "plant/HV-001:b",
+      "plant/PR-100:inlet"
     ],
     [
       "plant/TK-100:well1",
       "plant/TT-101:well"
+    ],
+    [
+      "plant/VENT:port",
+      "plant/VV-202:b"
     ]
   ]
 }

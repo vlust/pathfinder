@@ -28,8 +28,8 @@ _CAVITIES = ["1", "2", "3", "4"]
 def _housing(mpn, role, url, size):
     opposite = "receptacle" if role == "plug" else "plug"
     return ComponentType("phoenix." + mpn,
-        pins = {"face" + c: Pin("face." + c, Net) for c in _CAVITIES} |
-               {"back" + c: Pin("back." + c, Net) for c in _CAVITIES},
+        pins = {"face" + c: "face." + c for c in _CAVITIES} |
+               {"back" + c: "back." + c for c in _CAVITIES},
         # The page's [w] x [h] x [l]: across the row, its height, and its
         # length along the mating direction.
         part = Part(kind = "pluggable-terminal", manufacturer = "Phoenix Contact", mpn = mpn,
@@ -89,14 +89,18 @@ D_ST_2_5 = Part(kind = "end-cover", manufacturer = "Phoenix Contact", mpn = "303
     depth = mm(29.1), datasheet = _page("end-cover-d-st-25-3030417"))
 
 def _pt(mpn, item, slug, kind, colour, height, doc, rail_foot = False):
-    """A two-point PT 2,5 block: two push-in points on one potential, and the
+    """A two-point PT 2,5 block: two push-in points on one node, and the
     function shaft an FBS bridge plugs into, which a bridge takes by mounting
-    and no wire lands on."""
+    and no wire lands on.
+
+    A sheet reaches each point, `p1` and `p2`, where the block is a
+    feed-through with a net on each side; or both at once, `p`, where it is
+    a distribution block and its points are interchangeable."""
     url = _page(slug)
     return ComponentType("phoenix." + mpn.replace(" ", "_").replace(",", "_").replace("-", "_"),
-        pins = {"p1": Pin("1", Net), "p2": Pin("2", Net),
-                "bridge": Pin("bridge", Net, optional = True)} |
-               ({"rail": Pin("rail", Net, optional = True)} if rail_foot else {}),
+        pins = {"p1": "1", "p2": "2", "p": ["1", "2"],
+                "bridge": Pin("bridge", optional = True)} |
+               ({"rail": Pin("rail", optional = True)} if rail_foot else {}),
         part = Part(kind = kind, manufacturer = "Phoenix Contact", mpn = item, designation = mpn,
             series = "PT", colour = colour, width = mm(5.2), height = mm(height), depth = mm(35.3)),
         datasheet = url,
@@ -112,7 +116,7 @@ PT_2_5 = _pt("PT 2,5", "3209510", "feed-through-terminal-block-pt-25-3209510",
     "feed-through-terminal-block", "gray", 48.6,
     doc = """Feed-through terminal block, push-in, 2.5 mm², 5.2 mm wide, gray.
 
-    Two points on one potential. Nominal 800 V and 24 A at 2.5 mm², 30 A with
+    Two points on one node. Nominal 800 V and 24 A at 2.5 mm², 30 A with
     a 4 mm² solid conductor. 48.6 mm tall and 35.3 mm deep; a strip of them
     ends in a D-ST 2,5 cover, 2.2 mm.
     """)
@@ -135,7 +139,7 @@ PT_2_5_PE = _pt("PT 2,5-PE", "3209536", "ground-modular-terminal-block-pt-25-pe-
 
 # Source: https://www.phoenixcontact.com/en-pc/products/fuse-modular-terminal-block-pt-4-hesi-5x20-3211861
 # The fuse joins its two points, so a node runs through it; what is behind it
-# is still a different potential from what feeds it.
+# is still a different node from what feeds it.
 _HESI = _page("fuse-modular-terminal-block-pt-4-hesi-5x20-3211861")
 _HESI_POINT = Landing(
     gauge = [(mm2(0.2), mm2(6))],
@@ -148,18 +152,16 @@ _HESI_POINT = Landing(
     ],
     source = _HESI)
 PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
-    pins = {"p1": Pin("1", Net), "p2": Pin("2", Net)},
+    pins = {"p1": "1", "p2": "2"},
     part = Part(kind = "fuse-terminal-block", manufacturer = "Phoenix Contact", mpn = "3211861",
         designation = "PT 4-HESI (5X20)", series = "PT", colour = "black", fuse = "G / 5 x 20",
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
-    nets = [["1", "2"]],
-    separates = True,
     landing = {"p1": _HESI_POINT, "p2": _HESI_POINT},
     doc = """Fuse terminal block for a 5 x 20 mm glass or ceramic fuse, push-in, 4 mm², black.
 
     Its two points are joined through the fuse, as shipped with one fitted, so
-    a node runs through it and two potentials meet at it. The block is rated
+    a node runs through it and two nodes meet at it. The block is rated
     500 V and 6.3 A; what the circuit behind it is protected for is the fuse
     that goes in, which this type does not name. 6.2 mm wide, 55.9 mm tall and
     63.4 mm deep.
@@ -169,7 +171,7 @@ def _fbs(positions, item, slug, width):
     url = _page(slug)
     names = [str(i + 1) for i in range(positions)]
     return ComponentType("phoenix.FBS_%d_5" % positions,
-        pins = {"p" + n: Pin(n, Net) for n in names},
+        pins = {"p" + n: n for n in names},
         part = Part(kind = "plug-in-bridge", manufacturer = "Phoenix Contact", mpn = item,
             designation = "FBS %d-5" % positions, positions = positions, pitch = mm(5.2),
             colour = "red", width = mm(width)),
@@ -180,7 +182,7 @@ def _fbs(positions, item, slug, width):
         doc = """Plug-in bridge, %d positions at 5.2 mm, red, 24 A.
 
         Pushed into the function shafts of %d PT blocks standing side by side,
-        it makes them one potential. It is hardware in the cabinet and a
+        it makes them one node. It is hardware in the cabinet and a
         connection in the drawing at once.
         """ % (positions, positions))
 
@@ -205,8 +207,8 @@ _RSC_POINT = Landing(
     ],
     source = _RSC)
 PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21",
-    pins = {"A1": Pin("A1", Net), "A2": Pin("A2", Net),
-            "c11": Pin("11", Net), "c12": Pin("12", Net), "c14": Pin("14", Net)},
+    pins = {"A1": "A1", "A2": "A2",
+            "c11": "11", "c12": "12", "c14": "14"},
     part = Part(kind = "relay-module", manufacturer = "Phoenix Contact", mpn = "2966171",
         designation = "PLC-RSC- 24DC/21", series = "PLC-INTERFACE", contacts = "1 CO",
         coil = "24 V DC", colour = "gray", width = mm(6.2), height = mm(80), depth = mm(94)),
@@ -245,9 +247,9 @@ _QUINT_SIGNAL = Landing(
     forms = [Form("bare", stranding = "solid"), Form("ferrule", stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
     source = _QUINT)
 QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
-    pins = {"L": Pin("L", Net), "N": Pin("N", Net), "PE": Pin("PE", Net),
-            "p": Pin("+", Net), "n": Pin("-", Net),
-            "ok13": Pin("13", Net, optional = True), "ok14": Pin("14", Net, optional = True)},
+    pins = {"L": "L", "N": "N", "PE": "PE",
+            "p": "+", "n": "-",
+            "ok13": Pin("13", optional = True), "ok14": Pin("14", optional = True)},
     part = Part(kind = "power-supply", manufacturer = "Phoenix Contact", mpn = "2904600",
         designation = "QUINT4-PS/1AC/24DC/5", series = "QUINT POWER",
         output = "24 V DC / 5 A", width = mm(36), height = mm(130), depth = mm(125)),
@@ -262,7 +264,7 @@ QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
     output, and is a contact a design may leave open; the configurable
     outputs Out1, Out2 and the Rem input are not declared here.
 
-    Input and output are separate potentials, joined by nothing in the
+    Input and output are separate nodes, joined by nothing in the
     drawing: a supply is a source, and what it converts is not a net. 36 mm
     wide, 130 mm tall and 125 mm deep; input and output on screw connections,
     signals on push-in.

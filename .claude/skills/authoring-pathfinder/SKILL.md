@@ -62,7 +62,7 @@ discussion of 15 Nov 2026.
 
 ### 4. Values, not names in strings
 
-Refer to a part, a pin or a net by its value: `p1 = x1_p1.bridge`,
+Refer to a part, a port or a net by its value: `p1 = x1_p1.bridge`,
 `Row(x0_l, x0_n, x0_pe)`. A string that names something defined elsewhere is
 a gap in the authoring API; say so instead of working around it.
 
@@ -70,13 +70,34 @@ a gap in the authoring API; say so instead of working around it.
 sheet line; a string fails late or not at all.
 **From:** `CLAUDE.md`.
 
+### 5. Only a sheet puts a port on a net
+
+State every port a net has. A bridge, a jumper or a part's own metal joins
+ports, but it does not put them on a net: a block bridged to the +24 V rail
+and given nothing is on no net, and the wiring policy lands no conductor on
+it. A type offers a parameter for each port, a parameter that puts one net
+on several ports where they are interchangeable, or both; give a port through
+one of them, never both:
+
+```python
+x1_p2 = PT_2_5("X1.P2", p = fused, purpose = "+24 V distribution")
+x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
+```
+
+**Why:** the policy realises the net the sheet states and never adds a port
+to it. In a schematic tool, a part whose pins are one node still needs each
+of them stated as connected or not; a parameter over several ports is how a
+library lets one argument say so.
+**From:** the owner, on the spare clamps of `explicit-panel`'s distribution
+blocks, 17 Nov 2026.
+
 ## The shape of a sheet
 
 As in the reference, top to bottom:
 
 1. A docstring that says what this sheet is. The viewer shows it.
 2. The loads, then the sheet's io.
-3. The potentials, named.
+3. The nets, named.
 4. The parts, grouped by where they sit, with one comment line per group.
 5. The policies (layout, wiring).
 6. The `Panel`, which names every part it places.

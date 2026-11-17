@@ -2,7 +2,7 @@
 
 Every field circuit crosses terminal strip X1 and continues on hook-up wire to
 the terminal point that reads or drives it. The strip is where the field's
-names end and the cabinet's begin; the terminal point is where a potential
+names end and the cabinet's begin; the terminal point is where a node
 stops being wiring and becomes process data.
 
 Both halves are real products, so the pin numbers here are the manufacturers'
@@ -30,14 +30,14 @@ Return = hookup_wire("BU")
 # The three power contacts run the length of the block behind the terminals, so
 # every terminal that uses them sits on the same three nodes. The coupler is
 # what feeds them; PE reaches them through the mounting rail, which is a
-# mechanical bond this sheet states as a shared potential and not as a wire.
+# mechanical bond this sheet states as a shared net and not as a wire.
 pc_24v = Net("PC24")
 pc_0v = Net("PC0")
 pe_rail = Net("PE-RAIL")
 
 # --- Terminal strip X1 -------------------------------------------------------
 # Field side is point 1 of each block, cabinet side is point 2. The block is
-# what joins them: two named connections at one potential.
+# what joins them: two named connections on one node.
 rtd_p = TopJobS_2002_1201("X1.1", p1 = temperature.p)
 rtd_n = TopJobS_2002_1201("X1.2", p1 = temperature.n)
 loop_p = TopJobS_2002_1201("X1.3", p1 = pressure.p)

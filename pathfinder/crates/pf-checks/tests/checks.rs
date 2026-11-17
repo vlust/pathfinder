@@ -13,6 +13,7 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
+        io: vec![],
     });
     id
 }
@@ -77,7 +78,7 @@ fn connected_and_isolated_are_read_off_the_nodes() {
         {"check": "connected", "at": ["plant/W1", "plant/net:n1"]},
         {"check": "voltage-drop", "at": ["plant/W1"]},
     ]));
-    // A terminal and a wire carry one potential from n1 to n3, and a net or
+    // A terminal and a wire carry one node from n1 to n3, and a net or
     // a port names it equally.
     assert_eq!(
         found[0],
@@ -104,7 +105,7 @@ fn connected_and_isolated_are_read_off_the_nodes() {
             "at least two subjects are connected".into()
         )
     );
-    // An instance is not a potential, and a check nobody here implements
+    // An instance is not a node, and a check nobody here implements
     // is left to be reported as not verified.
     assert_eq!(found[4].1, Outcome::Insufficient);
     assert_eq!(found.len(), 5);

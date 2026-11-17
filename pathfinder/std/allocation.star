@@ -2,7 +2,7 @@
 
 def allocation(fields, assigned):
     # None retains the logical names for older, unallocated designs.
-    """Which physical designation each interface field is on: a contact, a
+    """Which physical designation each interface field is on: a port, a
     terminal position, a core.
 
     Every field is assigned exactly once, each designation is a nonempty name
@@ -16,7 +16,7 @@ def allocation(fields, assigned):
     Examples:
 
     ```python
-    pinout = allocation(ITF.fields, {"loop_p": "1", "loop_n": "2"})
+    ports = allocation(ITF.fields, {"loop_p": "1", "loop_n": "2"})
     ```
     """
     if assigned == None:
@@ -25,12 +25,12 @@ def allocation(fields, assigned):
         fail("allocation must cover every interface field exactly once")
     seen = {}
     for field in fields:
-        pin = assigned[field]
-        if type(pin) != "string" or not pin.strip():
+        port = assigned[field]
+        if type(port) != "string" or not port.strip():
             fail("allocation designations must be nonempty strings")
-        if pin != pin.strip() or any([c in pin for c in ["/", ":", "#", ".", "\n", "\r", "\t"]]):
-            fail("invalid physical designation: " + pin)
-        if pin in seen:
-            fail("duplicate physical designation: " + pin)
-        seen[pin] = True
+        if port != port.strip() or any([c in port for c in ["/", ":", "#", ".", "\n", "\r", "\t"]]):
+            fail("invalid physical designation: " + port)
+        if port in seen:
+            fail("duplicate physical designation: " + port)
+        seen[port] = True
     return assigned

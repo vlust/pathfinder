@@ -22,7 +22,7 @@ const PFLoom = (() => {
 
   // The face a placement shows: its own, or the one component inside a wrapper
   // that has one. A wrapper keeps that component's real port IDs, so selection
-  // and tracing reach the same contacts they always did.
+  // and tracing reach the same ports they always did.
   function faceOf(merged, instance) {
     let facePath = instance;
     let representation = PF.views(merged, facePath).find(one => !one.missing);
@@ -232,8 +232,8 @@ const PFLoom = (() => {
       const chosen = ctx.selected.kind === "section" && ctx.selected.id === section.id;
       // A disabled domain quietens its overlay; the bundle it runs inside is
       // physical and stays exactly where it is drawn.
-      const carried = section.conductors.filter(one => sameSnapshot && ctx.highlight.conductors.has(one.instance));
-      const followed = carried.filter(one => ctx.domains.has(merged.nets.get(one.a.net)?.domain));
+      const carried = section.conductors.filter(one => sameSnapshot && ctx.highlight.connections.has(one.id));
+      const followed = carried.filter(one => ctx.domains.has(merged.nets.get(PF.netOf(merged, one))?.domain));
       hiddenConductors += carried.length - followed.length;
       const group = svg("g", {"data-section": section.id, "data-carries": (section.carries || []).join(" "),
         class: followed.length || chosen ? "on-trace" : ""});
@@ -241,7 +241,7 @@ const PFLoom = (() => {
         svg("path", {d, class: "route-fill"}));
       // Only the followed conductors are exposed, spread across the width of
       // the bundle they run inside. They keep their own colour: a route does
-      // not recolour a wire, it only says where the wire goes.
+      // not recolour a conductor, it only says where the conductor goes.
       followed.forEach((conductor, i) => {
         const colour = PF.wireColour(conductor.attributes?.colour);
         const offset = (i - (followed.length - 1) / 2) * (BAND / Math.max(followed.length, 1));
@@ -252,8 +252,8 @@ const PFLoom = (() => {
         // neighbours, and the casing is what carries contrast there.
         group.appendChild(svg("path", {d: path, class: "route-conductor-casing"}));
         const line = svg("path", {d: path, class: "route-conductor",
-          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-conductor": conductor.instance});
-        line.appendChild(svg("title", {}, `${localName(conductor.instance)} · ${colour.label}`));
+          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-conductor": conductor.id});
+        line.appendChild(svg("title", {}, `${PF.connectionName(merged, conductor.id)} · ${colour.label}`));
         group.appendChild(line);
         (colour.inks || []).slice(1).forEach((stripe, n) => group.appendChild(svg("path", {d: path,
           class: "route-conductor route-stripe", style: `stroke:${stripe}`,
@@ -263,10 +263,10 @@ const PFLoom = (() => {
       // run of harness has width on the sheet, and a line has none to aim at.
       const [nx, ny] = [normal[0] * 14, normal[1] * 14];
       const band = `M ${x1 + nx} ${y1 + ny} L ${x2 + nx} ${y2 + ny} L ${x2 - nx} ${y2 - ny} L ${x1 - nx} ${y1 - ny} Z`;
-      // A section carries cables and single wires; each is counted by its word.
-      const members = section.carries || [], wires = members.filter(path => merged.conductors.has(path)).length;
+      // A section carries cables and loose conductors; each is counted by its word.
+      const members = section.carries || [], loose = members.filter(path => merged.conductors.has(path)).length;
       const hit = svg("path", {d: band, class: "route-hit",
-        "aria-label": `Route ${section.id} · ${members.length - wires} cables · ${wires} wires · ${section.length ? quantity(section.length) : "length not authored"}`});
+        "aria-label": `Route ${section.id} · ${members.length - loose} cables · ${loose} ${PF.words("electrical").built}s · ${section.length ? quantity(section.length) : "length not authored"}`});
       activate(hit, () => ctx.selectSection(scope, section.id));
       group.appendChild(hit);
       // The length is what a formboard is read for, so it leads, set along
@@ -291,7 +291,7 @@ const PFLoom = (() => {
       captionGroup.appendChild(caption);
       captions.push(captionGroup);
       group.appendChild(svg("title", {}, said(`${section.id} · Harness bundle`,
-        (section.carries || []).map(localName).join(", ") || "carries nothing")));
+        (section.carries || []).map(id => merged.conductors.has(id) ? PF.connectionName(merged, id) : localName(id)).join(", ") || "carries nothing")));
       canvas.appendChild(group);
     }
 
@@ -310,7 +310,7 @@ const PFLoom = (() => {
         for (const layer of ["loom-boot-casing", "loom-boot"]) for (const part of parts)
           shape.appendChild(svg("rect", {x: part.from, y: -part.thick / 2, width: part.to - part.from, height: part.thick, rx: 3,
             class: layer, transform: `translate(${x},${y}) rotate(${part.angle})`}));
-        shape.appendChild(svg("title", {}, `${point.label || point.id}\nThe bundle divides here; the conductors do not.`));
+        shape.appendChild(svg("title", {}, `${point.label || point.id}\nThe bundle divides here; the ${PF.words("electrical").built}s do not.`));
         shape.setAttribute("aria-label", `Breakout ${point.label || point.id}`);
         group.append(shape, svg("text", {...branchCaption(directions, x, y), class: "route-point-label"},
           short(point.label || point.id, 24)));
@@ -318,12 +318,21 @@ const PFLoom = (() => {
         continue;
       }
       const placed = merged.instances.get(point.instance);
-      const identity = placed ? PF.identity(placed) : {type: "Missing"};
+      // A conductor's own end placed on the board is that connection.
+      const end = merged.connections.has(point.instance);
+      // A conductor's own end is named as it is marked: its designator, and
+      // the type it is made of, never the id the build keeps it under.
+      const record = merged.connections.get(point.instance);
+      const identity = placed ? PF.identity(placed)
+        : end ? {type: record?.type ? record.type.slice(record.type.lastIndexOf(".") + 1) : PF.connectionKind(record, merged)}
+        : {type: "Missing"};
+      const named = end ? PF.connectionName(merged, point.instance) : localName(point.instance);
+      const pickPoint = id => end ? ctx.pick("connections", point.instance) : ctx.pick("instances", id);
       const followed = [...ctx.highlight.ports].filter(id => {
         const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
         return sameSnapshot && port && ctx.domains.has(port.domain) && PF.within(port.instance, point.instance);
       }).length;
-      const selected = ctx.selected.kind === "instances" && ctx.selected.id === point.instance;
+      const selected = ctx.selected.kind === (end ? "connections" : "instances") && ctx.selected.id === point.instance;
       const body = bodies.get(point);
       const {facePath, representation} = body;
       const [w, h] = body.size;
@@ -351,8 +360,8 @@ const PFLoom = (() => {
         // underneath is only the picture of the part.
         const frame = svg("rect", {x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad, rx: 5,
           class: `box route-placement glyph ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${chosen ? "selected" : ""}`});
-        activate(frame, () => ctx.pick("instances", subject));
-        frame.setAttribute("aria-label", `${subject} · ${kindOf}`);
+        activate(frame, () => pickPoint(subject));
+        frame.setAttribute("aria-label", `${end ? named : subject} · ${kindOf}`);
         const picture = svg("g", {class: `loom-glyph ${followed ? "highlight" : ""}`});
         picture.append(...glyph.draw());
         art.append(frame, picture);
@@ -362,11 +371,11 @@ const PFLoom = (() => {
         const across = Math.abs(dir[0]) >= .45;
         const anchor = across ? (dir[0] > 0 ? "start" : "end") : "middle";
         const lines = across ? [cy - 1, cy + 13] : dir[1] > 0 ? [cy + 11, cy + 25] : [cy - 17, cy - 3];
-        const name = svg("text", {x: cx, y: lines[0], "text-anchor": anchor, class: "route-part-name"}, short(localName(point.instance), 22));
-        name.addEventListener("click", () => ctx.pick("instances", subject));
+        const name = svg("text", {x: cx, y: lines[0], "text-anchor": anchor, class: "route-part-name"}, short(named, 22));
+        name.addEventListener("click", () => pickPoint(subject));
         group.append(art, name,
           svg("text", {x: cx, y: lines[1], "text-anchor": anchor, class: "route-part-type"}, short(point.label || kindOf, 30)),
-          svg("title", {}, said(point.instance, identity.type, CHANGES[ctx.mark("instances", point.instance)])));
+          svg("title", {}, said(end ? named : point.instance, identity.type, CHANGES[ctx.mark("instances", point.instance)])));
         canvas.appendChild(group);
         continue;
       }
@@ -378,20 +387,20 @@ const PFLoom = (() => {
         class: followed || selected ? "on-trace" : ""});
       const rect = svg("rect", {x: -w / 2, y: -h / 2, width: w, height: h, rx: 0,
         class: `box route-placement ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
-      activate(rect, () => ctx.pick("instances", point.instance));
-      rect.setAttribute("aria-label", `${point.instance} · ${identity.type}`);
+      activate(rect, () => pickPoint(point.instance));
+      rect.setAttribute("aria-label", `${end ? named : point.instance} · ${identity.type}`);
       // A body squeezed by its neighbours gives up what it can spare, in the
       // order a reader can spare it: the face goes before the type, and the
       // type before the name. Whatever is kept is cut to the width it has, so
       // the lettering stays inside the body it names.
       const fits = (text, room, advance) => short(text, Math.max(3, Math.floor(room / advance)));
       group.append(rect, svg("text", {x: 0, y: -h / 2 + 16, "text-anchor": "middle", class: "node-title"},
-        fits(localName(point.instance), w - 16, TITLE)));
+        fits(named, w - 16, TITLE)));
       if (h >= BODY.plain - 4) group.appendChild(
         svg("text", {x: 0, y: -h / 2 + 31, "text-anchor": "middle", class: "node-subtitle"},
           fits(point.label || identity.type, w - 14, SUBTITLE)));
       group.appendChild(
-        svg("title", {}, said(point.instance, identity.type, point.rotation ? `Rotated ${point.rotation}°` : "",
+        svg("title", {}, said(end ? named : point.instance, identity.type, point.rotation ? `Rotated ${point.rotation}°` : "",
           CHANGES[ctx.mark("instances", point.instance)])));
       if (representation && h >= 86 && w >= 56) {
         const face = svg("svg", {x: -w / 2 + 12, y: -h / 2 + 42, width: w - 24, height: h - 52,

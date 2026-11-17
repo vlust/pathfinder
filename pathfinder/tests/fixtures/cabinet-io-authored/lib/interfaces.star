@@ -5,7 +5,7 @@ which core carries one is a physical allocation, and it belongs to the sheet
 that does the allocating rather than here.
 """
 
-# What a supply net carries. A class is this project's word for a potential;
+# What a supply net carries. A class is this project's word for a node;
 # a wiring policy colours and sizes by it, and every net that fills one of
 # these fields carries it, wherever that net is owned.
 Dc24 = net("electrical", netclass = "dc24v")

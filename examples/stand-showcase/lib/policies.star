@@ -15,11 +15,11 @@ Layout = LayoutPolicy(
     clearance = mm(10),
     margin = mm(30))
 
-# Wires inside a cabinet are derived from its potentials: each lands on the
-# nearest free point the layout gives, takes the colour of its potential's
+# Wires inside a cabinet are derived from its nets: each lands on the
+# nearest free point the layout gives, takes the colour of its net's
 # class, and a stranded end gets a ferrule.
 Wiring = WiringPolicy(
-    wire = HookupWire,
+    conductor = HookupWire,
     gauge = mm2(0.5),
     colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE"},
     default_colour = "WH",

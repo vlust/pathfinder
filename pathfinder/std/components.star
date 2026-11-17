@@ -1,4 +1,4 @@
-"""Reusable leaf component types with closed pin and attribute declarations.
+"""Reusable leaf component types with closed port and attribute declarations.
 
 ComponentType returns a callable constructor. Definitions contain no hardware;
 calling one creates exactly one physical Component. A type is written once to
@@ -6,6 +6,7 @@ the design's types table, whatever number of instances reference it.
 """
 load("@pf/drawing.star", "symbol_uses")
 load("@pf/text.star", "clean")
+load("@pf/domains.star", "GROUPS", "words")
 
 def _type_name(ty):
     for constructor, name in [(str, "string"), (int, "int"), (float, "float"),
@@ -62,10 +63,10 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
         fail("attribute default is not allowed")
     return {"type": ty, "default": default, "required": required, "allowed": allowed, "doc": doc}
 
-# Python/Starlark keywords and constructor metadata cannot be pin parameters.
-_RESERVED = ["name", "pins", "nets", "tag", "purpose", "datasheet", "part", "attributes",
-    "aspects", "symbol", "representations", "mating", "model", "device", "conductor",
-    "pin_aliases", "type", "accessories"]
+# Python/Starlark keywords and constructor metadata cannot be port parameters.
+_RESERVED = ["name", "pins", "ports", "nets", "tag", "purpose", "datasheet", "part", "attributes",
+    "aspects", "symbol", "representations", "mating", "model", "device",
+    "parameters", "type", "accessories"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
     "if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or", "pass",
@@ -77,17 +78,37 @@ def _identifier(name):
         all([name[i] in letters + "0123456789" for i in range(1, len(name))]) and
         name not in _KEYWORDS)
 
-def Pin(physical, domain, required = False, optional = False, doc = ""):
-    """A named constructor parameter bound to one physical pin marking.
+def _place(domain, physical, required, optional, doc):
+    """One place a type declares in a domain: a marking on the part, or
+    several, with what an instance owes it."""
+    markings = physical if type(physical) == "list" else [physical]
+    port = words(domain)["port"]
+    if type(physical) == "list" and (len(physical) < 2 or len(physical) != len({m: True for m in physical})):
+        fail("a parameter over several %ss names two or more different markings" % port)
+    if not all([type(m) == "string" and m.strip() and m == m.strip() and not any([
+        c in m for c in ["/", ":", "#", "\n", "\r", "\t"]]) for m in markings]):
+        fail("a %s needs a nonempty marking without /, :, #, or control characters" % port)
+    if type(required) != "bool" or type(optional) != "bool" or type(doc) != "string":
+        fail("%s required and optional must be bool and doc must be string" % port)
+    if required and optional:
+        fail("a %s cannot be both required and optional" % port)
+    return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
 
-    In `ComponentType(pins = {"p": Pin("1", Net)})`, `p =` and `component.p`
-    refer to physical contact 1, and so does `component["1"]`. Nets, symbols,
-    the design and every report keep the marking "1"; the parameter is only how
-    a sheet reaches it. `"well": Line` is shorthand when the two are the same.
+def Pin(physical, required = False, optional = False, doc = ""):
+    """An electrical port of a type, in its `pins` group, where a marking alone
+    does not say enough: it must or may be left open, or it has a doc.
+
+    `pins = {"p": "1"}` already binds parameter `p` to marking 1; `Pin` adds
+    what an instance owes it. Given a list of markings, the parameter puts one
+    net on all of them: a distribution block whose clamps are interchangeable
+    places of one node. A type may offer it beside a parameter for each of
+    the same pins, and a sheet uses one or the other per pin, never both.
+    Used as a conductor's end, it lands on one of its pins that has no
+    conductor yet.
 
     Args:
-      physical: the marking on the part, without `/`, `:`, `#` or whitespace.
-      domain: `Net` or `Line`.
+      physical: the marking on the part, without `/`, `:`, `#` or whitespace,
+        or a list of two or more markings.
       required: an instance has to connect it when it is made.
       optional: it may be left open without anyone having forgotten it, a spare
         supply point.
@@ -96,70 +117,135 @@ def Pin(physical, domain, required = False, optional = False, doc = ""):
     Examples:
 
     ```python
-    pins = {"p": Pin("1", Net), "n": Pin("2", Net), "supply": Pin("Up", Net, optional = True)}
+    pins = {"p": "1", "n": "2", "supply": Pin("Up", optional = True)}
+    pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}
     ```
     """
-    if type(physical) != "string" or not physical.strip() or physical != physical.strip() or any([
-        c in physical for c in ["/", ":", "#", "\n", "\r", "\t"]]):
-        fail("Pin needs a nonempty physical marking without /, :, #, or control characters")
-    if domain not in [Net, Line]:
-        fail("Pin domain must be Net or Line")
-    if type(required) != "bool" or type(optional) != "bool" or type(doc) != "string":
-        fail("Pin required and optional must be bool and doc must be string")
-    if required and optional:
-        fail("a pin cannot be both required and optional")
-    return {"physical": physical, "domain": domain, "required": required, "optional": optional, "doc": doc}
+    return _place("electrical", physical, required, optional, doc)
 
-def _own_nets(type_name, nets, declared_pins):
-    """A type's own nets: each the physical pins one junction inside the part
-    joins, always. A bare list is named after its first pin. A relay's
-    contact or a valve's seat joins only in a state, and the design knows no
+def Port(physical, required = False, optional = False, doc = ""):
+    """A fluidic port of a type, in its `ports` group, where a marking alone
+    does not say enough. It is `Pin` for the fluid domain.
+
+    Args:
+      physical: the marking on the part, or a list of two or more markings.
+      required: an instance has to connect it when it is made.
+      optional: it may be left open without anyone having forgotten it.
+      doc: what the port is for.
+
+    Examples:
+
+    ```python
+    ports = {"inlet": "P", "outlet": Port("A", doc = "to the consumer")}
+    ```
+    """
+    return _place("fluidic", physical, required, optional, doc)
+
+def _group(type_name, keyword, group, domain):
+    """A type's places in one domain, as (parameter, place): a list names
+    markings that are their own parameters; a dict maps a parameter to a
+    marking, to several, or to `Pin(...)` or `Port(...)`."""
+    port = words(domain)["port"]
+    if type(group) == "list":
+        group = {marking: marking for marking in group}
+    if type(group) != "dict":
+        fail(type_name + ": " + keyword + " is a list of markings or a dictionary of parameters")
+    places = []
+    for parameter, value in group.items():
+        if type(value) == "dict":
+            if value.get("domain") != domain:
+                fail("%s: %s holds %s places; %r is declared for another domain" % (type_name, keyword, words(domain)["name"].lower(), parameter))
+            place = value
+        elif type(value) in ["string", "list"]:
+            place = _place(domain, value, False, False, "")
+        else:
+            fail("%s: %s %r is a marking, a list of markings, or %s(...)" % (type_name, port, parameter, port[:1].upper() + port[1:]))
+        places.append((parameter, place))
+    return places
+
+def _own_nets(type_name, nets, declared_ports):
+    """A type's own nets: each the physical ports one junction inside the part
+    joins, always. A bare list is named after its first port. A relay's
+    switch or a valve's seat joins only in a state, and the design knows no
     state, so it is no net."""
     checked = []
     joined = {}
     for net in nets:
         record = {"ports": net} if type(net) == "list" else net
         if type(record) != "dict" or type(record.get("ports")) != "list" or any([key not in ["ports", "name"] for key in record]):
-            fail(type_name + ": a net is a list of pin names, or a record with ports and a name")
+            fail(type_name + ": a net is a list of port names, or a record with ports and a name")
         ports = record["ports"]
         if len(ports) < 2:
-            fail(type_name + ": a net joins at least two pins")
-        for pin in ports:
-            if pin not in declared_pins:
-                fail(type_name + ": a net names pin %r, which the type does not declare" % pin)
-            if declared_pins[pin] != declared_pins[ports[0]]:
+            fail(type_name + ": a net joins at least two ports")
+        for port in ports:
+            if port not in declared_ports:
+                fail(type_name + ": a net names %r, which the type does not declare" % port)
+            if declared_ports[port] != declared_ports[ports[0]]:
                 fail(type_name + ": a net cannot cross domains")
-            if pin in joined:
-                fail(type_name + ": pin %r is on two nets; one junction is one net" % pin)
-            joined[pin] = True
+            if port in joined:
+                fail(type_name + ": %s %r is on two nets; one junction is one net" % (words(declared_ports[port])["port"], port))
+            joined[port] = True
         checked.append(net)
     return checked
 
-def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = None,
+def _schema(attributes):
+    return {key: {k: v for k, v in value.items() if k != "type"} | {"type": _type_name(value["type"])}
+            for key, value in attributes.items()}
+
+def _resolve(type_name, attributes, values):
+    """An instance's attribute values: what it gave, else the default, each
+    checked against its declaration."""
+    resolved = {}
+    for key, field in attributes.items():
+        if key not in values and field["required"]:
+            fail(type_name + ": missing required attribute " + key)
+        value = values.get(key, field["default"])
+        if value == None:
+            if key in values or field["required"]:
+                fail(type_name + ": attribute " + key + " cannot be None")
+        elif not _matches(field["type"], value):
+            fail(type_name + ": attribute " + key + " expects " + _type_name(field["type"]))
+        if value != None and field["allowed"] != None and value not in field["allowed"]:
+            fail(type_name + ": attribute " + key + " is not allowed")
+        if value != None:
+            resolved[key] = value
+    return resolved
+
+def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
-                  conductor = None, aspects = {}, separates = False, construction = [],
+                  aspects = {}, construction = [],
                   landing = {}, accessories = {}):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
+    A type states its ports in one group per domain, each named by the
+    domain's word for a port (`@pf/domains.star`): `pins` holds the
+    electrical ones and `ports` the fluidic ones, and a part in both domains
+    has both. A group is a list of markings, each its own parameter, or a
+    dictionary from a parameter to a marking, to a list of markings (one
+    parameter that puts one net on all of them), or to `Pin(...)` or
+    `Port(...)` where the place must or may be left open or has a doc.
+
     Calling the result makes exactly one component: its `name` first, a net or
-    port for each pin parameter, and a value for each attribute, with `tag` and
-    `purpose` beside them. An omitted pin gets a net of its own, reachable
+    port for each parameter, and a value for each attribute, with `tag` and
+    `purpose` beside them. An omitted port gets a net of its own, reachable
     through the returned handle. The record is written once to the design's
-    `types`, whatever number of instances use it: pins, own nets, attribute
+    `types`, whatever number of instances use it: ports, own nets, attribute
     schema, datasheet, documentation and drawings.
 
     Args:
       type_name: the type's name, `library.Name`.
-      pins: constructor parameter to a domain (`Net`, `Line`) or a `Pin`.
+      pins: the electrical ports, as a list of markings or parameter to a
+        marking, a list of markings, or `Pin(...)`.
+      ports: the fluidic ports, the same way, with `Port(...)`.
       attributes: name to `Attribute(...)`.
       part: the `part` aspect every instance carries, as `Part(...)`.
       datasheet: an http(s) link to the manufacturer's page.
       symbol: how a schematic draws it: one `symbol`, or one per lens.
       doc: what the type is; every instance shares it.
-      nets: the part's own junctions, each the physical pins one joins, always;
-        a relay contact or a valve seat joins only in a state, and is no net.
+      nets: the part's own junctions, each the physical ports one joins, always;
+        a relay switch or a valve seat joins only in a state, and is no net.
       purpose: the `presentation` purpose every instance carries.
       part_attributes: part field to attribute name, so an instance's value
         reaches the part and the bill groups it apart.
@@ -168,13 +254,11 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
       model: the `model` aspect: what a simulation puts in its place.
       device: the `device` aspect: channels and how they are read.
       draw: `box` or `connection`, overriding how a parent draws an instance.
-      conductor: the two pins a conductor runs between; `ConductorType` states
-        it together with the pins and the net.
       aspects: a library's own aspects, under namespaced keys.
-      separates: the part's own net joins two different potentials, a fuse.
-      construction: the pins joined by mounting rather than by a wire: power
-        contacts between bus terminals, the foot that clips a block to a rail.
-      landing: what each pin a wire lands on takes, `Landing(...)` by pin
+      construction: the ports joined by mounting rather than by a conductor:
+        power rails between bus terminals, the foot that clips a block to a
+        rail.
+      landing: what each port a wire lands on takes, `Landing(...)` by port
         parameter or marking.
       accessories: parts the family needs beside it with no connectivity of
         their own, by role: `{"end-cover": D_ST_2_5}`.
@@ -183,7 +267,7 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
 
     ```python
     Terminal = ComponentType("company.Terminal",
-        pins = {"a": Pin("1", Net), "b": Pin("2", Net)}, nets = [["1", "2"]],
+        pins = {"a": "1", "b": "2"}, nets = [["1", "2"]],
         attributes = {"rating": Attribute(int, required = True)},
         part = Part(kind = "terminal", width = mm(5.2)), doc = "A through-terminal.")
     x = Terminal("X1", a = supply, rating = 24)
@@ -196,41 +280,57 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         fail("component type needs a name")
     if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
         fail("datasheet must be an HTTP(S) URL")
-    if type(pins) != "dict":
-        fail("component pin declarations must be a dictionary")
-    declared_pins = {}
+    declared_ports = {}
     declared = {}
     parameters = {}
-    for parameter, declaration in pins.items():
-        explicit = type(declaration) == "dict"
-        field = Pin(**declaration) if explicit else Pin(parameter, declaration)
+    # A parameter over several ports declares each of them, as a parameter
+    # for one does; a port may be reached by both kinds.
+    several = {}
+    places = []
+    for keyword, group in [("pins", pins), ("ports", ports)]:
+        places += _group(type_name, keyword, group, GROUPS[keyword])
+    for parameter, field in places:
         physical = field["physical"]
-        if physical in declared_pins:
-            fail(type_name + ": duplicate physical pin " + physical)
-        declared_pins[physical] = field["domain"]
+        port = words(field["domain"])["port"]
+        # A marking that is its own parameter is one where it can be; any
+        # other parameter has to be one a sheet can write.
+        named = parameter != physical
+        if named and (not _identifier(parameter) or parameter in _RESERVED or parameter in attributes):
+            fail(type_name + ": invalid or conflicting parameter " + str(parameter))
+        if type(physical) == "list":
+            several[parameter] = field
+            continue
+        if physical in declared_ports:
+            fail(type_name + ": duplicate " + port + " " + physical)
+        declared_ports[physical] = field["domain"]
         declared[physical] = field
-        if explicit:
-            if not _identifier(parameter) or parameter in _RESERVED or parameter in attributes:
-                fail(type_name + ": invalid or conflicting pin parameter " + str(parameter))
+        if named or (_identifier(parameter) and parameter not in _RESERVED and parameter not in attributes):
             parameters[parameter] = field
-        elif _identifier(parameter) and parameter not in _RESERVED and parameter not in attributes:
-            parameters[parameter] = field
+    for parameter, field in several.items():
+        for marking in field["physical"]:
+            if marking not in declared_ports:
+                declared_ports[marking] = field["domain"]
+                declared[marking] = field | {"physical": marking, "required": False}
+            elif declared_ports[marking] != field["domain"]:
+                fail(type_name + ": parameter " + parameter + " names places in two domains")
+        if parameter in declared_ports:
+            fail("%s: parameter %s shadows the %s %s" % (type_name, parameter, words(declared_ports[parameter])["port"], parameter))
     for parameter, field in parameters.items():
-        if parameter in declared_pins and field["physical"] != parameter:
-            fail(type_name + ": pin parameter shadows physical pin " + parameter)
+        if parameter in declared_ports and field["physical"] != parameter:
+            fail("%s: parameter %s shadows the %s %s" % (type_name, parameter, words(declared_ports[parameter])["port"], parameter))
     for key in attributes:
         if key in _RESERVED:
             fail("reserved component attribute: " + key)
-    schema = {key: {k: v for k, v in value.items() if k != "type"} | {"type": _type_name(value["type"])} for key, value in attributes.items()}
+    schema = _schema(attributes)
     if part_attributes and type(part) != "dict":
         fail("part_attributes requires a part dictionary")
     if not all([field in attributes for field in part_attributes.values()]):
         fail("part_attributes must reference declared attributes")
-    own = _own_nets(type_name, nets, declared_pins)
-    # Drawings belong to the type, beside its pins: every instance of a part
+    own = _own_nets(type_name, nets, declared_ports)
+    # Drawings belong to the type, beside its ports: every instance of a part
     # looks the same, and only where it sits belongs to an assembly. An
-    # anchor or a region names a contact, so it is checked against the pins.
-    used = symbol_uses(symbol, declared_pins) if symbol != None else {}
+    # anchor or a region names a port, so it is checked against the ports.
+    used = symbol_uses(symbol, declared_ports) if symbol != None else {}
     if type(representations) != "list":
         fail("representations must be a list of representation() values")
     views = {}
@@ -240,8 +340,8 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
         if view["id"] in views:
             fail("%s is attached to this component twice" % view["id"])
         for region in view.get("regions", []):
-            if region["contact"] not in declared_pins:
-                fail("%s binds pin region %s to %r, which is not one of this component's pins" % (view["id"], region["id"], region["contact"]))
+            if region["port"] not in declared_ports:
+                fail("%s binds port region %s to %r, which is not one of this component's ports" % (view["id"], region["id"], region["port"]))
         views[view["id"]] = view
     for key in aspects:
         if "." not in key:
@@ -254,38 +354,32 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     named = {field["physical"]: parameter for parameter, field in parameters.items()}
     record = {
         "name": type_name,
-        "pins": {physical: {"domain": field["domain"].domain} |
+        "ports": {physical: {"domain": field["domain"]} |
                      ({"parameter": named[physical]} if named.get(physical, physical) != physical else {}) |
                      ({"required": True} if field["required"] else {}) |
                      ({"optional": True} if field["optional"] else {}) |
                      ({"doc": field["doc"]} if field["doc"] else {})
                  for physical, field in declared.items()},
-        # The pins in the order the type declares them, which the map above,
+        # The ports in the order the type declares them, which the map above,
         # keyed by name, does not keep.
-        "pin_order": list(declared),
+        "port_order": list(declared),
     }
     if own:
         record["nets"] = own
-    if type(separates) != "bool":
-        fail(type_name + ": separates must be True or False")
-    if separates:
-        if not own:
-            fail(type_name + ": a part that separates two potentials needs a net of its own joining them")
-        record["separates"] = True
-    if type(construction) != "list" or [pin for pin in construction if pin not in declared]:
-        fail(type_name + ": construction must list physical pins of the type")
+    if type(construction) != "list" or [port for port in construction if port not in declared]:
+        fail(type_name + ": construction must list physical ports of the type")
     if construction:
         record["construction"] = list(construction)
     if type(landing) != "dict":
-        fail(type_name + ": landing must map pins to Landing(...)")
+        fail(type_name + ": landing must map ports to Landing(...)")
     physical_of = {parameter: field["physical"] for parameter, field in parameters.items()}
     landed = {}
-    for pin, spec in landing.items():
-        physical = physical_of.get(pin, pin)
+    for port, spec in landing.items():
+        physical = physical_of.get(port, port)
         if physical not in declared:
-            fail(type_name + ": landing names pin " + pin + ", which the type does not have")
+            fail(type_name + ": landing names port " + port + ", which the type does not have")
         if type(spec) != "dict" or "conductors" not in spec:
-            fail(type_name + ": landing for pin " + pin + " must be Landing(...)")
+            fail(type_name + ": landing for port " + port + " must be Landing(...)")
         landed[physical] = spec
     if landed:
         record["landing"] = landed
@@ -313,109 +407,162 @@ def ComponentType(type_name, pins, attributes = {}, part = None, datasheet = Non
     if views:
         presentation["representations"] = list(views)
     fixed = {}
-    for key, value in [("mating", mating), ("model", model), ("device", device), ("conductor", conductor)]:
+    for key, value in [("mating", mating), ("model", model), ("device", device)]:
         if value != None:
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
 
-    def instantiate(name, pins = {}, tag = None, purpose = purpose, describe = False, **values):
-        # A type can be described without being instantiated: a wiring
-        # policy carries the record and aspects of the wire it will make.
+    def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, **values):
+        # A type can be described without being instantiated: the library
+        # listing reads what it makes.
         if describe:
             return {"type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
                     ({"presentation": presentation} if presentation else {})}
-        if type(pins) != "dict":
-            fail(type_name + ": pins must be a dictionary")
+        # A place no parameter reaches is given by its marking, in its
+        # domain's group: `pins = {"Up +24 V": supply}`.
+        by_marking = {}
+        for keyword, given in [("pins", pins), ("ports", ports)]:
+            if type(given) != "dict":
+                fail(type_name + ": " + keyword + " must be a dictionary of markings")
+            for marking, value in given.items():
+                if declared_ports.get(marking) != GROUPS[keyword]:
+                    fail("%s: %r is not one of its %s" % (type_name, marking, keyword))
+                by_marking[marking] = value
         if purpose != None and (type(purpose) != "string" or not purpose.strip()):
             fail(type_name + ": purpose must be a nonempty string")
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
-        unknown = [key for key in values if key not in attributes and key not in parameters]
+        unknown = [key for key in values if key not in attributes and key not in parameters and key not in several]
         if unknown:
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
-                ", ".join(sorted(list(parameters) + list(attributes))))
-        unknown_pins = [key for key in pins if key not in declared_pins]
-        if unknown_pins:
-            fail(type_name + ": unknown pin " + unknown_pins[0])
-        supplied = dict(pins)
+                ", ".join(sorted(list(parameters) + list(several) + list(attributes))))
+        supplied = dict(by_marking)
+        given_by = {marking: "pins" if marking in pins else "ports" for marking in by_marking}
+        for parameter, field in list(parameters.items()) + list(several.items()):
+            if parameter not in values:
+                continue
+            if values[parameter] == None:
+                fail(type_name + ": parameter " + parameter + " cannot be None")
+            physical = field["physical"]
+            for marking in physical if type(physical) == "list" else [physical]:
+                if marking in supplied:
+                    port = words(declared_ports[marking])["port"]
+                    fail("%s: %s %s is given through both %s and %s; a %s is given once" % (
+                        type_name, port, marking, given_by[marking], parameter, port))
+                supplied[marking] = values[parameter]
+                given_by[marking] = parameter
         for parameter, field in parameters.items():
             physical = field["physical"]
-            if parameter in values:
-                if physical in supplied:
-                    fail(type_name + ": pin " + physical + " supplied through both pins and " + parameter)
-                if values[parameter] == None:
-                    fail(type_name + ": pin parameter " + parameter + " cannot be None")
-                supplied[physical] = values[parameter]
             if field["required"] and supplied.get(physical) == None:
-                fail(type_name + ": missing required pin " + parameter + " (physical " + physical + ")")
-        resolved = {}
-        for key, field in attributes.items():
-            if key not in values and field["required"]:
-                fail(type_name + ": missing required attribute " + key)
-            value = values.get(key, field["default"])
-            if value == None:
-                if key in values or field["required"]:
-                    fail(type_name + ": attribute " + key + " cannot be None")
-            elif not _matches(field["type"], value):
-                fail(type_name + ": attribute " + key + " expects " + _type_name(field["type"]))
-            if value != None and field["allowed"] != None and value not in field["allowed"]:
-                fail(type_name + ": attribute " + key + " is not allowed")
-            if value != None:
-                resolved[key] = value
-        # A pin given nothing is handed its domain, and gets a net of its own
-        # named after the component and the pin. A pin marked NotConnected()
+                fail("%s: missing required %s %s (marked %s)" % (type_name, words(field["domain"])["port"], parameter, physical))
+        resolved = _resolve(type_name, attributes, values)
+        # A port given nothing is handed its domain, and gets a net of its own
+        # named after the component and the port. A port marked NotConnected()
         # gets the same net, and the record that nobody forgot it.
         connected = {}
-        for pin, domain in declared_pins.items():
-            value = supplied.get(pin)
+        for port, domain in declared_ports.items():
+            value = supplied.get(port)
             if value == None:
-                connected[pin] = domain
+                connected[port] = net(domain)
             elif type(value) == "not_connected":
-                connected[pin] = NotConnected(domain)
-            elif type(value) not in ["net", "port"] or value.domain != domain.domain:
-                fail(type_name + ": pin " + pin + " expects " + domain.domain)
+                connected[port] = NotConnected(net(domain))
+            elif type(value) not in ["net", "port"] or value.domain != domain:
+                said = words(domain)
+                fail("%s: %s %s expects a %s, a %s or a %s" % (type_name, said["port"], port, said["net"], said["port"],
+                    "parameter over several " + said["port"] + "s"))
             else:
-                connected[pin] = value
+                connected[port] = value
         stated = dict(fixed)
         if type(part) == "dict":
             stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
         shown = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
         if shown:
             stated["presentation"] = shown
-        return Component(name, pins = connected,
-            pin_aliases = {parameter: field["physical"] for parameter, field in parameters.items() if parameter != field["physical"]},
+        return Component(name, ports = connected,
+            parameters = {parameter: field["physical"] for parameter, field in parameters.items() if parameter != field["physical"]} |
+                         {parameter: field["physical"] for parameter, field in several.items()},
             nets = own, type = record,
             attributes = resolved | ({"tag": tag} if tag != None else {}),
             aspects = stated)
 
     return instantiate
 
-def ConductorType(type_name, domain = Net, **described):
-    """Define a conductor: one circuit between two ends, `a` and `b`.
+def ConductorType(type_name, domain = Net, attributes = {}, part = None, datasheet = None, doc = None,
+                  part_attributes = {}):
+    """Define a conductor or a pipe: one built span of a net, from end `a` to
+    end `b`.
 
-    A hook-up wire, a core, a screen, a tube. Its two ends are in different
-    places, which is what makes it a line in a drawing and a row in a
-    connection table, where a two-point terminal is a box. The pins, the net
-    that joins them and the statement that this is a conductor are declared
-    together here, so the three cannot disagree. A cable carries several
-    circuits and is not a conductor; it is a module of them.
+    Calling the result states one connection, built by a conductor for `Net`
+    and by a pipe for `Line`, and makes no component: a conductor has no
+    ports of its own, its ends land on other parts' ports. Each end is a port, a
+    net or nothing, as `Connection` takes it; a port nobody joined to a net
+    joins the other end's. Its values are the connection's attributes, and
+    its designator is its name. A cable carries several conductors and is a
+    part of its own: `CableType`.
 
     Args:
       type_name: the type's name, `library.Name`.
-      domain: `Net` for a wire, `Line` for a tube.
-      **described: everything else `ComponentType` takes: attributes, part,
-        datasheet, doc. Not pins, nets or conductor: those are the two ends.
+      domain: `Net` for a conductor, `Line` for a pipe.
+      attributes: name to `Attribute(...)`; `length`, `colour`, `gauge`.
+      part: the `part` aspect each one carries, as `Part(...)`.
+      datasheet: an http(s) link to the manufacturer's page.
+      doc: what the type is.
+      part_attributes: part field to attribute name, so a value reaches the
+        part and the bill groups it apart.
 
     Examples:
 
     ```python
     Wire = ConductorType("company.Wire", attributes = {"length": Attribute(mm)},
-        part = Part(kind = "wire"))
-    Wire("W1", a = x.b, b = load, length = mm(250))
+        part = Part(kind = "conductor"))
+    Wire("W1", a = x1.p1, b = k1.a1, length = mm(250))
     ```
     """
-    for key in ["pins", "nets", "conductor"]:
-        if key in described:
-            fail(type_name + ": a conductor's %s are its two ends, a and b; they are not stated" % key)
-    return ComponentType(type_name, pins = {"a": domain, "b": domain}, nets = [["a", "b"]],
-        conductor = {"a": "a", "b": "b"}, **described)
+    attributes = _copy(attributes)
+    part = _copy(part)
+    part_attributes = _copy(part_attributes)
+    if type(type_name) != "string" or not type_name.strip():
+        fail("a conductor type needs a name")
+    if part_attributes and type(part) != "dict":
+        fail("part_attributes requires a part dictionary")
+    if not all([field in attributes for field in part_attributes.values()]):
+        fail("part_attributes must reference declared attributes")
+    if domain not in [Net, Line]:
+        fail(type_name + ": domain must be Net or Line")
+    if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
+        fail("datasheet must be an HTTP(S) URL")
+    for key in attributes:
+        if key in ["name", "a", "b", "tag", "describe"]:
+            fail(type_name + ": reserved conductor attribute " + key)
+    text = clean(doc)
+    if doc != None and text == None:
+        fail(type_name + ": doc must not be empty")
+    by = "pipe" if domain == Line else "conductor"
+    record = {"name": type_name, "by": by, "domain": domain.domain}
+    if attributes:
+        record["attributes"] = _schema(attributes)
+    if datasheet != None:
+        record["datasheet"] = datasheet
+    if text != None:
+        record["doc"] = text
+    aspects = {"part": part} if type(part) == "dict" else {}
+
+    def instantiate(name, a = None, b = None, tag = None, describe = False, **values):
+        # A type can be described without being stated: a wiring policy
+        # carries the record and aspects of the conductors it will derive.
+        if describe:
+            return {"type": record, "aspects": aspects}
+        unknown = [key for key in values if key not in attributes]
+        if unknown:
+            fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
+                ", ".join(sorted(["a", "b", "tag"] + list(attributes))))
+        if tag != None and type(tag) != "string":
+            fail(type_name + ": tag must be a string")
+        resolved = _resolve(type_name, attributes, values)
+        stated = dict(aspects)
+        if type(part) == "dict":
+            stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
+        return Connection(name, a = a, b = b, by = by, type = record,
+            attributes = resolved | ({"tag": tag} if tag != None else {}), aspects = stated)
+
+    return instantiate

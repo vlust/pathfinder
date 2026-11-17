@@ -17,6 +17,8 @@ const PFBom = (() => {
       }
     };
     for (const port of idx.ports.values()) add(port.instance, port.domain);
+    // A cable has no ports: it carries the domain of the nets its conductors build.
+    for (const one of idx.conductors.values()) if (one.cable) add(one.cable, idx.nets.get(model.netOf(idx, one))?.domain);
     for (const id of idx.joins.keys()) add(idx.nets.get(id).owner, idx.nets.get(id).domain);
     for (const instance of idx.instances.values()) for (const net of Object.values(instance.io || {}))
       add(instance.path, idx.nets.get(net)?.domain);
@@ -27,22 +29,33 @@ const PFBom = (() => {
         tag: instance.attributes?.tag || instance.path.split("/").at(-1),
         domains: [...domains.get(instance.path)].sort(), length: lengthOf(instance)};
     });
+    // A conductor or a pipe on its own is bought by its part too, and is on
+    // the bill of the assembly that states it. One of a cable's is the
+    // cable's, which is a part like any other.
+    for (const connection of idx.connections.values()) {
+      if (connection.cable || connection.aspects?.part == null) continue;
+      let owner = idx.instances.get(connection.owner);
+      while (owner && !owner.aspects?.assembly && owner.parent) owner = idx.instances.get(owner.parent);
+      const domain = idx.nets.get(connection.net)?.domain;
+      items.push({path: connection.id, assembly: owner?.path || connection.owner, part: connection.aspects.part,
+        tag: model.connectionName(idx, connection.id), domains: domain ? [domain] : [], length: lengthOf(connection)});
+    }
     // A termination's parts are on the bill of the assembly that builds it.
     // They are no instance: each is named by the ends it finishes and the
-    // contact it is made at, as `pf bom` names it, and points at the wire
+    // port it is made at, as `pf bom` names it, and points at the conductor
     // of its first end, which is where it is found and filtered.
     // The one point each conductor end lands on, where it lands on one: where
     // a ferrule stated before its ends were landed ends up.
     const landing = new Map();
-    for (const conductor of idx.design.derived?.conductors || [])
+    for (const conductor of idx.conductors.values())
       for (const end of [conductor.a, conductor.b])
-        if (end?.lands?.length === 1) landing.set(`${conductor.instance}:${end.name}`, end.lands[0]);
+        if (end?.lands?.length === 1) landing.set(`${conductor.id}#${end.name}`, end.lands[0]);
     for (const termination of idx.design.derived?.terminations || []) {
       const ends = termination.ends || [], at = termination.at || null, first = ends[0] || at;
       const points = ends.map(end => landing.get(end));
       const fittedAt = at || (points.length && points.every(point => point && point === points[0]) ? points[0] : null);
       if (!first) continue;
-      const path = idx.ports.get(first)?.instance || first.slice(0, first.lastIndexOf(":"));
+      const path = idx.ports.get(first)?.instance || (first.includes("#") ? first.slice(0, first.lastIndexOf("#")) : first);
       const label = at ? `${ends.join(" + ")} at ${at}` : ends.join(" + ");
       for (const part of termination.parts || [])
         items.push({path, assembly: termination.assembly, part, tag: label, termination: {label, form: termination.form, ends, at, fittedAt},
@@ -161,7 +174,7 @@ const PFBom = (() => {
     : value.known_length ? `${value.known_length.value} mm known; ${value.missing_lengths} unrecorded` : "Not recorded";
   const deltaText = number => number > 0 ? `+${number}` : String(number);
   // A termination read from where the reader stands: its ends, and the
-  // contact it is made at.
+  // port it is made at.
   const ends = (termination, scope) => {
     const shown = termination.ends.map(end => relative(end, scope)).join(" + ");
     return termination.at ? `${shown} at ${relative(termination.at, scope)}` : shown;
@@ -216,7 +229,9 @@ const PFBom = (() => {
         else if (row.mounting) where.textContent = sources.map(item => item.mounting.label).join(", ");
         else sources.forEach((item, n) => {
           if (n) where.append(", ");
-          const one = button(relative(item.path, ctx.scope), () => ctx.select("instances", item.path), "link");
+          const kind = ctx.merged.connections.has(item.path) ? "connections" : "instances";
+          const label = kind === "connections" ? model.connectionName(ctx.merged, item.path) : relative(item.path, ctx.scope);
+          const one = button(label, () => ctx.select(kind, item.path), "link");
           one.dataset.bomInstance = item.path;
           where.appendChild(one);
         });

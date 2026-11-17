@@ -31,7 +31,8 @@ pub struct Finding {
     /// Instance paths, port ids and net ids a reader can select.
     pub subjects: Vec<String>,
     pub message: String,
-    /// The instances the finding is about, resolved from its subjects.
+    /// The instances and connections the finding is about, resolved from
+    /// its subjects.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub coverage: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -65,6 +66,11 @@ impl Finding {
             } else if let Some(port) = design.ports.iter().find(|p| p.id == *subject) {
                 coverage.insert(port.instance.clone());
                 domains.insert(port.domain.clone());
+            } else if let Some(connection) = design.connections.iter().find(|c| c.id == *subject) {
+                coverage.insert(connection.id.clone());
+                if let Some(net) = design.nets.iter().find(|n| n.id == connection.net) {
+                    domains.insert(net.domain.clone());
+                }
             } else if let Some(net) = design.nets.iter().find(|n| n.id == *subject) {
                 coverage.insert(net.owner.clone());
                 domains.insert(net.domain.clone());

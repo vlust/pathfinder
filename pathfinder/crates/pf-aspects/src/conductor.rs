@@ -1,193 +1,129 @@
-//! The `conductor` aspect: an instance that carries one circuit between two
-//! named, distinct ends, and the one derivation every tool that asks "what is
-//! a wire here" reads.
+//! The conductors and pipes of a design: every connection something is built
+//! from, with what each end lands on. The one derivation every tool that asks
+//! "what is cut, laid and landed here" reads.
 //!
-//! To the kernel a wire and a two-point terminal are the same: two ports and
-//! a net of their own. That a wire's ends are in two places is a statement,
-//! and this is where it is stated and held to. A cable is not a conductor;
-//! it is a module of them.
+//! A conductor is the data on a connection, and so is a pipe: both ends are
+//! on the connection's net already, so this only says where each end lands.
+//! Two mated ports are a connection too, built by `mate`, but nothing is
+//! cut for them; they are [`crate::mates`]' to report.
 use std::collections::HashMap;
 
-use pf_ir::{Attributes, Design, Instance, InstanceKind, Net, Port};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use pf_ir::{Attributes, Connection, Design, Port};
+use serde::Serialize;
 
-use crate::{aspect, parse, AspectError};
+use crate::AspectError;
 
-/// The aspect as stored: the names of the two pins a component's circuit
-/// runs between.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConductorEnds {
-    pub a: String,
-    pub b: String,
-}
+/// What a connection is built by when it is cut and laid: an electrical
+/// conductor or a pipe.
+pub const BUILT: [&str; 2] = ["conductor", "pipe"];
 
-impl TryFrom<&Value> for ConductorEnds {
-    type Error = AspectError;
-    fn try_from(value: &Value) -> Result<Self, AspectError> {
-        parse("conductor", value)
-    }
-}
-
-/// One end of a conductor: the net it sits on, and what else is there.
+/// One end of a conductor: where it is, and what it lands on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct End {
-    /// The pin the conductor calls this end.
+    /// `a` or `b`.
     pub name: String,
+    /// The end as the connection states it: a port, an io field, or free.
+    pub at: pf_ir::End,
+    /// The net the conductor builds; both ends are on it.
     pub net: String,
-    /// Every port on that net that is not part of the conductor itself.
-    /// One is a point-to-point landing; none is an open end; several is a
-    /// junction someone has to decide how to wire.
+    /// The ports this end lands on: its own port; for a flying lead, the ports
+    /// outside the connection's owner on the net its io field names, where it
+    /// is reached; none for a free end. Several is a junction someone has to
+    /// decide.
     pub lands: Vec<String>,
 }
 
-/// A conductor of a design, with both ends resolved.
+impl End {
+    /// The key a termination or a lock names this end by:
+    /// `<connection id>#a`.
+    pub fn key(&self, conductor: &str) -> String {
+        format!("{conductor}#{}", self.name)
+    }
+}
+
+/// A conductor or a pipe of a design, with both ends resolved.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Conductor {
-    pub instance: String,
+    /// The connection's id.
+    pub id: String,
+    /// The module that states it.
+    pub owner: String,
+    /// What is printed on it: its designator, or its name.
+    pub designator: String,
+    /// `conductor` or `pipe`.
+    pub by: String,
+    /// The cable it is one of several in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cable: Option<String>,
     pub a: End,
     pub b: End,
-    /// The instance's attributes.
+    /// The connection's attributes.
     pub attributes: Attributes,
 }
 
-fn refuse(instance: &Instance, message: impl std::fmt::Display) -> AspectError {
-    AspectError::new("conductor", message).on(&instance.path)
-}
-
-/// The design's records by the instance or net they belong to, built once.
-struct Tables<'a> {
-    ports_of: HashMap<&'a str, Vec<&'a Port>>,
-    on_net: HashMap<&'a str, Vec<&'a Port>>,
-    nets_of: HashMap<&'a str, Vec<&'a Net>>,
-}
-
-impl<'a> Tables<'a> {
-    fn new(design: &'a Design) -> Self {
-        let mut tables = Tables {
-            ports_of: HashMap::new(),
-            on_net: HashMap::new(),
-            nets_of: HashMap::new(),
-        };
-        for port in &design.ports {
-            tables
-                .ports_of
-                .entry(&port.instance)
-                .or_default()
-                .push(port);
-            tables.on_net.entry(&port.net).or_default().push(port);
-        }
-        for net in &design.nets {
-            tables.nets_of.entry(&net.owner).or_default().push(net);
-        }
-        tables
+impl Conductor {
+    pub fn ends(&self) -> [&End; 2] {
+        [&self.a, &self.b]
     }
 
-    fn end(&self, name: &str, net: &str, conductor: &str) -> End {
-        End {
-            name: name.to_owned(),
-            net: net.to_owned(),
-            lands: self
-                .on_net
-                .get(net)
-                .into_iter()
-                .flatten()
-                .filter(|port| !pf_ir::within(&port.instance, conductor))
-                .map(|port| port.id.clone())
-                .collect(),
-        }
-    }
-
-    /// A component's two ends: its only two pins, joined by a net of its own.
-    fn component(
-        &self,
-        instance: &Instance,
-        ends: &ConductorEnds,
-    ) -> Result<(End, End), AspectError> {
-        let ports = self.ports_of.get(instance.path.as_str());
-        let ports = ports.map_or(&[][..], Vec::as_slice);
-        let pin = |end: &str, name: &str| {
-            ports.iter().find(|port| port.name == name).ok_or_else(|| {
-                refuse(
-                    instance,
-                    format!("end {end} names pin {name:?}, which the component does not have"),
-                )
-            })
-        };
-        if ends.a == ends.b {
-            return Err(refuse(
-                instance,
-                format!("both ends are pin {:?}; a conductor has two", ends.a),
-            ));
-        }
-        let (a, b) = (pin("a", &ends.a)?, pin("b", &ends.b)?);
-        if ports.len() != 2 {
-            return Err(refuse(
-                instance,
-                format!(
-                    "a conductor has two ends, and this component has {} pins",
-                    ports.len()
-                ),
-            ));
-        }
-        let joined = self
-            .nets_of
-            .get(instance.path.as_str())
-            .is_some_and(|nets| {
-                nets.iter()
-                    .any(|net| net.ports.contains(&a.id) && net.ports.contains(&b.id))
-            });
-        if !joined {
-            return Err(refuse(
-                instance,
-                format!(
-                    "no net of its own joins {} to {}, so nothing is conducted",
-                    ends.a, ends.b
-                ),
-            ));
-        }
-        Ok((
-            self.end(&ends.a, &a.net, &instance.path),
-            self.end(&ends.b, &b.net, &instance.path),
-        ))
+    /// The end called `name`, `a` or `b`.
+    pub fn end(&self, name: &str) -> Option<&End> {
+        self.ends().into_iter().find(|end| end.name == name)
     }
 }
 
-/// Every conductor of a design, in path order, with its two ends resolved
-/// and what each lands on. The viewer, `pf connections` and the harness
-/// crate all read this and nothing else. A conductor whose ends do not
-/// exist, are the same, or are not joined through it is refused.
+fn end(
+    connection: &Connection,
+    name: &str,
+    at: &pf_ir::End,
+    on: &HashMap<&str, Vec<&Port>>,
+    index: &pf_ir::Index<'_>,
+) -> End {
+    let lands = match at {
+        pf_ir::End::Port(pin) => vec![pin.clone()],
+        // The field's own net: the connection's, or the one outside that a
+        // net of the owner joins at this field.
+        pf_ir::End::Io(field) => (index.instance(&connection.owner))
+            .and_then(|owner| owner.io.get(field))
+            .and_then(|net| on.get(net.as_str()))
+            .into_iter()
+            .flatten()
+            .filter(|port| !pf_ir::within(&port.instance, &connection.owner))
+            .map(|port| port.id.clone())
+            .collect(),
+        pf_ir::End::Free => vec![],
+    };
+    End {
+        name: name.into(),
+        at: at.clone(),
+        net: connection.net.clone(),
+        lands,
+    }
+}
+
+/// Every conductor and pipe of a design, in id order, with what each end
+/// lands on. The viewer, `pf connections`, the harness and cabinet crates
+/// and the checks all read this. A design that validates has nothing here to
+/// refuse; the result is a `Result` so a consumer reads it like the others.
 pub fn conductors(design: &Design) -> Result<Vec<Conductor>, AspectError> {
-    let mut stated = vec![];
-    for instance in &design.instances {
-        if let Some(ends) = aspect::<ConductorEnds>(instance, "conductor")? {
-            stated.push((instance, ends));
-        }
+    let mut on: HashMap<&str, Vec<&Port>> = HashMap::new();
+    for port in &design.ports {
+        on.entry(port.net.as_str()).or_default().push(port);
     }
-    if stated.is_empty() {
-        return Ok(vec![]);
-    }
-    let tables = Tables::new(design);
-    let mut found: Vec<Conductor> = Vec::with_capacity(stated.len());
-    for (instance, ends) in &stated {
-        // A conductor carries one circuit between two places: a wire, a
-        // core, a screen, a tube. A module carries several or none; how a
-        // wire's ends are finished is a termination, not a module around it.
-        if instance.kind == InstanceKind::Module {
-            return Err(refuse(
-                instance,
-                "a conductor is a component with two pins; a module is not one",
-            ));
-        }
-        let (a, b) = tables.component(instance, ends)?;
-        found.push(Conductor {
-            instance: instance.path.clone(),
-            a,
-            b,
-            attributes: instance.attributes.clone(),
-        });
-    }
-    found.sort_by(|a, b| a.instance.cmp(&b.instance));
+    let index = design.index();
+    let mut found: Vec<Conductor> = (design.connections.iter())
+        .filter(|c| BUILT.contains(&c.by.as_str()))
+        .map(|c| Conductor {
+            id: c.id.clone(),
+            owner: c.owner.clone(),
+            designator: c.designator.clone().unwrap_or_else(|| c.name().to_owned()),
+            by: c.by.clone(),
+            cable: c.cable.clone(),
+            a: end(c, "a", &c.a, &on, &index),
+            b: end(c, "b", &c.b, &on, &index),
+            attributes: c.attributes.clone(),
+        })
+        .collect();
+    found.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(found)
 }

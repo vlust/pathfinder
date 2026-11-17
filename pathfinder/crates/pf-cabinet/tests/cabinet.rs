@@ -2,7 +2,7 @@ use pf_aspects::{conductors, Finding, Outcome};
 use std::collections::BTreeMap;
 
 use pf_cabinet::{annotate, arrange, mounted, Arrangement, Layout, TOOL};
-use pf_ir::{Design, Instance, InstanceKind, Net, Port, Provenance};
+use pf_ir::{Connection, Design, End, Instance, InstanceKind, Net, Port, Provenance};
 use serde_json::{json, Value};
 
 const CAB: &str = "plant/CAB";
@@ -23,6 +23,7 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
+        io: vec![],
     });
 }
 
@@ -53,18 +54,36 @@ fn part(design: &mut Design, path: &str, pins: &[(&str, &str)], width: Option<f6
     }
 }
 
-fn wire(design: &mut Design, path: &str, a: &str, b: &str, length: Option<f64>) {
-    part(design, path, &[("a", a), ("b", b)], None);
-    net(design, path, "a", &["a", "b"]);
-    let instance = design.instances.last_mut().unwrap();
-    instance
-        .aspects
-        .insert("conductor".into(), json!({"a": "a", "b": "b"}));
+/// A conductor of the cabinet from pin `a` to pin `b`, by their ids under
+/// the cabinet: `b`'s net joins `a`'s, as a sheet's free pin joins the net
+/// at the other end.
+fn wire(design: &mut Design, name: &str, a: &str, b: &str, length: Option<f64>) {
+    let (a, b) = (format!("{CAB}/{a}"), format!("{CAB}/{b}"));
+    let net = |pin: &str| {
+        design
+            .ports
+            .iter()
+            .find(|p| p.id == pin)
+            .unwrap()
+            .net
+            .clone()
+    };
+    let (on, from) = (net(&a), net(&b));
+    if on != from {
+        for port in &mut design.ports {
+            if port.net == from {
+                port.net = on.clone();
+            }
+        }
+        design.nets.retain(|n| n.id != from);
+    }
+    let mut connection = Connection::new(CAB, name, &on, "conductor", End::Port(a), End::Port(b));
     if let Some(length) = length {
-        instance
+        connection
             .attributes
             .insert("length".into(), json!({"value": length, "unit": "mm"}));
     }
+    design.connections.push(connection);
 }
 
 /// A coupler and a terminal on one rail, three blocks on another, and the
@@ -92,10 +111,10 @@ fn cabinet() -> Design {
         Some(5.2),
     );
     part(&mut design, "plant/CAB/ENCLOSURE", &[], None);
-    wire(&mut design, "plant/CAB/W1", "x1.2", "k1.p", Some(180.0));
-    wire(&mut design, "plant/CAB/W2", "x2.2", "k1.n", Some(140.0));
-    wire(&mut design, "plant/CAB/W3", "x3.2", "k2.1", None);
-    wire(&mut design, "plant/CAB/W4", "x1.2", "x3.1", Some(30.0));
+    wire(&mut design, "W1", "X1.1:2", "K1:p", Some(180.0));
+    wire(&mut design, "W2", "X1.2:2", "K1:n", Some(140.0));
+    wire(&mut design, "W3", "X1.3:2", "K2:1", None);
+    wire(&mut design, "W4", "X1.1:2", "X1.3:1", Some(30.0));
     design.validate().unwrap();
     design
 }
@@ -199,7 +218,7 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
     let length = |wire: &str| {
         cab.estimates
             .iter()
-            .find(|e| e.conductor == format!("{CAB}/{wire}"))
+            .find(|e| e.conductor == format!("{CAB}/connection:{wire}"))
             .unwrap()
             .length
     };
@@ -207,7 +226,7 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
     assert!((length("W2") - 114.2).abs() < 1e-9);
     assert!((length("W4") - 10.4).abs() < 1e-9);
     assert_eq!(
-        said(&findings, "wire-length:plant/CAB/W1"),
+        said(&findings, "conductor-length:plant/CAB/connection:W1"),
         (
             Outcome::Pass,
             "W1 is 180 mm and has 119.4 mm to cover between X1.1 and K1: 60.6 mm to spare".into()
@@ -217,7 +236,7 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
     let near = file(&|f| f["rails"]["R2"]["at"] = json!([50, 260])).unwrap();
     let (_, findings) = arranged(&design, &near);
     assert_eq!(
-        said(&findings, "wire-length:plant/CAB/W2"),
+        said(&findings, "conductor-length:plant/CAB/connection:W2"),
         (
             Outcome::Fail,
             "W2 is 140 mm and has 174.2 mm to cover between X1.2 and K1: 34.2 mm short".into()
@@ -230,15 +249,22 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     let mut design = cabinet();
     let (cab, findings) = arranged(&design, &file(&|_| {}).unwrap());
     assert_eq!(
-        said(&findings, "wire-length:plant/CAB/W3"),
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
         (
             Outcome::NotApplicable,
             "W3 states no length; 137 mm between X1.3 and K2 is estimated from the layout".into()
         )
     );
     annotate(&mut design, std::slice::from_ref(&cab));
-    let wire =
-        |design: &Design, name: &str| design.instance(&format!("{CAB}/{name}")).unwrap().clone();
+    let wire = |design: &Design, name: &str| {
+        let id = format!("{CAB}/connection:{name}");
+        design
+            .connections
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .clone()
+    };
     let w3 = wire(&design, "W3");
     assert_eq!(
         w3.attributes["length"],
@@ -262,7 +288,7 @@ fn a_wire_with_no_stated_length_takes_the_one_its_layout_estimates() {
     let (again, findings) = arranged(&design, &file(&|_| {}).unwrap());
     assert_eq!(again.estimates, cab.estimates);
     assert_eq!(
-        said(&findings, "wire-length:plant/CAB/W3").0,
+        said(&findings, "conductor-length:plant/CAB/connection:W3").0,
         Outcome::NotApplicable
     );
     // Move the rail and build again: the old value is forgotten first.
@@ -339,13 +365,16 @@ fn what_a_layout_does_not_say_is_reported_and_never_guessed() {
     let (cab, findings) = arranged(&design, &partial);
     assert_eq!(cab.unplaced, ["plant/CAB/ENCLOSURE", "plant/CAB/K2"]);
     assert_eq!(
-        said(&findings, "wire-length:plant/CAB/W3"),
+        said(&findings, "conductor-length:plant/CAB/connection:W3"),
         (
             Outcome::Insufficient,
             "end b of W3 lands on nothing the layout places, so its length is not estimated".into()
         )
     );
-    assert!(cab.estimates.iter().all(|e| e.conductor != "plant/CAB/W3"));
+    assert!(cab
+        .estimates
+        .iter()
+        .all(|e| e.conductor != "plant/CAB/connection:W3"));
 }
 
 #[test]

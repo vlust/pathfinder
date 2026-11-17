@@ -1,17 +1,18 @@
 //! The checks that need nothing but the design: whether stated subjects are
-//! one potential, whether they are kept apart, and whether a stated length
-//! is within a limit; and, in [`mating`] and [`contacts`], whether mated housings
-//! are a pair as products and whether each contact takes the wire in it.
+//! one node, whether they are kept apart, and whether a stated length
+//! is within a limit; and, in [`mating`] and [`fit`], whether mated housings
+//! are a pair as products and whether each port takes the conductor in it.
 //!
 //! A sheet states a requirement with `require(check, at = [...], ...)` and
 //! the kernel stores it unread. This crate is one engine that reads some of
-//! them. It is optional: without it every requirement is reported as not
+//! them. It also checks, unasked, that every net inside an assembly is
+//! built ([`open`]). It is optional: without it every requirement is reported as not
 //! verified, and a design builds all the same.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 mod mating;
-pub use mating::{contacts, mating};
+pub use mating::{fit, mating};
 
 use pf_aspects::{aspect, AspectError, Finding, Outcome, Requirement, Requirements};
 use pf_ir::{Design, Index, Node};
@@ -31,8 +32,8 @@ fn mm(value: f64) -> String {
 }
 
 /// Whether the subjects are one node, or all different ones. A subject is a
-/// port or a net; an instance has no single potential to ask about.
-fn potentials(
+/// port or a net; an instance has no single node to ask about.
+fn joined(
     check: &str,
     requirement: &Requirement,
     node_of: &HashMap<&str, &str>,
@@ -57,7 +58,8 @@ fn potentials(
 }
 
 /// Whether every subject's length is within `limit`. The length is the
-/// instance's own attribute, whoever supplied it.
+/// subject's own attribute, an instance's or a conductor's, whoever
+/// supplied it.
 fn max_length(index: &Index<'_>, requirement: &Requirement) -> (Outcome, String) {
     let Some(limit) = millimetres(requirement.params.get("limit")) else {
         return (
@@ -67,9 +69,13 @@ fn max_length(index: &Index<'_>, requirement: &Requirement) -> (Outcome, String)
     };
     let mut over = vec![];
     for path in &requirement.at {
-        let length = index
-            .instance(path)
-            .and_then(|i| millimetres(i.attributes.get("length")));
+        let attributes = match index.instance(path) {
+            Some(instance) => Some(&instance.attributes),
+            None => (index.design().connections.iter())
+                .find(|c| c.id == *path)
+                .map(|c| &c.attributes),
+        };
+        let length = attributes.and_then(|a| millimetres(a.get("length")));
         match length {
             None => {
                 return (
@@ -110,7 +116,7 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
         let stated = aspect::<Requirements>(instance, "requirements")?.unwrap_or_default();
         for (nth, requirement) in stated.0.iter().enumerate() {
             let (outcome, message) = match requirement.check.as_str() {
-                check @ ("connected" | "isolated") => potentials(check, requirement, &node_of),
+                check @ ("connected" | "isolated") => joined(check, requirement, &node_of),
                 "max-length" => max_length(&index, requirement),
                 _ => continue,
             };
@@ -123,6 +129,143 @@ pub fn requirements(design: &Design, nodes: &[Node]) -> Result<Vec<Finding>, Asp
                 message,
             ));
         }
+    }
+    Ok(findings)
+}
+
+/// The assembly kinds whose nets are built from stored connections: a
+/// system is the whole, and a board's copper is its layout tool's.
+const BUILT_IN: [pf_aspects::AssemblyKind; 3] = [
+    pf_aspects::AssemblyKind::Cabinet,
+    pf_aspects::AssemblyKind::Harness,
+    pf_aspects::AssemblyKind::Skid,
+];
+
+/// The open check: a net inside an assembly is built when its connections,
+/// together with ports that touch without a conductor, join all its ports;
+/// one that is not is a finding on the net, naming the parts not joined.
+/// Each assembly builds the part of a net inside it: the ports whose
+/// nearest assembly is a cabinet, a harness or a skid have to be joined
+/// among themselves there. What lies outside every one is not checked,
+/// since nothing says it is built there.
+pub fn open(
+    design: &Design,
+    conductors: &[pf_aspects::Conductor],
+) -> Result<Vec<Finding>, AspectError> {
+    let index = design.index();
+    let groups = pf_aspects::groups(design)?;
+    let group_of: HashMap<&str, usize> = (groups.iter().enumerate())
+        .flat_map(|(i, g)| g.ports.iter().map(move |p| (p.as_str(), i)))
+        .collect();
+    // The nearest assembly a part is in, when it is one that builds its nets.
+    let builds = |part: &str| -> Option<String> {
+        let mut at = index.instance(part).and_then(|i| i.parent.clone());
+        while let Some(path) = at {
+            let instance = index.instance(&path)?;
+            if let Some(found) = pf_aspects::aspect::<pf_aspects::Assembly>(instance, "assembly")
+                .ok()
+                .flatten()
+            {
+                return BUILT_IN.contains(&found.kind).then_some(path);
+            }
+            at = instance.parent.clone();
+        }
+        None
+    };
+    let mut on: BTreeMap<(&str, String), Vec<&str>> = BTreeMap::new();
+    for port in &design.ports {
+        if let Some(assembly) = builds(&port.instance) {
+            on.entry((port.net.as_str(), assembly))
+                .or_default()
+                .push(port.id.as_str());
+        }
+    }
+    // Every pair of ports a connection joins: its two port ends, or a
+    // flying lead's port and where it lands.
+    let lands: HashMap<&str, [&Vec<String>; 2]> = (conductors.iter())
+        .map(|c| (c.id.as_str(), [&c.a.lands, &c.b.lands]))
+        .collect();
+    let mut joins: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
+    for connection in &design.connections {
+        let ends: Vec<String> = match lands.get(connection.id.as_str()) {
+            Some([a, b]) => a.iter().chain(b.iter()).cloned().collect(),
+            None => (connection.ends().iter())
+                .filter_map(|end| end.port().map(str::to_owned))
+                .collect(),
+        };
+        for pair in ends.windows(2) {
+            (joins.entry(connection.net.as_str()).or_default())
+                .push((pair[0].clone(), pair[1].clone()));
+        }
+    }
+    let names: HashMap<&str, &str> = (design.nets.iter())
+        .map(|n| (n.id.as_str(), n.name.as_str()))
+        .collect();
+    let part = |port: &str| port.rsplit_once(':').map_or(port, |(i, _)| i).to_owned();
+    let mut findings = vec![];
+    for ((net, assembly), ports) in &on {
+        if ports.len() < 2 {
+            continue;
+        }
+        // Union the ports: through a part or by mounting, and through the
+        // connections that build this net.
+        let at: HashMap<&str, usize> = ports.iter().enumerate().map(|(i, p)| (*p, i)).collect();
+        let mut sets: Vec<usize> = (0..ports.len()).collect();
+        fn find(sets: &mut [usize], i: usize) -> usize {
+            if sets[i] != i {
+                sets[i] = find(sets, sets[i]);
+            }
+            sets[i]
+        }
+        let join = |sets: &mut Vec<usize>, a: usize, b: usize| {
+            let (a, b) = (find(sets, a), find(sets, b));
+            sets[a.max(b)] = a.min(b);
+        };
+        for (i, port) in ports.iter().enumerate() {
+            for (j, other) in ports.iter().enumerate().skip(i + 1) {
+                if group_of.get(port) == group_of.get(other) {
+                    join(&mut sets, i, j);
+                }
+            }
+        }
+        for (a, b) in joins.get(net).into_iter().flatten() {
+            if let (Some(&a), Some(&b)) = (at.get(a.as_str()), at.get(b.as_str())) {
+                join(&mut sets, a, b);
+            }
+        }
+        let mut apart: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+        for (i, port) in ports.iter().enumerate() {
+            let root = find(&mut sets, i);
+            // A part by its path in the assembly.
+            let name = part(port);
+            let name = (name.strip_prefix(assembly.as_str()))
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or(&name)
+                .to_owned();
+            let here = apart.entry(root).or_default();
+            if !here.contains(&name) {
+                here.push(name);
+            }
+        }
+        if apart.len() < 2 {
+            continue;
+        }
+        let pieces: Vec<String> = apart.into_values().map(|names| names.join(", ")).collect();
+        let within = assembly
+            .rsplit_once('/')
+            .map_or(assembly.as_str(), |(_, n)| n);
+        findings.push(Finding::new(
+            &index,
+            "open",
+            format_args!("{net}@{assembly}"),
+            Outcome::Fail,
+            vec![(*net).to_owned()],
+            format!(
+                "{} is not built in {within}: {} are not joined",
+                names.get(net).copied().unwrap_or(net),
+                pieces.join(" and ")
+            ),
+        ));
     }
     Ok(findings)
 }

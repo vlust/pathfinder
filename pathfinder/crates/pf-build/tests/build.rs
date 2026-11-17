@@ -23,7 +23,7 @@ fn the_mates_a_build_writes_are_the_mates_of_its_design() {
 }
 
 #[test]
-fn a_saved_build_forgets_its_derived_wires_and_keeps_the_sheets_potentials() {
+fn a_saved_build_forgets_its_derived_conductors_and_keeps_the_sheets_nets() {
     let built = pf_build::load(&example("cabinet-io/plant.star"), Default::default(), &[]).unwrap();
     let mut restored = built.design.clone();
     pf_wiring::restore(&mut restored);

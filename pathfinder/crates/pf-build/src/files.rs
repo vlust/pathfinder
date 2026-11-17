@@ -56,9 +56,9 @@ impl Input {
 
 /// Apply input values. An attribute the source wrote stays: authored beats
 /// input, and a disagreement is a finding. One no source wrote, or a tool
-/// derived, takes the input's value, recorded as input. An instance the
-/// design does not have is a warning, since one file may serve several
-/// configurations.
+/// derived, takes the input's value, recorded as input. A path names an
+/// instance, or a connection by its id. One the design does not have is a
+/// warning, since one file may serve several configurations.
 pub(crate) fn apply_inputs(
     design: &mut Design,
     inputs: &BTreeMap<String, Input>,
@@ -67,7 +67,14 @@ pub(crate) fn apply_inputs(
     let mut disagree = vec![];
     for (file, input) in inputs {
         for (path, values) in &input.values {
-            let Some(instance) = design.instances.iter_mut().find(|i| i.path == *path) else {
+            // An instance by its path, or a connection by its id.
+            let found = match design.instances.iter_mut().find(|i| i.path == *path) {
+                Some(i) => Some((&mut i.attributes, &mut i.provenance)),
+                None => (design.connections.iter_mut())
+                    .find(|c| c.id == *path)
+                    .map(|c| (&mut c.attributes, &mut c.provenance)),
+            };
+            let Some((attributes, provenance)) = found else {
                 absent(
                     diagnostics,
                     file.clone(),
@@ -76,18 +83,18 @@ pub(crate) fn apply_inputs(
                 continue;
             };
             for (attribute, value) in values {
-                let authored = instance.attributes.contains_key(attribute)
-                    && !instance.provenance.contains_key(attribute);
+                let authored =
+                    attributes.contains_key(attribute) && !provenance.contains_key(attribute);
                 if authored {
-                    if instance.attributes[attribute] != *value {
+                    if attributes[attribute] != *value {
                         disagree.push((path.clone(), attribute.clone(), format!(
                             "{attribute} is {} in the source and {} in {} ({file}); the source's stands",
-                            instance.attributes[attribute], value, input.source)));
+                            attributes[attribute], value, input.source)));
                     }
                     continue;
                 }
-                instance.attributes.insert(attribute.clone(), value.clone());
-                instance.provenance.insert(
+                attributes.insert(attribute.clone(), value.clone());
+                provenance.insert(
                     attribute.clone(),
                     pf_ir::Provenance::Input {
                         source: input.source.clone(),

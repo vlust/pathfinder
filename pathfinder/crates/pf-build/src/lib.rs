@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use pf_aspects::{
-    conductors, mates, potentials, terminations, unverified, AspectError, Conductor, Finding, Mate,
-    Potential, Termination,
+    classes, conductors, mates, resolve, terminations, unverified, AspectError, Conductor, Finding,
+    Mate, Termination,
 };
 use pf_cabinet::{Arrangement, Layout, LayoutError};
 use pf_eval::Diagnostic;
@@ -36,8 +36,8 @@ pub use reports::{bom, connections, cutlist, library, netlist, summary, verdict}
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
-pub use pf_aspects::{Domain, Outcome};
-pub use pf_ir::{diff, Design, Instance, Node, Provenance};
+pub use pf_aspects::{words, Domain, Outcome};
+pub use pf_ir::{diff, Connection, Design, End, Instance, Node, Provenance};
 pub use pf_wiring::Lock;
 
 use files::{absent, apply_inputs, kind_of};
@@ -50,12 +50,9 @@ use files::{absent, apply_inputs, kind_of};
 pub struct Derived {
     /// Ports joined transitively through nets.
     pub nodes: Vec<Node>,
-    /// Each node cut at the parts that separate it, a fuse: what a net class
-    /// belongs to.
-    pub potentials: Vec<Potential>,
     /// Where each module's io is reached, inside and outside.
     pub boundaries: Vec<Boundary>,
-    /// Every instance that says it is a conductor, with what each of its
+    /// Every conductor and pipe, from the connections, with what each of its
     /// two ends lands on.
     pub conductors: Vec<Conductor>,
     /// Mated connector pairs, as the wiring has them.
@@ -222,7 +219,7 @@ pub fn derive(design: Design, diagnostics: Vec<Diagnostic>) -> Result<Built, Bui
 /// this same path: the kernel's invariants are checked, and everything a
 /// consumer reads is derived again.
 ///
-/// Each cabinet's parts are placed, its wires derived from the potentials
+/// Each cabinet's parts are placed, its conductors derived from the nets
 /// its sheets state, their ends finished, every assembly measured, and the
 /// design checked.
 pub fn build(
@@ -232,9 +229,17 @@ pub fn build(
 ) -> Result<Built, BuildError> {
     design.canonicalize();
     pf_aspects::check(&design).map_err(BuildError::Aspect)?;
-    // A saved build is wired again from its sheets' potentials, never from
+    // A saved build is wired again from its sheets' nets, never from
     // its own answer.
     pf_wiring::restore(&mut design);
+    // Two mated ports are a connection built by `mate`, derived from the
+    // faces every build.
+    design.clear_derived(pf_aspects::MATING);
+    let mated = mates(&design).map_err(BuildError::Aspect)?;
+    design
+        .connections
+        .extend(pf_aspects::mate_connections(&design, &mated));
+    design.canonicalize();
     let locks = locks_held(&design, &layouts);
 
     let positions = place(&design, &layouts)?;
@@ -252,21 +257,23 @@ pub fn build(
     // then what each step above found.
     let mut checked = requirements(&design, &nodes)?;
     checked.append(&mut findings);
-    // A potential carries one class; two is the first thing a wiring policy
-    // could not resolve.
-    let (potentials, classes) = potentials(&design, &nodes).map_err(BuildError::Aspect)?;
-    checked.extend(classes);
-    // Mated housings as products, then the wire in each of their contacts.
+    // A node carries one class; two is the first thing a wiring policy could
+    // not resolve.
+    checked.extend(classes(&design, &nodes).1);
+    // Mated housings as products, then the conductor in each of their crimp contacts.
     let mates = mates(&design).map_err(BuildError::Aspect)?;
     checked.extend(pf_checks::mating(&design, &mates).map_err(BuildError::Aspect)?);
-    checked.extend(pf_checks::contacts(&design, &conductors).map_err(BuildError::Aspect)?);
+    checked.extend(pf_checks::fit(&design, &conductors).map_err(BuildError::Aspect)?);
+    // Every net inside an assembly is built, or the gap is a finding.
+    checked.extend(pf_checks::open(&design, &conductors).map_err(BuildError::Aspect)?);
     checked.extend(routed);
-    let (terminations, stated) = terminations(&design, &conductors).map_err(BuildError::Aspect)?;
-    checked.extend(stated);
+    // What the sheet states about finishing ends, as checked when it was
+    // resolved; and every termination, as recorded on the ends.
+    checked.extend(resolve(&design, &conductors).map_err(BuildError::Aspect)?.1);
+    let terminations = terminations(&design, &conductors).map_err(BuildError::Aspect)?;
 
     let derived = Derived {
         nodes,
-        potentials,
         boundaries,
         conductors,
         mates,
@@ -502,7 +509,7 @@ pub fn locks(
 ) -> Result<BTreeMap<PathBuf, Lock>, Box<dyn std::error::Error>> {
     if root.extension().is_some_and(|ext| ext == "json") {
         return Err(
-            "pf lock reads a .star source: a lock is written beside the sheet it pins".into(),
+            "pf lock reads a .star source: a lock is written beside the sheet it ports".into(),
         );
     }
     let options = pf_eval::EvaluateOptions {

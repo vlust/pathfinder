@@ -183,7 +183,7 @@ const PFPanel = (() => {
       rect.setAttribute("aria-label", `${path} · ${identity.type}`);
       group.appendChild(rect);
       // A face drawn to the same size as the body is the body seen from the
-      // front, contacts where they are: only then is it drawn in place.
+      // front, ports where they are: only then is it drawn in place.
       const face = !fitted && PF.views(merged, path).find(view => !view.missing);
       const fits = face && one.width && one.height &&
         Math.abs(face.width / face.height - one.width / one.height) < .02;
@@ -192,10 +192,10 @@ const PFPanel = (() => {
           viewBox: `0 0 ${face.width} ${face.height}`, "aria-label": `${face.label} of ${path}`,
           "data-representation": face.id});
         // The face is the part seen from the front: a click on it selects the
-        // part, and a click on one of its contacts selects the part with
-        // that contact's potential highlighted, so its row is marked.
+        // part, and a click on one of its ports selects the part with
+        // that port's node highlighted, so its row is marked.
         PFInspector.drawPhysical(ctx, drawn, face, path, {idx: merged, filterDomains: true,
-          onContact: port => ctx.select("instances", path, port.net)});
+          onPort: port => ctx.select("instances", path, port.net)});
         drawn.addEventListener("click", () => ctx.pick("instances", path));
         drawn.appendChild(svg("title", {}, face.source || "Authored component representation"));
         group.appendChild(drawn);

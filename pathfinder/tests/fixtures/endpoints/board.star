@@ -1,5 +1,5 @@
 ITF = config("ITF", Interface)
 field = io("field", ITF)
-J1 = Component("J1", pins = {"1": field.p, "2": Net("spare")})
-J2 = Component("J2", pins = {"1": field.n})
+J1 = Component("J1", ports = {"1": field.p, "2": Net("spare")})
+J2 = Component("J2", ports = {"1": field.n})
 Board()

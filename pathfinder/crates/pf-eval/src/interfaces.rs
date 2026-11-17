@@ -102,7 +102,7 @@ impl IoValue {
         if let Some(net) = value.downcast_ref::<NetValue>() {
             return Ok(Self::Net(net.clone()));
         }
-        // A port connects at its net: passing `x.a` is connecting to x's pin a.
+        // A port connects at its net: passing `x.a` is connecting to x's port a.
         if let Some(port) = value.downcast_ref::<PortValue>() {
             return Ok(Self::Net(port.net.clone()));
         }
@@ -487,7 +487,11 @@ impl Argument {
     }
 }
 
-fn alloc_json<'v>(value: &serde_json::Value, heap: Heap<'v>, structs: bool) -> Value<'v> {
+pub(crate) fn alloc_json<'v>(
+    value: &serde_json::Value,
+    heap: Heap<'v>,
+    structs: bool,
+) -> Value<'v> {
     match value {
         serde_json::Value::Null => Value::new_none(),
         serde_json::Value::Bool(v) => heap.alloc(*v),

@@ -3,50 +3,56 @@
 Pin and attribute declarations live here; sheets only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
-load("@pf/components.star", "ComponentType", "Attribute", "Pin")
+load("@pf/components.star", "ComponentType", "Attribute")
 load("@pf/symbols.star", "Terminal")
 load("@pf/representations.star", "connector_faces")
 
-SpringTerminal = ComponentType("hardware.SpringTerminal", pins = {"a": Net, "b": Net},
+SpringTerminal = ComponentType("hardware.SpringTerminal", pins = ["a", "b"],
     attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
     part = {"kind": "spring-terminal"}, part_attributes = {"gauge": "gauge"},
     nets = [["a", "b"]], symbol = Terminal)
-CurrentInput = ComponentType("hardware.CurrentInput", pins = {"p": Pin("1", Net), "n": Pin("2", Net)},
+CurrentInput = ComponentType("hardware.CurrentInput", pins = {"p": "1", "n": "2"},
     part = Part(kind = "current-input-card"))
 DigitalOutput = ComponentType("hardware.DigitalOutput", pins = {
-    "out1": Pin("1", Net), "ret1": Pin("2", Net),
-    "out2": Pin("3", Net), "ret2": Pin("4", Net)},
+    "out1": "1", "ret1": "2",
+    "out2": "3", "ret2": "4"},
     part = Part(kind = "digital-output-card"))
 def rtd_input(channels):
     if channels < 1 or channels > 8:
         fail("RTD input supports 1 to 8 channels")
     return ComponentType("hardware.RtdInput%d" % channels,
-        pins = {"ch%d_%s" % (i + 1, pole): Pin(str(2 * i + offset + 1), Net)
+        pins = {"ch%d_%s" % (i + 1, pole): str(2 * i + offset + 1)
             for i in range(channels) for offset, pole in enumerate(["p", "n"])},
         part = Part(kind = "rtd-input-card", channels = channels))
 
-# Splices have distinct wire-entry points and a declared common potential.
-Splice3 = ComponentType("hardware.Splice3", pins = {"p1": Pin("1", Net), "p2": Pin("2", Net), "p3": Pin("3", Net)},
-    attributes = {"gauge": Attribute(mm2, default = mm2(0.5))},
-    part = {"kind": "three-way-splice"}, part_attributes = {"gauge": "gauge"},
-    nets = [["1", "2", "3"]],
-    doc = "Three wire entries joined by one physical splice.")
+# A crimp splice is one barrel: every conductor end crimped into it is in the
+# same place, and which side an end enters does not matter for building it,
+# so it has one port. Generic: no product is selected. A splice states two
+# ports only where the side an end enters matters for building it, as a
+# connector's faces do.
+CrimpSplice = ComponentType("hardware.CrimpSplice", pins = {"p": "1"},
+    part = {"kind": "splice"},
+    doc = """A crimp splice: one barrel that joins every conductor end crimped into it.
+
+    The hub of a star of conductors. One port, because the side an end
+    enters does not matter for building it.
+    """)
 # An interface relay with one changeover contact, numbered to EN 50005:
 # coil A1 and A2, common 11, normally closed 12, normally open 14. Its
 # contacts join nothing in the design: which one is closed is a state, so a
 # trace stops at them. The contact form is the part's `contacts`.
 Relay1CO = ComponentType("hardware.Relay1CO",
-    pins = {"A1": Pin("A1", Net), "A2": Pin("A2", Net),
-            "c11": Pin("11", Net), "c12": Pin("12", Net), "c14": Pin("14", Net)},
+    pins = {"A1": "A1", "A2": "A2",
+            "c11": "11", "c12": "12", "c14": "14"},
     part = Part(kind = "interface-relay", contacts = "1 CO"),
     doc = """Interface relay, one changeover contact, 24 V DC coil.
 
     A generic specification: the coil voltage and contact rating are what a
     product has to meet, and the product is a later choice.
     """)
-EarthStud = ComponentType("hardware.EarthStud", pins = {"PE": Net}, part = Part(kind = "earth-stud"))
+EarthStud = ComponentType("hardware.EarthStud", pins = ["PE"], part = Part(kind = "earth-stud"))
 ControlSupply = ComponentType("hardware.ControlSupply",
-    pins = {"p": Pin("+", Net), "n": Pin("-", Net), "pe": Pin("PE", Net)},
+    pins = {"p": "+", "n": "-", "pe": "PE"},
     doc = """Where DC control power enters the drawing, as a boundary rather than a product.
 
     Like a gas supply, this is the edge of what is drawn: something feeds it,
@@ -62,7 +68,7 @@ def test_connector(contacts, columns = 2):
     # contact in either one selects the same physical contact, because the
     # regions are bound by contact name rather than by where they sit.
     return ComponentType("hardware.TestConnector%d" % contacts,
-        pins = {"p" + name: Pin(name, Net) for name in names},
+        pins = {"p" + name: name for name in names},
         part = Part(kind = "generic-%d-contact-connector" % contacts),
         representations = connector_faces("hardware.TestConnector%d" % contacts, names, columns),
         doc = """%d isolated numbered contacts for the harness examples; choose a compatible product before building.
@@ -73,11 +79,11 @@ def test_connector(contacts, columns = 2):
         """ % (contacts, columns))
 
 TestConnector4 = test_connector(4)
-Heatshrink = ComponentType("hardware.Heatshrink", pins = {},
+Heatshrink = ComponentType("hardware.Heatshrink",
     attributes = {"length": Attribute(mm, required = True), "diameter": Attribute(mm, required = True)},
     part = {"kind": "heat-shrink-sleeve"}, part_attributes = {"diameter": "diameter"})
 MainsFeed = ComponentType("hardware.MainsFeed",
-    pins = {"L": Pin("L", Net), "N": Pin("N", Net), "PE": Pin("PE", Net)},
+    pins = ["L", "N", "PE"],
     doc = """Where single-phase mains enters the drawing, as a boundary rather than a product.
 
     Like `ControlSupply`, this is the edge of what is drawn: the distribution

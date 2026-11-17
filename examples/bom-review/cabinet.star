@@ -8,10 +8,10 @@ def contacts():
         TestConnector4("X%d" % (n + 1))
 
 contacts()
-Component("V1", pins = {"coil": Net("coil"), "in": Line("supply"), "out": Line("outlet")},
+Component("V1", ports = {"coil": Net("coil"), "in": Line("supply"), "out": Line("outlet")},
     attributes = {"tag": "FV-101"},
     aspects = {"part": Part(kind = "solenoid-valve", specification = "Generic dual-domain valve")})
-Component("FLOW", pins = {"in": Line("sensor_in")}, aspects = {"part": Part(kind = "flow-sensor")})
+Component("FLOW", ports = {"in": Line("sensor_in")}, aspects = {"part": Part(kind = "flow-sensor")})
 Component("BOLT", aspects = {"part": Part(kind = "bolt", specification = "M6")})
 Materials(name = "W-1", count = count)
 Cabinet()

@@ -12,22 +12,28 @@ use crate::Built;
 pub fn summary(built: &Built, previous: Option<&Built>) -> String {
     let design = &built.design;
     let mut text = format!(
-        "built {} instances, {} ports, {} nets, {} nodes, 0 errors\n",
+        "built {} instances, {} ports, {} nets, {} connections, {} nodes, 0 errors\n",
         design.instances.len(),
         design.ports.len(),
         design.nets.len(),
+        design.connections.len(),
         built.derived.nodes.len()
     );
     if let Some(previous) = previous {
         let delta = pf_ir::diff(&previous.design, design);
+        let counts = |changes: &pf_ir::Changes| {
+            format!(
+                "+{} / -{} / ~{}",
+                changes.added.len(),
+                changes.removed.len(),
+                changes.changed.len()
+            )
+        };
         text += &format!(
-            "diff: +{} / -{} / ~{} instances; +{} / -{} / ~{} ports\n",
-            delta.instances.added.len(),
-            delta.instances.removed.len(),
-            delta.instances.changed.len(),
-            delta.ports.added.len(),
-            delta.ports.removed.len(),
-            delta.ports.changed.len()
+            "diff: {} instances; {} ports; {} connections\n",
+            counts(&delta.instances),
+            counts(&delta.ports),
+            counts(&delta.connections)
         );
     }
     text
@@ -136,9 +142,36 @@ pub fn bom(built: &Built) -> serde_json::Value {
             .or_default()
             .push(&instance.path);
     }
+    // A conductor or a pipe on its own is bought by its part too, and is on
+    // the bill of the assembly that states it. One of a cable's is the
+    // cable's.
+    let mut lengths: BTreeMap<&str, &serde_json::Value> = (design.instances.iter())
+        .filter_map(|i| Some((i.path.as_str(), i.attributes.get("length")?)))
+        .collect();
+    for connection in design.connections.iter().filter(|c| c.cable.is_none()) {
+        let Some(part) = connection.aspects.get("part") else {
+            continue;
+        };
+        let mut owner = instances[connection.owner.as_str()];
+        while !assembly(owner) {
+            let Some(parent) = &owner.parent else {
+                break;
+            };
+            owner = instances[parent.as_str()];
+        }
+        if let Some(length) = connection.attributes.get("length") {
+            lengths.insert(&connection.id, length);
+        }
+        groups
+            .entry(&owner.path)
+            .or_default()
+            .entry(serde_json::to_string(part).expect("JSON part metadata"))
+            .or_default()
+            .push(&connection.id);
+    }
     // Termination parts are on the bill of whoever builds the termination,
     // and are no instance. Each says which termination it is, and where it
-    // ends up: on the ends of which conductors, at which contact of which
+    // ends up: on the ends of which conductors, at which port of which
     // component, so a build sheet can say where every one is fitted.
     let port_instance: BTreeMap<&str, &str> = (design.ports.iter())
         .map(|port| (port.id.as_str(), port.instance.as_str()))
@@ -146,12 +179,9 @@ pub fn bom(built: &Built) -> serde_json::Value {
     // The one point each conductor end lands on, where it lands on one.
     let mut landing: BTreeMap<String, &str> = BTreeMap::new();
     for conductor in &built.derived.conductors {
-        for end in [&conductor.a, &conductor.b] {
+        for end in conductor.ends() {
             if let [point] = &end.lands[..] {
-                landing.insert(
-                    format!("{}:{}", conductor.instance, end.name),
-                    point.as_str(),
-                );
+                landing.insert(end.key(&conductor.id), point.as_str());
             }
         }
     }
@@ -164,12 +194,12 @@ pub fn bom(built: &Built) -> serde_json::Value {
             None => termination.ends.join(" + "),
         };
         let mut conductors: Vec<&str> = (termination.ends.iter())
-            .filter_map(|end| port_instance.get(end.as_str()).copied())
+            .filter_map(|end| end.rsplit_once('#').map(|(conductor, _)| conductor))
             .collect();
         conductors.dedup();
         let mut fitted = serde_json::json!({"ends": termination.ends, "conductors": conductors});
         // A termination made before its ends were landed, a field cable's
-        // ferrules, names no contact; where every end lands on the same one,
+        // ferrules, names no port; where every end lands on the same one,
         // that is where it ends up.
         let landed = || {
             let mut points = termination
@@ -220,7 +250,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
                     let mut item = serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(&part).unwrap(),
                         "quantity": paths.len(), "instances": paths});
                     let lengths: Option<Vec<f64>> = paths.iter().map(|path| {
-                        let length = instances[path].attributes.get("length")?;
+                        let length = lengths.get(path)?;
                         (length.get("unit")?.as_str()? == "mm").then(|| length.get("value")?.as_f64()).flatten()
                     }).collect();
                     if let Some(lengths) = lengths {

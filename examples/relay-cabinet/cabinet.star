@@ -14,10 +14,10 @@ The relays are what separates the EtherCAT outputs from the field: a coil
 draws 9 mA from an output that may source 0.5 A, and the contact carries up
 to 6 A that the output never sees. A relay's contacts join nothing in the
 design, so a trace from +24 V stops at the contact and the valve is a
-potential of its own.
+node of its own.
 
 This sheet states no wire. The project's wiring policy derives them from the
-potentials stated here, lands each on the nearest free point the layout
+nets stated here, lands each on the nearest free point the layout
 gives, and finishes every stranded end with a ferrule.
 
 Where everything sits is the `Panel` at the end of this sheet: which rail
@@ -71,8 +71,8 @@ fuse = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circui
 # second slot of the function shaft, carries it on to the sixth. Without the
 # bridges they are twelve separate blocks. Eleven wires leave each rail, and
 # six blocks give twelve points.
-def rail(block, name, potential, purpose):
-    blocks = [block("X1.%s%d" % (name, i + 1), pins = {"1": potential} if i == 0 else {},
+def rail(block, name, net, purpose):
+    blocks = [block("X1.%s%d" % (name, i + 1), p = net,
                     purpose = purpose) for i in range(6)]
     FBS_5_5("X1.B%s1" % name, pins = {str(i + 1): blocks[i].bridge for i in range(5)})
     FBS_2_5("X1.B%s2" % name, p1 = blocks[4].bridge, p2 = blocks[5].bridge)

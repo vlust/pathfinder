@@ -6,7 +6,7 @@ load("@hardware/cables.star", "HookupWire")
 load("@hardware/ferrules.star", "FERRULES")
 
 ControlWiring = WiringPolicy(
-    wire = HookupWire,
+    conductor = HookupWire,
     gauge = mm2(0.75),
     colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE", "ac-l": "BK", "ac-n": "BU"},
     default_colour = "WH",

@@ -1,4 +1,4 @@
-use pf_ir::{diff, Design, Instance, InstanceKind, Net, Port, Provenance};
+use pf_ir::{diff, Connection, Design, End, Instance, InstanceKind, Net, Port, Provenance};
 use serde_json::json;
 
 fn module(design: &mut Design, path: &str) {
@@ -35,6 +35,7 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
+        io: vec![],
     });
     id
 }
@@ -79,10 +80,10 @@ fn a_valid_design_round_trips_and_ignores_what_it_does_not_store() {
     );
     design
         .types
-        .insert("hardware.Bar3".into(), json!({"pins": ["a", "b", "c"]}));
+        .insert("hardware.Bar3".into(), json!({"ports": ["a", "b", "c"]}));
     design.validate().unwrap();
     let mut saved = serde_json::to_value(&design).unwrap();
-    assert_eq!(saved["version"], 2);
+    assert_eq!(saved["version"], 3);
     assert_eq!(
         saved["instances"][2]["provenance"]["length"],
         json!({"origin": "derived", "tool": "pf-cabinet"})
@@ -381,4 +382,290 @@ fn a_tool_writes_what_nobody_authored_and_forgets_it_before_writing_again() {
     assert_eq!(wire.attributes.get("length"), None);
     assert!(wire.provenance.is_empty());
     assert_eq!(wire.attributes["colour"], "RD");
+}
+
+/// The cabinet, with a second terminal on the card net and a conductor
+/// between the two terminals' pins, stated in the cabinet.
+fn wired() -> Design {
+    let mut design = cabinet();
+    let card = "plant/CAB/net:card".to_owned();
+    component(&mut design, "plant/CAB/X2", &[("a", &card)]);
+    let mut w1 = Connection::new(
+        "plant/CAB",
+        "W1",
+        &card,
+        "conductor",
+        End::Port("plant/CAB/X1:b".into()),
+        End::Port("plant/CAB/X2:a".into()),
+    );
+    w1.designator = Some("W1".into());
+    w1.attributes.insert("colour".into(), json!("RD"));
+    design.connections.push(w1);
+    design
+}
+
+#[test]
+fn a_connection_round_trips_and_changes_no_node() {
+    let design = wired();
+    design.validate().unwrap();
+    let saved = serde_json::to_value(&design).unwrap();
+    let w1 = &saved["connections"][0];
+    assert_eq!(w1["id"], "plant/CAB/connection:W1");
+    assert_eq!(w1["a"], json!({"port": "plant/CAB/X1:b"}));
+    assert_eq!(serde_json::from_value::<Design>(saved).unwrap(), design);
+    // Both ends are already on one net, so the nodes are those of the nets.
+    let mut bare = design.clone();
+    bare.connections.clear();
+    assert_eq!(design.derive().unwrap(), bare.derive().unwrap());
+}
+
+#[test]
+fn invariant_5_a_connection_names_one_net_of_its_owner_or_an_ancestor() {
+    let mut design = wired();
+    design.connections[0].net = "plant/CAB/net:nowhere".into();
+    rejected(&design, "unknown net plant/CAB/net:nowhere");
+
+    // The cabinet's io net is owned by its parent, which is an ancestor.
+    let mut design = wired();
+    let field = "plant/net:CAB.field".to_owned();
+    design.connections[0].net = field.clone();
+    design.connections[0].a = End::Port("plant/CAB/X1:a".into());
+    design.connections[0].b = End::Io("field".into());
+    design.validate().unwrap();
+
+    // A net of a child is not one its parent can build.
+    let mut design = wired();
+    design.connections[0].owner = "plant".into();
+    design.connections[0].id = "plant/connection:W1".into();
+    rejected(&design, "owned neither by plant nor by an ancestor of it");
+    let mut design = cabinet();
+    module(&mut design, "plant/CAB/SUB");
+    let inner = net(&mut design, "plant/CAB/SUB", "inner", &[]);
+    component(&mut design, "plant/CAB/SUB/Y1", &[("a", &inner)]);
+    component(&mut design, "plant/CAB/SUB/Y2", &[("a", &inner)]);
+    design.connections.push(Connection::new(
+        "plant/CAB",
+        "W9",
+        &inner,
+        "conductor",
+        End::Port("plant/CAB/SUB/Y1:a".into()),
+        End::Port("plant/CAB/SUB/Y2:a".into()),
+    ));
+    rejected(
+        &design,
+        "owned neither by plant/CAB nor by an ancestor of it",
+    );
+
+    // A connection belongs to a module and is named in it.
+    let mut design = wired();
+    design.connections[0].owner = "plant/CAB/X1".into();
+    design.connections[0].id = "plant/CAB/X1/connection:W1".into();
+    rejected(&design, "a connection belongs to a module");
+    let mut design = wired();
+    design.connections[0].id = "plant/CAB/connection:W/1".into();
+    rejected(
+        &design,
+        "identified by its owner's path, '/connection:', and a name",
+    );
+}
+
+#[test]
+fn invariant_5_each_end_is_a_pin_on_the_net_an_io_field_naming_it_or_free() {
+    // A pin on another net.
+    let mut design = wired();
+    design.connections[0].b = End::Port("plant/CAB/X1:c".into());
+    rejected(
+        &design,
+        "which is on plant/CAB/net:spare, not on plant/CAB/net:card",
+    );
+    // A pin that does not exist.
+    let mut design = wired();
+    design.connections[0].b = End::Port("plant/CAB/X9:a".into());
+    rejected(&design, "end b names unknown port plant/CAB/X9:a");
+    // A pin outside the owner, though on the net.
+    let mut design = wired();
+    design.connections[0].net = "plant/net:CAB.field".into();
+    design.connections[0].a = End::Port("plant/CAB/X1:a".into());
+    design.connections[0].b = End::Port("plant/TT:p".into());
+    rejected(
+        &design,
+        "end b is port plant/TT:p, which is not within plant/CAB",
+    );
+    // An io field the owner does not have on this net.
+    let mut design = wired();
+    design.connections[0].b = End::Io("field".into());
+    rejected(
+        &design,
+        "end b is io field, which plant/CAB neither has on plant/CAB/net:card nor joins to it",
+    );
+    // A free end lands nowhere and needs nothing.
+    let mut design = wired();
+    design.connections[0].b = End::Free;
+    design.validate().unwrap();
+}
+
+#[test]
+fn invariant_5_at_most_one_end_is_free() {
+    let mut design = wired();
+    design.connections[0].a = End::Free;
+    design.connections[0].b = End::Free;
+    rejected(&design, "both ends are free");
+}
+
+#[test]
+fn invariant_5_the_two_ends_differ() {
+    let mut design = wired();
+    design.connections[0].b = End::Port("plant/CAB/X1:b".into());
+    rejected(&design, "both ends are the same");
+}
+
+#[test]
+fn a_connections_attributes_are_one_flat_map_with_sources() {
+    let mut design = wired();
+    let w1 = &mut design.connections[0];
+    // An authored value stands; a tool writes what nobody stated.
+    assert!(!w1.derive("colour", json!("BU"), "pf-wiring"));
+    assert!(w1.derive("length", json!({"value": 320, "unit": "mm"}), "pf-cabinet"));
+    assert_eq!(
+        w1.provenance["length"],
+        Provenance::Derived {
+            tool: "pf-cabinet".into()
+        }
+    );
+    design.validate().unwrap();
+    design.connections[0]
+        .provenance
+        .insert("gauge".into(), Provenance::Derived { tool: "x".into() });
+    rejected(
+        &design,
+        "provenance names \"gauge\", which is not an attribute of the connection",
+    );
+
+    // A tool forgets its values, and the connections it made.
+    let mut design = wired();
+    design.connections[0].derive("length", json!(320), "pf-cabinet");
+    let mut made = design.connections[0].clone();
+    made.id = "plant/CAB/connection:W2".into();
+    made.origin = Some(Provenance::Derived {
+        tool: "pf-wiring".into(),
+    });
+    design.connections.push(made);
+    design.validate().unwrap();
+    design.clear_derived("pf-cabinet");
+    assert!(!design.connections[0].attributes.contains_key("length"));
+    design.clear_derived("pf-wiring");
+    assert_eq!(design.connections.len(), 1);
+    assert_eq!(design.connections[0].attributes["colour"], "RD");
+}
+
+#[test]
+fn a_cable_a_connection_names_is_a_component_within_its_owner() {
+    let mut design = wired();
+    component(&mut design, "plant/CAB/W", &[]);
+    design.connections[0].cable = Some("plant/CAB/W".into());
+    design.validate().unwrap();
+    design.connections[0].cable = Some("plant/CAB".into());
+    rejected(
+        &design,
+        "cable plant/CAB is not a component within plant/CAB",
+    );
+}
+
+#[test]
+fn diff_reports_connections_apart_from_nets() {
+    let before = cabinet();
+    let after = wired();
+    let changes = diff(&before, &after);
+    assert_eq!(changes.connections.added, ["plant/CAB/connection:W1"]);
+    assert!(changes.nets.added.is_empty());
+}
+
+/// A harness whose cable runs between two boxes outside it: each side leaves
+/// at an io field of its own, and the harness's net joins the two inside.
+/// `N1` and `N2` are the parent's nets the two fields name.
+fn two_sided() -> Design {
+    let mut d = Design::new("plant");
+    module(&mut d, "plant/H");
+    let n1 = net(&mut d, "plant", "H.left", &[]);
+    let n2 = net(&mut d, "plant", "H.right", &[]);
+    component(&mut d, "plant/A", &[("1", &n1)]);
+    component(&mut d, "plant/B", &[("1", &n2)]);
+    d.instances[1].io.insert("left".into(), n1);
+    d.instances[1].io.insert("right".into(), n2);
+    let inside = net(&mut d, "plant/H", "W1", &[]);
+    d.nets.last_mut().unwrap().io = vec!["left".into(), "right".into()];
+    component(&mut d, "plant/H/W", &[]);
+    let mut w1 = Connection::new(
+        "plant/H",
+        "W1.1",
+        &inside,
+        "conductor",
+        End::Io("left".into()),
+        End::Io("right".into()),
+    );
+    w1.cable = Some("plant/H/W".into());
+    d.connections.push(w1);
+    d
+}
+
+#[test]
+fn a_modules_net_may_name_io_fields_of_its_owner_and_joins_them_inside() {
+    let design = two_sided();
+    design.validate().unwrap();
+    // Each field still names a net of its own outside: the rule on distinct
+    // io nets is unchanged.
+    let h = design.instance("plant/H").unwrap();
+    assert_ne!(h.io["left"], h.io["right"]);
+
+    // Only fields the module has, and only a module's net.
+    let mut design = two_sided();
+    design.nets.last_mut().unwrap().io.push("middle".into());
+    rejected(&design, "names io middle, which plant/H does not have");
+    let mut design = two_sided();
+    let own = net(&mut design, "plant/A", "own", &["1"]);
+    let _ = own;
+    design
+        .nets
+        .last_mut()
+        .unwrap()
+        .ports
+        .push("plant/A:1".into());
+    design.nets.last_mut().unwrap().io = vec!["left".into()];
+    rejected(&design, "only a module's net names io fields");
+}
+
+#[test]
+fn invariant_5_an_end_at_an_io_field_is_valid_where_the_net_names_the_field() {
+    two_sided().validate().unwrap();
+    // A net that does not name the field is no way to it.
+    let mut design = two_sided();
+    let nets = design.nets.len();
+    design.nets[nets - 1].io = vec!["left".into()];
+    rejected(
+        &design,
+        "end b is io right, which plant/H neither has on plant/H/net:W1 nor joins to it",
+    );
+}
+
+#[test]
+fn two_outside_nets_joined_through_a_harness_net_are_one_node_and_three_nets() {
+    let derived = two_sided().derive().unwrap();
+    let node = (derived.nodes.iter())
+        .find(|n| n.ports.contains(&"plant/A:1".to_owned()))
+        .unwrap();
+    assert_eq!(node.ports, ["plant/A:1", "plant/B:1"]);
+    assert_eq!(
+        node.nets,
+        ["plant/H/net:W1", "plant/net:H.left", "plant/net:H.right"]
+    );
+    // Each field reaches outside on its own net: A on the left, B on the right.
+    let border = |field: &str| {
+        (derived.boundaries.iter())
+            .find(|b| b.module == "plant/H" && b.field == field)
+            .unwrap()
+            .outside
+            .clone()
+    };
+    assert_eq!(border("left"), ["plant/A:1"]);
+    assert_eq!(border("right"), ["plant/B:1"]);
 }

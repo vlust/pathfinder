@@ -1,11 +1,17 @@
-"""Two physical cores between two connectors, using port handles."""
+"""Two conductors between two connectors, each end at a port of a part.
 
-source = Component(name = "X1", pins = {"1": Net, "2": Net})
-sink = Component(name = "X2", pins = {"1": None, "2": None})
+A conductor is a connection: it makes no component and has no ports of its
+own. A port nobody joined to a net joins the net at the conductor's other end.
+"""
 
-def core(pin):
-    return Component("W1." + pin, pins = {"a": source[pin], "b": sink[pin]}, nets = [["a", "b"]],
-        type = "pf.Core", attributes = {"gauge": mm2(0.5), "length": mm(2500)},
-        aspects = {"part": Part(kind = "core")})
+load("@pf/components.star", "Attribute", "ConductorType")
+load("@pf/quantities.star", "mm", "mm2")
 
-cores = [core(pin) for pin in ["1", "2"]]
+Wire = ConductorType("fixture.Wire", attributes = {"gauge": Attribute(mm2), "length": Attribute(mm)},
+    part = Part(kind = "conductor"))
+
+source = Component(name = "X1", ports = {"1": Net, "2": Net})
+sink = Component(name = "X2", ports = {"1": None, "2": None})
+
+Wire("W1.1", a = source["1"], b = sink["1"], gauge = mm2(0.5), length = mm(2500))
+Wire("W1.2", a = source["2"], b = sink["2"], gauge = mm2(0.5), length = mm(2500))

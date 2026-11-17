@@ -3,9 +3,9 @@
 A ferrule is crimped onto a wire, but it is chosen by the clamp it goes into,
 and two ends can share one. So a termination belongs to neither the wire nor
 the terminal: it is parts applied to a set of conductor ends, optionally at a
-contact, stated in a module that sees all of those ends. It is not
+port, stated in a module that sees all of those ends. It is not
 connectivity: a twin ferrule and two ferrules clamped together are the same
-circuit, so a termination adds no instance, pin or net.
+circuit, so a termination adds no instance, port or net.
 
     load("@pf/terminations.star", "Ferrule", "TwinFerrule", "land", "terminate")
     load("@hardware/ferrules.star", "FERRULE_05", "TWIN_FERRULE_05")
@@ -20,12 +20,12 @@ A termination names its ends one of three ways, or none:
   no name in the sheet, but its far end does.
 - `on`: nets, ports or interface instances; every conductor end on them
   inside this module. A form that takes one end makes one termination each.
-- none, with `land`: every end landing at that contact.
+- none, with `land`: every end landing at that port.
 
-`land(at, ...)` states terminations made at a contact; `terminate(...)` ones
+`land(at, ...)` states terminations made at a port; `terminate(...)` ones
 made before the ends are landed, such as a bought harness's crimped leads.
 Where an assembly has a wiring policy with a catalogue, every landing nobody
-stated is terminated by rule; elsewhere an end on a contact with a landing
+stated is terminated by rule; elsewhere an end on a port with a landing
 table and no termination is a finding.
 """
 
@@ -38,14 +38,14 @@ def _ids(values, label):
     out = []
     for value in values:
         kind = type(value)
-        if kind in ["port", "net"]:
+        if kind in ["port", "net", "connection_end"]:
             out.append(value.id)
         elif kind == "bundle":
             out.extend(_ids([getattr(value, field) for field in dir(value)], label))
         elif kind in ["list", "tuple"]:
             out.extend(_ids(value, label))
         else:
-            fail(label + " takes ports, nets or interface instances, got " + kind)
+            fail(label + " takes ends of connections, ports, nets or interface instances, got " + kind)
     return out
 
 def _part(part):
@@ -128,7 +128,7 @@ def Crimp(*parts, ends = None, to = None, on = None):
     """A crimp contact, and its seal or anything crimped with it, per end.
 
     Args:
-      *parts: the contact and what is crimped with it.
+      *parts: the port and what is crimped with it.
       ends: the conductor end ports themselves, `W1.a`.
       to: the point at each conductor's other end, for a wire a policy derived
         and so has no name in the sheet.
@@ -181,7 +181,7 @@ def Bare(ends = None, to = None, on = None):
     return Termination("bare", [], ends = ends, to = to, on = on)
 
 def CavityPlug(part):
-    """A plug in a cavity no wire uses. It terminates a contact, not an end.
+    """A plug in a cavity no wire uses. It terminates a port, not an end.
 
     Args:
       part: the plug, a `Part(...)`.
@@ -195,14 +195,14 @@ def CavityPlug(part):
     return Termination("plug", [part])
 
 def land(at, *terminations):
-    """Terminations made where the ends land, at the contact `at`.
+    """Terminations made where the ends land, at the port `at`.
 
     A termination that names no ends finishes every end landing there. It is
     stated in a module that sees all of those ends, and billed to the lowest
     assembly that holds them.
 
     Args:
-      at: the contact, a port.
+      at: the port, a port.
       *terminations: what is made there.
 
     Examples:
@@ -212,7 +212,7 @@ def land(at, *terminations):
     ```
     """
     if type(at) != "port":
-        fail("land takes the contact the ends land on, a port")
+        fail("land takes the port the ends land on, a port")
     for termination in terminations:
         aspect("terminations", termination | {"at": at.id}, append = True)
 

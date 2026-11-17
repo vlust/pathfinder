@@ -2,7 +2,7 @@
 
 A terminal joins two separate connections into one node. The wire arriving on
 side a and the wire leaving on side b keep their own identity and their own
-names; the terminal gives them the same potential.
+names; the terminal gives them the same node.
 """
 load("@hardware/electrical.star", "SpringTerminal")
 load("@pf/allocation.star", "allocation")

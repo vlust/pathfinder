@@ -1,5 +1,5 @@
-//! What a contact takes: the landing table a component type states for each
-//! pin a conductor lands on. A terminal block's clamping point and a crimp
+//! What a port takes: the landing table a component type states for each
+//! port a conductor lands on. A terminal block's clamping point and a crimp
 //! contact behind a connector cavity say the same things, so they are one
 //! record, read by the check that verifies a wire against it and by the pass
 //! that chooses how a wire end is finished.
@@ -84,11 +84,11 @@ pub struct Form {
     pub gauge: Vec<Size>,
 }
 
-/// What one pin takes.
+/// What one port takes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Landing {
-    /// Separate conductors the pin takes, each finished on its own.
+    /// Separate conductors the port takes, each finished on its own.
     #[serde(default = "one")]
     pub conductors: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -117,7 +117,7 @@ impl Landing {
     }
 }
 
-/// Each type's landing table, by type name and then by physical pin. This
+/// Each type's landing table, by type name and then by physical port. This
 /// crate owns the type record's `landing` key.
 pub fn landings(design: &Design) -> Result<BTreeMap<&str, BTreeMap<String, Landing>>, AspectError> {
     let mut out = BTreeMap::new();
@@ -129,12 +129,12 @@ pub fn landings(design: &Design) -> Result<BTreeMap<&str, BTreeMap<String, Landi
             |message: String| AspectError::new("landing", message).on(&format!("type {name}"));
         let table = BTreeMap::<String, Landing>::deserialize(table)
             .map_err(|error| fail(error.to_string()))?;
-        let pins = record.get("pins").and_then(Value::as_object);
+        let pins = record.get("ports").and_then(Value::as_object);
         if let Some(pin) = table
             .keys()
             .find(|pin| pins.is_some_and(|pins| !pins.contains_key(*pin)))
         {
-            return Err(fail(format!("pin {pin} is not a pin of the type")));
+            return Err(fail(format!("port {pin} is not a port of the type")));
         }
         out.insert(name.as_str(), table);
     }

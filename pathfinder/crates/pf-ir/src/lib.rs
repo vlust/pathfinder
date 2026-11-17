@@ -6,11 +6,15 @@
 //! the kernel to change: a new record needs a reason it cannot be an aspect,
 //! and a new invariant a reason it cannot be a check.
 //!
-//! # Three records
+//! # Four records
 //!
-//! **[`Instance`].** A node of the design tree. Every instance owns nets. A
-//! *module* also owns children and declares io; a *component* also owns
-//! ports. From outside, both are a thing with connections.
+//! A net says which ports must be one. A connection is one built span of a
+//! net, between two of its ports. The first is what a schematic states; the
+//! second is what a workshop builds, and the path is the connections.
+//!
+//! **[`Instance`].** A node of the design tree: a part or a module. Every
+//! instance owns nets. A *module* also owns children and declares io; a
+//! *component* also owns ports. From outside, both are a thing with ports.
 //!
 //! ```text
 //! {"path": "plant/CAB-1/X10", "parent": "plant/CAB-1", "kind": "component",
@@ -21,21 +25,28 @@
 //!  "aspects": {"assembly": {"kind": "cabinet"}}}
 //! ```
 //!
-//! **[`Port`].** One contact of a component, in one domain, on exactly one
-//! net owned by an ancestor module. "Which net is this pin on" is a field
-//! read.
+//! **[`Port`].** One place on a component where a connection ends, in one
+//! domain, on exactly one net owned by an ancestor module: a terminal's
+//! clamp, a connector's cavity, a valve's port. "Which net is this port on"
+//! is a field read.
 //!
 //! ```text
 //! {"id": "plant/CAB-1/X10:face.1", "instance": "plant/CAB-1/X10", "name": "face.1",
 //!  "domain": "electrical", "net": "plant/net:CAB-1.x10.loop_p"}
 //! ```
 //!
-//! **[`Net`].** An ideal junction of ports, owned by an instance, joining
-//! ports within it. A module's net joins ports of its descendants: the
-//! authored connection between parts, and the ports name it. A component's
-//! net joins ports of itself and names them: a wire's two ends, a terminal's
-//! two sides, a connector contact's face and crimp, the three branches of a
-//! tee. One record type; the owner decides which way the reference runs.
+//! **[`Net`].** Ports meant to be one: an ideal junction, owned by an
+//! instance, joining ports within it. A module's net joins ports of its
+//! descendants, which name it: what a sheet states must be joined, or what a
+//! conductor implies. A component's net joins ports of itself and names
+//! them, where they are the same metal or the same volume: a terminal's two
+//! sides, a connector's mating port and wire-entry port, the branches of a
+//! tee. A fuse, a regulator, a relay's switch and a valve's seat join
+//! nothing. A module's net may also name io fields of that module, and
+//! joins them inside it, as a component's net joins its ports: a cable whose
+//! two sides leave a harness, or a splice that joins a screen to its lead,
+//! is on such a net, and each field still names its own net outside.
+//! One record type; the owner decides which way the reference runs.
 //!
 //! ```text
 //! {"id": "plant/CAB-1/net:back.loop_p", "owner": "plant/CAB-1", "domain": "electrical", "name": "back.loop_p"}
@@ -46,16 +57,38 @@
 //! A net has a name and, optionally, a class: one word the kernel stores and
 //! never reads (`dc24v`, `pe`) saying what the net carries. The class is
 //! stated on a net type and travels with it into whichever module owns the
-//! net; a net keeps the first class stated for it. Everything a wire knows
-//! about itself (gauge, colour, length) belongs to the wire, which is a
-//! component.
+//! net; a net keeps the first class stated for it.
+//!
+//! **[`Connection`].** One built span of a net, between two of its ports,
+//! owned by the module that states or derives it. It says what it is built
+//! by, one word the kernel compares and never enumerates: a `conductor`, a
+//! `pipe`, or `mate` for two ports that touch. A conductor's gauge,
+//! colour and length are the connection's attributes, and a conductor that
+//! is one of several in a cable names the cable, which is an instance: it is
+//! bought, listed and routed as one thing.
+//!
+//! ```text
+//! {"id": "plant/W-FIELD-1/connection:W1.1", "owner": "plant/W-FIELD-1",
+//!  "net": "plant/net:JB-1.field.rtd1_p", "by": "conductor",
+//!  "a": {"port": "plant/W-FIELD-1/X1:back.1"}, "b": {"io": "jb.rtd1_p"},
+//!  "designator": "W1/1", "type": "hardware.Belden9842", "cable": "plant/W-FIELD-1/W1",
+//!  "attributes": {"colour": "WHBU", "gauge": {"value": 24, "unit": "AWG"}}}
+//! ```
+//!
+//! An end is a port on the net, an io field of the owner that names the net
+//! (a flying lead: where it lands outside is derived, as a border is), or
+//! free. A free end lands nowhere: a screen cut back at the field end, a
+//! conductor parked. A connection with a free end joins nothing. A
+//! conductor with both ends free joins nothing at all and is no connection;
+//! its cable's record lists it.
 //!
 //! Beside the records, a [`Design`] carries one table of the library types
-//! its instances reference by name, written once per type: pin table,
-//! attribute schema, datasheet. The kernel stores it unread, so that
-//! `design.json` is self-contained for consumers that cannot load Starlark.
+//! its instances and connections reference by name, written once per type:
+//! port table, attribute schema, datasheet. The kernel stores it unread, so
+//! that `design.json` is self-contained for consumers that cannot load
+//! Starlark.
 //!
-//! # Four invariants
+//! # Five invariants
 //!
 //! [`Design::validate`] checks these on every evaluated and every loaded
 //! design. A design that breaks one does not exist.
@@ -63,32 +96,41 @@
 //! 1. Instance paths form a tree rooted at a module. A component has no
 //!    children; a module has no ports.
 //! 2. A net's ports all lie within its owner: ports of the owner itself, or
-//!    of its descendants. A net never mixes domains.
+//!    of its descendants. A net never mixes domains. The io fields a net
+//!    names are fields of its owner, a module, in the net's domain.
 //! 3. A port names exactly one net, owned by an ancestor module, and is named
 //!    by at most one net owned by its own component.
 //! 4. A module's io fields name distinct nets owned by the module or by an
 //!    ancestor.
+//! 5. A connection belongs to one module and names one net, owned by that
+//!    module or an ancestor. Each end is a port on that net within the owner,
+//!    an io field of the owner that names that net or that the net names, or
+//!    free; at most one end is free, and the two ends differ. A cable it
+//!    names is a component within the owner.
 //!
-//! Nothing else is an invariant. Whether a wire fits a contact, whether two
-//! housings mate, whether a cable reaches: those are checks, an optional
-//! layer outside the kernel. A check produces a finding and never stops a
-//! build.
+//! Nothing else is an invariant. Whether a net is built, whether a conductor
+//! fits a port, whether two housings mate, whether a cable reaches: those
+//! are checks, an optional layer outside the kernel. A check produces a
+//! finding and never stops a build.
 //!
 //! # Derived, never stored as truth
 //!
-//! **Nodes** ([`Node`]). Ports joined transitively through nets: one
-//! electrical potential, one connected volume, one signal. Every net is
-//! followed, whoever owns it. Tracing follows copper, and copper is what a
-//! wire is.
+//! **Nodes** ([`Node`]). Ports joined transitively through nets: what is
+//! one piece of metal or one connected volume. The node is the only thing
+//! derived from joining; nothing splits it again. Every net is
+//! followed, whoever owns it, and a module's net that names io fields joins
+//! the nets those fields name. A connection never changes a node: both its
+//! ends are on one net already.
 //!
-//! The design never knows what state a part is in. A relay's contacts and a
-//! valve's seat join nothing: a trace stops at them, and whether one is
+//! The design never knows what state a part is in. A relay's switching
+//! ports and a valve's seat join nothing: a trace stops at them, and whether one is
 //! normally open or closed is a plain attribute of its type, for a
 //! simulation to read.
 //!
 //! **Borders** ([`Boundary`]). For each io field of a module: the ports on
-//! that net inside the module, and the ports on it outside. Where a module
-//! is reached is derived, never declared. Which of several inside ports is
+//! that net inside the module, and the ports on it outside; a net that
+//! names an io field whose net that is counts with it, on whichever side its
+//! ports are. Where a module is reached is derived, never declared. Which of several inside ports is
 //! the plug is a judgement a library makes from the mating aspect.
 //!
 //! Both are recomputed on every build ([`Design::derive`]) and ignored when a
@@ -96,13 +138,13 @@
 //!
 //! # Attribute sources
 //!
-//! An instance's attributes are one flat map of values, and a value has a
-//! source ([`Provenance`]):
+//! An instance's attributes are one flat map of values, and so are a
+//! connection's. A value has a source ([`Provenance`]):
 //!
 //! | Source | Meaning | Example |
 //! |---|---|---|
 //! | authored | written in the sheet; a constraint when another source exists | `length = mm(320)` |
-//! | derived | computed by a named tool from the design | a cabinet's estimated wire length |
+//! | derived | computed by a named tool from the design | a cabinet's estimated conductor length |
 //! | input | supplied to the evaluation from outside | a parameter database, an as-built record |
 //!
 //! Resolution is authored, else input, else derived; a disagreement is a
@@ -116,19 +158,18 @@
 //! # Aspects
 //!
 //! Everything that is not connectivity is an aspect: typed data under a
-//! name, attached to an instance, stored by the kernel unread. The kernel
-//! checks that an aspect name is one of [`ASPECTS`] or namespaced
-//! (`library.name`), and nothing about its contents. The crate that owns an
-//! aspect defines its Rust type, parses it, and fails loudly on what it does
-//! not understand. Kinds and domains are such words: the kernel compares them
-//! for equality and never enumerates them.
+//! name, attached to an instance or a connection, stored by the kernel
+//! unread. The kernel checks that an aspect name is one of [`ASPECTS`] or
+//! namespaced (`library.name`), and nothing about its contents. The crate
+//! that owns an aspect defines its Rust type, parses it, and fails loudly on
+//! what it does not understand. Kinds and domains are such words: the kernel
+//! compares them for equality and never enumerates them.
 //!
-//! To the kernel a wire and a two-point terminal are the same thing: two
-//! ports and a net of their own. That a wire's ends are in different places
-//! is its `conductor` aspect. How an end is finished (a ferrule, a crimp) is
-//! not connectivity either: it is a `terminations` entry, never an instance.
-//! An instance is something with connectivity of its own, or something
-//! traced or tested; a line on a bill of materials alone does not make one.
+//! How an end is finished (a ferrule, a crimp) is not connectivity: it is
+//! the connection's `terminations` aspect, by end, never an instance. An
+//! instance is something with ports of its own, or something bought, traced
+//! or tested as one thing; a line on a bill of materials alone does not
+//! make one.
 //!
 //! # Simulation is a consumer
 //!
@@ -159,16 +200,16 @@ pub use diff::{diff, Changes, DesignDiff};
 
 pub type Attributes = BTreeMap<String, Value>;
 
-/// The IR shape this crate reads and writes. A saved version 1 design has to
-/// be rebuilt from its source.
-pub const IR_VERSION: u32 = 2;
+/// The IR shape this crate reads and writes. A saved design of an earlier
+/// version has to be rebuilt from its source: version 2 made every wire a
+/// component with a net of its own at each end.
+pub const IR_VERSION: u32 = 3;
 
 /// Aspect names the kernel knows. Any other aspect needs a namespaced key,
 /// `library.name`, so it says which library owns it. Contents are never read.
-pub const ASPECTS: [&str; 12] = [
+pub const ASPECTS: [&str; 11] = [
     "part",
     "assembly",
-    "conductor",
     "mating",
     "presentation",
     "model",
@@ -246,15 +287,13 @@ impl Instance {
     /// written: resolution is authored, else input, else derived. Says
     /// whether it was written.
     pub fn derive(&mut self, attribute: &str, value: Value, tool: &str) -> bool {
-        let derived = Provenance::Derived { tool: tool.into() };
-        if self.attributes.contains_key(attribute)
-            && self.provenance.get(attribute) != Some(&derived)
-        {
-            return false;
-        }
-        self.attributes.insert(attribute.into(), value);
-        self.provenance.insert(attribute.into(), derived);
-        true
+        derive_value(
+            &mut self.attributes,
+            &mut self.provenance,
+            attribute,
+            value,
+            tool,
+        )
     }
 
     /// The last part of the path: the name the parent gave this instance.
@@ -263,8 +302,8 @@ impl Instance {
     }
 }
 
-/// One contact of a component, in one domain, on exactly one net owned by an
-/// ancestor module.
+/// One place on a component where a connection ends, in one domain, on
+/// exactly one net owned by an ancestor module.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Port {
     pub id: String,
@@ -275,7 +314,8 @@ pub struct Port {
 }
 
 /// An ideal junction of ports within its owner. A module's net is named by
-/// the ports on it; a component's net names its own ports.
+/// the ports on it and may name io fields of the module; a component's net
+/// names its own ports.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Net {
     pub id: String,
@@ -293,6 +333,133 @@ pub struct Net {
     /// The owner's own ports this net joins, when the owner is a component.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<String>,
+    /// The owner's io fields this net joins inside it, when the owner is a
+    /// module: what a cable's conductor or a splice inside reaches at each of
+    /// those doors. Each field still names its own net outside.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub io: Vec<String>,
+}
+
+/// Resolution is authored, else input, else derived: a tool's value is
+/// written only where no other source wrote one.
+fn derive_value(
+    attributes: &mut Attributes,
+    provenance: &mut BTreeMap<String, Provenance>,
+    attribute: &str,
+    value: Value,
+    tool: &str,
+) -> bool {
+    let derived = Provenance::Derived { tool: tool.into() };
+    if attributes.contains_key(attribute) && provenance.get(attribute) != Some(&derived) {
+        return false;
+    }
+    attributes.insert(attribute.into(), value);
+    provenance.insert(attribute.into(), derived);
+    true
+}
+
+/// One end of a connection.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum End {
+    /// A port on the connection's net, by its id.
+    Port(String),
+    /// An io field of the connection's owner that names the net: a flying
+    /// lead, landing wherever the net is reached outside the owner.
+    Io(String),
+    /// Nowhere: a screen cut back, a conductor parked.
+    Free,
+}
+
+impl End {
+    /// The port this end is on, if it is on one.
+    pub fn port(&self) -> Option<&str> {
+        match self {
+            End::Port(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// One built span of a net, between two of its ports: a conductor, a pipe,
+/// or two ports that touch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Connection {
+    /// The owner's path, `/connection:`, and a name unique in the owner.
+    pub id: String,
+    /// The module that states it, or that a tool derived it in.
+    pub owner: String,
+    /// The net it builds.
+    pub net: String,
+    pub a: End,
+    pub b: End,
+    /// What builds it, one word the kernel compares and never enumerates:
+    /// `conductor`, `pipe`, `mate`.
+    pub by: String,
+    /// What is printed on it, when anything is: `W1/1`, `L-001`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub designator: Option<String>,
+    /// A library record in the design's `types` table, by name.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub ty: Option<String>,
+    /// The instance it is one of several in, a cable, by path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cable: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: Attributes,
+    /// The source of each attribute that was not authored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub provenance: BTreeMap<String, Provenance>,
+    /// Everything that is not connectivity, under the name of its owner.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aspects: BTreeMap<String, Value>,
+    /// Where it came from, when the source did not write it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Provenance>,
+}
+
+impl Connection {
+    /// A connection of `owner` named `name`, building `net` by `by`.
+    pub fn new(owner: &str, name: &str, net: &str, by: &str, a: End, b: End) -> Self {
+        Self {
+            id: format!("{owner}/connection:{name}"),
+            owner: owner.into(),
+            net: net.into(),
+            a,
+            b,
+            by: by.into(),
+            designator: None,
+            ty: None,
+            cable: None,
+            attributes: Attributes::new(),
+            provenance: BTreeMap::new(),
+            aspects: BTreeMap::new(),
+            origin: None,
+        }
+    }
+
+    /// The name its owner gave it: what follows `/connection:`.
+    pub fn name(&self) -> &str {
+        self.id
+            .rsplit_once("/connection:")
+            .map_or(&self.id, |(_, n)| n)
+    }
+
+    /// The two ends, a first.
+    pub fn ends(&self) -> [&End; 2] {
+        [&self.a, &self.b]
+    }
+
+    /// Record a value a tool computed, as [`Instance::derive`] does.
+    pub fn derive(&mut self, attribute: &str, value: Value, tool: &str) -> bool {
+        derive_value(
+            &mut self.attributes,
+            &mut self.provenance,
+            attribute,
+            value,
+            tool,
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -302,6 +469,9 @@ pub struct Design {
     pub instances: Vec<Instance>,
     pub ports: Vec<Port>,
     pub nets: Vec<Net>,
+    /// The built spans of the nets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<Connection>,
     /// The library records instances reference by name, written once per
     /// type and stored unread.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -317,6 +487,7 @@ impl Design {
             root,
             ports: vec![],
             nets: vec![],
+            connections: vec![],
             types: BTreeMap::new(),
         }
     }
@@ -327,13 +498,13 @@ impl Design {
         self.instances.sort_by(|a, b| a.path.cmp(&b.path));
         self.ports.sort_by(|a, b| a.id.cmp(&b.id));
         self.nets.sort_by(|a, b| a.id.cmp(&b.id));
+        self.connections.sort_by(|a, b| a.id.cmp(&b.id));
     }
 
     /// Forget everything `tool` derived, before it derives it again: its
-    /// values, and the instances and nets it made, with what they own. A
-    /// saved design carries them, and a tool's answer is never its own input.
-    /// A tool that rewrote what the source wrote, rather than adding to it,
-    /// keeps what it replaced and puts it back itself.
+    /// values, and the instances, nets and connections it made, with what
+    /// they own. A saved design carries them, and a tool's answer is never
+    /// its own input.
     pub fn clear_derived(&mut self, tool: &str) {
         let by = |origin: &Option<Provenance>| matches!(origin, Some(Provenance::Derived { tool: t }) if t == tool);
         let made: Vec<String> = (self.instances.iter())
@@ -344,15 +515,23 @@ impl Design {
         self.instances.retain(|i| !gone(&i.path));
         self.ports.retain(|p| !gone(&p.instance));
         self.nets.retain(|n| !gone(&n.owner) && !by(&n.origin));
-        for instance in &mut self.instances {
-            let attributes = &mut instance.attributes;
-            instance.provenance.retain(|attribute, source| {
+        self.connections
+            .retain(|c| !gone(&c.owner) && !by(&c.origin));
+        let forget = |attributes: &mut Attributes,
+                      provenance: &mut BTreeMap<String, Provenance>| {
+            provenance.retain(|attribute, source| {
                 let stale = matches!(source, Provenance::Derived { tool: by } if by == tool);
                 if stale {
                     attributes.remove(attribute);
                 }
                 !stale
             });
+        };
+        for instance in &mut self.instances {
+            forget(&mut instance.attributes, &mut instance.provenance);
+        }
+        for connection in &mut self.connections {
+            forget(&mut connection.attributes, &mut connection.provenance);
         }
     }
 
@@ -435,7 +614,8 @@ pub fn unescape(value: &str) -> String {
     out
 }
 
-/// A name usable as one part of an identity: an instance, a port or a net.
+/// A name usable as one part of an identity: an instance, a port, a net or
+/// a connection.
 pub fn valid_name(value: &str) -> bool {
     !(value.is_empty()
         || value == "."

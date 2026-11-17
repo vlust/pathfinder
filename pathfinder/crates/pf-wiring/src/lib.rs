@@ -1,30 +1,24 @@
 //! Wiring by rule: the conductors a sheet did not state, derived from the
-//! potentials it did.
+//! nets it did.
 //!
-//! A sheet says which points share a potential. Inside an assembly with a
-//! wiring policy, a module net whose points fall into two or more groups
-//! (points joined without a conductor, see `pf_aspects::groups`) needs
-//! wires: one end on a free landing point of each group, joined as a star
-//! from a hub or as a chain. The net is replaced by one joint net per point a
-//! wire lands on, and each wire is an instance of the policy's wire type, the
-//! same record an authored wire is, marked as derived by this tool.
+//! A sheet says which ports must be one. Inside an assembly with a wiring
+//! policy, a module net whose ports fall into two or more groups (ports joined
+//! without a conductor, see `pf_aspects::groups`) needs conductors: one end
+//! on a free landing point of each group, joined as a star from a hub or as
+//! a chain. Each is a connection of the net, of the policy's conductor type,
+//! the same record an authored one is, marked as derived by this tool. Only a
+//! sheet changes a net: the policy lands only on ports already on the net,
+//! and the net stays exactly as the sheet stated it.
 //!
-//! The pass is trusted because one check runs after it: the derived design
-//! has the nodes of the sheet, port for port, once its own wires are set
-//! aside. Realization only ever splits a net into joints joined by wires, so
-//! any difference is a bug in the pass, never a property of the design.
-//!
-//! What is left alone: a net any conductor already lands on (the sheet wired
-//! it), a net with a mating face on it (a mate is physical by mating), a net
-//! some module's io names (where the outside conductor enters is not
-//! decided yet), and every net outside an assembly with a policy.
+//! What is left alone: a net any connection already builds (the sheet
+//! states its conductors, and the unit it takes over is the whole net), a
+//! net with a mating face on it (a mate is physical by mating), a net some
+//! module's io names (where the outside conductor enters is not decided
+//! yet), and every net outside an assembly with a policy.
 use std::collections::{BTreeMap, BTreeSet};
 
-use pf_aspects::{
-    aspect, groups, landings, potentials, AspectError, ConductorEnds, Finding, Mating, Outcome,
-    Part,
-};
-use pf_ir::{Design, InstanceKind, Net, Port, Provenance};
+use pf_aspects::{aspect, classes, groups, landings, AspectError, Finding, Mating, Outcome, Part};
+use pf_ir::{Connection, Design, End, InstanceKind, Port, Provenance};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -69,7 +63,7 @@ struct Policy {
     ends: String,
     #[serde(default)]
     catalogue: Vec<Entry>,
-    wire: Described,
+    conductor: Described,
     gauge: Value,
     #[serde(default)]
     colour: BTreeMap<String, String>,
@@ -79,15 +73,15 @@ struct Policy {
     designators: String,
 }
 
-/// What a lock file is called beside the sheet whose assemblies it pins:
+/// What a lock file is called beside the sheet whose assemblies it ports:
 /// `cabinet.star` has `cabinet.wiring.lock.json`.
 pub const LOCK_SUFFIX: &str = ".wiring.lock.json";
 
-/// One wire as built: its two end points, relative to the module that owns
-/// it, and the name and values it was given.
+/// One conductor as built: its two end points, relative to the module that
+/// owns it, and the name and values it was given.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LockedWire {
+pub struct LockedConductor {
     pub name: String,
     pub a: String,
     pub b: String,
@@ -98,18 +92,18 @@ pub struct LockedWire {
 
 /// The wiring a sheet's assemblies were built with. `pf lock` writes it from
 /// a build; every later build reads it as input, keeps the names and values
-/// of the wires the rule still derives, and reports every difference.
+/// of the conductors the rule still derives, and reports every difference.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lock {
-    pub wires: Vec<LockedWire>,
-    /// How each derived wire's ends were finished: a catalogue that would now
+    pub conductors: Vec<LockedConductor>,
+    /// How each derived conductor's ends were finished: a catalogue that would now
     /// pick another part is a finding, never a new part on the shop floor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub terminations: Vec<LockedTermination>,
 }
 
-/// One termination as built, at a contact, its ends and the contact relative
+/// One termination as built, at a port, its ends and the port relative
 /// to the module that owns them.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,7 +121,8 @@ impl Lock {
     }
 }
 
-/// The two ends of a wire as a key, the smaller first, relative to `module`.
+/// The two ends of a conductor as a key, the smaller first, relative to
+/// `module`.
 fn ends(module: &str, a: &str, b: &str) -> (String, String) {
     let relative = |p: &str| {
         p.strip_prefix(module)
@@ -145,92 +140,60 @@ fn ends(module: &str, a: &str, b: &str) -> (String, String) {
 /// The lock for `module` as this design has it wired.
 pub fn lock_of(design: &Design, module: &str) -> Lock {
     let derived = Some(Provenance::Derived { tool: TOOL.into() });
-    let mut wires = vec![];
-    for instance in design
-        .instances
-        .iter()
-        .filter(|i| i.parent.as_deref() == Some(module))
-    {
-        if instance.origin != derived
-            && !instance
-                .provenance
-                .values()
-                .any(|p| matches!(p, Provenance::Input { source } if source.ends_with(LOCK_SUFFIX)))
-        {
+    let mut conductors = vec![];
+    for connection in (design.connections.iter()).filter(|c| c.owner == module) {
+        let locked = connection
+            .provenance
+            .values()
+            .any(|p| matches!(p, Provenance::Input { source } if source.ends_with(LOCK_SUFFIX)));
+        if connection.origin != derived && !locked {
             continue;
         }
-        let end = |pin: &str| {
-            let net = &design
-                .ports
-                .iter()
-                .find(|p| p.id == format!("{}:{pin}", instance.path))?
-                .net;
-            design
-                .ports
-                .iter()
-                .find(|p| p.net == *net && p.instance != instance.path)
-                .map(|p| p.id.clone())
-        };
-        let (Some(a), Some(b)) = (end("a"), end("b")) else {
+        let (Some(a), Some(b)) = (connection.a.port(), connection.b.port()) else {
             continue;
         };
-        let (a, b) = ends(module, &a, &b);
-        wires.push(LockedWire {
-            name: instance.name().to_owned(),
+        let (a, b) = ends(module, a, b);
+        conductors.push(LockedConductor {
+            name: connection.name().to_owned(),
             a,
             b,
-            colour: instance
+            colour: connection
                 .attributes
                 .get("colour")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            gauge: instance
+            gauge: connection
                 .attributes
                 .get("gauge")
                 .cloned()
                 .unwrap_or(Value::Null),
         });
     }
-    wires.sort_by(|x, y| (&x.a, &x.b, &x.name).cmp(&(&y.a, &y.b, &y.name)));
+    conductors.sort_by(|x, y| (&x.a, &x.b, &x.name).cmp(&(&y.a, &y.b, &y.name)));
     let relative = |p: &str| {
         p.strip_prefix(module)
             .map_or(p, |r| r.trim_start_matches('/'))
             .to_owned()
     };
-    let mut terminations = vec![];
-    let own = design
-        .instance(module)
-        .and_then(|m| m.aspects.get("terminations"));
-    for entry in own.and_then(Value::as_array).into_iter().flatten() {
-        let origin = entry.get("origin").and_then(Value::as_str);
-        let (Some(at), Some("derived" | "input")) =
-            (entry.get("at").and_then(Value::as_str), origin)
-        else {
-            continue;
-        };
-        let ends = entry
-            .get("ends")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten();
-        terminations.push(LockedTermination {
-            at: relative(at),
-            ends: ends.filter_map(Value::as_str).map(relative).collect(),
-            form: entry
-                .get("form")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            parts: entry
-                .get("parts")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default(),
-        });
-    }
+    // The terminations this module's policy chose, or a lock kept, as
+    // recorded on the ends they finish.
+    let found = pf_aspects::conductors(design)
+        .and_then(|conductors| pf_aspects::terminations(design, &conductors))
+        .unwrap_or_default();
+    let mut terminations: Vec<LockedTermination> = (found.into_iter())
+        .filter(|t| t.module == module && matches!(t.origin.as_str(), "derived" | "input"))
+        .filter_map(|t| {
+            Some(LockedTermination {
+                at: relative(t.at.as_deref()?),
+                ends: t.ends.iter().map(|e| relative(e)).collect(),
+                form: t.form,
+                parts: t.parts,
+            })
+        })
+        .collect();
     terminations.sort_by(|x, y| (&x.at, &x.ends).cmp(&(&y.at, &y.ends)));
     Lock {
-        wires,
+        conductors,
         terminations,
     }
 }
@@ -240,19 +203,15 @@ pub fn lock_of(design: &Design, module: &str) -> Lock {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WiringError {
     Aspect(AspectError),
-    /// The derived design does not have the nodes of the sheet: a bug in the
-    /// pass, reported with the first port whose node changed.
-    Equivalence(String),
+    /// The derived design breaks a kernel invariant: a bug in the pass.
+    Invalid(String),
 }
 
 impl std::fmt::Display for WiringError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Aspect(error) => write!(f, "{error}"),
-            Self::Equivalence(port) => write!(
-                f,
-                "wiring changed the circuit at {port}; the derived design must have the nodes of the sheet"
-            ),
+            Self::Invalid(error) => write!(f, "wiring broke the design: {error}"),
         }
     }
 }
@@ -296,63 +255,21 @@ pub(crate) fn policies(design: &Design) -> Result<BTreeMap<String, Policy>, Wiri
     Ok(out)
 }
 
-/// The nodes of a design as sets of ports, leaving out the ports of `skip`.
-fn circuit(design: &Design, skip: &BTreeSet<String>) -> Result<BTreeSet<Vec<String>>, WiringError> {
-    let nodes = design
-        .nodes()
-        .map_err(|e| WiringError::Equivalence(e.to_string()))?;
-    Ok(nodes
-        .into_iter()
-        .map(|node| {
-            (node.ports.into_iter())
-                .filter(|p| !skip.iter().any(|path| p.starts_with(&format!("{path}:"))))
-                .collect::<Vec<_>>()
-        })
-        .filter(|ports| !ports.is_empty())
-        .collect())
-}
+/// What one net becomes: its id, the module that owns it, the conductors
+/// that build it, the policy they follow, and the hub group, if a star.
+struct Plan<'p>(String, String, Vec<Span>, &'p Policy, Option<String>);
 
-/// A new net of `module`, named `name` or, when that is taken, with a
-/// number after it; derived by this tool, carrying the logical net's class.
-fn fresh_net(design: &mut Design, module: &str, name: &str, logical: &Net) -> String {
-    let mut candidate = name.to_owned();
-    let mut n = 1;
-    loop {
-        let id = format!("{module}/net:{}", pf_ir::escape(&candidate));
-        if !design.nets.iter().any(|net| net.id == id) {
-            design.nets.push(Net {
-                id: id.clone(),
-                owner: module.into(),
-                domain: logical.domain.clone(),
-                class: logical.class.clone(),
-                name: candidate,
-                origin: Some(Provenance::Derived { tool: TOOL.into() }),
-                ports: vec![],
-            });
-            return id;
-        }
-        n += 1;
-        candidate = format!("{name}~{n}");
-    }
-}
-
-/// What one logical net becomes: its id, the module that owns it, the wires
-/// that replace it, the policy they follow, and the hub group, if a star.
-struct Plan<'p>(String, String, Vec<Wire>, &'p Policy, Option<String>);
-
-/// One wire to make: from a point to a point, in a module.
-struct Wire {
+/// One conductor to make: from a point to a point.
+struct Span {
     from: String,
     to: String,
 }
 
-/// Put back the sheet a previous run of [`realize`] wired: every point on
-/// the net it was on, and every net it replaced, then forget the wires,
-/// joints and values the run derived. A saved build is wired again from its
-/// sheet's potentials, never from its own answer.
+/// Forget what a previous run of [`realize`] and the terminate pass made:
+/// their connections, terminations and values. A saved build is wired again
+/// from its sheet's nets, never from its own answer.
 pub fn restore(design: &mut Design) {
-    let mut moves: BTreeMap<String, String> = BTreeMap::new();
-    let mut nets: Vec<(String, Value)> = vec![];
+    pf_aspects::forget(design);
     for instance in design.instances.iter_mut() {
         // Terminations the terminate pass made are made again.
         if let Some(Value::Array(items)) = instance.aspects.get_mut("terminations") {
@@ -361,61 +278,20 @@ pub fn restore(design: &mut Design) {
                 instance.aspects.remove("terminations");
             }
         }
-        let Some(Value::Object(realized)) = instance.aspects.remove("realized") else {
-            continue;
-        };
-        for entry in realized.values() {
-            for (port, net) in entry
-                .get("was")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-            {
-                moves.insert(port.clone(), net.as_str().unwrap_or_default().to_owned());
-            }
-            for (id, net) in entry
-                .get("nets")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-            {
-                nets.push((id.clone(), net.clone()));
-            }
-        }
-    }
-    for (id, net) in nets {
-        if design.nets.iter().any(|n| n.id == id) {
-            continue;
-        }
-        let text = |key: &str| net.get(key).and_then(Value::as_str).map(str::to_owned);
-        design.nets.push(Net {
-            id,
-            owner: text("owner").unwrap_or_default(),
-            domain: "electrical".into(),
-            class: text("class"),
-            name: text("name").unwrap_or_default(),
-            origin: None,
-            ports: vec![],
-        });
-    }
-    for port in design.ports.iter_mut() {
-        if let Some(net) = moves.get(&port.id) {
-            port.net = net.clone();
-        }
+        instance.aspects.remove("realized");
     }
     design.clear_derived(TOOL);
     design.canonicalize();
 }
 
-/// Derive the wires every assembly with a policy needs, write them into the
-/// design, and check the result against the sheet. Returns what could not be
-/// wired, as findings.
+/// Derive the conductors every assembly with a policy needs and write them
+/// into the design. Returns what could not be wired, as findings.
 pub fn realize(design: &mut Design) -> Result<Vec<Finding>, WiringError> {
     realize_locked(design, &BTreeMap::new(), &BTreeMap::new())
 }
 
 /// [`realize`], with where each instance is, in mm, in assemblies that have
-/// a measured layout: among free points, a wire lands on the nearest.
+/// a measured layout: among free points, a conductor lands on the nearest.
 pub fn realize_within(
     design: &mut Design,
     positions: &BTreeMap<String, [f64; 2]>,
@@ -434,16 +310,17 @@ pub fn realize_locked(
     if policies.is_empty() {
         return Ok(vec![]);
     }
-    let before = circuit(design, &BTreeSet::new())?;
     let nodes = design
         .nodes()
-        .map_err(|e| WiringError::Equivalence(e.to_string()))?;
-    let (potentials, _) = potentials(design, &nodes)?;
-    let class_of: BTreeMap<&str, Option<String>> = (potentials.iter())
-        .flat_map(|p| {
-            p.nets
+        .map_err(|e| WiringError::Invalid(e.to_string()))?;
+    // A conductor's colour follows the class of the node its net is part of.
+    let (carried, _) = classes(design, &nodes);
+    let class_of: BTreeMap<&str, Option<String>> = (nodes.iter())
+        .flat_map(|node| {
+            let class = carried.get(&node.id).cloned();
+            node.nets
                 .iter()
-                .map(move |net| (net.as_str(), p.class.clone()))
+                .map(move |net| (net.as_str(), class.clone()))
         })
         .collect();
     let groups = groups(design)?;
@@ -453,15 +330,11 @@ pub fn realize_locked(
     let tables = landings(design)?;
     let index = design.index();
 
-    // What a point is: the instance it belongs to, whether a conductor or a
-    // mating face, and what it takes.
-    let mut conductor_paths = BTreeSet::new();
+    // What a point is: a mating face or not, the kind of part it is on, and
+    // what it takes.
     let mut faces = BTreeSet::new();
     let mut kinds: BTreeMap<&str, String> = BTreeMap::new();
     for instance in &design.instances {
-        if aspect::<ConductorEnds>(instance, "conductor")?.is_some() {
-            conductor_paths.insert(instance.path.clone());
-        }
         if let Some(mating) = aspect::<Mating>(instance, "mating")? {
             for face in mating.faces {
                 faces.extend(
@@ -477,7 +350,6 @@ pub fn realize_locked(
             }
         }
     }
-    let in_conductor = |instance: &str| conductor_paths.iter().any(|c| pf_ir::within(instance, c));
     let takes = |port: &Port| -> u32 {
         (index.instance(&port.instance))
             .and_then(|i| i.ty.as_deref())
@@ -488,27 +360,96 @@ pub fn realize_locked(
     let io_nets: BTreeSet<&str> = (design.instances.iter())
         .flat_map(|i| i.io.values().map(String::as_str))
         .collect();
+    let built: BTreeSet<&str> = (design.connections.iter())
+        .map(|c| c.net.as_str())
+        .collect();
     let mut on: BTreeMap<&str, Vec<&Port>> = BTreeMap::new();
     for port in &design.ports {
         on.entry(port.net.as_str()).or_default().push(port);
     }
 
     let mut findings = vec![];
-    // Planned per net: the wires, and the point each lands on.
+    // A part a conductor could land on, none of whose ports is on a net,
+    // joined through another part, a bridge or a jumper, to ports that are:
+    // only a sheet puts a port on a net, so the policy lands nothing there,
+    // and says which part the sheet left off.
+    let open: BTreeSet<String> = (design.instances.iter())
+        .flat_map(|i| {
+            (i.aspects.get("pf.not_connected").and_then(Value::as_array))
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(move |port| format!("{}:{port}", i.path))
+        })
+        .collect();
+    // A port is on a net when another port is on it, or when a conductor
+    // already lands on it: a drain landed straight on its earth block is the
+    // only port of its net in the cabinet, and nothing was left off.
+    let landed: BTreeSet<String> = pf_aspects::conductors(design)
+        .map(|conductors| {
+            (conductors.iter())
+                .flat_map(|c| {
+                    c.ends()
+                        .into_iter()
+                        .flat_map(|end| end.lands.iter().cloned())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let on_a_net = |port: &Port| {
+        landed.contains(&port.id) || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
+    };
+    let mut landable: BTreeMap<&str, Vec<&Port>> = BTreeMap::new();
+    for port in (design.ports.iter()).filter(|p| takes(p) > 0 && !open.contains(&p.id)) {
+        landable
+            .entry(port.instance.as_str())
+            .or_default()
+            .push(port);
+    }
+    for (part, ports) in &landable {
+        let module = index.instance(part).and_then(|i| i.parent.as_deref());
+        if module.is_none_or(|m| !policies.contains_key(m)) || ports.iter().any(|p| on_a_net(p)) {
+            continue;
+        }
+        let reached = (ports.iter())
+            .flat_map(|port| groups[group_of[port.id.as_str()]].ports.iter())
+            .filter_map(|id| design.ports.iter().find(|p| p.id == *id))
+            .find(|p| p.instance != *part && on_a_net(p) && takes(p) > 0);
+        let Some(reached) = reached else { continue };
+        let name = |path: &str| path.rsplit_once('/').map_or(path, |(_, n)| n).to_owned();
+        let net = (design.nets.iter())
+            .find(|n| n.id == reached.net)
+            .map_or(reached.net.clone(), |n| n.name.clone());
+        findings.push(Finding::new(
+            &index,
+            "wiring",
+            format_args!("{part}#off-net"),
+            Outcome::Insufficient,
+            vec![(*part).to_owned()],
+            format!(
+                "{} is joined to {net} through {}, and none of its ports is on a net, so nothing lands on it; put {} on the net",
+                name(part),
+                name(&reached.instance),
+                name(part)
+            ),
+        ));
+    }
+    // Planned per net: the conductors, and the port each lands on.
     let mut plans: Vec<Plan> = vec![];
     let mut used: BTreeSet<String> = BTreeSet::new();
     for net in &design.nets {
         let Some(policy) = policies.get(&net.owner) else {
             continue;
         };
-        if net.domain != "electrical" || net.origin.is_some() || io_nets.contains(net.id.as_str()) {
+        if net.domain != "electrical"
+            || net.origin.is_some()
+            || io_nets.contains(net.id.as_str())
+            || built.contains(net.id.as_str())
+        {
             continue;
         }
         let ports = on.get(net.id.as_str()).cloned().unwrap_or_default();
-        if ports
-            .iter()
-            .any(|p| in_conductor(&p.instance) || faces.contains(&p.id))
-        {
+        if ports.iter().any(|p| faces.contains(&p.id)) {
             continue;
         }
         let mut order: Vec<usize> = vec![];
@@ -521,33 +462,20 @@ pub fn realize_locked(
         if order.len() < 2 {
             continue;
         }
-        // The free points of each group: the ones on this net first, in pin
-        // order, then those nothing else is on.
-        // Each free point with its tier: 0 for one the sheet named (on this
-        // net), 1 for a spare one nothing else is on. Authored beats derived,
-        // so a named point always comes first.
-        let free = |g: usize| -> Vec<(String, u8)> {
-            let mut named = vec![];
-            let mut spare = vec![];
-            for id in &groups[g].ports {
-                let port = design.ports.iter().find(|p| p.id == *id).unwrap();
-                if takes(port) == 0 || used.contains(id) {
-                    continue;
-                }
-                if port.net == net.id {
-                    named.push(id.clone());
-                } else if on
-                    .get(port.net.as_str())
-                    .is_some_and(|here| here.len() == 1)
-                {
-                    spare.push(id.clone());
-                }
-            }
-            (named.into_iter().map(|p| (p, 0)))
-                .chain(spare.into_iter().map(|p| (p, 1)))
+        // The free points of each group, in port order: its ports on this net
+        // that take a conductor and have none yet. A port of the group on no
+        // net is not one: only a sheet puts a port on a net.
+        let free = |g: usize| -> Vec<String> {
+            (groups[g].ports.iter())
+                .filter(|id| !used.contains(*id))
+                .filter(|id| {
+                    let port = design.ports.iter().find(|p| p.id == **id).unwrap();
+                    port.net == net.id && takes(port) > 0
+                })
+                .cloned()
                 .collect()
         };
-        let points: Vec<Vec<(String, u8)>> = order.iter().map(|&g| free(g)).collect();
+        let points: Vec<Vec<String>> = order.iter().map(|&g| free(g)).collect();
         if let Some(k) = points.iter().position(Vec::is_empty) {
             findings.push(Finding::new(
                 &index,
@@ -556,8 +484,10 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs a wire to the points of {}, and none of them is free to take one",
-                    net.name, groups[order[k]].ports[0]
+                    "{} needs a {} to the points of {}, and none of them is free to take one",
+                    net.name,
+                    pf_aspects::words(&net.domain).built(),
+                    groups[order[k]].ports[0]
                 ),
             ));
             continue;
@@ -596,9 +526,10 @@ pub fn realize_locked(
                 Outcome::Fail,
                 vec![net.id.clone()],
                 format!(
-                    "{} needs {} wires at the group of {}, which has {} free points",
+                    "{} needs {} {}s at the group of {}, which has {} free points",
                     net.name,
                     needs[k],
+                    pf_aspects::words(&net.domain).built(),
                     groups[order[k]].ports[0],
                     points[k].len()
                 ),
@@ -607,7 +538,7 @@ pub fn realize_locked(
         }
         // Each wire takes the pair of remaining points it can: named points
         // first, then the nearest by layout distance where the assembly has
-        // a measured layout, then pin order.
+        // a measured layout, then port order.
         let mut left = points.clone();
         let distance = |a: &str, b: &str| {
             let at = |p: &str| {
@@ -624,28 +555,28 @@ pub fn realize_locked(
         // built wire does not move because another one changed.
         let locked: BTreeSet<(String, String)> = (locks.get(&net.owner))
             .map(|(_, lock)| {
-                lock.wires
+                lock.conductors
                     .iter()
                     .map(|w| (w.a.clone(), w.b.clone()))
                     .collect()
             })
             .unwrap_or_default();
-        let mut wires: Vec<Wire> = vec![];
+        let mut wires: Vec<Span> = vec![];
         for &(a, b) in &pairs {
-            let mut best: Option<(bool, u8, f64, usize, usize, usize)> = None;
-            for (i, (pa, ta)) in left[a].iter().enumerate() {
-                for (j, (pb, tb)) in left[b].iter().enumerate() {
+            let mut best: Option<(bool, f64, usize, usize, usize)> = None;
+            for (i, pa) in left[a].iter().enumerate() {
+                for (j, pb) in left[b].iter().enumerate() {
                     let fresh = !locked.contains(&ends(&net.owner, pa, pb));
-                    let key = (fresh, ta + tb, distance(pa, pb), i + j, i, j);
-                    if best.is_none_or(|b| (key.0, key.1, key.2, key.3) < (b.0, b.1, b.2, b.3)) {
+                    let key = (fresh, distance(pa, pb), i + j, i, j);
+                    if best.is_none_or(|b| (key.0, key.1, key.2) < (b.0, b.1, b.2)) {
                         best = Some(key);
                     }
                 }
             }
-            let (_, _, _, _, i, j) = best.expect("every group has the points it needs");
-            let from = left[a].remove(i).0;
-            let to = left[b].remove(j).0;
-            wires.push(Wire { from, to });
+            let (_, _, _, i, j) = best.expect("every group has the points it needs");
+            let from = left[a].remove(i);
+            let to = left[b].remove(j);
+            wires.push(Span { from, to });
         }
         for wire in &wires {
             used.insert(wire.from.clone());
@@ -659,138 +590,87 @@ pub fn realize_locked(
     }
     drop(index);
 
-    // Write the plans: joints, wires, and what each logical net became.
-    let mut taken: BTreeSet<String> = design.instances.iter().map(|i| i.path.clone()).collect();
-    // A locked wire's name is reserved, so a new wire never takes it; each
-    // locked wire is claimed by the first planned wire between its ends.
-    let mut claims: BTreeMap<(String, (String, String)), Vec<LockedWire>> = BTreeMap::new();
+    // Write the plans: the connections.
+    let mut taken: BTreeSet<String> = (design.connections.iter()).map(|c| c.id.clone()).collect();
+    // A locked conductor's name is reserved, so a new one never takes it;
+    // each is claimed by the first planned conductor between its ends.
+    let mut claims: BTreeMap<(String, (String, String)), Vec<LockedConductor>> = BTreeMap::new();
     for (module, (_, lock)) in locks {
-        for wire in &lock.wires {
-            taken.insert(format!("{module}/{}", wire.name));
+        for locked in &lock.conductors {
+            taken.insert(format!("{module}/connection:{}", locked.name));
             claims
-                .entry((module.clone(), (wire.a.clone(), wire.b.clone())))
+                .entry((module.clone(), (locked.a.clone(), locked.b.clone())))
                 .or_default()
-                .push(wire.clone());
+                .push(locked.clone());
         }
     }
     let mut lock_findings = vec![];
-    let mut made = BTreeSet::new();
     let mut realized: BTreeMap<String, serde_json::Map<String, Value>> = BTreeMap::new();
-    for Plan(net_id, module, wires, policy, hub) in plans {
-        let logical = design.nets.iter().find(|n| n.id == net_id).unwrap().clone();
+    for Plan(net_id, module, spans, policy, hub) in plans {
+        let net = design.nets.iter().find(|n| n.id == net_id).unwrap().clone();
         let class = class_of.get(net_id.as_str()).cloned().flatten();
-        // One joint per point a wire lands on, then a net of its own for every
-        // point of the logical net no wire lands on: it is joined through its
-        // part, and nothing lands there.
-        let mut joints: BTreeMap<String, String> = BTreeMap::new();
-        let points: BTreeSet<String> = wires
-            .iter()
-            .flat_map(|w| [w.from.clone(), w.to.clone()])
-            .collect();
-        let mut old_nets: BTreeSet<String> = BTreeSet::from([net_id.clone()]);
-        // What every point was on, and what those nets were, so that a
-        // rebuild can put the sheet back before it wires it again.
-        let mut was = serde_json::Map::new();
-        let mut nets = serde_json::Map::new();
-        let mut n = 0;
-        for port in design.ports.clone() {
-            let name = if points.contains(&port.id) {
-                n += 1;
-                format!("{}.{n}", logical.name)
-            } else if port.net == net_id {
-                format!(
-                    "{}.{}",
-                    logical.name,
-                    port.id.rsplit_once(':').map_or("", |(_, pin)| pin)
-                )
-            } else {
-                continue;
-            };
-            let id = fresh_net(design, &module, &name, &logical);
-            if let Some(old) = design.nets.iter().find(|n| n.id == port.net) {
-                nets.insert(
-                    old.id.clone(),
-                    json!({"owner": old.owner, "name": old.name, "class": old.class}),
-                );
-            }
-            was.insert(port.id.clone(), json!(port.net));
-            old_nets.insert(port.net.clone());
-            design
-                .ports
-                .iter_mut()
-                .find(|p| p.id == port.id)
-                .unwrap()
-                .net = id.clone();
-            joints.insert(port.id.clone(), id);
-        }
-        // Nets left with no point, the logical net among them, go, unless an
-        // io still names one.
-        let now_used: BTreeSet<String> = design.ports.iter().map(|p| p.net.clone()).collect();
-        let referenced: BTreeSet<String> = (design.instances.iter())
-            .flat_map(|i| i.io.values().cloned())
-            .collect();
-        design.nets.retain(|n| {
-            !old_nets.contains(&n.id)
-                || !n.ports.is_empty()
-                || now_used.contains(&n.id)
-                || referenced.contains(&n.id)
-        });
 
         let colour = class
             .as_deref()
             .and_then(|c| policy.colour.get(c))
             .or(policy.default_colour.as_ref())
             .cloned();
-        let record_name = (policy.wire.ty.get("name").and_then(Value::as_str))
-            .unwrap_or("pf.Wire")
+        let record_name = (policy.conductor.ty.get("name").and_then(Value::as_str))
+            .unwrap_or("pf.Conductor")
             .to_owned();
         design
             .types
             .entry(record_name.clone())
-            .or_insert_with(|| policy.wire.ty.clone());
-        let mut paths = vec![];
-        for wire in &wires {
-            let key = (module.clone(), ends(&module, &wire.from, &wire.to));
+            .or_insert_with(|| policy.conductor.ty.clone());
+        let mut made = vec![];
+        for span in &spans {
+            let key = (module.clone(), ends(&module, &span.from, &span.to));
             let locked = claims
                 .get_mut(&key)
                 .and_then(|c| (!c.is_empty()).then(|| c.remove(0)));
-            let path = match &locked {
-                Some(locked) => format!("{module}/{}", locked.name),
+            let name = match &locked {
+                Some(locked) => locked.name.clone(),
                 None => {
                     let mut n = 1;
                     loop {
                         let name = policy.designators.replace("{n}", &n.to_string());
-                        let path = format!("{module}/{name}");
-                        if !taken.contains(&path) {
-                            break path;
+                        if !taken.contains(&format!("{module}/connection:{name}")) {
+                            break name;
                         }
                         n += 1;
                     }
                 }
             };
-            taken.insert(path.clone());
+            let mut connection = Connection::new(
+                &module,
+                &name,
+                &net_id,
+                "conductor",
+                End::Port(span.from.clone()),
+                End::Port(span.to.clone()),
+            );
+            taken.insert(connection.id.clone());
             if locked.is_none() {
                 if let Some((file, _)) = locks.get(&module) {
                     let (a, b) = &key.1;
-                    lock_findings.push((path.clone(), format!(
-                        "the rule derives a wire from {a} to {b} that {file} does not have; run pf lock to keep it")));
+                    lock_findings.push((connection.id.clone(), format!(
+                        "the rule derives a {} from {a} to {b} that {file} does not have; run pf lock to keep it",
+                        pf_aspects::words(pf_aspects::Domain::Electrical.as_str()).built())));
                 }
             }
-            made.insert(path.clone());
-            let mut instance = pf_ir::Instance::new(&path, Some(&module), InstanceKind::Component);
-            instance.ty = Some(record_name.clone());
-            instance.aspects = policy.wire.aspects.clone();
-            instance.origin = Some(Provenance::Derived { tool: TOOL.into() });
+            connection.ty = Some(record_name.clone());
+            connection.aspects = policy.conductor.aspects.clone();
+            connection.origin = Some(Provenance::Derived { tool: TOOL.into() });
             let derived = Provenance::Derived { tool: TOOL.into() };
-            // A locked wire keeps the values it was built with, as inputs; a
-            // rule that now says otherwise is a finding, never a silent change.
+            // A locked conductor keeps the values it was built with, as
+            // inputs; a rule that now says otherwise is a finding, never a
+            // silent change.
             let (colour, gauge, source) = match &locked {
                 Some(locked) => {
                     let file = locks[&module].0.clone();
-                    let name = locked.name.clone();
                     if locked.colour != colour {
                         lock_findings.push((
-                            path.clone(),
+                            connection.id.clone(),
                             format!(
                                 "{name} is locked {}; the rule now makes it {}",
                                 locked.colour.as_deref().unwrap_or("no colour"),
@@ -800,7 +680,7 @@ pub fn realize_locked(
                     }
                     if locked.gauge != policy.gauge {
                         lock_findings.push((
-                            path.clone(),
+                            connection.id.clone(),
                             format!("{name}'s gauge is locked; the rule now gives another"),
                         ));
                     }
@@ -813,43 +693,31 @@ pub fn realize_locked(
                 None => (colour.clone(), policy.gauge.clone(), derived),
             };
             if let Some(colour) = &colour {
-                instance.attributes.insert("colour".into(), json!(colour));
-                instance.provenance.insert("colour".into(), source.clone());
+                connection.attributes.insert("colour".into(), json!(colour));
+                connection
+                    .provenance
+                    .insert("colour".into(), source.clone());
             }
-            instance.attributes.insert("gauge".into(), gauge);
-            instance.provenance.insert("gauge".into(), source);
-            // Anything else the wire type defaults, as any instance of it has.
-            for (key, schema) in (policy.wire.ty.get("attributes").and_then(Value::as_object))
-                .into_iter()
-                .flatten()
+            connection.attributes.insert("gauge".into(), gauge);
+            connection.provenance.insert("gauge".into(), source);
+            // Anything else the conductor type defaults, as any one of it has.
+            for (key, schema) in (policy
+                .conductor
+                .ty
+                .get("attributes")
+                .and_then(Value::as_object))
+            .into_iter()
+            .flatten()
             {
                 if let Some(default) = schema.get("default").filter(|d| !d.is_null()) {
-                    instance
+                    connection
                         .attributes
                         .entry(key.clone())
                         .or_insert_with(|| default.clone());
                 }
             }
-            design.instances.push(instance);
-            for (pin, point) in [("a", &wire.from), ("b", &wire.to)] {
-                design.ports.push(Port {
-                    id: format!("{path}:{pin}"),
-                    instance: path.clone(),
-                    name: pin.into(),
-                    domain: logical.domain.clone(),
-                    net: joints[point].clone(),
-                });
-            }
-            design.nets.push(Net {
-                id: format!("{path}/net:a"),
-                owner: path.clone(),
-                domain: logical.domain.clone(),
-                class: None,
-                name: "a".into(),
-                origin: None,
-                ports: vec![format!("{path}:a"), format!("{path}:b")],
-            });
-            paths.push(path);
+            made.push(connection.id.clone());
+            design.connections.push(connection);
         }
         let mut entry = serde_json::Map::new();
         entry.insert(
@@ -859,21 +727,17 @@ pub fn realize_locked(
         if let Some(hub) = hub {
             entry.insert("hub".into(), json!(hub));
         }
-        entry.insert("conductors".into(), json!(paths));
-        let joint_ids: BTreeSet<&String> = joints.values().collect();
-        entry.insert("joints".into(), json!(joint_ids));
-        entry.insert("was".into(), Value::Object(was));
-        entry.insert("nets".into(), Value::Object(nets));
+        entry.insert("conductors".into(), json!(made));
         if colour.is_none() {
             findings.push(Finding::new(
                 &design.index(),
                 "wiring",
                 &net_id,
                 Outcome::Insufficient,
-                paths.clone(),
+                made.clone(),
                 format!(
                     "{} carries {}, and the policy gives that no colour",
-                    logical.name,
+                    net.name,
                     class.as_deref().unwrap_or("no class")
                 ),
             ));
@@ -885,12 +749,12 @@ pub fn realize_locked(
     }
     for ((module, (a, b)), left) in claims {
         let file = &locks[&module].0;
-        for wire in left {
+        for locked in left {
             lock_findings.push((
                 module.clone(),
                 format!(
                     "{file} has {} from {a} to {b}, and the rule no longer derives it",
-                    wire.name
+                    locked.name
                 ),
             ));
         }
@@ -920,14 +784,6 @@ pub fn realize_locked(
     design.canonicalize();
     design
         .validate()
-        .map_err(|e| WiringError::Equivalence(e.to_string()))?;
-    let after = circuit(design, &made)?;
-    if after != before {
-        let first = before
-            .symmetric_difference(&after)
-            .next()
-            .and_then(|n| n.first().cloned());
-        return Err(WiringError::Equivalence(first.unwrap_or_default()));
-    }
+        .map_err(|e| WiringError::Invalid(e.to_string()))?;
     Ok(findings)
 }

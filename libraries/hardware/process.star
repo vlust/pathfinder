@@ -1,25 +1,23 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
-load("@pf/components.star", "ComponentType", "ConductorType", "Attribute", "Pin")
+load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
 load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
-GasSupply = ComponentType("hardware.GasSupply", pins = {"port": Line},
+GasSupply = ComponentType("hardware.GasSupply", ports = ["port"],
     attributes = {"pressure": Attribute(bar, required = True)}, symbol = Supply)
 # A hand valve's seat joins nothing: whether it is open is a state, and the
 # design knows none, so a trace stops at it. How it is fitted is an attribute
 # for a simulation to read.
-IsolationValve = ComponentType("hardware.IsolationValve", pins = {"a": Line, "b": Line},
+IsolationValve = ComponentType("hardware.IsolationValve", ports = ["a", "b"],
     attributes = {"normally": Attribute(str, default = "open", allowed = ["open", "closed"],
         doc = "the position the valve is fitted in")},
     part = Part(kind = "hand-valve"), symbol = HandValve)
-# Gas flows through a regulator, so its inlet and outlet are one node; the
-# pressure behind it is not the pressure in front of it, so they are two
-# potentials, as across a fuse.
-PressureRegulator = ComponentType("hardware.PressureRegulator", pins = {"inlet": Line, "outlet": Line},
-    nets = [["inlet", "outlet"]], separates = True,
+# A regulator joins nothing: the pressure behind it is not the pressure in
+# front of it, so its inlet and outlet are two nodes, as across a fuse.
+PressureRegulator = ComponentType("hardware.PressureRegulator", ports = ["inlet", "outlet"],
     attributes = {"outlet_pressure": Attribute(bar, required = True)}, part = Part(kind = "regulator"), symbol = Regulator)
 NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
-    pins = {"a": Line, "b": Line, "A1": Net, "A2": Net},
+    pins = ["A1", "A2"], ports = ["a", "b"],
     part = Part(kind = "solenoid-valve", normally = "closed"),
     symbol = {"fluidic": Valve, "electrical": Coil},
     doc = """Normally closed solenoid valve, energize to open.
@@ -29,8 +27,8 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     part of the process path. The seat joins nothing in the design, so a
     trace along the line stops at it; that it opens is a state.
     """)
-VentBoundary = ComponentType("hardware.VentBoundary", pins = {"port": Line}, symbol = Vent)
-LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": Pin("1", Net), "b": Pin("2", Net)},
+VentBoundary = ComponentType("hardware.VentBoundary", ports = ["port"], symbol = Vent)
+LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": "1", "b": "2"},
     part = Part(kind = "limit-switch"),
     doc = """Two-wire position switch reporting that a valve has reached an end position.
 
@@ -38,16 +36,16 @@ LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": Pin("1", Net), 
     not read a path through it; that it closes at all is what the switch is
     for, and a state, which the design does not know.
     """)
-PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"process": Line, "p": Pin("1", Net), "n": Pin("2", Net)},
+PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"p": "1", "n": "2"}, ports = ["process"],
     part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource})
-Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"p": Pin("1", Net), "n": Pin("2", Net), "well": Line},
+Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"p": "1", "n": "2"}, ports = ["well"],
     part = Part(kind = "Pt100-probe"), symbol = {"electrical": Rtd, "fluidic": Well},
     doc = "Temperature measurement at the tank well.")
 def tank_type(wells):
     if wells < 1 or wells > 8:
         fail("tank supports 1 to 8 wells")
     return ComponentType("hardware.Tank%d" % wells,
-        pins = {"N1": Line, "N2": Line, "N4": Line} | {"well%d" % (i + 1): Line for i in range(wells)},
+        ports = ["N1", "N2", "N4"] + ["well%d" % (i + 1) for i in range(wells)],
         attributes = {"volume_l": Attribute(int, default = 50), "pn": Attribute(bar, default = bar(40))},
         part = {"kind": "tank"}, part_attributes = {"volume_l": "volume_l", "pn": "pn"}, symbol = tank(wells),
         # The vessel is one volume with several nozzles on it. A thermowell
@@ -62,7 +60,7 @@ def tank_type(wells):
 Tube = ConductorType("hardware.Tube", domain = Line,
     attributes = {"length": Attribute(mm, required = True), "pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
     part = {"kind": "tube"}, part_attributes = {"dn": "dn", "pn": "pn"})
-Tee = ComponentType("hardware.Tee", pins = {"p1": Pin("1", Line), "p2": Pin("2", Line), "p3": Pin("3", Line)},
+Tee = ComponentType("hardware.Tee", ports = {"p1": "1", "p2": "2", "p3": "3"},
     attributes = {"pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
     part = {"kind": "tee"}, part_attributes = {"dn": "dn", "pn": "pn"},
     nets = [["1", "2", "3"]],

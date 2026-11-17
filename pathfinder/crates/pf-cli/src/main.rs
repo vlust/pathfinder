@@ -86,7 +86,7 @@ enum Command {
     Connections(Source),
     /// Print declared material cut lengths, once per physical instance
     Cutlist(Source),
-    /// Pin the wiring a policy derives: write each sheet's .wiring.lock.json beside it
+    /// Port the wiring a policy derives: write each sheet's .wiring.lock.json beside it
     Lock(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
@@ -206,7 +206,12 @@ fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
     }
     for (file, lock) in written {
         fs::write(&file, serde_json::to_string_pretty(&lock)? + "\n")?;
-        println!("locked {} wires: {}", lock.wires.len(), file.display());
+        println!(
+            "locked {} {}s: {}",
+            lock.conductors.len(),
+            pf_build::words(Domain::Electrical.as_str()).built(),
+            file.display()
+        );
     }
     Ok(())
 }

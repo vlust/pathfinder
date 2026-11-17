@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use pf_eval::{evaluate, evaluate_source, Evaluation, Level};
-use pf_ir::{diff, Design, InstanceKind};
+use pf_ir::{diff, Design, End, InstanceKind};
 use serde_json::json;
 
 const VALVE: &str = include_str!("../../../tests/fixtures/parts/SolenoidValve.star");
@@ -63,35 +63,28 @@ fn valve_has_four_separate_ports_in_two_domains() {
 }
 
 #[test]
-fn a_core_is_a_component_whose_own_net_joins_its_two_ends() {
+fn a_conductor_between_two_parts_is_a_connection_and_makes_no_component() {
     let graph = evaluate_source("Wire.star", WIRE).unwrap();
-    assert_eq!(graph.instances.len(), 5);
-    assert_eq!(graph.ports.len(), 8);
-    let own: Vec<_> = graph
-        .nets
-        .iter()
-        .filter(|net| net.owner.starts_with("Wire/W1"))
-        .collect();
-    assert_eq!(own.len(), 2);
-    assert_eq!(own[0].id, "Wire/W1.1/net:a");
-    assert_eq!(own[0].ports, ["Wire/W1.1:a", "Wire/W1.1:b"]);
-    // A port given for a pin connects at that port's net.
-    assert_eq!(net_of(&graph, "Wire/W1.1:a"), net_of(&graph, "Wire/X1:1"));
-    assert_eq!(net_of(&graph, "Wire/W1.2:b"), "Wire/net:X2.2");
-    let nodes = graph.nodes().unwrap();
-    assert_eq!(nodes.len(), 2);
+    // The root and the two connectors; a conductor has no ports of its own.
+    assert_eq!(graph.instances.len(), 3);
+    assert_eq!(graph.ports.len(), 4);
+    assert_eq!(graph.connections.len(), 2);
+    let one = &graph.connections[0];
+    assert_eq!(one.id, "Wire/connection:W1.1");
+    assert_eq!(one.by, "conductor");
+    assert_eq!(one.ty.as_deref(), Some("fixture.Wire"));
+    assert_eq!(one.a, End::Port("Wire/X1:1".into()));
+    assert_eq!(one.b, End::Port("Wire/X2:1".into()));
     assert_eq!(
-        nodes[0].ports,
-        ["Wire/W1.1:a", "Wire/W1.1:b", "Wire/X1:1", "Wire/X2:1"]
-    );
-    let core = graph.instance("Wire/W1.1").unwrap();
-    assert_eq!(core.ty.as_deref(), Some("pf.Core"));
-    assert_eq!(
-        core.attributes["gauge"],
+        one.attributes["gauge"],
         json!({"value": 0.5, "unit": "mm2"})
     );
-    // A type named but never described is a name and nothing else.
-    assert!(!graph.types.contains_key("pf.Core"));
+    // A port nobody joined to a net joins the net at the other end.
+    assert_eq!(net_of(&graph, "Wire/X2:1"), net_of(&graph, "Wire/X1:1"));
+    assert_eq!(one.net, net_of(&graph, "Wire/X1:1"));
+    let nodes = graph.nodes().unwrap();
+    assert_eq!(nodes.len(), 2);
+    assert_eq!(nodes[0].ports, ["Wire/X1:1", "Wire/X2:1"]);
 }
 
 #[test]
@@ -99,9 +92,9 @@ fn a_pin_given_nothing_gets_a_net_of_its_own_and_not_connected_says_so() {
     let graph = build(
         r#"
 shared = Net()
-Component("K1", pins = {"used": shared, "spare": None, "port": Line,
+Component("K1", ports = {"used": shared, "spare": None, "port": Line,
     "open": NotConnected(), "vent": NotConnected(Line)})
-Component("K2", pins = {"a": shared})
+Component("K2", ports = {"a": shared})
 "#,
     );
     assert_eq!(net_of(&graph, "plant/K1:used"), "plant/net:shared");
@@ -120,7 +113,7 @@ Component("K2", pins = {"a": shared})
     assert_eq!(k1.aspects["pf.not_connected"], json!(["open", "vent"]));
     assert!(graph.instance("plant/K2").unwrap().aspects.is_empty());
     fails(
-        "Component('K', pins = {'a': NotConnected()}, aspects = {'pf.not_connected': ['a']})",
+        "Component('K', ports = {'a': NotConnected()}, aspects = {'pf.not_connected': ['a']})",
         "written by NotConnected()",
     );
     fails("NotConnected('fluidic')", "takes a net type");
@@ -134,7 +127,7 @@ pe = Net()
 rail = Net("PE-RAIL")
 supply = Line()
 composed = Net(["X1.3", "a"])
-Component("X", pins = {"1": pe, "2": rail, "3": composed, "4": supply})
+Component("X", ports = {"1": pe, "2": rail, "3": composed, "4": supply})
 "#,
     );
     let named: Vec<_> = graph
@@ -161,7 +154,7 @@ Component("X", pins = {"1": pe, "2": rail, "3": composed, "4": supply})
     assert!(at.contains("plant.star:2:"), "{at}");
     fails("nets = [Net() for _ in range(2)]", "takes an explicit name");
     fails("a, b = Net(), Net()", "a net needs a name");
-    fails("Component('X', pins = {'1': Net()})", "a net needs a name");
+    fails("Component('X', ports = {'1': Net()})", "a net needs a name");
     fails(
         "a = Net('PE')\nb = Net('PE')",
         "duplicate net name \"PE\" in plant",
@@ -175,7 +168,7 @@ Component("X", pins = {"1": pe, "2": rail, "3": composed, "4": supply})
     fails("x = Net([])", "at least one part");
     fails("x = net('thermal')", "unknown domain \"thermal\"");
     // Assigning a net that already has a name names nothing.
-    let graph = build("a = Net()\nb = a\nComponent('X', pins = {'1': b})");
+    let graph = build("a = Net()\nb = a\nComponent('X', ports = {'1': b})");
     assert_eq!(net_of(&graph, "plant/X:1"), "plant/net:a");
 }
 
@@ -186,7 +179,7 @@ fn the_net_builtin_is_a_domains_type_and_its_constructor() {
 Signal = net("electrical")
 direct = net("fluidic", "vent")
 made = Signal()
-Component("X", pins = {"1": made, "2": direct, "3": Signal})
+Component("X", ports = {"1": made, "2": direct, "3": Signal})
 same = Signal == Net and net("fluidic") == Line and Signal != Line
 Component("T", attributes = {"same": same, "domain": Signal.domain, "of": made.domain, "id": made.id})
 "#,
@@ -213,7 +206,7 @@ plain = Net()
 direct = net("electrical", "PE", netclass = "pe")
 supply = Supply("supply")
 given = Supply(p = plain, n = Net("ret"), sense = Net("s"))
-Component("F1", pins = {"in": supply.p, "out": fused, "aux": Dc0})
+Component("F1", ports = {"in": supply.p, "out": fused, "aux": Dc0})
 Component("T", attributes = {"class": Dc24.netclass, "none": Net.netclass == None})
 "#,
     );
@@ -281,7 +274,7 @@ wrong = Supply(p = rail, n = rail)
 fn a_components_own_nets_join_its_pins_and_are_named() {
     let graph = build(
         r#"
-Component("K3", pins = {"+24 V": None, "2": None, "4": None, "in": None, "a": Line, "b": Line},
+Component("K3", ports = {"+24 V": None, "2": None, "4": None, "in": None, "a": Line, "b": Line},
     nets = [{"name": "supply", "ports": ["+24 V", "2", "4"]}, ["a", "b"]])
 "#,
     );
@@ -303,14 +296,14 @@ Component("K3", pins = {"+24 V": None, "2": None, "4": None, "in": None, "a": Li
     assert_eq!(nodes.iter().filter(|n| n.ports.len() == 3).count(), 1);
     assert_eq!(nodes.len(), 3);
 
-    let pins = "pins = {'a': None, 'b': None, 'c': None, 'f': Line}";
+    let pins = "ports = {'a': None, 'b': None, 'c': None, 'f': Line}";
     for (nets, expected) in [
-        ("[['a']]", "joins at least two of its pins"),
+        ("[['a']]", "joins at least two of its ports"),
         (
             "[['a', 'z']]",
-            "names pin \"z\", which is not one of this component's pins",
+            "names port \"z\", which is not one of this component's ports",
         ),
-        ("[['a', 'f']]", "cannot join fluidic pin"),
+        ("[['a', 'f']]", "cannot join fluidic port"),
         (
             "[['a', 'b'], ['b', 'c']]",
             "is on two of the component's own nets",
@@ -324,11 +317,11 @@ Component("K3", pins = {"+24 V": None, "2": None, "4": None, "in": None, "a": Li
             "a record with ports and a name",
         ),
         (
-            "[{'ports': ['a', 'b'], 'role': 'contact'}]",
+            "[{'ports': ['a', 'b'], 'role': 'port'}]",
             "a record with ports and a name",
         ),
         ("'a-b'", "nets must be a list"),
-        ("[[1, 2]]", "a list of pin names"),
+        ("[[1, 2]]", "a list of port names"),
     ] {
         fails(&format!("Component('X', {pins}, nets = {nets})"), expected);
     }
@@ -338,9 +331,9 @@ Component("K3", pins = {"+24 V": None, "2": None, "4": None, "in": None, "a": Li
 fn port_groups_and_aliases_are_views_of_the_same_ports() {
     let graph = build(
         r#"
-x = Component("X1", pins = {"face.1": None, "face.2": None, "back.1": None, "1": None},
-    pin_aliases = {"first": "1"})
-Component("Y", pins = {"a": x.face["2"], "b": x.first, "c": x["back.1"], "d": x.face["1"].net})
+x = Component("X1", ports = {"face.1": None, "face.2": None, "back.1": None, "1": None},
+    parameters = {"first": "1"})
+Component("Y", ports = {"a": x.face["2"], "b": x.first, "c": x["back.1"], "d": x.face["1"].net})
 Component("T", attributes = {"n": len(x.face), "names": dir(x.face), "port": x.first.name,
     "of": x.first.component, "id": x.first.id, "same": x.first == x["1"]})
 "#,
@@ -356,20 +349,21 @@ Component("T", attributes = {"n": len(x.face), "names": dir(x.face), "port": x.f
         .unwrap()
     );
     for (aliases, expected) in [
-        ("{'p': '9'}", "refers to unknown physical pin 9"),
-        ("{'a': 'b'}", "pin alias shadows physical pin a"),
-        ("{'9p': 'a'}", "invalid pin alias"),
+        ("{'p': '9'}", "refers to unknown port 9"),
+        ("{'a': 'b'}", "parameter shadows port a"),
+        ("{'9p': 'a'}", "invalid parameter"),
     ] {
         fails(
-            &format!("Component('X', pins = {{'a': None, 'b': None}}, pin_aliases = {aliases})"),
+            &format!("Component('X', ports = {{'a': None, 'b': None}}, parameters = {aliases})"),
             expected,
         );
     }
 }
 
 #[test]
-fn dots_in_component_and_pin_names_do_not_alias_implicit_nets() {
-    let graph = build("Component('a.b', pins = {'c': None})\nComponent('a', pins = {'b.c': None})");
+fn dots_in_component_and_parameters_do_not_alias_implicit_nets() {
+    let graph =
+        build("Component('a.b', ports = {'c': None})\nComponent('a', ports = {'b.c': None})");
     let ids: Vec<_> = graph.nets.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, ["plant/net:a%2Eb.c", "plant/net:a.b%2Ec"]);
     // The escaping is identity, not language: both read as they were written.
@@ -402,7 +396,7 @@ fn aspects_are_stored_under_a_known_or_namespaced_name_and_name_what_they_are_ab
     let graph = build(
         r#"
 a = Net()
-x = Component("X", pins = {"face.1": a, "face.2": None},
+x = Component("X", ports = {"face.1": a, "face.2": None},
     aspects = {"part": Part(kind = "plug", mpn = "P-1"), "acme.cooling": {"fan": True}})
 aspect("acme.review", {"net": a, "port": x["face.1"], "group": x.face, "component": x, "depth": [{"n": a}]})
 aspect("acme.log", "first", append = True)
@@ -456,16 +450,16 @@ aspect("acme.log", {"second": 2}, append = True)
 fn a_type_record_is_written_once_to_the_design_and_referenced_by_name() {
     let graph = build(
         r#"
-record = {"name": "hw.Terminal", "pins": {"a": {"domain": "electrical"}}, "doc": "A terminal."}
-Component("X1", pins = {"a": None}, type = record)
-Component("X2", pins = {"a": None}, type = dict(record))
-Component("X3", pins = {"a": None}, type = "hw.Terminal")
-Component("X4", pins = {"a": None})
+record = {"name": "hw.Terminal", "ports": {"a": {"domain": "electrical"}}, "doc": "A terminal."}
+Component("X1", ports = {"a": None}, type = record)
+Component("X2", ports = {"a": None}, type = dict(record))
+Component("X3", ports = {"a": None}, type = "hw.Terminal")
+Component("X4", ports = {"a": None})
 "#,
     );
     assert_eq!(
         graph.types["hw.Terminal"],
-        json!({"pins": {"a": {"domain": "electrical"}}, "doc": "A terminal."})
+        json!({"ports": {"a": {"domain": "electrical"}}, "doc": "A terminal."})
     );
     for (path, ty) in [
         ("X1", Some("hw.Terminal")),
@@ -522,8 +516,8 @@ fn check_warn_and_error_are_the_in_source_assertions() {
 
 #[test]
 fn adding_an_earlier_component_keeps_existing_ids() {
-    let before = build("Component('B', pins = {'1': None})");
-    let after = build("Component('A', pins = {'1': None})\nComponent('B', pins = {'1': None})");
+    let before = build("Component('B', ports = {'1': None})");
+    let after = build("Component('A', ports = {'1': None})\nComponent('B', ports = {'1': None})");
     let delta = diff(&before, &after);
     assert_eq!(delta.instances.added, ["plant/A"]);
     assert_eq!(delta.nets.added, ["plant/net:A.1"]);
@@ -549,16 +543,16 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('')", "must be nonempty"),
         ("Component('a/b')", "must be nonempty and contain no"),
         (
-            "Component('X', pins = ['a', 'b'])",
-            "pins must be a dictionary",
+            "Component('X', ports = ['a', 'b'])",
+            "ports must be a dictionary",
         ),
         (
-            "Component('X', pins = {1: None})",
-            "pin names must be strings",
+            "Component('X', ports = {1: None})",
+            "port names must be strings",
         ),
-        ("Component('X', pins = {'a:b': None})", "pin name"),
+        ("Component('X', ports = {'a:b': None})", "port name"),
         (
-            "Component('X', pins = {'a': 'net'})",
+            "Component('X', ports = {'a': 'net'})",
             "expected a net or a component port",
         ),
         (

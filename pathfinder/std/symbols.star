@@ -7,14 +7,14 @@ claims ISO, IEC, or ISA notation, it needs review against the real standard.
 
 A symbol is a presentation of an instance that already exists. Geometry never
 implies continuity: an anchor only says where a connection reaches the
-drawing, and it is bound to a real pin or io field by the instance using it.
+drawing, and it is bound to a real port or io field by the instance using it.
 Anchors sit on the symbol's own border with a short stub drawn in to the body,
-so the viewer can place a contact and its label without covering the shape.
-An instance whose contacts do not all reach an anchor keeps its labelled box.
+so the viewer can place a port and its label without covering the shape.
+An instance whose ports do not all reach an anchor keeps its labelled box.
 """
 load("@pf/drawing.star", "symbol")
 
-"""One clamping point joining two connections at the same potential;
+"""One clamping point joining two connections on the same node;
 anchors `a` and `b`.
 """
 Terminal = symbol(
@@ -22,7 +22,7 @@ Terminal = symbol(
     draw = ["M 0 16 L 27 16", "M 45 16 L 72 16",
             {"d": "M 27 16 A 9 9 0 1 0 45 16 A 9 9 0 1 0 27 16", "fill": "surface"}],
     anchors = {"a": (0, 16), "b": (72, 16)},
-    doc = "One clamping point joining two connections at the same potential.",
+    doc = "One clamping point joining two connections on the same node.",
 )
 
 """A two-port valve, seen from the process side; anchors `a` and `b`."""
@@ -54,8 +54,8 @@ def tank(wells):
     """A vertical vessel with one thermowell per probe.
 
     Its anchors are `N1` at the top, `N2` at the side, `N4` at the bottom, and
-    `well1`, `well2`, … for the wells, named after the pins they land on, so an
-    instance with those pins needs no explicit binding.
+    `well1`, `well2`, … for the wells, named after the ports they land on, so an
+    instance with those ports needs no explicit binding.
 
     Args:
       wells: how many thermowells, from 1.
@@ -63,7 +63,7 @@ def tank(wells):
     Examples:
 
     ```python
-    Tank = ComponentType("demo.Tank", pins = {"N1": Line, "well1": Line}, symbol = tank(1))
+    Tank = ComponentType("demo.Tank", ports = ["N1", "well1"], symbol = tank(1))
     ```
     """
     height = max(170, 112 + (wells - 1) * 26)
@@ -78,17 +78,17 @@ def tank(wells):
                   {"well%d" % (i + 1): (0, y) for i, y in enumerate(rows)},
     )
 
-def connector(contacts, gender):
-    """A mating connector with `contacts` rows: face on the left, back on the
+def connector(ports, gender):
+    """A mating connector with `ports` rows: face on the left, back on the
     right.
 
     Anchors are numbered rather than named after an interface, so one drawing
     serves every interface of the same size: `face1`, `face2`, … and `back1`,
-    `back2`, …. Bind them to the real contacts.
+    `back2`, …. Bind them to the real ports.
 
     Args:
-      contacts: how many rows.
-      gender: `male` or `female`, which decides how a contact is drawn.
+      ports: how many rows.
+      gender: `male` or `female`, which decides how a port is drawn.
 
     Examples:
 
@@ -96,10 +96,10 @@ def connector(contacts, gender):
     symbol = connector(2, "male")(face1 = "face.p", back1 = "back.p", face2 = "face.n", back2 = "back.n")
     ```
     """
-    height = 28 * contacts + 32
-    rows = [32 + i * 28 for i in range(contacts)]
+    height = 28 * ports + 32
+    rows = [32 + i * 28 for i in range(ports)]
     return symbol(
-        "pf.connector.%s.%d" % (gender, contacts), size = (328, height),
+        "pf.connector.%s.%d" % (gender, ports), size = (328, height),
         draw = [{"d": "M 104 0 H 224 V %d H 104 Z" % height, "fill": "surface"}] +
                ["M 0 %d H 328" % y for y in rows] +
                [{"d": "M 160 %d H 168 V %d H 160 Z" % (y - 3, y + 3), "fill": "ink" if gender == "male" else "surface"} for y in rows],

@@ -8,8 +8,8 @@ harness: three Phoenix COMBICON plugs, two Belden 9842 pair cables and a
 generic actuator cable, laid out on its formboard. JB-1 is a junction box of
 twelve WAGO terminal blocks, from which one cable runs to each instrument.
 
-Following TT-101 contact 1 reaches K2 point 1 through W101, X2.1, harness
-core W1/1, the mated connector, a cabinet wire and X1.1. The second RTD
+Following TT-101 pin 1 reaches K2 point 1 through W101, X2.1, harness
+conductor W1/1, the mated connector, a cabinet conductor and X1.1. The second RTD
 circuit is wired through to JB-1 as a spare.
 
 Field instruments, the enclosures and the actuator cable are generic. PLC
@@ -38,16 +38,16 @@ temperature = Rtd2Wire("rtd1")
 position = DigitalIn24V("fill_position")
 
 # --- Process -------------------------------------------------------------------
-gn2 = GasSupply("GN2-SUPPLY", port = Line("supply"), pressure = bar(200))
-hv = IsolationValve("HV-001", a = Line("hv_a"), b = Line("hv_b"))
-reg = PressureRegulator("PR-100", inlet = Line("reg_in"), outlet = Line("reg_out"), outlet_pressure = bar(30))
-fv = NormallyClosedSolenoid("FV-201", a = Line("fill_a"), b = Line("fill_b"),
+gn2 = GasSupply("GN2-SUPPLY", pressure = bar(200))
+hv = IsolationValve("HV-001")
+reg = PressureRegulator("PR-100", outlet_pressure = bar(30))
+fv = NormallyClosedSolenoid("FV-201",
     A1 = fill.out, A2 = fill.ret, tag = "FV-201", purpose = "fills the tank")
-tank = Tank("TK-100", N1 = Line("tank_in"), N2 = Line("tank_pressure"), N4 = Line("tank_out"),
+tank = Tank("TK-100", N2 = Line("tank_pressure"),
     well1 = Line("tank_well1"), well2 = Line("tank_well2"), volume_l = 50)
-vv = NormallyClosedSolenoid("VV-202", a = Line("vent_a"), b = Line("vent_b"),
+vv = NormallyClosedSolenoid("VV-202",
     A1 = vent_coil.out, A2 = vent_coil.ret, tag = "VV-202", purpose = "vents the tank")
-vent = VentBoundary("VENT", port = Line("vent_boundary"))
+vent = VentBoundary("VENT")
 
 Tube("L-001", a = gn2.port, b = hv.a, length = mm(1500), pn = bar(250))
 Tube("L-002", a = hv.b, b = reg.inlet, length = mm(400), pn = bar(250))
@@ -70,19 +70,19 @@ cab = CabinetModule(name = "CAB-1", supply = supply)
 jb = JunctionBox(name = "JB-1")
 FieldHarness(name = "W-FIELD-1", analog = cab.analog, actuators = cab.actuators,
     auxiliary = cab.auxiliary, analog_screen = cab.analog_screen,
-    auxiliary_screen = cab.auxiliary_screen, jb = jb.field)
+    auxiliary_screen = cab.auxiliary_screen, jb = jb.field, jb_earth = jb.earth)
 
 # --- Field cables, JB-1 to each instrument ------------------------------------
 Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = jb.temperature,
-    core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH", "2": "BN"}, length = mm(2500))
+    conductor_map = {"p": "1", "n": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2500))
 Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.pressure,
-    core_map = {"p": "1", "n": "2"}, core_colours = {"1": "WH", "2": "BN"}, length = mm(2000))
+    conductor_map = {"p": "1", "n": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2000))
 Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.fill,
-    core_map = {"out": "1", "ret": "2"}, core_colours = {"1": "WH", "2": "BN"}, length = mm(2000))
+    conductor_map = {"out": "1", "ret": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2000))
 Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.vent,
-    core_map = {"out": "1", "ret": "2"}, core_colours = {"1": "WH", "2": "BN"}, length = mm(3000))
+    conductor_map = {"out": "1", "ret": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(3000))
 Cable(name = "W106", ITF = DigitalIn24V, A = position, B = jb.position,
-    core_map = {"feed": "1", "sig": "2"}, core_colours = {"1": "WH", "2": "BN"}, length = mm(2100))
+    conductor_map = {"feed": "1", "sig": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2100))
 # Each core lands at JB-1 in a ferrule.
 terminate(Ferrule(FERRULE_05, on = [jb.temperature, jb.pressure, jb.fill, jb.vent, jb.position]))
 

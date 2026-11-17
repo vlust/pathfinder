@@ -325,7 +325,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// ```python
     /// x = io(array(Net, 8))
-    /// Component("X", pins = {str(i + 1): x[i] for i in range(8)})
+    /// Component("X", ports = {str(i + 1): x[i] for i in range(8)})
     /// ```
     fn array(r#type: Value, n: i32, eval: &mut Evaluator) -> anyhow::Result<ArrayType> {
         ensure!(n >= 0, "array length must be nonnegative");
@@ -424,18 +424,28 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let label = ty.label(store);
             let order: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
             let mut state = store.state.borrow_mut();
+            // A net the caller holds may since have been joined to another.
+            let fields: Vec<(String, String)> = (fields.into_iter())
+                .map(|(field, net)| (field, state.build.resolve(&net.id)))
+                .collect();
             let instance = state.build.current_mut();
             for (field, net) in fields {
-                // One junction, one io name: two fields on one net would be
-                // two names for it.
-                if let Some((other, _)) = instance.io.iter().find(|(_, id)| **id == net.id) {
-                    bail!(
-                        "io {field} and io {other} of {} are the same net {}; a junction is exposed under one name",
-                        instance.path,
-                        net.id
-                    );
+                // Each io field is a door to a net of its own outside: what
+                // leaves at one side lands on that net's ports, so two
+                // fields on one net would leave nowhere to tell them apart.
+                // The caller gave the net twice, so the error is at its line.
+                if let Some((other, _)) = instance.io.iter().find(|(_, id)| **id == net) {
+                    return Err(EvalError::new(
+                        &store.contexts.borrow().last().unwrap().called_at,
+                        format!(
+                            "io {field} and io {other} of {} are both given net {}; each side needs its own landing place",
+                            instance.path,
+                            net.rsplit_once("net:").map_or(net.as_str(), |(_, name)| name)
+                        ),
+                    )
+                    .into());
                 }
-                instance.io.insert(field, net.id);
+                instance.io.insert(field, net);
             }
             let declared = instance
                 .aspects

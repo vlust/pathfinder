@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{within, Design, InstanceKind, IrError};
 
-/// Ports joined transitively through nets: one potential, one connected
+/// Ports joined transitively through nets: one piece of metal, one connected
 /// volume, one signal. Every net is followed, whoever owns it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
@@ -53,8 +53,9 @@ impl Design {
     }
 
     /// Union-find over every net. A port joins the module's net it sits on
-    /// to the net of its own component that names it, so a node includes
-    /// isolated nets and is named by its smallest module-owned net.
+    /// to the net of its own component that names it, and a module's net
+    /// that names io fields joins the nets those fields name, so a node
+    /// includes isolated nets and is named by its smallest module-owned net.
     fn join(&self) -> Vec<Node> {
         let mut nets: Vec<_> = self.nets.iter().collect();
         nets.sort_by(|a, b| a.id.cmp(&b.id));
@@ -69,9 +70,16 @@ impl Design {
             .map(|p| (p.id.as_str(), at[p.net.as_str()]))
             .collect();
         let mut sets = UnionFind::new(nets.len());
+        let index = self.index();
         for (i, net) in nets.iter().enumerate() {
             for port in &net.ports {
                 sets.join(i, sits[port.as_str()]);
+            }
+            let fields = index.instance(&net.owner).map(|owner| &owner.io);
+            for field in &net.io {
+                if let Some(outside) = fields.and_then(|io| io.get(field)) {
+                    sets.join(i, at[outside.as_str()]);
+                }
             }
         }
         let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -83,7 +91,6 @@ impl Design {
             let root = sets.find(sits[port.id.as_str()]);
             ports.entry(root).or_default().push(port.id.clone());
         }
-        let index = self.index();
         let module = |i: &usize| index.is(&nets[*i].owner, InstanceKind::Module);
         let mut nodes: Vec<Node> = groups
             .into_iter()
@@ -108,18 +115,35 @@ impl Design {
         for port in &self.ports {
             on.entry(port.net.as_str()).or_default().push(port);
         }
+        // A module's net that names its io fields reaches, at each, the net
+        // the field names: a splice joining a screen to its lead, or a cable
+        // leaving a harness on both sides.
+        let index = self.index();
+        let mut joined: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for net in &self.nets {
+            let fields = index.instance(&net.owner).map(|owner| &owner.io);
+            for field in &net.io {
+                if let Some(outside) = fields.and_then(|io| io.get(field)) {
+                    joined
+                        .entry(outside.as_str())
+                        .or_default()
+                        .push(net.id.as_str());
+                }
+            }
+        }
         let mut result = vec![];
         for module in &self.instances {
             for (field, net) in &module.io {
                 let side = |inside: bool| {
-                    let mut ports: Vec<String> = on
-                        .get(net.as_str())
-                        .into_iter()
-                        .flatten()
+                    let nets = std::iter::once(net.as_str())
+                        .chain(joined.get(net.as_str()).into_iter().flatten().copied());
+                    let mut ports: Vec<String> = nets
+                        .flat_map(|net| on.get(net).into_iter().flatten())
                         .filter(|port| within(&port.instance, &module.path) == inside)
                         .map(|port| port.id.clone())
                         .collect();
                     ports.sort();
+                    ports.dedup();
                     ports
                 };
                 result.push(Boundary {

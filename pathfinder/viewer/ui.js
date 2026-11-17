@@ -22,7 +22,7 @@ const PFUI = (() => {
     return node;
   }
   // Anything clickable in a drawing is reachable from the keyboard too: a
-  // contact, a wire, and a run of harness are all buttons that happen to be
+  // port, a wire, and a run of harness are all buttons that happen to be
   // shaped like the hardware they stand for.
   function activate(node, action) {
     node.setAttribute("tabindex","0"); node.setAttribute("role","button"); node.addEventListener("click",action);
@@ -31,7 +31,8 @@ const PFUI = (() => {
   const short = (value, n = 42) => value.length > n ? value.slice(0, n - 1) + "…" : value;
   const localName = path => String(path).split("/").at(-1);
   const quantity = value => value && typeof value === "object" && "value" in value ? `${value.value} ${value.unit || ""}`.trim() : "";
-  const domainLabel = domain => domain === "fluidic" ? "Fluidic" : "Electrical";
+  // A domain by its name, from the table of words.
+  const domainLabel = domain => PF.words(domain).name;
   const round = value => String(Math.round(value * 100) / 100);
   function wrapText(text,limit) {
     const lines=[];
@@ -62,7 +63,7 @@ const PFUI = (() => {
     return d;
   }
   // Laying out a sheet is the slow part of drawing it, and the layout depends
-  // only on the graph handed to ELK. Selecting, following a potential, or the
+  // only on the graph handed to ELK. Selecting, following a node, or the
   // first click of a double-click redraw the sheet without changing that
   // graph, so they reuse the layout instead of waiting on it again. A drawing
   // decorates the layout it is given, so every caller gets its own copy.

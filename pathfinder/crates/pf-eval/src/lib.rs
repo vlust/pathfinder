@@ -23,8 +23,8 @@
 //! is recorded beside the nets under `pf.io`; that is all of interface typing
 //! that reaches the design.
 //!
-//! A pin given nothing gets a fresh single-port net. `NotConnected()` marks
-//! a pin left open on purpose, recorded under `pf.not_connected`.
+//! A port given nothing gets a fresh single-port net. `NotConnected()` marks
+//! a port left open on purpose, recorded under `pf.not_connected`.
 //!
 //! # What a sheet can call
 //!
@@ -396,6 +396,20 @@ pub fn library_values(
         values.insert(reference.clone(), json);
     }
     Ok(values)
+}
+
+/// Every string in `value` that is a key of `joins`, replaced by its value.
+fn rename(value: &mut serde_json::Value, joins: &BTreeMap<String, String>) {
+    match value {
+        serde_json::Value::String(text) => {
+            if let Some(now) = joins.get(text.as_str()) {
+                *text = now.clone();
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| rename(v, joins)),
+        serde_json::Value::Object(map) => map.values_mut().for_each(|v| rename(v, joins)),
+        _ => {}
+    }
 }
 
 /// The file whose names every other file starts with, when std has one.
@@ -976,7 +990,17 @@ impl Store {
             aspect_sites,
             sheets,
         } = self.state.into_inner();
+        let joins = build.joins();
         let mut design = build.design;
+        // An aspect names a net by its id, and may have named one that a
+        // conductor later joined to another.
+        if !joins.is_empty() {
+            for instance in &mut design.instances {
+                for value in instance.aspects.values_mut() {
+                    rename(value, &joins);
+                }
+            }
+        }
         design.canonicalize();
         design
             .validate()

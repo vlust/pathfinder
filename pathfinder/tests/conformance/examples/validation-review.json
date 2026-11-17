@@ -83,8 +83,6 @@
   ],
   "nodes": [
     [
-      "plant/A/WIRE:a",
-      "plant/A/WIRE:b",
       "plant/A/X:back.1",
       "plant/A/X:face.1",
       "plant/B/X:back.1",

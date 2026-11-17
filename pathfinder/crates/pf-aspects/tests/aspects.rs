@@ -1,8 +1,8 @@
 use pf_aspects::{
-    aspect, check, conductors, groups, landings, mates, potentials, unverified, Assembly,
+    aspect, check, classes, conductors, groups, landings, mates, unverified, Assembly,
     AssemblyKind, Domain, Draw, Gender, Mating, Outcome, Part, Presentation, Requirements,
 };
-use pf_ir::{Design, Instance, InstanceKind, Net, Port};
+use pf_ir::{Connection, Design, End, Instance, InstanceKind, Net, Port};
 use serde_json::{json, Value};
 
 fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
@@ -15,6 +15,7 @@ fn net(design: &mut Design, owner: &str, name: &str, ports: &[&str]) -> String {
         name: name.into(),
         origin: None,
         ports: ports.iter().map(|p| format!("{owner}:{p}")).collect(),
+        io: vec![],
     });
     id
 }
@@ -239,7 +240,7 @@ fn a_mating_aspect_that_does_not_fit_its_component_is_an_error() {
             json!({"face": ["face.1", "face.9"]}),
             "which the component does not have",
         ),
-        (json!({"face": []}), "at least one pin"),
+        (json!({"face": []}), "at least one port"),
         (json!({"gender": "male"}), "needs `face`"),
         (
             json!({"face": ["face.1"], "gender": "neutral"}),
@@ -252,12 +253,12 @@ fn a_mating_aspect_that_does_not_fit_its_component_is_an_error() {
         // What the contact in a cavity takes is the type's landing table,
         // on the pin behind the cavity, and no longer part of the face.
         (
-            json!({"face": ["face.1"], "cavities": ["1"], "contacts": {}}),
-            "unknown field `contacts`",
+            json!({"face": ["face.1"], "cavities": ["1"], "sockets": {}}),
+            "unknown field `sockets`",
         ),
         (
             json!({"face": ["face.1", "face.2"], "cavities": ["1"]}),
-            "one cavity per pin",
+            "one cavity per port",
         ),
         (
             json!({"face": ["face.1"], "cavities": ["1"], "correspondence": {"7": "1"}}),
@@ -328,175 +329,89 @@ fn part(design: &mut Design, path: &str, pins: &[(&str, &str)]) {
     }
 }
 
-fn says(design: &mut Design, path: &str, aspect: &str, value: Value) {
-    let instance = design.instances.iter_mut().find(|i| i.path == path);
-    instance.unwrap().aspects.insert(aspect.into(), value);
-}
-
-fn instance<'a>(design: &'a mut Design, path: &str) -> &'a mut Instance {
-    design
-        .instances
-        .iter_mut()
-        .find(|i| i.path == path)
-        .unwrap()
-}
-
-fn ends() -> Value {
-    json!({"a": "a", "b": "b"})
-}
-
-/// Two terminals and a wire between them. The terminal is two pins and a net
-/// of its own as well: only the wire says it is a conductor.
+/// Two terminals and a conductor between them, and a module with a flying
+/// lead to a third terminal outside it. The terminal is two pins and a net
+/// of its own as well: only the connection is a conductor.
 fn wired() -> Design {
     let mut design = Design::new("plant");
     let n1 = net(&mut design, "plant", "n1", &[]);
-    let n2 = net(&mut design, "plant", "n2", &[]);
     let far = net(&mut design, "plant", "far", &[]);
     part(&mut design, "plant/X1", &[("1", &far), ("2", &n1)]);
     net(&mut design, "plant/X1", "1", &["1", "2"]);
-    part(&mut design, "plant/X2", &[("1", &n2)]);
-    part(&mut design, "plant/W1", &[("a", &n1), ("b", &n2)]);
-    net(&mut design, "plant/W1", "a", &["a", "b"]);
-    says(&mut design, "plant/W1", "conductor", ends());
+    part(&mut design, "plant/X2", &[("1", &n1)]);
+    let mut w1 = Connection::new(
+        "plant",
+        "W1",
+        &n1,
+        "conductor",
+        End::Port("plant/X1:2".into()),
+        End::Port("plant/X2:1".into()),
+    );
+    w1.attributes.insert("colour".into(), json!("RD"));
+    design.connections.push(w1);
+    let mut lead = Instance::new("plant/H", Some("plant"), InstanceKind::Module);
+    lead.io.insert("x".into(), far.clone());
+    design.instances.push(lead);
+    part(&mut design, "plant/H/Y", &[("1", &far)]);
+    design.connections.push(Connection::new(
+        "plant/H",
+        "L",
+        &far,
+        "conductor",
+        End::Port("plant/H/Y:1".into()),
+        End::Io("x".into()),
+    ));
     design
 }
 
 #[test]
-fn a_conductor_is_what_says_so_and_each_end_names_what_it_lands_on() {
-    let mut design = wired();
-    design.instances[3]
-        .attributes
-        .insert("colour".into(), json!("RD"));
+fn a_conductor_is_a_connection_and_each_end_names_what_it_lands_on() {
+    let design = wired();
     design.validate().unwrap();
     let found = conductors(&design).unwrap();
-    assert_eq!(found.len(), 1, "a two-pin terminal is not a conductor");
-    let wire = &found[0];
-    assert_eq!(wire.instance, "plant/W1");
+    assert_eq!(found.len(), 2, "a two-port terminal is not a conductor");
+    let wire = found
+        .iter()
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert_eq!(wire.designator, "W1");
     assert_eq!(
         (wire.a.name.as_str(), wire.a.net.as_str(), &wire.a.lands),
         ("a", "plant/net:n1", &vec!["plant/X1:2".to_owned()])
     );
     assert_eq!(wire.b.lands, ["plant/X2:1"]);
     assert_eq!(wire.attributes["colour"], "RD");
-    assert_eq!(
-        serde_json::to_value(wire).unwrap(),
-        json!({"instance": "plant/W1",
-            "a": {"name": "a", "net": "plant/net:n1", "lands": ["plant/X1:2"]},
-            "b": {"name": "b", "net": "plant/net:n2", "lands": ["plant/X2:1"]},
-            "attributes": {"colour": "RD"}})
-    );
+    assert_eq!(wire.a.key(&wire.id), "plant/connection:W1#a");
+    // A flying lead lands where its net is reached outside its owner.
+    let lead = found
+        .iter()
+        .find(|c| c.id == "plant/H/connection:L")
+        .unwrap();
+    assert_eq!(lead.b.at, End::Io("x".into()));
+    assert_eq!(lead.b.lands, ["plant/X1:1"]);
+}
 
-    // An end nobody landed is an open end, and an end on a shared net lists
-    // everything there: neither is the conductor's to refuse.
-    design.ports.retain(|port| port.instance != "plant/X2");
+#[test]
+fn a_free_end_lands_nowhere_and_a_mate_is_not_a_conductor() {
+    let mut design = wired();
+    design.connections[0].b = End::Free;
     part(&mut design, "plant/X3", &[("1", "plant/net:n1")]);
-    let wire = &conductors(&design).unwrap()[0];
-    assert_eq!(wire.a.lands, ["plant/X1:2", "plant/X3:1"]);
-    assert!(wire.b.lands.is_empty());
-}
-
-#[test]
-fn a_component_that_does_not_conduct_between_two_ends_is_not_a_conductor() {
-    let refused = |edit: &dyn Fn(&mut Design)| {
-        let mut design = wired();
-        edit(&mut design);
-        let error = check(&design).unwrap_err();
-        assert!(error.at.starts_with("plant/W1: conductor"), "{error}");
-        error.message
-    };
-    assert!(
-        refused(&|d| says(d, "plant/W1", "conductor", json!({"a": "a"})))
-            .contains("missing field `b`")
-    );
-    assert!(refused(&|d| says(
-        d,
-        "plant/W1",
-        "conductor",
-        json!({"a": "a", "b": "b", "c": "c"})
-    ))
-    .contains("unknown field"));
-    assert!(
-        refused(&|d| says(d, "plant/W1", "conductor", json!({"a": "a", "b": "a"})))
-            .contains("both ends are pin \"a\"")
-    );
-    assert!(
-        refused(&|d| says(d, "plant/W1", "conductor", json!({"a": "a", "b": "z"})))
-            .contains("end b names pin \"z\", which the component does not have")
-    );
-    // Three ends is a splice or a tee, however its pins are joined.
-    assert!(refused(&|d| {
-        let n3 = net(d, "plant", "n3", &[]);
-        d.ports.push(Port {
-            id: "plant/W1:c".into(),
-            instance: "plant/W1".into(),
-            name: "c".into(),
-            domain: "electrical".into(),
-            net: n3,
-        });
-    })
-    .contains("this component has 3 pins"));
-    // Two pins and nothing between them conducts nothing.
-    assert!(refused(&|d| d.nets.retain(|net| net.owner != "plant/W1"))
-        .contains("no net of its own joins a to b"));
-}
-
-/// A wire with a ferrule crimped on each end, as one module with io A and B.
-fn ferruled() -> Design {
-    let mut design = Design::new("plant");
-    let n1 = net(&mut design, "plant", "n1", &[]);
-    let n2 = net(&mut design, "plant", "n2", &[]);
-    part(&mut design, "plant/X1", &[("1", &n1)]);
-    part(&mut design, "plant/X2", &[("1", &n2)]);
-    let mut module = Instance::new("plant/W1", Some("plant"), InstanceKind::Module);
-    module.io = [("A".to_owned(), n1.clone()), ("B".to_owned(), n2.clone())].into();
-    module.attributes.insert("tag".into(), json!("-W1"));
-    module.attributes.insert("length".into(), json!(300));
-    design.instances.push(module);
-    says(
-        &mut design,
-        "plant/W1",
-        "conductor",
-        json!({"a": n1, "b": n2}),
-    );
-    let crimp_a = net(&mut design, "plant/W1", "crimp_a", &[]);
-    let crimp_b = net(&mut design, "plant/W1", "crimp_b", &[]);
-    for (name, tip, crimp) in [("FA", &n1, &crimp_a), ("FB", &n2, &crimp_b)] {
-        let path = format!("plant/W1/{name}");
-        part(&mut design, &path, &[("tip", tip), ("crimp", crimp)]);
-        net(&mut design, &path, "sleeve", &["tip", "crimp"]);
-    }
-    part(
-        &mut design,
-        "plant/W1/W",
-        &[("a", &crimp_a), ("b", &crimp_b)],
-    );
-    net(&mut design, "plant/W1/W", "a", &["a", "b"]);
-    says(&mut design, "plant/W1/W", "conductor", ends());
-    let wire = design.instances.last_mut().unwrap();
-    wire.attributes.insert("colour".into(), json!("BU"));
-    wire.attributes.insert("length".into(), json!(280));
-    design
-}
-
-#[test]
-fn a_module_is_never_a_conductor() {
-    // A wire with a ferrule crimped on each end, claiming to be one conductor
-    // as a module. How a wire's ends are finished is a termination, so the
-    // claim is refused.
-    let error = check(&ferruled()).unwrap_err();
-    assert!(error.at.starts_with("plant/W1: conductor"), "{error}");
-    assert!(error
-        .message
-        .contains("a conductor is a component with two pins; a module is not one"));
-    // Without it, the wire inside is the conductor, landing on the ferrules.
-    let mut design = ferruled();
-    instance(&mut design, "plant/W1")
-        .aspects
-        .remove("conductor");
+    design.connections.push(Connection::new(
+        "plant",
+        "mate.X2",
+        "plant/net:n1",
+        "mate",
+        End::Port("plant/X2:1".into()),
+        End::Port("plant/X3:1".into()),
+    ));
+    design.validate().unwrap();
     let found = conductors(&design).unwrap();
-    let paths: Vec<_> = found.iter().map(|c| c.instance.as_str()).collect();
-    assert_eq!(paths, ["plant/W1/W"]);
-    assert_eq!(found[0].a.lands, ["plant/W1/FA:crimp"]);
+    let wire = found
+        .iter()
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert!(wire.b.lands.is_empty());
+    assert!(!found.iter().any(|c| c.by == "mate"));
 }
 
 /// A part of `ty` with pins on the given plant nets, and its own net
@@ -546,23 +461,24 @@ fn fused() -> Design {
         "bus",
         &[("in", "other"), ("+24 V", "rail")],
     );
-    design.types.insert(
-        "fuse".into(),
-        json!({"pins": {"1": {}, "2": {}}, "separates": true}),
-    );
+    // A fuse joins nothing: the ports either side of it are two nodes.
+    design.nets.retain(|n| n.owner != "plant/F1");
     design
         .types
-        .insert("block".into(), json!({"pins": {"1": {}, "2": {}}}));
+        .insert("fuse".into(), json!({"ports": {"1": {}, "2": {}}}));
+    design
+        .types
+        .insert("block".into(), json!({"ports": {"1": {}, "2": {}}}));
     design.types.insert(
         "bus".into(),
-        json!({"pins": {"in": {}, "+24 V": {}}, "construction": ["+24 V"]}),
+        json!({"ports": {"in": {}, "+24 V": {}}, "construction": ["+24 V"]}),
     );
     design.validate().unwrap();
     design
 }
 
 #[test]
-fn a_fuse_splits_a_node_into_two_potentials_and_a_class_belongs_to_one() {
+fn a_fuse_joins_nothing_and_a_node_carries_one_class() {
     let mut design = fused();
     let class = |design: &mut Design, net: &str, class: &str| {
         let net = design
@@ -575,30 +491,25 @@ fn a_fuse_splits_a_node_into_two_potentials_and_a_class_belongs_to_one() {
     class(&mut design, "supply", "dc24v");
     class(&mut design, "out", "dc24v");
     let nodes = design.nodes().unwrap();
-    let (found, findings) = potentials(&design, &nodes).unwrap();
-    let of = |port: &str| {
-        found
+    let node = |port: &str| {
+        nodes
             .iter()
-            .find(|p| p.ports.contains(&port.to_owned()))
+            .find(|n| n.ports.contains(&port.to_owned()))
             .unwrap()
+            .id
+            .clone()
     };
-    // The fuse conducts, so one node runs through it; its two sides are two
-    // potentials of that node.
-    assert_eq!(of("plant/F1:1").node, of("plant/X1:2").node);
-    assert_ne!(of("plant/F1:1").id, of("plant/F1:2").id);
-    assert_eq!(of("plant/F1:2").id, of("plant/X1:2").id);
-    assert!(
-        !found
-            .iter()
-            .any(|p| p.nets.contains(&"plant/F1/net:own".to_owned())),
-        "the fuse's own net belongs to neither side"
-    );
-    assert_eq!(of("plant/F1:1").class.as_deref(), Some("dc24v"));
-    assert_eq!(of("plant/X1:1").class.as_deref(), Some("dc24v"));
+    // The fuse joins nothing, so its two sides are two nodes; the block
+    // joins its two clamps into one.
+    assert_ne!(node("plant/F1:1"), node("plant/F1:2"));
+    assert_eq!(node("plant/F1:2"), node("plant/X1:2"));
+    let (carried, findings) = classes(&design, &nodes);
+    assert_eq!(carried[&node("plant/F1:1")], "dc24v");
+    assert_eq!(carried[&node("plant/X1:1")], "dc24v");
     assert!(findings.is_empty());
-    // Two classes on one potential is a finding, and the potential has none.
+    // Two classes on one node is a finding, and the node carries none.
     class(&mut design, "fused", "dc0v");
-    let (found, findings) = potentials(&design, &nodes).unwrap();
+    let (carried, findings) = classes(&design, &nodes);
     let [finding] = &findings[..] else {
         panic!("{findings:?}")
     };
@@ -606,35 +517,14 @@ fn a_fuse_splits_a_node_into_two_potentials_and_a_class_belongs_to_one() {
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "one potential carries dc0v (plant/net:fused) and dc24v (plant/net:out)"
+        "one node carries dc0v (plant/net:fused) and dc24v (plant/net:out)"
     );
-    assert!(found
-        .iter()
-        .find(|p| p.ports.contains(&"plant/X1:2".to_owned()))
-        .unwrap()
-        .class
-        .is_none());
+    assert!(!carried.contains_key(&node("plant/X1:2")));
 }
 
 #[test]
-fn a_group_is_ports_joined_without_a_wire() {
-    let mut design = fused();
-    // A wire from the strip to K1: its own net joins its ends, but a wire is
-    // the thing that joins groups, never a group itself.
-    let mut wire = Instance::new("plant/W1", Some("plant"), InstanceKind::Component);
-    wire.aspects
-        .insert("conductor".into(), json!({"a": "a", "b": "b"}));
-    design.instances.push(wire);
-    for (pin, on) in [("a", "plant/net:out"), ("b", "plant/net:field")] {
-        design.ports.push(Port {
-            id: format!("plant/W1:{pin}"),
-            instance: "plant/W1".into(),
-            name: pin.into(),
-            domain: "electrical".into(),
-            net: on.into(),
-        });
-    }
-    net(&mut design, "plant/W1", "a", &["a", "b"]);
+fn a_group_is_ports_joined_without_a_conductor() {
+    let design = fused();
     let groups = groups(&design).unwrap();
     let group = |port: &str| {
         groups
@@ -646,19 +536,19 @@ fn a_group_is_ports_joined_without_a_wire() {
     assert_eq!(group("plant/X1:1").ports, ["plant/X1:1", "plant/X1:2"]);
     assert_eq!(group("plant/F1:1").ports, ["plant/F1:1"]);
     // Power contacts touch by mounting, so both terminals are one group
-    // through them; the wire joins nothing.
+    // through them.
     assert_eq!(group("plant/K1:in").id, group("plant/K2:in").id);
-    assert_eq!(group("plant/W1:a").ports, ["plant/W1:a"]);
-    // A construction pin a type does not have is refused by name.
+    // A construction port a type does not have is refused by name.
+    let mut design = design;
     design.types.insert(
         "bus".into(),
-        json!({"pins": {"in": {}}, "construction": ["+24 V"]}),
+        json!({"ports": {"in": {}}, "construction": ["+24 V"]}),
     );
     let error = check(&design).unwrap_err();
     assert!(
         error
             .to_string()
-            .contains("pin +24 V is not a pin of the type"),
+            .contains("port +24 V is not a port of the type"),
         "{error}"
     );
 }
@@ -669,7 +559,7 @@ fn a_landing_table_says_what_each_pin_takes_and_names_a_pin_it_lacks() {
     let mm2 = |value: f64| json!({"value": value, "unit": "mm2"});
     design.types.insert(
         "block".into(),
-        json!({"pins": {"1": {}, "2": {}}, "landing": {"1": {
+        json!({"ports": {"1": {}, "2": {}}, "landing": {"1": {
             "conductors": 1,
             "gauge": [{"range": [mm2(0.25), mm2(4.0)]}, {"size": {"value": 20, "unit": "AWG"}}],
             "insulation": "unlimited",
@@ -688,11 +578,11 @@ fn a_landing_table_says_what_each_pin_takes_and_names_a_pin_it_lacks() {
     assert_eq!(point.gauge[0].to_string(), "0.25–4 mm2");
     design.types.insert(
         "block".into(),
-        json!({"pins": {"1": {}}, "landing": {"9": {}}}),
+        json!({"ports": {"1": {}}, "landing": {"9": {}}}),
     );
     let error = check(&design).unwrap_err().to_string();
     assert!(
-        error.contains("type block: landing") && error.contains("pin 9 is not a pin of the type"),
+        error.contains("type block: landing") && error.contains("port 9 is not a port of the type"),
         "{error}"
     );
 }

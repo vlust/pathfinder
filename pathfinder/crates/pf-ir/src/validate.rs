@@ -1,9 +1,9 @@
-//! The four invariants. Nothing else is one: whether a wire fits a contact or
-//! two housings mate is a check, which produces a finding and never stops a
-//! build.
+//! The five invariants. Nothing else is one: whether a net is built, whether
+//! a conductor fits a port or two housings mate is a check, which produces
+//! a finding and never stops a build.
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{valid_name, within, Design, InstanceKind, IrError, ASPECTS, IR_VERSION};
+use crate::{valid_name, within, Design, End, InstanceKind, IrError, ASPECTS, IR_VERSION};
 
 fn index<'a, T>(
     records: &'a [T],
@@ -39,7 +39,8 @@ impl Design {
         }
         let instances = index(&self.instances, "instance", |x| &x.path)?;
         let nets = index(&self.nets, "net", |x| &x.id)?;
-        index(&self.ports, "port", |x| &x.id)?;
+        let ports = index(&self.ports, "port", |x| &x.id)?;
+        index(&self.connections, "connection", |x| &x.id)?;
         let kind = |path: &str| instances.get(path).map(|i| i.kind);
 
         // 1. Paths form a tree rooted at a module. A component has no
@@ -162,9 +163,8 @@ impl Design {
 
         // 2. A net's ports all lie within its owner, and a net never mixes
         // domains. For a module's net the ports say so themselves, above; a
-        // component's net names its own ports, here.
-        let ports: BTreeMap<&str, &crate::Port> =
-            self.ports.iter().map(|p| (p.id.as_str(), p)).collect();
+        // component's net names its own ports, here. A module's net may name
+        // io fields of the module, each in its domain.
         let mut joined = BTreeSet::new();
         for net in &self.nets {
             if kind(&net.owner) == Some(InstanceKind::Module) {
@@ -174,7 +174,30 @@ impl Design {
                         "a module's net is named by the ports on it and lists none itself",
                     ));
                 }
+                let owner = instances[net.owner.as_str()];
+                for field in &net.io {
+                    let named = (owner.io.get(field))
+                        .and_then(|id| nets.get(id.as_str()))
+                        .ok_or_else(|| {
+                            IrError::new(
+                                &net.id,
+                                format!("names io {field}, which {} does not have", owner.path),
+                            )
+                        })?;
+                    if named.domain != net.domain {
+                        return Err(IrError::new(
+                            &net.id,
+                            format!(
+                                "a {} net cannot join io {field}, which is {}",
+                                net.domain, named.domain
+                            ),
+                        ));
+                    }
+                }
                 continue;
+            }
+            if !net.io.is_empty() {
+                return Err(IrError::new(&net.id, "only a module's net names io fields"));
             }
             if net.ports.len() < 2 {
                 return Err(IrError::new(
@@ -232,6 +255,125 @@ impl Design {
                         format!("io {field} names {id}, which another io field already names; a junction is exposed under one name"),
                     ));
                 }
+            }
+        }
+
+        // 5. A connection belongs to one module and builds one net of that
+        // module or an ancestor, between two different ends of that net.
+        for connection in &self.connections {
+            let at = &connection.id;
+            let owner = match instances.get(connection.owner.as_str()) {
+                Some(owner) if owner.kind == InstanceKind::Module => *owner,
+                Some(_) => return Err(IrError::new(at, "a connection belongs to a module")),
+                None => {
+                    return Err(IrError::new(
+                        at,
+                        format!("unknown owner {}", connection.owner),
+                    ))
+                }
+            };
+            let local = at
+                .strip_prefix(connection.owner.as_str())
+                .and_then(|rest| rest.strip_prefix("/connection:"));
+            if !local.is_some_and(valid_name) {
+                return Err(IrError::new(
+                    at,
+                    "a connection is identified by its owner's path, '/connection:', and a name",
+                ));
+            }
+            let net = nets
+                .get(connection.net.as_str())
+                .ok_or_else(|| IrError::new(at, format!("unknown net {}", connection.net)))?;
+            if kind(&net.owner) != Some(InstanceKind::Module) || !within(&owner.path, &net.owner) {
+                return Err(IrError::new(
+                    at,
+                    format!(
+                        "{} is owned neither by {} nor by an ancestor of it",
+                        net.id, owner.path
+                    ),
+                ));
+            }
+            for (name, end) in [("a", &connection.a), ("b", &connection.b)] {
+                match end {
+                    End::Port(id) => {
+                        let port = ports.get(id.as_str()).ok_or_else(|| {
+                            IrError::new(at, format!("end {name} names unknown port {id}"))
+                        })?;
+                        if port.net != net.id {
+                            return Err(IrError::new(
+                                at,
+                                format!(
+                                    "end {name} is port {id}, which is on {}, not on {}",
+                                    port.net, net.id
+                                ),
+                            ));
+                        }
+                        if !within(&port.instance, &owner.path) {
+                            return Err(IrError::new(
+                                at,
+                                format!(
+                                    "end {name} is port {id}, which is not within {}",
+                                    owner.path
+                                ),
+                            ));
+                        }
+                    }
+                    End::Io(field) => {
+                        let joins = net.owner == owner.path && net.io.contains(field);
+                        if owner.io.get(field) != Some(&net.id) && !joins {
+                            return Err(IrError::new(
+                                at,
+                                format!(
+                                    "end {name} is io {field}, which {} neither has on {} nor joins to it",
+                                    owner.path, net.id
+                                ),
+                            ));
+                        }
+                    }
+                    End::Free => {}
+                }
+            }
+            if connection.a == End::Free && connection.b == End::Free {
+                return Err(IrError::new(
+                    at,
+                    "both ends are free; a connection that lands nowhere joins nothing",
+                ));
+            }
+            if connection.a == connection.b {
+                return Err(IrError::new(
+                    at,
+                    "both ends are the same; a connection joins two different ends",
+                ));
+            }
+            if let Some(cable) = &connection.cable {
+                if kind(cable) != Some(InstanceKind::Component) || !within(cable, &owner.path) {
+                    return Err(IrError::new(
+                        at,
+                        format!("cable {cable} is not a component within {}", owner.path),
+                    ));
+                }
+            }
+            if let Some(key) = connection
+                .aspects
+                .keys()
+                .find(|key| !ASPECTS.contains(&key.as_str()) && !namespaced(key))
+            {
+                return Err(IrError::new(
+                    at,
+                    format!("aspect {key:?} is not a kernel aspect and needs a namespaced name such as library.name"),
+                ));
+            }
+            if let Some(key) = connection
+                .provenance
+                .keys()
+                .find(|key| !connection.attributes.contains_key(*key))
+            {
+                return Err(IrError::new(
+                    at,
+                    format!(
+                        "provenance names {key:?}, which is not an attribute of the connection"
+                    ),
+                ));
             }
         }
         Ok(())

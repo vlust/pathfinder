@@ -57,9 +57,9 @@ def symbol(name, size, draw, anchors, doc = None):
 
     Paths are path data in the symbol's own coordinate space, and an anchor
     says where a connection reaches the drawing, on its border. The result is
-    used by calling it, which is also where anchors are bound to contacts:
-    `Valve()` reaches the contacts that carry its anchors' own names, and
-    `Valve(a = "inlet")` says anchor `a` reaches pin `inlet`. Where a symbol is
+    used by calling it, which is also where anchors are bound to ports:
+    `Valve()` reaches the ports that carry its anchors' own names, and
+    `Valve(a = "inlet")` says anchor `a` reaches port `inlet`. Where a symbol is
     wanted, the definition itself stands for `Valve()`.
 
     Args:
@@ -98,26 +98,26 @@ def symbol(name, size, draw, anchors, doc = None):
         definition["doc"] = text
 
     def use(**bound):
-        for anchor, contact in bound.items():
+        for anchor, port in bound.items():
             if anchor not in points:
                 fail("%s has no anchor %r; it declares %s" % (name, anchor, ", ".join(sorted(points))))
-            if type(contact) != "string":
-                fail("anchor %r must be bound to a contact name" % anchor)
+            if type(port) != "string":
+                fail("anchor %r must be bound to a port name" % anchor)
         return {"name": name, "anchors": bound, "definition": definition}
 
     return use
 
-def symbol_uses(value, contacts = None):
+def symbol_uses(value, ports = None):
     """How a part or a module is drawn: one symbol, or one per lens.
 
-    Returns each view's use. With `contacts`, a bound anchor has to reach one
-    of them, so a mistyped pin is an error in the sheet and not a silent
+    Returns each view's use. With `ports`, a bound anchor has to reach one
+    of them, so a mistyped port is an error in the sheet and not a silent
     fallback in the viewer.
 
     Args:
       value: a symbol, a bound symbol `Valve(a = "inlet")`, or a dict of lens
         (`default`, `overview`, `electrical`, `fluidic`) to one.
-      contacts: the pins an anchor may name.
+      ports: the ports an anchor may name.
 
     Examples:
 
@@ -129,10 +129,10 @@ def symbol_uses(value, contacts = None):
         used = item() if type(item) == "function" else item
         if type(used) != "dict" or "definition" not in used:
             fail("symbol must be a symbol() value, or a dictionary of them")
-        if contacts != None:
-            for anchor, contact in used["anchors"].items():
-                if contact not in contacts:
-                    fail("%s binds anchor %s to %r, which is not one of this component's pins" % (used["name"], anchor, contact))
+        if ports != None:
+            for anchor, port in used["anchors"].items():
+                if port not in ports:
+                    fail("%s binds anchor %s to %r, which is not one of this component's ports" % (used["name"], anchor, port))
         return used
 
     if type(value) != "dict" or "definition" in value:
@@ -147,9 +147,9 @@ def symbol_uses(value, contacts = None):
 def representation(name, kind, size, draw, label = None, units = "mm",
                    regions = {}, landmarks = {}, source = None, doc = None):
     """Define a physical view of a component type: what one face of the real
-    part looks like, in mm, with a clickable area per contact.
+    part looks like, in mm, with a clickable area per port.
 
-    Geometry is presentation; the contact names are the identity. A face drawn
+    Geometry is presentation; the port names are the identity. A face drawn
     to the body's own proportions is drawn in place on a measured panel.
 
     Args:
@@ -160,8 +160,8 @@ def representation(name, kind, size, draw, label = None, units = "mm",
       label: the view's title, 1 to 64 characters; the kind's name by default.
       units: `mm`, the only unit.
       regions: region id to `{"circle": (cx, cy, r)}` or `{"rect": (x, y, w, h)}`,
-        with the `contact` it is (its id by default) and a `label`.
-      landmarks: id to `{"label": ..., "at": (x, y)}`, a mark that is no contact.
+        with the `port` it is (its id by default) and a `label`.
+      landmarks: id to `{"label": ..., "at": (x, y)}`, a mark that is no port.
       source: where the geometry came from: a drawing, or "illustrative".
       doc: what the view shows.
 
@@ -179,7 +179,7 @@ def representation(name, kind, size, draw, label = None, units = "mm",
     label = label if label != None else _KINDS[kind]
     if type(label) != "string" or not label.strip() or len(label) > 64:
         fail("a view needs a label of 1 to 64 characters")
-    # A drawing with no stated unit cannot be measured against a contact
+    # A drawing with no stated unit cannot be measured against a port
     # specified in one, so the unit is required rather than guessed.
     if units != "mm":
         fail("unsupported view units %r; only \"mm\" is supported" % units)
@@ -195,14 +195,14 @@ def representation(name, kind, size, draw, label = None, units = "mm",
         if type(spec) != "dict":
             fail("region %s must be a dictionary" % id)
         for key in spec:
-            if key not in ["contact", "label", "circle", "rect"]:
+            if key not in ["port", "label", "circle", "rect"]:
                 fail("region %s: undeclared field %r" % (id, key))
-        # A region's contact defaults to its own ID, so the common case of one
-        # area per contact needs saying only once.
-        contact = spec.get("contact", id)
-        if type(contact) != "string" or not contact or not id:
-            fail("region %s: a pin region needs an ID and a contact" % id)
-        region = {"id": id, "contact": contact}
+        # A region's port defaults to its own ID, so the common case of one
+        # area per port needs saying only once.
+        port = spec.get("port", id)
+        if type(port) != "string" or not port or not id:
+            fail("region %s: a port region needs an ID and a port" % id)
+        region = {"id": id, "port": port}
         circle, rect = spec.get("circle"), spec.get("rect")
         if (circle == None) == (rect == None):
             fail("region %s needs exactly one of circle or rect" % id)
@@ -221,7 +221,7 @@ def representation(name, kind, size, draw, label = None, units = "mm",
             region = region | {"shape": "rect", "x": x, "y": y, "width": w, "height": h}
         # A region reaching past the drawing is a region nobody can click.
         if not fits:
-            fail("pin region %s must be a positive shape inside the view's own %s by %s mm area" % (id, width, height))
+            fail("port region %s must be a positive shape inside the view's own %s by %s mm area" % (id, width, height))
         if "label" in spec:
             if type(spec["label"]) != "string":
                 fail("region %s: label must be a string" % id)

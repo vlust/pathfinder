@@ -1,7 +1,8 @@
-//! The terminate pass: how every conductor end nobody terminated is finished,
-//! chosen where it lands.
+//! The terminate pass: every statement a sheet makes about how ends are
+//! finished, recorded on the ends it finishes, and how every end nobody
+//! terminated is finished, chosen where it lands and recorded on it.
 //!
-//! The decision needs four things only the joint sees: what the contact
+//! The decision needs four things only the joint sees: what the port
 //! takes (its landing table), what each conductor is (its stranding and
 //! size), what parts there are (the policy's catalogue), and what the
 //! project prefers (the policy's `ends`). A wire type and a terminal type
@@ -9,9 +10,12 @@
 //! one the pass made is marked derived and made again on every build.
 use std::collections::{BTreeMap, BTreeSet};
 
-use pf_aspects::{landings, terminations, Conductor, Finding, Landing, Outcome, Size};
+use pf_aspects::{
+    forget, landings, record, resolve, terminations, Conductor, Finding, Landing, Outcome, Size,
+    Termination,
+};
 use pf_ir::{Design, Port};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::{policies, Lock, Policy, WiringError};
 
@@ -36,7 +40,10 @@ fn choose(
 ) -> Result<(String, Option<Value>), String> {
     let strands: Vec<&str> = group.iter().filter_map(|c| stranding(c)).collect();
     if strands.len() != group.len() {
-        return Err("the conductor states no stranding".into());
+        return Err(format!(
+            "the {} states no stranding",
+            pf_aspects::words(pf_aspects::Domain::Electrical.as_str()).built()
+        ));
     }
     let solid = strands.iter().all(|s| *s == "solid");
     let gauge = group[0]
@@ -57,13 +64,13 @@ fn choose(
     let mut forms: Vec<&pf_aspects::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
     if forms.is_empty() {
         return Err(format!(
-            "the contact states no way to land {} {} end{}",
+            "the port states no way to land {} {} end{}",
             group.len(),
             strands[0],
             if group.len() == 1 { "" } else { "s" }
         ));
     }
-    // The project's preference among what the contact allows.
+    // The project's preference among what the port allows.
     let bare_first = match policy.ends.as_str() {
         "ferrule" => false,
         "bare-if-allowed" => true,
@@ -91,7 +98,7 @@ fn choose(
 }
 
 /// Terminate every landing nobody terminated, in assemblies whose policy has
-/// a catalogue, and report every end on a contact with a landing table, or
+/// a catalogue, and report every end on a port with a landing table, or
 /// in an assembly with a policy, that is still not finished.
 pub fn terminate(
     design: &mut Design,
@@ -112,41 +119,44 @@ pub fn terminate_locked(
     let tables: BTreeMap<String, BTreeMap<String, Landing>> = (landings(design)?.into_iter())
         .map(|(ty, table)| (ty.to_owned(), table))
         .collect();
-    let (stated, _) = terminations(design, conductors)?;
+    // What sits on the ends is made again from the statements and the
+    // policy on every build: what the sheet states first, as it stands.
+    forget(design);
+    let (stated, _) = resolve(design, conductors)?;
+    record(design, &stated);
     let mut covered: BTreeSet<String> = stated.iter().flat_map(|t| t.ends.clone()).collect();
-    let by_end: BTreeMap<String, &Conductor> = (conductors.iter())
-        .flat_map(|c| [&c.a, &c.b].map(|end| (format!("{}:{}", c.instance, end.name), c)))
+    let by_end: BTreeMap<String, (&Conductor, &pf_aspects::End)> = (conductors.iter())
+        .flat_map(|c| c.ends().map(|end| (end.key(&c.id), (c, end))))
         .collect();
-    let net_of: BTreeMap<String, String> = (design.ports.iter())
-        .map(|p| (p.id.clone(), p.net.clone()))
-        .collect();
-    let mut on_net: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for end in by_end.keys() {
-        if let Some(net) = net_of.get(end) {
-            on_net.entry(net).or_default().push(end);
+    // The ends landing on each port.
+    let mut landing_here: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (key, (_, end)) in &by_end {
+        for pin in &end.lands {
+            landing_here.entry(pin).or_default().push(key);
         }
     }
-    let owners: BTreeMap<String, String> = (design.nets.iter())
-        .map(|n| (n.id.clone(), n.owner.clone()))
-        .collect();
-    let owner = |net: &str| owners.get(net).cloned();
+    let lands_at = |end: &str, at: &str| {
+        by_end
+            .get(end)
+            .is_some_and(|(_, e)| e.lands.iter().any(|p| p == at))
+    };
     let index = design.index();
     let landing_of = |port: &Port| -> Option<&Landing> {
         let ty = index.instance(&port.instance)?.ty.as_deref()?;
         tables.get(ty)?.get(&port.name)
     };
-    let mut made: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut made: Vec<Termination> = vec![];
     let mut why: BTreeMap<String, String> = BTreeMap::new();
     let mut drift: Vec<(String, String)> = vec![];
     // Locked terminations first: kept as input where their ends still meet
-    // at their contact, and held to what the rule would choose there now.
+    // at their port, and held to what the rule would choose there now.
     for (module, (file, lock)) in locks {
         let absolute = |p: &str| format!("{module}/{p}");
         for locked in &lock.terminations {
             let at = absolute(&locked.at);
             let ends: Vec<String> = locked.ends.iter().map(|e| absolute(e)).collect();
             let port = design.ports.iter().find(|p| p.id == at);
-            let here = |e: &String| by_end.contains_key(e) && net_of.get(e) == port.map(|p| &p.net);
+            let here = |e: &String| lands_at(e, &at);
             let (Some(port), true) = (port, ends.iter().all(here)) else {
                 drift.push((
                     module.clone(),
@@ -161,7 +171,7 @@ pub fn terminate_locked(
                 continue;
             }
             if let (Some(landing), Some(policy)) = (landing_of(port), policies.get(module)) {
-                let wires: Vec<&Conductor> = ends.iter().map(|e| by_end[e]).collect();
+                let wires: Vec<&Conductor> = ends.iter().map(|e| by_end[e].0).collect();
                 if let Ok((form, part)) = choose(landing, &wires, policy) {
                     if form != locked.form || part.as_ref() != locked.parts.first() {
                         drift.push((
@@ -180,28 +190,34 @@ pub fn terminate_locked(
                 }
             }
             covered.extend(ends.iter().cloned());
-            made.entry(module.clone()).or_default().push(json!({
-                "form": locked.form, "at": at, "ends": ends, "parts": locked.parts, "origin": "input"}));
+            made.push(Termination {
+                module: module.clone(),
+                form: locked.form.clone(),
+                at: Some(at),
+                ends,
+                parts: locked.parts.clone(),
+                origin: "input".into(),
+                assembly: String::new(),
+            });
         }
     }
     for port in &design.ports {
         let Some(landing) = landing_of(port) else {
             continue;
         };
-        let here: Vec<&str> = (on_net.get(port.net.as_str()).into_iter().flatten())
+        let here: Vec<&str> = (landing_here.get(port.id.as_str()).into_iter().flatten())
             .filter(|e| !covered.contains(**e))
             .copied()
             .collect();
         if here.is_empty() {
             continue;
         }
-        let Some(module) = owner(&port.net) else {
-            continue;
-        };
+        // Made by whoever builds the conductors: the module that states them.
+        let module = by_end[here[0]].0.owner.clone();
         let Some(policy) = policies.get(&module).filter(|p| !p.catalogue.is_empty()) else {
             continue;
         };
-        // One end per separate conductor the contact takes; more than that
+        // One end per separate conductor the port takes; more than that
         // share a part, when a form says they may.
         let groups: Vec<Vec<&str>> = if here.len() <= landing.conductors as usize {
             here.iter().map(|e| vec![*e]).collect()
@@ -209,16 +225,17 @@ pub fn terminate_locked(
             vec![here.clone()]
         };
         for group in groups {
-            let wires: Vec<&Conductor> = group.iter().map(|e| by_end[*e]).collect();
+            let wires: Vec<&Conductor> = group.iter().map(|e| by_end[*e].0).collect();
             match choose(landing, &wires, policy) {
-                Ok((form, part)) => {
-                    let mut entry =
-                        json!({"form": form, "at": port.id, "ends": group, "origin": "derived"});
-                    if let Some(part) = part {
-                        entry["parts"] = json!([part]);
-                    }
-                    made.entry(module.clone()).or_default().push(entry);
-                }
+                Ok((form, part)) => made.push(Termination {
+                    module: module.clone(),
+                    form,
+                    at: Some(port.id.clone()),
+                    ends: group.iter().map(|e| (*e).to_owned()).collect(),
+                    parts: part.into_iter().collect(),
+                    origin: "derived".into(),
+                    assembly: String::new(),
+                }),
                 Err(reason) => {
                     for end in group {
                         why.insert(end.to_owned(), reason.clone());
@@ -228,24 +245,11 @@ pub fn terminate_locked(
         }
     }
     drop(index);
-    for (module, entries) in made {
-        let instance = design
-            .instances
-            .iter_mut()
-            .find(|i| i.path == module)
-            .unwrap();
-        let list = instance
-            .aspects
-            .entry("terminations".to_owned())
-            .or_insert_with(|| json!([]));
-        if let Value::Array(items) = list {
-            items.extend(entries);
-        }
-    }
+    record(design, &made);
 
-    // What is still not finished, and what is finished in a form its contact
+    // What is still not finished, and what is finished in a form its port
     // does not take.
-    let (all, _) = terminations(design, conductors)?;
+    let all = terminations(design, conductors)?;
     let finished: BTreeSet<&String> = all.iter().flat_map(|t| t.ends.iter()).collect();
     let index = design.index();
     let landing_of = |port: &Port| -> Option<&Landing> {
@@ -264,13 +268,14 @@ pub fn terminate_locked(
             )
         })
         .collect();
-    for (end, conductor) in &by_end {
+    for (end, (conductor, at)) in &by_end {
         if finished.contains(end) {
             continue;
         }
-        let Some(net) = net_of.get(end) else { continue };
-        let landed = (design.ports.iter()).find(|p| p.net == *net && landing_of(p).is_some());
-        let governed = owner(net).is_some_and(|m| policies.contains_key(&m));
+        let landed = (at.lands.iter())
+            .filter_map(|pin| design.ports.iter().find(|p| p.id == *pin))
+            .find(|p| landing_of(p).is_some());
+        let governed = policies.contains_key(&conductor.owner);
         let message = match (landed, why.get(end)) {
             (Some(at), Some(reason)) => {
                 format!("{end} lands on {} and is not finished: {reason}", at.id)
@@ -284,7 +289,6 @@ pub fn terminate_locked(
             }
             (None, _) => continue,
         };
-        let _ = conductor;
         findings.push(Finding::new(
             &index,
             "termination",

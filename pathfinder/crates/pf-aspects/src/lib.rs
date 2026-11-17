@@ -6,21 +6,25 @@
 //! tool shares. Each parses with `TryFrom<&Value>` and fails loudly on what it
 //! does not understand.
 //!
-//! From those it derives what every tool reads: the [`conductors`] of a
-//! design and what their ends land on, the mated pairs ([`mates`]), the
-//! [`potentials`] and groups a node is cut into, what each contact takes
+//! From those it derives what every tool reads: the [`conductors`] and pipes
+//! of a design and what their ends land on, the mated pairs ([`mates`]), the
+//! class each node carries ([`classes`]) and the [`groups`] of ports joined
+//! without a conductor, what each port takes
 //! ([`landings`]), how conductor ends are finished ([`terminations`]), and the
-//! shape every check answers in ([`Finding`]).
+//! shape every check answers in ([`Finding`]), and what each domain calls a
+//! port, a net and what builds a connection ([`words`]), from the standard
+//! library's one table, compiled in.
 //!
 //! An assembly, here and everywhere, is a module that states its kind: the
-//! `assembly` aspect. This crate reads no file.
+//! `assembly` aspect. This crate reads no file at run time.
 
 mod conductor;
 mod findings;
+mod joining;
 mod landing;
 mod mating;
-mod potentials;
 mod terminations;
+mod words;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -29,12 +33,17 @@ use pf_ir::{Attributes, Design, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use conductor::{conductors, Conductor, ConductorEnds, End};
+pub use conductor::{conductors, Conductor, End, BUILT};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
+pub use joining::{classes, groups, joining, Group, Joining};
 pub use landing::{landings, Form, Insulation, Landing, Size, Unlimited};
-pub use mating::{mates, Face, Gender, HousingRole, Mate, Mating, Quantity};
-pub use potentials::{groups, joining, potentials, Group, Joining, Potential};
-pub use terminations::{assembly_of, terminations, Stated, Termination, Terminations};
+pub use mating::{
+    mate_connections, mates, Face, Gender, HousingRole, Mate, Mating, Quantity, MATING,
+};
+pub use terminations::{
+    assembly_of, forget, record, resolve, terminations, OnEnd, Stated, Termination, Terminations,
+};
+pub use words::{table_json, words, Words};
 
 /// An aspect that does not say what its owner expects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,8 +186,8 @@ pub enum Draw {
 #[serde(deny_unknown_fields)]
 pub struct SymbolUse {
     pub name: String,
-    /// Which contact each anchor reaches. An anchor with no entry reaches
-    /// the contact of its own name.
+    /// Which port each anchor reaches. An anchor with no entry reaches
+    /// the port of its own name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub anchors: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

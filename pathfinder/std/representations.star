@@ -1,7 +1,7 @@
 """Generic helpers for building physical views of a component.
 
-A view is drawing geometry plus one clickable area per contact. Geometry can
-be mirrored, scaled, or redrawn; the contact names never move, because they
+A view is drawing geometry plus one clickable area per port. Geometry can
+be mirrored, scaled, or redrawn; the port names never move, because they
 are the identity and the shapes are only where to click.
 
 What these helpers generate is an authored layout in a stated pitch, not a
@@ -24,15 +24,15 @@ def _rect(x, y, w, h):
     return "M %s %s L %s %s L %s %s L %s %s Z" % (
         _n(x), _n(y), _n(x + w), _n(y), _n(x + w), _n(y + h), _n(x), _n(y + h))
 
-def contact_grid(contacts, columns, pitch = 4.2, margin = 3.2):
+def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
     """Cavity centres for a rectangular grid, filled left to right, top down.
 
-    Returns `(width, height, [(contact, x, y)])` in millimetres. Numbering order
+    Returns `(width, height, [(port, x, y)])` in millimetres. Numbering order
     is the caller's claim about the part, not something the grid can know. The
     caller draws each cavity at a centre, with its own radius.
 
     Args:
-      contacts: the contact names, in the order they fill the grid.
+      ports: the port names, in the order they fill the grid.
       columns: how many across.
       pitch: the distance between two centres, in mm.
       margin: the distance from the outline to the outer centres, in mm.
@@ -40,21 +40,21 @@ def contact_grid(contacts, columns, pitch = 4.2, margin = 3.2):
     Examples:
 
     ```python
-    width, height, centres = contact_grid(["1", "2", "3", "4"], 2)
+    width, height, centres = port_grid(["1", "2", "3", "4"], 2)
     ```
     """
-    if type(contacts) != "list" or not contacts:
-        fail("a contact grid needs a list of contact names")
+    if type(ports) != "list" or not ports:
+        fail("a port grid needs a list of port names")
     if type(columns) != "int" or columns < 1:
-        fail("a contact grid needs at least one column")
-    rows = (len(contacts) + columns - 1) // columns
+        fail("a port grid needs at least one column")
+    rows = (len(ports) + columns - 1) // columns
     width = 2 * margin + (columns - 1) * pitch
     height = 2 * margin + (rows - 1) * pitch
-    centres = [(contact, margin + (i % columns) * pitch, margin + (i // columns) * pitch)
-               for i, contact in enumerate(contacts)]
+    centres = [(port, margin + (i % columns) * pitch, margin + (i // columns) * pitch)
+               for i, port in enumerate(ports)]
     return (width, height, centres)
 
-def terminal_face(name, contacts, size, columns = 2, label = "Connection level",
+def terminal_face(name, ports, size, columns = 2, label = "Connection level",
                   radius = None, source = None, doc = None, prefix = ""):
     """The one face of a terminal block: the points a wire lands on, as numbered.
 
@@ -65,7 +65,7 @@ def terminal_face(name, contacts, size, columns = 2, label = "Connection level",
 
     Args:
       name: the view's id, `library.name`.
-      contacts: the point names in reading order, left to right, top to bottom.
+      ports: the point names in reading order, left to right, top to bottom.
       size: the part's outline, `(width, height)` in mm.
       columns: how many points across.
       label: the view's title.
@@ -82,31 +82,31 @@ def terminal_face(name, contacts, size, columns = 2, label = "Connection level",
         source = "Beckhoff documentation: terminal points 1 to 8")
     ```
     """
-    if type(contacts) != "list" or not contacts:
+    if type(ports) != "list" or not ports:
         fail("a terminal face needs a list of terminal point names")
     if type(columns) != "int" or columns < 1:
         fail("a terminal face needs at least one column")
     if type(size) not in ["list", "tuple"] or len(size) != 2:
         fail("a terminal face needs the part's (width, height) outline")
     width, height = size[0], size[1]
-    rows = (len(contacts) + columns - 1) // columns
+    rows = (len(ports) + columns - 1) // columns
     r = radius if radius != None else min(width / columns, height / rows) * 0.3
     placed = [(point, width * (i % columns + 0.5) / columns, height * (i // columns + 0.5) / rows)
-              for i, point in enumerate(contacts)]
+              for i, point in enumerate(ports)]
     return representation(
         "%s.connection" % name, kind = "wire-entry", label = label, units = "mm",
         size = (width, height),
         draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}] +
                [_circle(x, y, r) for _, x, y in placed],
-        regions = {point: {"contact": prefix + point, "label": point, "circle": (x, y, r)}
+        regions = {point: {"port": prefix + point, "label": point, "circle": (x, y, r)}
                    for point, x, y in placed},
-        landmarks = {"first": {"label": "Terminal point %s" % contacts[0],
+        landmarks = {"first": {"label": "Terminal point %s" % ports[0],
                                "at": (placed[0][1], placed[0][2])}},
         source = source or "points spread evenly inside the stated outline; not a manufacturer drawing",
         **({"doc": doc} if doc != None else {})
     )
 
-def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius = 1.5,
+def connector_faces(name, ports, columns, pitch = 4.2, margin = 3.2, radius = 1.5,
                     keyed = True, source = None, doc = None,
                     mating_port = "", wire_port = ""):
     """One grid drawn twice: as its mating face, and as its wire-entry face.
@@ -118,7 +118,7 @@ def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius =
 
     Args:
       name: the views' id prefix, `library.name`.
-      contacts: the cavity names, in the order they fill the grid.
+      ports: the cavity names, in the order they fill the grid.
       columns: how many across.
       pitch: the distance between two centres, in mm.
       margin: the distance from the outline to the outer centres, in mm.
@@ -127,7 +127,7 @@ def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius =
       source: where the geometry came from.
       doc: what the views show.
       mating_port: a prefix to the port the mating face reaches, `face.`, where
-        one cavity's contact spans two ports.
+        one cavity's port spans two ports.
       wire_port: a prefix to the port the wire-entry face reaches, `back.`.
 
     Examples:
@@ -137,12 +137,12 @@ def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius =
         source = "Illustrative grid", mating_port = "face.", wire_port = "back.")
     ```
     """
-    width, height, centres = contact_grid(contacts, columns, pitch, margin)
+    width, height, centres = port_grid(ports, columns, pitch, margin)
     faces = []
     for kind, label, prefix in [("mating-face", "Mating face", mating_port),
                                 ("wire-entry", "Wire entry", wire_port)]:
         mirrored = kind == "wire-entry"
-        placed = [(contact, width - x if mirrored else x, y) for contact, x, y in centres]
+        placed = [(port, width - x if mirrored else x, y) for port, x, y in centres]
         # The key sits on the same physical edge in both views; it is the
         # feature you orient the part by, so it must not flip with the drawing.
         key = [_rect(width / 2 - 1.6, 0, 3.2, 1.2)] if keyed else []
@@ -153,10 +153,10 @@ def connector_faces(name, contacts, columns, pitch = 4.2, margin = 3.2, radius =
                    [_circle(x, y, radius) for _, x, y in placed],
             # The cavity's own designation is what is printed on the part, so
             # that is what the region shows — not the port name behind it.
-            regions = {cavity: {"contact": prefix + cavity, "label": cavity,
+            regions = {cavity: {"port": prefix + cavity, "label": cavity,
                                 "circle": (x, y, radius)} for cavity, x, y in placed},
             landmarks = ({"key": {"label": "Polarising key", "at": (width / 2, 0.6)}} if keyed else {}) |
-                        {"first": {"label": "Cavity %s" % contacts[0],
+                        {"first": {"label": "Cavity %s" % ports[0],
                                    "at": (placed[0][1], placed[0][2])}},
             source = source or ("authored %s mm pitch layout; not a manufacturer drawing" % _n(pitch)),
             **({"doc": doc} if doc != None else {})

@@ -1,4 +1,4 @@
-# A drawing with no unit we can measure cannot be compared against a contact
+# A drawing with no unit we can measure cannot be compared against a port
 # specified in one, so an unknown unit is refused rather than assumed.
 load("@pf/drawing.star", "representation")
 face = representation("reject.inches", kind = "footprint", size = (10, 10), units = "in",

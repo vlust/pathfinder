@@ -1,6 +1,6 @@
 """The circuits this cabinet takes in and gives out.
 
-A class is this project's word for a potential: the wiring policy colours by
+A class is this project's word for what a net carries: the wiring policy colours by
 it, and every net that fills one of these fields carries it.
 """
 Dc24 = net("electrical", netclass = "dc24v")

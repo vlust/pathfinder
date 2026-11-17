@@ -3,27 +3,27 @@ use pf_eval::evaluate_source;
 use pf_ir::{Design, Provenance};
 use pf_wiring::{realize, restore, TOOL};
 
-/// A library of three parts: a two-point terminal block, a card with two
-/// points, and a wire; and a cabinet that wires by `strategy`.
+/// A library of two parts and a conductor: a two-point terminal block, a
+/// card with two points, and a wire; and a cabinet that wires by `strategy`.
 const PARTS: &str = r#"
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Chain", "Star", "WiringPolicy")
 
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
-Block = ComponentType("t.Block", pins = {"p1": Pin("1", Net), "p2": Pin("2", Net)},
+Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"},
     nets = [["1", "2"]], part = Part(kind = "through-terminal-block"),
     landing = {"p1": point, "p2": point})
-Card = ComponentType("t.Card", pins = {"a": Pin("a", Net), "b": Pin("b", Net)},
+Card = ComponentType("t.Card", pins = ["a", "b"],
     landing = {"a": point, "b": point})
-Wire = ConductorType("t.Wire", part = {"kind": "wire"},
+Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
 Dc24 = net("electrical", netclass = "dc24v")
 "#;
 
 fn sheet(body: &str, strategy: &str) -> Design {
     let source = format!(
-        "{PARTS}\nPolicy = WiringPolicy(wire = Wire, gauge = mm2(0.75), colour = {{\"dc24v\": \"RD\"}}, \
+        "{PARTS}\nPolicy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{\"dc24v\": \"RD\"}}, \
          default_colour = \"WH\", strategy = {strategy})\n{body}"
     );
     evaluate_source("plant.star", &source)
@@ -31,29 +31,16 @@ fn sheet(body: &str, strategy: &str) -> Design {
         .design
 }
 
+/// The conductors the policy derived: the pins of each end, and its colour.
 fn wires(design: &Design) -> Vec<(String, String, String)> {
     let derived = Some(Provenance::Derived { tool: TOOL.into() });
-    let mut out: Vec<_> = (design.instances.iter())
-        .filter(|i| i.origin == derived)
-        .map(|i| {
-            let end = |pin: &str| {
-                let net = &design
-                    .ports
-                    .iter()
-                    .find(|p| p.id == format!("{}:{pin}", i.path))
-                    .unwrap()
-                    .net;
-                let mut on: Vec<&str> = (design.ports.iter())
-                    .filter(|p| p.net == *net && p.instance != i.path)
-                    .map(|p| p.id.as_str())
-                    .collect();
-                on.sort();
-                on.join(",")
-            };
+    let mut out: Vec<_> = (design.connections.iter())
+        .filter(|c| c.origin == derived)
+        .map(|c| {
             (
-                end("a"),
-                end("b"),
-                i.attributes["colour"].as_str().unwrap().to_owned(),
+                c.a.port().unwrap().to_owned(),
+                c.b.port().unwrap().to_owned(),
+                c.attributes["colour"].as_str().unwrap().to_owned(),
             )
         })
         .collect();
@@ -61,22 +48,39 @@ fn wires(design: &Design) -> Vec<(String, String, String)> {
     out
 }
 
+/// Each net by id, with its pins.
+fn nets(design: &Design) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = (design.nets.iter())
+        .map(|net| {
+            let mut pins: Vec<String> = (design.ports.iter())
+                .filter(|p| p.net == net.id)
+                .map(|p| p.id.clone())
+                .collect();
+            pins.sort();
+            (net.id.clone(), pins)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 #[test]
-fn a_potential_across_three_groups_is_a_star_from_the_block_coloured_by_its_class() {
+fn a_net_across_three_groups_is_a_star_from_the_block_coloured_by_its_class() {
     let mut design = sheet(
         r#"
 rail = Dc24("rail")
-Block("X1", p1 = rail)
+Block("X1", p1 = rail, p2 = rail)
 Card("K1", a = rail)
 Card("K2", a = rail)
 Cabinet(name = "CAB", wiring = Policy)
 "#,
         "Star()",
     );
-    let before = design.nodes().unwrap().len();
+    let sheet_nets = nets(&design);
     let findings = realize(&mut design).unwrap();
     assert!(findings.is_empty(), "{findings:?}");
-    // The block is the hub: the point the sheet named first, then its next.
+    // The block is the hub: its first point, then its second, both of which
+    // the sheet put on the net.
     assert_eq!(
         wires(&design),
         [
@@ -84,29 +88,45 @@ Cabinet(name = "CAB", wiring = Policy)
             ("plant/X1:2".into(), "plant/K2:a".into(), "RD".into()),
         ]
     );
-    assert_eq!(design.nodes().unwrap().len(), before);
-    let wire = design.instance("plant/W1").unwrap();
+    let wire = (design.connections.iter())
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert_eq!(wire.net, "plant/net:rail");
+    assert_eq!(wire.by, "conductor");
     assert_eq!(
         wire.provenance["gauge"],
         Provenance::Derived { tool: TOOL.into() }
     );
-    assert_eq!(
-        wire.aspects["conductor"],
-        serde_json::json!({"a": "a", "b": "b"})
-    );
+    assert_eq!(wire.ty.as_deref(), Some("t.Wire"));
     assert!(design.types.contains_key("t.Wire"));
-    // The logical net is gone, and the module says what it became.
-    assert!(!design.nets.iter().any(|n| n.id == "plant/net:rail"));
+    // The net the sheet stated is still there, with exactly the pins it
+    // had, and the module says what built it.
+    let rail = |design: &Design| {
+        nets(design)
+            .into_iter()
+            .find(|(id, _)| id == "plant/net:rail")
+            .unwrap()
+            .1
+    };
+    assert_eq!(
+        rail(&design),
+        rail(&{
+            let mut sheet = design.clone();
+            restore(&mut sheet);
+            sheet
+        })
+    );
+    assert_eq!(nets(&design), sheet_nets);
     let realized = &design.instance("plant").unwrap().aspects["realized"]["plant/net:rail"];
     assert_eq!(realized["rule"], "star");
     assert_eq!(
         realized["conductors"],
-        serde_json::json!(["plant/W1", "plant/W2"])
+        serde_json::json!(["plant/connection:W1", "plant/connection:W2"])
     );
     // Restored, the sheet is the sheet again.
     restore(&mut design);
-    assert!(design.nets.iter().any(|n| n.id == "plant/net:rail"));
-    assert!(!design.instances.iter().any(|i| i.origin.is_some()));
+    assert_eq!(nets(&design), sheet_nets);
+    assert!(design.connections.is_empty());
     assert!(design.validate().is_ok());
 }
 
@@ -132,7 +152,7 @@ Cabinet(name = "CAB", wiring = Policy)
     assert_eq!(finding.outcome, Outcome::Fail);
     assert_eq!(
         finding.message,
-        "s needs 2 wires at the group of plant/K2:a, which has 1 free points"
+        "s needs 2 conductors at the group of plant/K2:a, which has 1 free points"
     );
     assert!(wires(&design).is_empty());
 
@@ -156,20 +176,18 @@ Cabinet(name = "CAB", wiring = Policy)
 fn a_net_already_wired_or_outside_a_policy_is_left_alone() {
     let body = r#"
 s = Net("s")
-t = Net("t")
-u = Net("u")
-Card("K1", a = s, b = t)
+k1 = Card("K1", a = s)
 Card("K2", a = s)
-Wire("W-1", a = t, b = u, colour = "BK", gauge = mm2(1))
-Card("K3", a = u)
+k3 = Card("K3")
+Wire("W-1", a = k1.b, b = k3.a, colour = "BK", gauge = mm2(1))
 "#;
     // No policy: nothing changes at all.
     let mut design = sheet(body, "Star()");
     let unchanged = design.clone();
     assert!(realize(&mut design).unwrap().is_empty());
     assert_eq!(design, unchanged);
-    // A policy: s gets a wire; t already has one landing on it, and keeps
-    // only that.
+    // A policy: s gets a conductor; the net W-1 implies is built by it,
+    // and keeps only that.
     let mut design = sheet(
         &format!("{body}\nCabinet(name = \"CAB\", wiring = Policy)"),
         "Star()",
@@ -189,7 +207,7 @@ fn a_lock_keeps_built_wires_and_reports_every_difference_the_rule_makes() {
         format!(
             r#"
 rail = Dc24("rail")
-Block("X1", p1 = rail)
+Block("X1", p1 = rail, p2 = rail)
 Card("K1", a = rail)
 {third}
 Cabinet(name = "CAB", wiring = Policy)
@@ -199,24 +217,41 @@ Cabinet(name = "CAB", wiring = Policy)
     let mut design = sheet(&body("Card(\"K2\", a = rail)"), "Star()");
     realize(&mut design).unwrap();
     let lock: Lock = lock_of(&design, "plant");
-    assert_eq!(lock.wires.len(), 2);
+    assert_eq!(lock.conductors.len(), 2);
     assert_eq!(
-        (lock.wires[0].a.as_str(), lock.wires[0].b.as_str()),
+        (lock.conductors[0].a.as_str(), lock.conductors[0].b.as_str()),
         ("K1:a", "X1:1")
     );
     let locks = BTreeMap::from([(
         "plant".to_owned(),
         ("plant.wiring.lock.json".to_owned(), lock.clone()),
     )]);
-    // Built again unchanged: the same wires, under their locked names, with
-    // their values as inputs, and nothing to report.
+    // Built again unchanged: the same conductors, under their locked names,
+    // with their values as inputs, and nothing to report.
     let mut again = sheet(&body("Card(\"K2\", a = rail)"), "Star()");
     assert!(realize_locked(&mut again, &BTreeMap::new(), &locks)
         .unwrap()
         .is_empty());
     assert_eq!(lock_of(&again, "plant"), lock);
+    let w1 = |design: &Design| {
+        (design.connections.iter())
+            .find(|c| c.id == "plant/connection:W1")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(again.connections, {
+        let mut built = design.connections.clone();
+        for c in &mut built {
+            for source in c.provenance.values_mut() {
+                *source = Provenance::Input {
+                    source: "plant.wiring.lock.json".into(),
+                };
+            }
+        }
+        built
+    });
     assert_eq!(
-        again.instance("plant/W1").unwrap().provenance["colour"],
+        w1(&again).provenance["colour"],
         Provenance::Input {
             source: "plant.wiring.lock.json".into()
         }
@@ -229,15 +264,151 @@ Cabinet(name = "CAB", wiring = Policy)
     assert_eq!(
         messages,
         [
-            "the rule derives a wire from K2:b to X1:2 that plant.wiring.lock.json does not have; run pf lock to keep it",
+            "the rule derives a conductor from K2:b to X1:2 that plant.wiring.lock.json does not have; run pf lock to keep it",
             "plant.wiring.lock.json has W2 from K2:a to X1:2, and the rule no longer derives it",
         ]
     );
     assert!(findings
         .iter()
         .all(|f| f.check == "wiring-lock" && f.outcome == Outcome::Fail));
-    assert_eq!(
-        moved.instance("plant/W1").unwrap().attributes["colour"],
-        "RD"
+    assert_eq!(w1(&moved).attributes["colour"], "RD");
+}
+
+/// Two distribution blocks bridged into one rail: each offers a parameter
+/// over both clamps beside one for each, and a slot a bridge is mounted in.
+const RAIL: &str = r#"
+Bus = ComponentType("t.Bus", pins = {"p1": "1", "p2": "2",
+    "p": ["1", "2"], "bridge": Pin("bridge", optional = True)},
+    nets = [["1", "2", "bridge"]], construction = ["bridge"],
+    part = Part(kind = "through-terminal-block"), landing = {"p1": point, "p2": point})
+Bridge = ComponentType("t.Bridge", pins = ["a", "b"], nets = [["a", "b"]],
+    construction = ["a", "b"], part = Part(kind = "bridge"))
+"#;
+
+#[test]
+fn a_bridged_block_left_off_the_net_gets_no_conductor_and_is_named() {
+    let mut design = sheet(
+        &format!(
+            r#"{RAIL}
+rail = Dc24("rail")
+x1 = Bus("X1", p = rail)
+x2 = Bus("X2")
+Bridge("B1", a = x1.bridge, b = x2.bridge)
+Card("K1", a = rail)
+Card("K2", a = rail)
+Card("K3", a = rail)
+Cabinet(name = "CAB", wiring = Policy)
+"#
+        ),
+        "Star()",
     );
+    let findings = realize(&mut design).unwrap();
+    // X1's two clamps take two of the three conductors; X2 is metal on the
+    // rail but on no net, so nothing lands on it.
+    assert!(wires(&design)
+        .iter()
+        .all(|(a, b, _)| !a.starts_with("plant/X2:") && !b.starts_with("plant/X2:")));
+    let named = findings
+        .iter()
+        .find(|f| f.id == "wiring:plant/X2#off-net")
+        .unwrap_or_else(|| panic!("{findings:?}"));
+    assert_eq!(named.subjects, ["plant/X2"]);
+    assert_eq!(
+        named.message,
+        "X2 is joined to rail through X1, and none of its ports is on a net, so nothing lands on it; put X2 on the net"
+    );
+    // Put on the net with one argument, it takes the third.
+    let mut design = sheet(
+        &format!(
+            r#"{RAIL}
+rail = Dc24("rail")
+x1 = Bus("X1", p = rail)
+x2 = Bus("X2", p = rail)
+Bridge("B1", a = x1.bridge, b = x2.bridge)
+Card("K1", a = rail)
+Card("K2", a = rail)
+Card("K3", a = rail)
+Cabinet(name = "CAB", wiring = Policy)
+"#
+        ),
+        "Star()",
+    );
+    let sheet_nets = nets(&design);
+    assert!(realize(&mut design).unwrap().is_empty());
+    assert_eq!(wires(&design).len(), 3);
+    // Only a sheet changes a net: every one keeps its id and its ports.
+    assert_eq!(nets(&design), sheet_nets);
+}
+
+#[test]
+fn a_port_is_given_through_one_parameter_and_a_conductor_lands_on_a_free_one() {
+    let error = evaluate_source(
+        "plant.star",
+        &format!("{PARTS}\n{RAIL}\nBus(\"X1\", p = Net(\"a\"), p1 = Net(\"b\"))"),
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .diagnostic
+            .message
+            .contains("pin 1 is given through both p1 and p; a pin is given once"),
+        "{error}"
+    );
+    assert!(error.diagnostic.at.contains("plant.star:"), "{error}");
+
+    // One conductor names its port, one is given the parameter: the first
+    // lands where it says, the second on the clamp still free, and the
+    // connection says the evaluator chose it.
+    let design = sheet(
+        &format!(
+            r#"{RAIL}
+rail = Dc24("rail")
+x1 = Bus("X1", p = rail)
+k1 = Card("K1")
+k2 = Card("K2")
+Wire("W1", a = x1.p1, b = k1.a, colour = "RD", gauge = mm2(0.75))
+Wire("W2", a = x1.p, b = k2.a, colour = "RD", gauge = mm2(0.75))
+"#
+        ),
+        "Star()",
+    );
+    let connection = |id: &str| design.connections.iter().find(|c| c.id == id).unwrap();
+    let w1 = connection("plant/connection:W1");
+    assert_eq!(w1.a.port(), Some("plant/X1:1"));
+    assert!(!w1.aspects.contains_key("pf.chosen"));
+    let w2 = connection("plant/connection:W2");
+    assert_eq!(w2.a.port(), Some("plant/X1:2"));
+    assert_eq!(w2.aspects["pf.chosen"], serde_json::json!(["a"]));
+}
+
+#[test]
+fn a_net_inside_an_assembly_is_open_until_its_ports_are_joined() {
+    let mut design = sheet(
+        r#"
+rail = Dc24("rail")
+Block("X1", p1 = rail, p2 = rail)
+Card("K1", a = rail)
+Card("K2", a = rail)
+Cabinet(name = "CAB", wiring = Policy)
+"#,
+        "Star()",
+    );
+    let open = |design: &Design| {
+        let conductors = pf_aspects::conductors(design).unwrap();
+        pf_checks::open(design, &conductors).unwrap()
+    };
+    // Stated and not built: the block's clamps are one, the cards are not.
+    let [finding] = &open(&design)[..] else {
+        panic!("{:?}", open(&design))
+    };
+    assert_eq!(finding.check, "open");
+    assert_eq!(finding.outcome, Outcome::Fail);
+    assert_eq!(finding.subjects, ["plant/net:rail"]);
+    assert_eq!(
+        finding.message,
+        "rail is not built in plant: K1 and K2 and X1 are not joined"
+    );
+    // Fully wired, it reports nothing.
+    realize(&mut design).unwrap();
+    assert!(open(&design).is_empty(), "{:?}", open(&design));
 }

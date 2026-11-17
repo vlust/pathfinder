@@ -36,23 +36,19 @@ JunctionBox = Module("junction.star")
 FieldHarness = Module("harness.star")
 
 # Equipment definitions live in the shared library; this sheet selects and connects instances.
-gn2 = GasSupply("GN2-SUPPLY", port = Line("supply"), pressure = bar(200))
-hv = IsolationValve("HV-001", a = Line("hv_a"), b = Line("hv_b"))
-reg = PressureRegulator("PR-100", inlet = Line("reg_in"), outlet = Line("reg_out"), outlet_pressure = bar(30))
+gn2 = GasSupply("GN2-SUPPLY", pressure = bar(200))
+hv = IsolationValve("HV-001")
+reg = PressureRegulator("PR-100", outlet_pressure = bar(30))
 fill = DigitalOut24V("fill")
 vent_coil = DigitalOut24V("vent_coil")
 fv = NormallyClosedSolenoid(
     "FV-201",
-    a = Line("fill_a"),
-    b = Line("fill_b"),
     A1 = fill.out,
     A2 = fill.ret,
     tag = "FV-201",
 )
 vv = NormallyClosedSolenoid(
     "VV-202",
-    a = Line("vent_a"),
-    b = Line("vent_b"),
     A1 = vent_coil.out,
     A2 = vent_coil.ret,
     tag = "VV-202",
@@ -60,12 +56,10 @@ vv = NormallyClosedSolenoid(
 Tank = tank_type(1)
 tank = Tank(
     "TK-100",
-    N1 = Line("tank_in"),
     N2 = Line("tank_pressure"),
-    N4 = Line("tank_out"),
     well1 = Line("tank_well1"),
 )
-vent = VentBoundary("VENT", port = Line("vent_boundary"))
+vent = VentBoundary("VENT")
 pressure = Loop420("pressure")
 PressureTransmitter(
     "PT-101",
@@ -95,14 +89,14 @@ cab = CabinetModule(name = "CAB-1", ITF = Field,
     pinout = CABINET_CONTACTS, positions = CABINET_TERMINALS)
 jb = JunctionBox(name = "JB-1", ITF = Field, positions = JUNCTION_TERMINALS)
 FieldHarness(name = "W-FIELD-1", ITF = Field, cab = cab.x10, jb = jb.field,
-    pinout = CABINET_CONTACTS, core_map = HARNESS_CORES)
+    pinout = CABINET_CONTACTS, conductor_map = HARNESS_CORES)
 Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = jb.temperature,
-    core_map = {"p": "1", "n": "2"}, length = mm(2500))
+    conductor_map = {"p": "1", "n": "2"}, length = mm(2500))
 Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.pressure,
-    core_map = {"p": "1", "n": "2"}, length = mm(2000))
+    conductor_map = {"p": "1", "n": "2"}, length = mm(2000))
 Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.fill,
-    core_map = {"out": "1", "ret": "2"}, length = mm(2000))
+    conductor_map = {"out": "1", "ret": "2"}, length = mm(2000))
 Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.vent,
-    core_map = {"out": "1", "ret": "2"}, length = mm(3000))
+    conductor_map = {"out": "1", "ret": "2"}, length = mm(3000))
 Frame("FRAME")
 System(name = "STAND-1")
