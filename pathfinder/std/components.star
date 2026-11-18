@@ -416,7 +416,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
-            return {"type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
+            return {"name": type_name, "type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
                     ({"presentation": presentation} if presentation else {})}
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
@@ -551,7 +551,7 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
         # A type can be described without being stated: a wiring policy
         # carries the record and aspects of the conductors it will derive.
         if describe:
-            return {"type": record, "aspects": aspects}
+            return {"name": type_name, "type": record, "aspects": aspects}
         unknown = [key for key in values if key not in attributes]
         if unknown:
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +

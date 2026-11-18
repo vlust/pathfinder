@@ -154,18 +154,31 @@ const PFSchematic = (() => {
     }
     return {paths, junctions:[...junctions.values()]};
   }
-  async function render(ctx, ticket) {
-    // Laid out from both domains, drawn in one: the parts keep their places
-    // whichever domain is shown.
-    const merged = ctx.merged, domain = ctx.domain, active = new Set([domain]), electrical = domain === "electrical";
-    const shows = socket => socket.domain === domain;
-    const drawnBox = box => box.sockets.length ? box.sockets.some(shows) :
-      !box.boundary && (!box.instance || !PF.instanceDomains(merged, box.instance.path).length ||
-        PF.instanceDomains(merged, box.instance.path).includes(domain));
-    const projection = ctx.projection();
-    renderDomainState(ctx);
-    let {boxes,edges,sockets} = projection;
-    const {mark, stateOf, edgeState} = ctx;
+  // The hints a sheet's file states for one domain, by the sheet the scope
+  // was drawn from: its flow, its chains, its rows and columns.
+  function hintsFor(merged, scope, domain) {
+    const sheet = merged.instances.get(scope)?.type;
+    return merged.design.layouts?.flows?.[sheet]?.[domain] || null;
+  }
+  const ELK_DIRECTION = {right: "RIGHT", left: "LEFT", down: "DOWN", up: "UP"};
+  // Where everything on one domain's sheet stands: the projection laid out
+  // by ELK, from that domain's parts and lines only, in the flow its sheet's
+  // hints state. A chain, and a group along the flow, is kept in order by an
+  // edge nobody draws from each part to the next; a group across the flow is
+  // kept in one layer, each part after the one before it. The Layout of a
+  // system stands its process parts where this puts them on the P&ID.
+  async function arrange(merged, projection, scope) {
+    const {boxes,edges,sockets} = projection;
+    const hints = scope ? hintsFor(merged, scope, projection.domain) : null;
+    const direction = ELK_DIRECTION[hints?.direction] || "RIGHT";
+    const horizontal = direction === "RIGHT" || direction === "LEFT";
+    const boxOf = name => boxes.find(box => !box.boundary && box.instance?.path === `${scope}/${name}`)?.id;
+    const along = hints ? [...(hints.chains || []), ...((horizontal ? hints.rows : hints.columns) || [])] : [];
+    const across = hints ? (horizontal ? hints.columns : hints.rows) || [] : [];
+    const order = along.flatMap(group => group.map(boxOf).slice(1).map((id, n) => [boxOf(group[n]), id]))
+      .filter(([a, b]) => a && b);
+    const stacked = new Map(across.flatMap(group => group.map(boxOf).slice(1)
+      .map((id, n) => [id, boxOf(group[n])])).filter(([a, b]) => a && b));
     for(const box of boxes) {
       box.identity = box.instance ? PF.identity(box.instance) : null;
       // A cable's box has no head: what it is, its designator and its
@@ -175,13 +188,6 @@ const PFSchematic = (() => {
         const part=box.instance?.aspects?.part || {};
         box.identity={type:[part.manufacturer,part.mpn].filter(Boolean).join(" ") || box.identity?.type || "Cable",purpose:""};
       }
-      const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s=>s.nets)) : null;
-      // A box on the followed node is recoloured, never resized or
-      // relabelled: a highlight must not move the drawing it is read against.
-      box.highlightCount = box.instance ? [...ctx.highlight.ports].filter(id=>{
-        const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-        return port && PF.within(port.instance,box.instance.path) && active.has(port.domain) && (!boundaryNets || boundaryNets.has(port.net));
-      }).length : 0;
       // Circuit-only purposes belong in the inspector; the drawing already
       // names those nets on its wires (not again in terminal/ferrule captions).
       const circuitPurpose = box.identity?.purpose && box.sockets.some(socket=>socket.nets.some(net=>
@@ -238,7 +244,7 @@ const PFSchematic = (() => {
       attached.set(edge.id,{edge,parent,pin,side,label,length}); attachedSockets.add(parent.id);
     }
     function build(sides) {
-      const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":"RIGHT","elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
+      const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":direction,"elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
       for(const box of boxes) {
         if (box.boundary && box.sockets.every(socket=>attachedSockets.has(socket.id))) continue;
         // A symbol places its own ports: the author fixed them, and the
@@ -258,7 +264,7 @@ const PFSchematic = (() => {
             ports:box.sockets.map(socket=>{
               const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
               return {id:socket.id,width:6,height:6,x:x-3,y:y-3,
-                layoutOptions:{"elk.port.side":box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y)}};
+                layoutOptions:{"elk.port.side":anchorSide(symbol,x,y)}};
             })});
           continue;
         }
@@ -307,6 +313,11 @@ const PFSchematic = (() => {
       }
       // The probe pass only needs the order of the boxes; labels are left out
       // because free port placement with tiny junction nodes trips the layouter.
+      // What the hints keep: an order nobody draws, and a part kept in the
+      // layer of the one before it.
+      order.forEach(([a, b], n) => graph.edges.push({id:`hint:${n}`,sources:[a],targets:[b]}));
+      for (const child of graph.children) if (stacked.has(child.id))
+        child.layoutOptions["elk.layered.crossingMinimization.inLayerSuccOf"] = stacked.get(child.id);
       for(const edge of edges) {
         if (attached.has(edge.id)) continue;
         const rank = id => ({EAST:1,WEST:-1}[fixedSides.get(id)] || 0);
@@ -314,11 +325,26 @@ const PFSchematic = (() => {
         graph.edges.push({id:edge.id,sources:[source],targets:[target],
           ...(sides && !edge.quiet ? {labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]} : {})});
       }
+      // A module drawn open is a frame around its children: a node the
+      // layouter lays out with them inside, under a head for its name.
+      const frames = projection.frames || [];
+      if (frames.length) {
+        graph.layoutOptions["elk.hierarchyHandling"] = "INCLUDE_CHILDREN";
+        const nodes = new Map(frames.map(frame => [frame.id, {id:`frame:${frame.id}`,frame:frame.id,children:[],
+          layoutOptions:{"elk.padding":"[top=52,left=24,bottom=24,right=24]"}}]));
+        const into = id => id ? nodes.get(id).children : null;
+        const top = [];
+        for (const child of graph.children) {
+          const box = boxes.find(one => one.id === child.id);
+          (into(box?.frame) || top).push(child);
+        }
+        for (const frame of frames) (into(frame.frame) || top).push(nodes.get(frame.id));
+        graph.children = top;
+      }
       return graph;
     }
-    try {
-      const probe=await layOut(build(null)).catch(()=>null);
-      if(ctx.stale(ticket)) return;
+    {
+      const probe=await layOut(build(null)).then(flatten).catch(()=>null);
       const centre=new Map((probe?.children || []).map(child=>[child.id,child.x+child.width/2]));
       const sides=new Map();
       for(const box of boxes) for(const socket of box.sockets) {
@@ -326,8 +352,7 @@ const PFSchematic = (() => {
         const towards=seen.length ? seen.reduce((a,b)=>a+b,0)/seen.length : Infinity;
         sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
       }
-      const layout=await layOut(build(sides));
-      if(ctx.stale(ticket)) return;
+      const layout=flatten(await layOut(build(sides)));
       for (const {edge,parent,pin,side,label,length} of attached.values()) {
         const node=layout.children.find(node=>node.id===pin.box), port=node.ports.find(port=>port.id===pin.id);
         const start={x:node.x+port.x+3,y:node.y+port.y+3};
@@ -340,7 +365,70 @@ const PFSchematic = (() => {
         (layout.edges ||= []).push({id:edge.id,sections:[{startPoint:start,endPoint:end}],
           labels:label?[{x:Math.min(start.x,end.x)+10,y:start.y-18,text:label}]:[]});
       }
+      return {layout, boxes, edges, sockets};
+    }
+  }
+  // What ELK answers for a sheet with frames, in the sheet's own
+  // coordinates: every box with its place on the sheet, every frame with
+  // its own, and each line where its container puts it.
+  function flatten(layout) {
+    const at = new Map([[layout.id, [0, 0]]]), children = [], frames = [];
+    const walk = (node, [x, y]) => {
+      for (const child of node.children || []) {
+        const here = [x + child.x, y + child.y];
+        at.set(child.id, here);
+        if (child.frame) { frames.push({...child, x: here[0], y: here[1], children: undefined}); walk(child, here); }
+        else children.push({...child, x: here[0], y: here[1]});
+      }
+    };
+    walk(layout, [0, 0]);
+    const shift = (point, [dx, dy]) => point && {...point, x: point.x + dx, y: point.y + dy};
+    const edges = (layout.edges || []).map(edge => {
+      const by = at.get(edge.container) || [0, 0];
+      if (!by[0] && !by[1]) return edge;
+      return {...edge, sections: (edge.sections || []).map(section => ({...section,
+          startPoint: shift(section.startPoint, by), endPoint: shift(section.endPoint, by),
+          bendPoints: (section.bendPoints || []).map(point => shift(point, by))})),
+        labels: (edge.labels || []).map(label => shift(label, by))};
+    });
+    return {...layout, children, edges, frames};
+  }
+  async function render(ctx, ticket) {
+    // One domain's sheet, laid out from that domain's parts and lines only:
+    // what the projection holds is what is arranged and what is drawn.
+    const merged = ctx.merged, domain = ctx.domain, active = new Set([domain]);
+    const shows = socket => socket.domain === domain;
+    const projection = ctx.projection();
+    renderDomainState(ctx);
+    const {mark, stateOf, edgeState} = ctx;
+    try {
+      const {layout, boxes, edges, sockets} = await arrange(merged, projection, ctx.scope);
+      if(ctx.stale(ticket)) return;
+      for(const box of boxes) {
+        const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s=>s.nets)) : null;
+        // A box on the followed node is recoloured, never resized or
+        // relabelled: a highlight must not move the drawing it is read against.
+        box.highlightCount = box.instance ? [...ctx.highlight.ports].filter(id=>{
+          const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
+          return port && PF.within(port.instance,box.instance.path) && active.has(port.domain) && (!boundaryNets || boundaryNets.has(port.net));
+        }).length : 0;
+      }
       const canvas=PFUI.$("canvas"); canvas.replaceChildren();
+      // Frames first: a module drawn open stands behind its children.
+      for (const frame of layout.frames || []) {
+        const path=frame.frame, instance=merged.instances.get(path), identity=PF.identity(instance);
+        const chosen=ctx.selected.kind==="instances"&&ctx.selected.id===path;
+        const group=svg("g",{transform:`translate(${frame.x},${frame.y})`,"data-frame":path,"data-open":path});
+        const rect=svg("rect",{width:frame.width,height:frame.height,class:`frame ${mark("instances",path)} ${chosen?"selected":""}`});
+        activate(rect,()=>ctx.pick("instances",path));
+        rect.setAttribute("aria-label",`${path} · ${identity.type}`);
+        group.append(rect,
+          svg("text",{x:36,y:22,class:"node-title"},short(localName(path),28)),
+          svg("text",{x:36,y:38,class:"node-subtitle"},short(identity.type,37)),
+          toggle(ctx,path,true,8,8),
+          svg("title",{},said(path,identity.type,"Drawn open: its parts stand on this sheet",CHANGES[mark("instances",path)])));
+        canvas.appendChild(group);
+      }
       ctx.setLayout({width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)});
       const edgeMap=new Map(edges.map(e=>[e.id,e]));
       const routes = (layout.edges || []).filter(route => edgeMap.get(route.id)?.domain === domain);
@@ -409,7 +497,6 @@ const PFSchematic = (() => {
       const boxMap=new Map(boxes.map(box=>[box.id,box]));
       for(const placed of layout.children || []) {
         const box=boxMap.get(placed.id), path=box.instance?.path;
-        if (!drawnBox(box)) continue;
         const count=box.highlightCount, symbol=box.symbol?.drawn ? box.symbol.def : null;
         const selected=ctx.selected;
         // Hardware is on the focus when one of its own ports is, or when it
@@ -420,7 +507,7 @@ const PFSchematic = (() => {
         // A module's box, all of it, is entered by a double click.
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,
           "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-trace":"",
-          ...(box.instance?.kind==="module"&&!box.boundary?{"data-open":path}:{})});
+          ...(box.instance?.kind==="module"&&!box.boundary&&!PF.fromLibrary(box.instance)?{"data-open":path}:{})});
         if (box.boundary) {
           for (const p of placed.ports || []) {
             if (!shows(sockets.get(p.id))) continue;
@@ -436,14 +523,13 @@ const PFSchematic = (() => {
           }
           canvas.appendChild(group); continue;
         }
-        // A part drawn in both domains is framed around the half shown: its
-        // own height, unless a lead of it leaves through the bottom edge.
-        const shownParts=box.symbol?.grouped ? box.symbol.parts.filter(part=>part.domain===domain) : [];
-        const frameHeight=shownParts.length && !box.sockets.some(socket=>shows(socket) && box.symbol.sides?.get(socket.id)==="SOUTH")
-          ? Math.max(...shownParts.map(part=>part.y+part.def.height))+24 : placed.height;
-        const rect=box.junction ? null : svg("rect",{width:placed.width,height:frameHeight,rx:0,class:`box ${symbol?(box.symbol.grouped?"symbol-group":"symbol-frame"):box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
+        const frameHeight=placed.height;
+        const rect=box.junction ? null : svg("rect",{width:placed.width,height:frameHeight,rx:0,class:`box ${symbol?"symbol-frame":box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(rect && path){ activate(rect,()=>ctx.pick("instances",path)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); }
         if(rect) group.appendChild(rect);
+        // A module that is not an assembly can be drawn open in place.
+        if (box.instance?.kind==="module" && !box.boundary && !box.instance.aspects?.assembly && !PF.fromLibrary(box.instance))
+          group.appendChild(toggle(ctx,path,false,placed.width-26,8));
         // Pins of one node share their spine, so a followed or changed link
         // is drawn over the quiet ones rather than under them.
         // How far into the box a pin's label reaches, which is where its
@@ -464,20 +550,7 @@ const PFSchematic = (() => {
           } else group.append(wire,hit);
         }
         if(symbol){
-          const drawArt = (def, target, active, attrs = {}) => {
-            const art=svg("g",{...attrs,class:`symbol ${mark("instances",path)} ${active?"highlight":""}`});
-            for(const stroke of def.draw)
-              art.appendChild(svg("path",{d:stroke.d,class:stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:""}));
-            target.appendChild(art);
-          };
-          if (box.symbol.grouped) {
-            for (const part of box.symbol.parts.filter(part=>part.domain===domain)) {
-              const active = part.sockets.length <= 2 && part.sockets.some(socket=>socket.nets.some(net=>ctx.highlight.nets.has(net)));
-              drawArt({draw:part.extensions},group,active);
-              drawArt(part.def,group,active,{transform:`translate(${part.x},${part.y})`,
-                "data-symbol-part":part.domain,"data-symbol-name":part.symbol?.drawn ? part.symbol.name : ""});
-            }
-          } else drawArt(symbol,group,!!count && box.sockets.length <= 2);
+          paint(symbol,group,`${mark("instances",path)} ${count && box.sockets.length <= 2 ? "highlight" : ""}`);
           const caption=captionOf(box), label=placed.labels?.find(l=>l.id==="caption");
           const at={x:(label?.x ?? 0)+(label?.width ?? placed.width)/2, y:(label?.y ?? -40)+12};
           box.captionLines.forEach((line,i)=>{
@@ -545,7 +618,7 @@ const PFSchematic = (() => {
           row.appendChild(svg("title",{},`${text}\n${socket.nets.map(ctx.netLabel).join("\n")}`)); group.appendChild(row);
           if(!symbol && !box.junction) group.appendChild(svg("rect",{x:east?placed.width-4:0,y:y-12,width:4,height:24,class:`socket-bar ${active?"highlight":""}`}));
           if(symbol) {
-            const side=box.symbol.sides?.get(socket.id) || anchorSide(symbol,x,y);
+            const side=anchorSide(symbol,x,y);
             const label={WEST:{x:x+8,y:y-5,"text-anchor":"start"},EAST:{x:x-8,y:y-5,"text-anchor":"end"},
               NORTH:{x:x+7,y:y+13,"text-anchor":"start"},SOUTH:{x:x+7,y:y-7,"text-anchor":"start"}}[side];
             const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : text;
@@ -592,6 +665,26 @@ const PFSchematic = (() => {
       ctx.finish(ticket, {view: "schematic"});
     } catch(error) { if(!ctx.stale(ticket)) console.error(error); }
   }
-  return {render, paintWire, crossings};
+  // The one control that opens or closes one module's box in place. It
+  // changes what this sheet draws and nothing else: no selection, no file.
+  function toggle(ctx, path, open, x, y) {
+    const control=svg("g",{class:"frame-toggle","data-frame-toggle":path,"data-frame-open":String(open),
+      transform:`translate(${x},${y})`});
+    control.append(svg("rect",{width:18,height:18,class:"frame-toggle-box"}),
+      svg("path",{d:open?"M 5 9 H 13":"M 5 9 H 13 M 9 5 V 13",class:"frame-toggle-mark"}),
+      svg("title",{},`${open?"Close":"Open"} ${localName(path)} in place`));
+    control.setAttribute("aria-label",`${open?"Close":"Open"} ${path} in place`);
+    activate(control,event=>{event?.stopPropagation?.();ctx.toggleFrame(path);});
+    return control;
+  }
+  // A symbol's art, as every drawing paints it.
+  function paint(def, target, classes = "", attrs = {}) {
+    const art=svg("g",{...attrs,class:`symbol ${classes}`});
+    for(const stroke of def.draw)
+      art.appendChild(svg("path",{d:stroke.d,class:stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:""}));
+    target.appendChild(art);
+    return art;
+  }
+  return {render, arrange, paint, paintWire, crossings};
 })();
 if (typeof module !== "undefined") module.exports = PFSchematic;

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pf-ir", "crates/pf-aspects", "crates/pf-eval", "crates/pf-harness", "crates/pf-cabinet", "crates/pf-checks", "crates/pf-wiring", "crates/pf-build", "crates/pf-cli"]
+members = ["crates/pf-ir", "crates/pf-aspects", "crates/pf-eval", "crates/pf-harness", "crates/pf-cabinet", "crates/pf-system", "crates/pf-checks", "crates/pf-wiring", "crates/pf-build", "crates/pf-cli"]
 resolver = "2"
 
 [workspace.package]
@@ -12,6 +12,7 @@ pf-aspects = { path = "crates/pf-aspects" }
 pf-eval = { path = "crates/pf-eval" }
 pf-harness = { path = "crates/pf-harness" }
 pf-cabinet = { path = "crates/pf-cabinet" }
+pf-system = { path = "crates/pf-system" }
 pf-checks = { path = "crates/pf-checks" }
 pf-wiring = { path = "crates/pf-wiring" }
 pf-build = { path = "crates/pf-build" }

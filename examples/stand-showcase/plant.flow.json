@@ -1,0 +1,6 @@
+{
+  "fluidic": {
+    "direction": "right",
+    "chains": [["GN2-SUPPLY", "HV-001", "PR-100", "FV-201", "TK-100", "VV-202", "VENT"]]
+  }
+}

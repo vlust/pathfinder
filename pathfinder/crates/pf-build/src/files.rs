@@ -37,6 +37,10 @@ pub struct Layouts {
     /// a measured length, a parameter database. Kept with the build.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inputs: BTreeMap<String, Input>,
+    /// The placement hints beside each sheet that has them: the flow its
+    /// Schematic is arranged in ([`crate::flow`]). Input, like a layout.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flows: BTreeMap<String, crate::flow::Flow>,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
@@ -113,6 +117,7 @@ impl Layouts {
             && self.parts.is_empty()
             && self.locks.is_empty()
             && self.inputs.is_empty()
+            && self.flows.is_empty()
     }
 }
 
@@ -125,6 +130,9 @@ pub enum AssemblyCrate {
     Harness,
     /// `pf-cabinet`: a cabinet on its panel.
     Cabinet,
+    /// `pf-system`: a system's top level, as bodies and parts joined by
+    /// runs.
+    System,
 }
 
 impl AssemblyCrate {
@@ -133,23 +141,29 @@ impl AssemblyCrate {
         match kind {
             AssemblyKind::Harness => Some(Self::Harness),
             AssemblyKind::Cabinet => Some(Self::Cabinet),
-            // A board, a skid and a system have no crate and no layout yet.
+            AssemblyKind::System => Some(Self::System),
+            // A board and a skid have no crate and no layout yet.
             _ => None,
         }
     }
 
-    /// The file it reads beside an assembly's sheet.
-    pub fn file_suffix(self) -> &'static str {
+    /// The file it reads beside an assembly's sheet, if it reads one.
+    pub fn file_suffix(self) -> Option<&'static str> {
         match self {
-            Self::Harness => pf_harness::FILE_SUFFIX,
-            Self::Cabinet => pf_cabinet::FILE_SUFFIX,
+            Self::Harness => Some(pf_harness::FILE_SUFFIX),
+            Self::Cabinet => Some(pf_cabinet::FILE_SUFFIX),
+            Self::System => None,
         }
     }
 }
 
 /// The files a build reads beside a sheet, by their suffix: what a watch
 /// has to watch besides the sheets.
-pub const READS: [&str; 2] = [pf_harness::FILE_SUFFIX, pf_cabinet::FILE_SUFFIX];
+pub const READS: [&str; 3] = [
+    pf_harness::FILE_SUFFIX,
+    pf_cabinet::FILE_SUFFIX,
+    crate::flow::FILE_SUFFIX,
+];
 
 /// The kind a module states, if it states one.
 pub(crate) fn kind_of(instance: &pf_ir::Instance) -> Option<AssemblyKind> {
@@ -204,7 +218,7 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
         let kind = kind_of(module);
         let wanted = kind
             .and_then(AssemblyCrate::of)
-            .map(AssemblyCrate::file_suffix);
+            .and_then(AssemblyCrate::file_suffix);
         for suffix in [pf_harness::FILE_SUFFIX, pf_cabinet::FILE_SUFFIX] {
             let Some((sheet, file)) = beside(module, suffix).filter(|_| wanted != Some(suffix))
             else {
@@ -249,6 +263,25 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
             })?;
             layouts.parts.extend(parts);
             slot.insert(layout);
+        }
+    }
+    // Any sheet may have hints for its Schematic: whatever its kind, its
+    // drawing is derived.
+    for module in (design.instances.iter()).filter(|i| i.kind == pf_ir::InstanceKind::Module) {
+        let Some((sheet, file)) = beside(module, crate::flow::FILE_SUFFIX) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(slot) = layouts.flows.entry(sheet.clone())
+        {
+            let children: std::collections::BTreeSet<&str> = (design.instances.iter())
+                .filter(|i| i.parent.as_deref() == Some(module.path.as_str()))
+                .map(|i| i.name())
+                .collect();
+            let name = file.display().to_string();
+            let flow = read(&file)
+                .and_then(|text| crate::flow::read(&name, &text, &sheet, &children))
+                .map_err(BuildError::Flow)?;
+            slot.insert(flow);
         }
     }
     for module in design

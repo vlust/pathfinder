@@ -183,6 +183,16 @@ const PFInspector = (() => {
       return node;
     }));
   }
+  // A thing's type, where the project's libraries define it, opens that type
+  // in the Library view with one click.
+  function typeLink(ctx, record) {
+    const key = record?.type;
+    if (!key || !PFLibrary.known(key)) return;
+    const line = $("identity").querySelector('[data-line="type"]');
+    const link = button(line.textContent || key, () => ctx.openLibrary(key), "link identity-type");
+    link.dataset.libraryOpen = key; link.title = `${key} in the Library`;
+    line.replaceChildren(link);
+  }
   const facts = (...values) => values.filter(Boolean).join(" · ");
   // An instance's own attribute values, as values: a colour by its code, a
   // quantity with its unit. Its tag is said only where it is not its name;
@@ -460,6 +470,7 @@ const PFInspector = (() => {
     const idx = ctx.merged, path = record.path, identityOf = PF.identity(record);
     identity({name: localName(path), type: identityOf.type, parent: record.parent, purpose: identityOf.purpose,
       attributes: attributeValues(record)});
+    typeLink(ctx, record);
     picture(ctx, record, true);
     const face = faceOf(idx, record), ports = face ? face.ports : portsOf(idx, record);
     const connections = !ports.length ? {} : {fill: panel => {
@@ -490,6 +501,7 @@ const PFInspector = (() => {
     const idx = ctx.merged, path = record.path, identityOf = PF.identity(record);
     identity({name: localName(path), type: identityOf.type, parent: record.parent, purpose: identityOf.purpose,
       attributes: facts(contents(idx, path), attributeValues(record))});
+    typeLink(ctx, record);
     picture(ctx, null, false);
     const declared = Object.entries(record.aspects?.["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
     const fields = declared.flatMap(([name, io]) => io.fields || Object.keys(record.io || {}).filter(field =>
@@ -566,6 +578,7 @@ const PFInspector = (() => {
     const part = record.aspects?.part || {};
     identity({name: localName(path), type: facts("Cable", [part.manufacturer, part.mpn].filter(Boolean).join(" ")), parent: record.parent, purpose: PF.identity(record).purpose,
       attributes: attributeValues(record)});
+    typeLink(ctx, record);
     picture(ctx, null, false);
     const ids = [...(idx.cables.get(path) || [])].sort(byDesignator(idx));
     const connections = ids.length ? {fill: panel => panel.appendChild(table(CONNECTION_TABLE,

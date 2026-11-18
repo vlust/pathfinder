@@ -300,6 +300,8 @@ Presentation(kind = "skid", symbol = Box(**{"in": "feed"}))
         ("symbol(\"s\", size = (1, 1), draw = [{\"d\": \"M 0 0\", \"fill\": \"red\"}], anchors = {})", "unknown fill \"red\""),
         ("symbol(\"s\", size = (1, 1), draw = [\"M 0 0\"], anchors = {\"a\": (2, 0)})", "anchor a lies outside"),
         ("symbol(\"s\", size = (1, 1), draw = [\"M 0 0\"], anchors = {}, doc = \" \")", "symbol doc must not be empty"),
+        ("symbol(\"s\", size = (4, 4), draw = [\"M 0 0\"], anchors = {}, cables = {\"c\": (2, 2)})", "cable anchor c must lie on the symbol's border"),
+        ("symbol(\"s\", size = (4, 4), draw = [\"M 0 0\"], anchors = {}, cables = [(2, 0)])", "cables must be a dictionary of at most 8 points"),
         ("representation(\"r\", kind = \"photo\", size = (1, 1), draw = [\"M 0 0\"])", "unknown view kind \"photo\""),
         ("representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"], regions = {\"1\": {}})", "needs exactly one of circle or rect"),
         ("representation(\"r\", kind = \"footprint\", size = (1, 1), draw = [\"M 0 0\"], regions = {\"1\": {\"circle\": (0, 0, 1), \"side\": 1}})", "undeclared field \"side\""),
@@ -777,4 +779,41 @@ fn a_boundary_with_several_ports_inside_is_a_set_and_the_plug_is_the_one_that_ma
         .unwrap();
     assert_eq!(cabinet.inside, board[1].inside);
     assert!(cabinet.outside.is_empty());
+}
+
+#[test]
+fn a_symbol_states_where_a_cable_lands_on_it() {
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/symbols.star", "SolenoidValve", "Transmitter", "Valve", "Coil")
+V = ComponentType("test.Valve", pins = ["A1", "A2"], ports = ["a", "b"],
+    symbol = {"fluidic": SolenoidValve, "electrical": Coil})
+V("V1")
+"#,
+    );
+    let record = &graph.types["test.Valve"];
+    assert_eq!(
+        record["symbols"]["pf.valve.solenoid"]["cables"],
+        json!({"coil": [60, 0]})
+    );
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/symbols.star", "Transmitter", "Valve")
+T = ComponentType("test.T", ports = ["process"], symbol = Transmitter)
+P = ComponentType("test.P", ports = ["a", "b"], symbol = Valve)
+T("T1")
+P("P1")
+"#,
+    );
+    assert_eq!(
+        graph.types["test.T"]["symbols"]["pf.transmitter"]["cables"],
+        json!({"signal": [52, 0]})
+    );
+    // A symbol that states none says nothing about cables: the drawing takes
+    // them on its outline.
+    assert!(graph.types["test.P"]["symbols"]["pf.valve"]
+        .get("cables")
+        .is_none());
 }

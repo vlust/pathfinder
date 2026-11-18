@@ -1,20 +1,20 @@
 /* The Layout view: which physical objects are here, where, and how they connect.
  *
  * Layout is a question, not a drawing. A harness answers it with its authored
- * loom, a scope whose equipment declares external access answers it with an
- * interconnection overview, a cabinet with a measured layout answers it at
- * scale, and a scope with nothing recorded answers it by saying so. This module decides which representation applies and hands the
+ * loom, a cabinet with a measured layout answers it at scale, a system with
+ * its interconnect drawing, and a scope with nothing recorded answers it by
+ * saying so. This module decides which representation applies and hands the
  * sheet to it; it never decides whether the question may be asked, because a
  * scope with no layout file still has hardware somewhere.
  *
- * Nothing on the overview is measured. It arranges equipment so its boundaries
- * can be read and clicked; no distance there is a length, and two marks near
- * each other assert nothing about what is joined to what.
+ * Nothing on the interconnect drawing is measured. Its process parts stand
+ * as on the P&ID, which is the picture of that hardware until a skid has
+ * real positions; no distance there is a length.
  */
 const PFLayout = (() => {
   const {svg, activate, short, localName, CHANGES, said, ticks} = PFUI;
   const elk = new ELK();
-  const HEADER = 62, ROW = 36, TAB = 13, GAP = 18, BRANCH = 9;
+  const HEADER = 62, ROW = 36, TAB = 13;
 
   // What this scope can show physically, and what it cannot. `unavailable` is a
   // statement about the recorded data, never about the reader's right to ask:
@@ -67,33 +67,15 @@ const PFLayout = (() => {
     if (instance.aspects?.assembly?.kind === "harness")
       return {provider: "none", availability: "unavailable", label: "No formboard recorded",
         reason: `No formboard is authored for ${localName(scope)}.`};
-    // What physically stands here and what runs between it. A scope with
-    // nothing to connect has no interconnections to show.
-    const plan = PF.interconnect(ctx.merged, scope);
-    if (plan.carriers.length || plan.bodies.some(body => body.access.length)) {
-      // A boundary nobody declared is a gap in the record, not a reason to
-      // leave the equipment out: it is drawn, and the gap is counted.
-      const undeclared = plan.carriers.some(carrier => carrier.ends.some(end => !end.access && !end.landed));
-      return {provider: "interconnections", availability: undeclared ? "partial" : "ready",
-        label: "System interconnections · schematic arrangement", plan};
-    }
+    // A system's top level, as pf-system derived it: what stands here and
+    // what runs between it.
+    const system = ctx.merged.systems.get(scope);
+    if (system) return {provider: "interconnections", availability: "ready",
+      label: "Interconnect drawing", system};
     // With nothing to draw, words are the only channel left. They say what is
     // missing and stop there.
     return {provider: "none", availability: "unavailable", label: "No layout recorded",
-      reason: plan.bodies.length
-        ? `No layout is authored for ${localName(scope)}, and nothing it contains declares how it is connected or reached from outside.`
-        : `No layout is authored for ${localName(scope)}.`};
-  }
-
-  // The connection domains an access reaches, read from the nets its ports
-  // are actually on. A boundary is never given a domain by its name.
-  function accessDomains(ctx, access) {
-    const domains = new Set();
-    for (const one of access.ports) {
-      const domain = one.net && ctx.merged.nets.get(one.net)?.domain;
-      if (domain) domains.add(domain);
-    }
-    return domains;
+      reason: `No layout is authored for ${localName(scope)}.`};
   }
 
   function render(ctx, ticket) {
@@ -109,131 +91,300 @@ const PFLayout = (() => {
     ctx.finish(ticket, {view: "layout", provider: chosen.provider, availability: chosen.availability});
   }
 
-  // Equipment, and the carriers that run between it. A harness is drawn as the
-  // connection it physically is, thick enough to read as a bundle and openable
-  // in place; what it contains stays inside it until you go in.
+  // How a drawing is turned so one of its anchors faces a direction: each
+  // maps a point of a w by h drawing, an outward direction, and gives the
+  // SVG matrix. The first that turns an attached part's anchor to face its
+  // host's is the one used, so a part is turned only when it has to be.
+  const TURNS = [
+    {point: ([x, y]) => [x, y], dir: ([dx, dy]) => [dx, dy], size: (w, h) => [w, h], matrix: () => "matrix(1 0 0 1 0 0)"},
+    {point: ([x, y], w) => [w - x, y], dir: ([dx, dy]) => [-dx, dy], size: (w, h) => [w, h], matrix: w => `matrix(-1 0 0 1 ${w} 0)`},
+    {point: ([x, y], w, h) => [x, h - y], dir: ([dx, dy]) => [dx, -dy], size: (w, h) => [w, h], matrix: (w, h) => `matrix(1 0 0 -1 0 ${h})`},
+    {point: ([x, y], w, h) => [w - x, h - y], dir: ([dx, dy]) => [-dx, -dy], size: (w, h) => [w, h], matrix: (w, h) => `matrix(-1 0 0 -1 ${w} ${h})`},
+    {point: ([x, y], w, h) => [h - y, x], dir: ([dx, dy]) => [-dy, dx], size: (w, h) => [h, w], matrix: (w, h) => `matrix(0 1 -1 0 ${h} 0)`},
+    {point: ([x, y], w) => [y, w - x], dir: ([dx, dy]) => [dy, -dx], size: (w, h) => [h, w], matrix: w => `matrix(0 -1 1 0 0 ${w})`},
+  ];
+  const OUTWARD = {WEST: [-1, 0], EAST: [1, 0], NORTH: [0, -1], SOUTH: [0, 1]};
+  const sideOf = ([dx, dy]) => dx < 0 ? "WEST" : dx > 0 ? "EAST" : dy < 0 ? "NORTH" : "SOUTH";
+
+  // Where a cable lands on a symbol: the cable anchor it states, or else the
+  // middle of its outline's top edge. A symbol needs no second drawing to
+  // take a cable.
+  function cablePoint(def) {
+    const stated = Object.values(def.cables || {})[0];
+    return stated ? {at: stated, stated: true} : {at: [def.width / 2, 0], stated: false};
+  }
+
+  // What the drawing is made of, read from the derived system and from the
+  // P&ID's symbols: nothing here decides where a run lands or what folds.
   //
-  // The layouter arranges this the way it arranges a schematic. That makes the
-  // sheet readable and nothing more: no distance on it is a length, and two
-  // routes crossing join nothing.
-  async function interconnections(ctx, ticket, chosen) {
-    const canvas = PFUI.$("canvas"), merged = ctx.merged, plan = chosen.plan;
-    // Routes carry their own label and their ends carry access marks, so the
-    // arrangement needs room between bodies rather than the tight packing a
-    // schematic wants.
-    const graph = {id: "layout", layoutOptions: {"elk.algorithm": "layered",
-      "elk.direction": "RIGHT", "elk.spacing.nodeNode": "80",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "190", "elk.edgeRouting": "ORTHOGONAL",
-      "elk.spacing.edgeNode": "34", "elk.spacing.edgeEdge": "22",
-      "elk.layered.spacing.edgeNodeBetweenLayers": "44",
-      "elk.layered.spacing.edgeEdgeBetweenLayers": "22",
-      "elk.edgeLabels.placement": "CENTER", "elk.spacing.edgeLabel": "10",
-      "elk.padding": "[top=48,left=48,bottom=48,right=48]"},
-      children: [], edges: []};
-    const bodyOf = new Map(plan.bodies.map(body => [body.id, body]));
-    const landingsOf = access => (plan.facing.get(access.id) || []).filter(item => !item.own);
-    // Two connectors drawn face to face only where the graph derived that they
-    // mate; two declared connectors sharing nets are not, on their own, a pair.
-    const paired = (access, end) => PF.mated(ctx.merged, access, end.access);
-    const clearance = access => landingsOf(access).some(({end}) => !paired(access, end)) ? GAP : 0;
-    // Two bodies plugged straight into each other are one thing to arrange:
-    // a single node holding both boxes side by side, one plug's length apart,
-    // so their mated halves meet at a wall exactly as a carrier's plug meets a
-    // receptacle. Their joined boundaries take the first rows on the facing
-    // walls, in the same order on both, and everything else they expose goes
-    // on their outer walls.
-    const {pairs, joined, unjoined} = pairUp(plan, landingsOf);
-    const pairOf = new Map(pairs.flatMap(pair => pair.bodies.map(id => [id, pair])));
-    const rowsOf = new Map(plan.bodies.map(body => [body.id, [
-      ...body.access.filter(one => joined.has(one.id)).sort((a, b) => joined.get(a.id).row - joined.get(b.id).row),
-      ...body.access.filter(one => !joined.has(one.id))]]));
-    const portFor = one => ({id: `access:${one.id}`, width: TAB + clearance(one), height: TAB,
-      labels: landingsOf(one).filter(({end}) => end.access).map(({end}) => {
-        const text = accessCaption(end.access, true);
-        return {id: `access-label:${end.access.id}`, text, width: text.length * 6.8, height: 14};
-      })});
-    const portOptions = {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW),
-      "elk.portLabels.placement": "OUTSIDE"};
-    for (const body of plan.bodies) {
-      const identity = PF.identity(body.instance);
-      const lines = [localName(body.id), identity.type];
-      const width = Math.max(190, ...lines.map(line => line.length * 8 + 28),
-        ...body.access.map(one => label(one).length * 6.2 + 40));
-      const height = Math.max(74, HEADER + body.access.length * ROW + 10);
-      body.width = width; body.height = height;
-      if (pairOf.has(body.id)) continue;
-      graph.children.push({id: body.id, width, height, layoutOptions: {...portOptions},
-        ports: rowsOf.get(body.id).map(portFor)});
+  // Each part with a symbol is drawn with it: its P&ID symbol, else its
+  // electrical one. A part attached to another is drawn with it as one unit,
+  // turned so its port's anchor meets the other's. Bodies, and parts with no
+  // symbol, are cards. Each run is one line, or one bundle that splits, with
+  // an end on every leg pf-system folded.
+  function planOf(idx, system) {
+    const symbols = new Map();
+    for (const domain of ["electrical", "fluidic"]) {
+      for (const box of PF.projectSchematic(idx, system.assembly, domain).boxes) {
+        if (!box.instance || box.boundary || !box.symbol?.drawn || !system.parts.includes(box.id)) continue;
+        const anchors = new Map();
+        for (const socket of box.sockets) for (const port of socket.ports)
+          anchors.set(port, box.symbol.def.anchors[box.symbol.anchors.get(socket.id)]);
+        // The P&ID's drawing wins: it is the picture of the hardware.
+        if (domain === "fluidic" || !symbols.has(box.id))
+          symbols.set(box.id, {def: box.symbol.def, name: box.symbol.name, anchors, domain});
+      }
     }
-    for (const pair of pairs) {
-      const [a, b] = pair.bodies.map(id => bodyOf.get(id));
-      graph.children.push({id: pair.id, width: a.width + TAB + b.width, height: Math.max(a.height, b.height),
-        layoutOptions: {...portOptions}, ports: [a, b].flatMap(body =>
-          rowsOf.get(body.id).filter(one => !joined.has(one.id)).map(portFor))});
+    const host = new Map((system.attached || []).filter(one => symbols.has(one.part) && symbols.has(one.to))
+      .map(one => [one.part, one]));
+    const root = path => { while (host.has(path)) path = host.get(path).to; return path; };
+    // Each unit: a symbol with what is attached to it, or a card.
+    const units = new Map();
+    const memberOf = new Map();
+    for (const path of system.parts.filter(path => symbols.has(path) && !host.has(path))) {
+      const shape = symbols.get(path);
+      const member = {path, shape, turn: TURNS[0], offset: [0, 0]};
+      units.set(path, {id: path, kind: "symbol", members: [member], ports: []});
+      memberOf.set(path, member);
     }
-    // Each run the carrier's own conductors make between two of its ends is one
-    // route. A branched harness is several runs of one harness, not a thing
-    // needing a body of its own: it is the connection, so it is drawn as one.
-    for (const carrier of plan.carriers) {
-      const endOf = new Map(carrier.ends.map(end => [end.id, end]));
-      // An end landed on nothing still has to be somewhere, so it gets a mark
-      // of its own. That is an end the design declares, not an invented hub.
-      for (const end of carrier.ends.filter(one => !one.at))
-        graph.children.push({id: `open:${end.id}`, width: 12, height: 12,
-          layoutOptions: {"elk.portConstraints": "FREE",
-            "elk.nodeLabels.placement": "OUTSIDE V_BOTTOM H_CENTER", "elk.spacing.labelNode": "8"},
-          labels: [openCaption(end)]});
-      // Only where the carrier leaves three or more ends common does the sheet
-      // need a point for them to meet. Choosing two of them to run a route
-      // between would state an order the design does not.
-      if (carrier.common)
-        graph.children.push({id: `branch:${carrier.id}`, width: BRANCH * 2, height: BRANCH * 2,
-          layoutOptions: {"elk.portConstraints": "FREE"},
-          ports: carrier.ends.map(end => ({id: `hub:${end.id}`, width: 6, height: 6}))});
-      carrier.runs.forEach((run, n) => {
-        const ends = run.ends.map(id => endOf.get(id)).filter(Boolean);
-        if (ends.length < 2) return;
-        if (ends.length === 2) {
-          graph.edges.push({id: `route:${carrier.id}#${n}`, carrier, run,
-            labels: [caption(carrier)],
-            sources: [endpointId(ends[0])], targets: [endpointId(ends[1])]});
-          return;
-        }
-        for (const end of ends) graph.edges.push({id: `route:${carrier.id}#${n}:${end.id}`,
-          carrier, run, sources: [`hub:${end.id}`], targets: [endpointId(end)]});
+    // Attached parts, nearest to their unit's root first.
+    const depth = path => { let n = 0; while (host.has(path)) { path = host.get(path).to; n++; } return n; };
+    for (const path of [...host.keys()].sort((a, b) => depth(a) - depth(b))) {
+      const one = host.get(path), on = memberOf.get(one.to);
+      if (!on) continue;
+      const shape = symbols.get(path), mine = shape.anchors.get(one.port), theirs = on.shape.anchors.get(one.at);
+      if (!mine || !theirs) continue;
+      const place = point => {
+        const [w, h] = [on.shape.def.width, on.shape.def.height], [x, y] = on.turn.point(point, w, h);
+        return [x + on.offset[0], y + on.offset[1]];
+      };
+      const facing = on.turn.dir(OUTWARD[PF.anchorSide(on.shape.def, ...theirs)]);
+      const own = OUTWARD[PF.anchorSide(shape.def, ...mine)];
+      const turn = TURNS.find(t => { const [dx, dy] = t.dir(own); return dx === -facing[0] && dy === -facing[1]; }) || TURNS[0];
+      const [w, h] = [shape.def.width, shape.def.height], at = place(theirs), turned = turn.point(mine, w, h);
+      const member = {path, shape, turn, offset: [at[0] - turned[0], at[1] - turned[1]], attached: one};
+      units.get(root(path)).members.push(member);
+      memberOf.set(path, member);
+    }
+    // A unit's frame is the box around its members, from its own origin.
+    for (const unit of units.values()) {
+      const corners = unit.members.flatMap(member => {
+        const [w, h] = member.turn.size(member.shape.def.width, member.shape.def.height);
+        return [[member.offset[0], member.offset[1]], [member.offset[0] + w, member.offset[1] + h]];
       });
+      const [left, top] = [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[1]))];
+      for (const member of unit.members) member.offset = [member.offset[0] - left, member.offset[1] - top];
+      unit.width = Math.max(...corners.map(c => c[0])) - left;
+      unit.height = Math.max(...corners.map(c => c[1])) - top;
     }
-    // ELK mutates its input, including edge sections. Each pass needs a fresh
-    // graph so the second routing cannot retain bends from the first.
-    // Let routing choose the side, then reserve the header and one row per
-    // exposed part. Fixed positions keep connector labels out of box titles.
+    // Where a point of a member's own drawing is in its unit, and which way
+    // it faces there.
+    const inUnit = (member, point) => {
+      const [w, h] = [member.shape.def.width, member.shape.def.height], [x, y] = member.turn.point(point, w, h);
+      return {at: [x + member.offset[0], y + member.offset[1]],
+        outward: member.turn.dir(OUTWARD[PF.anchorSide(member.shape.def, ...point)])};
+    };
+    for (const unit of units.values()) for (const member of unit.members) {
+      member.anchors = new Map([...member.shape.anchors].map(([port, point]) => [port, inUnit(member, point).at]));
+      const cable = cablePoint(member.shape.def);
+      member.cable = {...inUnit(member, cable.at), stated: cable.stated};
+    }
+    // A body is drawn with every connector it is reached at, whether a run
+    // lands on it or not.
+    for (const body of system.bodies)
+      if (idx.instances.has(body.path)) units.set(body.path, {id: body.path, kind: "body", body,
+        ports: body.connectors.map(connector => ({id: `conn:${connector}`, connector, legs: []}))});
+    for (const path of system.parts.filter(path => !memberOf.has(path) && idx.instances.has(path)))
+      units.set(path, {id: path, kind: "card", ports: []});
+    const unitOf = path => units.get(memberOf.has(path) ? root(path) : path);
+
+    // One line per run of two legs, a bundle for more; an end on every leg,
+    // landing where the leg is.
+    const lines = system.runs.map(run => {
+      const ends = run.legs.map((leg, n) => {
+        const id = `port:${run.id}#${n}`;
+        if (!leg.on) {
+          const open = {id: `open:${run.id}#${n}`, kind: "open", leg, run, ports: [{id}]};
+          units.set(open.id, open);
+          return {id, leg, unit: open.id};
+        }
+        const unit = unitOf(leg.on);
+        if (!unit) return null;
+        const member = memberOf.get(leg.on);
+        if (unit.kind === "symbol" && member) {
+          // A pipe lands on the anchor of the port it is on; anything else
+          // lands where the symbol takes a cable.
+          const point = run.kind === "pipe" && leg.ports?.length
+            ? {at: member.anchors.get(leg.ports[0]), outward: inUnit(member, member.shape.anchors.get(leg.ports[0])).outward}
+            : member.cable;
+          if (!point.at) return null;
+          unit.ports.push({id, at: point.at, outward: point.outward});
+          return {id, leg, unit: unit.id, member: member.path, anchor: point.at};
+        }
+        // A leg mated to a body's connector lands on that connector.
+        const mated = leg.connector && unit.ports.find(port => port.connector === leg.connector);
+        if (mated) { mated.legs.push({leg, run}); return {id: mated.id, leg, unit: unit.id}; }
+        unit.ports.push({id, leg, run});
+        return {id, leg, unit: unit.id};
+      }).filter(Boolean);
+      // A run of two legs is one line between them. A bundle of more leaves
+      // from where pf-system says it does: its legs there meet at a point
+      // beside that body, and from there it runs on to every other leg, so
+      // it reads as the bundle it is, one trunk that splits. The point is
+      // laid out and not drawn.
+      if (ends.length < 3) return {run, ends, pairs: ends.length === 2 ? [[ends[0], ends[1]]] : []};
+      const from = ends.filter(end => end.leg.on && end.leg.on === run.from);
+      const sources = from.length ? from : ends.slice(0, 1);
+      const split = {id: `split:${run.id}`, kind: "split", run, near: sources[0].unit, ports: []};
+      units.set(split.id, split);
+      const point = name => { const port = {id: `${split.id}@${name}`}; split.ports.push(port); return {id: port.id, unit: split.id}; };
+      const pairs = [...sources.map(source => [source, point("in")]),
+        ...ends.filter(end => !sources.includes(end)).map(target => [point("out"), target])];
+      return {run, ends, pairs};
+    });
+    return {units, lines, memberOf};
+  }
+
+  // The interconnect drawing of a system: its process parts with their P&ID
+  // symbols, standing in the order and direction they stand on the P&ID; its
+  // bodies, with a mark where each leg of a run lands; and one line per cable
+  // or pipe and one bundle per harness, as pf-system derived and folded
+  // them. Nothing on it is measured, and two marks near each other join
+  // nothing.
+  async function interconnections(ctx, ticket, chosen) {
+    const idx = ctx.merged, system = chosen.system, scope = ctx.scope;
+    const plan = planOf(idx, system);
+    // The P&ID's arrangement seeds the layout: the layouter keeps the order
+    // of what it is given, so the process parts stand as they stand there.
+    const pid = PF.projectSchematic(idx, scope, "fluidic");
+    // It follows the sheet's fluidic hints, as the P&ID does.
+    const seated = pid.boxes.length ? await PFSchematic.arrange(idx, pid, scope).catch(() => null) : null;
+    if (ctx.stale(ticket)) return;
+    const seats = new Map((seated?.layout.children || []).map(node => [node.id, node]));
+    const seat = new Map();
+    for (const unit of plan.units.values()) {
+      const at = unit.kind === "symbol" && seats.get(unit.id);
+      if (at) seat.set(unit.id, [at.x + at.width / 2, at.y + at.height / 2]);
+    }
+    const below = Math.max(0, ...[...seats.values()].map(node => node.y + node.height)) + 260;
+    // Everything else stands below them, under what it is joined to.
+    const neighbours = new Map();
+    for (const line of plan.lines) {
+      // A run's legs are neighbours; the point a bundle splits at is seated
+      // from the body it leaves, below.
+      const ids = [...new Set(line.ends.map(end => end.unit))];
+      for (const id of ids) neighbours.set(id, [...(neighbours.get(id) || []), ...ids.filter(other => other !== id)]);
+    }
+    // A body a run leaves stands before where the run goes, in the flow.
+    const leaves = new Map();
+    for (const line of plan.lines) for (const end of line.ends)
+      if (end.leg.on && end.leg.on === line.run.from && plan.units.get(end.unit)?.kind === "body")
+      leaves.set(end.unit, [...(leaves.get(end.unit) || []), ...line.ends.filter(other => other.unit !== end.unit).map(other => other.unit)]);
+    for (let pass = 0; pass < 4; pass++) for (const unit of plan.units.values()) {
+      if (seat.has(unit.id)) continue;
+      // A bundle splits between the body it leaves and where it goes.
+      if (unit.kind === "split") {
+        const near = seat.get(unit.near), far = (neighbours.get(unit.near) || []).map(id => seat.get(id)).filter(Boolean);
+        if (near && far.length) seat.set(unit.id, [(near[0] + Math.min(...far.map(at => at[0]))) / 2, near[1]]);
+        continue;
+      }
+      const known = (neighbours.get(unit.id) || []).map(id => seat.get(id)).filter(Boolean);
+      if (!known.length) continue;
+      const ahead = (leaves.get(unit.id) || []).map(id => seat.get(id)).filter(Boolean);
+      const x = ahead.length && ahead.length === known.length ? Math.min(...ahead.map(at => at[0])) - 360
+        : known.reduce((sum, at) => sum + at[0], 0) / known.length;
+      const y = unit.kind === "open" ? known.reduce((sum, at) => sum + at[1], 0) / known.length : below;
+      seat.set(unit.id, [x, y]);
+    }
+    let spare = Math.max(0, ...[...seat.values()].map(at => at[0])) + 240;
+    for (const unit of plan.units.values()) if (!seat.has(unit.id)) { seat.set(unit.id, [spare, below]); spare += 240; }
+
+    const graph = {id: "layout", layoutOptions: {"elk.algorithm": "layered", "elk.direction": "RIGHT",
+      "elk.layered.layering.strategy": "INTERACTIVE", "elk.layered.crossingMinimization.strategy": "INTERACTIVE",
+      "elk.layered.cycleBreaking.strategy": "INTERACTIVE",
+      "elk.spacing.nodeNode": "60", "elk.layered.spacing.nodeNodeBetweenLayers": "120",
+      "elk.edgeRouting": "ORTHOGONAL", "elk.spacing.edgeNode": "30", "elk.spacing.edgeEdge": "18",
+      "elk.edgeLabels.placement": "CENTER", "elk.padding": "[top=60,left=48,bottom=48,right=48]"},
+      children: [], edges: []};
+    const cards = [];
+    for (const unit of plan.units.values()) {
+      const [cx, cy] = seat.get(unit.id);
+      if (unit.kind === "symbol") {
+        // Each port stands on the frame where its anchor faces out of it; a
+        // stub runs in from there to an anchor inside the frame.
+        const ports = unit.ports.map(port => {
+          const side = sideOf(port.outward), [x, y] = port.at;
+          const edge = {WEST: [0, y], EAST: [unit.width, y], NORTH: [x, 0], SOUTH: [x, unit.height]}[side];
+          port.edge = edge;
+          return {id: port.id, width: 6, height: 6, x: edge[0] - 3, y: edge[1] - 3, layoutOptions: {"elk.port.side": side}};
+        });
+        const captions = captionLines(idx, unit.members[0].path);
+        graph.children.push({id: unit.id, x: cx - unit.width / 2, y: cy - unit.height / 2, width: unit.width, height: unit.height,
+          layoutOptions: {"elk.portConstraints": "FIXED_POS", "elk.nodeLabels.placement": "OUTSIDE V_TOP H_CENTER",
+            "elk.spacing.labelNode": "10"}, ports,
+          labels: [{id: "caption", text: captions.join("\n"), width: Math.max(...captions.map(line => line.length)) * 7.4,
+            height: captions.length * 15 + 2}]});
+      } else if (unit.kind === "body" || unit.kind === "card") {
+        const lines = captionLines(idx, unit.id);
+        const width = Math.max(190, ...lines.map(line => line.length * 8 + 28),
+          ...unit.ports.map(port => portName(idx, port).length * 6.4 + 48));
+        unit.width = width; unit.height = Math.max(74, HEADER + unit.ports.length * ROW);
+        graph.children.push({id: unit.id, x: cx - width / 2, y: cy - unit.height / 2, width, height: unit.height,
+          layoutOptions: {"elk.portConstraints": "FREE", "elk.spacing.portPort": String(ROW)},
+          ports: unit.ports.map(port => ({id: port.id, width: TAB, height: TAB}))});
+        cards.push(unit);
+      } else if (unit.kind === "split") {
+        // One port in and one out: the router joins every line at each.
+        unit.width = unit.height = 4;
+        graph.children.push({id: unit.id, x: cx - 2, y: cy - 2, width: 4, height: 4,
+          layoutOptions: {"elk.portConstraints": "FIXED_SIDE"},
+          ports: unit.ports.filter((port, n, all) => all.findIndex(one => one.id === port.id) === n)
+            .map(port => ({id: port.id, width: 1, height: 1,
+              layoutOptions: {"elk.port.side": port.id.endsWith("@in") ? "WEST" : "EAST"}}))});
+      } else {
+        unit.width = unit.height = 14;
+        graph.children.push({id: unit.id, x: cx - 7, y: cy - 7, width: 14, height: 14,
+          layoutOptions: {"elk.portConstraints": "FREE", "elk.nodeLabels.placement": "OUTSIDE V_BOTTOM H_CENTER",
+            "elk.spacing.labelNode": "8"},
+          ports: unit.ports.map(port => ({id: port.id, width: 6, height: 6})),
+          labels: [{id: "caption", text: unit.leg.io, width: unit.leg.io.length * 6.4, height: 13}]});
+      }
+    }
+    for (const line of plan.lines) {
+      const text = lineLabel(idx, line.run);
+      const label = {id: `label:${line.run.id}`, text, width: text.length * 6.2, height: 13};
+      // A line's name rides on it; a bundle's is written where it splits.
+      line.pairs.forEach(([a, b], n) => graph.edges.push({id: `line:${line.run.id}#${n}`, sources: [a.id], targets: [b.id],
+        ...(n === 0 && line.pairs.length === 1 ? {labels: [label]} : {})}));
+    }
+    // A card's marks stand in rows under its head, on the side the layouter
+    // turned each to: it is laid out once to learn the sides, and again with
+    // the rows fixed. ELK changes what it is given, so each pass has a copy.
     const sided = await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
-    if (!sided.error) for (const node of graph.children.filter(one => bodyOf.has(one.id) && one.ports.length)) {
-      const arranged = sided.children.find(one => one.id === node.id);
-      node.layoutOptions["elk.portConstraints"] = "FIXED_POS";
-      node.ports.forEach((port, index) => {
-        const previous = arranged.ports.find(one => one.id === port.id);
-        port.x = previous.x > node.width / 2 ? node.width : -port.width;
-        port.y = HEADER + index * ROW;
-      });
-    }
-    // A pair turns whichever way leaves more of each body's other boundaries
-    // on the side the routing wanted them; its joined face is then fixed.
-    if (!sided.error) for (const pair of pairs) {
-      const node = graph.children.find(one => one.id === pair.id);
-      const arranged = sided.children.find(one => one.id === pair.id);
-      const east = id => arranged.ports.find(one => one.id === id).x > arranged.width / 2;
-      const lean = pair.bodies.reduce((sum, body, side) => sum + rowsOf.get(body)
-        .filter(one => !joined.has(one.id)).reduce((votes, one) =>
-          votes + (east(`access:${one.id}`) === (side === 1) ? 1 : -1), 0), 0);
-      if (lean < 0) pair.bodies.reverse();
+    // Each mark faces where the other end of its line stands.
+    const centre = new Map((sided.children || []).map(node => [node.id, node.x + node.width / 2]));
+    const towards = new Map();
+    for (const line of plan.lines) for (const [a, b] of line.pairs) for (const [own, other] of [[a, b], [b, a]])
+      towards.set(own.id, [...(towards.get(own.id) || []), other.unit]);
+    if (!sided.error) for (const unit of cards) {
+      const node = graph.children.find(one => one.id === unit.id), arranged = sided.children.find(one => one.id === unit.id);
+      const east = port => {
+        const xs = (towards.get(port.id) || []).map(id => centre.get(id)).filter(x => x !== undefined);
+        if (xs.length) return xs.reduce((sum, x) => sum + x, 0) / xs.length > centre.get(unit.id);
+        const at = arranged.ports.find(one => one.id === port.id); return at.x + at.width / 2 > arranged.width / 2;
+      };
+      const rows = {west: 0, east: 0};
       node.layoutOptions["elk.portConstraints"] = "FIXED_POS";
       for (const port of node.ports) {
-        const body = pair.bodies.find(id => rowsOf.get(id).some(one => `access:${one.id}` === port.id));
-        port.x = body === pair.bodies[0] ? -port.width : node.width;
-        port.y = HEADER + rowsOf.get(body).findIndex(one => `access:${one.id}` === port.id) * ROW;
+        const side = east(port) ? "east" : "west", row = rows[side]++;
+        // A connector a run is plugged into has the plug standing out of
+        // the wall; the line ends at the plug's back.
+        const plugged = unit.ports.find(one => one.id === port.id)?.legs?.length ? TAB : 2;
+        Object.assign(port, {width: plugged, x: side === "east" ? node.width : -plugged, y: HEADER + row * ROW - TAB / 2,
+          layoutOptions: {"elk.port.side": side === "east" ? "EAST" : "WEST"}});
       }
+      node.height = unit.height = Math.max(74, HEADER + Math.max(rows.west, rows.east) * ROW);
     }
     const laid = sided.error ? sided : await elk.layout(structuredClone(graph)).catch(error => ({error}));
     if (ctx.stale(ticket)) return;
@@ -242,296 +393,212 @@ const PFLayout = (() => {
       ctx.finish(ticket, {view: "layout", provider: "interconnections", availability: "error"});
       return;
     }
+    draw(ctx, plan, laid, system);
+    ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
+    ctx.finish(ticket, {view: "layout", provider: "interconnections", availability: chosen.availability,
+      runs: String(plan.lines.length)});
+  }
+
+  // What a part or a body is called above its drawing.
+  const captionLines = (idx, path) => [short(localName(path), 28), PF.identity(idx.instances.get(path)).type];
+  // What a line says: a run's designator, and a pipe's size beside it.
+  const lineLabel = (idx, run) => run.kind === "pipe" || run.kind === "conductor"
+    ? PF.connectionLabel(idx, run.id) : run.designator;
+  // What a leg is called where it lands on a body: the connector it is
+  // mated to, or the leads.
+  const placeName = (idx, leg) => leg?.connector ? localName(leg.connector)
+    : `${leg?.ports?.length || 0} lead${leg?.ports?.length === 1 ? "" : "s"}`;
+  // What a place on a card is called: its connector, or the leads there.
+  const portName = (idx, port) => port.connector ? localName(port.connector) : placeName(idx, port.leg);
+  // A run is a cable or a harness, which is hardware, or one connection.
+  const pickRun = (ctx, run) => ctx.pick(run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances", run.id);
+  const runChosen = (ctx, run) => ctx.selected.id === run.id &&
+    ctx.selected.kind === (run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances");
+
+  function draw(ctx, plan, laid, system) {
+    const canvas = PFUI.$("canvas"), idx = ctx.merged;
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `System interconnections of ${ctx.scope}`);
     const placed = new Map(laid.children.map(node => [node.id, node]));
-    // Each body of a pair is drawn as any other body is, from its own box and
-    // its own ports; only where it stands was decided together.
-    for (const pair of pairs) {
-      const node = placed.get(pair.id);
-      if (!node) continue;
-      let x = node.x;
-      pair.bodies.forEach((id, side) => {
-        const body = bodyOf.get(id);
-        const ports = rowsOf.get(id).map((one, index) => {
-          if (joined.has(one.id)) return {id: `access:${one.id}`, x: side ? -TAB : body.width,
-            y: HEADER + index * ROW, width: TAB, height: TAB};
-          const port = node.ports.find(item => item.id === `access:${one.id}`);
-          return {...port, x: side ? body.width : -port.width};
-        });
-        placed.set(id, {id, x, y: node.y, width: body.width, height: body.height, ports});
-        x += body.width + TAB;
-      });
+    const portAt = new Map();
+    for (const node of laid.children) for (const port of node.ports || [])
+      portAt.set(port.id, [node.x + port.x + port.width / 2, node.y + port.y + port.height / 2]);
+    const stubs = new Map();
+    for (const unit of plan.units.values()) if (unit.kind === "symbol") {
+      const node = placed.get(unit.id);
+      for (const port of unit.ports) {
+        const at = [node.x + port.at[0], node.y + port.at[1]];
+        portAt.set(port.id, [node.x + port.edge[0], node.y + port.edge[1]]);
+        // A line ends on the anchor itself, through a stub where the anchor
+        // stands inside the unit's frame.
+        stubs.set(port.id, at);
+      }
     }
-
-    // Routes first, so the hardware they run between sits on top of them.
-    for (const edge of laid.edges || []) {
-      const {carrier, run} = graph.edges.find(one => one.id === edge.id);
-      // A bundle bends on a wider arc than a single conductor, as it does in
-      // the cabinet: the radius follows the weight of what is being bent.
-      const d = (edge.sections || []).map(section => PFUI.roundedPath(
-        [section.startPoint, ...(section.bendPoints || []), section.endPoint], 14)).join(" ");
-      if (!d) continue;
-      // Only the members this end actually carries count as followed. A trunk
-      // that carries none of them is not on the node being traced.
-      const followed = carries(ctx, run);
-      const state = ctx.mark("instances", carrier.id);
-      const chosen = isChosen(ctx, carrier);
-      const made = material(ctx, carrier);
-      const group = svg("g", {"data-carrier": carrier.id, "data-route": edge.id,
-        "data-carrier-material": made || "mixed",
-        class: `carrier ${carrier.kind} ${made} ${state} ${followed ? "carrying" : ""}` +
-          (chosen ? " selected" : "") + (followed || chosen ? " on-trace" : "")});
-      group.append(svg("path", {d, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
-      const hit = svg("path", {d, class: "carrier-hit"});
-      // A carrier is on several nodes, so choosing it highlights
-      // nothing and leaves a node being followed where it was; a
-      // double click enters it.
-      activate(hit, () => pickCarrier(ctx, carrier));
-      if (carrier.instance?.kind === "module") hit.dataset.open = carrier.id;
-      hit.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier)}`);
-      // A carrier's look says what it carries; its hover text says it in words.
-      const holds = carrier.kind === "harness" ? "Harness" : made ? PF.words({wiring: "electrical", pipe: "fluidic"}[made]).name : undefined;
-      group.append(hit, svg("title", {}, said(carrier.id, runLabel(carrier), holds, CHANGES[state])));
-      const placedLabel = (edge.labels || [])[0];
-      if (placedLabel) {
-        const text = svg("text", {x: placedLabel.x + placedLabel.width / 2,
-          y: placedLabel.y + placedLabel.height - 3, "text-anchor": "middle",
-          class: "carrier-label"}, placedLabel.text);
-        text.addEventListener("click", () => pickCarrier(ctx, carrier));
-        if (carrier.instance?.kind === "module") text.dataset.open = carrier.id;
+    // Lines first, so the hardware they run between sits on top of them.
+    // Where each line ends is kept, so the mark it ends at stands there.
+    const routes = new Map((laid.edges || []).map(edge => [edge.id, edge]));
+    const ends = new Map();
+    for (const line of plan.lines) {
+      const run = line.run;
+      const followed = run.connections.some(id => ctx.highlight.connections.has(id));
+      const chosen = runChosen(ctx, run), state = ctx.mark(run.kind === "pipe" || run.kind === "conductor" ? "connections" : "instances", run.id);
+      const group = svg("g", {"data-run": run.id, "data-run-kind": run.kind,
+        class: `run carrier ${run.kind === "pipe" ? "pipe" : run.kind === "harness" ? "harness" : "cable wiring"} ${state}` +
+          (followed ? " carrying" : "") + (chosen ? " selected" : "") + (followed || chosen ? " on-trace" : "")});
+      let caption = null;
+      const key = leg => !leg ? "" : leg.connector || leg.on || `open:${leg.io}`;
+      line.pairs.forEach(([from, to], n) => {
+        const route = routes.get(`line:${run.id}#${n}`);
+        if (!route) return;
+        for (const section of route.sections || []) {
+          const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint].map(p => [p.x, p.y]);
+          if (stubs.has(from.id)) points.unshift(stubs.get(from.id));
+          if (stubs.has(to.id)) points.push(stubs.get(to.id));
+          ends.set(from.id, points[0]); ends.set(to.id, points.at(-1));
+          const d = PFUI.roundedPath(points.map(([x, y]) => ({x, y})), run.kind === "harness" ? 14 : 8);
+          const attrs = {d, "data-leg": key(from.leg), "data-leg-to": key(to.leg),
+            "data-from": points[0].join(","), "data-to": points.at(-1).join(",")};
+          if (run.kind === "harness") group.append(svg("path", {...attrs, class: "carrier-casing"}), svg("path", {d, class: "carrier-fill"}));
+          else group.append(svg("path", {...attrs, class: `edge run-line ${run.kind === "pipe" ? "fluidic" : "electrical"}`}));
+          const hit = svg("path", {d, class: "carrier-hit"});
+          activate(hit, () => pickRun(ctx, run));
+          if (run.kind === "harness") hit.dataset.open = run.id;
+          hit.setAttribute("aria-label", `${run.designator}`);
+          group.appendChild(hit);
+        }
+        caption ||= route.labels?.[0];
+      });
+      if (caption) {
+        const text = svg("text", {x: caption.x + caption.width / 2, y: caption.y + caption.height - 3,
+          "text-anchor": "middle", class: "carrier-label"}, caption.text);
+        text.addEventListener("click", () => pickRun(ctx, run));
         group.appendChild(text);
       }
+      // What it is, and in words the domain its colour shows.
+      const domains = [...new Set(run.connections.map(id => idx.nets.get(idx.connections.get(id)?.net)?.domain).filter(Boolean))];
+      group.appendChild(svg("title", {}, said(run.designator, {harness: "Harness", cable: "Cable", pipe: "Pipe",
+        conductor: PF.connectionKind(idx.connections.get(run.id), idx)}[run.kind],
+        domains.map(domain => PF.words(domain).name).join(", ") || null, CHANGES[state])));
       canvas.appendChild(group);
     }
-
-    for (const carrier of plan.carriers.filter(one => one.common)) {
-      const node = placed.get(`branch:${carrier.id}`);
+    for (const unit of plan.units.values()) {
+      const node = placed.get(unit.id);
       if (!node) continue;
-      const selected = isChosen(ctx, carrier);
-      const x = node.x + node.width / 2, y = node.y + node.height / 2;
-      const group = svg("g", {"data-carrier-branch": carrier.id,
-        class: `carrier-branch-point ${carrier.kind} ${material(ctx, carrier)} ` +
-          `${ctx.mark("instances", carrier.id)} ${selected ? "selected on-trace" : ""}`});
-      // A ring, never a filled dot: the ends meet here on the sheet, and their
-      // meeting joins nothing. Where the bundle really divides is inside it.
-      const ring = svg("circle", {cx: x, cy: y, r: BRANCH, class: "carrier-branch"});
-      activate(ring, () => pickCarrier(ctx, carrier));
-      if (carrier.instance?.kind === "module") ring.dataset.open = carrier.id;
-      ring.setAttribute("aria-label", `${carrier.id} · ${runLabel(carrier)}`);
-      group.append(ring, svg("title", {}, said(carrier.id, `${carrier.ends.length} ends joined inside it`,
-        CHANGES[ctx.mark("instances", carrier.id)])));
-      canvas.appendChild(group);
-    }
-    // An end landed on nothing: the carrier has it, so the drawing shows it
-    // with its recorded hardware, or a plain lead end if no housing is recorded.
-    let loose = 0;
-    for (const carrier of plan.carriers) for (const end of carrier.ends.filter(one => !one.at)) {
-      const node = placed.get(`open:${end.id}`);
-      if (!node) continue;
-      loose += 1;
-      const x = node.x + node.width / 2, y = node.y + node.height / 2;
-      const name = end.access ? PF.boundaryName(end.access) : end.io;
-      const onFocus = end.access?.ports.some(entry => entry.port && ctx.highlight.ports.has(entry.port));
-      const group = svg("g", {"data-open-end": end.id,
-        class: `carrier-open-end ${onFocus ? "on-trace" : ""}`});
-      const ring = svg("g", {class: "carrier-free-end"});
-      ring.append(svg("rect", {x: x - 10, y: y - 10, width: 20, height: 20, class: "boundary-hit"}),
-        ...mark(end.access?.kind || "leads", x - TAB / 2, y));
-      activate(ring, () => end.access ? ctx.selectAccess(end.access.id) : pickCarrier(ctx, carrier));
-      ring.setAttribute("aria-label", `${carrier.id} · ${name} · landed on nothing`);
-      group.append(ring, svg("title", {}, `${carrier.id} · ${name}`));
-      const caption = (node.labels || [])[0];
-      if (caption) group.appendChild(svg("text", {x: node.x + caption.x + caption.width / 2,
-        y: node.y + caption.y + caption.height - 2, "text-anchor": "middle", class: "boundary-label"},
-        caption.text));
-      canvas.appendChild(group);
-    }
-
-    for (const body of plan.bodies) {
-      const node = placed.get(body.id);
-      if (!node) continue;
-      const identity = PF.identity(body.instance);
-      const selected = ctx.selected.kind === "instances" && ctx.selected.id === body.id;
-      const followed = [...ctx.highlight.ports].some(id => {
-        const port = (ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current)?.ports.get(id);
-        return port && PF.within(port.instance, body.id);
-      });
-      const group = svg("g", {"data-equipment": body.id, transform: `translate(${node.x},${node.y})`,
-        class: followed || selected ? "on-trace" : ""});
-      const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height, rx: 0,
-        class: `box ${body.instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", body.id)}` +
-          ` ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
-      activate(shape, () => ctx.pick("instances", body.id));
-      if (body.instance.kind === "module") shape.dataset.open = body.id;
-      shape.setAttribute("aria-label", `${body.id} · ${identity.type}`);
-
-      group.append(shape, svg("path", {class: "card-ticks", d: ticks(node.width, node.height)}),
-        svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(body.id), 22)),
-        svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)),
-        svg("title", {}, said(body.id, identity.type, CHANGES[ctx.mark("instances", body.id)])));
-      for (const one of body.access) {
-        const port = (node.ports || []).find(item => item.id === `access:${one.id}`);
-        if (!port) continue;
-        const east = port.x > node.width / 2;
-        const wall = east ? node.width : 0, direction = east ? 1 : -1;
-        const y = port.y + TAB / 2;
-        // `from` is where the caption is measured from: the mark itself, except
-        // for a plug standing out of its own wall, whose name stays inside.
-        const drawAccess = (access, x, atY, {outside = false, flange = outside ? -direction : 0,
-          from = x, mate = null} = {}) => {
-          const carrying = access.ports.some(entry => entry.port && ctx.highlight.ports.has(entry.port));
-          const hardware = access.owners.length === 1 ? access.owners[0] : null;
-          const selected = hardware && ctx.selected.kind === "instances" && ctx.selected.id === hardware;
-          const point = svg("g", {"data-boundary": access.id, "data-access-kind": access.kind,
-            "data-access-side": outside ? "carrier" : "equipment",
-            ...(hardware ? {"data-component": hardware} : {}), ...(mate ? {"data-mate": mate} : {}),
-            class: `boundary-access ${carrying ? "carrying" : ""} ${selected ? "selected" : ""}`});
-          const text = accessCaption(access, outside);
-          const arrangedLabel = outside && port.labels?.find(label => label.id === `access-label:${access.id}`);
-          const textX = arrangedLabel ? port.x + arrangedLabel.x : from + (outside ? direction : -direction) * TAB;
-          const textY = arrangedLabel ? port.y + arrangedLabel.y + arrangedLabel.height - 3 : atY - 10;
-          const toward = outside ? direction : -direction;
-          const reach = text.length * 6.2 + TAB * 2;
-          point.append(svg("rect", {x: Math.min(x, from) - (toward > 0 ? TAB / 2 : reach), y: atY - 24,
-              width: Math.abs(x - from) + reach + TAB / 2, height: 34, class: "boundary-hit"}),
-            ...mark(access.kind, x - TAB / 2, atY, flange),
-            svg("text", {x: textX, y: textY,
-              "text-anchor": arrangedLabel || toward > 0 ? "start" : "end", class: "boundary-label"}, text));
-          if (arrangedLabel) point.appendChild(svg("rect", {x: textX, y: textY - 12,
-            width: arrangedLabel.width, height: arrangedLabel.height, class: "boundary-hit"}));
-          activate(point, () => ctx.selectAccess(access.id));
-          point.setAttribute("aria-label", hardware || `${access.scope} · ${PF.boundaryName(access)}`);
-          point.appendChild(svg("title", {}, hardware || `${access.scope} · ${PF.boundaryName(access)}`));
-          group.appendChild(point);
-        };
-        // The enclosure owns the inner half; each carrier owns its outer half.
-        // Separate targets expose both parts without inventing mating evidence.
-        const insideX = wall - direction * TAB / 2;
-        // Half of a pair plugged straight into the next body. The receptacle
-        // sits inside its wall as every body's half does; the plug stands out
-        // of its own wall across the gap, flange home against the receptacle,
-        // the way a carrier's plug is drawn. With no plug stated it is a plain
-        // housing meeting the other, and claims no gender.
-        const join = joined.get(one.id);
-        if (join) {
-          if (join.outside) drawAccess(one, wall + direction * TAB / 2, y,
-            {flange: join.plug ? direction : 0, from: insideX, mate: join.mate.id});
-          else drawAccess(one, insideX, y, {mate: join.mate.id});
-          continue;
-        }
-        drawAccess(one, insideX, y);
-        const landings = landingsOf(one);
-        const gap = clearance(one);
-        if (gap) {
-          const carrying = one.ports.some(entry => entry.port && ctx.highlight.ports.has(entry.port));
-          group.appendChild(svg("path", {d: `M ${wall} ${y} L ${wall + direction * gap} ${y}`,
-            class: `boundary-detail boundary-unresolved ${carrying ? "carrying" : ""}`,
-            "data-attachment": one.id}));
-        }
-        const declared = landings.filter(({end}) => end.access);
-        declared.forEach(({end}, index) => {
-          const outsideX = wall + direction * (gap + TAB / 2);
-          const outsideY = y + (index - (declared.length - 1) / 2) * ROW;
-          if (outsideY !== y) group.appendChild(svg("path", {
-            d: `M ${wall} ${y} L ${wall + direction * gap} ${y} L ${wall + direction * gap} ${outsideY}`,
-            class: "boundary-detail boundary-unresolved"}));
-          drawAccess(end.access, outsideX, outsideY, {outside: true});
-        });
-        if (gap && !declared.length) group.appendChild(svg("path", {
-          d: `M ${wall + direction * gap} ${y} L ${wall + direction * (gap + TAB)} ${y}`,
-          class: "boundary-detail boundary-unresolved"}));
+      if (unit.kind === "symbol") drawSymbols(ctx, unit, node, canvas);
+      else if (unit.kind === "body" || unit.kind === "card") drawCard(ctx, unit, node, portAt, ends, canvas);
+      // Where a bundle splits is drawn by its lines alone; the point says
+      // where it is for whoever reads the drawing as data.
+      else if (unit.kind === "split") {
+        const x = node.x + node.width / 2, y = node.y + node.height / 2;
+        const name = svg("text", {x: x + 10, y: y - 12, class: "carrier-label harness-name"}, unit.run.designator);
+        name.addEventListener("click", () => pickRun(ctx, unit.run));
+        const group = svg("g", {"data-split": unit.run.id, "data-at": `${x},${y}`, class: "carrier harness"});
+        group.appendChild(name); canvas.appendChild(group);
       }
+      else if (unit.kind === "open") {
+        const x = node.x + node.width / 2, y = node.y + node.height / 2;
+        const group = svg("g", {"data-open-end": `${unit.run.id}#${unit.leg.io}`, class: "carrier-open-end"});
+        const ring = svg("g", {class: "carrier-free-end"});
+        ring.append(svg("rect", {x: x - 10, y: y - 10, width: 20, height: 20, class: "boundary-hit"}), ...mark("leads", x - TAB / 2, y));
+        activate(ring, () => pickRun(ctx, unit.run));
+        group.append(ring, svg("text", {x, y: y + 22, "text-anchor": "middle", class: "boundary-label"}, unit.leg.io),
+          svg("title", {}, `${unit.run.designator} · ${unit.leg.io} · lands on nothing`));
+        canvas.appendChild(group);
+      }
+    }
+  }
+
+  // A symbol unit: each member painted as the Schematic paints its symbol,
+  // turned as the unit needs it, and captioned above.
+  function drawSymbols(ctx, unit, node, canvas) {
+    for (const member of unit.members) {
+      const path = member.path, selected = ctx.selected.kind === "instances" && ctx.selected.id === path;
+      const followed = [...ctx.highlight.ports].some(id => idx(ctx).ports.get(id)?.instance === path);
+      const [w, h] = [member.shape.def.width, member.shape.def.height];
+      const origin = [node.x + member.offset[0], node.y + member.offset[1]];
+      const anchors = Object.fromEntries([...member.anchors].map(([port, [x, y]]) => [port, [node.x + x, node.y + y]]));
+      const group = svg("g", {"data-part": path, "data-symbol": member.shape.name, "data-domain": member.shape.domain,
+        "data-anchors": JSON.stringify(anchors),
+        "data-cable-anchor": JSON.stringify([node.x + member.cable.at[0], node.y + member.cable.at[1]]),
+        "data-cable-stated": String(member.cable.stated),
+        class: followed || selected ? "on-trace" : ""});
+      const [tw, th] = member.turn.size(w, h);
+      const frame = svg("rect", {x: origin[0], y: origin[1], width: tw, height: th,
+        class: `box symbol-frame ${ctx.mark("instances", path)} ${selected ? "selected" : ""}`});
+      activate(frame, () => ctx.pick("instances", path));
+      frame.setAttribute("aria-label", `${path} · ${PF.identity(idx(ctx).instances.get(path)).type}`);
+      group.appendChild(frame);
+      PFSchematic.paint(member.shape.def, group, `${ctx.mark("instances", path)} ${followed ? "highlight" : ""}`,
+        {transform: `translate(${origin[0]},${origin[1]}) ${member.turn.matrix(w, h)}`});
+      const [title, type] = captionLines(idx(ctx), path);
+      const top = origin[1] - 10, centre = origin[0] + tw / 2;
+      for (const [n, line] of [title, type].entries()) {
+        const text = svg("text", {x: centre, y: top - (1 - n) * 15, "text-anchor": "middle",
+          class: `${n ? "node-subtitle" : "node-title"} caption`}, line);
+        text.addEventListener("click", () => ctx.pick("instances", path));
+        group.appendChild(text);
+      }
+      group.appendChild(svg("title", {}, said(path, type, `Drawn as ${member.shape.name}`, CHANGES[ctx.mark("instances", path)])));
       canvas.appendChild(group);
     }
-    ctx.setLayout({width: Math.max(laid.width || 0, 400), height: Math.max(laid.height || 0, 250)});
+  }
+  const idx = ctx => ctx.merged;
 
-    ctx.finish(ticket, {view: "layout", provider: "interconnections",
-      availability: chosen.availability, carriers: String(plan.carriers.length),
-      mates: String(joined.size / 2),
-      boundaries: String(canvas.querySelectorAll("[data-boundary]").length)});
-  }
-  // Which derived mates between two bodies here are drawn joined, and how.
-  // Only a pair whose bodies mate with nothing else on the sheet is joined: a
-  // body plugged into several others would need them arranged around it, and
-  // no example shows that yet. A housing a carrier also lands on, or one in
-  // two mates, is not one face of a pair either.
-  function pairUp(plan, landingsOf) {
-    const partners = new Map();
-    for (const mate of plan.mates) for (const [one, other] of [mate.ends, [...mate.ends].reverse()]) {
-      if (!partners.has(one.body)) partners.set(one.body, new Set());
-      partners.get(one.body).add(other.body);
+  // A body, or a part with no symbol: the card every sheet draws. Each
+  // connector it is reached at is a receptacle inside its wall, named, and
+  // where a run is plugged into it, the plug stands out of the wall, flange
+  // home, as the loom draws it. Leads that land without a connector are one
+  // mark, named by how many there are.
+  function drawCard(ctx, unit, node, portAt, ends, canvas) {
+    const path = unit.id, instance = idx(ctx).instances.get(path), identity = PF.identity(instance);
+    const selected = ctx.selected.kind === "instances" && ctx.selected.id === path;
+    const followed = [...ctx.highlight.ports].some(id => PF.within(idx(ctx).ports.get(id)?.instance || "", path));
+    const group = svg("g", {"data-equipment": path, transform: `translate(${node.x},${node.y})`,
+      class: followed || selected ? "on-trace" : ""});
+    const shape = svg("rect", {x: 0, y: 0, width: node.width, height: node.height,
+      class: `box ${instance.aspects?.assembly ? "assembly" : ""} ${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
+    activate(shape, () => ctx.pick("instances", path));
+    if (instance.kind === "module" && !PF.fromLibrary(instance)) shape.dataset.open = path;
+    shape.setAttribute("aria-label", `${path} · ${identity.type}`);
+    group.append(shape, svg("path", {class: "card-ticks", d: ticks(node.width, node.height)}),
+      svg("text", {x: 14, y: 26, class: "node-title"}, short(localName(path), 22)),
+      svg("text", {x: 14, y: 41, class: "node-subtitle"}, short(identity.type, 26)),
+      svg("title", {}, said(path, identity.type, CHANGES[ctx.mark("instances", path)])));
+    for (const port of unit.ports) {
+      const at = portAt.get(port.id);
+      if (!at) continue;
+      const y = at[1] - node.y, east = at[0] - node.x > node.width / 2, wall = east ? node.width : 0, out = east ? 1 : -1;
+      const runs = port.connector ? port.legs.map(one => one.run) : [port.run];
+      const end = ends.get(port.id) || at;
+      const place = svg("g", {"data-place": port.connector || `${path}#leads`, "data-run": runs.map(run => run.id).join(" "),
+        "data-at": `${end[0]},${end[1]}`, class: "boundary-access"});
+      const name = portName(idx(ctx), port), inside = east ? node.width - TAB : 0;
+      // Each half of a mated pair is its own place to click, marked when it
+      // is the one selected: the receptacle inside the wall is the body's
+      // housing, the plug outside it the harness's.
+      const chosen = path => ctx.selected.kind === "instances" && ctx.selected.id === path;
+      if (port.connector) {
+        place.classList.toggle("selected", chosen(port.connector));
+        place.append(svg("rect", {x: inside - (east ? 6 : 0), y: y - 11, width: TAB + 6, height: 22, class: "boundary-hit"}),
+          ...mark("connector", inside, y));
+      } else place.append(...mark("leads", inside, y));
+      for (const {leg, run} of port.connector ? port.legs : []) {
+        const x = wall + (east ? 0 : -TAB);
+        const plug = svg("g", {"data-plug": leg.plug || "", "data-run": run.id,
+          class: `boundary-access plug-side ${leg.plug && chosen(leg.plug) ? "selected" : ""}`});
+        plug.append(svg("rect", {x: x - (east ? 0 : 4), y: y - 11, width: TAB + 4, height: 22, class: "boundary-hit"}),
+          ...mark("connector", x, y, -out),
+          svg("title", {}, `${leg.plug ? localName(leg.plug) : run.designator} · ${run.designator}'s plug`));
+        if (leg.plug) activate(plug, () => ctx.pick("instances", leg.plug));
+        group.appendChild(plug);
+      }
+      place.append(svg("text", {x: east ? inside - 6 : TAB + 6, y: y + 4, "text-anchor": east ? "end" : "start", class: "boundary-label"}, name),
+        svg("title", {}, `${name} · ${localName(path)}'s ${port.connector ? "connector" : "leads"}` +
+          `${runs.length ? " · " + runs.map(run => run.designator).join(", ") : " · nothing plugged in"}`));
+      if (port.connector) activate(place, () => ctx.pick("instances", port.connector));
+      group.appendChild(place);
     }
-    const pairs = new Map(), joined = new Map();
-    let unjoined = 0;
-    for (const mate of plan.mates) {
-      const alone = mate.ends.every(end => partners.get(end.body).size === 1);
-      const free = mate.ends.every(end => !landingsOf(end.access).length && !joined.has(end.access.id));
-      if (!alone || !free) { unjoined += 1; continue; }
-      const id = `pair:${mate.ends.map(end => end.body).sort().join("+")}`;
-      if (!pairs.has(id)) pairs.set(id, {id, bodies: mate.ends.map(end => end.body), mates: []});
-      const pair = pairs.get(id);
-      // The plug is the half that stands out across the gap. Where neither or
-      // both housings say they are one, the second stands out, drawn plain.
-      const plugs = mate.ends.filter(end => end.role === "plug");
-      const out = plugs.length === 1 ? plugs[0] : mate.ends[1];
-      for (const end of mate.ends) joined.set(end.access.id,
-        {mate, row: pair.mates.length, outside: end === out, plug: plugs.length === 1 && end === out});
-      pair.mates.push(mate);
-    }
-    return {pairs: [...pairs.values()], joined, unjoined};
-  }
-  const endpointId = end => end.atAccess ? `access:${end.atAccess}` : end.at || `open:${end.id}`;
-  // A run names its carrier. The layouter is told the caption's size
-  // so it keeps that room clear
-  // instead of printing over a body.
-  function caption(carrier) {
-    const text = short(`${carrier.name} · ${runLabel(carrier)}`, 46);
-    return {id: `caption:${carrier.id}`, text, width: text.length * 5.9, height: 13};
-  }
-  // An end is named the way every other access is named. That nothing is landed
-  // on it is drawn — an open mark rather than a port — and read from the key.
-  function openCaption(end) {
-    const text = short(end.access ? label(end.access) : end.io, 46);
-    return {id: `caption:${end.id}`, text, width: text.length * 5.9, height: 13};
-  }
-  function accessCaption(access, outside = false) {
-    const name = access.endpoint ? (access.endpoint.instance === access.scope
-      ? access.endpoint.name : localName(access.endpoint.instance)) : PF.boundaryName(access);
-    return short(outside ? `${localName(access.scope)}/${name}` : name, 34);
-  }
-  const label = access => `${PF.boundaryName(access)} · ${PF.accessKind(access.kind).toLowerCase()}`;
-  // The hardware kind is enough context beside the carrier name.
-  const runLabel = carrier => carrier.instance ? PF.identity(carrier.instance).type : carrier.what;
-  // A carrier is a cable or a harness, which is hardware, or one connection.
-  const pickCarrier = (ctx, carrier) => ctx.pick(carrier.connection ? "connections" : "instances", carrier.id);
-  const isChosen = (ctx, carrier) => ctx.selected.kind === (carrier.connection ? "connections" : "instances") &&
-    ctx.selected.id === carrier.id;
-  // What a carrier is made of, read from the nets its own conductors sit on
-  // rather than from its name or its part number. A run that carries nothing
-  // but fluid lines is a pipe; one that carries nothing but conductors is
-  // wiring; one that carries both is neither, and says so by taking no
-  // material at all. The kind it was already classified as — harness or
-  // cable — says how much it carries, which is a separate question.
-  const material = (ctx, carrier) => {
-    const domains = carrierDomains(ctx, carrier);
-    if (domains.size !== 1) return "";
-    return domains.has("fluidic") ? "pipe" : "wiring";
-  };
-  const carrierDomains = (ctx, carrier) => {
-    const domains = new Set();
-    for (const net of carrier.members.nets) {
-      const domain = ctx.merged.nets.get(net)?.domain;
-      if (domain) domains.add(domain);
-    }
-    return domains;
-  };
-  // Whether the followed node runs through this particular run. Each run
-  // answers for itself, so returning to a parent scope highlights the branches
-  // that actually carry what is followed and leaves the others alone.
-  function carries(ctx, run) {
-    if ([...ctx.highlight.ports].some(id => run.ports.has(id))) return true;
-    return [...ctx.highlight.nets].some(id => run.nets.has(id));
+    canvas.appendChild(group);
   }
 
   // Each kind of access gets its own mark, so a connector is not read as a set
@@ -559,6 +626,6 @@ const PFLayout = (() => {
     return [svg("path", {d: `M ${x} ${y - half} L ${x + TAB} ${y} L ${x} ${y + half} Z`, class: "boundary-mark"})];
   }
 
-  return {capability, render, accessDomains, material, pairUp};
+  return {capability, render, planOf, cablePoint};
 })();
 if (typeof module !== "undefined") module.exports = PFLayout;

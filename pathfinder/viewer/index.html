@@ -328,6 +328,24 @@
     .report-controls select { width:auto; display:block; }
     .report-controls .report-action { height:30px; }
     .report-summary { font-weight:700; }
+    /* The Library view: the list on the left, the type chosen on the right. */
+    .library { display:grid; grid-template-columns:minmax(280px,1fr) minmax(320px,1.2fr); min-height:100%; }
+    .library-list { padding:12px 20px; border-right:1px solid var(--line); overflow:auto; }
+    .library-list ul { list-style:none; margin:0 0 8px; padding:0; }
+    .library-name { margin:14px 0 4px; font:600 13px var(--mono); }
+    .library-file { margin:10px 0 2px; font:500 11px var(--mono); color:var(--muted); }
+    .library-type { display:grid; grid-template-columns:auto auto 1fr; gap:2px 10px; width:100%; height:auto; padding:5px 8px; text-align:left;
+      border:0; background:transparent; color:var(--ink); font:inherit; }
+    .library-type:hover { background:var(--hover); }
+    .library-type.selected { background:var(--selection); box-shadow:inset 3px 0 var(--ink); }
+    .library-type-name { font:500 12px var(--mono); }
+    .library-kind,.library-used { font:500 10.5px var(--mono); color:var(--muted); }
+    .library-doc { grid-column:1 / -1; font-size:12px; color:var(--muted); }
+    .library-detail { padding:16px 24px; overflow:auto; }
+    .library-detail h2 { margin:0 0 4px; font:600 18px var(--mono); }
+    .library-where,.library-used-line,.library-hint { color:var(--muted); font-size:12px; }
+    .library-table { margin:12px 0; width:100%; }
+    .identity-type { padding:0; border:0; background:transparent; color:inherit; font:inherit; text-decoration:underline; cursor:pointer; }
     .bom-assembly { margin:0; }
     .bom-assembly > summary { padding:.6rem 20px; background:var(--surface); font-weight:600; }
     .bom-table { width:100%; border-collapse:collapse; font-size:12.5px; }
@@ -374,12 +392,20 @@
     .plug-flange { fill:var(--loom-boot); stroke:var(--loom-edge); stroke-width:1; pointer-events:none; }
     .boundary-access.quiet .plug-flange { fill:var(--line); stroke:var(--line); }
     .carrier.pipe { --kind:var(--fluidic); }
+    /* On the interconnect drawing a cable or a pipe is one line in its
+       domain's colour: blue is electrical, orange fluidic. */
+    #canvas .run.carrier .run-line { fill:none; stroke:var(--kind); stroke-width:1.8; }
+    #canvas .run.carrier.selected .run-line { stroke-width:3; }
+    #canvas .run.carrier.carrying .run-line { stroke-width:2.6; }
     .carrier.pipe .carrier-casing { stroke-width:6.4; }
     .carrier.pipe .carrier-fill { stroke-width:3.4; stroke:var(--sheet); }
     .carrier.wiring .carrier-label,.carrier.harness .carrier-label,.carrier.pipe .carrier-label { fill:var(--kind); }
     /* Hover brightens the core rather than repainting the casing, so what a
        carrier is made of survives being pointed at. */
     .carrier:hover .carrier-fill { stroke:var(--paper); }
+    /* A harness's jacket lightens on hover: its edge is near the page's own
+       ink in the dark theme, so a jacket in the page's colour would vanish. */
+    .carrier.harness:hover .carrier-fill { stroke:var(--loom-shell); }
     .carrier:hover .carrier-label { fill:var(--ink); }
     .carrier.quiet { --kind:var(--control-line); }
     .carrier.quiet .carrier-label { fill:var(--control-line); }
@@ -480,14 +506,18 @@
     .symbol.added path { stroke:var(--added); }
     .symbol.removed path { stroke:var(--removed); stroke-dasharray:6 4; }
     .symbol.changed path { stroke:var(--changed); }
-    .box.symbol-group { fill:var(--paper); stroke:var(--muted); }
-    .box.symbol-group.selected { fill:var(--selection); stroke:var(--ink-strong); }
+    /* A module drawn open: a frame its parts stand in, quieter than a card. */
+    .frame { fill:transparent; stroke:var(--frame); stroke-width:max(1px,var(--hairline)); stroke-dasharray:6 4; cursor:pointer; }
+    .frame.selected { stroke:var(--ink-strong); stroke-dasharray:none; }
+    .frame-toggle { cursor:pointer; }
+    .frame-toggle-box { fill:var(--paper); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
+    .frame-toggle:hover .frame-toggle-box { fill:var(--hover); }
+    .frame-toggle-mark { fill:none; stroke:var(--ink); stroke-width:1.5; }
     .box.symbol-frame { fill:transparent; stroke:none; }
     .box.symbol-frame.selected { fill:var(--selection); stroke:var(--ink-strong); stroke-width:1; }
     /* A symbol has no card to outline, so pointing at one raises its frame:
        the same faint ground and hairline a card shows, around the shape. */
     .box.symbol-frame:hover { fill:var(--hover); stroke:var(--frame); stroke-width:max(1px,var(--hairline)); }
-    .box.symbol-group:hover { stroke:var(--ink); }
     .caption { pointer-events:auto; cursor:pointer; }
     .caption,.anchor-label { paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; }
     /* A port is the row its wire lands on, not a mark on the frame: the
@@ -819,6 +849,7 @@
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="domains">__PF_DOMAINS_JSON__</script>
+  <script type="application/json" id="library">__PF_LIBRARY_JSON__</script>
   <!-- ELK.js 0.10.0, Eclipse Public License 2.0. Source: https://github.com/kieler/elkjs/tree/0.10.0
 __PF_ELK_LICENSE__
   -->
@@ -831,6 +862,7 @@ __PF_ELK_LICENSE__
   <script>__PF_PANEL_JS__</script>
   <script>__PF_LAYOUT_JS__</script>
   <script>__PF_BOM_JS__</script>
+  <script>__PF_LIBRARY_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_APP_JS__</script>
 </body>

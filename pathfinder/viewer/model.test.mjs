@@ -26,11 +26,10 @@ const connection=(id,net,a,b,{by='conductor',owner='p',...rest}={})=>({id:`${own
 test('opening a leaf preserves its own component and ports through domain filtering',()=>{
   const leaf = design.instances.find(one => one.kind === 'component' && idx.instancePorts.get(one.path)?.length);
   const before = PF.stable(design);
-  const projected = PF.projectSchematic(idx, leaf.path, PF.DOMAINS);
-  assert.deepEqual(projected.boxes.map(one => one.id), [leaf.path]);
-  assert.deepEqual([...projected.sockets.values()].flatMap(one => one.ports).sort(),
-    idx.instancePorts.get(leaf.path).map(one => one.id).sort());
-  assert.equal(PF.projectSchematic(idx, leaf.path, []).boxes.length, 0);
+  const sheets = PF.instanceDomains(idx, leaf.path).map(domain => PF.projectSchematic(idx, leaf.path, domain));
+  for (const projected of sheets) assert.deepEqual(projected.boxes.map(one => one.id), [leaf.path]);
+  assert.deepEqual(sheets.flatMap(projected => [...projected.sockets.values()].flatMap(one => one.ports)).sort(),
+    idx.instancePorts.get(leaf.path).map(one => one.id).sort(), 'every port is on the sheet of its domain');
   assert.equal(PF.stable(design), before);
 });
 
@@ -115,11 +114,13 @@ test('every sheet draws one line per connection and one place per net, the overv
     assert([...drawn.sockets.values()].every(s=>s.nets.length===1),`${sheet}: a drawn place is one net`);
     assert(drawn.edges.every(e=>e.connections.length<=1&&e.nets.length===1),`${sheet}: a line is one connection, or one net`);
     // Every connection between two places on the sheet is one line of its
-    // own; one of a cable is a line into the cable's box and one out of it.
+    // own; one of a cable on this sheet is a line into the cable's box and
+    // one out of it. A cable inside a closed box, a harness's own, is drawn
+    // inside it, and its conductors leave the box as lines.
     const sides=new Map();
     for (const e of drawn.edges) for (const id of e.connections) sides.set(id,[...(sides.get(id)||[]),e.id]);
     for (const [id,lines] of sides) {
-      const own=idx.conductors.get(id).cable, cable=own && PF.within(own,sheet) && own!==sheet;
+      const own=idx.conductors.get(id).cable, cable=own && idx.instances.get(own)?.parent===sheet;
       assert(cable ? lines.every(line=>/#[ab]$/.test(line)) && new Set(lines).size===lines.length : lines.length===1,
         `${sheet}: ${id} is drawn as ${lines}`);
     }
@@ -224,48 +225,106 @@ test('legacy authored domains seed initialization without assembly-based resets'
 test('domains filter ports and connections without changing identity or connectivity',()=>{
   const before=PF.stable(design);
   for(const domain of ['electrical','fluidic']) {
-    const view=PF.projectSchematic(idx,'plant',[domain]);
+    const view=PF.projectSchematic(idx,'plant',domain);
     const valve=view.boxes.find(box=>box.id==='plant/FV-201');
     assert(valve);
     assert.deepEqual(valve.sockets.map(s=>s.name).sort(),domain==='electrical'?['A1','A2']:['a','b']);
     assert(view.edges.every(edge=>edge.domain===domain&&view.sockets.has(edge.a)&&view.sockets.has(edge.b)));
     assert(view.hidden.edges>0);
-    assert(view.boxes.some(box=>box.id==='plant/FRAME'),'unconnected physical context is retained');
+    assert(!view.boxes.some(box=>box.id==='plant/FRAME'),'a part with no port in this domain is not on its sheet');
     for(const socket of view.sockets.values()) assert(socket.nets.every(id=>idx.nets.get(id).domain===domain));
   }
-  assert(!PF.projectSchematic(idx,'plant',['fluidic']).boxes.some(box=>box.id==='plant/CAB-1'));
-  assert(PF.projectSchematic(idx,'plant',['electrical']).boxes.some(box=>box.id==='plant/CAB-1'));
+  assert(!PF.projectSchematic(idx,'plant','fluidic').boxes.some(box=>box.id==='plant/CAB-1'));
+  assert(PF.projectSchematic(idx,'plant','electrical').boxes.some(box=>box.id==='plant/CAB-1'));
   assert.equal(PF.stable(design),before);
   assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,10,'a lens never changes a node');
 });
 
-test('a domain set filters presentation only, and all four states are meaningful',()=>{
+test('each domain is a sheet of its own: its parts, its lines, and nothing written back',()=>{
   const before=PF.stable(design);
-  const both=PF.projectSchematic(idx,'plant',PF.DOMAINS);
-  assert.deepEqual(both.hidden,{boxes:0,edges:0},'both domains hide nothing');
-  assert.deepEqual(PF.stable(PF.projectSchematic(idx,'plant',PF.DOMAINS).boxes.map(b=>b.id)),
-    PF.stable(both.boxes.map(b=>b.id)),'an authored lens is read as the domain set it meant');
+  const full=PF.project(idx,'plant');
   for(const domain of PF.DOMAINS) {
-    const one=PF.projectSchematic(idx,'plant',[domain]);
-    assert.deepEqual(PF.stable(one.boxes.map(b=>b.id)),PF.stable(PF.projectSchematic(idx,'plant',[domain]).boxes.map(b=>b.id)));
-    assert(one.edges.every(edge=>edge.domain===domain));
-    assert(one.boxes.length<both.boxes.length || one.edges.length<both.edges.length);
+    const one=PF.projectSchematic(idx,'plant',domain);
+    assert(one.edges.length && one.edges.every(edge=>edge.domain===domain));
+    assert(one.boxes.every(box=>box.sockets.length || PF.instanceDomains(idx,box.instance.path).includes(domain)),
+      'a box is on the sheet of a domain it has a port in');
+    assert.equal(one.hidden.boxes,full.boxes.length-one.boxes.length,'what is left out is counted, not forgotten');
   }
-  // Neither domain is a state of its own: the connections go and the objects
-  // the graph classifies in neither domain stay, so the sheet is not a lie.
-  const neither=PF.projectSchematic(idx,'plant',[]);
-  assert.deepEqual(neither.edges,[],'no domain, no connections');
-  assert.equal(neither.sockets.size,0,'and no ports to click');
-  assert(neither.boxes.some(box=>box.id==='plant/FRAME'),'physical context with no connections remains');
-  assert(neither.boxes.every(box=>!PF.instanceDomains(idx,box.instance.path).length),
-    'everything left is classified in neither domain');
-  assert.equal(neither.hidden.boxes,both.boxes.length-neither.boxes.length,'what is hidden is counted, not forgotten');
-  assert.equal(PF.stable(design),before,'no filter writes to the graph');
+  assert.equal(PF.stable(design),before,'no sheet writes to the graph');
   assert.equal(idx.netNode.get(idx.ports.get('plant/TT-101:1').net).ports.length,10,
-    'and no filter changes a node');
+    'and no sheet changes a node');
   // Unknown or hostile domain names are not a third domain.
   assert.deepEqual([...PF.domainSet(['electrical','__proto__','plumbing'])],['electrical']);
   assert.deepEqual([...PF.domainSet(undefined)],[]);
+});
+
+// A module below the top with parts in both domains: a skid whose valve
+// has a coil, beside a terminal and a tank.
+test('each domain is arranged on its own at every level, not only the top one',()=>{
+  const port=(id,net,domain)=>{const [instance,name]=id.split(':');return {id,instance,name,net,domain};};
+  const graph=written({instances:[{path:'p',kind:'module'},
+      {path:'p/SKID',parent:'p',kind:'module'},
+      {path:'p/SKID/V',parent:'p/SKID',kind:'component'},
+      {path:'p/SKID/X',parent:'p/SKID',kind:'component'},
+      {path:'p/SKID/T',parent:'p/SKID',kind:'component'}],
+    ports:[port('p/SKID/V:a','gas','fluidic'),port('p/SKID/V:b','fill','fluidic'),port('p/SKID/T:n','fill','fluidic'),
+      port('p/SKID/V:A1','coil','electrical'),port('p/SKID/V:A2','return','electrical'),
+      port('p/SKID/X:1','coil','electrical'),port('p/SKID/X:2','return','electrical')],
+    nets:[['gas','fluidic'],['fill','fluidic'],['coil','electrical'],['return','electrical']]
+      .map(([id,domain])=>({id,owner:'p/SKID',name:id,domain})),
+    connections:[connection('L1','fill','p/SKID/V:b','p/SKID/T:n',{by:'pipe',owner:'p/SKID'}),
+      connection('W1','coil','p/SKID/V:A1','p/SKID/X:1',{owner:'p/SKID'}),
+      connection('W2','return','p/SKID/V:A2','p/SKID/X:2',{owner:'p/SKID'})]});
+  const idx=PF.index(graph);
+  const fluidic=PF.projectSchematic(idx,'p/SKID','fluidic'), electrical=PF.projectSchematic(idx,'p/SKID','electrical');
+  assert.deepEqual(fluidic.boxes.map(box=>box.id).sort(),['p/SKID/T','p/SKID/V'],'the terminal is not on the P&ID');
+  assert.deepEqual(electrical.boxes.map(box=>box.id).sort(),['p/SKID/V','p/SKID/X'],'the tank is not on the electrical sheet');
+  assert.deepEqual(fluidic.edges.map(edge=>edge.connections[0]),['p/SKID/connection:L1']);
+  assert.deepEqual(electrical.edges.map(edge=>edge.connections[0]).sort(),['p/SKID/connection:W1','p/SKID/connection:W2']);
+});
+
+// A module drawn open: a frame on its parent's sheet, its children inside.
+// A rack holds a shelf drawn open, which holds a tray drawn open; a part on
+// the rack's sheet is wired to a part in the tray.
+function racked(shelf={draw:'frame'}, assembly=null) {
+  const port=(id,net)=>{const [instance,name]=id.split(':');return {id,instance,name,net,domain:'electrical'};};
+  return written({instances:[{path:'p',kind:'module'},
+      {path:'p/RACK',parent:'p',kind:'module'},
+      {path:'p/RACK/A',parent:'p/RACK',kind:'component'},
+      {path:'p/RACK/SHELF',parent:'p/RACK',kind:'module',io:{x:'p/RACK/net:x'},
+        aspects:{presentation:shelf,...(assembly?{assembly}:{})}},
+      {path:'p/RACK/SHELF/TRAY',parent:'p/RACK/SHELF',kind:'module',aspects:{presentation:{draw:'frame'}}},
+      {path:'p/RACK/SHELF/TRAY/B',parent:'p/RACK/SHELF/TRAY',kind:'component'}],
+    ports:[port('p/RACK/A:1','p/RACK/net:x'),port('p/RACK/SHELF/TRAY/B:1','p/RACK/net:x')],
+    nets:[{id:'p/RACK/net:x',owner:'p/RACK',name:'x',domain:'electrical'}],
+    connections:[connection('W1','p/RACK/net:x','p/RACK/A:1','p/RACK/SHELF/TRAY/B:1',{owner:'p/RACK'})]});
+}
+
+test('a module drawn open is a frame on its parent sheet, and lines end on its children',()=>{
+  const idx=PF.index(racked());
+  const sheet=PF.projectSchematic(idx,'p/RACK','electrical');
+  assert.deepEqual(sheet.frames.map(frame=>[frame.id,frame.frame]),
+    [['p/RACK/SHELF',null],['p/RACK/SHELF/TRAY','p/RACK/SHELF']],'an open frame inside an open frame');
+  assert.deepEqual(sheet.boxes.map(box=>[box.id,box.frame]),[['p/RACK/A',null],['p/RACK/SHELF/TRAY/B','p/RACK/SHELF/TRAY']]);
+  const [edge]=sheet.edges;
+  assert.deepEqual([sheet.sockets.get(edge.a).box,sheet.sockets.get(edge.b).box].sort(),['p/RACK/A','p/RACK/SHELF/TRAY/B'],
+    'the line ends on the child\'s pin, not on the frame');
+  // Closed by the reader, it is a box with its io, as any module.
+  const closed=PF.projectSchematic(idx,'p/RACK','electrical',new Map([['p/RACK/SHELF',false]]));
+  assert.deepEqual(closed.frames,[]);
+  assert.deepEqual(closed.boxes.map(box=>box.id).sort(),['p/RACK/A','p/RACK/SHELF']);
+  // The tray, closed inside its open shelf, is a box in the shelf's frame.
+  const tray=PF.projectSchematic(idx,'p/RACK','electrical',new Map([['p/RACK/SHELF/TRAY',false]]));
+  assert.deepEqual(tray.boxes.map(box=>[box.id,box.frame]),[['p/RACK/A',null],['p/RACK/SHELF/TRAY','p/RACK/SHELF']]);
+});
+
+test('a module that states nothing is closed, and an assembly is never drawn open',()=>{
+  assert.equal(PF.drawnOpen(PF.index(racked({kind:'shelf'})),'p/RACK/SHELF'),false,'stating nothing is closed');
+  const assembly=PF.index(racked({draw:'frame'},{kind:'cabinet'}));
+  assert.equal(PF.drawnOpen(assembly,'p/RACK/SHELF'),false);
+  assert.equal(PF.drawnOpen(assembly,'p/RACK/SHELF',new Map([['p/RACK/SHELF',true]])),false,'not even when asked');
+  assert.deepEqual(PF.projectSchematic(assembly,'p/RACK','electrical').frames,[]);
+  assert.equal(PF.drawnOpen(PF.index(racked()),'p/RACK/SHELF/TRAY/B'),false,'a component is no frame');
 });
 
 test('a design opens on both domains unless its author named one',()=>{
@@ -391,46 +450,6 @@ test('the stand resolves its real boundaries into the identities the drawing use
   assert.deepEqual(PF.boundariesOf(idx,'plant/TT-101'),[]);
 });
 
-test('the physical projection makes carriers connections and keeps their membership',()=>{
-  const plan = PF.interconnect(idx,'plant');
-  const carrier = name => plan.carriers.find(one=>[`plant/${name}`,`plant/connection:${name}`].includes(one.id));
-  const body = name => plan.bodies.find(one=>one.id === `plant/${name}`);
-  // A harness is a body in the drawing that answers connectivity and a bundle
-  // in the one that answers assembly. That difference is the whole point.
-  assert(carrier('W-FIELD-1'),'the harness is a carrier here');
-  assert(!body('W-FIELD-1'));
-  assert(PF.project(idx,'plant').boxes.some(box=>box.id === 'plant/W-FIELD-1'),
-    'and connectivity still draws it as the object it is');
-  assert(body('CAB-1') && body('JB-1'),'the cabinets are places, not connections');
-  assert.equal(carrier('W-FIELD-1').kind,'harness');
-  assert.equal(carrier('W101').kind,'cable');
-  assert.equal(carrier('L-001').kind,'cable','a pipe runs between places too');
-  assert.equal(carrier('L-001').connection,'plant/connection:L-001','and is the one connection it is');
-
-  // Each end lands where a declaration on both sides names the same nets.
-  const ends = carrier('W-FIELD-1').ends;
-  assert.equal(ends.length,2);
-  assert.deepEqual(ends.map(end=>end.at),['plant/CAB-1','plant/JB-1']);
-  assert.deepEqual(ends.map(end=>PF.boundaryName(idx.boundaries.get(end.atAccess))),['X10.face','X2.a']);
-  assert.deepEqual(ends.map(end=>PF.boundaryName(end.access)),['X1.face','W-FIELD-1.jb'],
-    'and the carrier keeps its own end as well as the one it reaches');
-  // What lands on a boundary is recorded from both sides, and says nothing
-  // about whether the two housings mate.
-  const facing = plan.facing.get(idx.boundaries.get(ends[0].atAccess).id);
-  assert.deepEqual(facing.map(one=>one.carrier),['plant/W-FIELD-1']);
-
-  // Membership is the carrier's own subtree, not everything on its nodes.
-  const members = carrier('W-FIELD-1').members;
-  assert.equal(members.conductors.length,8);
-  assert([...members.ports].every(id=>PF.within(idx.ports.get(id).instance,'plant/W-FIELD-1')));
-  const cabinetPort = idx.design.ports.find(port=>PF.within(port.instance,'plant/CAB-1'));
-  assert(!members.ports.has(cabinetPort.id),
-    'a shared node does not pull the cabinet into the harness');
-  // A cable runs between the bodies its conductors land in.
-  assert.deepEqual(carrier('W101').ends.map(end=>end.at),['plant/TT-101','plant/JB-1']);
-});
-
-
 test('comparison keeps each snapshot resolved on its own instead of merging them',()=>{
   // X10 is replaced by X20 on the same io; Y stays and gains a port.
   const before = reached({io:{'x10.p':'n1','other.p':'n3'},housings:['plant/CAB-1/X10','plant/CAB-1/Y'],
@@ -475,24 +494,17 @@ test('documentation-only edits are distinguishable from connectivity changes',()
   assert.deepEqual(PF.changedKeys(valve,structuredClone(valve)),[]);
 });
 
-test('domain symbols share identity but keep geometry, bindings, and connectivity independent',()=>{
+test('a part in both domains is drawn on each sheet with that domain\'s symbol, and the domains stay apart',()=>{
   const before=PF.stable(design);
-  const overview=PF.projectSchematic(idx,'plant',PF.DOMAINS);
-  const box=overview.boxes.find(b=>b.id==='plant/FV-201');
-  assert(box.symbol.grouped);
-  assert.deepEqual(box.symbol.parts.map(p=>[p.domain,p.symbol.name]),[['electrical','pf.coil'],['fluidic','pf.valve']]);
-  assert.equal(box.symbol.anchors.size,4);
-  for(const lens of ['fluidic','electrical']) {
-    const pure=PF.projectSchematic(idx,'plant',[lens]).boxes.find(b=>b.id===box.id);
-    const domain=lens;
-    assert(pure.symbol.drawn);
-    assert(!pure.symbol.grouped);
-    assert.deepEqual(pure.symbol.def,box.symbol.parts.find(p=>p.domain===domain).def);
-    assert(pure.sockets.every(s=>s.domain===domain));
+  for(const [domain,name] of [['electrical','pf.coil'],['fluidic','pf.valve.solenoid']]) {
+    const box=PF.projectSchematic(idx,'plant',domain).boxes.find(b=>b.id==='plant/FV-201');
+    assert(box.symbol.drawn);
+    assert.equal(box.symbol.name,name);
+    assert(box.sockets.length===2 && box.sockets.every(s=>s.domain===domain));
   }
   assert.equal(PF.stable(design),before);
   const node=id=>idx.netNode.get(idx.ports.get(id).net).id;
-  assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:A1'),'shared geometry never joins domains');
+  assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:A1'),'one part never joins its domains');
   assert.notEqual(node('plant/FV-201:a'),node('plant/FV-201:b'));
 });
 
@@ -501,10 +513,9 @@ const symbolsOf = data => new Map(Object.values(data.types||{}).flatMap(type=>Ob
 // The stand is the reviewed example, so a component that still falls back to a
 // labelled box there is a gap in the symbol library rather than a design choice.
 test('every connected component in the stand is drawn as a schematic symbol',()=>{
-  const drawn=box=>box.symbol && (box.symbol.grouped
-    ? box.symbol.parts.every(part=>part.symbol?.drawn) : box.symbol.drawn);
-  for(const scope of ['plant','plant/TT-101']) {
-    for(const box of PF.projectSchematic(idx,scope,PF.DOMAINS).boxes) {
+  const drawn=box=>box.symbol?.drawn;
+  for(const scope of ['plant','plant/TT-101']) for(const domain of PF.instanceDomains(idx,scope)) {
+    for(const box of PF.projectSchematic(idx,scope,domain).boxes) {
       if(box.boundary||box.cable||box.instance?.kind!=='component'||!box.sockets.length) continue;
       assert(drawn(box),`${box.id} falls back to a labelled box`);
     }
@@ -513,12 +524,12 @@ test('every connected component in the stand is drawn as a schematic symbol',()=
   for(const id of ['pf.regulator','pf.hand-valve','pf.supply','pf.vent','pf.transmitter','pf.loop.2wire','pf.rtd','pf.well'])
     assert(named.has(id),`${id} is missing from the library`);
   // The two field instruments are the same kind of thing and are drawn the same
-  // way: one component, one grouped drawing, a process lane and a signal lane.
-  const boxes=PF.projectSchematic(idx,'plant',PF.DOMAINS).boxes;
+  // way: one component, a signal drawing on the electrical sheet and a
+  // process drawing on the P&ID.
   for(const [id,parts] of [['plant/TT-101',['pf.rtd','pf.well']],['plant/PT-101',['pf.loop.2wire','pf.transmitter']]]) {
-    const box=boxes.find(box=>box.id===id);
-    assert.equal(box.instance.kind,'component',`${id} is one component, not a wrapper around one`);
-    assert.deepEqual(box.symbol.parts.map(part=>part.symbol.name),parts);
+    const names=PF.DOMAINS.map(domain=>PF.projectSchematic(idx,'plant',domain).boxes.find(box=>box.id===id));
+    assert(names.every(box=>box.instance.kind==='component'),`${id} is one component, not a wrapper around one`);
+    assert.deepEqual(names.map(box=>box.symbol.name),parts);
   }
 });
 
@@ -538,39 +549,35 @@ test('missing or incomplete symbols retain every port with independent domain fa
     if(failure==='missing') for(const type of Object.values(data.types)) delete type.symbols?.['pf.coil'];
     else data.instances.find(i=>i.path==='plant/FV-201').aspects.presentation.symbol.electrical.anchors={A1:'absent'};
     const index=PF.index(data);
-    const box=PF.projectSchematic(index,'plant',PF.DOMAINS).boxes.find(b=>b.id==='plant/FV-201');
-    assert(box.symbol.grouped);
-    assert.equal(box.sockets.length,4);
-    assert.equal(box.symbol.anchors.size,4);
-    const [electrical,fluidic]=box.symbol.parts;
+    const electrical=PF.projectSchematic(index,'plant','electrical').boxes.find(b=>b.id==='plant/FV-201');
     assert(!electrical.symbol.drawn);
     assert.equal(electrical.symbol.missing,failure==='missing');
-    assert(fluidic.symbol.drawn);
-    const pure=PF.projectSchematic(index,'plant',['electrical']).boxes.find(b=>b.id===box.id);
-    assert(!pure.symbol.drawn);
-    assert.equal(pure.sockets.length,2);
+    assert.equal(electrical.sockets.length,2,'a part without its drawing keeps every port');
+    assert(PF.projectSchematic(index,'plant','fluidic').boxes.find(b=>b.id==='plant/FV-201').symbol.drawn,
+      'and the other domain keeps its own');
   }
   const plain=structuredClone(design);
   for(const type of Object.values(plain.types)) delete type.symbols;
   for(const instance of plain.instances) delete instance.aspects.presentation?.symbol;
-  const plainView=PF.projectSchematic(PF.index(plain),'plant',PF.DOMAINS);
-  assert(plainView.boxes.every(b=>!b.symbol || b.symbol.parts.every(p=>!p.symbol)));
-  assert.equal(plainView.boxes.find(b=>b.id==='plant/FV-201').symbol.anchors.size,4);
+  for(const domain of PF.DOMAINS) {
+    const plainView=PF.projectSchematic(PF.index(plain),'plant',domain);
+    assert(plainView.boxes.every(b=>!b.symbol));
+    assert.equal(plainView.boxes.find(b=>b.id==='plant/FV-201').sockets.length,2);
+  }
 });
 
-test('project symbols use explicit anchors and lens overrides without new topology',()=>{
-  // The overview is the one lens whose name is not a connection domain, so it
-  // is where a drawing can differ from the one its own domain sheet uses.
+test('project symbols use explicit anchors and domain overrides without new topology',()=>{
+  // A drawing named for a domain is the one that domain's sheet uses.
   const data=structuredClone(design), valve=data.instances.find(i=>i.path==='plant/HV-001');
   data.types[valve.type].symbols['project.actuator']={id:'project.actuator',width:80,height:40,draw:[{d:'M 0 20 H 80'}],anchors:{inlet:[0,20],outlet:[80,20]}};
-  valve.aspects.presentation.symbol.overview={name:'project.actuator',anchors:{inlet:'a',outlet:'b'}};
+  valve.aspects.presentation.symbol.fluidic={name:'project.actuator',anchors:{inlet:'a',outlet:'b'}};
   const idx2=PF.index(data);
-  const box=PF.projectSchematic(idx2,'plant',PF.DOMAINS).boxes.find(b=>b.id===valve.path);
+  const box=PF.projectSchematic(idx2,'plant','fluidic').boxes.find(b=>b.id===valve.path);
   assert(box.symbol.drawn);
   assert.equal(box.symbol.name,'project.actuator');
   assert.deepEqual([...box.symbol.anchors.values()],['inlet','outlet']);
-  assert.equal(PF.projectSchematic(idx2,'plant',['fluidic']).boxes.find(b=>b.id===valve.path).symbol.name,
-    'pf.hand-valve','a domain sheet keeps its own drawing');
+  assert.equal(PF.projectSchematic(PF.index(design),'plant','fluidic').boxes.find(b=>b.id===valve.path).symbol.name,
+    'pf.hand-valve','without one, the default drawing');
   assert.equal(data.ports.length,design.ports.length);
 });
 
@@ -593,16 +600,16 @@ test('symbol geometry changes mark users and removed objects retain their previo
 
 test('domain filtering removes empty boundary boxes and keeps the matching parent connection',()=>{
   // The junction box leaves its sheet on four separate electrical circuits.
-  const electrical=PF.projectSchematic(idx,'plant/JB-1',['electrical']).boxes.filter(box=>box.boundary);
+  const electrical=PF.projectSchematic(idx,'plant/JB-1','electrical').boxes.filter(box=>box.boundary);
   assert.deepEqual(electrical.map(box=>box.field).sort(),['do','field','loop','rtd']);
   assert(electrical.every(box=>box.sockets.length));
-  assert.deepEqual(PF.projectSchematic(idx,'plant/JB-1',['fluidic']).boxes.filter(box=>box.boundary),[],
+  assert.deepEqual(PF.projectSchematic(idx,'plant/JB-1','fluidic').boxes.filter(box=>box.boundary),[],
     'a lens no port reaches draws no boundary box at all');
 });
 
 test("a part's own nets and anchors orient both ends without changing the projected graph",()=>{
   for(const scope of ['plant/CAB-1/X1','plant/W-FIELD-1/E1','plant/CAB-1/X10']) {
-    const view=PF.projectSchematic(idx,scope,['electrical']);
+    const view=PF.projectSchematic(idx,scope,'electrical');
     const original=PF.stable(design);
     const sides=PF.presentationSides(idx,view.boxes,view.edges,view.sockets);
     for(const box of view.boxes.filter(b=>!b.boundary)) {
@@ -615,7 +622,7 @@ test("a part's own nets and anchors orient both ends without changing the projec
 });
 
 test('physical endpoint labels resolve through wrappers without replacing circuit identity',()=>{
-  const view=PF.projectSchematic(idx,'plant/CAB-1',['electrical']);
+  const view=PF.projectSchematic(idx,'plant/CAB-1','electrical');
   const strip=view.boxes.find(b=>b.id==='plant/CAB-1/X1');
   const socket=strip.sockets.find(s=>s.name==='a.fill_out');
   assert.equal(socket.label,'3:a');
@@ -779,32 +786,6 @@ test('a run carries cables, and a cable finds its route through its conductors',
   assert.deepEqual(loom.carried.get('p/H/C'),['S1','S2'],'the cable takes the runs its conductors take');
   assert.deepEqual(loom.carried.get('p/H/connection:C.2'),['S1','S2']);
   assert.deepEqual(loom.routed,['p/H/connection:C.1','p/H/connection:C.2','p/H/connection:W']);
-});
-
-test('a conductor to a flying lead runs from its body to an open end at the io it names',()=>{
-  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
-  runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
-  const {capability} = context.module.exports;
-  const port=(instance,name,net)=>({id:`${instance}:${name}`,instance,name,net,domain:'electrical'});
-  // A skid: a harness is laid out on its formboard alone.
-  const graph=written({instances:[{path:'p',kind:'module',io:{lead:'p/net:x'},aspects:{assembly:{kind:'skid'}}},
-      {path:'p/X',parent:'p',kind:'component',aspects:{mating:{}}}],
-    ports:[port('p/X','1','p/net:x')],
-    nets:[{id:'p/net:x',owner:'p',domain:'electrical',name:'x'}],
-    connections:[{...connection('W','p/net:x','p/X:1',null,{designator:'W'}),b:{io:'lead'}}]});
-  const choose=()=>{const current=PF.index(graph);return capability({merged:current,snapshotFor:()=>current},'p');};
-  let result=choose();
-  // The sheet names where the lead leaves: the io. That is an end of its own,
-  // landed on nothing here, and the run is drawn to it.
-  assert.equal(result.provider,'interconnections');
-  assert.deepEqual(result.plan.carriers.map(c=>c.ends.map(end=>end.at||`io ${end.io}`)),[['p/X','io lead']]);
-  assert.equal(result.availability,'ready','an end at an io is declared, not missing');
-  graph.instances.push({path:'p/Y',parent:'p',kind:'component',aspects:{mating:{}},attributes:{},io:{}});
-  graph.ports.push(port('p/Y','1','p/net:x'));
-  graph.connections[0].b={port:'p/Y:1'};
-  result=choose();
-  assert.equal(result.provider,'interconnections','a conductor between two things here is drawn between them');
-  assert.deepEqual(result.plan.carriers.map(c=>c.id),['p/connection:W']);
 });
 
 const PFBom=require('./bom.js');
@@ -1050,77 +1031,40 @@ test('Validation scopes diagnostics separately and resolves local route referenc
 });
 
 
-test('all harness plugs land when several ends reach the same enclosure',()=>{
-  const graph = structuredClone(design);
-  // Split the cabinet's connector io, and the harness's, into two io of four
-  // fields each. Both harness plugs still land on CAB-1, through different
-  // accesses.
-  for (const [module,io] of [['plant/CAB-1','x10'],['plant/W-FIELD-1','cab']]) {
-    const fields = graph.derived.boundaries.filter(one=>one.module===module && one.field.startsWith(io+'.'));
-    for (const one of fields.slice(4)) one.field = one.field.replace(io+'.',io+'-second.');
+// The system's Layout draws the runs pf-system derived, one line or bundle
+// per run and one end per leg, and groups nothing itself.
+test('the lines the system Layout draws are the runs derived, one to one',()=>{
+  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
+  runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
+  const {capability, planOf} = context.module.exports;
+  const system = idx.systems.get('plant');
+  assert(system, 'the build derived the system');
+  assert.equal(capability({merged:idx,snapshotFor:()=>idx},'plant').system, system);
+  const {lines, units} = planOf(idx, system);
+  assert.deepEqual(lines.map(line=>line.run.id),system.runs.map(run=>run.id));
+  for (const [n,line] of lines.entries()) {
+    assert.equal(line.ends.length,system.runs[n].legs.length,line.run.id);
+    assert.deepEqual(line.ends.map(end=>end.leg),system.runs[n].legs);
+    // A run of two legs is one line between them; a bundle of more meets
+    // at one point it splits at, which is laid out and not drawn.
+    const legs=system.runs[n].legs.length;
+    assert.equal(line.pairs.length,legs>2?legs:legs===2?1:0,line.run.id);
+    assert.equal(units.has(`split:${line.run.id}`),legs>2);
   }
-  const plan = PF.interconnect(PF.index(graph),'plant');
-  const harness = plan.carriers.find(c=>c.id==='plant/W-FIELD-1');
-  const plugs = harness.ends.filter(e=>e.access?.kind==='connector');
-  assert.equal(plugs.length,2);
-  assert(plugs.every(e=>e.at==='plant/CAB-1' && e.atAccess),
-    'resolving the first plug must not consume the enclosure for later plugs');
-  assert.equal(new Set(plugs.map(e=>e.atAccess)).size,2);
-  for (const plug of plugs) {
-    assert(plan.facing.get(plug.atAccess).some(f=>f.end.id===plug.id));
-    assert(harness.runs.some(run=>run.ends.includes(plug.id)));
-  }
-  assert(!harness.ends.some(e=>e.undeclared && e.at==='plant/CAB-1'));
+  assert(units.size>0);
 });
 
-test('two bodies whose connectors the build derived to mate are a pair on their parent sheet',()=>{
-  // A and B each own a housing on the link; C owns one on the same node.
-  // Only A/X and B/X are a derived mate, so only they are plugged together.
-  const body=(name,role)=>[{path:`p/${name}`,parent:'p',kind:'module',io:{'face.c1':'n1'}},
-    {path:`p/${name}/X`,parent:`p/${name}`,kind:'component',aspects:{mating:{face:['face.1'],...(role?{role}:{})}}}];
-  const graph=(mates)=>written({instances:[{path:'p',kind:'module'},...body('A','plug'),...body('B','receptacle'),...body('C')],
-    ports:['A','B','C'].map(name=>({id:`p/${name}/X:face.1`,instance:`p/${name}/X`,name:'face.1',net:'n1',domain:'electrical'})),
-    nets:[{id:'n1',owner:'p',domain:'electrical',name:'link.c1'}],
-    derived:{mates,boundaries:['A','B','C'].map(name=>({module:`p/${name}`,field:'face.c1',net:'n1',
-      inside:[`p/${name}/X:face.1`],outside:['A','B','C'].filter(one=>one!==name).map(one=>`p/${one}/X:face.1`)}))}});
-  const mate={id:'mate:p/A/X+p/B/X',connectors:['p/A/X','p/B/X'],nets:['n1'],faces:[['p/A/X:face.1'],['p/B/X:face.1']]};
-  const idx=PF.index(graph([mate])), plan=PF.interconnect(idx,'p');
-  assert.equal(plan.carriers.length,0,'nothing runs between them');
-  assert.equal(plan.mates.length,1);
-  const [a,b]=plan.mates[0].ends;
-  assert.deepEqual([a.body,b.body],['p/A','p/B']);
-  assert.deepEqual([a.role,b.role],['plug','receptacle'],'which half is the plug is the housing\'s own word');
-  assert.equal(a.access,plan.bodies.find(one=>one.id==='p/A').access[0],'each end is the access the body draws');
-  assert(PF.mated(idx,a.access,b.access));
-  assert(!plan.mates.some(one=>one.ends.some(end=>end.body==='p/C')),'a shared node is not a mate');
-  // Without the derived mate the same three housings on one node are
-  // three bodies and nothing plugged together.
-  assert.deepEqual(PF.interconnect(PF.index(graph([])),'p').mates,[]);
-  // Two housings in one body are not two bodies plugged together.
-  const inside=graph([{...mate,connectors:['p/A/X','p/A/Y']}]);
-  inside.instances.push({path:'p/A/Y',parent:'p/A',kind:'component',attributes:{},io:{},aspects:{mating:{face:['face.1']}}});
-  inside.instances.find(one=>one.path==='p/A').io['other.c1']='n2';
-  inside.nets.push({id:'n2',owner:'p',domain:'electrical',name:'other.c1'});
-  inside.ports.push({id:'p/A/Y:face.1',instance:'p/A/Y',name:'face.1',net:'n2',domain:'electrical'});
-  inside.derived.boundaries.push({module:'p/A',field:'other.c1',net:'n2',inside:['p/A/Y:face.1'],outside:[]});
-  const within=PF.interconnect(PF.index(inside),'p');
-  assert.equal(within.bodies.find(one=>one.id==='p/A').access.length,2);
-  assert.deepEqual(within.mates,[]);
-  // The sheet joins a pair whose bodies mate with nothing else. B plugged into
-  // both A and C is a mate the sheet cannot arrange yet, and counts as such.
-  const context={PFUI:{localName:path=>path.split('/').at(-1)},PF,ELK,module:{exports:{}}};
+// A cable lands on a symbol where the symbol states a cable anchor, and on
+// its outline where it states none: no part needs a second footprint.
+test('a symbol that states no cable anchor takes the cable on its outline',()=>{
+  const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
-  const {pairUp}=context.module.exports, none=()=>[];
-  const paired=pairUp(plan,none);
-  assert.equal(JSON.stringify(paired.pairs.map(pair=>pair.bodies)),JSON.stringify([['p/A','p/B']]));
-  assert.equal(paired.unjoined,0);
-  assert.deepEqual([a,b].map(end=>paired.joined.get(end.access.id)).map(one=>[one.outside,one.plug]),
-    [[true,true],[false,false]],'the plug stands out across the gap');
-  const chain=PF.interconnect(PF.index(graph([mate,{...mate,id:'mate:p/B/X+p/C/X',connectors:['p/B/X','p/C/X']}])),'p');
-  const crowded=pairUp(chain,none);
-  assert.equal(crowded.pairs.length,0);assert.equal(crowded.unjoined,2);
-  // A housing a carrier also lands on is a route's end, not a pair's face.
-  assert.equal(pairUp(plan,access=>access===a.access?[{end:{}}]:[]).unjoined,1);
+  const {cablePoint} = context.module.exports;
+  const plain={id:'test.well',width:104,height:56,draw:[{d:'M 0 28 L 30 28'}],anchors:{well:[0,28]}};
+  // The layout module runs in a context of its own, so its answers are compared as data.
+  const data=value=>JSON.parse(JSON.stringify(value));
+  assert.deepEqual(data(cablePoint(plain)),{at:[52,0],stated:false},'the middle of its outline\'s top edge');
+  assert.deepEqual(data(cablePoint({...plain,cables:{coil:[60,0]}})),{at:[60,0],stated:true});
 });
 
 test('what a part is and which connectors mate come from the build',()=>{

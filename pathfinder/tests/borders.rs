@@ -13,6 +13,7 @@ const DERIVING: &[&str] = &[
     "pf-eval",
     "pf-harness",
     "pf-cabinet",
+    "pf-system",
     "pf-wiring",
     "pf-checks",
 ];

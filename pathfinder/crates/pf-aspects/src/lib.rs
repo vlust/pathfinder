@@ -175,8 +175,14 @@ impl TryFrom<&Value> for Assembly {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Draw {
+    /// A closed box with its io, entered to see inside: what a module is
+    /// unless its sheet says otherwise.
     Box,
     Connection,
+    /// Open: a frame on its parent's sheet with its children inside. Only a
+    /// module that is not an assembly is drawn so; an assembly is a body of
+    /// its own.
+    Frame,
 }
 
 /// An instance's use of a drawn symbol. The geometry itself is the viewer's
@@ -269,7 +275,17 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
         {
             return Err(AspectError::new("assembly", "an assembly is a module").on(&instance.path));
         }
-        aspect::<Presentation>(instance, "presentation")?;
+        let shown = aspect::<Presentation>(instance, "presentation")?;
+        if shown.and_then(|p| p.draw) == Some(Draw::Frame)
+            && (instance.kind != pf_ir::InstanceKind::Module
+                || instance.aspects.contains_key("assembly"))
+        {
+            return Err(AspectError::new(
+                "presentation",
+                "only a module that is not an assembly is drawn open; an assembly is a body of its own",
+            )
+            .on(&instance.path));
+        }
         aspect::<Requirements>(instance, "requirements")?;
     }
     conductors(design)?;

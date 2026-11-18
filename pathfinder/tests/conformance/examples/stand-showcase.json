@@ -83,7 +83,7 @@
     {
       "field": "analog_screen",
       "inside": [
-        "plant/CAB-1/PE1:PE"
+        "plant/CAB-1/HOUSING/PE1:PE"
       ],
       "module": "plant/CAB-1",
       "outside": []
@@ -167,6 +167,14 @@
       "outside": [
         "plant/PS-1:PE"
       ]
+    },
+    {
+      "field": "screen",
+      "inside": [
+        "plant/CAB-1/HOUSING/PE1:PE"
+      ],
+      "module": "plant/CAB-1/HOUSING",
+      "outside": []
     },
     {
       "field": "earth",
@@ -499,7 +507,7 @@
       "inside": [],
       "module": "plant/W-FIELD-1",
       "outside": [
-        "plant/CAB-1/PE1:PE"
+        "plant/CAB-1/HOUSING/PE1:PE"
       ]
     },
     {
@@ -684,6 +692,9 @@
     }
   ],
   "nodes": [
+    [
+      "plant/CAB-1/HOUSING/PE1:PE"
+    ],
     [
       "plant/CAB-1/K1:+24 V",
       "plant/CAB-1/K1:Up +24 V",
@@ -972,9 +983,6 @@
     ],
     [
       "plant/CAB-1/K5:8"
-    ],
-    [
-      "plant/CAB-1/PE1:PE"
     ],
     [
       "plant/CAB-1/X1.F1:1",

@@ -57,6 +57,14 @@ pub struct Defined {
     pub kind: Kind,
     /// The first line of its doc; none when it has no doc.
     pub doc: Option<String>,
+    /// What a design that uses it calls it: a component's or a cable's
+    /// type name, `hardware.IC4`, or a module's sheet, `@hardware/X.star`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// What a constructor says it makes: its type record and the aspects
+    /// each part it makes carries, as `describe = True` returns them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record: Option<serde_json::Value>,
 }
 
 /// One file of a library.
@@ -75,6 +83,9 @@ pub struct File {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Library {
     pub name: String,
+    /// Where it is on this machine: what `pf library` prints, and nothing
+    /// a page or a build carries.
+    #[serde(skip)]
     pub root: PathBuf,
     pub files: Vec<File>,
 }
@@ -108,7 +119,22 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
         .map(|(name, root)| Library {
             files: files(&root)
                 .into_iter()
-                .map(|path| read(&store, &root, &path))
+                .map(|path| {
+                    let mut file = read(&store, &root, &path);
+                    // A sheet in a library is used by its label.
+                    for defined in (file.defines.iter_mut())
+                        .filter(|d| d.kind == Kind::Module && d.id.is_none())
+                    {
+                        if name != "//lib"
+                            && path
+                                .file_stem()
+                                .is_some_and(|stem| stem.to_string_lossy() == defined.name)
+                        {
+                            defined.id = Some(format!("{name}/{}", file.path));
+                        }
+                    }
+                    file
+                })
                 .collect(),
             name,
             root,
@@ -175,6 +201,8 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 name: stem.into_owned(),
                 kind: Kind::Module,
                 doc: module_docstring(&ast).as_deref().and_then(first_line),
+                id: None,
+                record: None,
             }],
             error: None,
         };
@@ -203,6 +231,8 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 name: name.clone(),
                 kind,
                 doc: doc.or(written),
+                id: None,
+                record: None,
             });
         }
     }
@@ -232,6 +262,10 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
             .as_str()
             .and_then(first_line)
             .or(defined.doc.take());
+        defined.id = (described["name"].as_str())
+            .or(described["type"]["name"].as_str())
+            .map(str::to_owned);
+        defined.record = Some(described.clone());
         true
     });
     File {

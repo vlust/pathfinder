@@ -1225,7 +1225,7 @@ fn showcase_routes_field_circuits_and_earths_each_screen_its_own_way() {
             .unwrap()
     };
     let w1 = conductor("plant/W-FIELD-1/connection:W1.S");
-    assert_eq!(w1.a.lands, ["plant/CAB-1/PE1:PE"]);
+    assert_eq!(w1.a.lands, ["plant/CAB-1/HOUSING/PE1:PE"]);
     assert!(w1.b.lands.is_empty());
     let finished = (before.design.connections.iter())
         .find(|c| c.id == w1.id)
@@ -2138,4 +2138,43 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
             .count(),
         3
     );
+}
+
+#[test]
+fn watch_rebuilds_when_a_sheets_hint_file_changes() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let root = project.0.join("plant.star");
+    fs::write(
+        &root,
+        "Component('first', ports = {'p': None})\nComponent('second', ports = {'p': None})\n",
+    )
+    .unwrap();
+    let hints = project.0.join("plant.flow.json");
+    fs::write(&hints, r#"{"fluidic": {"chains": [["first", "second"]]}}"#).unwrap();
+    let output = project.0.join("out");
+    let errors = project.0.join("errors.log");
+    let watcher = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .arg("watch")
+            .arg(&root)
+            .arg("-o")
+            .arg(&output)
+            .arg("--no-serve")
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let chain = || -> Option<serde_json::Value> {
+        let built: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(output.join("design.json")).ok()?).ok()?;
+        Some(built["layouts"]["flows"]["plant.star"]["fluidic"]["chains"][0].clone())
+    };
+    wait_until(|| chain() == Some(serde_json::json!(["first", "second"])));
+    // A changed hint file is rebuilt, and the page that polls the build
+    // redraws its Schematic from it.
+    fs::write(&hints, r#"{"fluidic": {"chains": [["second", "first"]]}}"#).unwrap();
+    wait_until(|| chain() == Some(serde_json::json!(["second", "first"])));
+    drop(watcher);
 }

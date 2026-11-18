@@ -654,7 +654,7 @@
               "name": "pf.coil"
             },
             "fluidic": {
-              "name": "pf.valve"
+              "name": "pf.valve.solenoid"
             }
           }
         }
@@ -1237,7 +1237,7 @@
               "name": "pf.coil"
             },
             "fluidic": {
-              "name": "pf.valve"
+              "name": "pf.valve.solenoid"
             }
           }
         }
@@ -4240,34 +4240,47 @@
           "id": "pf.coil",
           "width": 96
         },
-        "pf.valve": {
+        "pf.valve.solenoid": {
           "anchors": {
             "a": [
               0,
-              28
+              38
             ],
             "b": [
               120,
-              28
+              38
             ]
           },
-          "doc": "Two-port valve, seen from the process side alone.\n\nThis symbol declares no continuity or valve state. A component can attach\na separate electrical coil drawing; the overview groups both by identity.",
+          "cables": {
+            "coil": [
+              60,
+              0
+            ]
+          },
+          "doc": "Two-port valve driven by a solenoid, seen from the process side.\n\nThe box above the body is the solenoid, and its top is where the coil's\ncable plugs in. Like `pf.valve`, it declares no continuity or state.",
           "draw": [
             {
-              "d": "M 0 28 L 34 28"
+              "d": "M 0 38 L 34 38"
             },
             {
-              "d": "M 86 28 L 120 28"
+              "d": "M 86 38 L 120 38"
             },
             {
-              "d": "M 34 12 L 34 44 L 60 28 Z"
+              "d": "M 34 24 L 34 52 L 60 38 Z"
             },
             {
-              "d": "M 86 12 L 86 44 L 60 28 Z"
+              "d": "M 86 24 L 86 52 L 60 38 Z"
+            },
+            {
+              "d": "M 60 38 L 60 14"
+            },
+            {
+              "d": "M 48 0 L 72 0 L 72 14 L 48 14 Z",
+              "fill": "surface"
             }
           ],
           "height": 56,
-          "id": "pf.valve",
+          "id": "pf.valve.solenoid",
           "width": 120
         }
       }
@@ -4404,6 +4417,12 @@
               26
             ]
           },
+          "cables": {
+            "signal": [
+              52,
+              0
+            ]
+          },
           "doc": "A field instrument sensing the process, seen from the process side.\n\nThe balloon is the instrument itself; what it measures and reports is the\ninstance's identity and its signal wiring, not this shape.",
           "draw": [
             {
@@ -4411,6 +4430,9 @@
             },
             {
               "d": "M 18 16 L 18 36"
+            },
+            {
+              "d": "M 52 0 L 52 6"
             },
             {
               "d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26",
@@ -6955,6 +6977,706 @@
         ],
         "origin": "authored",
         "assembly": "plant/W-FIELD-1"
+      }
+    ],
+    "systems": [
+      {
+        "assembly": "plant",
+        "bodies": [
+          {
+            "path": "plant/CAB-1",
+            "connectors": [
+              "plant/CAB-1/X10"
+            ]
+          },
+          {
+            "path": "plant/JB-1",
+            "connectors": []
+          }
+        ],
+        "parts": [
+          "plant/FRAME",
+          "plant/FV-201",
+          "plant/GN2-SUPPLY",
+          "plant/HV-001",
+          "plant/PR-100",
+          "plant/PT-101",
+          "plant/TK-100",
+          "plant/TT-101",
+          "plant/VENT",
+          "plant/VV-202"
+        ],
+        "runs": [
+          {
+            "id": "plant/W-FIELD-1",
+            "kind": "harness",
+            "designator": "W-FIELD-1",
+            "connections": [
+              "plant/W-FIELD-1/connection:W1.1",
+              "plant/W-FIELD-1/connection:W1.2",
+              "plant/W-FIELD-1/connection:W1.3",
+              "plant/W-FIELD-1/connection:W1.4",
+              "plant/W-FIELD-1/connection:W1.5",
+              "plant/W-FIELD-1/connection:W1.6",
+              "plant/W-FIELD-1/connection:W1.7",
+              "plant/W-FIELD-1/connection:W1.8"
+            ],
+            "lands": [
+              {
+                "on": "plant/CAB-1",
+                "connector": "plant/CAB-1/X10",
+                "plug": "plant/W-FIELD-1/X1",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.1#a",
+                  "plant/W-FIELD-1/connection:W1.2#a",
+                  "plant/W-FIELD-1/connection:W1.3#a",
+                  "plant/W-FIELD-1/connection:W1.4#a",
+                  "plant/W-FIELD-1/connection:W1.5#a",
+                  "plant/W-FIELD-1/connection:W1.6#a",
+                  "plant/W-FIELD-1/connection:W1.7#a",
+                  "plant/W-FIELD-1/connection:W1.8#a"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/1:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.1#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/2:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.2#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/3:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.3#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/4:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.4#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/5:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.5#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/6:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.6#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/7:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.7#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/8:a",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.8#b"
+                ]
+              }
+            ],
+            "from": "plant/CAB-1",
+            "legs": [
+              {
+                "on": "plant/CAB-1",
+                "connector": "plant/CAB-1/X10",
+                "plug": "plant/W-FIELD-1/X1",
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.1#a",
+                  "plant/W-FIELD-1/connection:W1.2#a",
+                  "plant/W-FIELD-1/connection:W1.3#a",
+                  "plant/W-FIELD-1/connection:W1.4#a",
+                  "plant/W-FIELD-1/connection:W1.5#a",
+                  "plant/W-FIELD-1/connection:W1.6#a",
+                  "plant/W-FIELD-1/connection:W1.7#a",
+                  "plant/W-FIELD-1/connection:W1.8#a"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "ports": [
+                  "plant/JB-1/X2/1:a",
+                  "plant/JB-1/X2/2:a",
+                  "plant/JB-1/X2/3:a",
+                  "plant/JB-1/X2/4:a",
+                  "plant/JB-1/X2/5:a",
+                  "plant/JB-1/X2/6:a",
+                  "plant/JB-1/X2/7:a",
+                  "plant/JB-1/X2/8:a"
+                ],
+                "ends": [
+                  "plant/W-FIELD-1/connection:W1.1#b",
+                  "plant/W-FIELD-1/connection:W1.2#b",
+                  "plant/W-FIELD-1/connection:W1.3#b",
+                  "plant/W-FIELD-1/connection:W1.4#b",
+                  "plant/W-FIELD-1/connection:W1.5#b",
+                  "plant/W-FIELD-1/connection:W1.6#b",
+                  "plant/W-FIELD-1/connection:W1.7#b",
+                  "plant/W-FIELD-1/connection:W1.8#b"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/W101",
+            "kind": "cable",
+            "designator": "W101",
+            "connections": [
+              "plant/connection:W101.1",
+              "plant/connection:W101.2"
+            ],
+            "lands": [
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/7:b",
+                "ends": [
+                  "plant/connection:W101.1#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/8:b",
+                "ends": [
+                  "plant/connection:W101.2#b"
+                ]
+              },
+              {
+                "on": "plant/TT-101",
+                "port": "plant/TT-101:1",
+                "ends": [
+                  "plant/connection:W101.1#a"
+                ]
+              },
+              {
+                "on": "plant/TT-101",
+                "port": "plant/TT-101:2",
+                "ends": [
+                  "plant/connection:W101.2#a"
+                ]
+              }
+            ],
+            "from": "plant/TT-101",
+            "legs": [
+              {
+                "on": "plant/JB-1",
+                "ports": [
+                  "plant/JB-1/X2/7:b",
+                  "plant/JB-1/X2/8:b"
+                ],
+                "ends": [
+                  "plant/connection:W101.1#b",
+                  "plant/connection:W101.2#b"
+                ]
+              },
+              {
+                "on": "plant/TT-101",
+                "ports": [
+                  "plant/TT-101:1",
+                  "plant/TT-101:2"
+                ],
+                "ends": [
+                  "plant/connection:W101.1#a",
+                  "plant/connection:W101.2#a"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/W102",
+            "kind": "cable",
+            "designator": "W102",
+            "connections": [
+              "plant/connection:W102.1",
+              "plant/connection:W102.2"
+            ],
+            "lands": [
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/1:b",
+                "ends": [
+                  "plant/connection:W102.1#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/2:b",
+                "ends": [
+                  "plant/connection:W102.2#b"
+                ]
+              },
+              {
+                "on": "plant/PT-101",
+                "port": "plant/PT-101:1",
+                "ends": [
+                  "plant/connection:W102.1#a"
+                ]
+              },
+              {
+                "on": "plant/PT-101",
+                "port": "plant/PT-101:2",
+                "ends": [
+                  "plant/connection:W102.2#a"
+                ]
+              }
+            ],
+            "from": "plant/PT-101",
+            "legs": [
+              {
+                "on": "plant/JB-1",
+                "ports": [
+                  "plant/JB-1/X2/1:b",
+                  "plant/JB-1/X2/2:b"
+                ],
+                "ends": [
+                  "plant/connection:W102.1#b",
+                  "plant/connection:W102.2#b"
+                ]
+              },
+              {
+                "on": "plant/PT-101",
+                "ports": [
+                  "plant/PT-101:1",
+                  "plant/PT-101:2"
+                ],
+                "ends": [
+                  "plant/connection:W102.1#a",
+                  "plant/connection:W102.2#a"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/W103",
+            "kind": "cable",
+            "designator": "W103",
+            "connections": [
+              "plant/connection:W103.1",
+              "plant/connection:W103.2"
+            ],
+            "lands": [
+              {
+                "on": "plant/FV-201",
+                "port": "plant/FV-201:A1",
+                "ends": [
+                  "plant/connection:W103.1#a"
+                ]
+              },
+              {
+                "on": "plant/FV-201",
+                "port": "plant/FV-201:A2",
+                "ends": [
+                  "plant/connection:W103.2#a"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/3:b",
+                "ends": [
+                  "plant/connection:W103.1#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/4:b",
+                "ends": [
+                  "plant/connection:W103.2#b"
+                ]
+              }
+            ],
+            "from": "plant/FV-201",
+            "legs": [
+              {
+                "on": "plant/FV-201",
+                "ports": [
+                  "plant/FV-201:A1",
+                  "plant/FV-201:A2"
+                ],
+                "ends": [
+                  "plant/connection:W103.1#a",
+                  "plant/connection:W103.2#a"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "ports": [
+                  "plant/JB-1/X2/3:b",
+                  "plant/JB-1/X2/4:b"
+                ],
+                "ends": [
+                  "plant/connection:W103.1#b",
+                  "plant/connection:W103.2#b"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/W104",
+            "kind": "cable",
+            "designator": "W104",
+            "connections": [
+              "plant/connection:W104.1",
+              "plant/connection:W104.2"
+            ],
+            "lands": [
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/5:b",
+                "ends": [
+                  "plant/connection:W104.1#b"
+                ]
+              },
+              {
+                "on": "plant/JB-1",
+                "port": "plant/JB-1/X2/6:b",
+                "ends": [
+                  "plant/connection:W104.2#b"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "port": "plant/VV-202:A1",
+                "ends": [
+                  "plant/connection:W104.1#a"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "port": "plant/VV-202:A2",
+                "ends": [
+                  "plant/connection:W104.2#a"
+                ]
+              }
+            ],
+            "from": "plant/VV-202",
+            "legs": [
+              {
+                "on": "plant/JB-1",
+                "ports": [
+                  "plant/JB-1/X2/5:b",
+                  "plant/JB-1/X2/6:b"
+                ],
+                "ends": [
+                  "plant/connection:W104.1#b",
+                  "plant/connection:W104.2#b"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "ports": [
+                  "plant/VV-202:A1",
+                  "plant/VV-202:A2"
+                ],
+                "ends": [
+                  "plant/connection:W104.1#a",
+                  "plant/connection:W104.2#a"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/connection:L-001",
+            "kind": "pipe",
+            "designator": "L-001",
+            "connections": [
+              "plant/connection:L-001"
+            ],
+            "lands": [
+              {
+                "on": "plant/GN2-SUPPLY",
+                "port": "plant/GN2-SUPPLY:port",
+                "ends": [
+                  "plant/connection:L-001#a"
+                ]
+              },
+              {
+                "on": "plant/HV-001",
+                "port": "plant/HV-001:a",
+                "ends": [
+                  "plant/connection:L-001#b"
+                ]
+              }
+            ],
+            "from": "plant/GN2-SUPPLY",
+            "legs": [
+              {
+                "on": "plant/GN2-SUPPLY",
+                "ports": [
+                  "plant/GN2-SUPPLY:port"
+                ],
+                "ends": [
+                  "plant/connection:L-001#a"
+                ]
+              },
+              {
+                "on": "plant/HV-001",
+                "ports": [
+                  "plant/HV-001:a"
+                ],
+                "ends": [
+                  "plant/connection:L-001#b"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/connection:L-002",
+            "kind": "pipe",
+            "designator": "L-002",
+            "connections": [
+              "plant/connection:L-002"
+            ],
+            "lands": [
+              {
+                "on": "plant/HV-001",
+                "port": "plant/HV-001:b",
+                "ends": [
+                  "plant/connection:L-002#a"
+                ]
+              },
+              {
+                "on": "plant/PR-100",
+                "port": "plant/PR-100:inlet",
+                "ends": [
+                  "plant/connection:L-002#b"
+                ]
+              }
+            ],
+            "from": "plant/HV-001",
+            "legs": [
+              {
+                "on": "plant/HV-001",
+                "ports": [
+                  "plant/HV-001:b"
+                ],
+                "ends": [
+                  "plant/connection:L-002#a"
+                ]
+              },
+              {
+                "on": "plant/PR-100",
+                "ports": [
+                  "plant/PR-100:inlet"
+                ],
+                "ends": [
+                  "plant/connection:L-002#b"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/connection:L-003",
+            "kind": "pipe",
+            "designator": "L-003",
+            "connections": [
+              "plant/connection:L-003"
+            ],
+            "lands": [
+              {
+                "on": "plant/FV-201",
+                "port": "plant/FV-201:a",
+                "ends": [
+                  "plant/connection:L-003#b"
+                ]
+              },
+              {
+                "on": "plant/PR-100",
+                "port": "plant/PR-100:outlet",
+                "ends": [
+                  "plant/connection:L-003#a"
+                ]
+              }
+            ],
+            "from": "plant/PR-100",
+            "legs": [
+              {
+                "on": "plant/FV-201",
+                "ports": [
+                  "plant/FV-201:a"
+                ],
+                "ends": [
+                  "plant/connection:L-003#b"
+                ]
+              },
+              {
+                "on": "plant/PR-100",
+                "ports": [
+                  "plant/PR-100:outlet"
+                ],
+                "ends": [
+                  "plant/connection:L-003#a"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/connection:L-004",
+            "kind": "pipe",
+            "designator": "L-004",
+            "connections": [
+              "plant/connection:L-004"
+            ],
+            "lands": [
+              {
+                "on": "plant/FV-201",
+                "port": "plant/FV-201:b",
+                "ends": [
+                  "plant/connection:L-004#a"
+                ]
+              },
+              {
+                "on": "plant/TK-100",
+                "port": "plant/TK-100:N1",
+                "ends": [
+                  "plant/connection:L-004#b"
+                ]
+              }
+            ],
+            "from": "plant/FV-201",
+            "legs": [
+              {
+                "on": "plant/FV-201",
+                "ports": [
+                  "plant/FV-201:b"
+                ],
+                "ends": [
+                  "plant/connection:L-004#a"
+                ]
+              },
+              {
+                "on": "plant/TK-100",
+                "ports": [
+                  "plant/TK-100:N1"
+                ],
+                "ends": [
+                  "plant/connection:L-004#b"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/connection:L-005",
+            "kind": "pipe",
+            "designator": "L-005",
+            "connections": [
+              "plant/connection:L-005"
+            ],
+            "lands": [
+              {
+                "on": "plant/TK-100",
+                "port": "plant/TK-100:N4",
+                "ends": [
+                  "plant/connection:L-005#a"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "port": "plant/VV-202:a",
+                "ends": [
+                  "plant/connection:L-005#b"
+                ]
+              }
+            ],
+            "from": "plant/TK-100",
+            "legs": [
+              {
+                "on": "plant/TK-100",
+                "ports": [
+                  "plant/TK-100:N4"
+                ],
+                "ends": [
+                  "plant/connection:L-005#a"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "ports": [
+                  "plant/VV-202:a"
+                ],
+                "ends": [
+                  "plant/connection:L-005#b"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "plant/connection:L-006",
+            "kind": "pipe",
+            "designator": "L-006",
+            "connections": [
+              "plant/connection:L-006"
+            ],
+            "lands": [
+              {
+                "on": "plant/VENT",
+                "port": "plant/VENT:port",
+                "ends": [
+                  "plant/connection:L-006#b"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "port": "plant/VV-202:b",
+                "ends": [
+                  "plant/connection:L-006#a"
+                ]
+              }
+            ],
+            "from": "plant/VV-202",
+            "legs": [
+              {
+                "on": "plant/VENT",
+                "ports": [
+                  "plant/VENT:port"
+                ],
+                "ends": [
+                  "plant/connection:L-006#b"
+                ]
+              },
+              {
+                "on": "plant/VV-202",
+                "ports": [
+                  "plant/VV-202:b"
+                ],
+                "ends": [
+                  "plant/connection:L-006#a"
+                ]
+              }
+            ]
+          }
+        ],
+        "attached": [
+          {
+            "part": "plant/PT-101",
+            "port": "plant/PT-101:process",
+            "to": "plant/TK-100",
+            "at": "plant/TK-100:N2"
+          },
+          {
+            "part": "plant/TT-101",
+            "port": "plant/TT-101:well",
+            "to": "plant/TK-100",
+            "at": "plant/TK-100:well1"
+          }
+        ]
       }
     ],
     "findings": [

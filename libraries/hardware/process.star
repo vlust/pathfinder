@@ -1,6 +1,6 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
 load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
-load("@pf/symbols.star", "Valve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
+load("@pf/symbols.star", "SolenoidValve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
 GasSupply = ComponentType("hardware.GasSupply", ports = ["port"],
@@ -19,7 +19,7 @@ PressureRegulator = ComponentType("hardware.PressureRegulator", ports = ["inlet"
 NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     pins = ["A1", "A2"], ports = ["a", "b"],
     part = Part(kind = "solenoid-valve", normally = "closed"),
-    symbol = {"fluidic": Valve, "electrical": Coil},
+    symbol = {"fluidic": SolenoidValve, "electrical": Coil},
     doc = """Normally closed solenoid valve, energize to open.
 
     Ports a and b are the process line; A1 and A2 are the 24 V coil. The

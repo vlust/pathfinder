@@ -17,10 +17,10 @@ load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL3204"
 load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2002_1207",
      "TopJobS_2002_1401", "TopJobS_2002_1611", "TopJobS_2002_405")
 load("@hardware/phoenix.star", "IC4")
-load("@hardware/mechanical.star", "CabinetEnclosure")
-load("@hardware/electrical.star", "EarthStud")
 load("//lib/interfaces.star", "Dc0", "Dc24", "DigitalIn24V", "DigitalOut24V", "Dc24V", "Four", "Loop420", "Rtd2Wire")
 load("//lib/policies.star", "Layout", "Wiring")
+
+Housing = Module("housing.star")
 
 supply = io("supply", Dc24V)
 analog = io("analog", Four)
@@ -84,10 +84,6 @@ x1_12 = TopJobS_2002_1204("X1.12", p1 = vent.ret, p2 = k6.p2, purpose = "VV-202 
 x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail, purpose = "protective earth")
 x1_s3 = TopJobS_2002_1207("X1.S3", p1 = auxiliary_screen, rail = pe_rail, purpose = "W3 screen drain lead")
 
-# W1's drain lands straight on the cabinet's earth stud, in a ring lug: a
-# 24 AWG drain is too thin for a ground block, which takes 22 AWG and up.
-EarthStud("PE1", PE = analog_screen, purpose = "W1 screen earth")
-
 # The fuse is the one block whose two points are not one node, so the
 # supply reaches the distribution block only through it.
 x1_f1 = TopJobS_2002_1611("X1.F1", p1 = supply.p, p2 = fused, purpose = "24 V DC control circuit fuse")
@@ -131,7 +127,9 @@ land(x12.back2, Ferrule(FERRULE_05))
 land(x12.back3, Ferrule(FERRULE_05))
 land(x12.back4, Ferrule(FERRULE_05))
 
-CabinetEnclosure("ENCLOSURE")
+# The enclosure and its earth stud, where W1's screen is earthed: a module of
+# their own, drawn open on this sheet.
+Housing(name = "HOUSING", screen = analog_screen)
 
 # --- Where everything goes ---------------------------------------------------
 Panel(

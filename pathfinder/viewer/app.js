@@ -33,8 +33,8 @@
   const expanded = new Set([design.root]);
   // The view is the question being asked. Schematic answers it in one domain
   // at a time; Layout draws both, because there they share the space.
-  const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", validation:"Validation"};
-  const reportProviders = {bom:PFBom, validation:PFValidation};
+  const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", validation:"Validation", library:"Library"};
+  const reportProviders = {bom:PFBom, validation:PFValidation, library:PFLibrary};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
   let view = "schematic", lastDrawing = "schematic", domain = "electrical";
@@ -46,6 +46,7 @@
     const key=JSON.stringify([path,name]);
     if (!reports.has(key)) reports.set(key, name==="validation"
       ? {sort:"outcome",outcome:"all",descending:false,expanded:null,retained:null,top:0,left:0}
+      : name==="library" ? {selected:null,top:0,left:0}
       : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
     return reports.get(key);
   }
@@ -67,8 +68,9 @@
   const shownDomain = () => { const has = scopeDomains(); return has.length === 1 ? has[0] : domain; };
   const shownDomains = () => view === "schematic" ? new Set([shownDomain()]) : new Set(PF.DOMAINS);
   const domainMask = () => PF.DOMAINS.filter(d => shownDomains().has(d)).join("+");
-  // A drawing keeps its place on the paper whichever domain it shows.
-  const viewportKey = () => `${scope}|${view}|${drawingSnapshot || "current"}`;
+  // Each domain's Schematic is a sheet of its own, arranged on its own, so
+  // each keeps its own place on the paper.
+  const viewportKey = () => `${scope}|${view}|${view === "schematic" ? shownDomain() : ""}|${drawingSnapshot || "current"}`;
   let shownViewport = null;
   // Following a node is the viewer's one highlight: it marks the
   // node on every sheet at once. Hardware is selected, which changes
@@ -110,23 +112,22 @@
     }
     return null;
   }
-  // One projection per scope, of both domains: the schematic is laid out from
-  // all of it and draws one domain, so switching moves no part.
+  // One projection per scope and domain: each domain's Schematic is
+  // arranged from that domain's parts and lines only.
   function viewProjection() {
-    if (!lastProjection || lastProjection.scope !== scope)
-      lastProjection = Object.assign(PF.projectSchematic(drawingIndex(),scope,PF.DOMAINS),{scope});
+    const shown = shownDomain();
+    if (!lastProjection || lastProjection.scope !== scope || lastProjection.domain !== shown)
+      lastProjection = Object.assign(PF.projectSchematic(drawingIndex(),scope,shown,opened),{scope});
     return lastProjection;
   }
-  const drawnAs = path => viewProjection().boxes.find(box=>!box.boundary && box.instance?.path === path)?.symbol || null;
-  // The physical projection of a scope, kept beside the logical one. The
-  // inspector reads it to say what lands on a boundary without the drawing
-  // having to be the one on screen.
-  const plans = new Map();
-  function assemblyPlan(path) {
-    if (!path) return null;
-    const key=JSON.stringify([path,drawingSnapshot]);
-    if (!plans.has(key)) plans.set(key, PF.interconnect(drawingIndex(), path));
-    return plans.get(key);
+  // Which modules the reader opened or closed in place, against what their
+  // sheets state. It is the reader's and is kept nowhere: a reload shows the
+  // authored default.
+  const opened = new Map();
+  function toggleFrame(path) {
+    opened.set(path, !PF.drawnOpen(drawingIndex(), path, opened));
+    lastProjection = null;
+    renderCanvas();
   }
   // The shared context every panel reads. Nothing here is a copy: a getter
   // returns the one piece of state the shell owns, so a drawing and the
@@ -148,8 +149,8 @@
     get highlight() { return {nets: highlightNets, ports: highlightPorts, connections: highlightConnections,
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
-    projection: viewProjection, plan: assemblyPlan, drawnAs, snapshotFor,
-    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView,
+    projection: viewProjection, snapshotFor,
+    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, openLibrary,
     reportState, updateReport, selectFinding,
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -159,6 +160,7 @@
         highlighted: String(highlightPorts.size), snapshot: highlightSnapshot, designSnapshot:drawingSnapshot || "current",
         selected: selected.kind === "none" ? "" : selected.kind === "instances" ? selected.id : `${selected.kind}:${selected.id}`,
         followed: followed || "", ...data});
+      if (reveal) { const kept = reveal; reveal = null; revealSelection(kept); }
       // One attribute carries the trace to the stylesheet, which is what lets
       // the sheet stand back as a whole while the node stands forward.
       if (followed) $("canvas").dataset.following = "true"; else delete $("canvas").dataset.following;
@@ -177,7 +179,7 @@
         affected.add(path); path = merged.instances.get(path)?.parent;
       }
     }
-    lastProjection = null; plans.clear();
+    lastProjection = null;
     if (!merged.instances.has(scope)) scope = design.root;
     if (selected.kind === "mounting") {
       // A rail, a duct or a bracket survives when the layout still has it.
@@ -231,10 +233,12 @@
       const choose = control(undefined, () => pick("instances", instance.path),
         `tree-select ${instance.aspects?.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select", `Select ${instance.path}`);
       choose.dataset.instance = instance.path;
-      // A double click on a module enters it.
-      if (instance.kind === "module") choose.addEventListener("dblclick", () => enter(instance.path));
+      // A double click on a module enters it; one from a library is a leaf,
+      // with nothing under it in the tree.
+      const leaf = PF.fromLibrary(instance);
+      if (instance.kind === "module" && !leaf) choose.addEventListener("dblclick", () => enter(instance.path));
       choose.append(el("span", name, "tree-name"), badge("instances", instance.path));
-      const descendants = (children.get(instance.path) || []).map(branch).filter(Boolean);
+      const descendants = leaf ? [] : (children.get(instance.path) || []).map(branch).filter(Boolean);
       if (descendants.length) {
         const isExpanded = expanded.has(instance.path);
         const toggle = control(isExpanded ? "▾" : "▸", () => {
@@ -369,8 +373,15 @@
     nodeHighlight(snapshotFor("nets", id), [id]);
     PFInspector.refreshHighlight(ctx); renderTrace(); renderCanvas();
   }
+  // A type in the Library view, from a part that is one.
+  function openLibrary(key) {
+    reportState(scope, "library").selected = key;
+    if (view === "library") renderCanvas(); else setView("library");
+  }
   function enter(path) {
-    rememberViewport();drawingSnapshot=null;lastProjection=null;
+    // A module from a library is a leaf: it is opened in the Library view.
+    if (PF.fromLibrary(merged.instances.get(path))) return;
+    rememberViewport();settle();drawingSnapshot=null;lastProjection=null;
     scope = path; selected = NOTHING;
     if (view === "layout" && !offered("layout")) view = lastDrawing = "schematic";
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas();
@@ -379,17 +390,60 @@
   // selection and the followed node are the reader's place in the design.
   function setView(name) {
     if (!Object.hasOwn(VIEWS, name) || !offered(name) || name === view) return;
-    rememberViewport();
+    rememberViewport(); settle();
     view = name;
     if (!isReportView(name)) lastDrawing = name;
     renderViewChoice(); renderDetail(); renderCanvas();
   }
-  // The schematic's domain. Switching changes which connections are drawn
-  // and nothing else.
+  // The schematic's domain. Switching shows the other domain's sheet and
+  // changes nothing else: the selection is kept, and where the selected part
+  // or line is on both sheets, it stays where it was on the screen, at the
+  // zoom it was read at. Where it was not drawn before, the new sheet brings
+  // it into view.
+  let reveal = null;
   function setDomain(next) {
     if (!PF.DOMAINS.includes(next) || next === domain) return;
+    const before = drawnSelection()?.getBoundingClientRect();
+    rememberViewport(); settle();
+    reveal = {zoom: shownZoom, at: before && before.width ? {x: before.left + before.width / 2, y: before.top + before.height / 2} : null};
     domain = next;
     renderViewChoice(); renderCanvas();
+  }
+  // A sheet stands off its edge only to keep a part in place across a
+  // domain switch, until another sheet is shown or it is fitted.
+  const settle = () => Object.assign($("canvas").style, {marginLeft: "", marginTop: "", marginRight: "", marginBottom: ""});
+  // The selected part or line, where the sheet shown draws it.
+  function drawnSelection() {
+    const canvas = $("canvas");
+    return selected.kind === "instances" ? canvas.querySelector(`g[data-instance="${CSS.escape(selected.id)}"]`)
+      : selected.kind === "connections" ? [...canvas.querySelectorAll("g[data-connections]")]
+        .find(one => one.dataset.connections.split(" ").includes(selected.id)) : null;
+  }
+  function revealSelection(kept) {
+    const stage = $("components"), target = drawnSelection();
+    if (!target) return;
+    if (kept?.at) {
+      zoom = shownZoom = kept.zoom; applyZoom();
+      const canvas = $("canvas"), shift = () => {
+        const box = target.getBoundingClientRect();
+        return [kept.at.x - (box.left + box.width / 2), kept.at.y - (box.top + box.height / 2)];
+      };
+      let [dx, dy] = shift();
+      stage.scrollLeft -= dx; stage.scrollTop -= dy;
+      // Where the sheet is too small to scroll that far, it stands off its
+      // edge by what is left, so the part is where it was all the same.
+      [dx, dy] = shift();
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      Object.assign(canvas.style, {marginLeft: `${Math.max(0, dx)}px`, marginTop: `${Math.max(0, dy)}px`,
+        marginRight: `${Math.max(0, -dx) + stage.clientWidth}px`, marginBottom: `${Math.max(0, -dy) + stage.clientHeight}px`});
+      [dx, dy] = shift();
+      stage.scrollLeft -= dx; stage.scrollTop -= dy;
+      return;
+    }
+    const box = target.getBoundingClientRect(), view = stage.getBoundingClientRect();
+    if (box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom) return;
+    stage.scrollLeft += box.left + box.width / 2 - (view.left + stage.clientWidth / 2);
+    stage.scrollTop += box.top + box.height / 2 - (view.top + stage.clientHeight / 2);
   }
   function renderDetail() { PFInspector.render(ctx); }
   function applyZoom() {
@@ -475,6 +529,7 @@
   }
   function fitToView(floor = MIN_ZOOM) {
     if (!lastLayout) return;
+    settle();
     const stage = $("components");
     zoom = Math.max(floor, Math.min(1,(stage.clientWidth-20)/lastLayout.width,(stage.clientHeight-20)/lastLayout.height));
     applyZoom(); stage.scrollTo(0,0);
@@ -601,14 +656,16 @@
   const DOUBLE_MS = 500, DOUBLE_PX = 6;
   let lastRelease = null, entered = false;
   const openable = event => {
-    const at = target => target?.closest?.("[data-open]")?.dataset.open;
+    // A frame's toggle opens nothing: two clicks on it open and close it.
+    const at = target => target?.closest?.("[data-frame-toggle]") ? undefined : target?.closest?.("[data-open]")?.dataset.open;
     return (event.target.isConnected && at(event.target)) || at(document.elementFromPoint(event.clientX, event.clientY));
   };
   $("canvas").addEventListener("pointerup", event => {
     if (event.button !== 0) return;
     const path = openable(event), previous = lastRelease;
     lastRelease = path ? {path, scope, view, time: event.timeStamp, x: event.clientX, y: event.clientY} : null;
-    if (!path || merged.instances.get(path)?.kind !== "module" || !previous || previous.path !== path ||
+    if (!path || merged.instances.get(path)?.kind !== "module" || PF.fromLibrary(merged.instances.get(path)) ||
+      !previous || previous.path !== path ||
       previous.scope !== scope || previous.view !== view || event.timeStamp - previous.time > DOUBLE_MS ||
       Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > DOUBLE_PX) return;
     lastRelease = null; entered = true; enter(path);

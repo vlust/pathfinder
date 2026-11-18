@@ -28,13 +28,6 @@ const PF = (() => {
     return new Set(DOMAINS.filter(domain => active.has(domain)));
   };
   const domainsForLens = lens => new Set(lenses[lens]?.domain ? [lenses[lens].domain] : DOMAINS);
-  // Symbol overrides are authored per lens, so a domain set has to name the
-  // drawing it asks for. One domain asks for that domain's art; every other
-  // set asks for the shared frame the overview named.
-  const symbolViewForDomains = domains => {
-    const active = domainSet(domains);
-    return active.size === 1 ? [...active][0] : "overview";
-  };
   // What each domain calls a port, a net and what builds a connection: the
   // standard library's one table, which the build puts beside the design. A
   // domain it does not name says port and net.
@@ -91,13 +84,12 @@ const PF = (() => {
     views: (shown(instance).representations || []).map(id => viewDef(design, instance, id)),
     doc: design?.types?.[instance?.type]?.doc || null,
   });
-  // A symbol is a presentation of an instance that already exists. The active
-  // lens chooses which drawing applies, then that lens's connection domain,
-  // then the "default" drawing.
-  function symbolFor(idx, instance, lens) {
+  // A symbol is a presentation of an instance that already exists. The
+  // domain shown chooses which drawing applies, then the "default" drawing.
+  function symbolFor(idx, instance, domain) {
     const views = shown(instance).symbol;
     if (!views) return null;
-    const view = [lens, lenses[lens]?.domain, "default"].find(key => key && views[key]);
+    const view = [domain, "default"].find(key => key && views[key]);
     if (!view) return null;
     const reference = views[view];
     return {view, name: reference.name, bindings: reference.anchors || {}, def: symbolDef(idx.design, instance, reference)};
@@ -117,20 +109,11 @@ const PF = (() => {
     }
     return {...symbol, drawn: !unplaced.length, missing: false, unplaced, anchors};
   }
-  function attachSymbols(idx, boxes, lens) {
-    for (const box of boxes) {
-      if (box.boundary || box.junction || box.cable) { box.symbol = null; continue; }
-      const domains = instanceDomains(idx, box.instance.path);
-      // Domain drawings remain independent. The overview only supplies their
-      // shared physical frame; a single-domain lens never sees the other art.
-      if (!lenses[lens]?.domain && domains.length > 1 &&
-          (box.instance.kind === "component" || domains.some(domain => shown(box.instance).symbol?.[domain]))) {
-        const parts = domains.map(domain => ({domain,
-          sockets: box.sockets.filter(socket => socket.domain === domain),
-          symbol: placeSymbol(symbolFor(idx, box.instance, domain), box.sockets.filter(socket => socket.domain === domain))}));
-        box.symbol = groupSymbols(parts);
-      } else box.symbol = placeSymbol(symbolFor(idx, box.instance, lens), box.sockets);
-    }
+  // Each box takes the drawing of the one domain its sheet shows: a part in
+  // both domains is drawn with that domain's art and never the other's.
+  function attachSymbols(idx, boxes, domain) {
+    for (const box of boxes) box.symbol = box.boundary || box.junction || box.cable ? null
+      : placeSymbol(symbolFor(idx, box.instance, domain), box.sockets);
     return boxes;
   }
   const anchorSide = (def,x,y) =>
@@ -149,7 +132,7 @@ const PF = (() => {
       if (box.symbol?.drawn) {
         for (const socket of box.sockets) {
           const [x,y] = box.symbol.def.anchors[box.symbol.anchors.get(socket.id)];
-          sides.set(socket.id,box.symbol.sides?.get(socket.id) || anchorSide(box.symbol.def,x,y));
+          sides.set(socket.id,anchorSide(box.symbol.def,x,y));
         }
       } else if (box.instance && !box.boundary) {
         const ends = new Map();
@@ -174,49 +157,6 @@ const PF = (() => {
       if (seen.size === 1) sides.set(id,[...seen][0] === "WEST" ? "EAST" : "WEST");
     }
     return sides;
-  }
-  function groupSymbols(parts) {
-    for (const part of parts) {
-      if (part.symbol?.drawn) { part.def = part.symbol.def; part.anchors = part.symbol.anchors; }
-      else {
-        // A missing or incomplete representation falls back in its own domain,
-        // without hiding ports or taking away the other domain's drawing.
-        const width = 104, height = Math.max(48, 24 + part.sockets.length * 24);
-        part.def = {width,height,anchors:Object.fromEntries(part.sockets.map((s,i)=>[s.id,[0,32+i*24]])),
-          draw:[{d:`M 0 0 H ${width} V ${height} H 0 Z`,fill:"surface"}]};
-        part.anchors = new Map(part.sockets.map(s=>[s.id,s.id]));
-      }
-    }
-    const vertical = parts.every(part => [...part.anchors.values()].every(name => {
-      const [x,y] = part.def.anchors[name];
-      return ["WEST","EAST"].includes(anchorSide(part.def,x,y));
-    }));
-    // The schematic draws one domain at a time, so the representations share
-    // one place rather than standing in lanes side by side: each starts at
-    // the same corner (centred across, where its anchors are all on the
-    // sides), and the box is as large as the larger of them. Whichever domain
-    // is shown fills the box, and the box stands where it stands in both.
-    const marginX = Math.max(24,...parts.flatMap(p=>p.sockets.map(s=>Math.min((s.physicalName || s.name).length,28)*6+16)));
-    const widest = Math.max(...parts.map(p=>p.def.width));
-    for (const part of parts) {
-      part.x = marginX + (vertical ? (widest-part.def.width)/2 : 0); part.y = 32;
-    }
-    const width = Math.max(...parts.map(p=>p.x+p.def.width)) + marginX;
-    const height = 32 + Math.max(...parts.map(p=>p.def.height)) + 24;
-    const anchors = {}, bindings = new Map(), sides = new Map();
-    for (const part of parts) {
-      part.extensions = [];
-      for (const socket of part.sockets) {
-        const [x,y] = part.def.anchors[part.anchors.get(socket.id)];
-        const side = anchorSide(part.def,x,y), start = [part.x+x,part.y+y];
-        const end = {WEST:[0,start[1]],EAST:[width,start[1]],NORTH:[start[0],0],SOUTH:[start[0],height]}[side];
-        anchors[socket.id] = end; bindings.set(socket.id,socket.id); sides.set(socket.id,side);
-        part.extensions.push({d:`M ${start.join(" ")} L ${end.join(" ")}`});
-      }
-    }
-    return {drawn:true,grouped:true,parts,anchors:bindings,sides,
-      name:parts.map(p=>p.symbol?.name || `${p.domain} connections`).join(" + "),
-      def:{width,height,anchors}};
   }
   function instanceDomains(idx, path) {
     const nets = Object.values(idx.instances.get(path)?.io || {});
@@ -409,6 +349,10 @@ const PF = (() => {
     }
     // A harness's formboard and an assembly's arrangement, by the assembly.
     result.harnesses = new Map((derived.harnesses || []).map(one => [one.assembly, one]));
+    // Each system's top level as pf-system derived it: its bodies, its parts,
+    // and where every run between them lands. The viewer draws it and
+    // decides none of it.
+    result.systems = new Map((derived.systems || []).map(one => [one.assembly, one]));
     result.arrangements = new Map((derived.arrangements || []).map(one => [one.assembly, one]));
     // Boundary access, resolved here because the build records where each io
     // is reached and not what kind of place that is. It is indexed by its own
@@ -560,6 +504,7 @@ const PF = (() => {
         nodes: merge(was.nodes, now.nodes, one => one.id),
         conductors: merge(was.conductors, now.conductors, one => one.id),
         harnesses: merge(was.harnesses, now.harnesses, one => one.assembly),
+        systems: merge(was.systems, now.systems, one => one.assembly),
         arrangements: merge(was.arrangements, now.arrangements, one => one.assembly),
         mates: merge(was.mates, now.mates, one => one.id)}};
     for (const kind of ["instances", "ports", "nets", "connections"])
@@ -639,263 +584,6 @@ const PF = (() => {
   const carries = (idx, path) => idx.cables.has(path);
   // The net a connection builds.
   const netOf = (idx, one) => idx.connections.get(one.id)?.net || one.a?.net || one.b?.net;
-  // A part's own nets at or under a path.
-  const joinsWithin = (idx, path) => [...idx.joins].filter(([id]) => within(idx.nets.get(id).owner, path));
-  // Which of this scope's children each net reaches, and the scope's own io
-  // leaving the sheet. Exact net identity only: a node that runs on
-  // through a terminal strip says nothing about what a carrier contains.
-  function touchingChildren(idx, scope, children) {
-    const owner = new Map();
-    for (const child of children) for (const i of idx.design.instances)
-      if (within(i.path, child.path)) owner.set(i.path, child.path);
-    const touching = new Map();
-    const touch = (net, box) => {
-      if (!touching.has(net)) touching.set(net, new Set());
-      touching.get(net).add(box);
-    };
-    for (const port of idx.design.ports) if (owner.has(port.instance)) touch(port.net, owner.get(port.instance));
-    for (const lead of ioLeads(idx, idx.instances.get(scope))) touch(lead.net, `@boundary:${lead.field}`);
-    return touching;
-  }
-  // The physical projection of a scope: what is here, and what runs between.
-  //
-  // A harness is a body in Connectivity and a bundle here, and that difference
-  // is the whole difference between the two questions. What a harness reaches
-  // comes from its own declared access and its own subtree — never from
-  // following a node across the rest of the system, where a shared return
-  // or a terminal strip would pull unrelated branches into it. A cable, a
-  // conductor or a pipe at this scope runs between the bodies its
-  // connections land in.
-  function interconnect(idx, scope) {
-    const children = idx.design.instances.filter(i => i.parent === scope && !carries(idx, i.path));
-    const touching = touchingChildren(idx, scope, children);
-    const carriers = [], bodies = [];
-    for (const child of children) {
-      if (aspects(child).assembly?.kind === "harness")
-        carriers.push({id: child.path, instance: child, name: localName(child.path), kind: "harness", ends: carrierEnds(idx, child)});
-      else bodies.push({id: child.path, instance: child, access: boundariesOf(idx, child.path)});
-    }
-    const carrying = new Set(carriers.map(carrier => carrier.id));
-    const byPath = new Map(bodies.map(body => [body.id, body]));
-    const landing = (path, nets) => byPath.get(path)?.access
-      .find(one => one.ports.some(entry => entry.net && nets.has(entry.net)))?.id || null;
-    for (const carrier of carriers) {
-      carrier.members = members(idx, carrier.instance.path);
-      // Which equipment this harness's own nets actually reach. Only the
-      // nets its own ports sit on: a node continuing beyond a terminal
-      // strip is not evidence that this harness goes there.
-      const reach = new Map();
-      for (const net of carrier.members.nets) for (const box of touching.get(net) || []) {
-        if (box === carrier.id || carrying.has(box)) continue;
-        if (!reach.has(box)) reach.set(box, new Set());
-        reach.get(box).add(net);
-      }
-      const reached = new Set();
-      for (const end of carrier.ends) {
-        // Two declarations naming the same nets is the strongest evidence the
-        // graph offers about where a harness lands. Sharing a node is not
-        // being declared to mate, and nothing drawn here says that it is.
-        const candidates = [...reach].filter(([, nets]) => [...nets].some(net => end.nets.has(net)));
-        end.candidates = candidates.map(([path]) => path);
-        if (candidates.length !== 1) continue;
-        end.at = candidates[0][0];
-        end.atAccess = landing(end.at, end.nets);
-        reached.add(end.at);
-      }
-      // An end on a node several pieces of equipment share, such as a
-      // drain bonded to the supply's earth, is no place of its own when the
-      // harness already goes to one of them: the bond is made where the
-      // harness is, inside it, and not run out to the supply.
-      const bonded = new Set(carrier.ends.filter(end => !end.at && end.candidates.length > 1 &&
-        end.candidates.some(path => reached.has(path))));
-      // Several plugs of one harness can land on the same enclosure. Resolve
-      // every end before dropping equipment from the undeclared fallback, and
-      // with it equipment reached only on nets an end already accounts for:
-      // that is the node going on, not the harness.
-      const landed = new Set(carrier.ends.filter(end => end.at || bonded.has(end)).flatMap(end => [...end.nets]));
-      carrier.ends = carrier.ends.filter(end => !bonded.has(end));
-      for (const path of reached) reach.delete(path);
-      for (const [path, nets] of reach) if ([...nets].every(net => landed.has(net))) reach.delete(path);
-      // Equipment a harness reaches without a declaration saying how. Drawing
-      // it is honest; calling it a connector would not be.
-      for (const [path, nets] of reach) carrier.ends.push({
-        id: `end:${carrier.id}@${path}`, access: null, io: null, undeclared: true,
-        at: path, atAccess: landing(path, nets), nets, ports: new Set(), candidates: [path]});
-      // An interface group nobody declared, reaching nothing this sheet shows,
-      // is not drawn as an end: a screen returning inside its own cable is not
-      // a place the harness goes.
-      carrier.ends = carrier.ends.filter(end => end.access || end.at);
-      carrier.runs = runsWithin(idx, carrier.instance.path, carrier.ends);
-      // Ends the harness's own nets leave common are drawn meeting at a
-      // point, because choosing which pair to run between them would assert a
-      // route the design does not state. Everything else is a plain run.
-      carrier.common = carrier.runs.some(run => run.ends.length > 2);
-    }
-    // A harness is on this sheet where it runs between two of its ends or has a
-    // declared end landed on nothing.
-    const drawn = carriers.filter(carrier => carrier.runs.some(run => run.ends.length > 1) ||
-      carrier.ends.some(end => end.access && !end.at));
-    carriers.splice(0, carriers.length, ...drawn);
-    // What else runs between bodies here: a cable, made of the connections
-    // that name it, or a conductor or a pipe of its own. Each end is a body
-    // its connections land in, read from the connections themselves. Two
-    // ports that touch are a mate, drawn below, and run nowhere.
-    const bodyOf = path => {
-      for (let at = path; at; at = idx.instances.get(at)?.parent) if (byPath.has(at)) return at;
-      return null;
-    };
-    const loose = new Map();
-    for (const one of idx.conductors.values()) {
-      if (one.owner !== scope || one.by === "mate") continue;
-      const id = one.cable || one.id;
-      if (!loose.has(id)) loose.set(id, []);
-      loose.get(id).push(one);
-    }
-    for (const [id, list] of loose) {
-      const reach = new Map(), runs = new Map();
-      for (const one of list) {
-        const net = netOf(idx, one), at = [], ports = [];
-        const touch = (key, port) => {
-          if (!reach.has(key)) reach.set(key, {nets: new Set(), ports: new Set()});
-          reach.get(key).nets.add(net);
-          if (port) { reach.get(key).ports.add(port); ports.push(port); }
-          if (!at.includes(key)) at.push(key);
-        };
-        for (const end of ["a", "b"]) {
-          const bodies = (one[end]?.lands || []).map(port => [bodyOf(idx.ports.get(port)?.instance), port])
-            .filter(([body]) => body);
-          for (const [body, port] of bodies) touch(body, port);
-          // A flying lead leaves the sheet at the io it names: an end of its
-          // own, landed on nothing here.
-          if (!bodies.length && one[end]?.at?.io) touch(`@io:${ioField(one[end].at.io)}`, null);
-        }
-        if (at.length < 2) continue;
-        const key = [...at].sort().join("|");
-        const run = runs.get(key) ||
-          {ends: [...at].sort().map(body => `end:${id}@${body}`), nets: new Set(), ports: new Set(), conductors: 0};
-        run.nets.add(net);
-        for (const port of ports) run.ports.add(port);
-        run.conductors += 1;
-        runs.set(key, run);
-      }
-      if (!runs.size) continue;
-      carriers.push({id, instance: idx.instances.get(id) || null, connection: idx.connections.has(id) ? id : null,
-        name: idx.connections.has(id) ? connectionName(idx, id) : id.split("/").at(-1),
-        what: idx.connections.has(id) ? connectionKind(idx.connections.get(id), idx) : "Cable",
-        kind: "cable", runs: [...runs.values()],
-        ends: [...reach].map(([path, got]) => path.startsWith("@io:")
-          ? {id: `end:${id}@${path}`, access: null, io: path.slice(4), landed: true, at: null, atAccess: null,
-            nets: got.nets, ports: got.ports, candidates: []}
-          : {id: `end:${id}@${path}`, access: null, io: null, landed: true,
-            at: path, atAccess: landing(path, got.nets), nets: got.nets, ports: got.ports, candidates: [path]}),
-        members: {ports: new Set([...reach.values()].flatMap(got => [...got.ports])),
-          nets: new Set(list.map(one => netOf(idx, one))), conductors: list.map(one => one.id)},
-        common: [...runs.values()].some(run => run.ends.length > 2)});
-    }
-    // Which carrier lands on each declared access, and through which of its own
-    // ends. Two declarations naming the same nets is what this records; whether
-    // the two housings mate is a separate statement, and not one made here.
-    const facing = new Map();
-    for (const carrier of carriers) for (const end of carrier.ends) {
-      if (!end.atAccess) continue;
-      if (!facing.has(end.atAccess)) facing.set(end.atAccess, []);
-      facing.get(end.atAccess).push({carrier: carrier.id, end});
-      if (end.access) {
-        if (!facing.has(end.access.id)) facing.set(end.access.id, []);
-        facing.get(end.access.id).push({carrier: carrier.id, end, own: true, at: end.atAccess});
-      }
-    }
-    // Two bodies here whose own connectors the build derived to mate are
-    // plugged into each other, with nothing running between them. Only the
-    // derived mate says so: a node the two share, or two declarations
-    // naming the same nets, is not a pair of housings pushed together. A
-    // connector inside a harness is never on a body, so harnesses stay routes.
-    const holder = new Map();
-    for (const body of bodies) for (const access of body.access)
-      for (const owner of access.owners || []) holder.set(owner, {body: body.id, access});
-    const mates = [];
-    for (const mate of idx.mates || []) {
-      const ends = mate.connectors.map(path => holder.get(path));
-      if (ends.length !== 2 || !ends.every(Boolean) || ends[0].body === ends[1].body) continue;
-      // Which half is the plug is the housing's own statement, never a guess
-      // from its name; a pair where neither or both say so is drawn genderless.
-      mates.push({id: mate.id, nets: mate.nets || [], ends: ends.map((end, n) => ({...end,
-        connector: mate.connectors[n], role: aspects(idx.instances.get(mate.connectors[n])).mating?.role || null}))});
-    }
-    return {scope, bodies, carriers, facing, mates};
-  }
-  // Where a harness can be reached. A declared access is the answer when there
-  // is one; otherwise its io are all that is known.
-  function carrierEnds(idx, child) {
-    const access = boundariesOf(idx, child.path);
-    if (access.length) return access.map(one => ({
-      id: one.id, access: one, io: one.io, at: null, atAccess: null,
-      nets: new Set(one.ports.map(c => c.net).filter(Boolean)),
-      ports: new Set(one.ports.map(c => c.port).filter(Boolean)),
-    }));
-    return [...new Set(Object.keys(child.io || {}).map(ioField))].map(field => ({
-      id: `end:${child.path}#${field}`, access: null, io: field, at: null, atAccess: null,
-      nets: new Set(ioNets(child, field)), ports: new Set(),
-    }));
-  }
-  // Which of a harness's ends its own parts and connections join, and what
-  // runs between them. Continuity is followed only through the nets of
-  // parts the harness contains: a node that carries on past a terminal strip
-  // outside says nothing about what this harness contains, and two ends
-  // common outside it are not joined inside it. A connection joins nothing
-  // nets do not: both its ends are on the net it builds.
-  function runsWithin(idx, path, ends) {
-    const parent = new Map();
-    const add = net => { if (!parent.has(net)) parent.set(net, net); };
-    const find = net => {
-      while (parent.get(net) !== net) { parent.set(net, parent.get(parent.get(net))); net = parent.get(net); }
-      return net;
-    };
-    const join = (a, b) => { add(a); add(b); const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
-    for (const port of idx.design.ports) if (within(port.instance, path)) add(port.net);
-    const owned = joinsWithin(idx, path).filter(([, outer]) => outer.length);
-    for (const [, outer] of owned) for (const net of outer) join(outer[0], net);
-    const groups = new Map();
-    const group = net => {
-      const root = find(net);
-      if (!groups.has(root)) groups.set(root, {ends: new Set(), nets: new Set(), ports: new Set(), conductors: 0});
-      return groups.get(root);
-    };
-    for (const [, outer] of owned) for (const net of outer) group(outer[0]).nets.add(net);
-    for (const port of idx.design.ports) if (parent.has(port.net) && within(port.instance, path)) {
-      const found = group(port.net);
-      found.nets.add(port.net); found.ports.add(port.id);
-    }
-    for (const one of idx.conductors.values())
-      if (one.by !== "mate" && within(one.owner, path) && parent.has(netOf(idx, one))) group(netOf(idx, one)).conductors += 1;
-    for (const end of ends) for (const net of end.nets) if (parent.has(net)) group(net).ends.add(end.id);
-    // Runs joining the same pair of ends are one: a two-conductor cable between
-    // two connectors is one route on the drawing, not two.
-    const runs = new Map();
-    for (const found of groups.values()) {
-      if (found.ends.size < 2) continue;
-      const key = [...found.ends].sort().join("|");
-      const run = runs.get(key) ||
-        {ends: [...found.ends].sort(), nets: new Set(), ports: new Set(), conductors: 0};
-      for (const net of found.nets) run.nets.add(net);
-      for (const port of found.ports) run.ports.add(port);
-      run.conductors += found.conductors;
-      runs.set(key, run);
-    }
-    return [...runs.values()];
-  }
-  // Exactly what a harness contains, from its own subtree: its ports, the
-  // nets they are on, and the connections it owns. These are the build's own
-  // ids, so following one of them is following the connection itself.
-  function members(idx, path) {
-    const ports = new Set(), nets = new Set();
-    for (const port of idx.design.ports) if (within(port.instance, path)) { ports.add(port.id); nets.add(port.net); }
-    // A connection the harness owns is part of it, and so is the net it
-    // builds, even where no port of the harness is on that net: a flying lead.
-    const conductors = [...idx.conductors.values()].filter(one => one.by !== "mate" && within(one.owner, path));
-    for (const one of conductors) nets.add(netOf(idx, one));
-    return {ports, nets, conductors: conductors.map(one => one.id)};
-  }
   // Ports joined without a connection, as the open check joins them: through
   // a part's own net, or through a net whose every port is joined by mounting
   // (a bridge pushed into a terminal, a rail foot), which its type names as
@@ -960,8 +648,34 @@ const PF = (() => {
   // connection joins the ports of a net here, the net itself is drawn: a
   // line from one piece of it to each other piece. A cable is no box; its
   // conductors are the lines.
-  function project(idx, scope) {
-    const children = idx.design.instances.filter(i => i.parent === scope && !carries(idx, i.path));
+  // Whether a module is drawn open on its parent's sheet: a frame with its
+  // children inside, rather than a closed box to enter. Its sheet states the
+  // default, `Presentation(draw = "frame")`; the reader may open or close
+  // one box, which `opened` says, and nothing is written back. An assembly
+  // is a body of its own and is never drawn open.
+  // A module from a library, whose sheet a named library or the standard
+  // library defines (`@hardware/...`): the lowest building block. The tree
+  // and the drawings keep it closed, and its inside is in the Library view.
+  const fromLibrary = instance => instance?.kind === "module" && String(instance.type || "").startsWith("@");
+  function drawnOpen(idx, path, opened) {
+    const instance = idx.instances.get(path);
+    if (instance?.kind !== "module" || aspects(instance).assembly || fromLibrary(instance)) return false;
+    return opened?.has(path) ? opened.get(path) : shown(instance).draw === "frame";
+  }
+  function project(idx, scope, opened) {
+    // What stands on this sheet: the scope's children, and the children of
+    // every module drawn open, inside its frame.
+    const frames = [], children = [], frameOf = new Map();
+    const stand = (parent, frame) => {
+      for (const one of idx.design.instances.filter(i => i.parent === parent && !carries(idx, i.path))) {
+        if (drawnOpen(idx, one.path, opened)) {
+          frames.push({id: one.path, instance: one, frame});
+          stand(one.path, one.path);
+        } else { children.push(one); frameOf.set(one.path, frame); }
+      }
+    };
+    stand(scope, null);
+    const framed = new Set(frames.map(frame => frame.id));
     const scopeInstance = idx.instances.get(scope);
     // Opening a component shows that component, including its own ports and
     // continuity. An empty child list does not mean the hardware is absent.
@@ -974,7 +688,7 @@ const PF = (() => {
       .map(id => ({id, instance: scopeInstance, boundary: true, field: id.slice("@boundary:".length), sockets: []}));
     const owner = new Map();
     for (const child of children) for (const i of idx.design.instances) if (within(i.path, child.path)) owner.set(i.path, child.path);
-    const boxes = children.map(instance => ({id: instance.path, instance, sockets: []}));
+    const boxes = children.map(instance => ({id: instance.path, instance, sockets: [], frame: frameOf.get(instance.path)}));
     boxes.unshift(...boundaries);
     const byId = new Map(boxes.map(box => [box.id, box]));
     const leads = [];
@@ -1027,8 +741,8 @@ const PF = (() => {
       const far = one[end === "a" ? "b" : "a"]?.at?.io, farNet = far ? idx.instances.get(one.owner)?.io?.[far] : null;
       if (ports.length || io) return boundaryLeads.find(lead => lead.net === net)
         || (farNet && boundaryLeads.find(lead => lead.net === farNet)) || null;
-      if (one.owner === scope) {
-        const box = {id: `junction:${one.id}#${end}`, junction: true, sockets: []};
+      if (one.owner === scope || framed.has(one.owner)) {
+        const box = {id: `junction:${one.id}#${end}`, junction: true, sockets: [], frame: framed.has(one.owner) ? one.owner : null};
         boxes.push(box); byId.set(box.id, box);
         return {box: box.id, name: "free", field: "free", net};
       }
@@ -1048,9 +762,11 @@ const PF = (() => {
     }
     for (const one of idx.conductors.values()) {
       const net = netOf(idx, one);
-      // A cable is a box on the sheets it is on: inside a junction box its
-      // leads arrive, and the cable stays outside.
-      if (one.cable && within(one.cable, scope) && one.cable !== scope) {
+      // A cable is a box on the sheet it is on: inside a junction box its
+      // leads arrive, and the cable stays outside. One inside a box drawn
+      // closed here, a harness's own cable, is that box's: its conductors
+      // leave the box as lines, and the cable is drawn where it is, inside.
+      if (one.cable && within(one.cable, scope) && one.cable !== scope && !owner.has(one.cable)) {
         // A free end has no line on its side; the box is the other end of
         // each line that is drawn.
         const free = end => one[end]?.at === "free";
@@ -1171,7 +887,7 @@ const PF = (() => {
     }
     // An io group with nothing attached in this drawing, such as an unused
     // screen, would render as an empty off-page box.
-    return {boxes: boxes.filter(box => !(box.boundary || box.junction) || box.sockets.length), sockets, edges};
+    return {boxes: boxes.filter(box => !(box.boundary || box.junction) || box.sockets.length), sockets, edges, frames};
   }
   // A cable's conductors in its own order: by designator, the screen last.
   function cableRows(idx, path) {
@@ -1248,34 +964,33 @@ const PF = (() => {
       routed: inside.filter(path => carried.has(path)),
       unrouted: inside.filter(path => !carried.has(path))};
   }
-  // Domain filtering changes presentation only. The original graph and trace
-  // index stay intact, so what is hidden is still connected and still counted.
+  // One domain's Schematic of a scope: what the arranger is given, and all
+  // of it. Each domain is arranged on its own, so the P&ID has no gap where
+  // an electrical part stands and the electrical sheet none where a pipe
+  // runs. A part is on a domain's sheet where it has a port or an io in that
+  // domain, and a line where it builds a net of it; a part that is in both
+  // is the same instance on both sheets, found by its path.
   //
-  // With no domain enabled the drawing keeps the objects the graph classifies
-  // in neither domain: a design with its connections turned off is a design
-  // whose hardware is still there, not an empty sheet.
-  function projectSchematic(idx, scope, domains) {
-    const active = domainSet(domains), lens = symbolViewForDomains(active);
-    const full = project(idx,scope);
-    if (active.size === DOMAINS.length)
-      return {...full, domains:active, boxes:attachSymbols(idx,full.boxes,lens), hidden:{boxes:0,edges:0}};
+  // This is presentation only. The index stays whole, so what one sheet
+  // leaves out is still connected and still counted.
+  function projectSchematic(idx, scope, domain, opened) {
+    const full = project(idx,scope,opened);
     const sockets = new Map();
     for (const [id,s] of full.sockets) {
-      const nets = s.nets.filter(net=>active.has(idx.nets.get(net)?.domain));
+      const nets = s.nets.filter(net=>idx.nets.get(net)?.domain === domain);
       if (!nets.length) continue;
-      sockets.set(id,{...s, nets, domain:idx.nets.get(nets[0])?.domain || s.domain,
-        ports:s.ports.filter(port=>active.has(idx.ports.get(port)?.domain))});
+      sockets.set(id,{...s, nets, domain, ports:s.ports.filter(port=>idx.ports.get(port)?.domain === domain)});
     }
-    const boxes = full.boxes.map(box=>({...box,sockets:box.sockets.map(s=>sockets.get(s.id)).filter(Boolean)})).filter(box=>{
-      if (box.sockets.length) return true;
-      if (box.boundary) return false;
-      if (!box.instance) return false;
-      const domains = instanceDomains(idx,box.instance.path);
-      return !domains.length || domains.some(domain=>active.has(domain));
-    });
-    const edges = full.edges.filter(edge=>active.has(edge.domain) && sockets.has(edge.a) && sockets.has(edge.b));
-    attachSymbols(idx,boxes,lens);
-    return {boxes,sockets,edges,domains:active,
+    const boxes = full.boxes.map(box=>({...box,sockets:box.sockets.map(s=>sockets.get(s.id)).filter(Boolean)}))
+      .filter(box=>box.sockets.length ||
+        (!box.boundary && !box.junction && !box.cable && instanceDomains(idx,box.instance.path).includes(domain)));
+    const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
+    attachSymbols(idx,boxes,domain);
+    // A frame is drawn where something inside it is.
+    const inside = new Set();
+    for (const box of boxes) for (let at = box.frame; at; at = full.frames.find(one => one.id === at)?.frame) inside.add(at);
+    const frames = full.frames.filter(frame => inside.has(frame.id));
+    return {boxes,sockets,edges,domain,frames,
       hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
   // What a design opens on. Only an authored lens seeds the domains, and only
@@ -1307,8 +1022,8 @@ const PF = (() => {
     return {colours:[],label:'Net — nothing built on it',logical:true};
   }
   return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
-    DOMAINS, domainSet, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts, interconnect,
-    symbolViewForDomains, initialDomains, projectSchematic, identity, doc, sourceOf, presented, instanceDomains,
+    DOMAINS, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
+    initialDomains, projectSchematic, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf,
     connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words};

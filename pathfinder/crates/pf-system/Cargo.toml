@@ -1,0 +1,10 @@
+[package]
+name = "pf-system"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pf-ir.workspace = true
+pf-aspects.workspace = true
+serde.workspace = true
+serde_json.workspace = true

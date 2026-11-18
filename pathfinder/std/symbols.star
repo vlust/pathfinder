@@ -34,7 +34,24 @@ Valve = symbol(
     doc = """Two-port valve, seen from the process side alone.
 
     This symbol declares no continuity or valve state. A component can attach
-    a separate electrical coil drawing; the overview groups both by identity.
+    a separate coil drawing for its electrical sheet.
+    """,
+)
+
+"""A two-port valve with a solenoid actuator; anchors `a` and `b`, and a
+cable anchor `coil` on the actuator's plug.
+"""
+SolenoidValve = symbol(
+    "pf.valve.solenoid", size = (120, 56),
+    draw = ["M 0 38 L 34 38", "M 86 38 L 120 38",
+            "M 34 24 L 34 52 L 60 38 Z", "M 86 24 L 86 52 L 60 38 Z",
+            "M 60 38 L 60 14", {"d": "M 48 0 L 72 0 L 72 14 L 48 14 Z", "fill": "surface"}],
+    anchors = {"a": (0, 38), "b": (120, 38)},
+    cables = {"coil": (60, 0)},
+    doc = """Two-port valve driven by a solenoid, seen from the process side.
+
+    The box above the body is the solenoid, and its top is where the coil's
+    cable plugs in. Like `pf.valve`, it declares no continuity or state.
     """,
 )
 
@@ -166,12 +183,15 @@ Vent = symbol(
     doc = "A discharge leaving the drawing: an open outlet to atmosphere.",
 )
 
-"""A field instrument seen from the process side; anchor `process`."""
+"""A field instrument seen from the process side; anchor `process`, and a
+cable anchor `signal` on top of its head.
+"""
 Transmitter = symbol(
     "pf.transmitter", size = (104, 52),
-    draw = ["M 0 26 L 32 26", "M 18 16 L 18 36",
+    draw = ["M 0 26 L 32 26", "M 18 16 L 18 36", "M 52 0 L 52 6",
             {"d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26", "fill": "surface"}],
     anchors = {"process": (0, 26)},
+    cables = {"signal": (52, 0)},
     doc = """A field instrument sensing the process, seen from the process side.
 
     The balloon is the instrument itself; what it measures and reports is the

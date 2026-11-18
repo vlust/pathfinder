@@ -52,11 +52,15 @@ def _strokes(draw, limit):
             fail("draw takes path strings or {\"d\": ..., \"fill\": ...} dictionaries")
     return strokes
 
-def symbol(name, size, draw, anchors, doc = None):
+def symbol(name, size, draw, anchors, doc = None, cables = None):
     """Define a drawn symbol for a schematic.
 
     Paths are path data in the symbol's own coordinate space, and an anchor
-    says where a connection reaches the drawing, on its border. The result is
+    says where a connection reaches the drawing, on its border. A cable
+    anchor says where a cable lands on the drawing, on its border too: one
+    per electrical face of the part it draws, such as a valve's coil plug or
+    a transmitter's connector. The interconnect drawing ends a cable there,
+    and on the symbol's outline where it states none. The result is
     used by calling it, which is also where anchors are bound to ports:
     `Valve()` reaches the ports that carry its anchors' own names, and
     `Valve(a = "inlet")` says anchor `a` reaches port `inlet`. Where a symbol is
@@ -69,6 +73,7 @@ def symbol(name, size, draw, anchors, doc = None):
         at most 64.
       anchors: anchor name to `(x, y)` on the border, at most 64.
       doc: what it depicts.
+      cables: cable anchor name to `(x, y)` on the border, at most 8.
 
     Examples:
 
@@ -89,8 +94,22 @@ def symbol(name, size, draw, anchors, doc = None):
         if x < 0 or y < 0 or x > width or y > height:
             fail("anchor %s lies outside the symbol's own %s by %s area" % (anchor, width, height))
         points[anchor] = [x, y]
+    if cables != None and (type(cables) != "dict" or len(cables) > 8):
+        fail("cables must be a dictionary of at most 8 points")
+    landings = {}
+    for anchor, at in (cables or {}).items():
+        if type(anchor) != "string" or not anchor:
+            fail("cable anchor names must not be empty")
+        x, y = _point(at, "cable anchor " + anchor)
+        if x not in [0, width] and y not in [0, height]:
+            fail("cable anchor %s must lie on the symbol's border" % anchor)
+        if x < 0 or y < 0 or x > width or y > height:
+            fail("cable anchor %s lies outside the symbol's own %s by %s area" % (anchor, width, height))
+        landings[anchor] = [x, y]
     definition = {"id": name, "width": width, "height": height,
                   "draw": _strokes(draw, 64), "anchors": points}
+    if landings:
+        definition["cables"] = landings
     text = clean(doc)
     if doc != None and text == None:
         fail("symbol doc must not be empty")

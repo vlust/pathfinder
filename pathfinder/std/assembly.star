@@ -130,8 +130,11 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
       kind: what the module is called, as a reader would name it.
       purpose: what this one is for; it may be computed from config.
       lens: the drawing it opens on: `overview`, `electrical` or `fluidic`.
-      draw: `box` or `connection`, overriding how a parent draws it; a set of
-        crimped lead ends stays a place with `draw = "box"`.
+      draw: how a parent draws it: `box`, closed, which is what a module is
+        unless it says otherwise; `frame`, open, its children standing on the
+        parent's sheet inside a frame, for a module that is not an assembly;
+        or `connection`. A set of crimped lead ends stays a place with
+        `draw = "box"`.
       symbol: the symbol the module is drawn as, its anchors on its io.
 
     Examples:
@@ -146,8 +149,8 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
             if type(value) != "string" or not value.strip():
                 fail("Presentation %s must not be empty" % key)
             stated[key] = value.strip()
-    if "draw" in stated and stated["draw"] not in ["box", "connection"]:
-        fail("unknown Presentation draw %r; expected box or connection" % draw)
+    if "draw" in stated and stated["draw"] not in ["box", "frame", "connection"]:
+        fail("unknown Presentation draw %r; expected box, frame or connection" % draw)
     if "lens" in stated and stated["lens"] not in _LENSES:
         fail("unknown Presentation lens %r; expected %s" % (lens, ", ".join(_LENSES)))
     if symbol != None:

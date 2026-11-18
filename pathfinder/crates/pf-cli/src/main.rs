@@ -86,6 +86,8 @@ enum Command {
     Connections(Source),
     /// Print declared material cut lengths, once per physical instance
     Cutlist(Source),
+    /// Print each system's cable list: every harness and cable at its top level
+    Cables(Source),
     /// Port the wiring a policy derives: write each sheet's .wiring.lock.json beside it
     Lock(Source),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
@@ -246,6 +248,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         Command::Cutlist(source) => println!(
             "{}",
             serde_json::to_string_pretty(&pf_build::cutlist(&load(&source)?))?
+        ),
+        Command::Cables(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&pf_build::cables(&load(&source)?))?
         ),
         Command::Lock(source) => lock(&source)?,
         Command::Watch(args) => watch::watch(&args)?,

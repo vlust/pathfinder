@@ -1,5 +1,6 @@
 //! The reports read from one build: the verdict `pf check` prints, the
-//! netlist, the cut list, the connection table and the bill of materials.
+//! netlist, the cut list, the connection table, the bill of materials and
+//! the cable list.
 use std::collections::BTreeMap;
 
 use pf_aspects::{aspect, Assembly, Outcome, Part};
@@ -103,6 +104,19 @@ pub fn cutlist(built: &Built) -> serde_json::Value {
 pub fn connections(built: &Built) -> serde_json::Value {
     let derived = &built.derived;
     pf_harness::connections(&built.design, &derived.conductors, &derived.harnesses)
+}
+
+/// The cable list of each system: one row per harness and per cable at its
+/// top level, as `pf-system` writes it.
+pub fn cables(built: &Built) -> serde_json::Value {
+    serde_json::Value::Array(
+        (built.derived.systems.iter())
+            .map(|system| {
+                serde_json::json!({"system": system.assembly,
+                    "rows": pf_system::cable_list(&built.design, system)})
+            })
+            .collect(),
+    )
 }
 
 /// Count each instance's part once under its nearest assembly (or the root).
@@ -281,7 +295,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
 /// type with no doc says so, so the gaps show.
 pub fn library(project: &std::path::Path) -> Result<String, pf_eval::EvalError> {
     let mut text = String::new();
-    for library in pf_eval::catalogue::libraries(project)? {
+    for library in crate::catalogue(project)? {
         text += &format!("{}  {}\n", library.name, library.root.display());
         let count = library.files.len();
         for (i, file) in library.files.iter().enumerate() {

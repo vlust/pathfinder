@@ -9,7 +9,11 @@
 //! assembly crate is handed the assemblies of its kind, by the one table in
 //! [`AssemblyCrate::of`], and each check crate says which requirements it
 //! verifies. [`load`] does all of it for a sheet or a saved build.
+//!
+//! A system's top level is derived by `pf-system` ([`Derived::systems`]),
+//! and its cable list is one of the reports ([`cables`]).
 mod files;
+pub mod flow;
 mod html;
 mod reports;
 
@@ -32,7 +36,7 @@ pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
 pub use html::{render_html, render_html_against};
-pub use reports::{bom, connections, cutlist, library, netlist, summary, verdict};
+pub use reports::{bom, cables, connections, cutlist, library, netlist, summary, verdict};
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
@@ -68,6 +72,10 @@ pub struct Derived {
     /// Each harness that has a formboard, with the route of everything in it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub harnesses: Vec<Harness>,
+    /// Each system: the bodies and parts of its top level and where every
+    /// run between them lands.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<pf_system::System>,
     /// What every check engine present concluded. With none present, that is
     /// each stated requirement, reported as not verified.
     pub findings: Vec<Finding>,
@@ -86,6 +94,11 @@ pub struct Built {
     #[serde(skip_serializing_if = "Layouts::is_empty")]
     pub layouts: Layouts,
     pub derived: Derived,
+    /// What the project can use, as `pf library` lists it: the page's
+    /// Library view. It describes the project, not the design, so it is
+    /// written into the page and not into `design.json`.
+    #[serde(skip)]
+    pub library: Vec<pf_eval::catalogue::Library>,
 }
 
 #[derive(Debug)]
@@ -103,6 +116,9 @@ pub enum BuildError {
     /// A layout or formboard file beside a sheet whose kind no crate lays
     /// out that way, with the file's name.
     Misplaced(String, String),
+    /// A hint file that cannot be read, or names what is not on its sheet,
+    /// with the file and the line.
+    Flow(String),
 }
 
 impl std::fmt::Display for BuildError {
@@ -115,6 +131,7 @@ impl std::fmt::Display for BuildError {
             BuildError::Wiring(error) => error.fmt(f),
             BuildError::Lock(file, error) => write!(f, "{file}: {error}"),
             BuildError::Misplaced(file, error) => write!(f, "{file}: {error}"),
+            BuildError::Flow(error) => f.write_str(error),
         }
     }
 }
@@ -248,6 +265,7 @@ pub fn build(
     let pf_ir::Derived { nodes, boundaries } = design.derive().map_err(BuildError::Ir)?;
     findings.extend(finish(&mut design, &locks)?);
     findings.extend(inputs(&mut design, &layouts, &mut diagnostics));
+    findings.extend(flow::findings(&design, &layouts.flows));
     let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
     findings.extend(measured);
     let conductors = conductors(&design).map_err(BuildError::Aspect)?;
@@ -271,6 +289,12 @@ pub fn build(
     // resolved; and every termination, as recorded on the ends.
     checked.extend(resolve(&design, &conductors).map_err(BuildError::Aspect)?.1);
     let terminations = terminations(&design, &conductors).map_err(BuildError::Aspect)?;
+    let mut systems = vec![];
+    for system in taken(&design, AssemblyCrate::System) {
+        let (derived, found) = pf_system::derive(&design, &conductors, &boundaries, &system.path);
+        systems.push(derived);
+        checked.extend(found);
+    }
 
     let derived = Derived {
         nodes,
@@ -280,6 +304,7 @@ pub fn build(
         terminations,
         arrangements,
         harnesses,
+        systems,
         findings: checked,
         diagnostics,
     };
@@ -287,6 +312,7 @@ pub fn build(
         design,
         layouts,
         derived,
+        library: vec![],
     })
 }
 
@@ -496,7 +522,20 @@ pub fn load(
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         layouts.inputs.insert(name.into_owned(), input);
     }
-    Ok(build(design, diagnostics, layouts)?)
+    let mut built = build(design, diagnostics, layouts)?;
+    // A sheet's project is where its libraries are found. A saved build has
+    // none to look at.
+    if root.extension().is_some_and(|ext| ext == "star") {
+        built.library = catalogue(root.parent().unwrap_or(Path::new(".")))?;
+    }
+    Ok(built)
+}
+
+/// What a project can use: each library, its files, and per file the types
+/// it defines, with their kind, the first line of their doc, and what each
+/// constructor makes. The one source `pf library` and the page both read.
+pub fn catalogue(project: &Path) -> Result<Vec<pf_eval::catalogue::Library>, pf_eval::EvalError> {
+    pf_eval::catalogue::libraries(project)
 }
 
 /// The wiring every assembly with a policy was given, by the lock file

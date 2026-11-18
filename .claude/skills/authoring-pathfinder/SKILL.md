@@ -103,6 +103,34 @@ As in the reference, top to bottom:
 6. The `Panel`, which names every part it places.
 7. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
 
+## Placement hints
+
+A Schematic is arranged by the viewer. When the owner asks for a flow, such
+as a P&ID that reads from the supply to the vent, write it in a hint file
+beside the sheet, `<sheet>.flow.json`, and not in the sheet:
+
+```json
+{"fluidic": {"direction": "right",
+  "chains": [["GN2-SUPPLY", "HV-001", "PR-100", "FV-201", "TK-100", "VV-202", "VENT"]]}}
+```
+
+- Hints are per domain, since each domain's Schematic is arranged on its own.
+- `direction` is `right`, `left`, `down` or `up`; a chain lists parts in
+  order; `rows` and `columns` are groups of parts that stand together.
+- Name parts as the sheet named them. A name that is not on the sheet stops
+  the build at the line; a hint the arranger cannot keep is a `flow-hint`
+  finding.
+- State order and direction only, never coordinates, and only what someone
+  asked for: everything else stays derived. Write no hint file for a sheet
+  that reads well without one.
+
+**Why:** the drawing is derived from the sheet, and the file pins only what
+someone wants on purpose, as a layout file does for a cabinet. Order and
+direction survive a change to the sheet; coordinates would not.
+**From:** the owner's request for placement overrides, issue 15 (feature
+5), 17 Nov 2026. The system's Layout follows the fluidic hints, because it
+stands in the P&ID's arrangement.
+
 ## Checking what you wrote
 
 - `pathfinder/run library` lists the types a project can use. Look there
