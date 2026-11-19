@@ -17,6 +17,8 @@ complete as a list of blocks.
 """
 
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
+load("@pf/terminations.star", "Bare")
+load("@hardware/ferrules.star", "FERRULES")
 load("@pf/components.star", "ComponentType", "Pin")
 
 def _conductors(push_in_solid):
@@ -36,10 +38,12 @@ def _point(datasheet, ferrule):
         gauge = [(mm2(0.25), mm2(4)), (awg(22), awg(12))],
         insulation = UNLIMITED,
         strip = (mm(10), mm(12)),
+        # In this library's order: a fine-stranded end in a ferrule where
+        # one fits, bare where none does. The convention, not the table's.
         forms = [
-            Form("bare", stranding = "solid"),
-            Form("bare", stranding = "fine"),
-            Form("ferrule", stranding = "fine", gauge = [ferrule] if ferrule else []),
+            Form(Bare, stranding = "solid"),
+            Form(FERRULES, stranding = "fine", gauge = [ferrule] if ferrule else []),
+            Form(Bare, stranding = "fine"),
         ],
         source = datasheet)
 
@@ -53,10 +57,10 @@ def _point_1mm2(datasheet):
         insulation = UNLIMITED,
         strip = (mm(9), mm(11)),
         forms = [
-            Form("bare", stranding = "solid"),
-            Form("bare", stranding = "stranded"),
-            Form("bare", stranding = "fine"),
-            Form("ferrule", stranding = "fine", gauge = [(mm2(0.14), mm2(0.75))]),
+            Form(Bare, stranding = "solid"),
+            Form(Bare, stranding = "stranded"),
+            Form(FERRULES, stranding = "fine", gauge = [(mm2(0.14), mm2(0.75))]),
+            Form(Bare, stranding = "fine"),
         ],
         source = datasheet)
 

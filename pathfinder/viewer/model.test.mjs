@@ -407,7 +407,8 @@ test('a build carries where each io is reached and which connectors mate, derive
   assert.deepEqual(idx.mates.map(mate=>mate.connectors),[['plant/CAB-1/X10','plant/W-FIELD-1/X1']]);
   // Inside the cabinet the io net is called what the cabinet calls it.
   assert.equal(PF.netName(idx,x10.net,'plant/CAB-1'),'x10.fill_out');
-  assert.equal(PF.netName(idx,x10.net,'plant'),'CAB-1.x10.fill_out');
+  // The plant made it, so it is called what the plant calls it.
+  assert.equal(PF.netName(idx,x10.net,'plant'),'x10.fill_out');
 });
 
 // Kernel v2 has no declared access: where a module's io is reached is

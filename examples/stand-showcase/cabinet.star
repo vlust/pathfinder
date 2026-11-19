@@ -11,8 +11,6 @@ The conductors are derived from the nets below by the project's wiring
 policy; the panel is derived from the `Panel` at the end.
 """
 load("@pf/layout.star", "Gap", "Panel", "Rail", "Row")
-load("@pf/terminations.star", "Ferrule", "land")
-load("@hardware/ferrules.star", "FERRULE_05")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL3204", "EL9011", "EL9187")
 load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2002_1207",
      "TopJobS_2002_1401", "TopJobS_2002_1611", "TopJobS_2002_405")
@@ -22,14 +20,14 @@ load("//lib/policies.star", "Layout", "Wiring")
 
 Housing = Module("housing.star")
 
-supply = io("supply", Dc24V)
-analog = io("analog", Four)
-actuators = io("actuators", Four)
-auxiliary = io("auxiliary", Four)
+supply = io(Dc24V)
+analog = io(Four)
+actuators = io(Four)
+auxiliary = io(Four)
 # Where each screened field cable's screen is earthed: W1's drain on an earth
 # stud, W3's lead on a PE block.
-analog_screen = io("analog_screen", Net)
-auxiliary_screen = io("auxiliary_screen", Net)
+analog_screen = io(Net)
+auxiliary_screen = io(Net)
 
 Presentation(kind = "control cabinet", lens = "electrical")
 
@@ -102,6 +100,8 @@ TopJobS_2002_405("X1.J", p1 = x1_n1.jumper, p2 = x1_n2.jumper, p3 = x1_n3.jumper
     p4 = x1_n4.jumper, p5 = x1_n5.jumper)
 
 # --- Wall: the field harness plugs in here -----------------------------------
+# How a wire ends in each cavity is the policy's: the connector states the
+# forms it takes, and a stranded end gets a ferrule.
 x10 = IC4("X10", face1 = analog.c1, face2 = analog.c2, face3 = analog.c3, face4 = analog.c4,
     back1 = temperature.p, back2 = temperature.n, back3 = pressure.p, back4 = pressure.n,
     purpose = "analog circuits")
@@ -111,21 +111,6 @@ x11 = IC4("X11", face1 = actuators.c1, face2 = actuators.c2, face3 = actuators.c
 x12 = IC4("X12", face1 = auxiliary.c1, face2 = auxiliary.c2, face3 = auxiliary.c3, face4 = auxiliary.c4,
     back1 = temperature2.p, back2 = temperature2.n, back3 = position.feed, back4 = position.sig,
     purpose = "spare RTD and position switch")
-
-# The connectors' data sheet lists no wire forms the policy could choose from,
-# so how a wire lands in each cavity is stated here.
-land(x10.back1, Ferrule(FERRULE_05))
-land(x10.back2, Ferrule(FERRULE_05))
-land(x10.back3, Ferrule(FERRULE_05))
-land(x10.back4, Ferrule(FERRULE_05))
-land(x11.back1, Ferrule(FERRULE_05))
-land(x11.back2, Ferrule(FERRULE_05))
-land(x11.back3, Ferrule(FERRULE_05))
-land(x11.back4, Ferrule(FERRULE_05))
-land(x12.back1, Ferrule(FERRULE_05))
-land(x12.back2, Ferrule(FERRULE_05))
-land(x12.back3, Ferrule(FERRULE_05))
-land(x12.back4, Ferrule(FERRULE_05))
 
 # The enclosure and its earth stud, where W1's screen is earthed: a module of
 # their own, drawn open on this sheet.

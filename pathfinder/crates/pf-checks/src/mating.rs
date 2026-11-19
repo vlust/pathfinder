@@ -204,7 +204,15 @@ pub fn fit(design: &Design, conductors: &[Conductor]) -> Result<Vec<Finding>, As
         for face in mating.map(|m| m.faces.as_slice()).unwrap_or_default() {
             for (nth, cavity) in face.cavities.iter().enumerate() {
                 let backs = behind(design, path, face, nth);
-                let landed = backs.iter().find(|pin| table.contains_key(**pin)).copied();
+                // A cavity whose landing states nothing, no contact and no
+                // size, has no contact anybody specified.
+                let landed = (backs.iter())
+                    .find(|pin| {
+                        table.get(**pin).is_some_and(|l| {
+                            l.contact.is_some() || !l.forms.is_empty() || !l.gauge.is_empty()
+                        })
+                    })
+                    .copied();
                 if backs.is_empty() && landed.is_none() {
                     continue;
                 }

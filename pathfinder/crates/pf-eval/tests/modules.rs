@@ -121,9 +121,9 @@ fn plant_connects_probe_to_card_through_ten_ports() {
         cable.attributes["length"],
         json!({"value": 18000, "unit": "mm"})
     );
-    assert_eq!(cable.ty.as_deref(), Some("pf.Cable"));
+    assert_eq!(cable.ty.as_deref(), Some("hardware.DinCable2x05"));
     let p = (graph.connections.iter())
-        .find(|c| c.id == "plant/W-FIELD-1/connection:W1.p")
+        .find(|c| c.id == "plant/W-FIELD-1/connection:W1.1")
         .unwrap();
     assert_eq!(p.cable.as_deref(), Some("plant/W-FIELD-1/W1"));
     assert_eq!(
@@ -153,7 +153,7 @@ fn a_typed_io_field_gives_its_class_to_the_net_the_parent_passes() {
         (
             "plant.star",
             "load('types.star', 'Supply')\nCab = Module('cab.star')\nfeed = Net()\n\
-             Cab('CAB-1', supply = Supply(p = feed, n = Net('ret')))\nCab('CAB-2')",
+             Cab('CAB-1', supply = Supply(p = feed, n = Net('ret')))\nCab('CAB-2', supply = Supply('other'))",
         ),
         (
             "types.star",
@@ -175,42 +175,43 @@ fn a_typed_io_field_gives_its_class_to_the_net_the_parent_passes() {
             .class
             .clone()
     };
-    // Passed in or made for the field, the junction carries the field's class
-    // into the module that owns it.
+    // The field's class reaches whatever net the parent passes for it.
     assert_eq!(class("plant/net:feed").as_deref(), Some("dc24v"));
     assert_eq!(class("plant/net:ret").as_deref(), Some("dc0v"));
-    assert_eq!(class("plant/net:CAB-2.supply.p").as_deref(), Some("dc24v"));
+    assert_eq!(class("plant/net:other.p").as_deref(), Some("dc24v"));
 }
 
 #[test]
-fn an_io_net_nobody_passed_belongs_to_the_parent_and_the_boundary_is_derived() {
+fn the_parent_makes_the_net_of_an_io_and_the_boundary_is_derived() {
     let project = Project::new(&[
         (
             "plant.star",
-            "Cab = Module('cab.star')\nfeed = io(Net, optional = True)\ncab = Cab('CAB-1')\n\
-             Component('TT', ports = {'p': cab.field.p, 'q': feed})",
+            "load('types.star', 'Loop')\nCab = Module('cab.star')\nfeed = io(Net, optional = True)\n\
+             field = Loop('field')\nCab('CAB-1', field = field)\n\
+             Component('TT', ports = {'p': field.p, 'q': feed})",
         ),
+        ("types.star", "Loop = interface(p = Net, n = Net)"),
         (
             "cab.star",
-            "Loop = interface(p = Net, n = Net)\nfield = io(Loop)\ncard = Net()\n\
+            "load('types.star', 'Loop')\nfield = io(Loop)\ncard = Net()\n\
              Component('X1', ports = {'a': field.p, 'b': card}, nets = [['a', 'b']])\n\
              Component('J1', ports = {'1': field.p})\nComponent('K1', ports = {'in': card})",
         ),
     ]);
     let graph = project.design();
-    // The junction between the cabinet and what is outside it is the plant's.
+    // The net the plant made is the one the cabinet's field is.
     let cab = graph.instance("plant/CAB-1").unwrap();
-    assert_eq!(cab.io["field.p"], "plant/net:CAB-1.field.p");
-    assert_eq!(cab.io["field.n"], "plant/net:CAB-1.field.n");
+    assert_eq!(cab.io["field.p"], "plant/net:field.p");
+    assert_eq!(cab.io["field.n"], "plant/net:field.n");
     // Each io records where the sheet declares it and its fields in the
     // interface's order, which `io`, a map, does not keep.
     assert_eq!(
         cab.aspects["pf.io"],
         json!({"field": {"type": "Loop", "at": 0, "fields": ["field.p", "field.n"]}})
     );
-    assert_eq!(net_of(&graph, "plant/TT:p"), "plant/net:CAB-1.field.p");
+    assert_eq!(net_of(&graph, "plant/TT:p"), "plant/net:field.p");
     assert_eq!(net_of(&graph, "plant/CAB-1/K1:in"), "plant/CAB-1/net:card");
-    // The root has no parent, so its io net is its own.
+    // The root, built on its own, has a net made for every io.
     let root = graph.instance("plant").unwrap();
     assert_eq!(root.io["feed"], "plant/net:feed");
     assert_eq!(
@@ -232,12 +233,11 @@ fn an_io_net_nobody_passed_belongs_to_the_parent_and_the_boundary_is_derived() {
 }
 
 #[test]
-fn an_io_the_parent_passes_is_the_parents_net() {
+fn an_io_the_parent_passes_is_the_parents_net_and_one_it_does_not_pass_stops() {
     let project = Project::new(&[
         (
             "plant.star",
-            "Leaf = Module('leaf.star')\nshared = Net()\na = Leaf('A', x = shared)\nb = Leaf(name = 'B', x = a.x)\n\
-             c = Leaf('C')\nLeaf('D', x = c.x)",
+            "Leaf = Module('leaf.star')\nshared = Net()\na = Leaf('A', x = shared)\nb = Leaf(name = 'B', x = shared)\n",
         ),
         ("leaf.star", "x = io(Net)\nComponent('C', ports = {'p': x})"),
     ]);
@@ -248,16 +248,41 @@ fn an_io_the_parent_passes_is_the_parents_net() {
             "plant/net:shared"
         );
     }
-    // A handle to a child's io is a net like any other, and can be passed on.
-    assert_eq!(graph.instance("plant/D").unwrap().io["x"], "plant/net:C.x");
-    assert_eq!(graph.nets.len(), 2);
+    assert_eq!(graph.nets.len(), 1);
     assert_eq!(graph.nodes().unwrap()[0].ports.len(), 2);
 
-    // An io nobody connected is not an error: the design still builds, and
-    // saying so is the interface check's job.
-    project.write("plant.star", "Module('leaf.star')(name = 'A')");
+    // As in Zener, nothing is read off a child: the parent makes the net.
+    project.write(
+        "plant.star",
+        "Leaf = Module('leaf.star')\nshared = Net()\na = Leaf('A', x = shared)\nLeaf('B', x = a.x)\n",
+    );
+    project.fails("has no attribute `x`");
+    // An io the parent does not pass stops the build at the line that made
+    // the module, and names the io.
+    project.write(
+        "plant.star",
+        "Leaf = Module('leaf.star')\nLeaf(name = 'A')\n",
+    );
+    let error = project.fails("plant/A needs io x, and it is not passed");
+    assert!(error.diagnostic.at.contains("plant.star:2:"), "{error}");
+    // Unless it may be left so: then it gets a net of its own, which
+    // nothing outside reads, and saying so is the interface check's job.
+    project.write(
+        "leaf.star",
+        "x = io(Net, optional = True)\nComponent('C', ports = {'p': x})",
+    );
     let graph = project.design();
+    assert_eq!(graph.instance("plant/A").unwrap().io["x"], "plant/net:A.x");
     assert_eq!(graph.boundaries().unwrap()[0].outside, Vec::<String>::new());
+    // A sheet built on its own, as the root, gets a net for every io.
+    project.write(
+        "plant.star",
+        "x = io(Net)\nComponent('C', ports = {'p': x})",
+    );
+    assert_eq!(
+        project.design().instance("plant").unwrap().io["x"],
+        "plant/net:x"
+    );
 }
 
 #[test]
@@ -265,8 +290,9 @@ fn io_and_config_are_named_by_assignment_or_explicitly() {
     let project = Project::new(&[
         (
             "plant.star",
-            "Leaf = Module('leaf.star')\nleaf = Leaf('L', count = 2, limit = mm(5))\n\
-             Component('C', ports = {'a': leaf.power, 'b': leaf.spare})",
+            "Leaf = Module('leaf.star')\npower = Net('power')\nspare = Line('spare')\n\
+             Leaf('L', count = 2, limit = mm(5), power = power, spare = spare)\n\
+             Component('C', ports = {'a': power, 'b': spare})",
         ),
         (
             "leaf.star",
@@ -281,7 +307,7 @@ fn io_and_config_are_named_by_assignment_or_explicitly() {
     assert_eq!(leaf.attributes["count"], 2);
     assert_eq!(leaf.attributes["limit"], json!({"value": 5, "unit": "mm"}));
     assert_eq!(leaf.attributes["mode"], "auto");
-    assert_eq!(net_of(&graph, "plant/C:b"), "plant/net:L.spare");
+    assert_eq!(net_of(&graph, "plant/C:b"), "plant/net:spare");
 
     for (leaf, expected) in [
         (
@@ -294,7 +320,7 @@ fn io_and_config_are_named_by_assignment_or_explicitly() {
         ("x = io(3, Net)", "the io name must be a string"),
         ("x = io(int)", "io requires Net, Line, interface, or array"),
         (
-            "x = io(Net)\ny = io('x', Net)",
+            "x = io(Net, optional = True)\ny = io('x', Net)",
             "duplicate io/config declaration x",
         ),
         ("name = io(Net)", "name is reserved"),
@@ -787,9 +813,25 @@ fn root_config_overrides_are_typed_copied_and_do_not_leak_to_children_or_io() {
 
 const LEAD_TYPES: &str = r#"
 load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
+load("@pf/harness.star", "CableType", "Conductor")
+load("@pf/specs.star", "Landing")
 Wire = ConductorType("test.Wire", attributes = {
     "colour": Attribute(str, default = "BU"), "length": Attribute(mm, required = True)})
-Ferrule = ComponentType("test.Ferrule", pins = ["tip", "crimp"], nets = [["tip", "crimp"]])
+Pipe = ConductorType("test.Pipe", domain = Line, attributes = {"length": Attribute(mm, required = True)})
+Ferrule = ComponentType("test.Ferrule", pins = ["tip", "crimp"], nets = [["tip", "crimp"]],
+    landing = {"crimp": Landing()})
+# A port for each of the two ends crimped into it, joined by the barrel.
+Splice = ComponentType("test.Splice", pins = {"a": "1", "b": "2"}, nets = [["1", "2"]],
+    landing = {"1": Landing(), "2": Landing()})
+def Open(name, ports, **given):
+    """A part a conductor lands on at each of its ports, saying nothing of
+    how it ends there: a type for the ports it has."""
+    return Component(name, type = {"name": "test.Open(%s)" % ", ".join(sorted(ports)),
+        "landing": {port: Landing() for port in ports}}, ports = ports, **given)
+load("@pf/terminations.star", "TwinFerrule")
+TWIN = TwinFerrule(size = mm2(0.5), length = mm(8))
+Pair = CableType("test.Pair",
+    conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))})
 "#;
 
 const LEAD: &str = r#"
@@ -797,22 +839,22 @@ load("types.star", "Wire", "Ferrule")
 length = config(mm)
 A = io(Net)
 B = io(Net)
-fa = Ferrule("FA", tip = A)
-fb = Ferrule("FB", tip = B)
+w = Wire("W", length = length)
+fa = Ferrule("FA", tip = A, crimp = w)
+fb = Ferrule("FB", tip = B, crimp = w)
 "#;
 
 #[test]
 fn a_conductor_is_a_connection_and_no_component() {
-    let lead = format!("{LEAD}Wire(\"W\", a = fa.crimp, b = fb.crimp, length = length)");
-    let plant = "load('types.star', 'Wire')\nLead = Module('lead.star')\n\
+    let plant = "load('types.star', 'Open', 'Wire')\nLead = Module('lead.star')\n\
         n1 = Net()\nn2 = Net()\n\
-        x1 = Component('X1', ports = {'1': n1, '2': None}, nets = [['1', '2']])\n\
-        x2 = Component('X2', ports = {'1': n2})\n\
-        Lead('W1', A = n1, B = n2, length = mm(300))\n\
-        Wire('W2', a = x2['1'], b = x1['2'], length = mm(50), colour = 'RD')";
+        w2 = Wire('W2', n2, length = mm(50), colour = 'RD')\n\
+        x2 = Open('X2', ports = {'1': w2})\n\
+        x1 = Open('X1', ports = {'1': n1, '2': w2}, nets = [['1', '2']])\n\
+        Lead('W1', A = n1, B = n2, length = mm(300))\n";
     let project = Project::new(&[
         ("types.star", LEAD_TYPES),
-        ("lead.star", &lead),
+        ("lead.star", LEAD),
         ("plant.star", plant),
     ]);
     let design = project.design();
@@ -831,7 +873,7 @@ fn a_conductor_is_a_connection_and_no_component() {
     // A terminal and a ferrule join two points too, and are not conductors.
     assert_eq!(found.len(), 2);
     assert_eq!(row("plant/W1/connection:W").a.lands, ["plant/W1/FA:crimp"]);
-    // X1's pin 2 was given nothing, so it joins the net of W2's other end.
+    // W2 is a span of n2, so X1's pin 2 is on n2 too.
     assert_eq!(row("plant/connection:W2").b.lands, ["plant/X1:2"]);
     assert_eq!(w2.net, "plant/net:n2");
 
@@ -842,115 +884,192 @@ fn a_conductor_is_a_connection_and_no_component() {
     project.fails("Found `ports` extra named parameter");
 }
 
-/// A sheet of two terminals and whatever `body` states between them.
-fn ends(body: &str) -> Project {
+/// A sheet of two stated nets and whatever `body` states, from line 5.
+fn sheet(body: &str) -> Project {
     let plant = format!(
-        "load('types.star', 'Wire')\n\
-         T = Module('t.star')\n\
+        "load('types.star', 'Open', 'Wire', 'Pipe', 'Splice')\n\
+         load('@pf/terminations.star', 'Bare')\n\
          supply = Net('supply')\n\
          load_ = Net('load')\n\
-         x1 = Component('X1', ports = {{'1': supply, '2': None}}, nets = [['1', '2']])\n\
-         x2 = Component('X2', ports = {{'1': load_, '2': None}}, nets = [['1', '2']])\n\
          {body}"
     );
-    Project::new(&[
-        ("types.star", LEAD_TYPES),
-        (
-            "t.star",
-            "x = io(Net)\ny = Component('Y', ports = {'1': None})\n",
-        ),
-        ("plant.star", &plant),
-    ])
+    Project::new(&[("types.star", LEAD_TYPES), ("plant.star", &plant)])
 }
 
 #[test]
-fn two_free_pins_make_the_net_a_conductor_implies() {
-    let design = ends("Wire('W1', a = x1['2'], b = x2['2'], length = mm(100))").design();
+fn a_conductor_given_no_net_makes_its_own_with_one_end_on_each_port() {
+    let design = sheet(
+        "w1 = Wire('W1', length = mm(100))\n\
+         x1 = Open('X1', ports = {'1': w1})\n\
+         x2 = Open('X2', ports = {'1': w1})\n",
+    )
+    .design();
+    assert_eq!(design.connections.len(), 1);
     let w1 = &design.connections[0];
     assert_eq!(w1.net, "plant/net:W1");
     assert_eq!(
         (w1.a.port(), w1.b.port()),
-        (Some("plant/X1:2"), Some("plant/X2:2"))
+        (Some("plant/X1:1"), Some("plant/X2:1"))
     );
     let net = design.nets.iter().find(|n| n.id == w1.net).unwrap();
     assert_eq!(net.owner, "plant");
-    // The two nets each pin had of its own are gone.
-    assert!(!design
-        .nets
-        .iter()
-        .any(|n| n.name == "X1.2" || n.name == "X2.2"));
+    assert_eq!(net_of(&design, "plant/X1:1"), w1.net);
+    assert_eq!(net_of(&design, "plant/X2:1"), w1.net);
 }
 
 #[test]
-fn a_free_pin_joins_the_net_at_the_other_end() {
-    let design = ends("Wire('W1', a = x1['2'], b = load_, length = mm(100))").design();
-    let w1 = &design.connections[0];
-    assert_eq!(w1.net, "plant/net:load");
-    // A net end lands on the one pin of that net in the module.
-    assert_eq!(w1.b.port(), Some("plant/X2:1"));
-    let port = design.ports.iter().find(|p| p.id == "plant/X1:2").unwrap();
-    assert_eq!(port.net, "plant/net:load");
+fn conductors_given_a_net_are_spans_of_it_and_the_net_keeps_its_id_and_ports() {
+    let design = sheet(
+        "fused = Net('+24V-F')\n\
+         w2 = Wire('W2', fused, length = mm(100))\n\
+         w3 = Wire('W3', fused, length = mm(100))\n\
+         f = Open('F', ports = {'2': w2})\n\
+         x = Open('X', ports = {'1': w2, '2': w3})\n\
+         k = Open('K', ports = {'1': w3})\n",
+    )
+    .design();
+    let net = "plant/net:+24V-F";
+    assert_eq!(design.ports.iter().filter(|p| p.net == net).count(), 4);
+    let on: Vec<&str> = (design.connections.iter())
+        .filter(|c| c.net == net)
+        .map(|c| c.id.as_str())
+        .collect();
+    assert_eq!(on, ["plant/connection:W2", "plant/connection:W3"]);
+    assert!(!design.nets.iter().any(|n| n.name == "W2" || n.name == "W3"));
 }
 
 #[test]
-fn pins_on_two_stated_nets_are_an_error_at_the_sheet_line_naming_both() {
-    let project = ends("Wire('W1', a = x1['1'], b = x2['1'], length = mm(100))");
-    let error = project.fails(
-        "W1 runs from net supply to net load; a connection builds one net, and these are two",
-    );
-    assert!(error.diagnostic.at.contains("plant.star:7:"), "{error}");
+fn a_conductor_passed_a_third_time_stops_at_that_line_naming_the_two_places() {
+    let error = sheet(
+        "w = Wire('W', length = mm(100))\n\
+         x1 = Open('X1', ports = {'1': w})\n\
+         x2 = Open('X2', ports = {'1': w})\n\
+         x3 = Open('X3', ports = {'1': w})\n",
+    )
+    .fails("W is passed a third time; it already ends at plant/X1:1 and at plant/X2:1");
+    assert!(error.diagnostic.at.contains("plant.star:8:"), "{error}");
 }
 
 #[test]
-fn an_end_on_a_net_nothing_inside_is_on_is_a_flying_lead_to_the_io() {
-    let project = ends("T('T1', x = load_)");
-    project.write(
-        "t.star",
-        "load('types.star', 'Wire')\nx = io(Net)\ny = Component('Y', ports = {'1': None})\n\
-         Wire('W', a = y['1'], b = x, length = mm(100))\n",
-    );
-    let design = project.design();
-    let w = &design.connections[0];
-    assert_eq!(w.owner, "plant/T1");
-    assert_eq!(w.b, pf_ir::End::Io("x".into()));
-    let found = conductors(&design).unwrap();
-    // Where a flying lead lands is derived: the pins outside on its net.
-    assert_eq!(found[0].b.lands, ["plant/X2:1"]);
-}
-
-#[test]
-fn one_end_may_be_free_and_not_both() {
-    let design = ends("Wire('W1', a = x1['2'], length = mm(100))").design();
+fn a_conductor_passed_once_has_a_free_end_and_one_passed_nowhere_stops() {
+    let design =
+        sheet("w = Wire('W', length = mm(100))\nx1 = Open('X1', ports = {'1': w})\n").design();
+    assert_eq!(design.connections[0].a.port(), Some("plant/X1:1"));
     assert_eq!(design.connections[0].b, pf_ir::End::Free);
-    ends("Wire('W1', length = mm(100))").fails("both ends are free");
+    let error = sheet("w = Wire('W', length = mm(100))\n").fails("W is passed nowhere");
+    assert!(error.diagnostic.at.contains("plant.star:5:"), "{error}");
 }
 
-/// A two-core cable, a wire, and a box of one terminal per io field.
-const SIDES_TYPES: &str = r#"
-load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
-load("@pf/harness.star", "CableType", "Conductor")
-Wire = ConductorType("test.Wire", attributes = {"length": Attribute(mm, required = True)})
-Pair = CableType("test.Pair",
-    conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))},
-    parameters = {"a1": "A.1", "b1": "B.1", "a2": "A.2", "b2": "B.2"})
-"#;
+#[test]
+fn passing_the_two_ends_the_other_way_round_builds_the_same_design_but_for_their_names() {
+    let one = sheet(
+        "w = Wire('W', length = mm(100))\n\
+         x1 = Open('X1', ports = {'1': w})\n\
+         x2 = Open('X2', ports = {'1': w})\n",
+    )
+    .design();
+    let mut other = sheet(
+        "w = Wire('W', length = mm(100))\n\
+         x2 = Open('X2', ports = {'1': w})\n\
+         x1 = Open('X1', ports = {'1': w})\n",
+    )
+    .design()
+    .design;
+    let w = &mut other.connections[0];
+    std::mem::swap(&mut w.a, &mut w.b);
+    assert_eq!(other, one.design);
+}
 
-/// A harness between two boxes: `harness` is the harness sheet, whose io
-/// fields are l1, l2, r1 and r2; `passed` is what the plant gives them.
+#[test]
+fn a_port_takes_one_value_and_a_list_stops_at_its_line() {
+    let error = sheet(
+        "w1 = Wire('W1', length = mm(100))\n\
+         w2 = Wire('W2', length = mm(100))\n\
+         sp = Splice('SP', a = [w1, w2])\n",
+    )
+    .fails("test.Splice: parameter a is given a list; it takes one value");
+    assert!(error.diagnostic.at.contains("plant.star:7:"), "{error}");
+    sheet("x = Open('X', ports = {'1': [supply, supply]})\n")
+        .fails("X port 1 is given a list; a port takes one value");
+    // A splice is a port for each end, joined by its own net: each
+    // conductor keeps its own net.
+    let design = sheet(
+        "w1 = Wire('W1', length = mm(100))\n\
+         w2 = Wire('W2', length = mm(100))\n\
+         sp = Splice('SP', a = w1, b = w2)\n\
+         x = Open('X', ports = {'1': w1, '2': w2})\n",
+    )
+    .design();
+    assert_eq!(net_of(&design, "plant/SP:1"), "plant/net:W1");
+    assert_eq!(net_of(&design, "plant/SP:2"), "plant/net:W2");
+}
+
+#[test]
+fn an_end_marked_not_connected_is_free_on_purpose() {
+    let design = sheet(
+        "w = Wire('W', length = mm(100))\n\
+         x1 = Open('X1', ports = {'1': w})\n\
+         NotConnected(w)\n",
+    )
+    .design();
+    let w = &design.connections[0];
+    assert_eq!(w.b, pf_ir::End::Free);
+    assert_eq!(w.aspects["pf.not_connected"], json!(["b"]));
+    // It is one of the conductor's two places.
+    sheet(
+        "w = Wire('W', length = mm(100))\n\
+         x1 = Open('X1', ports = {'1': w})\n\
+         NotConnected(w)\n\
+         x2 = Open('X2', ports = {'1': w})\n",
+    )
+    .fails("W is passed a third time; it already ends at plant/X1:1 and at NotConnected()");
+    // Marked open and passed nowhere else, it is on no net.
+    sheet("w = Wire('W', length = mm(100))\nNotConnected(w)\n").fails("W is passed nowhere");
+}
+
+#[test]
+fn a_pipe_is_passed_as_a_conductor_is() {
+    let design = sheet(
+        "l1 = Pipe('L-001', length = mm(100))\n\
+         a = Open('A', ports = {'out': l1})\n\
+         b = Open('B', ports = {'in': l1})\n",
+    )
+    .design();
+    let l1 = &design.connections[0];
+    assert_eq!(l1.by, "pipe");
+    assert_eq!(l1.net, "plant/net:L-001");
+    let net = design.nets.iter().find(|n| n.id == l1.net).unwrap();
+    assert_eq!(net.domain, "fluidic");
+    assert_eq!(
+        (l1.a.port(), l1.b.port()),
+        (Some("plant/A:out"), Some("plant/B:in"))
+    );
+}
+
+#[test]
+fn no_conductor_type_takes_a_or_b() {
+    sheet("Wire('W', a = supply, length = mm(1))\n")
+        .fails("unknown parameter a; expected colour, length, net, tag");
+}
+
+/// A harness between two boxes: `harness` is the harness sheet's body,
+/// from line 3, which declares the io fields l1, l2, r1 and r2; `passed` is
+/// what the plant gives them.
 fn sides(harness: &str, passed: &str) -> Project {
     let plant = format!(
         "Box = Module('box.star')\n\
          H = Module('h.star')\n\
-         left = Box('L')\n\
-         right = Box('R')\n\
+         lx = Net('lx')\nly = Net('ly')\nrx = Net('rx')\nry = Net('ry')\n\
+         Box('L', x = lx, y = ly)\n\
+         Box('R', x = rx, y = ry)\n\
          H('H', {passed})\n"
     );
     let harness = format!(
-        "load('types.star', 'Pair', 'Wire')\n\
-         l1 = io(Net)\nl2 = io(Net)\nr1 = io(Net)\nr2 = io(Net)\n{harness}"
+        "load('types.star', 'Open', 'Pair', 'Wire', 'Splice', 'TWIN')\n\
+         load('@pf/terminations.star', 'Bare')\n{harness}"
     );
     Project::new(&[
-        ("types.star", SIDES_TYPES),
+        ("types.star", LEAD_TYPES),
         (
             "box.star",
             "x = io(Net)\ny = io(Net)\nComponent('T', ports = {'1': x, '2': y})\n",
@@ -960,15 +1079,18 @@ fn sides(harness: &str, passed: &str) -> Project {
     ])
 }
 
-const BOXES: &str = "l1 = left.x, l2 = left.y, r1 = right.x, r2 = right.y";
+const BOXES: &str = "l1 = lx, l2 = ly, r1 = rx, r2 = ry";
+
+/// A pair cable whose four ends are the harness's four flying leads.
+const LEADS: &str = "w = Pair('W', length = mm(1000))\n\
+     l1 = io(w.a1)\n\
+     r1 = io(w.b1)\n\
+     l2 = io(w.a2)\n\
+     r2 = io(w.b2)\n";
 
 #[test]
 fn a_cable_with_flying_leads_at_both_ends_lands_each_conductor_in_both_boxes() {
-    let project = sides(
-        "Pair('W', length = mm(1000), a1 = l1, b1 = r1, a2 = l2, b2 = r2)\n",
-        BOXES,
-    );
-    let design = project.design();
+    let design = sides(LEADS, BOXES).design();
     let found = conductors(&design).unwrap();
     let row = |id: &str| {
         (found.iter())
@@ -985,7 +1107,7 @@ fn a_cable_with_flying_leads_at_both_ends_lands_each_conductor_in_both_boxes() {
     let two = row("plant/H/connection:W.2");
     assert_eq!(two.a.lands, ["plant/L/T:2"]);
     assert_eq!(two.b.lands, ["plant/R/T:2"]);
-    // The harness owns the net the conductor implies, and it names the two
+    // The harness owns the net the conductor makes, and it names the two
     // fields; each field keeps its own net outside.
     let net = (design.nets.iter())
         .find(|n| n.id == "plant/H/net:W.1")
@@ -1002,16 +1124,18 @@ fn a_cable_with_flying_leads_at_both_ends_lands_each_conductor_in_both_boxes() {
 
 #[test]
 fn a_stated_net_of_the_harness_reaches_two_io_fields() {
-    let project = sides(
+    let design = sides(
         "screen = Net('screen')\n\
-         sp = Component('SP', ports = {'p': screen})\n\
-         Wire('WA', a = sp['p'], b = l1, length = mm(100))\n\
-         Wire('WB', a = sp['p'], b = r1, length = mm(100))\n\
-         load('@pf/terminations.star', 'Bare', 'terminate')\n\
-         terminate(Bare(on = r1))\n",
+         wa = Wire('WA', screen, length = mm(100))\n\
+         wb = Wire('WB', screen, length = mm(100))\n\
+         sp = Splice('SP', a = wa, b = wb)\n\
+         l1 = io(wa)\n\
+         r1 = io(Bare(wb))\n\
+         l2 = io(Net)\n\
+         r2 = io(Net)\n",
         BOXES,
-    );
-    let design = project.design();
+    )
+    .design();
     let net = (design.nets.iter())
         .find(|n| n.id == "plant/H/net:screen")
         .unwrap();
@@ -1020,60 +1144,222 @@ fn a_stated_net_of_the_harness_reaches_two_io_fields() {
     let row = |id: &str| found.iter().find(|c| c.id == id).unwrap();
     assert_eq!(row("plant/H/connection:WA").b.lands, ["plant/L/T:1"]);
     assert_eq!(row("plant/H/connection:WB").b.lands, ["plant/R/T:1"]);
-    // An end that leaves at an io field is on the net that field names, so a
-    // termination on that net finds it.
-    let (stated, _) = pf_aspects::resolve(&design, &found).unwrap();
-    assert_eq!(stated[0].ends, ["plant/H/connection:WB#b"]);
+    // The termination a lead leaves with is on its end.
+    let wb = (design.connections.iter())
+        .find(|c| c.id == "plant/H/connection:WB")
+        .unwrap();
+    assert_eq!(wb.aspects["terminations"]["b"]["form"], "bare");
+    assert!(wb.aspects["terminations"]["b"].get("at").is_none());
 }
 
 #[test]
-fn two_stated_nets_on_a_cables_two_sides_are_a_short_naming_both() {
-    let project = sides(
-        "Pair('W', length = mm(1000), a1 = l1, b1 = r1)\n",
-        "l1 = Net('supply'), r1 = Net('signal')",
-    );
-    let error = project.fails("joins net supply and net signal through");
+fn two_nets_of_different_classes_on_a_cables_two_sides_are_a_short_naming_both() {
+    // Every net is the parent's now, so two nets on a cable's two sides is
+    // what a harness between two boxes is; two of different classes are a
+    // short.
+    let error = sides(
+        LEADS,
+        "l1 = net('electrical', 'supply', netclass = 'dc24v'), \
+         r1 = net('electrical', 'signal', netclass = 'dc0v'), l2 = ly, r2 = ry",
+    )
+    .fails("joins net supply (dc24v) and net signal (dc0v) through");
     assert!(error.diagnostic.message.contains("a short"), "{error}");
-    assert!(error.diagnostic.at.contains("h.star:6:"), "{error}");
+    assert!(error.diagnostic.at.contains("h.star:5:"), "{error}");
 }
 
 #[test]
 fn the_same_net_on_both_sides_is_refused_each_side_needs_its_own_landing_place() {
-    let project = sides(
-        "Pair('W', length = mm(1000), a1 = l1, b1 = r1)\n",
-        "l1 = left.x, r1 = left.x",
-    );
-    let error = project.fails("each side needs its own landing place");
+    let error = sides(LEADS, "l1 = lx, r1 = lx, l2 = ly, r2 = ry")
+        .fails("each side needs its own landing place");
     assert!(error
         .diagnostic
         .message
         .contains("io r1 and io l1 of plant/H"));
-    assert!(error.diagnostic.at.contains("plant.star:5:"), "{error}");
+    assert!(error.diagnostic.at.contains("plant.star:9:"), "{error}");
 }
 
+/// Two ends reach one port only as one termination over both, which makes
+/// them one net nobody stated.
 #[test]
 fn a_port_on_no_stated_net_reaching_a_second_io_field_is_told_to_state_one() {
-    let project = sides(
-        "sp = Component('SP', ports = {'p': None})\n\
-         Wire('WA', a = sp['p'], b = l1, length = mm(100))\n\
-         Wire('WB', a = sp['p'], b = r1, length = mm(100))\n",
+    let error = sides(
+        "wa = Wire('WA', length = mm(100))\n\
+         wb = Wire('WB', length = mm(100))\n\
+         sp = Open('SP', ports = {'p': TWIN(wa, wb)})\n\
+         l1 = io(wa)\n\
+         r1 = io(wb)\n\
+         l2 = io(Net)\n\
+         r2 = io(Net)\n",
         BOXES,
-    );
-    let error = project.fails("WB: this reaches io l1 and io r1 of plant/H");
+    )
+    .fails("WB: this reaches io l1 and io r1 of plant/H");
     assert!(
         error.diagnostic.message.contains("state a net here"),
         "{error}"
     );
-    assert!(error.diagnostic.at.contains("h.star:8:"), "{error}");
+    assert!(error.diagnostic.at.contains("h.star:7:"), "{error}");
 }
 
 #[test]
 fn a_single_conductor_with_both_ends_at_io_fields_belongs_in_the_sheet_above() {
-    let project = sides("Wire('W', a = l1, b = r1, length = mm(100))\n", BOXES);
-    let error = project.fails("W: both ends leave plant/H, at io l1 and io r1");
+    let error = sides(
+        "w = Wire('W', length = mm(100))\nl1 = io(w)\nr1 = io(w)\nl2 = io(Net)\nr2 = io(Net)\n",
+        BOXES,
+    )
+    .fails("W: both ends leave plant/H, at io l1 and io r1");
     assert!(error
         .diagnostic
         .message
         .contains("belongs in the sheet above"));
-    assert!(error.diagnostic.at.contains("h.star:6:"), "{error}");
+    assert!(error.diagnostic.at.contains("h.star:5:"), "{error}");
+}
+
+/// A sheet with a lead: a conductor from a port to its io `x`.
+const ONE_LEAD: &str = "load('types.star', 'Open', 'Wire')\n\
+     w = Wire('W', length = mm(100))\n\
+     y = Open('Y', ports = {'1': w})\n\
+     x = io(w)\n";
+
+#[test]
+fn a_net_the_parent_gives_a_lead_and_a_terminal_lands_the_lead_on_the_terminal() {
+    let project = Project::new(&[
+        ("types.star", LEAD_TYPES),
+        ("lead.star", ONE_LEAD),
+        (
+            "box.star",
+            "x = io(Net)\nComponent('T', ports = {'1': x})\n",
+        ),
+        (
+            "plant.star",
+            "Lead = Module('lead.star')\nBox = Module('box.star')\nn = Net('n')\n\
+             Lead('L', x = n)\nBox('B', x = n)\n",
+        ),
+    ]);
+    let design = project.design();
+    let w = &design.connections[0];
+    assert_eq!(w.b, pf_ir::End::Io("x".into()));
+    assert_eq!(w.net, "plant/net:n");
+    let found = conductors(&design).unwrap();
+    assert_eq!(found[0].b.lands, ["plant/B/T:1"]);
+}
+
+#[test]
+fn two_modules_each_with_a_lead_on_a_net_of_the_other_build() {
+    let project = Project::new(&[
+        ("types.star", LEAD_TYPES),
+        (
+            "m.star",
+            "load('types.star', 'Open', 'Wire')\n\
+             mine = io(Net)\n\
+             w = Wire('W', length = mm(100))\n\
+             Open('C', ports = {'1': w})\n\
+             theirs = io(w)\n\
+             Component('T', ports = {'1': mine})\n",
+        ),
+        (
+            "plant.star",
+            "M = Module('m.star')\nn1 = Net('n1')\nn2 = Net('n2')\n\
+             M('A', mine = n1, theirs = n2)\nM('B', mine = n2, theirs = n1)\n",
+        ),
+    ]);
+    let design = project.design();
+    let found = conductors(&design).unwrap();
+    let row = |id: &str| found.iter().find(|c| c.id == id).unwrap();
+    assert_eq!(row("plant/A/connection:W").b.lands, ["plant/B/T:1"]);
+    assert_eq!(row("plant/B/connection:W").b.lands, ["plant/A/T:1"]);
+}
+
+#[test]
+fn a_modules_parameter_takes_an_end_and_it_lands_on_the_port_inside() {
+    let project = Project::new(&[
+        ("types.star", LEAD_TYPES),
+        (
+            "jb.star",
+            "fill = io(Net)\nComponent('X', ports = {'1': fill})\n",
+        ),
+        (
+            "plant.star",
+            "load('types.star', 'Open', 'Wire')\nload('@pf/terminations.star', 'Bare')\n\
+             J = Module('jb.star')\n\
+             w = Wire('W', length = mm(100))\n\
+             d = Open('D', ports = {'1': w})\n\
+             J('JB', fill = Bare(w))\n",
+        ),
+    ]);
+    let design = project.design();
+    let w = &design.connections[0];
+    assert_eq!(
+        (w.a.port(), w.b.port()),
+        (Some("plant/D:1"), Some("plant/JB/X:1"))
+    );
+    // Made where it was passed on, at no port of this sheet.
+    let on = &w.aspects["terminations"]["b"];
+    assert_eq!(
+        (on["form"].as_str(), on["module"].as_str()),
+        (Some("bare"), Some("plant"))
+    );
+    assert!(on.get("at").is_none());
+}
+
+#[test]
+fn two_conductor_ends_that_meet_on_a_net_with_no_port_need_a_part_between_them() {
+    let project = Project::new(&[
+        ("types.star", LEAD_TYPES),
+        ("lead.star", ONE_LEAD),
+        (
+            "plant.star",
+            "Lead = Module('lead.star')\nn = Net('n')\nLead('L1', x = n)\nLead('L2', x = n)\n",
+        ),
+    ]);
+    let error = project.fails("meet on net n with no port");
+    assert!(
+        error
+            .diagnostic
+            .message
+            .contains("need a part between them"),
+        "{error}"
+    );
+    assert!(error.diagnostic.at.contains("plant.star:4:"), "{error}");
+}
+
+#[test]
+fn an_io_takes_an_interface_whose_fields_are_ends_each_a_lead_on_its_fields_net() {
+    let types = format!("{LEAD_TYPES}\nTwo = interface(x = Net, y = Net)\n");
+    let project = Project::new(&[
+        ("types.star", &types),
+        (
+            "box.star",
+            "load('types.star', 'Two')\nt = io(Two)\nComponent('T', ports = {'1': t.x, '2': t.y})\n",
+        ),
+        (
+            "h.star",
+            "load('types.star', 'Open', 'Pair', 'Two')\nload('@pf/terminations.star', 'Bare')\n\
+             w = Pair('W', length = mm(1000))\n\
+             c = Open('C', ports = {'1': w.a1, '2': w.a2})\n\
+             l = io(Two(x = w.b1, y = Bare(w.b2)))\n",
+        ),
+        (
+            "plant.star",
+            "load('types.star', 'Two')\nBox = Module('box.star')\nH = Module('h.star')\n\
+             t = Two('t')\nBox('L', t = t)\nH('H', l = t)\n",
+        ),
+    ]);
+    let design = project.design();
+    let h = design.instance("plant/H").unwrap();
+    let left = design.instance("plant/L").unwrap();
+    // One io of the interface: its fields are the nets the parent passed.
+    assert_eq!(h.io["l.x"], left.io["t.x"]);
+    assert_eq!(h.aspects["pf.io"]["l"]["type"], "Two");
+    let found = conductors(&design).unwrap();
+    let row = |id: &str| found.iter().find(|c| c.id == id).unwrap();
+    let one = row("plant/H/connection:W.1");
+    assert_eq!(one.b.at, pf_ir::End::Io("l.x".into()));
+    assert_eq!(one.b.lands, ["plant/L/T:1"]);
+    assert_eq!(row("plant/H/connection:W.2").b.lands, ["plant/L/T:2"]);
+    // The termination a lead leaves with is on its end, at no port.
+    let w2 = (design.connections.iter())
+        .find(|c| c.id == "plant/H/connection:W.2")
+        .unwrap();
+    assert_eq!(w2.aspects["terminations"]["b"]["form"], "bare");
+    assert!(w2.aspects["terminations"]["b"].get("at").is_none());
 }

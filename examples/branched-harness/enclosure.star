@@ -7,7 +7,7 @@ mates with it: whether a plug fits this face is a statement nobody made here.
 ITF = config("ITF", Interface)
 pinout = config("pinout", dict)
 tag = config("tag", str)
-link = io("link", ITF)
+link = io(ITF)
 load("@pf/generics.star", "Connector")
 Strip = Module("@hardware/TerminalStrip.star")
 inside = ITF("inside")

@@ -160,37 +160,39 @@ impl<'v> StarlarkValue<'v> for PortValue {
     }
 }
 
-/// One connection as a sheet holds it: its id, and the net it builds.
+/// A conductor or a pipe a sheet stated: one built span of one net, with two
+/// ends that are interchangeable. Passed into a port, it puts its next free
+/// end there and the port on its net; it is passed twice at most.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
-pub(crate) struct ConnectionValue {
+pub(crate) struct ConductorValue {
+    /// The connection's id.
     pub id: String,
-    pub net: NetValue,
+    /// What it is called in messages: its designator, else its name.
+    pub shown: String,
+    pub domain: String,
 }
-starlark_simple_value!(ConnectionValue);
+starlark_simple_value!(ConductorValue);
 
-impl fmt::Display for ConnectionValue {
+impl fmt::Display for ConductorValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "connection({})", self.id)
+        write!(f, "conductor({})", self.shown)
     }
 }
 
-#[starlark_value(type = "connection")]
-impl<'v> StarlarkValue<'v> for ConnectionValue {
+#[starlark_value(type = "conductor")]
+impl<'v> StarlarkValue<'v> for ConductorValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         match attribute {
             "id" => Some(heap.alloc(self.id.as_str())),
-            "net" => Some(heap.alloc(self.net.clone())),
-            "a" | "b" => Some(heap.alloc(ConnectionEndValue {
-                id: format!("{}#{attribute}", self.id),
-            })),
+            "domain" => Some(heap.alloc(self.domain.as_str())),
             _ => None,
         }
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        ["id", "net", "a", "b"].map(str::to_owned).to_vec()
+        ["id", "domain"].map(str::to_owned).to_vec()
     }
 
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
@@ -200,34 +202,180 @@ impl<'v> StarlarkValue<'v> for ConnectionValue {
     }
 }
 
-/// One end of a connection, `w1.a`: what a termination names when it names
-/// an end itself. Its id is the connection's, `#`, and the end.
+/// One end of a cable's conductor, `w2.a1`: a cable cannot be turned round
+/// conductor by conductor, so each end is on a side and is passed by name.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
-pub(crate) struct ConnectionEndValue {
+pub(crate) struct EndValue {
+    /// The connection's id.
     pub id: String,
+    /// 0 for end a, on side A of the cable; 1 for end b.
+    pub end: usize,
+    /// The conductor in messages, `W2/1`.
+    pub shown: String,
+    pub domain: String,
 }
-starlark_simple_value!(ConnectionEndValue);
+starlark_simple_value!(EndValue);
 
-impl fmt::Display for ConnectionEndValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "end({})", self.id)
+impl EndValue {
+    pub fn side(&self) -> &'static str {
+        ["a", "b"][self.end]
     }
 }
 
-#[starlark_value(type = "connection_end")]
-impl<'v> StarlarkValue<'v> for ConnectionEndValue {
+impl fmt::Display for EndValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "end({} {})", self.shown, self.side())
+    }
+}
+
+#[starlark_value(type = "conductor_end")]
+impl<'v> StarlarkValue<'v> for EndValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        (attribute == "id").then(|| heap.alloc(self.id.as_str()))
+        match attribute {
+            "id" => Some(heap.alloc(format!("{}#{}", self.id, self.side()))),
+            "domain" => Some(heap.alloc(self.domain.as_str())),
+            _ => None,
+        }
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        vec!["id".into()]
+        ["id", "domain"].map(str::to_owned).to_vec()
     }
 
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
         Ok(other.downcast_ref::<Self>() == Some(self))
+    }
+}
+
+/// A cable as a sheet holds it: the part, whose conductor ends are its
+/// attributes by side, `w2.a1` to `w2.b4`, and whose sides are values,
+/// `w2.a` and `w2.b`, that give an end by the conductor's name, `w2.a["1"]`.
+/// In the design it is the component; its conductors are connections that
+/// name it.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct CableValue {
+    pub path: String,
+    /// The cable in messages, `W2`.
+    pub shown: String,
+    /// Each conductor by its id, in the order the cable type states them,
+    /// with its end a and its end b.
+    #[allocative(skip)]
+    pub conductors: Vec<(String, [EndValue; 2])>,
+}
+starlark_simple_value!(CableValue);
+
+impl CableValue {
+    fn side(&self, end: usize) -> CableSideValue {
+        CableSideValue {
+            cable: self.shown.clone(),
+            end,
+            ends: (self.conductors.iter())
+                .map(|(id, ends)| (id.clone(), ends[end].clone()))
+                .collect(),
+        }
+    }
+}
+
+impl fmt::Display for CableValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "cable({})", self.path)
+    }
+}
+
+#[starlark_value(type = "cable")]
+impl<'v> StarlarkValue<'v> for CableValue {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        match attribute {
+            "path" => return Some(heap.alloc(self.path.as_str())),
+            "a" => return Some(heap.alloc(self.side(0))),
+            "b" => return Some(heap.alloc(self.side(1))),
+            _ => {}
+        }
+        // A conductor's id is never empty, so `a1` is never a side.
+        let (end, id) = match attribute.split_at_checked(1)? {
+            ("a", id) => (0, id),
+            ("b", id) => (1, id),
+            _ => return None,
+        };
+        (self.conductors.iter())
+            .find(|(own, _)| own == id)
+            .map(|(_, ends)| heap.alloc(ends[end].clone()))
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        let mut names = vec!["a".to_owned(), "b".to_owned()];
+        for side in ["a", "b"] {
+            names.extend(self.conductors.iter().map(|(id, _)| format!("{side}{id}")));
+        }
+        names
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other
+            .downcast_ref::<Self>()
+            .is_some_and(|other| other.path == self.path))
+    }
+}
+
+/// One side of a cable, `w2.a`: it gives the end of a conductor on that side
+/// by the conductor's name as the cable type states it, `w2.a["1"]`, for a
+/// sheet that has the name from its configuration. A sheet that knows the
+/// conductor writes `w2.a1`.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct CableSideValue {
+    pub cable: String,
+    /// 0 for side A, 1 for side B.
+    pub end: usize,
+    #[allocative(skip)]
+    pub ends: Vec<(String, EndValue)>,
+}
+starlark_simple_value!(CableSideValue);
+
+impl fmt::Display for CableSideValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "side({} {})", self.cable, ["a", "b"][self.end])
+    }
+}
+
+#[starlark_value(type = "cable_side")]
+impl<'v> StarlarkValue<'v> for CableSideValue {
+    fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        let side = ["a", "b"][self.end];
+        let names = || {
+            (self.ends.iter())
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let name = index.unpack_str().ok_or_else(|| {
+            starlark::Error::new_other(anyhow!(
+                "{}.{side}[{index}]: a conductor is named by a string, as its cable type states it; its conductors are {}",
+                self.cable,
+                names()
+            ))
+        })?;
+        (self.ends.iter())
+            .find(|(id, _)| id == name)
+            .map(|(_, end)| heap.alloc(end.clone()))
+            .ok_or_else(|| {
+                starlark::Error::new_other(anyhow!(
+                    "{} has no conductor {name:?}; its conductors are {}",
+                    self.cable,
+                    names()
+                ))
+            })
+    }
+
+    fn length(&self) -> starlark::Result<i32> {
+        Ok(self.ends.len() as i32)
+    }
+
+    fn is_in(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other
+            .unpack_str()
+            .is_some_and(|name| self.ends.iter().any(|(id, _)| id == name)))
     }
 }
 

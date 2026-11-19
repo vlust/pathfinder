@@ -12,31 +12,41 @@ CTRL = config("CTRL", Interface)
 NODE = config("NODE", Interface)
 ctrl_pinout = config("ctrl_pinout", dict)
 node_pinout = config("node_pinout", dict)
-ctrl = io("ctrl", CTRL)
-a = io("a", NODE)
-b = io("b", NODE)
-# A third leg is built and crimped into ferrules, and nothing has been landed
-# on it yet. That is a fact about the harness, so it is declared like the
-# others rather than left out until someone connects it.
-spare = io("spare", NODE, optional = True)
-load("@pf/generics.star", "Connector", "Cable")
-load("@pf/terminations.star", "Ferrule", "terminate")
+ctrl = io(CTRL)
+a = io(NODE)
+b = io(NODE)
+load("@pf/generics.star", "Connector")
+load("@hardware/cables.star", "TwoCore05")
 load("@hardware/ferrules.star", "FERRULE_05")
-CORES = {"1": "BN", "2": "WH"}
 
-X1 = Connector(name = "X1", ITF = CTRL, face = ctrl, gender = "male", pins = ctrl_pinout)
-X2 = Connector(name = "X2", ITF = NODE, face = a, gender = "male", pins = node_pinout)
-X3 = Connector(name = "X3", ITF = NODE, face = b, gender = "male", pins = node_pinout)
+def leg(name, length):
+    """One leg's cable; which conductor carries which field is the node's
+    configured pinout, read where each end is passed."""
+    return TwoCore05(name, length = length)
+
+def side(ends):
+    """One side of a leg's cable, `w_a.a`, as the node's interface: each
+    field the end of the conductor that carries it."""
+    return NODE(**{field: ends[number] for field, number in node_pinout.items()})
 
 # Each leg is its own cable, leaving the same connector. Nothing crimps them
 # together, so the two legs stay two separate sets of conductors.
-Cable(name = "W-A", ITF = NODE, A = {"p": X1.a_p, "n": X1.a_n}, B = X2, length = mm(900),
-      conductor_map = node_pinout, conductor_colours = CORES)
-Cable(name = "W-B", ITF = NODE, A = {"p": X1.b_p, "n": X1.b_n}, B = X3, length = mm(1300),
-      conductor_map = node_pinout, conductor_colours = CORES)
-Cable(name = "W-S", ITF = NODE, A = {"p": X1.s_p, "n": X1.s_n}, B = spare, length = mm(1100),
-      conductor_map = node_pinout, conductor_colours = CORES)
-# The spare leg's ends are crimped into ferrules, ready to land.
-terminate(Ferrule(FERRULE_05, on = spare))
+w_a = leg("W-A", mm(900))
+w_b = leg("W-B", mm(1300))
+w_s = leg("W-S", mm(1100))
+at_ctrl = [side(w_a.a), side(w_b.a), side(w_s.a)]
+
+X1 = Connector(name = "X1", ITF = CTRL, face = ctrl, gender = "male", pins = ctrl_pinout,
+    back = CTRL(a_p = at_ctrl[0].p, a_n = at_ctrl[0].n, b_p = at_ctrl[1].p, b_n = at_ctrl[1].n,
+                s_p = at_ctrl[2].p, s_n = at_ctrl[2].n))
+X2 = Connector(name = "X2", ITF = NODE, face = a, gender = "male", pins = node_pinout, back = side(w_a.b))
+X3 = Connector(name = "X3", ITF = NODE, face = b, gender = "male", pins = node_pinout, back = side(w_b.b))
+
+# A third leg is built and crimped into ferrules, and nothing has been landed
+# on it yet. That is a fact about the harness, so its leads are declared like
+# the others rather than left out until someone connects them. Landing on
+# nothing, no port finishes them, so the ferrules are stated.
+spare = io(NODE(p = FERRULE_05(w_s.b[node_pinout["p"]]),
+                n = FERRULE_05(w_s.b[node_pinout["n"]])), optional = True)
 
 Harness(name = "W-TRUNK-1")

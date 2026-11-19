@@ -1,6 +1,10 @@
 use crate::{
-    absolute, globals,
-    interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
+    absolute,
+    build::To,
+    globals,
+    interfaces::{
+        Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
+    },
     EvalError, Store,
 };
 use allocative::Allocative;
@@ -38,21 +42,16 @@ impl fmt::Display for ModuleValue {
         write!(f, "module({})", self.path)
     }
 }
+/// A module instance as its parent holds it: what it is, for a requirement
+/// to name. Its io is not read from it: as in Zener, the parent makes every
+/// net and passes it, so it already holds what the child is on.
 #[starlark_value(type = "module_instance")]
 impl<'v> StarlarkValue<'v> for ModuleValue {
-    fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        self.io.get(name).map(|v| v.alloc(heap))
-    }
-    fn dir_attr(&self) -> Vec<String> {
-        self.io.keys().cloned().collect()
-    }
-    fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
-        let name = index
-            .unpack_str()
-            .ok_or_else(|| starlark::Error::new_other(anyhow!("io name must be a string")))?;
-        self.get_attr(name, heap).ok_or_else(|| {
-            starlark::Error::new_other(anyhow!("unknown io {name} on {}", self.path))
-        })
+    fn at(&self, index: Value<'v>, _heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        Err(starlark::Error::new_other(anyhow!(
+            "{index} is not read off {}: the sheet that makes a module makes the net and passes it",
+            self.path
+        )))
     }
 }
 
@@ -98,7 +97,8 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                         .ok_or_else(|| anyhow!("module name must be a string"))
                 })
                 .transpose()?;
-            for (key, value) in args.names_map().map_err(|e| e.into_anyhow())? {
+            let named = args.names_map().map_err(|e| e.into_anyhow())?;
+            for (key, value) in &named {
                 if key.as_str() == "name" {
                     ensure!(name.is_none(), "the module instance is named twice");
                     name = Some(
@@ -107,29 +107,51 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                             .ok_or_else(|| anyhow!("module name must be a string"))?
                             .to_owned(),
                     );
-                } else {
-                    params.insert(
-                        key.as_str().to_owned(),
-                        Argument::capture(value, &store.globals, 0)?,
-                    );
                 }
             }
             let name = name.ok_or_else(|| anyhow!("a module instance needs a name"))?;
+            // Where an end handed to it lands: inside the child.
+            let child = format!("{}/{name}", store.state.borrow().build.current().path);
+            for (key, value) in named {
+                if key.as_str() == "name" {
+                    continue;
+                }
+                globals::no_list_of_ends(value, &format!("parameter {key}"))?;
+                if let Some(items) = globals::leads(value) {
+                    // A parameter takes what a port takes: a conductor's end
+                    // arriving is one net to the child, which lands it on
+                    // its port on that net.
+                    let net = globals::hand_on(&items, &format!("parameter {key}"), &child, eval)?;
+                    params.insert(key.as_str().to_owned(), Argument::Io(IoValue::Net(net)));
+                } else {
+                    // An interface instance given ends hands them on too.
+                    let captured =
+                        Argument::capture(value, &store.globals, 0)?.hand_on(&child, eval)?;
+                    params.insert(key.as_str().to_owned(), captured);
+                }
+            }
             let at = globals::location(eval);
             let source = fs::read_to_string(&self.path)
                 .map_err(|e| anyhow!("cannot read {}: {e}", self.path.display()))?;
+            let line = globals::sheet_line(eval);
             store
                 .state
                 .borrow_mut()
                 .build
-                .begin_module(&name, &store.label(&self.path))?;
-            let result = store.evaluate_instance(
-                &self.path,
-                &self.path.to_string_lossy(),
-                &source,
-                params,
-                &at,
-            );
+                .begin_module(&name, &store.label(&self.path), &line)?;
+            let result = store
+                .evaluate_instance(
+                    &self.path,
+                    &self.path.to_string_lossy(),
+                    &source,
+                    params,
+                    &at,
+                )
+                .and_then(|value| {
+                    // What the sheet passed, checked once it is all there.
+                    store.state.borrow_mut().build.close()?;
+                    Ok(value)
+                });
             store.state.borrow_mut().build.end_module();
             Ok(result?)
         })();
@@ -205,9 +227,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// The call takes the child's `name` and, by keyword, a value for each of
     /// its `config` parameters and a net or interface instance for each of
-    /// its `io`. Each call evaluates in a fresh environment; lists and dicts
-    /// passed as config are copied, never shared. The returned handle gives
-    /// the child's io as `cab.x10` or `cab["x10"]`. A relative path is
+    /// its `io`, which the calling sheet makes: as in Zener, the parent makes
+    /// every net and passes it to each child on it, and nothing is read off
+    /// a child. An io not passed stops the build at the call, unless it is
+    /// `optional`. Each call evaluates in a fresh environment; lists and
+    /// dicts passed as config are copied, never shared. The returned handle
+    /// names the instance, for a requirement; it gives no io. A relative path is
     /// resolved from the file that calls `Module`; `//` from the root
     /// sheet's directory; `@pf/` from the standard library; `@name/` from the
     /// library of that name in the nearest `pathfinder.json`. A loaded file
@@ -370,11 +395,18 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
 
     /// Declare a connection of this module: what it shows the outside.
     ///
-    /// Each field is a net. If the caller passed one, the field is that net,
-    /// checked against the declared type; if not, a net is made for it, owned
-    /// by the caller and named after the child and the field
-    /// (`plant/net:CAB-1.x10.loop_p`), and the caller reaches it as
-    /// `cab.x10`. Where an io is reached is derived from the ports on its net
+    /// It takes a type, or what leaves the module on a net from outside: a
+    /// conductor's end, a termination on one, or an interface instance whose
+    /// fields are those, one lead per field, `jb = io(Field(rtd1_p =
+    /// Bare(w1.b1), ...))`. Each end leaves at its field, on the net the
+    /// parent supplies for it.
+    ///
+    /// Each field is a net. The caller passes it, and the field is that net,
+    /// checked against the declared type. An io the caller does not pass
+    /// stops the build at the call, unless it is `optional`: then, as for
+    /// every io of the root sheet built on its own, a net is made for it,
+    /// owned by the caller and named after the child and the field
+    /// (`plant/net:CAB-1.x10.loop_p`), and nothing outside reads it. Where an io is reached is derived from the ports on its net
     /// inside and outside the module. `io` is a top-level assignment; the
     /// variable names it unless a name is given.
     ///
@@ -399,7 +431,38 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let store = globals::store(eval)?;
         let (name, ty, at) = declared("io", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
-        let ty = TypeSpec::from_value(ty, &store.globals)?;
+        // A conductor's end, or a termination on one: the end leaves this
+        // module at this io, on the net the parent supplies for it.
+        globals::no_list_of_ends(ty, &format!("io {name}"))?;
+        let lead = globals::leads(ty);
+        // An interface whose fields are ends: each field a lead, leaving at
+        // that field on the net the parent supplies for it.
+        let leads_of: Vec<(String, Vec<crate::build::Item>)> = ty
+            .downcast_ref::<BundleValue>()
+            .map(|bundle| {
+                let mut out = vec![];
+                IoValue::Bundle(bundle.clone()).leads(&name, &mut out);
+                out
+            })
+            .unwrap_or_default();
+        let ty = match &lead {
+            None if !leads_of.is_empty() => {
+                let bundle = ty.downcast_ref::<BundleValue>().expect("found above");
+                TypeSpec::Interface(Box::new(bundle.spec.clone()))
+            }
+            Some(items) => {
+                let domain = (store.state.borrow_mut().build)
+                    .unite_items(items, &format!("io {name}"))?
+                    .domain;
+                TypeSpec::Net(domain, None)
+            }
+            None => TypeSpec::from_value(ty, &store.globals).map_err(|_| {
+                anyhow!(
+                    "io takes a type (Net, Line, an interface or an array), a conductor's end, or a termination on one; got {}",
+                    ty.get_type()
+                )
+            })?,
+        };
         ensure!(ty.is_io(), "io requires Net, Line, interface, or array");
         let value = if let Some(value) = &supplied {
             let value = IoValue::from_value(value.alloc(eval.heap(), &store.globals))?;
@@ -415,6 +478,21 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             }
             value
         } else {
+            // As in Zener: the parent makes every net and passes it. An io
+            // it does not pass stops the build at the line that made the
+            // module, unless the io may be left so; the root, built on its
+            // own, gets a net or an interface made for every io.
+            let root = store.state.borrow().build.is_root();
+            if !root && !optional {
+                let path = store.state.borrow().build.current().path.clone();
+                return Err(EvalError::new(
+                    &store.contexts.borrow().last().unwrap().called_at,
+                    format!(
+                        "{path} needs io {name}, and it is not passed; the sheet that makes {path} makes the net and passes it, unless the io is optional (declared at {at})"
+                    ),
+                )
+                .into());
+            }
             store.fresh_io(&ty, &pf_ir::escape(&name), true)?
         };
         ty.classify(&value, eval)?;
@@ -459,6 +537,14 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             if optional {
                 declared[&name]["optional"] = true.into();
             }
+        }
+        if let Some(items) = &lead {
+            let line = globals::sheet_line(eval);
+            (store.state.borrow_mut().build).place(items, &To::Io(name.clone()), &line)?;
+        }
+        for (field, items) in &leads_of {
+            let line = globals::sheet_line(eval);
+            (store.state.borrow_mut().build).place(items, &To::Io(field.clone()), &line)?;
         }
         store
             .contexts

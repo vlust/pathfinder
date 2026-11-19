@@ -12,7 +12,8 @@ here is used to buy or build hardware.
 """
 load("@pf/components.star", "ComponentType")
 load("@pf/representations.star", "connector_faces")
-load("@pf/specs.star", "Form", "Landing", "Mating", "face_id")
+load("@pf/specs.star", "Landing", "Mating", "face_id")
+load("@pf/terminations.star", "Crimp")
 
 FAMILY = "demo-4"
 CAVITIES = ["1", "2", "3", "4"]
@@ -23,10 +24,16 @@ _SOURCE = "demonstration record; no product selected"
 # agrees with is not a pairing.
 _STRAIGHT = {"1": "1", "2": "2", "3": "3", "4": "4"}
 
+"""The family's crimp contact, for two listed sizes. The housing brings it:
+a sheet passes the conductor into the cavity, and the contact goes on the
+end and on the housing's bill."""
+DEMO_CONTACT = Crimp(Part(kind = "contact", family = FAMILY, spec = "demo-4 crimp contact"),
+    gauge = [mm2(0.5), mm2(0.75)])
+
 def _contact(insulation):
-    """The crimp end of a contact: two listed sizes and an insulation range."""
-    return Landing(gauge = [mm2(0.5), mm2(0.75)], insulation = insulation,
-        forms = [Form("crimp")], source = _SOURCE)
+    """The crimp end of a cavity: the contact the housing brings, its sizes,
+    and the insulation range its barrel closes over."""
+    return Landing(contact = DEMO_CONTACT, insulation = insulation, source = _SOURCE)
 
 def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
                  insulation = (mm(1.3), mm(2.1))):
@@ -37,9 +44,12 @@ def demo_housing(role, key = "A", contacts = CAVITIES, missing_contact = None,
     demonstrates a housing whose contact was never specified.
     """
     opposite = "receptacle" if role == "plug" else "plug"
-    # What each installed contact takes is the landing of its crimp end.
-    installed = {"back." + cavity: _contact(insulation)
-                 for cavity in contacts if cavity != missing_contact}
+    # What each installed contact takes is the landing of its crimp end. A
+    # cavity whose contact nobody specified still takes a conductor, and
+    # states nothing about how it ends there.
+    installed = {"back." + cavity: _contact(insulation) if cavity != missing_contact else
+                 Landing(source = _SOURCE + "; this cavity's contact is not specified")
+                 for cavity in contacts}
     return ComponentType("hardware.Demo4.%s.%s" % (role, key),
         pins = {
             "face1": "face.1", "face2": "face.2", "face3": "face.3", "face4": "face.4",

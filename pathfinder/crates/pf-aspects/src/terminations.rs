@@ -2,22 +2,17 @@
 //! end of a connection.
 //!
 //! A ferrule is crimped onto a conductor's end, but it is chosen by the
-//! clamp it goes into. So a sheet states terminations where it sees the ends
-//! and the port, in the module that sees them: `land` and `terminate` put a
-//! statement in the module's `terminations` aspect. A build resolves each
-//! statement to the ends it finishes and records it on each of them, in the
-//! connection's own `terminations` aspect, by end; a wiring policy records
-//! what it chooses there too. It is not connectivity, so a termination adds
-//! no instance, port or net. A plug in an empty cavity finishes no end, and
-//! stays a statement at its port.
+//! clamp it goes into. So a sheet says it where the end is passed into the
+//! port: the evaluator records it on that end, in the connection's own
+//! `terminations` aspect, by end, as authored; a wiring policy records what
+//! it chooses there too, as derived. It is not connectivity, so a
+//! termination adds no instance, port or net.
 //!
-//! A statement names its ends three ways, all resolved here once the design
-//! exists: `ends`, the ends themselves, `<connection id>#a`; `to`, the point
-//! at each conductor's other end, for a conductor a policy derived and so has
-//! no name in the sheet; `on`, every end of a conductor on these nets that
-//! the stating module hands on beyond its own parts, a flying lead or an end
-//! landing inside a child module. With none of them and an `at`, it covers
-//! every end landing there.
+//! In a cabinet the conductors are derived, so a sheet that wants a port's
+//! ends finished one way applies the termination to the net it passes into
+//! that port: a statement in the module's `terminations` aspect, at the port,
+//! that every conductor end the policy derives there ends so. A build
+//! resolves each statement to those ends and records it on them.
 use std::collections::BTreeMap;
 
 use pf_ir::{within, Design};
@@ -26,29 +21,20 @@ use serde_json::Value;
 
 use crate::{aspect, AspectError, Assembly, Conductor, End, Finding, Outcome};
 
-/// Forms that put one conductor end into one part: a selector naming several
-/// ends makes one termination per end.
-const SINGLE: [&str; 4] = ["bare", "ferrule", "crimp", "lug"];
-
-/// One termination as stated.
+/// One termination a sheet states on a net it passes into a port: what
+/// every conductor end derived to that port ends in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stated {
-    /// How the ends are finished: bare, ferrule, twin-ferrule, crimp, lug,
-    /// plug. A landing table's forms use the same words.
+    /// How the ends are finished: bare, ferrule, twin-ferrule, crimp, lug.
+    /// A landing table's forms use the same words.
     pub form: String,
-    /// The port the parts go into, when the termination is made where
-    /// it lands; none for an end finished before it is landed.
+    /// The port the parts go into.
+    pub at: String,
+    /// How many ends one of it takes, when not one: two for a twin ferrule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ends: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub to: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub on: Vec<String>,
+    pub conductors: Option<usize>,
     /// The parts, each a small part record (`kind`, and what a buyer needs).
-    /// A part used twice is listed twice.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Value>,
     /// authored, derived, or input. Aspects carry no provenance of their own,
@@ -82,17 +68,20 @@ pub struct OnEnd {
     pub form: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Value>,
-    /// The port the parts go into, when the termination is made where the
-    /// end lands.
+    /// The port the parts go into, when the end was passed into a port.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
     /// authored, derived, or input.
     pub origin: String,
-    /// The module whose statement or policy it is.
+    /// The module whose sheet or policy it is.
     pub module: String,
     /// The other ends in the same parts, a twin ferrule's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub with: Vec<String>,
+    /// Brought by the component at `at`: a connector's own contact, billed
+    /// with the connector rather than with the conductor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brought: bool,
 }
 
 /// A termination with its ends resolved and its assembly found.
@@ -108,8 +97,12 @@ pub struct Termination {
     pub parts: Vec<Value>,
     pub origin: String,
     /// Who builds it, and whose bill its parts are on: the lowest common
-    /// assembly of its ends' conductors, or the port's for no ends.
+    /// assembly of its ends' conductors, or the component's for a contact
+    /// it brings.
     pub assembly: String,
+    /// Brought by the component at `at`, a connector's own contact.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brought: bool,
 }
 
 /// The nearest assembly at or above `path`, or the root.
@@ -156,162 +149,118 @@ pub(crate) fn conductor_ends(conductors: &[Conductor]) -> BTreeMap<String, (&Con
     out
 }
 
-/// Whether `end` reaches past the parts of the module that states its
-/// conductor: a flying lead, or an end landing inside a child module. What
-/// `on` selects: the ends a module hands on beyond itself.
-fn reaches_beyond(design: &Design, conductor: &Conductor, end: &End) -> bool {
-    match &end.at {
-        pf_ir::End::Io(_) => true,
-        pf_ir::End::Port(pin) => {
-            let instance = pin.rsplit_once(':').map_or(pin.as_str(), |(i, _)| i);
-            design
-                .instance(instance)
-                .and_then(|i| i.parent.as_deref())
-                .is_some_and(|parent| parent != conductor.owner)
+/// The ends a sheet finished where it passed them, by key: authored, and
+/// not recorded from a statement on a net, which a build records again.
+fn authored_ends(design: &Design) -> std::collections::BTreeSet<String> {
+    let stated = |module: &str, at: Option<&str>, form: &str| {
+        (design.instance(module))
+            .and_then(|m| aspect::<Terminations>(m, "terminations").ok().flatten())
+            .is_some_and(|t| {
+                t.0.iter()
+                    .any(|s| Some(s.at.as_str()) == at && s.form == form)
+            })
+    };
+    let mut out = std::collections::BTreeSet::new();
+    for connection in &design.connections {
+        let Some(Value::Object(by_end)) = connection.aspects.get("terminations") else {
+            continue;
+        };
+        for (end, on) in by_end {
+            let text = |key: &str| on.get(key).and_then(Value::as_str);
+            if text("origin") == Some("authored")
+                && !stated(
+                    text("module").unwrap_or_default(),
+                    text("at"),
+                    text("form").unwrap_or_default(),
+                )
+            {
+                out.insert(format!("{}#{end}", connection.id));
+            }
         }
-        pf_ir::End::Free => false,
     }
+    out
 }
 
-/// Whether an end is on `net`: the conductor builds it, or the end leaves
-/// its module at an io field that names it. A conductor between two io
-/// fields builds a net of its own, and each end is still on the net it
-/// leaves to.
-fn on_net(design: &Design, conductor: &Conductor, end: &End, net: &str) -> bool {
-    conductor.a.net == net
-        || match &end.at {
-            pf_ir::End::Io(field) => (design.instance(&conductor.owner))
-                .is_some_and(|owner| owner.io.get(field).is_some_and(|id| id == net)),
-            _ => false,
-        }
-}
-
-/// Resolve every stated termination to the ends it finishes, check what can
-/// be checked without a landing table, and attribute each to the assembly
-/// that builds it.
+/// Resolve every termination a sheet stated on a net it passed into a port
+/// to the ends that land there, and attribute each to the assembly that
+/// builds it. An end the sheet finished where it passed it is not covered
+/// again. A form that takes several ends needs exactly that many, or the
+/// count is a finding.
 pub fn resolve(
     design: &Design,
     conductors: &[Conductor],
 ) -> Result<(Vec<Termination>, Vec<Finding>), AspectError> {
     let index = design.index();
     let ends = conductor_ends(conductors);
+    let finished = authored_ends(design);
     let mut out = vec![];
     let mut findings = vec![];
-    let mut refuse = |module: &str, n: usize, message: String| {
-        findings.push(Finding::new(
-            &index,
-            "termination",
-            format_args!("{module}#{n}"),
-            Outcome::Fail,
-            vec![module.to_owned()],
-            message,
-        ));
-    };
-    let lands_at = |end: &End, at: &str| end.lands.iter().any(|p| p == at);
     for module in &design.instances {
         let Some(stated) = aspect::<Terminations>(module, "terminations")? else {
             continue;
         };
         for (n, entry) in stated.0.iter().enumerate() {
-            let mut found: Vec<String> = vec![];
-            for end in &entry.ends {
-                if ends.contains_key(end) {
-                    found.push(end.clone());
-                } else {
-                    refuse(
-                        &module.path,
-                        n,
-                        format!("{end} is not an end of a connection"),
-                    );
-                }
-            }
-            for point in &entry.to {
-                // The conductor whose other end lands on that point, and
-                // whose near end is where this termination is made.
-                let near: Vec<String> = (ends.iter())
-                    .filter(|(_, (c, end))| {
-                        let other = if end.name == "a" { &c.b } else { &c.a };
-                        lands_at(other, point)
-                            && entry.at.as_deref().is_none_or(|at| lands_at(end, at))
-                    })
-                    .map(|(key, _)| key.clone())
-                    .collect();
-                match &near[..] {
-                    [one] => found.push(one.clone()),
-                    [] => refuse(
-                        &module.path,
-                        n,
-                        format!("no connection runs from {point} to here"),
-                    ),
-                    _ => refuse(
-                        &module.path,
-                        n,
-                        format!(
-                            "{} connections run from {point} to here; name the ends instead",
-                            near.len()
-                        ),
-                    ),
-                }
-            }
-            for net in &entry.on {
-                for (key, (conductor, end)) in &ends {
-                    if on_net(design, conductor, end, net)
-                        && within(&conductor.owner, &module.path)
-                        && reaches_beyond(design, conductor, end)
-                    {
-                        found.push(key.clone());
-                    }
-                }
-            }
-            if entry.ends.is_empty() && entry.to.is_empty() && entry.on.is_empty() {
-                if let Some(at) = entry.at.as_deref() {
-                    found.extend(
-                        (ends.iter())
-                            .filter(|(_, (_, end))| lands_at(end, at))
-                            .map(|(key, _)| key.clone()),
-                    );
-                }
-            }
-            found.sort();
-            found.dedup();
+            let here: Vec<String> = (ends.iter())
+                .filter(|(key, (_, end))| {
+                    end.lands.contains(&entry.at) && !finished.contains(key.as_str())
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
             // A termination is stated where all its ends can be seen.
-            if let Some(end) = found
+            if let Some(end) = here
                 .iter()
                 .find(|e| !within(&ends[e.as_str()].0.owner, &module.path))
             {
-                refuse(
-                    &module.path,
-                    n,
+                findings.push(Finding::new(
+                    &index,
+                    "termination",
+                    format_args!("{}#{n}", module.path),
+                    Outcome::Fail,
+                    vec![module.path.clone()],
                     format!("{end} is not inside {}, which states it", module.path),
-                );
+                ));
                 continue;
             }
-            let groups: Vec<Vec<String>> = if SINGLE.contains(&entry.form.as_str()) {
-                found.into_iter().map(|e| vec![e]).collect()
+            let takes = entry.conductors.unwrap_or(1);
+            let groups: Vec<Vec<String>> = if takes == 1 {
+                here.into_iter().map(|e| vec![e]).collect()
+            } else if here.len() == takes {
+                vec![here]
             } else {
-                vec![found]
+                findings.push(Finding::new(
+                    &index,
+                    "termination",
+                    format_args!("{}#{}", entry.at, entry.form),
+                    Outcome::Fail,
+                    vec![entry.at.clone()],
+                    format!(
+                        "{} is to take one {} of {takes} ends, and {} arrive{}",
+                        entry.at,
+                        entry.form,
+                        if here.is_empty() {
+                            "none".into()
+                        } else {
+                            here.len().to_string()
+                        },
+                        if here.len() == 1 { "s" } else { "" }
+                    ),
+                ));
+                continue;
             };
             for ends_here in groups {
-                let assembly = match ends_here.split_first() {
-                    Some((first, rest)) => {
-                        let path = rest.iter().fold(ends[first].0.owner.clone(), |acc, e| {
-                            common(&acc, &ends[e.as_str()].0.owner)
-                        });
-                        assembly_of(design, &path)
-                    }
-                    None => entry.at.as_deref().map_or_else(
-                        || assembly_of(design, &module.path),
-                        |at| assembly_of(design, at.rsplit_once(':').map_or(at, |(i, _)| i)),
-                    ),
-                };
+                let path = (ends_here.iter())
+                    .map(|e| ends[e.as_str()].0.owner.clone())
+                    .reduce(|acc, owner| common(&acc, &owner))
+                    .unwrap_or_else(|| module.path.clone());
                 out.push(Termination {
                     module: module.path.clone(),
                     form: entry.form.clone(),
-                    at: entry.at.clone(),
+                    at: Some(entry.at.clone()),
                     ends: ends_here,
                     parts: entry.parts.clone(),
                     origin: entry.origin.clone(),
-                    assembly,
+                    assembly: assembly_of(design, &path),
+                    brought: false,
                 });
             }
         }
@@ -359,6 +308,7 @@ pub fn record(design: &mut Design, terminations: &[Termination]) {
                     .filter(|e| *e != end)
                     .cloned()
                     .collect(),
+                brought: termination.brought,
             };
             let slot = found
                 .aspects
@@ -371,17 +321,27 @@ pub fn record(design: &mut Design, terminations: &[Termination]) {
     }
 }
 
-/// Forget every termination recorded on an end: a build records them again
-/// from the statements and the policy.
+/// Forget every termination recorded on an end that a sheet did not state
+/// where it passed the end: a build records them again from the statements
+/// on nets and the policy.
 pub fn forget(design: &mut Design) {
     for connection in &mut design.connections {
-        connection.aspects.remove("terminations");
+        let empty = match connection.aspects.get_mut("terminations") {
+            Some(Value::Object(by_end)) => {
+                by_end.retain(|_, on| on.get("origin").and_then(Value::as_str) == Some("authored"));
+                by_end.is_empty()
+            }
+            Some(_) => true,
+            None => false,
+        };
+        if empty {
+            connection.aspects.remove("terminations");
+        }
     }
 }
 
 /// Every termination of the design: what sits on each end, one entry for a
-/// part several ends share, and each plug a sheet put in an empty cavity,
-/// each with the assembly that builds it.
+/// part several ends share, each with the assembly that builds it.
 pub fn terminations(
     design: &Design,
     conductors: &[Conductor],
@@ -407,10 +367,19 @@ pub fn terminations(
             )) {
                 continue;
             }
-            let path = (keys.iter())
-                .filter_map(|k| ends.get(k.as_str()).map(|(c, _)| c.owner.clone()))
-                .reduce(|acc, owner| common(&acc, &owner))
-                .unwrap_or_else(|| connection.owner.clone());
+            // A contact the component brings is on the bill of the assembly
+            // the component is in; anything else, of the one that builds the
+            // conductors.
+            let component = (on.at.as_deref())
+                .filter(|_| on.brought)
+                .and_then(|at| design.ports.iter().find(|p| p.id == at))
+                .map(|p| p.instance.clone());
+            let path = component.unwrap_or_else(|| {
+                (keys.iter())
+                    .filter_map(|k| ends.get(k.as_str()).map(|(c, _)| c.owner.clone()))
+                    .reduce(|acc, owner| common(&acc, &owner))
+                    .unwrap_or_else(|| connection.owner.clone())
+            });
             out.push(Termination {
                 module: on.module,
                 form: on.form,
@@ -419,11 +388,9 @@ pub fn terminations(
                 parts: on.parts,
                 origin: on.origin,
                 assembly: assembly_of(design, &path),
+                brought: on.brought,
             });
         }
     }
-    // A plug in an empty cavity: stated at a port, on no end.
-    let (stated, _) = resolve(design, conductors)?;
-    out.extend(stated.into_iter().filter(|t| t.ends.is_empty()));
     Ok(out)
 }

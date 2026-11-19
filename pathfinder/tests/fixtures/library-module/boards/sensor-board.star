@@ -5,8 +5,8 @@ a design that uses it sees one part, with its io as its ports.
 """
 load("@pf/components.star", "ComponentType")
 
-signal = io("signal", Net)
-ret = io("ret", Net)
+signal = io(Net)
+ret = io(Net)
 
 Presentation(kind = "sensor board")
 

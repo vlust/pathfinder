@@ -188,6 +188,15 @@ def _own_nets(type_name, nets, declared_ports):
         checked.append(net)
     return checked
 
+# What a port takes: one net, with more or less said about it. A port stands
+# for the net it is on; a conductor, an end of a cable's conductor or a
+# termination applied to ends is one net too. Two ends reach one port only
+# as one termination over both, a twin ferrule.
+_CONNECTS = ["net", "port", "parameter", "conductor", "conductor_end", "termination"]
+
+def _connects(value, domain):
+    return type(value) in _CONNECTS and (type(value) == "parameter" or value.domain == domain)
+
 def _schema(attributes):
     return {key: {k: v for k, v in value.items() if k != "type"} | {"type": _type_name(value["type"])}
             for key, value in attributes.items()}
@@ -427,6 +436,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             for marking, value in given.items():
                 if declared_ports.get(marking) != GROUPS[keyword]:
                     fail("%s: %r is not one of its %s" % (type_name, marking, keyword))
+                if type(value) == "list":
+                    fail("%s: %s %s is given a list; it takes one value" % (type_name, words(GROUPS[keyword])["port"], marking))
                 by_marking[marking] = value
         if purpose != None and (type(purpose) != "string" or not purpose.strip()):
             fail(type_name + ": purpose must be a nonempty string")
@@ -443,6 +454,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                 continue
             if values[parameter] == None:
                 fail(type_name + ": parameter " + parameter + " cannot be None")
+            if type(values[parameter]) == "list":
+                fail("%s: parameter %s is given a list; it takes one value" % (type_name, parameter))
             physical = field["physical"]
             for marking in physical if type(physical) == "list" else [physical]:
                 if marking in supplied:
@@ -466,10 +479,12 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                 connected[port] = net(domain)
             elif type(value) == "not_connected":
                 connected[port] = NotConnected(net(domain))
-            elif type(value) not in ["net", "port"] or value.domain != domain:
+            elif not _connects(value, domain):
                 said = words(domain)
-                fail("%s: %s %s expects a %s, a %s or a %s" % (type_name, said["port"], port, said["net"], said["port"],
-                    "parameter over several " + said["port"] + "s"))
+                got = ("%s %s" % (value.domain, type(value))) if type(value) in _CONNECTS and type(value) != "parameter" else type(value)
+                fail("%s: %s %s is given %s %s; it takes a %s, %s, %s, an end of one, or a termination on one, in the %s domain" % (
+                    type_name, said["port"], port, "an" if got[0] in "aeiou" else "a", got,
+                    said["net"], said["port"], said["built"] or "connection", domain))
             else:
                 connected[port] = value
         stated = dict(fixed)
@@ -489,16 +504,17 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
 
 def ConductorType(type_name, domain = Net, attributes = {}, part = None, datasheet = None, doc = None,
                   part_attributes = {}):
-    """Define a conductor or a pipe: one built span of a net, from end `a` to
-    end `b`.
+    """Define a conductor or a pipe: one built span of a net, with two ends.
 
     Calling the result states one connection, built by a conductor for `Net`
     and by a pipe for `Line`, and makes no component: a conductor has no
-    ports of its own, its ends land on other parts' ports. Each end is a port, a
-    net or nothing, as `Connection` takes it; a port nobody joined to a net
-    joins the other end's. Its values are the connection's attributes, and
-    its designator is its name. A cable carries several conductors and is a
-    part of its own: `CableType`.
+    ports of its own. It is a value a sheet passes into ports, as it passes a
+    net: the first port it is passed to gets one end, the second the other,
+    and a third is an error. The ends are interchangeable, so nothing names
+    them. Given a net, it is one span of that net; given none, it makes its
+    own. Its values are the connection's attributes, and its designator is
+    its name. A cable carries several conductors and is a part of its own:
+    `CableType`.
 
     Args:
       type_name: the type's name, `library.Name`.
@@ -515,7 +531,10 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
     ```python
     Wire = ConductorType("company.Wire", attributes = {"length": Attribute(mm)},
         part = Part(kind = "conductor"))
-    Wire("W1", a = x1.p1, b = k1.a1, length = mm(250))
+    w1 = Wire("W1", length = mm(250))
+    x1 = Terminal("X1", a = w1)
+    k1 = Relay("K1", a1 = w1)
+    w2 = Wire("W2", fused, length = mm(300))
     ```
     """
     attributes = _copy(attributes)
@@ -532,7 +551,7 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
     if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
         fail("datasheet must be an HTTP(S) URL")
     for key in attributes:
-        if key in ["name", "a", "b", "tag", "describe"]:
+        if key in ["name", "net", "tag", "describe"]:
             fail(type_name + ": reserved conductor attribute " + key)
     text = clean(doc)
     if doc != None and text == None:
@@ -547,7 +566,7 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
         record["doc"] = text
     aspects = {"part": part} if type(part) == "dict" else {}
 
-    def instantiate(name, a = None, b = None, tag = None, describe = False, **values):
+    def instantiate(name, net = None, tag = None, describe = False, **values):
         # A type can be described without being stated: a wiring policy
         # carries the record and aspects of the conductors it will derive.
         if describe:
@@ -555,14 +574,16 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
         unknown = [key for key in values if key not in attributes]
         if unknown:
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
-                ", ".join(sorted(["a", "b", "tag"] + list(attributes))))
+                ", ".join(sorted(["net", "tag"] + list(attributes))))
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
+        if net != None and type(net) not in ["net", "port"]:
+            fail("%s: %s is a span of a %s; it is given %s" % (type_name, name, words(domain.domain)["net"], type(net)))
         resolved = _resolve(type_name, attributes, values)
         stated = dict(aspects)
         if type(part) == "dict":
             stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
-        return Connection(name, a = a, b = b, by = by, type = record,
+        return Connection(name, net, by = by, domain = domain, type = record,
             attributes = resolved | ({"tag": tag} if tag != None else {}), aspects = stated)
 
     return instantiate

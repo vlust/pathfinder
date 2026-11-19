@@ -1,13 +1,17 @@
 //! The terminate pass: every statement a sheet makes about how ends are
 //! finished, recorded on the ends it finishes, and how every end nobody
-//! terminated is finished, chosen where it lands and recorded on it.
+//! terminated is finished by the component it lands on.
 //!
-//! The decision needs four things only the joint sees: what the port
-//! takes (its landing table), what each conductor is (its stranding and
-//! size), what parts there are (the policy's catalogue), and what the
-//! project prefers (the policy's `ends`). A wire type and a terminal type
-//! could not make it alone. A termination someone stated is never replaced;
-//! one the pass made is marked derived and made again on every build.
+//! What goes on an end is the business of the port it lands on, and the
+//! pass reads nothing else: the port's landing, and the conductor's
+//! stranding and size. A port whose landing states a contact puts that
+//! contact on every end, billed with the connector. A port whose landing
+//! states forms puts on the first form that takes the conductor, with the
+//! first of its termination types that fits its size; the order is the
+//! library's. A port with a landing and no form leaves the end to the sheet.
+//! No assembly says how an end is finished. A termination someone stated is
+//! never replaced; one the pass made is marked derived and made again on
+//! every build.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_aspects::{
@@ -17,7 +21,7 @@ use pf_aspects::{
 use pf_ir::{Design, Port};
 use serde_json::Value;
 
-use crate::{policies, Lock, Policy, WiringError};
+use crate::{policies, Lock, WiringError};
 
 /// Stranding as a landing's forms name it: a stranded conductor is finished
 /// as a fine-stranded one is.
@@ -32,74 +36,92 @@ fn stranding(conductor: &Conductor) -> Option<&str> {
     }
 }
 
-/// The form a group of ends takes here, and its part, or why there is none.
-fn choose(
-    landing: &Landing,
-    group: &[&Conductor],
-    policy: &Policy,
-) -> Result<(String, Option<Value>), String> {
-    let strands: Vec<&str> = group.iter().filter_map(|c| stranding(c)).collect();
-    if strands.len() != group.len() {
-        return Err(format!(
-            "the {} states no stranding",
-            pf_aspects::words(pf_aspects::Domain::Electrical.as_str()).built()
-        ));
+/// A form in words, as a finding names it: `ferrule, fine, 0.25–2.5 mm2`.
+fn described(form: &pf_aspects::Form) -> String {
+    let mut words = vec![form.termination.clone()];
+    if let Some(n) = form.conductors.filter(|n| *n > 1) {
+        words[0] = format!("{n} ends in one {}", form.termination);
     }
-    let solid = strands.iter().all(|s| *s == "solid");
+    words.extend(form.stranding.clone());
+    words.extend(form.gauge.iter().map(ToString::to_string));
+    words.join(", ")
+}
+
+/// What a group of ends gets here: the first form of the port that takes
+/// them, by stranding, size and number of ends, with the first of its
+/// termination types that fits their size, and its parts; or why none does.
+fn choose(landing: &Landing, group: &[&Conductor]) -> Result<(String, Vec<Value>), String> {
+    // A conductor's stranding matters to a form that names one; a ring lug
+    // takes whatever its size fits.
+    let strands: Vec<Option<&str>> = group.iter().map(|c| stranding(c)).collect();
     let gauge = group[0]
         .attributes
         .get("gauge")
         .cloned()
         .unwrap_or(Value::Null);
-    let size: Option<pf_aspects::Quantity> = serde_json::from_value(gauge.clone()).ok();
+    let size: Option<pf_aspects::Quantity> = serde_json::from_value(gauge).ok();
     let takes = |form: &pf_aspects::Form| {
         let count = form.conductors.unwrap_or(1) as usize;
         count == group.len()
-            && (form.stranding.as_deref()).is_none_or(|s| strands.iter().all(|t| *t == s))
+            && (form.stranding.as_deref()).is_none_or(|s| strands.iter().all(|t| *t == Some(s)))
             && (form.gauge.is_empty()
                 || size
                     .as_ref()
                     .is_some_and(|q| form.gauge.iter().any(|g| g.accepts(q))))
     };
-    let mut forms: Vec<&pf_aspects::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
-    if forms.is_empty() {
-        return Err(format!(
-            "the port states no way to land {} {} end{}",
+    let taking: Vec<&pf_aspects::Form> = landing.forms.iter().filter(|f| takes(f)).collect();
+    for form in &taking {
+        if let Some(offer) = form.terminations.iter().find(|o| o.fits(size.as_ref())) {
+            return Ok((form.termination.clone(), offer.parts.clone()));
+        }
+    }
+    let size = size.map_or("no stated size".into(), |q| Size::Size(q).to_string());
+    let what = match strands[0] {
+        Some(strand) => format!(
+            "{} {strand} end{} of {size}",
             group.len(),
-            strands[0],
             if group.len() == 1 { "" } else { "s" }
+        ),
+        None => format!(
+            "{} end{} of {size} whose stranding is not stated",
+            group.len(),
+            if group.len() == 1 { "" } else { "s" }
+        ),
+    };
+    if taking.is_empty() {
+        let forms: Vec<String> = landing.forms.iter().map(described).collect();
+        return Err(format!(
+            "the port takes {}, and none of it is for {what}",
+            forms.join("; ")
         ));
     }
-    // The project's preference among what the port allows.
-    let bare_first = match policy.ends.as_str() {
-        "ferrule" => false,
-        "bare-if-allowed" => true,
-        _ => solid,
-    };
-    forms.sort_by_key(|f| (f.termination == "bare") != bare_first);
-    let mut missing = vec![];
-    for form in forms {
-        if form.termination == "bare" {
-            return Ok(("bare".into(), None));
-        }
-        let part = (policy.catalogue.iter()).find(|entry| {
-            entry.form == form.termination && entry.gauge.as_ref().is_none_or(|g| *g == gauge)
-        });
-        match part {
-            Some(entry) => return Ok((form.termination.clone(), Some(entry.part.clone()))),
-            None => missing.push(form.termination.clone()),
-        }
-    }
-    Err(format!(
-        "the catalogue has no {} for {}",
-        missing.join(" or "),
-        size.map_or("this size".into(), |q| Size::Size(q).to_string())
-    ))
+    let mut words: Vec<&str> = taking.iter().map(|f| f.termination.as_str()).collect();
+    words.dedup();
+    // The sizes its termination types are for, beside the conductor's.
+    let mut sizes: Vec<String> = (taking.iter())
+        .flat_map(|f| {
+            f.terminations
+                .iter()
+                .flat_map(|o| o.gauge.iter().map(ToString::to_string))
+        })
+        .collect();
+    sizes.dedup();
+    Err(match &words[..] {
+        [one] => format!(
+            "the port takes {what} in a {one}, and names no {one} for {size}: its {one}s are for {}",
+            sizes.join(", ")
+        ),
+        several => format!(
+            "the port takes {what} in a {}, and names none for {size}: they are for {}",
+            several.join(" or "),
+            sizes.join(", ")
+        ),
+    })
 }
 
-/// Terminate every landing nobody terminated, in assemblies whose policy has
-/// a catalogue, and report every end on a port with a landing table, or
-/// in an assembly with a policy, that is still not finished.
+/// Finish every end nobody terminated by the landing of the port it lands
+/// on, and report every end on a port with a landing, or in an assembly
+/// with a wiring policy, that is still not finished.
 pub fn terminate(
     design: &mut Design,
     conductors: &[Conductor],
@@ -124,7 +146,11 @@ pub fn terminate_locked(
     forget(design);
     let (stated, _) = resolve(design, conductors)?;
     record(design, &stated);
-    let mut covered: BTreeSet<String> = stated.iter().flat_map(|t| t.ends.clone()).collect();
+    // What the sheets finished, where they passed the ends or on the nets
+    // they passed into ports: never chosen again.
+    let mut covered: BTreeSet<String> = (terminations(design, conductors)?.into_iter())
+        .flat_map(|t| t.ends)
+        .collect();
     let by_end: BTreeMap<String, (&Conductor, &pf_aspects::End)> = (conductors.iter())
         .flat_map(|c| c.ends().map(|end| (end.key(&c.id), (c, end))))
         .collect();
@@ -170,20 +196,22 @@ pub fn terminate_locked(
             if ends.iter().any(|e| covered.contains(e)) {
                 continue;
             }
-            if let (Some(landing), Some(policy)) = (landing_of(port), policies.get(module)) {
+            if let Some(landing) = landing_of(port).filter(|l| l.contact.is_none()) {
                 let wires: Vec<&Conductor> = ends.iter().map(|e| by_end[e].0).collect();
-                if let Ok((form, part)) = choose(landing, &wires, policy) {
-                    if form != locked.form || part.as_ref() != locked.parts.first() {
+                if let Ok((form, parts)) = choose(landing, &wires) {
+                    if form != locked.form || parts != locked.parts {
                         drift.push((
                             module.clone(),
                             format!(
                                 "{} is locked as a {}; the rule now chooses a {form}{}",
                                 locked.at,
                                 locked.form,
-                                part.and_then(|p| p.get("spec").cloned()).map_or(
-                                    String::new(),
-                                    |s| format!(" ({})", s.as_str().unwrap_or_default())
-                                )
+                                (parts.first())
+                                    .and_then(|p| p.get("mpn").or_else(|| p.get("spec")).cloned())
+                                    .map_or(String::new(), |s| format!(
+                                        " ({})",
+                                        s.as_str().unwrap_or_default()
+                                    ))
                             ),
                         ));
                     }
@@ -198,6 +226,7 @@ pub fn terminate_locked(
                 parts: locked.parts.clone(),
                 origin: "input".into(),
                 assembly: String::new(),
+                brought: false,
             });
         }
     }
@@ -212,11 +241,30 @@ pub fn terminate_locked(
         if here.is_empty() {
             continue;
         }
+        // A connector's own contact goes on every end that lands in its
+        // cavity, and is on the connector's bill.
+        if let Some(contact) = &landing.contact {
+            for end in here {
+                made.push(Termination {
+                    module: by_end[end].0.owner.clone(),
+                    form: contact.termination.clone(),
+                    at: Some(port.id.clone()),
+                    ends: vec![end.to_owned()],
+                    parts: contact.parts.clone(),
+                    origin: "derived".into(),
+                    assembly: String::new(),
+                    brought: true,
+                });
+            }
+            continue;
+        }
+        // A landing with no form leaves the end to the sheet: nothing here
+        // knows how it ends.
+        if landing.forms.is_empty() {
+            continue;
+        }
         // Made by whoever builds the conductors: the module that states them.
         let module = by_end[here[0]].0.owner.clone();
-        let Some(policy) = policies.get(&module).filter(|p| !p.catalogue.is_empty()) else {
-            continue;
-        };
         // One end per separate conductor the port takes; more than that
         // share a part, when a form says they may.
         let groups: Vec<Vec<&str>> = if here.len() <= landing.conductors as usize {
@@ -226,15 +274,16 @@ pub fn terminate_locked(
         };
         for group in groups {
             let wires: Vec<&Conductor> = group.iter().map(|e| by_end[*e].0).collect();
-            match choose(landing, &wires, policy) {
-                Ok((form, part)) => made.push(Termination {
+            match choose(landing, &wires) {
+                Ok((form, parts)) => made.push(Termination {
                     module: module.clone(),
                     form,
                     at: Some(port.id.clone()),
                     ends: group.iter().map(|e| (*e).to_owned()).collect(),
-                    parts: part.into_iter().collect(),
+                    parts,
                     origin: "derived".into(),
                     assembly: String::new(),
+                    brought: false,
                 }),
                 Err(reason) => {
                     for end in group {
@@ -296,6 +345,38 @@ pub fn terminate_locked(
             Outcome::Insufficient,
             vec![end.clone()],
             message,
+        ));
+    }
+    // A net that a conductor must build, since two parts on it each take
+    // one, and on which no conductor lands: nothing builds it, and each such
+    // port says so. In a cabinet the wiring policy has derived its
+    // conductors by now. Where one does land, the net is built there, and
+    // which other port a bridge or a part's own metal reaches is not in the
+    // design, so nothing more is said.
+    let built: BTreeSet<&str> = (design.ports.iter())
+        .filter(|p| landing_here.contains_key(p.id.as_str()))
+        .map(|p| p.net.as_str())
+        .collect();
+    let takes: Vec<&Port> = (design.ports.iter())
+        .filter(|p| landing_of(p).is_some() && !built.contains(p.net.as_str()))
+        .collect();
+    for port in &takes {
+        let elsewhere = (takes.iter()).any(|p| p.net == port.net && p.instance != port.instance);
+        if !elsewhere {
+            continue;
+        }
+        let words = pf_aspects::words(pf_aspects::Domain::Electrical.as_str());
+        let built = words.built();
+        findings.push(Finding::new(
+            &index,
+            "termination",
+            format_args!("{}#unbuilt", port.id),
+            Outcome::Insufficient,
+            vec![port.id.clone()],
+            format!(
+                "{} takes a {built} and is on {}, and no {built} lands on that net: nothing builds it",
+                port.id, port.net
+            ),
         ));
     }
     for termination in &all {

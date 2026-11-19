@@ -21,9 +21,35 @@ is across their run, as the catalogue gives it.
 load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/representations.star", "connector_faces")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
+load("@pf/terminations.star", "Bare")
+load("@hardware/ferrules.star", "FERRULES", "TWIN_FERRULES")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
+
+# The connection data both pages give, the MSTB's and the IC's alike (read
+# 18 Nov 2026): rigid and flexible 0.2 to 2.5 mm2, AWG 24 to 12; flexible
+# with a ferrule, with or without plastic sleeve, 0.25 to 2.5 mm2; strip
+# 7 mm. Two conductors of one cross section in a cavity: rigid 0.2 to 1 mm2,
+# flexible 0.2 to 1.5 mm2, in a TWIN ferrule with plastic sleeve 0.5 to
+# 1.5 mm2. The pages also allow two flexible conductors each in a ferrule
+# without plastic sleeve, 0.25 to 1 mm2; a form cannot say "without
+# sleeve", so that one is not recorded, and no port puts two single
+# ferrules in one cavity. Sizes are never converted, so the AWG range
+# stands beside the mm2 one: a 24 AWG conductor goes in bare, since no
+# ferrule here is for an AWG size.
+# A conductor passed alone gets the first form that takes it. The order is
+# this library's convention, not the datasheet's: a fine-stranded end takes
+# a ferrule where one fits, and goes in bare only where none does; a solid
+# end goes in bare.
+_FORMS = [
+    Form(Bare, stranding = "solid", gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))]),
+    Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
+    Form(Bare, stranding = "fine", gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))]),
+    Form(Bare, stranding = "solid", conductors = 2, gauge = [(mm2(0.2), mm2(1))]),
+    Form(TWIN_FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(1.5))]),
+    Form(Bare, stranding = "fine", conductors = 2, gauge = [(mm2(0.2), mm2(1.5))]),
+]
 
 def _housing(mpn, role, url, size):
     opposite = "receptacle" if role == "plug" else "plug"
@@ -45,9 +71,10 @@ def _housing(mpn, role, url, size):
             correspondence = {c: c for c in _CAVITIES},
             source = url),
         # The catalogue's ranges, as published: AWG 24 to 12, and flexible
-        # 0.2 to 2.5 mm2. It states no insulation range.
+        # 0.2 to 2.5 mm2, the strip length and the ways an end may be
+        # finished. It states no insulation range.
         landing = {"back." + c: Landing(gauge = [(awg(24), awg(12)), (mm2(0.2), mm2(2.5))],
-            source = url) for c in _CAVITIES},
+            strip = (mm(7), mm(7)), forms = _FORMS, source = url) for c in _CAVITIES},
         doc = """Four-position screw connector for a free-hanging cable/cable joint.
         Apply position labels 1..4 consistently to the mating pair. The model
         records electrical correspondence, not mounting or strain relief.
@@ -75,10 +102,10 @@ def _pt_point(url):
         insulation = UNLIMITED,
         strip = (mm(8), mm(10)),
         forms = [
-            Form("bare", stranding = "solid"),
-            Form("bare", stranding = "fine"),
-            Form("ferrule", stranding = "fine", gauge = [(mm2(0.14), mm2(2.5))]),
-            Form("twin-ferrule", stranding = "fine", conductors = 2, gauge = [mm2(0.5)]),
+            Form(Bare, stranding = "solid"),
+            Form(FERRULES, stranding = "fine", gauge = [(mm2(0.14), mm2(2.5))]),
+            Form(Bare, stranding = "fine"),
+            Form(TWIN_FERRULES, stranding = "fine", gauge = [mm2(0.5)]),
         ],
         source = url)
 
@@ -146,9 +173,9 @@ _HESI_POINT = Landing(
     insulation = UNLIMITED,
     strip = (mm(10), mm(12)),
     forms = [
-        Form("bare", stranding = "solid"),
-        Form("bare", stranding = "fine", gauge = [(mm2(0.2), mm2(4))]),
-        Form("ferrule", stranding = "fine", gauge = [(mm2(0.25), mm2(4))]),
+        Form(Bare, stranding = "solid"),
+        Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(4))]),
+        Form(Bare, stranding = "fine", gauge = [(mm2(0.2), mm2(4))]),
     ],
     source = _HESI)
 PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
@@ -200,10 +227,10 @@ _RSC_POINT = Landing(
     insulation = UNLIMITED,
     strip = (mm(8), mm(8)),
     forms = [
-        Form("bare", stranding = "solid"),
-        Form("bare", stranding = "fine"),
-        Form("ferrule", stranding = "fine", gauge = [(mm2(0.2), mm2(2.5))]),
-        Form("twin-ferrule", stranding = "fine", conductors = 2, gauge = [(mm2(0.5), mm2(1.5))]),
+        Form(Bare, stranding = "solid"),
+        Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(2.5))]),
+        Form(Bare, stranding = "fine"),
+        Form(TWIN_FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(1.5))]),
     ],
     source = _RSC)
 PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21",
@@ -237,14 +264,15 @@ _QUINT_POWER = Landing(
     gauge = [(mm2(0.2), mm2(2.5))],
     insulation = UNLIMITED,
     strip = (mm(6.5), mm(6.5)),
-    forms = [Form("bare", stranding = "solid"), Form("bare", stranding = "fine"),
-             Form("ferrule", stranding = "fine", gauge = [(mm2(0.2), mm2(2.5))])],
+    forms = [Form(Bare, stranding = "solid"),
+             Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(2.5))]),
+             Form(Bare, stranding = "fine")],
     source = _QUINT)
 _QUINT_SIGNAL = Landing(
     gauge = [(mm2(0.2), mm2(1.5))],
     insulation = UNLIMITED,
     strip = (mm(8), mm(8)),
-    forms = [Form("bare", stranding = "solid"), Form("ferrule", stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
+    forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
     source = _QUINT)
 QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
     pins = {"L": "L", "N": "N", "PE": "PE",

@@ -18,12 +18,19 @@ load("@hardware/cables.star", "ThinWire", "ThickWire", "UnmeasuredWire")
 
 Mated = interface(c1 = Net, c2 = Net, c3 = Net, c4 = Net)
 M = Mated("M")
+# Each wire's other end is not drawn here: it is a free end.
+w1 = ThinWire("W1", length = mm(400))
+w2 = ThickWire("W2", length = mm(400))
+w3 = UnmeasuredWire("W3", length = mm(400))
 plug = DemoPlug(
     "X1",
     face1 = M.c1,
     face2 = M.c2,
     face3 = M.c3,
     face4 = M.c4,
+    back1 = w1,
+    back2 = w2,
+    back3 = w3,
 )
 socket = DemoReceptacle(
     "X2",
@@ -33,9 +40,6 @@ socket = DemoReceptacle(
     face4 = M.c4,
 )
 
-ThinWire("W1", length = mm(400), a = plug.back1)
-ThickWire("W2", length = mm(400), a = plug.back2)
-UnmeasuredWire("W3", length = mm(400), a = plug.back3)
 # A second pair of the same family in different keys. They have the same
 # contact count and opposite genders, and they still do not mate.
 Wrong = Mated("W")

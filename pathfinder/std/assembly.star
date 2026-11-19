@@ -161,7 +161,7 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
         fail("Presentation needs kind, purpose, lens, draw, or symbol")
     aspect("presentation", stated)
 
-_SUBJECTS = ["component", "module_instance", "port", "net", "connection"]
+_SUBJECTS = ["component", "module_instance", "port", "net", "conductor", "cable"]
 
 def require(check, at, **params):
     """State a requirement on this module: a named check, what it is about,
@@ -173,8 +173,8 @@ def require(check, at, **params):
 
     Args:
       check: the check's name.
-      at: what it is about: components, modules, ports, port groups, nets or
-        connections, or a list of them.
+      at: what it is about: components, modules, ports, port groups, nets,
+        conductors or cables, or a list of them.
       **params: the check's parameters, such as `limit = mm(500)`.
 
     Examples:
@@ -199,7 +199,7 @@ def require(check, at, **params):
         elif type(item) in _SUBJECTS:
             subjects.append(item)
         else:
-            fail("require at= takes components, modules, ports, port groups, nets or connections; got " + type(item))
+            fail("require at= takes components, modules, ports, port groups, nets, conductors or cables; got " + type(item))
     if not subjects:
         fail("require needs at least one subject")
     aspect("requirements", {"check": check.strip(), "at": subjects} |

@@ -23,11 +23,11 @@ load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2
      "TopJobS_2002_1401", "TopJobS_2002_1611", "TopJobS_2002_405")
 load("@hardware/mechanical.star", "CabinetEnclosure")
 
-supply = io("supply", Dc24V)
-temperature = io("temperature", Rtd2Wire)
-pressure = io("pressure", Loop420)
-valve = io("valve", DigitalOut24V)
-position = io("position", DigitalIn24V)
+supply = io(Dc24V)
+temperature = io(Rtd2Wire)
+pressure = io(Loop420)
+valve = io(DigitalOut24V)
+position = io(DigitalIn24V)
 Presentation(kind = "control cabinet", lens = "electrical")
 
 # The three power contacts run the length of the block behind the terminals, so

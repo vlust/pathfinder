@@ -217,6 +217,8 @@ const BOX: &str = "x = io(Net)\ny = io(Net)\nComponent('T', ports = {'1': x, '2'
 const TYPES: &str = r#"
 load("@pf/components.star", "ConductorType", "Attribute")
 Lead = ConductorType("test.Lead", attributes = {"length": Attribute(mm, required = True)})
+# A part a lead lands on, saying nothing of how it ends there.
+OPEN = {"name": "test.Open", "landing": {"1": {"conductors": 1}}}
 "#;
 
 #[test]
@@ -227,15 +229,15 @@ fn a_run_end_that_lands_on_no_body_is_a_finding_naming_the_run_and_the_end() {
         ("box.star", BOX),
         (
             "h.star",
-            "load('types.star', 'Lead')\nl = io(Net)\nr = io(Net, optional = True)\n\
-             y = Component('Y', ports = {'1': None})\nz = Component('Z', ports = {'1': None})\n\
-             Lead('V', a = z['1'], b = l, length = mm(100))\n\
-             Lead('W', a = y['1'], b = r, length = mm(100))\nHarness(name = 'H')\n",
+            "load('types.star', 'Lead', 'OPEN')\n\
+             v = Lead('V', length = mm(100))\nw = Lead('W', length = mm(100))\n\
+             z = Component('Z', type = OPEN, ports = {'1': v})\ny = Component('Y', type = OPEN, ports = {'1': w})\n\
+             l = io(v)\nr = io(w, optional = True)\nHarness(name = 'H')\n",
         ),
         (
             "plant.star",
-            "Box = Module('box.star')\nH = Module('h.star')\nleft = Box('L')\n\
-             H('H', l = left.x)\nSystem(name = 'S')\n",
+            "Box = Module('box.star')\nH = Module('h.star')\nx = Net('x')\n\
+             Box('L', x = x, y = Net('y'))\nH('H', l = x)\nSystem(name = 'S')\n",
         ),
     ]);
     let built = build(&root);
@@ -372,17 +374,15 @@ fn two_cables_between_the_same_bodies_are_two_lines() {
 load("@pf/components.star", "ConductorType", "Attribute")
 load("@pf/harness.star", "CableType", "Conductor")
 Pair = CableType("test.Pair",
-    conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))},
-    parameters = {"a1": "A.1", "b1": "B.1", "a2": "A.2", "b2": "B.2"})
+    conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))})
 "#,
         ),
         ("box.star", BOX),
         (
             "plant.star",
             "load('types.star', 'Pair')\nBox = Module('box.star')\n\
-             left = Box('L')\nright = Box('R')\n\
-             Pair('W1', length = mm(1000), a1 = left.x, b1 = right.x)\n\
-             Pair('W2', length = mm(1000), a1 = left.y, b1 = right.y)\n\
+             w1 = Pair('W1', length = mm(1000))\nw2 = Pair('W2', length = mm(1000))\n\
+             left = Box('L', x = w1.a1, y = w2.a1)\nright = Box('R', x = w1.b1, y = w2.b1)\n\
              System(name = 'S')\n",
         ),
     ]);

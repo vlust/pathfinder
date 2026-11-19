@@ -1,13 +1,11 @@
 """Central cable catalogue: a sourced product and simple generic wire specifications."""
 load("@pf/harness.star", "CableType", "Conductor")
+load("@pf/colours.star", "din47100")
 load("@pf/components.star", "Attribute", "ConductorType")
 
 # Source: https://catalog.belden.com/techdata/EN/9842_techdata.pdf
 # Conductor IDs 1..4 are our own identifiers; the product identifies them by colour.
 Belden9842 = CableType("hardware.Belden9842",
-    parameters = {"a1": "A.1", "a2": "A.2", "a3": "A.3", "a4": "A.4",
-                 "b1": "B.1", "b2": "B.2", "b3": "B.3", "b4": "B.4",
-                 "aS": "A.S", "bS": "B.S"},
     # The datasheet's conductors are 24 AWG stranded (7x32) tinned copper.
     conductors = {"1": Conductor("WHBU", awg(24), stranding = "stranded"), "2": Conductor("BUWH", awg(24), stranding = "stranded"),
              "3": Conductor("WHOG", awg(24), stranding = "stranded"), "4": Conductor("OGWH", awg(24), stranding = "stranded")},
@@ -67,15 +65,32 @@ UnmeasuredWire = CableType("hardware.DemoWire05U", part = {"kind": "conductor"},
     conductors = {"1": Conductor("GN", mm2(0.5))},
     doc = "A 0.5 mm2 wire whose insulation diameter nobody has recorded.")
 
-# Adapters keep stock construction/allocation choices out of system sheets.
-load("@pf/generics.star", _GenericCable = "Cable")
-def SignalCable(name, ITF, A, B, length, conductor_map = None):
-    """Two-core cable; the sheet using it states its circuit-to-core map.
+def din_cable(conductors, gauge = mm2(0.5), jacket = "PUR", stranding = "fine"):
+    """A generic cable of `conductors` conductors of one gauge, numbered 1 up
+    and coloured by DIN 47100 in that order. Generic: product selection is a
+    later step. A sheet whose number of conductors comes from its
+    configuration gets its cable type here.
 
-    The field-order default is retained for older configurable examples.
+    Args:
+      conductors: how many, 1 to 44.
+      gauge: every conductor's cross-section.
+      jacket: the jacket material.
+      stranding: the conductors' stranding, which a port reads to finish an
+        end; fine, as a flexible control cable is specified, by default.
+
+    Examples:
+
+    ```python
+    Cable8 = din_cable(8)
+    w1 = Cable8("W1", length = mm(18000))
+    ```
     """
-    if len(ITF.fields) != 2:
-        fail("SignalCable requires a two-conductor interface")
-    return _GenericCable(name = name, ITF = ITF, A = A, B = B, length = length,
-        conductor_map = conductor_map if conductor_map != None else {field: str(i + 1) for i, field in enumerate(ITF.fields)},
-        conductor_colours = {"1": "WH", "2": "BN"})
+    colours = din47100(conductors)
+    return CableType("hardware.DinCable%dx%s" % (conductors, str(gauge.value).replace(".", "")),
+        conductors = {str(i + 1): Conductor(code, gauge, stranding = stranding) for i, code in enumerate(colours)},
+        jacket = jacket, part = {"colour_scheme": "DIN 47100"},
+        doc = "A generic cable of %d conductors, %s mm2, numbered and coloured by DIN 47100." % (
+            conductors, gauge.value))
+
+"""A generic two-conductor signal cable, 0.5 mm²: conductor 1 white, 2 brown."""
+TwoCore05 = din_cable(2)

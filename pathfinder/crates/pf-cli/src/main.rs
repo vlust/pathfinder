@@ -101,6 +101,14 @@ enum Command {
     },
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
+    /// Compare two designs record by record and print every difference, by
+    /// record and field; exit with 1 when they differ
+    Diff {
+        /// The design before: a design.json, or a root .star file to build
+        old: PathBuf,
+        /// The design after: a design.json, or a root .star file to build
+        new: PathBuf,
+    },
 }
 
 fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
@@ -132,6 +140,20 @@ fn config(source: &Source) -> Result<BTreeMap<String, serde_json::Value>, Box<dy
         }
     }
     Ok(config)
+}
+
+/// A design as JSON: a saved design.json read as written, so one from
+/// another version compares too, or a sheet built now.
+fn design(path: &Path) -> Result<serde_json::Value, Box<dyn Error>> {
+    if path.extension().is_some_and(|e| e == "json") {
+        return Ok(serde_json::from_str(&fs::read_to_string(path)?)?);
+    }
+    let built = load(&Source {
+        root: path.to_owned(),
+        config: vec![],
+        input: vec![],
+    })?;
+    Ok(serde_json::to_value(&built)?)
 }
 
 fn baseline(build: &Build) -> Result<Option<Built>, Box<dyn Error>> {
@@ -218,7 +240,7 @@ fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
+fn run() -> Result<ExitCode, Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
         Command::Check(source) => print!("{}", pf_build::verdict(&load(&source)?)),
@@ -257,13 +279,27 @@ fn run() -> Result<(), Box<dyn Error>> {
         Command::Watch(args) => watch::watch(&args)?,
         Command::Library { project } => print!("{}", pf_build::library(&project)?),
         Command::Lsp => pf_cli::lsp::serve()?,
+        Command::Diff { old, new } => {
+            let found = pf_build::differences(&design(&old)?, &design(&new)?);
+            for difference in &found {
+                println!("{difference}");
+            }
+            println!(
+                "{} difference{}",
+                found.len(),
+                if found.len() == 1 { "" } else { "s" }
+            );
+            if !found.is_empty() {
+                return Ok(ExitCode::from(1));
+            }
+        }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE

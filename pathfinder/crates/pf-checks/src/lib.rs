@@ -147,7 +147,9 @@ const BUILT_IN: [pf_aspects::AssemblyKind; 3] = [
 /// Each assembly builds the part of a net inside it: the ports whose
 /// nearest assembly is a cabinet, a harness or a skid have to be joined
 /// among themselves there. What lies outside every one is not checked,
-/// since nothing says it is built there.
+/// since nothing says it is built there. A conductor's end a sheet passed
+/// nowhere is free, and a finding names it, insufficient, unless the sheet
+/// marked it `NotConnected(end)`: a screen cut back on purpose.
 pub fn open(
     design: &Design,
     conductors: &[pf_aspects::Conductor],
@@ -266,6 +268,36 @@ pub fn open(
                 pieces.join(" and ")
             ),
         ));
+    }
+    // A conductor's end the sheet passed nowhere and did not mark
+    // NotConnected(): it may be meant, a screen cut back, so it is not known
+    // to be wrong, and it is not known to be meant either.
+    for connection in &design.connections {
+        let open = connection.aspects.get("pf.not_connected");
+        for (end, side) in [(&connection.a, "a"), (&connection.b, "b")] {
+            let meant = open
+                .and_then(|o| o.as_array())
+                .is_some_and(|o| o.iter().any(|e| e.as_str() == Some(side)));
+            if *end != pf_ir::End::Free || meant {
+                continue;
+            }
+            let shown = (connection.designator.as_deref())
+                .or_else(|| {
+                    connection
+                        .id
+                        .rsplit_once("connection:")
+                        .map(|(_, name)| name)
+                })
+                .unwrap_or(&connection.id);
+            findings.push(Finding::new(
+                &index,
+                "open",
+                format_args!("{}#{side}", connection.id),
+                Outcome::Insufficient,
+                vec![connection.id.clone()],
+                format!("{shown}, end {side}, is free: the sheet passes it nowhere"),
+            ));
+        }
     }
     Ok(findings)
 }

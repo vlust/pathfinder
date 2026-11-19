@@ -1093,10 +1093,13 @@ test('a harness connector stands at the end of its branch, and a drain leaves at
   // One run reaches each plug: no conductor runs on through it.
   for (const name of ['X1','X2','X3']) assert.deepEqual(placed[name],{glyph:'connector',runs:1},name);
   // W3's drain lead ends as a conductor's end, at the end of its own run
-  // from a breakout; W1's drain lands straight on the cabinet's earth stud.
+  // from the splice SP3, which the board places at the drain's breakout:
+  // the run from X3 comes in, and the run to the fan-in and the drain lead's
+  // leave. W1's drain lands straight on the cabinet's earth stud.
   assert.deepEqual(placed['W-D3'],{glyph:'end',runs:1},'W-D3');
+  assert.equal(placed['SP3']?.runs,3,'SP3');
   assert.equal(placed['W-D1'],undefined);
-  assert.equal(await page.locator('#canvas [data-branch]').count(),3,'two fan-outs and the breakout of the drain lead');
+  assert.equal(await page.locator('#canvas [data-branch]').count(),2,'two fan-outs');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-showcase-harness.png')});
   assert.deepEqual(errors,[]);await page.close();
@@ -1838,10 +1841,11 @@ test('Validation lists the scope findings, and a finding names the things it is 
   // requirements. Two are verified from the design; nothing computes a
   // voltage drop, so the third is open: a requirement nobody verified is
   // never shown as met. Beside them is what the cabinet's layout concluded,
-  // and the eight field-cable conductors whose ends nothing says how to finish.
+  // what the generic field devices' pins state (nothing), and the eight
+  // field-cable ends there, which nothing says how to finish.
   const {page,errors}=await open('cabinet-io');
   assert.equal(await page.locator('#count-fail').textContent(),'0 failed');
-  assert.equal(await page.locator('#count-insufficient').textContent(),'10 insufficient');
+  assert.equal(await page.locator('#count-insufficient').textContent(),'18 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
@@ -1850,7 +1854,7 @@ test('Validation lists the scope findings, and a finding names the things it is 
   assert.match(text,/plant states "voltage-drop", and no check engine present implements it/);
   assert.match(text,/every subject is at most 5000 mm/);
   assert.match(text,/no two subjects are connected/);
-  assert.match(text,/plant\/connection:W101\.1#b lands on plant\/CAB-IO\/X1\.1:1 and nothing says how it is finished/);
+  assert.match(text,/plant\/connection:W101\.1#a lands on plant\/TT-101:1 and nothing says how it is finished/);
   // A finding expands in the report; the things it is about select there.
   await page.locator('[data-finding-row]').filter({hasText:'voltage-drop'}).locator('button').click();await ready(page);
   assert.equal(await page.locator('.validation-detail-row').count(),1);
@@ -2101,7 +2105,7 @@ test('the viewer BOM and `pf bom` count the same hardware on the same graph',asy
     // cable's is the cable's.
     const parts=[...graph.instances.filter(one=>one.aspects?.part),
       ...(graph.connections||[]).filter(one=>!one.cable&&one.aspects?.part)];
-    const fitted=(graph.derived.terminations||[]).reduce((sum,one)=>sum+one.parts.length,0);
+    const fitted=(graph.derived.terminations||[]).reduce((sum,one)=>sum+(one.parts||[]).length,0);
     assert.equal(rows.reduce((sum,row)=>sum+row.quantity,0),parts.length+fitted,`${name} counts each part once`);
     assert.equal(new Set(rows.flatMap(row=>row.instances)).size,parts.length);
     assert.equal(rows.filter(row=>row.termination).reduce((sum,row)=>sum+row.quantity,0),fitted);
@@ -2453,7 +2457,8 @@ test('a cable states its cut, and its conductors the runs they take',async()=>{
   await pick(page,'plant/W101');
   await page.locator('#tab-bar .tab[data-tab="Documentation"]').click();
   const part=await page.locator('#tab-panel .doc-block').first().innerText();
-  for (const fact of [/conductors\s+2/,/gauge\s+0\.5 mm2/,/jacket\s+PUR/,/twisted\s+true/]) assert.match(part,fact);
+  for (const fact of [/conductors\s+2/,/gauge\s+0\.5 mm2/,/jacket\s+PUR/,/colour_scheme\s+DIN 47100/]) assert.match(part,fact);
+  assert.doesNotMatch(part,/pairs|screens/,'a cable with none says nothing of them');
   assert(!(await page.locator('#tab-panel table.facts td:first-child').allTextContents()).includes('length'),'the length is in the identity, once');
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -2888,7 +2893,7 @@ test('a module\'s Io table names the conductor built at each screen field, from 
     [['jb_earth','W3/S','JB-1/PE1.PE']]]);
   assert.deepEqual(await rows('plant/CAB-1',['analog_screen','auxiliary_screen']),[
     [['analog_screen','W1/S','free']],
-    [['auxiliary_screen','W-D3 · GN/YE','W-FIELD-1/SP3.1']]]);
+    [['auxiliary_screen','W-D3 · GN/YE','W-FIELD-1/SP3.2']]]);
   assert.deepEqual(await rows('plant/JB-1',['earth']),[[['earth','W3/S','W-FIELD-1/SP3.1']]]);
   assert.deepEqual(errors,[]);await page.close();
 });

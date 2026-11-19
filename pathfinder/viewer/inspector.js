@@ -381,10 +381,19 @@ const PFInspector = (() => {
     }
     // A cable's construction, as its datasheet states it.
     const spec = part.spec || {};
-    if (spec.pairs && typeof spec.pairs === "object") partRows.push(["pairs",
+    const some = value => value && typeof value === "object" && Object.keys(value).length > 0;
+    // Its conductors by count, and their gauge when they share one; each
+    // conductor's own colour is on its connection.
+    if (some(spec.conductors)) {
+      const all = Object.values(spec.conductors);
+      partRows.push(["conductors", String(all.length)]);
+      const gauges = [...new Set(all.map(one => quantity(one?.gauge)).filter(Boolean))];
+      if (gauges.length === 1) partRows.push(["gauge", gauges[0]]);
+    }
+    if (some(spec.pairs)) partRows.push(["pairs",
       Object.entries(spec.pairs).map(([pair, cores]) => `${pair}: ${[cores].flat().join("/")}`).join(", ")]);
     const screens = spec.screens || spec.shields;
-    if (screens && typeof screens === "object") partRows.push(["screens", Object.entries(screens).map(([id, one]) =>
+    if (some(screens)) partRows.push(["screens", Object.entries(screens).map(([id, one]) =>
       `${id}: ${[one?.layers || []].flat().join(" + ")}${one?.cores ? `, ${PF.words("electrical").built}s ${one.cores.join(", ")}` : ""}${one?.drain ? `, drain ${one.drain}` : ""}`).join("; ")]);
     for (const [key, value] of Object.entries(spec)) {
       const text = quantity(value) || (typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value)

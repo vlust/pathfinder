@@ -2,7 +2,6 @@
 load("@pf/layout.star", "LayoutPolicy")
 load("@pf/wiring.star", "Star", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
-load("@hardware/ferrules.star", "FERRULES")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "NS_35_7_5_PERF")
 
 # What every rail is cut from, the duct above every rail, the bracket that
@@ -23,6 +22,4 @@ Wiring = WiringPolicy(
     gauge = mm2(0.5),
     colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE"},
     default_colour = "WH",
-    strategy = Star(hub = "terminal-block"),
-    ends = "ferrule-if-stranded",
-    catalogue = FERRULES)
+    strategy = Star(hub = "terminal-block"))

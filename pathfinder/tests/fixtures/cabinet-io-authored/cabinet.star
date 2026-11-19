@@ -16,11 +16,11 @@ load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2
 load("@hardware/cables.star", "hookup_wire")
 load("@hardware/mechanical.star", "CabinetEnclosure")
 
-supply = io("supply", Dc24V)
-temperature = io("temperature", Rtd2Wire)
-pressure = io("pressure", Loop420)
-valve = io("valve", DigitalOut24V)
-position = io("position", DigitalIn24V)
+supply = io(Dc24V)
+temperature = io(Rtd2Wire)
+pressure = io(Loop420)
+valve = io(DigitalOut24V)
+position = io(DigitalIn24V)
 Presentation(kind = "control cabinet", lens = "electrical")
 
 Signal = hookup_wire("WH")
@@ -35,29 +35,65 @@ pc_24v = Net("PC24")
 pc_0v = Net("PC0")
 pe_rail = Net("PE-RAIL")
 
-# --- Terminal strip X1 -------------------------------------------------------
-# Field side is point 1 of each block, cabinet side is point 2. The block is
-# what joins them: two named connections on one node.
-rtd_p = TopJobS_2002_1201("X1.1", p1 = temperature.p)
-rtd_n = TopJobS_2002_1201("X1.2", p1 = temperature.n)
-loop_p = TopJobS_2002_1201("X1.3", p1 = pressure.p)
-loop_n = TopJobS_2002_1201("X1.4", p1 = pressure.n)
-valve_out = TopJobS_2002_1201("X1.5", p1 = valve.out)
-valve_ret = TopJobS_2002_1204("X1.6", p1 = valve.ret)
-switch_feed = TopJobS_2002_1201("X1.7", p1 = position.feed)
-switch_sig = TopJobS_2002_1201("X1.8", p1 = position.sig)
-TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
+# --- Cabinet wiring ----------------------------------------------------------
+# One wire per connection, because that is what is in the cabinet. A terminal
+# point named in two places is not the same thing as a wire between them.
+# Each wire is passed into the two points it joins, below.
+w_f1 = Positive("W-F1", length = mm(90))
+w_k1 = Positive("W-K1", length = mm(250))
+w_k2 = Positive("W-K2", length = mm(250))
+w_k3 = Return("W-K3", length = mm(250))
+w_k4 = Return("W-K4", length = mm(250))
 
+# The RTD is a two-wire sensor: both conductors carry the measuring current, so
+# the resistance of this pair is added to the sensor's.
+w_t1 = Signal("W-T1", length = mm(320))
+w_t2 = Signal("W-T2", length = mm(320))
+
+# The transmitter is powered from the loop. Its positive lead is fed from the
+# terminal's own +24 V point, and the current it modulates returns into the
+# input beside it.
+w_p1 = Signal("W-P1", length = mm(300))
+w_p2 = Signal("W-P2", length = mm(300))
+
+# The output switches +24 V from the power contacts onto its point; the coil's
+# other lead returns to 0 V on the distribution terminal rather than travelling
+# back to the strip.
+w_v1 = Signal("W-V1", length = mm(280))
+w_v2 = Return("W-V2", length = mm(260))
+
+# The switch is fed from the +24 V rail and returns into the input terminal.
+w_s1 = Positive("W-S1", length = mm(120))
+w_s2 = Signal("W-S2", length = mm(240))
+
+# --- Terminal strip X1 -------------------------------------------------------
 # The fuse is the one block on the strip whose two points are not one node, so
 # the supply reaches the distribution block only through it.
-fuse = TopJobS_2002_1611("X1.F1", p1 = supply.p, purpose = "24 V DC control supply")
-positive = TopJobS_2002_1401("X1.L", purpose = "+24 V distribution")
+fuse = TopJobS_2002_1611("X1.F1", p1 = supply.p, p2 = w_f1, purpose = "24 V DC control supply")
+positive = TopJobS_2002_1401("X1.L", p1 = w_f1, p2 = w_k1, p3 = w_k2, p4 = w_s1, purpose = "+24 V distribution")
+
+# Field side is point 1 of each block, cabinet side is point 2. The block is
+# what joins them: two named connections on one node.
+rtd_p = TopJobS_2002_1201("X1.1", p1 = temperature.p, p2 = w_t1)
+rtd_n = TopJobS_2002_1201("X1.2", p1 = temperature.n, p2 = w_t2)
+loop_p = TopJobS_2002_1201("X1.3", p1 = pressure.p, p2 = w_p1)
+loop_n = TopJobS_2002_1201("X1.4", p1 = pressure.n, p2 = w_p2)
+valve_out = TopJobS_2002_1201("X1.5", p1 = valve.out, p2 = w_v1)
+valve_ret = TopJobS_2002_1204("X1.6", p1 = valve.ret, p2 = w_v2)
+switch_feed = TopJobS_2002_1201("X1.7", p1 = position.feed, p2 = w_s1)
+switch_sig = TopJobS_2002_1201("X1.8", p1 = position.sig, p2 = w_s2)
+TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
 
 # Five blue blocks made into one 0 V rail by the jumper bar that spans them.
 # Without the bar these are five separate blocks; the bar is the part that
 # commons them, and it is in the drawing because it is in the cabinet.
-zero = [TopJobS_2002_1204("X1.N1", p1 = supply.n, purpose = "0 V rail")] + [
-    TopJobS_2002_1204("X1.N%d" % (i + 2), purpose = "0 V rail") for i in range(4)]
+zero = [
+    TopJobS_2002_1204("X1.N1", p1 = supply.n, purpose = "0 V rail"),
+    TopJobS_2002_1204("X1.N2", p2 = w_k3, purpose = "0 V rail"),
+    TopJobS_2002_1204("X1.N3", p2 = w_k4, purpose = "0 V rail"),
+    TopJobS_2002_1204("X1.N4", purpose = "0 V rail"),
+    TopJobS_2002_1204("X1.N5", purpose = "0 V rail"),
+]
 TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
 
 # --- EtherCAT block ----------------------------------------------------------
@@ -66,43 +102,14 @@ TopJobS_2002_405("X1.J", pins = {str(i + 1): zero[i].jumper for i in range(5)})
 # without dropping the bus. This cabinet takes both from the same fused rail
 # and gives that up — two wires from X1.L rather than one, so the separation
 # stays visible and is a change of feed rather than a change of drawing.
-coupler = EK1100("K1", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-rtd = EL3204("K2")
-loop = EL3054("K3", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-outputs = EL2008("K4", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-inputs = EL1008("K5", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
-returns = EL9187("K6", pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+coupler = EK1100("K1", us_p = w_k1, up_p = w_k2, us_n = w_k3, up_n = w_k4,
+    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+rtd = EL3204("K2", ch1_p = w_t1, ch1_n = w_t2)
+loop = EL3054("K3", supply1 = w_p1, in1 = w_p2, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+outputs = EL2008("K4", out1 = w_v1, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+inputs = EL1008("K5", in1 = w_s2, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
+returns = EL9187("K6", p1 = w_v2, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
 EL9011("K7")
-
-# --- Cabinet wiring ----------------------------------------------------------
-# One wire per connection, because that is what is in the cabinet. A terminal
-# point named in two places is not the same thing as a wire between them.
-Positive("W-F1", a = fuse.p2, b = positive.p1, length = mm(90))
-Positive("W-K1", a = positive.p2, b = coupler.us_p, length = mm(250))
-Positive("W-K2", a = positive.p3, b = coupler.up_p, length = mm(250))
-Return("W-K3", a = zero[1].p2, b = coupler.us_n, length = mm(250))
-Return("W-K4", a = zero[2].p2, b = coupler.up_n, length = mm(250))
-
-# The RTD is a two-wire sensor: both conductors carry the measuring current, so
-# the resistance of this pair is added to the sensor's.
-Signal("W-T1", a = rtd_p.p2, b = rtd.ch1_p, length = mm(320))
-Signal("W-T2", a = rtd_n.p2, b = rtd.ch1_n, length = mm(320))
-
-# The transmitter is powered from the loop. Its positive lead is fed from the
-# terminal's own +24 V point, and the current it modulates returns into the
-# input beside it.
-Signal("W-P1", a = loop_p.p2, b = loop.supply1, length = mm(300))
-Signal("W-P2", a = loop_n.p2, b = loop.in1, length = mm(300))
-
-# The output switches +24 V from the power contacts onto its point; the coil's
-# other lead returns to 0 V on the distribution terminal rather than travelling
-# back to the strip.
-Signal("W-V1", a = valve_out.p2, b = outputs.out1, length = mm(280))
-Return("W-V2", a = valve_ret.p2, b = returns.p1, length = mm(260))
-
-# The switch is fed from the +24 V rail and returns into the input terminal.
-Positive("W-S1", a = positive.p4, b = switch_feed.p2, length = mm(120))
-Signal("W-S2", a = switch_sig.p2, b = inputs.in1, length = mm(240))
 
 CabinetEnclosure("ENCLOSURE")
 Cabinet(name = "CAB-IO")

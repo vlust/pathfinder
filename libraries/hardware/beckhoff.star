@@ -19,6 +19,8 @@ is internal to the block and is not a wired connection either.
 """
 load("@pf/components.star", "ComponentType")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
+load("@pf/terminations.star", "Bare")
+load("@hardware/ferrules.star", "FERRULES")
 load("@pf/representations.star", "terminal_face")
 
 # The connection level of a 12 mm terminal, read as it is printed: point 1 at
@@ -46,10 +48,12 @@ _POINT = Landing(
     gauge = [(mm2(0.08), mm2(2.5))],
     insulation = UNLIMITED,
     strip = (mm(8), mm(9)),
+    # In this library's order: a fine-stranded end in a ferrule where one
+    # fits, bare where none does. The convention, not the documentation's.
     forms = [
-        Form("bare", stranding = "solid"),
-        Form("bare", stranding = "fine"),
-        Form("ferrule", stranding = "fine", gauge = [(mm2(0.14), mm2(1.5))]),
+        Form(Bare, stranding = "solid"),
+        Form(FERRULES, stranding = "fine", gauge = [(mm2(0.14), mm2(1.5))]),
+        Form(Bare, stranding = "fine"),
     ],
     source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 

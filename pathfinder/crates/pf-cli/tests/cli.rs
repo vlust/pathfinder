@@ -867,7 +867,7 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
         .unwrap();
     // One row per conductor: from what one end lands on to what the other
     // does, with the conductor's own facts.
-    assert_eq!(core["type"], "pf.Cable");
+    assert_eq!(core["type"], "hardware.DinCable8x05");
     assert_eq!(core["designator"], "W1/3");
     assert_eq!(core["cable"], "plant/W-FIELD-1/W1");
     assert_eq!(core["from"]["end"], "a");
@@ -879,9 +879,9 @@ fn connection_report_preserves_direct_endpoints_core_identity_and_branches() {
     // outside the harness, the junction box's terminal. Its ferrule is how
     // the end is finished, not a part in between.
     assert_eq!(core["to"]["at"], json!({"io": "jb.fill_out"}));
-    assert_eq!(core["to"]["net"], "plant/net:JB-1.field.fill_out");
+    assert_eq!(core["to"]["net"], "plant/net:field.fill_out");
     assert_eq!(core["to"]["lands"][0]["port"], "plant/JB-1/X2/3:a");
-    assert_eq!(core["attributes"]["circuit"], "fill_out");
+    assert!(core["attributes"].get("circuit").is_none());
     assert_eq!(core["attributes"]["colour"], "GN");
     let branch = pf_eval::evaluate_source("plant.star", "n = Net(\"supply\")\nComponent(\"X\", ports = {\"1\": n})\nComponent(\"Y\", ports = {\"1\": n})\nComponent(\"Z\", ports = {\"1\": n})").unwrap();
     let report = pf_build::connections(&pf_build::derive(branch.design, vec![]).unwrap());
@@ -1080,7 +1080,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("38 passed, 0 failed, 10 insufficient, 57 not applicable"),
+        text.contains("38 passed, 0 failed, 18 insufficient, 57 not applicable"),
         "{text}"
     );
     assert!(
@@ -1094,7 +1094,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     let reviewed = cli(&["check"], &example("validation-review/plant.star"));
     let text = String::from_utf8(reviewed.stdout).unwrap();
     assert!(
-        text.contains("checks failed: 1 passed, 1 failed, 0 insufficient, 11 not applicable"),
+        text.contains("checks failed: 1 passed, 1 failed, 1 insufficient, 11 not applicable"),
         "{text}"
     );
     assert!(
@@ -1558,7 +1558,7 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
     assert_eq!(fit("4").message, "no contact is stated for cavity 4");
     let text = String::from_utf8(cli(&["check"], &source).stdout).unwrap();
     assert!(
-        text.contains("checks failed: 13 passed, 3 failed, 9 insufficient"),
+        text.contains("checks failed: 13 passed, 3 failed, 109 insufficient"),
         "{text}"
     );
     assert!(
@@ -1636,8 +1636,8 @@ fn a_formboard_that_does_not_read_fails_by_name_and_a_missing_instance_is_a_warn
     fs::write(
         &root,
         "load(\"@pf/components.star\", \"ConductorType\")\n\
-        x = Component(\"X1\", ports = {\"1\": None})\n\
-        ConductorType(\"t.Wire\")(\"W1\", a = x[\"1\"])\nHarness()",
+        w1 = ConductorType(\"t.Wire\")(\"W1\")\n\
+        x = Component(\"X1\", type = {\"name\": \"t.X\", \"landing\": {\"1\": {\"conductors\": 1}}}, ports = {\"1\": w1})\nHarness()",
     )
     .unwrap();
     let board = project.0.join("plant.formboard.json");
@@ -1847,10 +1847,10 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
     fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Attribute\")\n\
-        Block = ComponentType(\"t.Block\", pins = [\"p\"], part = Part(kind = \"block\", width = mm(10)))\n\
+        Block = ComponentType(\"t.Block\", pins = [\"p\"], part = Part(kind = \"block\", width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
         Wire = ConductorType(\"t.Wire\", attributes = {\"length\": Attribute(mm)}, part = Part(kind = \"wire\"))\n\
-        a = Block(\"A\")\nb = Block(\"B\")\n\
-        Wire(\"W1\", a = a.p, b = b.p)\nCabinet()").unwrap();
+        w1 = Wire(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n\
+        Cabinet()").unwrap();
     fs::write(
         project.0.join("plant.layout.json"),
         r#"{"units": "mm",
@@ -2054,7 +2054,7 @@ fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
     assert!(line("Belden9842").contains("cable"));
     assert!(line("TerminalStrip").contains("module"));
     assert!(line("Ac230").contains("interface"));
-    assert!(line("FERRULE_05").contains("part"));
+    assert!(line("FERRULE_05").contains("termination") && line("FERRULE_05").contains("0.5 mm2"));
     // A type without a doc line says so.
     assert!(line("Ac230").ends_with("(no doc)"));
 }
@@ -2177,4 +2177,65 @@ fn watch_rebuilds_when_a_sheets_hint_file_changes() {
     fs::write(&hints, r#"{"fluidic": {"chains": [["second", "first"]]}}"#).unwrap();
     wait_until(|| chain() == Some(serde_json::json!(["second", "first"])));
     drop(watcher);
+}
+
+#[test]
+fn diff_compares_a_saved_design_with_a_sheet_and_exits_one_when_they_differ() {
+    let out = Output::new();
+    let sheet = example("relay-cabinet/plant.star");
+    assert!(build(&sheet, &out.0, &[]).status.success());
+    let saved = out.0.join("design.json");
+    let same = cli(&["diff", saved.to_str().unwrap()], &sheet);
+    assert_eq!(
+        (
+            same.status.code(),
+            String::from_utf8_lossy(&same.stdout).as_ref()
+        ),
+        (Some(0), "0 differences\n")
+    );
+
+    let mut design = read(&saved);
+    design["instances"][0]["attributes"]["tag"] = json!("changed");
+    let changed = out.0.join("changed.json");
+    fs::write(&changed, design.to_string()).unwrap();
+    let path = design["instances"][0]["path"].as_str().unwrap().to_owned();
+    let differs = cli(&["diff", saved.to_str().unwrap()], &changed);
+    let stdout = String::from_utf8_lossy(&differs.stdout);
+    assert_eq!(differs.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.starts_with(&format!("instance {path}: attributes.tag: ")),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("-> \"changed\"\n1 difference\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_contact_the_housing_brings_is_on_its_bill_once_per_wired_cavity() {
+    let bom = cli(&["bom"], &example("harnessing/plant.star"));
+    assert!(bom.status.success());
+    let groups: Value = serde_json::from_slice(&bom.stdout).unwrap();
+    let mated = (groups.as_array().unwrap().iter())
+        .find(|g| g["assembly"] == "plant/MATED-PAIR")
+        .unwrap();
+    let contacts: Vec<&Value> = (mated["items"].as_array().unwrap().iter())
+        .filter(|item| item["part"]["kind"] == "contact")
+        .collect();
+    // W1 to W3 are passed alone into cavities 1 to 3 of the demo plug,
+    // which crimps its own contact on each; cavity 4 is not wired.
+    assert_eq!(contacts.len(), 1);
+    assert_eq!(contacts[0]["quantity"], 3);
+    let fitted: Vec<&str> = (contacts[0]["fitted"].as_array().unwrap().iter())
+        .map(|f| f["at"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        fitted,
+        [
+            "plant/MATED-PAIR/X1:back.1",
+            "plant/MATED-PAIR/X1:back.2",
+            "plant/MATED-PAIR/X1:back.3"
+        ]
+    );
 }

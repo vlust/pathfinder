@@ -1,18 +1,18 @@
-"""Generic hardware sized by an interface: a cable with one conductor per field
-and a mating connector with one port per field.
+"""Generic hardware sized by an interface: a mating connector with one port
+per field.
 
-The interface only decides how many conductors or ports there are and what
-they are called. A cable is one part, and each of its conductors a connection
-that names it; a connector is one component whose ports are grouped by side
-(`face.*`, `back.*`), with one net per port.
+The interface only decides how many ports there are and what they are
+called. A connector is one component whose ports are grouped by side
+(`face.*`, `back.*`), with one net per port. `connector(n, gender)` is the
+same connector as a type for a count, for a sheet that writes each contact
+out. A cable is a cable type of a library, generic ones too:
+`@hardware/cables.star`.
 """
-load("@pf/domains.star", "words")
 load("@pf/quantities.star", "mm", "mm2")
-load("@pf/colours.star", "colour", "din47100")
+load("@pf/specs.star", "Landing")
 load("@pf/allocation.star", "allocation")
 load("@pf/symbols.star", _connector_symbol = "connector")
 
-load("@pf/harness.star", _cable = "cable")
 
 def _checked(ITF, name, value, label):
     if type(value) == "component":
@@ -20,28 +20,8 @@ def _checked(ITF, name, value, label):
         if missing:
             fail("%s of %s is a part with no port for %s" % (label, name, ", ".join(missing)))
         return
-    if type(value) == "dict":
-        if sorted(value.keys()) != sorted(ITF.fields):
-            fail("%s of %s gives a port for %s; the interface has the fields %s" % (
-                label, name, ", ".join(sorted(value.keys())), ", ".join(ITF.fields)))
-        return
     if not conforms(value, ITF):
-        fail("interface mismatch for %s of %s: expected a bundle of fields %s, or a port for each" % (label, name, ", ".join(ITF.fields)))
-
-def _field(value, field):
-    return value[field] if type(value) == "dict" else getattr(value, field)
-
-def _conductor_colours(conductor_map, conductor_colours, assigned):
-    if conductor_map == None:
-        if conductor_colours != None:
-            fail("conductor_colours requires conductor_map")
-        return None
-    if conductor_colours == None or sorted(conductor_colours.keys()) != sorted(assigned.values()):
-        fail("allocated cable needs conductor_colours for every physical conductor")
-    for id, code in conductor_colours.items():
-        if type(code) != "string" or not code.strip():
-            fail("conductor_colours: %s %s has no colour" % (words("electrical")["built"], id))
-    return {id: colour(code) for id, code in conductor_colours.items()}
+        fail("interface mismatch for %s of %s: expected a bundle of fields %s, or a part with a port for each" % (label, name, ", ".join(ITF.fields)))
 
 _CONNECTOR_DOC = """One mating face and its back connections.
 
@@ -50,83 +30,24 @@ per port joins each pair. Two connectors whose faces sit on the same nets
 are a mated pair; whether they are one male and one female is a check's
 question, not a rule of the drawing."""
 
-def Cable(name, ITF, A, B, conductor_map = None, gauge = mm2(0.5), shield = None, twisted = True,
-          jacket = "PUR", length = mm(0), colours = None, conductor_colours = None,
-          aS = None, bS = None, tag = None):
-    """A generic cable with one conductor per field of `ITF`, from end A to
-    end B.
+def _connector_type(designations):
+    """The type of a generic connector with these pins: one type per set of
+    pins, as `din_cable(n)` makes one cable type per count, since a type
+    lists the ports it has. `pf.Connector4` has pins 1 to 4; any other set
+    is named by its pins, `pf.Connector(a, b)`.
 
-    A generic cable has no manufacturer to state its construction, so it takes
-    its conductor order from DIN 47100 and records the scheme it used in its
-    part. An authored `conductor_colours` is a stated construction and overrides
-    the scheme. Each conductor is a connection, `W1/7`, with its colour,
-    gauge, length and, when allocated, its circuit. Assignments are design
-    data, not a manufacturer's validation.
-
-    An end is an interface instance, whose field's net each conductor lands
-    on; a connector made by `Connector` with no `back`, whose back port
-    for each field it lands on; or a port for each field,
-    `{"p": x1.back1, "n": x1.back2}`.
-
-    Args:
-      name: the cable's name.
-      ITF: the interface its conductors carry, one per field.
-      A: what end A lands on: an interface instance, a connector, or a port
-        per field.
-      B: what end B lands on.
-      conductor_map: field to conductor designation, every field once, as
-        `allocation` checks it; without it each is named after its field.
-      gauge: every conductor's cross-section.
-      shield: an overall screen, `braid` or `foil`, one more conductor.
-      twisted: whether the conductors are twisted, recorded in the part.
-      jacket: the jacket material, recorded in the part.
-      length: the cut length.
-      colours: conductor colours in field order, when there is no allocation.
-      conductor_colours: conductor designation to colour, required with `conductor_map`.
-      aS: what the screen's end A lands on.
-      bS: what the screen's end B lands on.
-      tag: the cable's tag on drawings.
-
-    Examples:
-
-    ```python
-    Cable(name = "W1", ITF = Signals, A = source, B = destination,
-        conductor_map = {"enable": "7", "return_": "2"},
-        conductor_colours = {"7": "GN", "2": "BN"}, length = mm(1200))
-    ```
-    """
-    _checked(ITF, name, A, "A")
-    _checked(ITF, name, B, "B")
-    if shield not in [None, "braid", "foil"]:
-        fail("%s: shield must be braid, foil, or None" % name)
-    if shield == None and (aS != None or bS != None):
-        fail("%s: aS and bS land a shield, and this cable has none" % name)
-    assigned = allocation(ITF.fields, conductor_map)
-    checked_conductors = _conductor_colours(conductor_map, conductor_colours, assigned)
-    # The scheme is consulted only when nothing more specific was stated, so a
-    # cable with a construction of its own never has to fit a transcribed table.
-    from_scheme = checked_conductors == None and colours == None
-    checked = None if checked_conductors != None else [colour(code) for code in
-        (din47100(len(ITF.fields)) if from_scheme else colours)]
-    conductors = {
-        assigned[f]: {"gauge": gauge,
-            "colour": checked_conductors[assigned[f]] if conductor_map != None else checked[i]} |
-           ({"circuit": f} if conductor_map != None else {})
-        for i, f in enumerate(ITF.fields)
-    }
-    ends_a = {assigned[f]: _field(A, f) for f in ITF.fields}
-    ends_b = {assigned[f]: _field(B, f) for f in ITF.fields}
-    if shield:
-        conductors["S"] = {"layers": [shield], "encloses": [assigned[f] for f in ITF.fields]}
-        ends_a["S"], ends_b["S"] = aS, bS
-    return _cable(name, conductors, length, ends_a = ends_a, ends_b = ends_b,
-        record = {"name": "pf.Cable", "by": "conductor",
-                  "doc": "A generic cable, one conductor per field of an interface."},
-        part = {"spec": {"conductors": len(ITF.fields), "gauge": gauge,
-                "shield": shield, "twisted": twisted, "jacket": jacket} |
-                ({"colour_scheme": "DIN 47100"} if from_scheme else {})},
-        purpose = "%d conductors, %s jacket" % (len(ITF.fields), jacket),
-        tag = tag)
+    A conductor lands on each back port; a generic connector has no datasheet
+    to say how it ends there, so the landing states no form. Its faces take a
+    net only: they mate."""
+    numbered = all([d.isdigit() for d in designations])
+    pins = sorted(designations, key = lambda d: int(d)) if numbered else sorted(designations)
+    if numbered and pins == [str(i + 1) for i in range(len(pins))]:
+        name = "pf.Connector%d" % len(pins)
+    else:
+        name = "pf.Connector(%s)" % ", ".join(pins)
+    generic = Landing(source = "generic: no datasheet behind it")
+    return {"name": name, "doc": _CONNECTOR_DOC,
+            "landing": {"back." + pin: generic for pin in pins}}
 
 def Connector(name, ITF, face, gender, back = None, pins = None, tag = None):
     """A generic mating connector with one port per field of `ITF`,
@@ -136,15 +57,15 @@ def Connector(name, ITF, face, gender, back = None, pins = None, tag = None):
     lands on. Two connectors whose faces sit on the same nets are a mated
     pair; whether their port assignments and genders agree is a check's finding, not
     an evaluation error. Each back port is also reached by its field,
-    `X1.loop_p`, so a cable can land on the connector itself:
-    `Cable(..., A = X1)`.
+    `X1.loop_p`.
 
     Args:
       name: the connector's name.
       ITF: the interface its ports carry.
       face: the interface instance its mating face is on.
-      back: the interface instance its back ports are on; left out, they
-        are on nothing until a conductor lands on them.
+      back: the interface instance its back ports are on, each field a net
+        or a conductor's end that lands there, `Signals(enable = w1.a7, ...)`;
+        left out, each is on a net of its own.
       gender: `male` or `female`, recorded in its part.
       pins: field to pin designation, every field once; without it each
         pin is named after its field.
@@ -176,7 +97,7 @@ def Connector(name, ITF, face, gender, back = None, pins = None, tag = None):
         # One net per port: its mating end and the end a wire lands on.
         nets = [{"name": assigned[f], "ports": ["face." + assigned[f], "back." + assigned[f]]}
                 for f in ITF.fields],
-        type = {"name": "pf.Connector", "doc": _CONNECTOR_DOC},
+        type = _connector_type([assigned[f] for f in ITF.fields]),
         attributes = {"gender": gender} | ({"tag": tag} if tag != None else {}),
         aspects = {
             "part": {"kind": "connector", "gender": gender},
@@ -184,3 +105,49 @@ def Connector(name, ITF, face, gender, back = None, pins = None, tag = None):
             "mating": {"face": ["face." + assigned[f] for f in ITF.fields], "gender": gender} |
                       ({"allocation": assigned} if pins != None else {}),
         })
+
+def connector(contacts, gender):
+    """The generic mating connector with `contacts` contacts numbered 1 up,
+    as a type, for a sheet that writes each contact out: as `din_cable(n)`
+    makes a cable type for a count. Its instances are those `Connector`
+    makes for pins 1 to n, `pf.Connector8` for eight, with a parameter for
+    each contact's mating end and each's back, `face1` and `back1`.
+
+    Args:
+      contacts: how many, 1 to 64.
+      gender: `male` or `female`, recorded in each instance's part.
+
+    Examples:
+
+    ```python
+    MaleConnector8 = connector(8, "male")
+    x1 = MaleConnector8("X1", face1 = cab.loop_p, back1 = w1.a1)
+    ```
+    """
+    if type(contacts) != "int" or contacts < 1 or contacts > 64:
+        fail("a generic connector has 1 to 64 contacts")
+    if gender not in ["male", "female"]:
+        fail("connector gender must be male or female")
+    pins = [str(i + 1) for i in range(contacts)]
+    parameters = ["face" + p for p in pins] + ["back" + p for p in pins]
+    symbol = _connector_symbol(contacts, gender)(
+        **({"face" + p: "face." + p for p in pins} | {"back" + p: "back." + p for p in pins}))
+
+    def make(name, tag = None, **given):
+        for key in given:
+            if key not in parameters:
+                fail("%s: a %d-contact connector has no %s; it takes face1 to face%d and back1 to back%d" % (
+                    name, contacts, key, contacts, contacts))
+        return Component(name,
+            ports = {"face." + p: given.get("face" + p) for p in pins} |
+                    {"back." + p: given.get("back" + p) for p in pins},
+            # One net per contact: its mating end and the end a wire lands on.
+            nets = [{"name": p, "ports": ["face." + p, "back." + p]} for p in pins],
+            type = _connector_type(pins),
+            attributes = {"gender": gender} | ({"tag": tag} if tag != None else {}),
+            aspects = {
+                "part": {"kind": "connector", "gender": gender},
+                "presentation": {"purpose": gender + " mating connector", "symbol": {"default": symbol}},
+                "mating": {"face": ["face." + p for p in pins], "gender": gender},
+            })
+    return make

@@ -14,15 +14,14 @@ above every rail and below the last, and the end brackets each row asks for.
 load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "Rail", "Row")
 load("@pf/wiring.star", "Star", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
-load("@hardware/ferrules.star", "FERRULES")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL9011")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "FBS_2_5", "NS_35_7_5_PERF",
      "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
 load("//interfaces.star", "Ac230", "Dc0", "Dc24", "DigitalIn24V", "Pe")
 
-mains = io("mains", Ac230)
-in1 = io("in1", DigitalIn24V)
-in2 = io("in2", DigitalIn24V)
+mains = io(Ac230)
+in1 = io(DigitalIn24V)
+in2 = io(DigitalIn24V)
 
 # --- Nets ----------------------------------------------------------------------
 psu_p = Dc24("+24V")
@@ -89,9 +88,7 @@ Wiring = WiringPolicy(
     gauge = mm2(0.75),
     colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE", "ac-l": "BK", "ac-n": "BU"},
     default_colour = "WH",
-    strategy = Star(hub = "terminal-block"),
-    ends = "ferrule-if-stranded",
-    catalogue = FERRULES)
+    strategy = Star(hub = "terminal-block"))
 
 # --- Where everything goes -----------------------------------------------------
 # Rails from the top; on each rail, rows from the left. A row is parts that

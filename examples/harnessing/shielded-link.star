@@ -6,21 +6,11 @@ from the far chassis. Screen and drain remain continuous within the cable.
 """
 load("@hardware/cables.star", "Belden9842")
 load("@hardware/electrical.star", "TestConnector4", "EarthStud")
-a = TestConnector4("X1")
-b = TestConnector4("X2")
-earth = EarthStud("PE1")
-Belden9842(
-    "W1",
-    length = mm(2500),
-    a1 = a.p1,
-    a2 = a.p2,
-    a3 = a.p3,
-    a4 = a.p4,
-    b1 = b.p1,
-    b2 = b.p2,
-    b3 = b.p4,
-    b4 = b.p3,
-    aS = earth.PE,
-)
+
+w1 = Belden9842("W1", length = mm(2500))
+a = TestConnector4("X1", p1 = w1.a1, p2 = w1.a2, p3 = w1.a3, p4 = w1.a4)
+b = TestConnector4("X2", p1 = w1.b1, p2 = w1.b2, p3 = w1.b4, p4 = w1.b3)
+earth = EarthStud("PE1", PE = w1.aS)
+
 Harness(name = "DATA-LINK")
 Presentation(lens = "electrical")

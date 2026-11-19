@@ -69,8 +69,28 @@ pub enum Unlimited {
     Unlimited,
 }
 
-/// One way a conductor end may be finished to land here: bare if solid, in a
-/// single ferrule if fine-stranded, two in a twin ferrule.
+/// One termination type a landing names: its sizes and the parts it puts
+/// on, as the type states them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Offer {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gauge: Vec<Size>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Value>,
+}
+
+impl Offer {
+    /// Whether it is for a conductor of `size`: one with no sizes is for
+    /// any the form takes.
+    pub fn fits(&self, size: Option<&Quantity>) -> bool {
+        self.gauge.is_empty() || size.is_some_and(|q| self.gauge.iter().any(|g| g.accepts(q)))
+    }
+}
+
+/// One way a conductor end may be finished to land here, and the
+/// termination types that serve it: bare if solid, in one of the ferrules
+/// if fine-stranded, two in a twin ferrule.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Form {
@@ -82,6 +102,21 @@ pub struct Form {
     pub conductors: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gauge: Vec<Size>,
+    /// The termination types that serve it, in the order they are tried.
+    #[serde(default)]
+    pub terminations: Vec<Offer>,
+}
+
+/// The contact a connector brings to a cavity: a termination type, put on
+/// every end that lands there and billed with the connector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contact {
+    pub termination: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gauge: Vec<Size>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Value>,
 }
 
 /// What one port takes.
@@ -100,6 +135,10 @@ pub struct Landing {
     pub strip: Option<[Quantity; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<Form>,
+    /// The contact the connector brings: the port then takes a net or a
+    /// conductor, never a termination a sheet states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact: Option<Contact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
@@ -135,6 +174,13 @@ pub fn landings(design: &Design) -> Result<BTreeMap<&str, BTreeMap<String, Landi
             .find(|pin| pins.is_some_and(|pins| !pins.contains_key(*pin)))
         {
             return Err(fail(format!("port {pin} is not a port of the type")));
+        }
+        if let Some((pin, _)) =
+            (table.iter()).find(|(_, l)| l.contact.is_some() && !l.forms.is_empty())
+        {
+            return Err(fail(format!(
+                "port {pin} states the contact its connector brings and forms a sheet may state; a landing states one or the other"
+            )));
         }
         out.insert(name.as_str(), table);
     }

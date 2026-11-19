@@ -546,6 +546,34 @@ fn a_cable_is_routed_as_one_and_a_free_end_is_where_the_cable_is_placed() {
 }
 
 #[test]
+fn a_core_routed_on_its_own_has_its_flying_lead_where_its_cable_is_placed() {
+    // The splice that takes the screen is placed at a breakout of its own,
+    // so the screen parts from the cores at end a and the cable is routed
+    // core by core; every core's free end b is still where the board
+    // places the cable.
+    let design = cabled();
+    let file = json!({"units": "mm",
+        "nodes": {"X1": {"instance": "X1", "at": [0, 0]}, "PE": {"instance": "PE", "at": [0, 50]},
+            "BD": {"instance": "SP", "at": [60, 0], "label": "Drain out"},
+            "LEADS": {"instance": "W1", "at": [500, 0], "label": "Flying leads"}},
+        "segments": {"S1": {"from": "X1", "to": "BD", "length": 60},
+            "S2": {"from": "BD", "to": "LEADS", "length": 740},
+            "D": {"from": "BD", "to": "PE", "length": 100}}});
+    let (_, findings) = routed(&design, &Formboard::parse(&file.to_string()).unwrap());
+    for (carrier, said_) in [
+        ("W1/1", "W1/1 runs from X1 to LEADS through S1, S2"),
+        ("W1/2", "W1/2 runs from X1 to LEADS through S1, S2"),
+        ("W1/S", "W1/S runs from BD to LEADS through S2"),
+        ("W-D", "W-D runs from BD to PE through D"),
+    ] {
+        assert_eq!(
+            said(&findings, "route-membership", carrier),
+            (Outcome::Pass, said_.into())
+        );
+    }
+}
+
+#[test]
 fn a_harness_is_its_own_unit_and_one_without_a_board_says_so() {
     let mut design = split();
     // A harness inside the harness is laid out on its own board.

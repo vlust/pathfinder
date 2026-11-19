@@ -662,15 +662,27 @@ fn type_of(index: &Index<'_>, run: &Run) -> String {
             .collect::<Vec<_>>()
             .join(" ");
     }
-    // A generic cable says how many conductors of which size.
-    let spec = part.as_ref().and_then(|p| p.0.get("spec"));
-    let count = spec
+    // A generic cable says how many conductors of which size: its part
+    // lists its conductors, each with its gauge.
+    let conductors = part
+        .as_ref()
+        .and_then(|p| p.0.get("spec"))
         .and_then(|s| s.get("conductors"))
-        .and_then(Value::as_u64);
-    let gauge = spec.and_then(|s| s.get("gauge"));
+        .and_then(Value::as_object);
+    let count = conductors.map(|c| c.len() as u64);
+    let gauges: Vec<&Value> = conductors
+        .into_iter()
+        .flat_map(|c| c.values())
+        .filter_map(|c| c.get("gauge"))
+        .collect();
+    let gauge = gauges
+        .first()
+        .filter(|first| gauges.iter().all(|g| g == *first));
     let size =
         gauge.and_then(|g| Some(format!("{} {}", g.get("value")?, g.get("unit")?.as_str()?)));
-    if let (Some(kind), Some(count), Some(size)) = (said("kind"), count, size) {
+    if let (Some(kind), Some(count), Some(size)) =
+        (said("kind").filter(|k| k == "cable"), count, size)
+    {
         return format!("{kind} {count} × {size}");
     }
     let shown = instance

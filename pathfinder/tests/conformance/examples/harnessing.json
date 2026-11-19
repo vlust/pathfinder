@@ -70,6 +70,8 @@
     ],
     [
       "plant/POWER-BREAKOUT/S1:1",
+      "plant/POWER-BREAKOUT/S1:2",
+      "plant/POWER-BREAKOUT/S1:3",
       "plant/POWER-BREAKOUT/X1:1",
       "plant/POWER-BREAKOUT/X2:1",
       "plant/POWER-BREAKOUT/X2:2"
@@ -137,6 +139,8 @@
     ],
     [
       "plant/SPLIT-HARNESS/SP1:1",
+      "plant/SPLIT-HARNESS/SP1:2",
+      "plant/SPLIT-HARNESS/SP1:3",
       "plant/SPLIT-HARNESS/X1:1",
       "plant/SPLIT-HARNESS/X2:1",
       "plant/SPLIT-HARNESS/X3:1"

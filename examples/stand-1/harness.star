@@ -7,24 +7,39 @@ conductor runs from the connector's back to its lead; the connector only mates
 its face to its back, and a ferrule is how an end is finished, not a
 connection.
 """
-ITF = config("ITF", Interface)
-pinout = config("pinout", dict)
-conductor_map = config("conductor_map", dict)
-length = config("length", mm, default = mm(18000))
-cab = io("cab", ITF)
-jb = io("jb", ITF)
-load("@pf/generics.star", "Connector", "Cable")
-load("@pf/terminations.star", "Ferrule", "terminate")
+load("//lib/interfaces.star", "Field")
+load("@pf/generics.star", "connector")
+load("@hardware/cables.star", "din_cable")
 load("@hardware/ferrules.star", "FERRULE_05")
-X1 = Connector(name = "X1", ITF = ITF, face = cab, gender = "male", pins = pinout)
-# The cores are allocated, so their colours are stated here rather than left to
-# the module default: this harness is built to the DIN 47100 core order.
-Cable(name = "W1", ITF = ITF, A = X1, B = jb, length = length, conductor_map = conductor_map,
-    conductor_colours = {
-        "1": "WH", "2": "BN", "3": "GN", "4": "YE",
-        "5": "GY", "6": "PK", "7": "BU", "8": "RD",
-    })
-# The cores' junction-box ends are the leads, each crimped into a ferrule
-# here, where the harness is built.
-terminate(Ferrule(FERRULE_05, on = jb))
+
+cab = io(Field)
+
+# Eight conductors, numbered and coloured by DIN 47100: conductor 1 carries
+# loop_p, and on in the field's order.
+Cable8 = din_cable(8)
+w1 = Cable8("W1", length = mm(18000))
+
+# Each conductor runs from the connector's back to its lead.
+MaleConnector8 = connector(8, "male")
+X1 = MaleConnector8("X1",
+    face1 = cab.loop_p, face2 = cab.loop_n, face3 = cab.fill_out, face4 = cab.fill_ret,
+    face5 = cab.vent_out, face6 = cab.vent_ret, face7 = cab.rtd1_p, face8 = cab.rtd1_n,
+    back1 = w1.a1, back2 = w1.a2, back3 = w1.a3, back4 = w1.a4,
+    back5 = w1.a5, back6 = w1.a6, back7 = w1.a7, back8 = w1.a8)
+
+# The conductors' junction-box ends are the leads, each crimped into a ferrule
+# here, where the harness is built, and each leaving on the net the plant
+# gives its field. The ferrule is stated because JB-1's spring terminals are
+# generic: their type states no form, so nothing there could choose one.
+jb = io(Field(
+    loop_p = FERRULE_05(w1.b1),
+    loop_n = FERRULE_05(w1.b2),
+    fill_out = FERRULE_05(w1.b3),
+    fill_ret = FERRULE_05(w1.b4),
+    vent_out = FERRULE_05(w1.b5),
+    vent_ret = FERRULE_05(w1.b6),
+    rtd1_p = FERRULE_05(w1.b7),
+    rtd1_n = FERRULE_05(w1.b8),
+))
+
 Harness(name = "W-FIELD-1")

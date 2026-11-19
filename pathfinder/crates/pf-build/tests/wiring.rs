@@ -176,10 +176,10 @@ Cabinet(name = "CAB", wiring = Policy)
 fn a_net_already_wired_or_outside_a_policy_is_left_alone() {
     let body = r#"
 s = Net("s")
-k1 = Card("K1", a = s)
+w1 = Wire("W-1", colour = "BK", gauge = mm2(1))
+k1 = Card("K1", a = s, b = w1)
 Card("K2", a = s)
-k3 = Card("K3")
-Wire("W-1", a = k1.b, b = k3.a, colour = "BK", gauge = mm2(1))
+k3 = Card("K3", a = w1)
 "#;
     // No policy: nothing changes at all.
     let mut design = sheet(body, "Star()");
@@ -356,18 +356,19 @@ fn a_port_is_given_through_one_parameter_and_a_conductor_lands_on_a_free_one() {
     );
     assert!(error.diagnostic.at.contains("plant.star:"), "{error}");
 
-    // One conductor names its port, one is given the parameter: the first
-    // lands where it says, the second on the clamp still free, and the
-    // connection says the evaluator chose it.
+    // A conductor given to its port lands where it says; one given to the
+    // parameter over both clamps lands on the first, the net goes on both,
+    // and the connection says the evaluator chose it.
     let design = sheet(
         &format!(
             r#"{RAIL}
 rail = Dc24("rail")
-x1 = Bus("X1", p = rail)
-k1 = Card("K1")
-k2 = Card("K2")
-Wire("W1", a = x1.p1, b = k1.a, colour = "RD", gauge = mm2(0.75))
-Wire("W2", a = x1.p, b = k2.a, colour = "RD", gauge = mm2(0.75))
+w1 = Wire("W1", rail, colour = "RD", gauge = mm2(0.75))
+w2 = Wire("W2", rail, colour = "RD", gauge = mm2(0.75))
+x1 = Bus("X1", p1 = w1, p2 = rail)
+x2 = Bus("X2", p = w2)
+k1 = Card("K1", a = w1)
+k2 = Card("K2", a = w2)
 "#
         ),
         "Star()",
@@ -377,8 +378,23 @@ Wire("W2", a = x1.p, b = k2.a, colour = "RD", gauge = mm2(0.75))
     assert_eq!(w1.a.port(), Some("plant/X1:1"));
     assert!(!w1.aspects.contains_key("pf.chosen"));
     let w2 = connection("plant/connection:W2");
-    assert_eq!(w2.a.port(), Some("plant/X1:2"));
+    assert_eq!(w2.a.port(), Some("plant/X2:1"));
     assert_eq!(w2.aspects["pf.chosen"], serde_json::json!(["a"]));
+    let net = |id: &str| &design.ports.iter().find(|p| p.id == id).unwrap().net;
+    assert_eq!((net("plant/X2:1"), net("plant/X2:2")), (&w2.net, &w2.net));
+    // A parameter takes one value.
+    let error = evaluate_source(
+        "plant.star",
+        &format!("{PARTS}\n{RAIL}\nrail = Dc24(\"rail\")\nBus(\"X1\", p = [rail, rail])"),
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .diagnostic
+            .message
+            .contains("parameter p is given a list; it takes one value"),
+        "{error}"
+    );
 }
 
 #[test]

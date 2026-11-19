@@ -52,11 +52,12 @@ def Chain():
     """
     return {"kind": "chain"}
 
-_ENDS = ["ferrule-if-stranded", "ferrule", "bare-if-allowed"]
-
-def WiringPolicy(conductor, gauge, colour = {}, default_colour = None, strategy = None, designators = "W{n}",
-                 ends = "ferrule-if-stranded", catalogue = []):
+def WiringPolicy(conductor, gauge, colour = {}, default_colour = None, strategy = None, designators = "W{n}"):
     """How an assembly's nets are built when its sheets do not say.
+
+    It steers which conductors are derived and nothing else: how each end
+    is finished is the business of the port it lands on, its type's
+    `Landing`.
 
     An assembly takes it as `Cabinet(wiring = ...)`, and every assembly inside
     it that states none of its own follows it. `pf lock` ports the conductors it
@@ -72,17 +73,12 @@ def WiringPolicy(conductor, gauge, colour = {}, default_colour = None, strategy 
       strategy: `Star()` or `Chain()`; a star by default.
       designators: how derived conductors are named, `{n}` from 1, skipping
         names already taken.
-      ends: how an end nobody terminated is finished, among the forms its
-        landing allows: `ferrule-if-stranded` (bare if solid), `ferrule`, or
-        `bare-if-allowed`.
-      catalogue: the parts to choose from, each `{"form": ..., "gauge": ...,
-        "part": Part(...)}`; with none, nothing is terminated by rule.
 
     Examples:
 
     ```python
     ControlWiring = WiringPolicy(conductor = HookupWire, gauge = mm2(0.5),
-        colour = {"dc24v": "RD", "dc0v": "BU"}, default_colour = "WH", catalogue = FERRULES)
+        colour = {"dc24v": "RD", "dc0v": "BU"}, default_colour = "WH")
     ```
     """
     if type(conductor) != "function":
@@ -102,10 +98,6 @@ def WiringPolicy(conductor, gauge, colour = {}, default_colour = None, strategy 
         fail("default_colour is a colour code")
     if type(designators) != "string" or "{n}" not in designators:
         fail("designators must contain {n}")
-    if ends not in _ENDS:
-        fail("ends must be one of: " + ", ".join(_ENDS))
-    if type(catalogue) != "list" or not all([type(e) == "dict" and "form" in e and "part" in e for e in catalogue]):
-        fail("catalogue lists entries with a form, a gauge and a part")
     return {
         "pf": "wiring-policy",
         "conductor": described,
@@ -114,6 +106,4 @@ def WiringPolicy(conductor, gauge, colour = {}, default_colour = None, strategy 
         "default_colour": default_colour,
         "strategy": strategy if strategy != None else Star(),
         "designators": designators,
-        "ends": ends,
-        "catalogue": catalogue,
     }

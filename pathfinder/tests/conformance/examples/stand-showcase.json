@@ -135,7 +135,7 @@
       ],
       "module": "plant/CAB-1",
       "outside": [
-        "plant/W-FIELD-1/SP3:1"
+        "plant/W-FIELD-1/SP3:2"
       ]
     },
     {
@@ -553,7 +553,7 @@
     {
       "field": "auxiliary_screen",
       "inside": [
-        "plant/W-FIELD-1/SP3:1"
+        "plant/W-FIELD-1/SP3:2"
       ],
       "module": "plant/W-FIELD-1",
       "outside": [
@@ -812,7 +812,8 @@
       "plant/CAB-1/X1.S3:rail",
       "plant/JB-1/PE1:PE",
       "plant/PS-1:PE",
-      "plant/W-FIELD-1/SP3:1"
+      "plant/W-FIELD-1/SP3:1",
+      "plant/W-FIELD-1/SP3:2"
     ],
     [
       "plant/CAB-1/K2:1",

@@ -4,17 +4,19 @@ use pf_ir::Design;
 use pf_wiring::{realize, terminate};
 
 /// A clamp that takes one conductor: bare if solid, a ferrule if fine, two
-/// fine ones in a twin ferrule. A wire of either stranding, two ferrules.
+/// in a twin ferrule, in that order. A wire of either stranding.
 const PARTS: &str = r#"
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Star", "WiringPolicy")
-load("@pf/terminations.star", "Ferrule", "TwinFerrule", "land", "terminate")
+load("@pf/terminations.star", "Bare", "Ferrule", "TwinFerrule")
 
+SINGLE = Ferrule(size = mm2(0.5), length = mm(8))
+TWIN = TwinFerrule(size = mm2(0.5), length = mm(8))
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED, forms = [
-    Form("bare", stranding = "solid"),
-    Form("ferrule", stranding = "fine"),
-    Form("twin-ferrule", conductors = 2, gauge = [(mm2(0.5), mm2(1))]),
+    Form(Bare, stranding = "solid"),
+    Form(SINGLE, stranding = "fine"),
+    Form(TWIN, gauge = [(mm2(0.5), mm2(1))]),
 ])
 Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"},
     nets = [["1", "2"]], part = Part(kind = "through-terminal-block"),
@@ -24,11 +26,11 @@ Card = ComponentType("t.Card", pins = ["a", "b"],
 Wire = ConductorType("t.Wire", part = {"kind": "conductor"}, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "fine")})
-SINGLE = Part(kind = "ferrule", gauge = mm2(0.5), spec = "0.5")
-TWIN = Part(kind = "twin-ferrule", gauge = mm2(0.5), spec = "2 x 0.5")
-CATALOGUE = [{"form": "ferrule", "gauge": SINGLE["gauge"], "part": SINGLE},
-             {"form": "twin-ferrule", "gauge": TWIN["gauge"], "part": TWIN}]
-Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = "WH", catalogue = CATALOGUE)
+SolidWire = ConductorType("t.SolidWire", part = {"kind": "conductor"}, attributes = {
+    "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
+    "stranding": Attribute(str, default = "solid")})
+Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = "WH")
+Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = "WH")
 "#;
 
 fn sheet(body: &str) -> Design {
@@ -55,42 +57,47 @@ fn spec(t: &pf_aspects::Termination) -> &str {
         .unwrap_or("-")
 }
 
+fn at<'a>(all: &'a [pf_aspects::Termination], port: &str) -> Vec<&'a pf_aspects::Termination> {
+    all.iter()
+        .filter(|t| t.at.as_deref() == Some(port))
+        .collect()
+}
+
 #[test]
 fn two_ends_in_a_one_conductor_clamp_share_a_twin_ferrule_and_a_solid_end_goes_in_bare() {
     let mut design = sheet(
         r#"
 rail = Net("rail")
-X1 = Block("X1", p1 = rail)
-Wire("W1", a = X1.p1, b = Card("K1").a)
-Wire("W2", a = X1.p1, b = Card("K2").a)
-Wire("W3", a = X1.p2, b = Card("K3").a, stranding = "solid")
+w1 = Wire("W1", rail)
+w2 = Wire("W2", rail)
+w3 = Wire("W3", stranding = "solid")
+# Two ends at one point reach it as one termination over both.
+X1 = Block("X1", p1 = TWIN(w1, w2), p2 = w3)
+Card("K1", a = w1)
+Card("K2", a = w2)
+Card("K3", a = w3)
 Cabinet(name = "CAB", wiring = Policy)
 "#,
     );
     let (all, findings) = finish(&mut design);
     assert!(findings.is_empty(), "{findings:?}");
-    let at = |port: &str| {
-        all.iter()
-            .filter(|t| t.at.as_deref() == Some(port))
-            .collect::<Vec<_>>()
-    };
-    // Two ends where one is taken: the clamp's twin form takes them both.
-    let [twin] = &at("plant/X1:1")[..] else {
+    // Two ends at one point: the twin the sheet passed takes them both.
+    let [twin] = &at(&all, "plant/X1:1")[..] else {
         panic!("{all:?}")
     };
     assert_eq!(
         (twin.form.as_str(), spec(twin)),
-        ("twin-ferrule", "2 x 0.5")
+        ("twin-ferrule", "2 x 0.5 mm2")
     );
     assert_eq!(
         twin.ends,
         ["plant/connection:W1#a", "plant/connection:W2#a"]
     );
-    assert_eq!(twin.origin, "derived");
+    assert_eq!(twin.origin, "authored");
     // A fine end in a card's clamp takes a single ferrule; a solid one bare.
-    assert_eq!(spec(at("plant/K1:a")[0]), "0.5");
-    assert_eq!(at("plant/X1:2")[0].form, "bare");
-    assert_eq!(at("plant/K3:a")[0].form, "bare");
+    assert_eq!(spec(at(&all, "plant/K1:a")[0]), "0.5 mm2");
+    assert_eq!(at(&all, "plant/X1:2")[0].form, "bare");
+    assert_eq!(at(&all, "plant/K3:a")[0].form, "bare");
     // The parts are the cabinet's to build.
     assert!(all.iter().all(|t| t.assembly == "plant"), "{all:?}");
     // Each termination sits on the ends it finishes, and on no net and no
@@ -113,70 +120,147 @@ Cabinet(name = "CAB", wiring = Policy)
 }
 
 #[test]
-fn a_stated_termination_stands_and_a_wrong_or_double_one_is_a_finding() {
+fn a_termination_passed_with_an_end_is_recorded_on_it_and_stands() {
     let mut design = sheet(
         r#"
 rail = Net("rail")
-X1 = Block("X1", p1 = rail)
-k1 = Card("K1")
-k2 = Card("K2")
-w1 = Wire("W1", a = X1.p1, b = k1.a)
-Wire("W2", a = X1.p1, b = k2.a)
-# Two ends at one point as two single ferrules: the clamp takes no such form.
-land(X1.p1, Ferrule(SINGLE, to = [k1.a]), Ferrule(SINGLE, to = [k2.a]))
-# And W1's far end, finished twice.
-land(k1.a, Ferrule(SINGLE))
-terminate(Ferrule(SINGLE, ends = [k1.a, w1.b]))
+w1 = Wire("W1", rail)
+w2 = Wire("W2", rail)
+# A single ferrule on each point: stated, so it stands.
+X1 = Block("X1", p1 = SINGLE(w1), p2 = SINGLE(w2))
+k1 = Card("K1", a = Bare(w1))
+k2 = Card("K2", a = w2)
 Cabinet(name = "CAB", wiring = Policy)
 "#,
     );
     let (all, findings) = finish(&mut design);
-    // A stated termination is never replaced: X1 keeps two singles.
-    let at_x1: Vec<_> = all
-        .iter()
-        .filter(|t| t.at.as_deref() == Some("plant/X1:1"))
+    let at_x1: Vec<_> = at(&all, "plant/X1:1")
+        .into_iter()
+        .chain(at(&all, "plant/X1:2"))
         .collect();
     assert_eq!(at_x1.len(), 2);
-    assert!(at_x1.iter().all(|t| t.origin == "authored"));
-    // `to` named each wire by its far point.
-    assert_eq!(at_x1[0].ends, ["plant/connection:W1#a"]);
-    let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("plant/K1:a is not an end of a connection")),
-        "{messages:?}"
-    );
-    let double = findings
+    assert!(at_x1
         .iter()
-        .find(|f| f.message.contains("is finished twice"))
+        .all(|t| t.origin == "authored" && t.form == "ferrule"));
+    assert_eq!(at_x1[0].ends, ["plant/connection:W1#a"]);
+    assert_eq!(spec(at_x1[0]), "0.5 mm2");
+    // Recorded on the end with its part, as a policy's is.
+    let w1 = design
+        .connections
+        .iter()
+        .find(|c| c.id == "plant/connection:W1")
         .unwrap();
-    assert_eq!(double.outcome, Outcome::Fail);
-    assert!(double
-        .message
-        .starts_with("plant/connection:W1#b is finished twice"));
-    // Two ends in a single-ferrule form is not a form this clamp takes,
-    // counted per end, so it passes; a twin stated on a card is refused.
+    assert_eq!(
+        w1.aspects["terminations"]["a"],
+        serde_json::json!({"at": "plant/X1:1", "form": "ferrule", "module": "plant",
+            "origin": "authored", "parts": [{"kind": "ferrule", "gauge": {"value": 0.5, "unit": "mm2"},
+            "length": {"value": 8, "unit": "mm"}, "spec": "0.5 mm2"}]})
+    );
+    // Bare on purpose stands where the policy would have chosen a ferrule.
+    assert_eq!(at(&all, "plant/K1:a")[0].form, "bare");
+    assert_eq!(at(&all, "plant/K1:a")[0].origin, "authored");
+    assert_eq!(at(&all, "plant/K2:a")[0].origin, "derived");
+    // A ferrule of one end each is a form the clamp takes.
+    assert!(
+        !findings.iter().any(|f| f.check == "termination"),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_termination_on_a_net_finishes_whatever_the_policy_derives_to_the_port() {
+    // The policy's wire is solid, so it would choose bare; the stated
+    // ferrule is not replaced.
     let mut design = sheet(
         r#"
-k1 = Card("K1")
-Wire("W1", a = k1.a, b = Card("K2").a)
-land(k1.a, TwinFerrule(TWIN))
-Cabinet(name = "CAB", wiring = Policy)
+rail = Net("rail")
+X1 = Block("X1", p1 = SINGLE(rail))
+Card("K1", a = rail)
+Cabinet(name = "CAB", wiring = Solid)
 "#,
     );
-    let (_, findings) = finish(&mut design);
-    assert!(findings
-        .iter()
-        .all(|f| f.message != "plant/K1:a takes no twin-ferrule of 1 end"));
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    let [stated] = &at(&all, "plant/X1:1")[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(
+        (stated.form.as_str(), stated.origin.as_str(), spec(stated)),
+        ("ferrule", "authored", "0.5 mm2")
+    );
+    assert_eq!(stated.ends, ["plant/connection:W1#a"]);
+    let [chosen] = &at(&all, "plant/K1:a")[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(
+        (chosen.form.as_str(), chosen.origin.as_str()),
+        ("bare", "derived")
+    );
+}
+
+#[test]
+fn a_twin_ferrule_on_a_net_takes_the_two_conductors_derived_there_and_counts_otherwise() {
+    let two = |cards: &str| {
+        let mut design = sheet(&format!(
+            "rail = Net(\"rail\")\nX1 = Block(\"X1\", p1 = TWIN(rail))\n{cards}Cabinet(name = \"CAB\", wiring = Policy)\n"
+        ));
+        finish(&mut design)
+    };
+    let (all, findings) = two("Card(\"K1\", a = rail)\nCard(\"K2\", a = rail)\n");
+    assert!(findings.is_empty(), "{findings:?}");
+    let [twin] = &at(&all, "plant/X1:1")[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(
+        (twin.form.as_str(), twin.origin.as_str(), twin.ends.len()),
+        ("twin-ferrule", "authored", 2)
+    );
+    // The bill counts one part for the two ends.
+    assert_eq!(twin.parts.len(), 1);
+    // One the policy derives, or three leads from three harnesses.
+    let three = || {
+        let root = std::env::temp_dir().join(format!("pf-three-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("parts.star"), PARTS).unwrap();
+        std::fs::write(
+            root.join("harness.star"),
+            "load('parts.star', 'Wire', 'Card')\nl = Wire('L')\nCard('K', a = l)\nend = io(l)\nHarness()\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("plant.star"),
+            "load('parts.star', 'Block', 'TWIN')\nH = Module('harness.star')\npoint = Net('x')\n\
+             H('H1', end = point)\nH('H2', end = point)\nH('H3', end = point)\n\
+             X1 = Block('X1', p1 = TWIN(point))\nSkid(name = 'PLANT')\n",
+        )
+        .unwrap();
+        let mut design = pf_eval::evaluate(&root.join("plant.star")).unwrap().design;
+        let findings = finish(&mut design).1;
+        std::fs::remove_dir_all(root).unwrap();
+        findings
+    };
+    for (findings, count) in [
+        (two("Card(\"K1\", a = rail)\n").1, "1 arrives"),
+        (three(), "3 arrive"),
+    ] {
+        let found = findings
+            .iter()
+            .find(|f| f.message.contains("is to take one twin-ferrule of 2 ends"))
+            .unwrap_or_else(|| panic!("{findings:?}"));
+        assert!(found.message.ends_with(count), "{}", found.message);
+        assert_eq!(found.outcome, Outcome::Fail);
+    }
 }
 
 #[test]
 fn an_end_nothing_finishes_is_reported_and_a_missing_part_says_which() {
-    // No catalogue entry for 1.5 mm2: the end is left, with the reason.
+    // The port's ferrule form names no ferrule for 1.5 mm2: the end is
+    // left, with the reason.
     let mut design = sheet(
         r#"
-Wire("W1", a = Card("K1").a, b = Card("K2").a, gauge = mm2(1.5))
+w1 = Wire("W1", gauge = mm2(1.5))
+Card("K1", a = w1)
+Card("K2", a = w1)
 Cabinet(name = "CAB", wiring = Policy)
 "#,
     );
@@ -186,17 +270,35 @@ Cabinet(name = "CAB", wiring = Policy)
     assert_eq!(
         messages,
         [
-            "plant/connection:W1#a lands on plant/K1:a and is not finished: the catalogue has no ferrule for 1.5 mm2",
-            "plant/connection:W1#b lands on plant/K2:a and is not finished: the catalogue has no ferrule for 1.5 mm2",
+            "plant/connection:W1#a lands on plant/K1:a and is not finished: the port takes 1 fine end of 1.5 mm2 in a ferrule, and names no ferrule for 1.5 mm2: its ferrules are for 0.5 mm2",
+            "plant/connection:W1#b lands on plant/K2:a and is not finished: the port takes 1 fine end of 1.5 mm2 in a ferrule, and names no ferrule for 1.5 mm2: its ferrules are for 0.5 mm2",
         ]
     );
     assert!(findings
         .iter()
         .all(|f| f.check == "termination" && f.outcome == Outcome::Insufficient));
 
-    // Without a policy nothing is terminated by rule, and an end on a port
-    // that states what it takes is still an open question.
-    let mut design = sheet("Wire(\"W1\", a = Card(\"K1\").a, b = Card(\"K2\").a)");
+    // No policy is asked: with none, the port finishes the end as its type
+    // states, a fine 0.5 mm2 end in the ferrule it names.
+    let mut design = sheet("w1 = Wire(\"W1\")\nCard(\"K1\", a = w1)\nCard(\"K2\", a = w1)");
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    assert_eq!(
+        all.iter()
+            .map(|t| (t.form.as_str(), spec(t), t.origin.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("ferrule", "0.5 mm2", "derived"),
+            ("ferrule", "0.5 mm2", "derived")
+        ]
+    );
+
+    // A port whose landing states no form leaves the end to the sheet, and
+    // says that nothing does.
+    let mut design = sheet(
+        "Lands = ComponentType(\"t.Lands\", pins = [\"a\"], landing = {\"a\": Landing()})\n\
+         w1 = Wire(\"W1\")\nLands(\"K1\", a = w1)\nLands(\"K2\", a = w1)",
+    );
     let (all, findings) = finish(&mut design);
     assert!(all.is_empty());
     assert_eq!(
@@ -206,45 +308,10 @@ Cabinet(name = "CAB", wiring = Policy)
 }
 
 #[test]
-fn a_harness_lead_and_a_cabinet_wire_in_one_ferrule_are_billed_to_the_cabinet() {
-    // The lead belongs to the harness, the wire to the
-    // cabinet, and the twin ferrule joining them to the cabinet that has both
-    // in hand. A lead's own ferrule is the harness's.
-    let root = std::env::temp_dir().join(format!("pf-term-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("parts.star"), PARTS).unwrap();
-    std::fs::write(
-        root.join("harness.star"),
-        "load('parts.star', 'Wire', 'Card')\nend = io(Net)\nWire('L3', a = Card('K').a, b = end)\nHarness(name = 'H1')\n",
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("plant.star"),
-        "load('parts.star', 'Wire', 'Card', 'Block', 'TwinFerrule', 'TWIN', 'land')\nH = Module('harness.star')\npoint = Net('x3')\nH('H1', end = point)\nX1 = Block('X1', p1 = point)\nWire('WL1', a = X1.p1, b = Card('P1').a)\nland(X1.p1, TwinFerrule(TWIN))\nSkid(name = 'PLANT')\n",
-    )
-    .unwrap();
-    let design = pf_eval::evaluate(&root.join("plant.star"));
-    let mut design = design.unwrap_or_else(|e| panic!("{e}")).design;
-    let (all, findings) = finish(&mut design);
-    let twin = all.iter().find(|t| t.form == "twin-ferrule").unwrap();
-    assert_eq!(
-        twin.ends,
-        ["plant/H1/connection:L3#b", "plant/connection:WL1#a"]
-    );
-    assert_eq!(twin.assembly, "plant");
-    assert!(
-        !findings
-            .iter()
-            .any(|f| f.check == "termination" && f.outcome == Outcome::Fail),
-        "{findings:?}"
-    );
-}
-
-#[test]
-fn a_locked_termination_is_kept_and_a_catalogue_change_is_a_finding() {
+fn a_locked_termination_is_kept_and_a_change_to_the_ports_type_is_a_finding() {
     use pf_wiring::{lock_of, realize_locked, terminate_locked};
     use std::collections::BTreeMap;
-    let body = "Wire(\"W1\", a = Card(\"K1\").a, b = Card(\"K2\").a)\nCabinet(name = \"CAB\", wiring = Policy)";
+    let body = "w1 = Wire(\"W1\")\nCard(\"K1\", a = w1)\nCard(\"K2\", a = w1)\nCabinet(name = \"CAB\", wiring = Policy)";
     let mut design = sheet(body);
     finish(&mut design);
     let lock = lock_of(&design, "plant");
@@ -254,10 +321,10 @@ fn a_locked_termination_is_kept_and_a_catalogue_change_is_a_finding() {
         "plant".to_owned(),
         ("plant.wiring.lock.json".to_owned(), lock),
     )]);
-    // The catalogue's single ferrule is now another product.
-    let changed = format!("{PARTS}\nSINGLE2 = Part(kind = \"ferrule\", gauge = mm2(0.5), spec = \"0.5 new\")\n\
-        Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = \"WH\", \
-        catalogue = [{{\"form\": \"ferrule\", \"gauge\": SINGLE2[\"gauge\"], \"part\": SINGLE2}}])\n{body}");
+    // The card's type now names another product for its ferrule.
+    let changed = format!("{PARTS}\nNEW = Ferrule(size = mm2(0.5), length = mm(8), mpn = \"F-NEW\")\n\
+        point = Landing(gauge = [(mm2(0.25), mm2(4))], forms = [Form(Bare, stranding = \"solid\"), Form(NEW, stranding = \"fine\")])\n\
+        Card = ComponentType(\"t.Card\", pins = [\"a\", \"b\"], landing = {{\"a\": point, \"b\": point}})\n{body}");
     let mut again = evaluate_source("plant.star", &changed).unwrap().design;
     realize_locked(&mut again, &BTreeMap::new(), &locks).unwrap();
     let wires = conductors(&again).unwrap();
@@ -270,14 +337,123 @@ fn a_locked_termination_is_kept_and_a_catalogue_change_is_a_finding() {
     assert_eq!(
         drift,
         [
-            "K1:a is locked as a ferrule; the rule now chooses a ferrule (0.5 new)",
-            "K2:a is locked as a ferrule; the rule now chooses a ferrule (0.5 new)",
+            "K1:a is locked as a ferrule; the rule now chooses a ferrule (F-NEW)",
+            "K2:a is locked as a ferrule; the rule now chooses a ferrule (F-NEW)",
         ]
     );
     // What was built stays: the locked part, as input.
     let all = terminations(&again, &wires).unwrap();
     assert!(
-        all.iter().all(|t| t.origin == "input" && spec(t) == "0.5"),
+        all.iter()
+            .all(|t| t.origin == "input" && spec(t) == "0.5 mm2"),
         "{all:?}"
     );
+}
+
+#[test]
+fn a_conductor_passed_alone_gets_the_first_form_that_takes_it() {
+    // A ferrule where one is for its size, else the next form: a 24 AWG end
+    // goes in bare, since no ferrule here is for an AWG size.
+    let mut design = sheet(
+        r#"
+Thin = ConductorType("t.Thin", part = {"kind": "conductor"}, attributes = {
+    "gauge": Attribute(awg, default = awg(24)), "stranding": Attribute(str, default = "fine")})
+plug = Landing(gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))], forms = [
+    Form(Bare, stranding = "solid"),
+    Form(SINGLE, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
+    Form(Bare, stranding = "fine", gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))]),
+])
+Plug = ComponentType("t.Plug", pins = ["a", "b"], landing = {"a": plug, "b": plug})
+w1 = Wire("W1")
+w2 = Thin("W2")
+Plug("X1", a = w1, b = w2)
+Plug("X2", a = w1, b = w2)
+"#,
+    );
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    let on = |port: &str| {
+        let found = at(&all, port);
+        assert_eq!(found.len(), 1, "{port}");
+        (
+            found[0].form.as_str(),
+            spec(found[0]),
+            found[0].origin.as_str(),
+        )
+    };
+    assert_eq!(on("plant/X1:a"), ("ferrule", "0.5 mm2", "derived"));
+    assert_eq!(on("plant/X1:b"), ("bare", "-", "derived"));
+    // A termination the sheet states wins where the port takes it.
+    let mut design = sheet("w1 = Wire(\"W1\")\nCard(\"K1\", a = Bare(w1))\nCard(\"K2\", a = w1)");
+    let (all, _) = finish(&mut design);
+    assert_eq!(
+        at(&all, "plant/K1:a")
+            .iter()
+            .map(|t| (t.form.as_str(), t.origin.as_str()))
+            .collect::<Vec<_>>(),
+        [("bare", "authored")]
+    );
+    assert_eq!(at(&all, "plant/K2:a")[0].form, "ferrule");
+}
+
+#[test]
+fn a_contact_the_connector_brings_goes_on_every_end_and_on_the_connectors_bill() {
+    let mut design = sheet(
+        r#"
+load("@pf/terminations.star", "Crimp")
+CONTACT = Crimp(Part(kind = "contact", mpn = "C-1"), gauge = [mm2(0.5)])
+Housing = ComponentType("t.Housing", pins = ["c1", "c2"],
+    landing = {"c1": Landing(contact = CONTACT), "c2": Landing(contact = CONTACT)})
+w1 = Wire("W1")
+w2 = Wire("W2")
+Housing("X1", c1 = w1, c2 = w2)
+Card("K1", a = w1)
+Card("K2", a = w2)
+"#,
+    );
+    let (all, findings) = finish(&mut design);
+    assert!(findings.is_empty(), "{findings:?}");
+    for port in ["plant/X1:c1", "plant/X1:c2"] {
+        let found = at(&all, port);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (
+                found[0].form.as_str(),
+                found[0].parts[0]["mpn"].as_str(),
+                found[0].origin.as_str(),
+                found[0].brought
+            ),
+            ("crimp", Some("C-1"), "derived", true)
+        );
+    }
+    // The cards' ends are the conductors' business, and take a ferrule.
+    assert!(at(&all, "plant/K1:a")
+        .iter()
+        .all(|t| !t.brought && t.form == "ferrule"));
+}
+
+#[test]
+fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
+    let body = "n = Net(\"n\")\nCard(\"K1\", a = n)\nCard(\"K2\", a = n)";
+    let mut design = sheet(body);
+    let (_, findings) = finish(&mut design);
+    let unbuilt: Vec<&str> = (findings.iter())
+        .filter(|f| f.id.ends_with("#unbuilt"))
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(
+        unbuilt,
+        [
+            "plant/K1:a takes a conductor and is on plant/net:n, and no conductor lands on that net: nothing builds it",
+            "plant/K2:a takes a conductor and is on plant/net:n, and no conductor lands on that net: nothing builds it",
+        ]
+    );
+    // In a cabinet the wiring policy derives the conductor first.
+    let mut design = sheet(&format!("{body}\nCabinet(name = \"CAB\", wiring = Policy)"));
+    let (all, findings) = finish(&mut design);
+    assert!(
+        !findings.iter().any(|f| f.id.ends_with("#unbuilt")),
+        "{findings:?}"
+    );
+    assert_eq!(all.len(), 2);
 }

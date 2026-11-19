@@ -1,5 +1,12 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
 load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
+load("@pf/specs.star", "Landing")
+
+# The field devices here are generic, with no datasheet behind them: a
+# conductor lands on their terminals, and nothing says how it ends there, so
+# their landing states no form. A sheet states the termination, or a
+# finding says that nothing does.
+_GENERIC = Landing(source = "generic: no datasheet behind it")
 load("@pf/symbols.star", "SolenoidValve", "Coil", "tank", "HandValve", "Regulator", "Supply", "Vent",
      "Transmitter", "LoopSource", "Rtd", "Well")
 
@@ -20,6 +27,7 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     pins = ["A1", "A2"], ports = ["a", "b"],
     part = Part(kind = "solenoid-valve", normally = "closed"),
     symbol = {"fluidic": SolenoidValve, "electrical": Coil},
+    landing = {"A1": _GENERIC, "A2": _GENERIC},
     doc = """Normally closed solenoid valve, energize to open.
 
     Ports a and b are the process line; A1 and A2 are the 24 V coil. The
@@ -29,7 +37,7 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     """)
 VentBoundary = ComponentType("hardware.VentBoundary", ports = ["port"], symbol = Vent)
 LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": "1", "b": "2"},
-    part = Part(kind = "limit-switch"),
+    part = Part(kind = "limit-switch"), landing = {"1": _GENERIC, "2": _GENERIC},
     doc = """Two-wire position switch reporting that a valve has reached an end position.
 
     It declares no continuity. An open switch joins nothing, so a drawing may
@@ -37,9 +45,11 @@ LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": "1", "b": "2"},
     for, and a state, which the design does not know.
     """)
 PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"p": "1", "n": "2"}, ports = ["process"],
-    part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource})
+    part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource},
+    landing = {"1": _GENERIC, "2": _GENERIC})
 Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"p": "1", "n": "2"}, ports = ["well"],
     part = Part(kind = "Pt100-probe"), symbol = {"electrical": Rtd, "fluidic": Well},
+    landing = {"1": _GENERIC, "2": _GENERIC},
     doc = "Temperature measurement at the tank well.")
 def tank_type(wells):
     if wells < 1 or wells > 8:

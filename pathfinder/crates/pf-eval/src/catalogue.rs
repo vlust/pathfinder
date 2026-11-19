@@ -6,7 +6,8 @@
 //! name is read for what it is: a constructor that can describe itself
 //! (`describe = True`, as every `ComponentType` and `CableType` constructor
 //! can) is a component, a conductor or a cable; a `Module(...)` is a module;
-//! an `interface(...)` an interface; a record with a `kind` a part. A sheet
+//! an `interface(...)` an interface; a `Termination(...)` type a
+//! termination; a record with a `kind` a part. A sheet
 //! in a library, one that declares `config` or `io`, is itself a module.
 //! Anything else, a helper function or a table, is not a type.
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use starlark::values::{OwnedFrozenValue, ValueLike};
 use crate::build::Build;
 use crate::interfaces::InterfaceValue;
 use crate::modules::ModuleCallable;
+use crate::terminations::TerminationType;
 use crate::{absolute, docs, library_roots, module_docstring, standard_root};
 use crate::{EvalError, EvaluateOptions, ModuleRoots, Store};
 
@@ -35,6 +37,7 @@ pub enum Kind {
     Module,
     Interface,
     Part,
+    Termination,
 }
 
 impl Kind {
@@ -46,6 +49,7 @@ impl Kind {
             Kind::Module => "module",
             Kind::Interface => "interface",
             Kind::Part => "part",
+            Kind::Termination => "termination",
         }
     }
 }
@@ -322,6 +326,18 @@ fn classify(value: &OwnedFrozenValue) -> Option<(Kind, Option<String>)> {
     }
     if live.downcast_ref::<InterfaceValue>().is_some() {
         return Some((Kind::Interface, None));
+    }
+    if let Some(termination) = live.downcast_ref::<TerminationType>() {
+        let doc = (termination.doc.as_deref())
+            .or_else(|| {
+                termination
+                    .parts
+                    .first()
+                    .and_then(|p| p.get("spec"))
+                    .and_then(|s| s.as_str())
+            })
+            .and_then(first_line);
+        return Some((Kind::Termination, doc));
     }
     if let DocItem::Member(DocMember::Function(function)) = live.documentation() {
         // A type constructor describes itself; any other function is no type.

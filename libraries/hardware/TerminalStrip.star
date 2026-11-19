@@ -12,8 +12,8 @@ assigned = allocation(ITF.fields, positions)
 n = config("n", int, default = len(ITF.fields))
 available = [str(i + 1) for i in range(n)]
 _capacity = None if all([p in available for p in assigned.values()]) else fail("terminal position outside strip capacity")
-a = io("a", ITF)
-b = io("b", ITF)
+a = io(ITF)
+b = io(ITF)
 Presentation(kind = "terminal strip", lens = "electrical")
 
 used = {assigned[f]: SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields}

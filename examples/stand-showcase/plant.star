@@ -15,14 +15,12 @@ circuit is wired through to JB-1 as a spare.
 Field instruments, the enclosures and the actuator cable are generic. PLC
 logic, EtherCAT order and strain relief are outside this example.
 """
-load("@pf/generics.star", "Cable")
-load("@pf/terminations.star", "Ferrule", "terminate")
-load("@hardware/ferrules.star", "FERRULE_05")
+load("@hardware/cables.star", "TwoCore05")
 load("@hardware/electrical.star", "ControlSupply")
 load("@hardware/process.star", "GasSupply", "IsolationValve", "LimitSwitch", "NormallyClosedSolenoid",
      "PressureRegulator", "PressureTransmitter", "Pt100Probe", "Tube", "VentBoundary", "tank_type")
 load("@hardware/mechanical.star", "Frame")
-load("//lib/interfaces.star", "Dc24V", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
+load("//lib/interfaces.star", "Dc24V", "DigitalIn24V", "DigitalOut24V", "Field", "Four", "Loop420", "Rtd2Wire")
 
 CabinetModule = Module("cabinet.star")
 JunctionBox = Module("junction.star")
@@ -37,54 +35,65 @@ pressure = Loop420("pressure")
 temperature = Rtd2Wire("rtd1")
 position = DigitalIn24V("fill_position")
 
-# --- Process -------------------------------------------------------------------
-gn2 = GasSupply("GN2-SUPPLY", pressure = bar(200))
-hv = IsolationValve("HV-001")
-reg = PressureRegulator("PR-100", outlet_pressure = bar(30))
-fv = NormallyClosedSolenoid("FV-201",
-    A1 = fill.out, A2 = fill.ret, tag = "FV-201", purpose = "fills the tank")
-tank = Tank("TK-100", N2 = Line("tank_pressure"),
-    well1 = Line("tank_well1"), well2 = Line("tank_well2"), volume_l = 50)
-vv = NormallyClosedSolenoid("VV-202",
-    A1 = vent_coil.out, A2 = vent_coil.ret, tag = "VV-202", purpose = "vents the tank")
-vent = VentBoundary("VENT")
+# --- Field cables, each from its instrument to JB-1 ---------------------------
+# Each conductor is a span of its circuit's net; end a is at the instrument,
+# end b at JB-1.
+w101 = TwoCore05("W101", c1 = temperature.p, c2 = temperature.n, length = mm(2500))
+w102 = TwoCore05("W102", c1 = pressure.p, c2 = pressure.n, length = mm(2000))
+w103 = TwoCore05("W103", c1 = fill.out, c2 = fill.ret, length = mm(2000))
+w104 = TwoCore05("W104", c1 = vent_coil.out, c2 = vent_coil.ret, length = mm(3000))
+w106 = TwoCore05("W106", c1 = position.feed, c2 = position.sig, length = mm(2100))
 
-Tube("L-001", a = gn2.port, b = hv.a, length = mm(1500), pn = bar(250))
-Tube("L-002", a = hv.b, b = reg.inlet, length = mm(400), pn = bar(250))
-Tube("L-003", a = reg.outlet, b = fv.a, length = mm(600), pn = bar(40))
-Tube("L-004", a = fv.b, b = tank.N1, length = mm(800), pn = bar(40))
-Tube("L-005", a = tank.N4, b = vv.a, length = mm(500), pn = bar(40))
-Tube("L-006", a = vv.b, b = vent.port, length = mm(3000), pn = bar(40), dn = DN(10))
+# --- Process -------------------------------------------------------------------
+l001 = Tube("L-001", length = mm(1500), pn = bar(250))
+l002 = Tube("L-002", length = mm(400), pn = bar(250))
+l003 = Tube("L-003", length = mm(600), pn = bar(40))
+l004 = Tube("L-004", length = mm(800), pn = bar(40))
+l005 = Tube("L-005", length = mm(500), pn = bar(40))
+l006 = Tube("L-006", length = mm(3000), pn = bar(40), dn = DN(10))
+
+gn2 = GasSupply("GN2-SUPPLY", port = l001, pressure = bar(200))
+hv = IsolationValve("HV-001", a = l001, b = l002)
+reg = PressureRegulator("PR-100", inlet = l002, outlet = l003, outlet_pressure = bar(30))
+fv = NormallyClosedSolenoid("FV-201", a = l003, b = l004,
+    A1 = w103.a1, A2 = w103.a2, tag = "FV-201", purpose = "fills the tank")
+tank = Tank("TK-100", N1 = l004, N4 = l005, N2 = Line("tank_pressure"),
+    well1 = Line("tank_well1"), well2 = Line("tank_well2"), volume_l = 50)
+vv = NormallyClosedSolenoid("VV-202", a = l005, b = l006,
+    A1 = w104.a1, A2 = w104.a2, tag = "VV-202", purpose = "vents the tank")
+vent = VentBoundary("VENT", port = l006)
 
 # --- Instruments ---------------------------------------------------------------
-PressureTransmitter("PT-101", process = tank.N2, p = pressure.p, n = pressure.n, tag = "PT-101",
+PressureTransmitter("PT-101", process = tank.N2, p = w102.a1, n = w102.a2, tag = "PT-101",
     purpose = "tank pressure")
-Pt100Probe("TT-101", p = temperature.p, n = temperature.n, well = tank.well1, tag = "TT-101",
+Pt100Probe("TT-101", p = w101.a1, n = w101.a2, well = tank.well1, tag = "TT-101",
     purpose = "tank temperature")
-LimitSwitch("ZS-201", a = position.feed, b = position.sig, tag = "ZS-201",
+LimitSwitch("ZS-201", a = w106.a1, b = w106.a2, tag = "ZS-201",
     purpose = "fill valve open feedback")
 
 # --- Control -------------------------------------------------------------------
-ControlSupply("PS-1", p = supply.p, n = supply.n, pe = supply.pe, purpose = "external 24 V DC supply")
-cab = CabinetModule(name = "CAB-1", supply = supply)
-jb = JunctionBox(name = "JB-1")
-FieldHarness(name = "W-FIELD-1", analog = cab.analog, actuators = cab.actuators,
-    auxiliary = cab.auxiliary, analog_screen = cab.analog_screen,
-    auxiliary_screen = cab.auxiliary_screen, jb = jb.field, jb_earth = jb.earth)
+# The nets the cabinet, the harness and the junction box share: this sheet
+# makes them and passes each to every module on it.
+analog = Four("analog")
+actuators = Four("actuators")
+auxiliary = Four("auxiliary")
+analog_screen = Net("analog_screen")
+auxiliary_screen = Net("auxiliary_screen")
+field = Field("field")
+jb_earth = Net("jb_earth")
 
-# --- Field cables, JB-1 to each instrument ------------------------------------
-Cable(name = "W101", ITF = Rtd2Wire, A = temperature, B = jb.temperature,
-    conductor_map = {"p": "1", "n": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2500))
-Cable(name = "W102", ITF = Loop420, A = pressure, B = jb.pressure,
-    conductor_map = {"p": "1", "n": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2000))
-Cable(name = "W103", ITF = DigitalOut24V, A = fill, B = jb.fill,
-    conductor_map = {"out": "1", "ret": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2000))
-Cable(name = "W104", ITF = DigitalOut24V, A = vent_coil, B = jb.vent,
-    conductor_map = {"out": "1", "ret": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(3000))
-Cable(name = "W106", ITF = DigitalIn24V, A = position, B = jb.position,
-    conductor_map = {"feed": "1", "sig": "2"}, conductor_colours = {"1": "WH", "2": "BN"}, length = mm(2100))
-# Each core lands at JB-1 in a ferrule.
-terminate(Ferrule(FERRULE_05, on = [jb.temperature, jb.pressure, jb.fill, jb.vent, jb.position]))
+ControlSupply("PS-1", p = supply.p, n = supply.n, pe = supply.pe, purpose = "external 24 V DC supply")
+CabinetModule(name = "CAB-1", supply = supply, analog = analog, actuators = actuators, auxiliary = auxiliary,
+    analog_screen = analog_screen, auxiliary_screen = auxiliary_screen)
+# Each field cable's conductors land at JB-1 in a ferrule.
+JunctionBox(name = "JB-1", field = field, earth = jb_earth,
+    temperature = Rtd2Wire(p = w101.b1, n = w101.b2),
+    pressure = Loop420(p = w102.b1, n = w102.b2),
+    fill = DigitalOut24V(out = w103.b1, ret = w103.b2),
+    vent = DigitalOut24V(out = w104.b1, ret = w104.b2),
+    position = DigitalIn24V(feed = w106.b1, sig = w106.b2))
+FieldHarness(name = "W-FIELD-1", analog = analog, actuators = actuators, auxiliary = auxiliary,
+    analog_screen = analog_screen, auxiliary_screen = auxiliary_screen, jb = field, jb_earth = jb_earth)
 
 Frame("FRAME")
 

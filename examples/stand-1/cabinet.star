@@ -3,20 +3,30 @@
 Field circuits arrive on connector X10, cross terminal strip X1, and continue
 to the card pins. Each crossing keeps two named connections at one node.
 """
+load("//lib/interfaces.star", "Field")
+load("@pf/generics.star", "connector")
 load("@hardware/electrical.star", "CurrentInput", "DigitalOutput", "rtd_input")
 load("@hardware/mechanical.star", "CabinetEnclosure")
-ITF = config("ITF", Interface)
-pinout = config("pinout", dict)
-positions = config("positions", dict)
-n_terminals = config("n_terminals", int, default = len(ITF.fields))
-_allocation = None if n_terminals >= len(ITF.fields) else fail("X1 has %d terminals, allocation needs %d" % (n_terminals, len(ITF.fields)))
-x10 = io("x10", ITF)
-load("@pf/generics.star", "Connector")
-Strip = Module("@hardware/TerminalStrip.star")
-back = ITF("back")
-card = ITF("card")
-X10 = Connector(name = "X10", ITF = ITF, face = x10, back = back, gender = "female", pins = pinout)
-Strip(name = "X1", ITF = ITF, a = back, b = card, n = n_terminals, positions = positions)
+
+x10 = io(Field)
+
+# The nets behind the wall connector, and those from the strip to the cards.
+back = Field("back")
+card = Field("card")
+
+# The wall connector: each circuit on the contact its harness plug mates.
+FemaleConnector8 = connector(8, "female")
+X10 = FemaleConnector8("X10",
+    face1 = x10.loop_p, face2 = x10.loop_n, face3 = x10.fill_out, face4 = x10.fill_ret,
+    face5 = x10.vent_out, face6 = x10.vent_ret, face7 = x10.rtd1_p, face8 = x10.rtd1_n,
+    back1 = back.loop_p, back2 = back.loop_n, back3 = back.fill_out, back4 = back.fill_ret,
+    back5 = back.vent_out, back6 = back.vent_ret, back7 = back.rtd1_p, back8 = back.rtd1_n)
+
+# Terminal strip X1, between the connector and the cards.
+Strip = Module("strip.star")
+Strip(name = "X1", a = back, b = card)
+
+# The IO cards.
 RtdInput = rtd_input(1)
 RtdInput("A_RTD", ch1_p = card.rtd1_p, ch1_n = card.rtd1_n)
 CurrentInput("A_AI", p = card.loop_p, n = card.loop_n)

@@ -13,14 +13,15 @@ load("@hardware/electrical.star", "EarthStud")
 load("//lib/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Field", "Loop420", "Rtd2Wire")
 load("//lib/policies.star", "Layout")
 
-field = io("field", Field)
-temperature = io("temperature", Rtd2Wire)
-temperature2 = io("temperature2", Rtd2Wire)
-pressure = io("pressure", Loop420)
-fill = io("fill", DigitalOut24V)
-vent = io("vent", DigitalOut24V)
-position = io("position", DigitalIn24V)
-earth = io("earth", Net)
+field = io(Field)
+temperature = io(Rtd2Wire)
+# The spare RTD channel: nothing outside is on it yet.
+temperature2 = io(Rtd2Wire, optional = True)
+pressure = io(Loop420)
+fill = io(DigitalOut24V)
+vent = io(DigitalOut24V)
+position = io(DigitalIn24V)
+earth = io(Net)
 
 Presentation(kind = "junction box", lens = "electrical")
 

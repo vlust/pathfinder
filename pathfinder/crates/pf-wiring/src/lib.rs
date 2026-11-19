@@ -43,26 +43,9 @@ enum Strategy {
 mod terminate;
 pub use terminate::{terminate, terminate_locked};
 
-/// One part a policy may choose: the form it serves and the conductor size.
-#[derive(Debug, Clone, Deserialize)]
-struct Entry {
-    form: String,
-    #[serde(default)]
-    gauge: Option<Value>,
-    part: Value,
-}
-
-fn ferrule_if_stranded() -> String {
-    "ferrule-if-stranded".into()
-}
-
 /// The `wiring` aspect, as `WiringPolicy(...)` writes it.
 #[derive(Debug, Clone, Deserialize)]
 struct Policy {
-    #[serde(default = "ferrule_if_stranded")]
-    ends: String,
-    #[serde(default)]
-    catalogue: Vec<Entry>,
     conductor: Described,
     gauge: Value,
     #[serde(default)]
@@ -97,8 +80,9 @@ pub struct LockedConductor {
 #[serde(deny_unknown_fields)]
 pub struct Lock {
     pub conductors: Vec<LockedConductor>,
-    /// How each derived conductor's ends were finished: a catalogue that would now
-    /// pick another part is a finding, never a new part on the shop floor.
+    /// How each derived conductor's ends were finished: a port type that
+    /// would now choose another part is a finding, never a new part on the
+    /// shop floor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub terminations: Vec<LockedTermination>,
 }
@@ -357,6 +341,18 @@ pub fn realize_locked(
             .and_then(|table| table.get(&port.name))
             .map_or(0, |landing| landing.conductors)
     };
+    // A port where a sheet stated a termination on the net that takes
+    // several ends, a twin ferrule: it takes that many conductors.
+    let mut stated: BTreeMap<String, usize> = BTreeMap::new();
+    for instance in &design.instances {
+        if let Some(list) = aspect::<pf_aspects::Terminations>(instance, "terminations")? {
+            for entry in list.0 {
+                if let Some(n) = entry.conductors {
+                    stated.insert(entry.at, n);
+                }
+            }
+        }
+    }
     let io_nets: BTreeSet<&str> = (design.instances.iter())
         .flat_map(|i| i.io.values().map(String::as_str))
         .collect();
@@ -465,6 +461,7 @@ pub fn realize_locked(
         // The free points of each group, in port order: its ports on this net
         // that take a conductor and have none yet. A port of the group on no
         // net is not one: only a sheet puts a port on a net.
+        // A port stated to take a twin is two points.
         let free = |g: usize| -> Vec<String> {
             (groups[g].ports.iter())
                 .filter(|id| !used.contains(*id))
@@ -472,7 +469,9 @@ pub fn realize_locked(
                     let port = design.ports.iter().find(|p| p.id == **id).unwrap();
                     port.net == net.id && takes(port) > 0
                 })
-                .cloned()
+                .flat_map(|id| {
+                    std::iter::repeat_n(id.clone(), stated.get(id).copied().unwrap_or(1))
+                })
                 .collect()
         };
         let points: Vec<Vec<String>> = order.iter().map(|&g| free(g)).collect();

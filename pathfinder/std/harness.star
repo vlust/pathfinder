@@ -65,30 +65,40 @@ def _single(type_name, conductor, part, datasheet, doc):
         attributes = {"length": Attribute(mm, required = True)} | fixed,
         part = part, datasheet = datasheet, doc = doc)
 
-    def instantiate(name, length = None, tag = None, a = None, b = None, describe = False):
+    def instantiate(name, net = None, length = None, tag = None, describe = False):
         if describe:
             return Constructor(name, describe = True)
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
-        return Constructor(name, a = a, b = b, length = length, tag = tag)
+        return Constructor(name, net, length = length, tag = tag)
 
     return instantiate
 
-def cable(name, conductors, length, ends_a = {}, ends_b = {}, record = None, part = {}, purpose = None, tag = None):
-    """One cable: the part, and one connection per conductor that lands
-    anywhere, each naming the cable.
+def _end_name(id):
+    """Whether `a` and `b` before a conductor's id make names a sheet can
+    write, `w.a1`."""
+    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789"
+    return type(id) == "string" and bool(id) and all([c in letters for c in id.elems()])
 
-    A conductor whose two ends are both free is spare: it is no connection,
-    and the cable's part record lists it. A conductor is designated by the
-    cable and its own id, `W1/3`.
+def cable(name, conductors, length, nets = {}, record = None, part = {}, purpose = None, tag = None):
+    """One cable: the part, and one connection per conductor, each naming
+    the cable. The value it returns gives each conductor's two ends by side:
+    `w.a1` is conductor 1's end on side A, `w.b1` its end on side B, and
+    `w.a["1"]` the same end by the conductor's id.
+
+    A cable cannot be turned round conductor by conductor, so every `a` end
+    is at the same end of the jacket. Each end is passed into a port like a
+    conductor is. A conductor neither of whose ends is passed is spare: it is
+    no connection, and the cable's part record lists it. A conductor is
+    designated by the cable and its own id, `W1/3`.
 
     Args:
       name: the cable's name.
       conductors: conductor id to its record: `colour`, `gauge` and the rest
-        of what `Conductor` gives, or a screen's `layers` and `drain`.
+        of what `Conductor` gives, or a screen's `layers` and `drain`. An id
+        is letters, digits and underscores.
       length: every conductor's cut length.
-      ends_a: conductor id to what end A lands on, a port or a net.
-      ends_b: conductor id to what end B lands on.
+      nets: conductor id to the net it is a span of, where the sheet states one.
       record: the cable's type record, with a `name`.
       part: the cable's part record, beside `kind = "cable"`.
       purpose: what the cable is, shown under its name.
@@ -97,41 +107,49 @@ def cable(name, conductors, length, ends_a = {}, ends_b = {}, record = None, par
     Examples:
 
     ```python
-    cable("W1", {"1": {"colour": "RD", "gauge": mm2(0.5)}}, mm(1200),
-        ends_a = {"1": x1.p1}, ends_b = {"1": x2.p1})
+    w1 = cable("W1", {"1": {"colour": "RD", "gauge": mm2(0.5)}}, mm(1200))
+    x1 = Terminal("X1", p = w1.a1)
+    x2 = Terminal("X2", p = w1.b1)
     ```
     """
-    unknown = [id for id in list(ends_a) + list(ends_b) if id not in conductors]
-    if unknown:
-        fail("%s: no {built} %s".format(built = _BUILT) % (name, unknown[0]))
-    made = Component(name, ports = {}, type = record,
+    for id in list(conductors) + list(nets):
+        if id not in conductors:
+            fail("%s: no {built} %s".format(built = _BUILT) % (name, id))
+        if not _end_name(id):
+            fail("%s: {built} id %r is letters, digits and underscores, so its ends are a%s and b%s".format(
+                built = _BUILT) % (name, id, id, id))
+    made = {}
+    for id, spec in conductors.items():
+        made[id] = Connection([name, id], nets.get(id), by = "conductor", designator = name + "/" + id,
+            type = record["name"] if record != None else None, cable = name,
+            attributes = {key: value for key, value in spec.items() if key != "id"} | {"length": length})
+    return Component(name, ports = {}, type = record, conductors = made,
         attributes = {"length": length} | ({"tag": tag} if tag != None else {}),
         aspects = {"part": {"kind": "cable"} | part} |
                   {"presentation": {"kind": "cable"} | ({"purpose": purpose} if purpose != None else {})})
-    for id, spec in conductors.items():
-        a, b = ends_a.get(id), ends_b.get(id)
-        if a == None and b == None:
-            continue
-        Connection([name, id], a = a, b = b, by = "conductor", designator = name + "/" + id,
-            type = record["name"] if record != None else None, cable = made,
-            attributes = {key: value for key, value in spec.items() if key != "id"} | {"length": length})
-    return made
 
-def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None, parameters = {}):
+def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None):
     """Define a cable product: its conductors, how they are twisted and
     screened.
 
-    The result is a constructor taking `name`, `length`, `tag` and the
-    conductor ends. A cable of several conductors is a part of its own with
-    one connection per conductor that lands; a product of one conductor and
-    no screen is no cable, and each is one connection with ends `a` and `b`.
-    Pair membership joins nothing. A drain lies against its screen, so the
-    cable has one screen end per side, and landing the drain is landing it.
-    Without a parameter an end is reached through `ends = {"A.1": ...}`.
+    The result is a constructor taking `name`, `length` and `tag`, and for a
+    conductor that is a span of a net the sheet states, that net by
+    keyword: `c1 = temperature.p`. A conductor given none makes its own. A
+    cable of several conductors is a part of its own, whose value gives the
+    ends of its conductors by side: `w.a1` to `w.a4` on side A, `w.b1` to
+    `w.b4` on side B. Each side is a value too, `w.a`, that gives an end by
+    the conductor's id as this type states it, `w.a[number]`, for a sheet
+    whose number comes from its configuration; a sheet that knows the
+    conductor writes `w.a1`. A sheet passes each end into a port as it
+    passes a conductor. A product of one conductor and no screen is no cable: it is a
+    conductor type, passed whole. Pair membership joins nothing. A drain lies
+    against its screen, so the cable has one screen end per side, `w.aS` and
+    `w.bS`, and landing the drain is landing it.
 
     Args:
       type_name: the product's name, `library.Name`.
-      conductors: conductor id to `Conductor(...)`.
+      conductors: conductor id to `Conductor(...)`; an id is letters, digits
+        and underscores.
       pairs: pair name to its two conductor ids.
       screens: screen id to `{"encloses": [...], "layers": ["foil", "braid"],
         "drain": id, "drain_gauge": awg(24)}`.
@@ -139,15 +157,16 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
       part: the cable's part record.
       datasheet: an http(s) link to the product's page.
       doc: what the product is.
-      parameters: a parameter for each conductor end, `{"a1": "A.1", "aS": "A.S"}`.
 
     Examples:
 
     ```python
     Belden9842 = CableType("hardware.Belden9842",
         conductors = {"1": Conductor("WHBU", awg(24)), "2": Conductor("BUWH", awg(24))},
-        pairs = {"P1": ["1", "2"]}, parameters = {"a1": "A.1", "b1": "B.1"})
-    Belden9842("W1", a1 = x1.p1, b1 = x2.p1, length = mm(2500))
+        pairs = {"P1": ["1", "2"]})
+    w1 = Belden9842("W1", length = mm(2500))
+    x1 = Terminal("X1", p = w1.a1)
+    w2 = Belden9842("W2", c1 = loop.p, c2 = loop.n, length = mm(2500))
     ```
     """
     if not conductors:
@@ -192,42 +211,31 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
              ({"datasheet": datasheet} if datasheet != None else {}) | \
              ({"doc": clean(doc)} if clean(doc) != None else {})
     if len(records) == 1 and not screens:
-        if parameters:
-            fail(type_name + ": a single {built}'s ends are a and b; it takes no parameters".format(built = _BUILT))
         return _single(type_name, list(conductors.values())[0], {"spec": spec} | part, datasheet, doc)
 
-    known = [end + "." + id for end in ["A", "B"] for id in records]
-    names = dict(parameters)
-    if any([physical not in known for physical in names.values()]):
-        fail("a cable parameter names an unknown {built} end; a drain is landed as its screen".format(built = _BUILT))
-    if len(names.values()) != len({physical: True for physical in names.values()}):
-        fail("two cable parameters name one {built} end".format(built = _BUILT))
-    if any([parameter in known or parameter in ["name", "ends", "length", "tag"] for parameter in names]):
-        fail("a cable parameter must not shadow a {built} end or a constructor parameter".format(built = _BUILT))
+    if not all([_end_name(id) for id in records]):
+        fail("cable {built} ids are letters, digits and underscores, so each end is a sheet's name".format(built = _BUILT))
     record = {"name": type_name, "by": "conductor"} | ({"doc": clean(doc)} if clean(doc) != None else {}) | \
              ({"datasheet": datasheet} if datasheet != None else {})
 
-    def instantiate(name, ends = {}, length = None, tag = None, describe = False, **given):
+    def instantiate(name, length = None, tag = None, describe = False, **nets):
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
             return {"kind": "cable", "aspects": {"part": stated}, "type": record}
         if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
-        landed = {"A": {}, "B": {}}
-        for parameter, value in given.items():
-            if parameter not in names:
-                fail(type_name + ": unknown parameter " + parameter + "; expected " + ", ".join(sorted(names)))
-            if names[parameter] in ends:
-                fail(type_name + ": " + names[parameter] + " supplied through both ends and " + parameter)
-        for physical, value in list(ends.items()) + [(names[p], v) for p, v in given.items()]:
-            if physical not in known:
-                fail(type_name + ": unknown {built} end ".format(built = _BUILT) + str(physical))
-            end, id = physical.split(".", 1)
-            landed[end][id] = value
+        # A conductor given a net is a span of it, as a single conductor is.
+        spans = {}
+        for key, net in nets.items():
+            if not key.startswith("c") or key[1:] not in records:
+                fail("%s: unknown parameter %s; expected length, tag, %s" % (type_name, key,
+                    ", ".join(["c" + id for id in records])))
+            if type(net) not in ["net", "port"]:
+                fail("%s: %s is the net conductor %s is a span of; it is given %s" % (type_name, key, key[1:], type(net)))
+            spans[key[1:]] = net
         n = len(conductors)
-        return cable(name, records, length, ends_a = landed["A"], ends_b = landed["B"],
-            record = record, part = stated, tag = tag,
+        return cable(name, records, length, nets = spans, record = record, part = stated, tag = tag,
             purpose = ("%d conductor%s" % (n, "" if n == 1 else "s")) + (", screened" if screens else "") +
                       (", %s jacket" % jacket if jacket else ""))
 

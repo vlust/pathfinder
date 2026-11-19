@@ -81,6 +81,7 @@ pub mod docs;
 mod globals;
 mod interfaces;
 mod modules;
+mod terminations;
 mod values;
 
 use anyhow::{anyhow, ensure};
@@ -220,6 +221,8 @@ struct Store {
     state: RefCell<State>,
     contexts: RefCell<Vec<Context>>,
     interface_names: RefCell<BTreeMap<String, String>>,
+    /// The name each termination type was assigned to, by its key.
+    termination_names: RefCell<BTreeMap<String, String>>,
     globals: Globals,
     /// `@pf/prelude.star`, whose names every other file starts with.
     prelude: RefCell<Option<FrozenModule>>,
@@ -441,6 +444,7 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evalua
     };
     let store = Store::new(build, roots, options.config.clone(), filename)?;
     store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
+    store.state.borrow_mut().build.close()?;
     if let Some(name) = store.config_overrides.borrow().keys().next() {
         return Err(EvalError::new(
             filename,
@@ -716,6 +720,7 @@ impl Store {
             }),
             contexts: RefCell::new(vec![]),
             interface_names: RefCell::new(BTreeMap::new()),
+            termination_names: RefCell::new(BTreeMap::new()),
             globals: globals(),
             prelude: RefCell::new(None),
             loaded: RefCell::new(BTreeMap::new()),

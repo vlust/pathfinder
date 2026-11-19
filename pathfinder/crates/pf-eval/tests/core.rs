@@ -553,7 +553,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', ports = {'a:b': None})", "port name"),
         (
             "Component('X', ports = {'a': 'net'})",
-            "expected a net or a component port",
+            "expected a net, a port, a conductor, a conductor end or a termination; got string",
         ),
         (
             "Component('X', attributes = [1])",

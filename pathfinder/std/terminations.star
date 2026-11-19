@@ -1,233 +1,115 @@
-"""Terminations: how conductor ends are finished, stated where they meet.
+"""Terminations: how a conductor's end is finished, said where the end is
+passed into a port.
 
-A ferrule is crimped onto a wire, but it is chosen by the clamp it goes into,
-and two ends can share one. So a termination belongs to neither the wire nor
-the terminal: it is parts applied to a set of conductor ends, optionally at a
-port, stated in a module that sees all of those ends. It is not
-connectivity: a twin ferrule and two ferrules clamped together are the same
-circuit, so a termination adds no instance, port or net.
+A termination is a type the library defines once and a sheet applies by
+calling it with the end it goes on. It is an attribute of that end at the
+port it is passed to, not a component: nothing else can connect to a
+ferrule, and a termination adds no instance, port or net. A splice, which
+something can connect to, stays a part with a port.
 
-    load("@pf/terminations.star", "Ferrule", "TwinFerrule", "land", "terminate")
-    load("@hardware/ferrules.star", "FERRULE_05", "TWIN_FERRULE_05")
+    load("@hardware/ferrules.star", "FERRULE_075", "TWIN_FERRULE_05")
 
-    land(X1L.p3, TwinFerrule(TWIN_FERRULE_05, to = [coupler.us_p, coupler.up_p]))
-    terminate(Ferrule(FERRULE_05, on = jb))
+    x2 = MSTB4("X2", back1 = FERRULE_075(w2.a1))
+    k1 = EK1100("K1", us_p = TWIN_FERRULE_05(w1, w2))
+    x1 = TopJobS("X1", p1 = Bare(w1.b1))
 
-A termination names its ends one of three ways, or none:
+Most ends need none: a conductor passed alone gets what its port's type
+states, the connector's own contact or the first of the forms the port takes,
+`Form(FERRULES, ...)`. A sheet states a termination where the port cannot
+know it, or to choose differently, and the port refuses one it does not take.
 
-- `ends`: the conductor end ports themselves, `W1.a`.
-- `to`: the point at each conductor's other end. A wire a policy derived has
-  no name in the sheet, but its far end does.
-- `on`: nets, ports or interface instances; every conductor end on them
-  inside this module. A form that takes one end makes one termination each.
-- none, with `land`: every end landing at that port.
+A termination is one net, as every value passed into a port is: the ends it
+goes on are made one net, and two conductors on two different nets a sheet
+stated are an error. Applied to a net instead of ends, `back1 =
+FERRULE_05(valve.out)`, it puts the port on the net and says that whatever
+conductor a crate derives to the port ends in it.
 
-`land(at, ...)` states terminations made at a port; `terminate(...)` ones
-made before the ends are landed, such as a bought harness's crimped leads.
-Where an assembly has a wiring policy with a catalogue, every landing nobody
-stated is terminated by rule; elsewhere an end on a port with a landing
-table and no termination is a finding.
+Every type below is `Termination(form, ...)` with its form filled in:
+`bare`, `ferrule`, `twin-ferrule`, `crimp`, `lug`. A landing names these
+types as values, in its forms or as the contact a connector brings.
 """
+load("@pf/assembly.star", "Part")
 
-def _ids(values, label):
-    """Port or net ids from ports, nets, lists and interface instances."""
-    if values == None:
-        return []
-    if type(values) not in ["list", "tuple"]:
-        values = [values]
-    out = []
-    for value in values:
-        kind = type(value)
-        if kind in ["port", "net", "connection_end"]:
-            out.append(value.id)
-        elif kind == "bundle":
-            out.extend(_ids([getattr(value, field) for field in dir(value)], label))
-        elif kind in ["list", "tuple"]:
-            out.extend(_ids(value, label))
-        else:
-            fail(label + " takes ends of connections, ports, nets or interface instances, got " + kind)
-    return out
+def _size(size, label):
+    if not hasattr(size, "unit") or size.unit not in ["mm2", "AWG"]:
+        fail(label + " is the conductor size it is for, mm2(...) or awg(...)")
+    return size
 
-def _part(part):
-    if type(part) != "dict" or "kind" not in part:
-        fail("a termination part is a part record with a kind, such as Part(kind = \"ferrule\", ...)")
-    return part
-
-def Termination(form, parts = [], ends = None, to = None, on = None):
-    """Parts applied to conductor ends, in a form a landing table names.
-
-    The specific forms below are this with the form filled in. A termination
-    names its ends one of three ways, or none, with `land`.
+def Ferrule(size, length, **part):
+    """A ferrule type: one end, of the conductor size it is for.
 
     Args:
-      form: the landing form: `ferrule`, `twin-ferrule`, `crimp`, `lug`,
-        `bare`, `plug`.
-      parts: the parts applied, each a `Part(...)`.
-      ends: the conductor end ports themselves, `W1.a`.
-      to: the point at each conductor's other end, for a wire a policy derived
-        and so has no name in the sheet.
-      on: nets, ports or interface instances; every conductor end on them
-        inside this module.
+      size: the conductor cross-section it is for, `mm2(0.5)`.
+      length: its sleeve length, the one a clamp's strip length asks for.
+      **part: what else its part record says: `standard`, `insulated`, `mpn`.
 
     Examples:
 
     ```python
-    terminate(Termination("solder", [SLEEVE], on = jb))
+    FERRULE_05 = Ferrule(size = mm2(0.5), length = mm(8), standard = "DIN 46228-4")
+    x2 = MSTB4("X2", back1 = FERRULE_05(w2.a1))
     ```
     """
-    if type(form) != "string" or not form:
-        fail("a termination needs a form such as \"ferrule\"")
-    if type(parts) not in ["list", "tuple"]:
-        parts = [parts]
-    entry = {"form": form, "parts": [_part(p) for p in parts]}
-    for key, value in [("ends", ends), ("to", to), ("on", on)]:
-        ids = _ids(value, key)
-        if ids:
-            entry[key] = ids
-    return entry
+    _size(size, "a ferrule's size")
+    return Termination("ferrule", gauge = [size], parts = [Part(kind = "ferrule",
+        gauge = size, length = length, spec = "%s %s" % (size.value, size.unit), **part)])
 
-def Ferrule(part, ends = None, to = None, on = None):
-    """One ferrule per end.
+def TwinFerrule(size, length, **part):
+    """A twin ferrule type: two ends of one size in one sleeve. It is applied
+    to two ends, `TWIN_FERRULE_05(w1, w2)`, which are then one net.
 
     Args:
-      part: the ferrule, a `Part(...)`.
-      ends: the conductor end ports themselves, `W1.a`.
-      to: the point at each conductor's other end, for a wire a policy derived
-        and so has no name in the sheet.
-      on: nets, ports or interface instances; every conductor end on them
-        inside this module.
+      size: the cross-section of each of the two conductors, `mm2(0.5)`.
+      length: its sleeve length.
+      **part: what else its part record says.
 
     Examples:
 
     ```python
-    terminate(Ferrule(FERRULE_05, on = jb))
+    TWIN_FERRULE_05 = TwinFerrule(size = mm2(0.5), length = mm(8))
+    k1 = EK1100("K1", us_p = TWIN_FERRULE_05(w1, w2))
     ```
     """
-    return Termination("ferrule", [part], ends = ends, to = to, on = on)
+    _size(size, "a twin ferrule's size")
+    return Termination("twin-ferrule", takes = 2, gauge = [size], parts = [Part(kind = "twin-ferrule",
+        gauge = size, length = length, spec = "2 x %s %s" % (size.value, size.unit), **part)])
 
-def TwinFerrule(part, ends = None, to = None, on = None):
-    """One ferrule taking two ends.
+def Crimp(*parts, gauge = []):
+    """A crimp contact type, and its seal or whatever is crimped with it,
+    on one end.
 
     Args:
-      part: the twin ferrule, a `Part(...)`.
-      ends: the conductor end ports themselves, `W1.a`.
-      to: the point at each conductor's other end, for a wire a policy derived
-        and so has no name in the sheet.
-      on: nets, ports or interface instances; every conductor end on them
-        inside this module.
+      *parts: the contact and what is crimped with it, each a `Part(...)`.
+      gauge: the conductor sizes the contact is for, each a size or a
+        `(from, to)` range in one unit.
 
     Examples:
 
     ```python
-    land(X1L.p3, TwinFerrule(TWIN_FERRULE_05, to = [coupler.us_p, coupler.up_p]))
+    CONTACT_M8 = Crimp(Part(kind = "contact", mpn = "1-1"), gauge = [(awg(26), awg(22))])
+    x1 = Housing("X1", c1 = CONTACT_M8(w1.a1))
     ```
     """
-    return Termination("twin-ferrule", [part], ends = ends, to = to, on = on)
+    return Termination("crimp", parts = list(parts), gauge = gauge)
 
-def Crimp(*parts, ends = None, to = None, on = None):
-    """A crimp contact, and its seal or anything crimped with it, per end.
-
-    Args:
-      *parts: the port and what is crimped with it.
-      ends: the conductor end ports themselves, `W1.a`.
-      to: the point at each conductor's other end, for a wire a policy derived
-        and so has no name in the sheet.
-      on: nets, ports or interface instances; every conductor end on them
-        inside this module.
-
-    Examples:
-
-    ```python
-    terminate(Crimp(CONTACT, SEAL, ends = [w1.a, w2.a]))
-    ```
-    """
-    return Termination("crimp", list(parts), ends = ends, to = to, on = on)
-
-def Lug(part, ends = None, to = None, on = None):
-    """A ring or fork lug per end.
+def Lug(part, gauge = []):
+    """A ring or fork lug type, on one end.
 
     Args:
       part: the lug, a `Part(...)`.
-      ends: the conductor end ports themselves, `W1.a`.
-      to: the point at each conductor's other end, for a wire a policy derived
-        and so has no name in the sheet.
-      on: nets, ports or interface instances; every conductor end on them
-        inside this module.
+      gauge: the conductor sizes it is for, each a size or a `(from, to)`
+        range in one unit.
 
     Examples:
 
     ```python
-    land(stud.PE, Lug(RING_M6, to = [bond.a]))
+    RING_LUG_M5 = Lug(Part(kind = "ring-lug", spec = "M5"), gauge = [(mm2(0.1), mm2(0.5))])
+    stud = EarthStud("PE1", PE = RING_LUG_M5(w1.aS))
     ```
     """
-    return Termination("lug", [part], ends = ends, to = to, on = on)
+    return Termination("lug", parts = [part], gauge = gauge)
 
-def Bare(ends = None, to = None, on = None):
-    """Stripped and landed as it is: a solid conductor in a push-in clamp.
-
-    Args:
-      ends: the conductor end ports themselves, `W1.a`.
-      to: the point at each conductor's other end, for a wire a policy derived
-        and so has no name in the sheet.
-      on: nets, ports or interface instances; every conductor end on them
-        inside this module.
-
-    Examples:
-
-    ```python
-    land(x1.p1, Bare(ends = [w1.a]))
-    ```
-    """
-    return Termination("bare", [], ends = ends, to = to, on = on)
-
-def CavityPlug(part):
-    """A plug in a cavity no wire uses. It terminates a port, not an end.
-
-    Args:
-      part: the plug, a `Part(...)`.
-
-    Examples:
-
-    ```python
-    land(x1.face4, CavityPlug(PLUG))
-    ```
-    """
-    return Termination("plug", [part])
-
-def land(at, *terminations):
-    """Terminations made where the ends land, at the port `at`.
-
-    A termination that names no ends finishes every end landing there. It is
-    stated in a module that sees all of those ends, and billed to the lowest
-    assembly that holds them.
-
-    Args:
-      at: the port, a port.
-      *terminations: what is made there.
-
-    Examples:
-
-    ```python
-    land(X1L.p3, TwinFerrule(TWIN_FERRULE_05, to = [coupler.us_p, coupler.up_p]))
-    ```
-    """
-    if type(at) != "port":
-        fail("land takes the port the ends land on, a port")
-    for termination in terminations:
-        aspect("terminations", termination | {"at": at.id}, append = True)
-
-def terminate(*terminations):
-    """Terminations made before the ends are landed anywhere, such as a bought
-    harness's crimped leads.
-
-    Args:
-      *terminations: what is made.
-
-    Examples:
-
-    ```python
-    terminate(Ferrule(FERRULE_05, on = jb))
-    ```
-    """
-    for termination in terminations:
-        aspect("terminations", termination, append = True)
+"""Nothing on the end, on purpose: stripped and landed as it is, as a solid
+conductor goes into a push-in clamp. `Bare(w1.a1)`.
+"""
+Bare = Termination("bare", doc = "Nothing on the end, on purpose: stripped and landed as it is.")

@@ -11,7 +11,7 @@ screen that lands on it are read there with everything else.
 load("@hardware/mechanical.star", "CabinetEnclosure")
 load("@hardware/electrical.star", "EarthStud")
 
-screen = io("screen", Net)
+screen = io(Net)
 
 Presentation(kind = "cabinet housing", draw = "frame")
 

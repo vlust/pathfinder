@@ -356,6 +356,9 @@ fn mm(value: f64) -> String {
 /// What is routed as one thing, before it is routed.
 struct Carrier<'a> {
     path: String,
+    /// What the board places for it: its cable, also for a core of one that
+    /// is routed on its own, so a core's flying lead is where its cable is.
+    placed: String,
     members: Vec<&'a Conductor>,
     /// The nodes each end's conductors land at, for end a and end b.
     ends: [BTreeSet<&'a str>; 2],
@@ -555,6 +558,7 @@ pub fn route(
             for member in members {
                 carriers.push(Carrier {
                     path: member.id.clone(),
+                    placed: path.to_owned(),
                     members: vec![member],
                     ends: [landed(&member.a), landed(&member.b)],
                 });
@@ -562,6 +566,7 @@ pub fn route(
         } else {
             carriers.push(Carrier {
                 path: path.to_owned(),
+                placed: path.to_owned(),
                 members,
                 ends,
             });
@@ -628,7 +633,7 @@ pub fn route(
         };
         // A free end, a flying lead, is where the board places the carrier
         // itself. Only one end can be: two free ends are nowhere.
-        let free = on.node_of(&carrier.path);
+        let free = on.node_of(&carrier.placed);
         let at =
             |end: usize| match carrier.ends[end].iter().collect::<Vec<_>>()[..] {
                 [node] => At::Node(node),

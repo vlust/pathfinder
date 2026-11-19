@@ -4,17 +4,17 @@ The harness arrives as flying leads rather than a plug, so each core lands on
 its own terminal. Probe, transmitter, and valve cables leave from the other
 side of the same terminals, at the same node under different names.
 """
-load("//lib/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
+load("//lib/interfaces.star", "Field", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/mechanical.star", "JunctionEnclosure")
-ITF = config("ITF", Interface)
-positions = config("positions", dict)
-field = io("field", ITF)
-temperature = io("temperature", Rtd2Wire)
-pressure = io("pressure", Loop420)
-fill = io("fill", DigitalOut24V)
-vent = io("vent", DigitalOut24V)
-Strip = Module("@hardware/TerminalStrip.star")
-internal = ITF("internal",
+
+field = io(Field)
+temperature = io(Rtd2Wire)
+pressure = io(Loop420)
+fill = io(DigitalOut24V)
+vent = io(DigitalOut24V)
+
+# The field cables' circuits, in the strip's order.
+internal = Field("internal",
     loop_p = pressure.p,
     loop_n = pressure.n,
     fill_out = fill.out,
@@ -24,6 +24,7 @@ internal = ITF("internal",
     rtd1_p = temperature.p,
     rtd1_n = temperature.n,
 )
-X2 = Strip(name = "X2", ITF = ITF, a = field, b = internal, positions = positions)
+Strip = Module("strip.star")
+Strip(name = "X2", a = field, b = internal)
 JunctionEnclosure("ENCLOSURE")
 Cabinet(name = "JB-1")

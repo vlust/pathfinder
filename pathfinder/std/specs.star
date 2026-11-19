@@ -55,53 +55,80 @@ def _range(value, label):
         fail(label + " must be two values in one unit, smallest first")
     return [low, high]
 
-_TERMINATIONS = ["bare", "ferrule", "twin-ferrule", "crimp", "lug", "solder"]
 _STRANDINGS = ["solid", "stranded", "fine"]
 
+def _offers(termination, label):
+    """The termination types a form or a landing names, as their record: each
+    one's sizes and parts. One type, or a list of types of one form."""
+    types = termination if type(termination) == "list" else [termination]
+    if not types or not all([type(t) == "termination_type" for t in types]):
+        fail(label + " names termination types, as values: Bare, FERRULE_05, FERRULES; " +
+             "never a form's name in a string")
+    if len({t.form: True for t in types}) != 1 or len({t.takes: True for t in types}) != 1:
+        fail(label + ": its termination types are of one form and take one number of ends")
+    return types[0].form, types[0].takes, [{"gauge": t.gauge, "parts": t.parts} for t in types]
+
 def Form(termination, stranding = None, conductors = None, gauge = []):
-    """One way a conductor end may be finished to land here.
+    """One way a conductor end may be finished to land here, and the
+    termination types that serve it.
+
+    A landing lists its forms in its order of preference: given a conductor
+    alone, the port takes the first form that takes it, with the first of its
+    termination types whose size fits. A form none of whose types fits the
+    conductor is passed over for the next.
 
     Args:
-      termination: `bare`, `ferrule`, `twin-ferrule`, `crimp`, `lug` or
-        `solder`.
+      termination: a termination type, or a list of them of one form, as
+        values: `Bare`, `FERRULES`, `TWIN_FERRULES`, `RING_LUG_M5`.
       stranding: the stranding it is for: `solid`, `stranded` or `fine`.
-      conductors: how many conductors it puts into one landing, 2 for a twin
-        ferrule.
-      gauge: the sizes it is for, as `Landing` lists them.
+      conductors: how many conductors it puts into one landing; by default
+        as many as its termination types take, 2 for a twin ferrule. Two
+        bare ends in one clamp are `Form(Bare, conductors = 2)`.
+      gauge: the sizes the port takes this way, as `Landing` lists them.
 
     Examples:
 
     ```python
-    Form("ferrule", stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))])
+    Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))])
     ```
     """
-    if termination not in _TERMINATIONS:
-        fail("termination must be one of: " + ", ".join(_TERMINATIONS))
-    form = {"termination": termination}
+    form, takes, offers = _offers(termination, "a form")
+    record = {"termination": form, "terminations": offers}
     if stranding != None:
         if stranding not in _STRANDINGS:
             fail("stranding must be one of: " + ", ".join(_STRANDINGS))
-        form["stranding"] = stranding
-    if conductors != None:
-        if type(conductors) != "int" or conductors < 1:
-            fail("conductors must be a positive whole number")
-        form["conductors"] = conductors
+        record["stranding"] = stranding
+    if conductors == None:
+        conductors = takes
+    if type(conductors) != "int" or conductors < 1:
+        fail("conductors must be a positive whole number")
+    if conductors != 1:
+        record["conductors"] = conductors
     if gauge:
-        form["gauge"] = _sizes(gauge, "form gauge")
-    return form
+        record["gauge"] = _sizes(gauge, "form gauge")
+    return record
 
 """A landing's `insulation` for a clamp that takes any insulation, as
 opposed to one nobody stated.
 """
 UNLIMITED = "unlimited"
 
-def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms = [], source = None):
+def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms = [], contact = None, source = None):
     """What one port takes, as its manufacturer states it, in its own units.
 
     A terminal block's clamping point and the crimp contact behind a connector
     cavity are both a landing: the check that verifies a wire and the pass that
-    chooses its ferrule read this one record. What is absent is absent: a
+    finishes its end read this one record. What is absent is absent: a
     check reports it as insufficient, never as a pass.
+
+    A landing says which of three kinds its port is. A port with no landing
+    takes a net only, as a mating face does: nothing lands there. A landing
+    with a `contact` is a cavity whose contact the connector brings: it takes
+    a net or a conductor, puts its contact on every end that lands, bills it
+    with the connector, and refuses a termination a sheet states. A landing
+    with `forms`, or with none, takes a net, a conductor or a termination:
+    a conductor passed alone gets the first form that takes it, and with no
+    form the sheet states the termination or a finding says nothing does.
 
     Args:
       gauge: conductor sizes: a size as listed (`mm2(0.5)`), or a range
@@ -110,19 +137,33 @@ def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms =
         or `UNLIMITED` for a clamp that takes any; left out, nobody has said.
       strip: the strip length, or its (shortest, longest) range, in mm.
       conductors: how many separate conductors the port takes.
-      forms: the ways an end may be finished to land here, `Form(...)`.
+      forms: the ways an end may be finished to land here, `Form(...)`, in
+        the order the port takes them.
+      contact: the contact the connector brings, a termination type such as
+        `Crimp(...)`; its sizes are the landing's unless `gauge` says.
       source: where the figures came from: a page, a table.
 
     Examples:
 
     ```python
     POINT = Landing(gauge = [(mm2(0.14), mm2(2.5))], insulation = UNLIMITED,
-        strip = (mm(8), mm(10)), forms = [Form("bare", stranding = "solid")])
+        strip = (mm(8), mm(10)), forms = [Form(Bare, stranding = "solid")])
+    CAVITY = Landing(contact = DEMO_CONTACT, insulation = (mm(1.3), mm(2.1)))
     ```
     """
     if type(conductors) != "int" or conductors < 1:
         fail("conductors must be a positive whole number")
     landing = {"conductors": conductors}
+    if contact != None:
+        if forms:
+            fail("a landing states the contact its connector brings or the forms a sheet may " +
+                 "state, never both")
+        form, takes, offers = _offers(contact, "a landing's contact")
+        if takes != 1 or type(contact) == "list":
+            fail("a landing's contact is one termination type that takes one end")
+        landing["contact"] = {"termination": form} | offers[0]
+        if not gauge:
+            landing["gauge"] = offers[0]["gauge"]
     if gauge:
         landing["gauge"] = _sizes(gauge, "landing gauge")
     if insulation == UNLIMITED:

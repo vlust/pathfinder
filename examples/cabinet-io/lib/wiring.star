@@ -8,7 +8,6 @@ and every cabinet follows.
 """
 load("@pf/wiring.star", "Star", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
-load("@hardware/ferrules.star", "FERRULES")
 
 ControlWiring = WiringPolicy(
     conductor = HookupWire,
@@ -17,8 +16,4 @@ ControlWiring = WiringPolicy(
     default_colour = "WH",
     # A net that reaches several groups of points is wired as a star
     # from the terminal block with the most free points.
-    strategy = Star(hub = "terminal-block"),
-    # A stranded end takes a ferrule from the generic DIN 46228 range; a
-    # solid one goes in bare where the clamp allows it.
-    ends = "ferrule-if-stranded",
-    catalogue = FERRULES)
+    strategy = Star(hub = "terminal-block"))

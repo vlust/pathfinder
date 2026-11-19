@@ -12,6 +12,7 @@
 //!
 //! A system's top level is derived by `pf-system` ([`Derived::systems`]),
 //! and its cable list is one of the reports ([`cables`]).
+mod compare;
 mod files;
 pub mod flow;
 mod html;
@@ -32,6 +33,7 @@ use pf_ir::{Boundary, IrError};
 use serde::Serialize;
 use serde_json::Value;
 
+pub use compare::{differences, Difference, Side};
 pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };

@@ -23,14 +23,14 @@
       "kind": "module",
       "type": "cabinet.star",
       "io": {
-        "x10.fill_out": "plant/net:CAB-1.x10.fill_out",
-        "x10.fill_ret": "plant/net:CAB-1.x10.fill_ret",
-        "x10.loop_n": "plant/net:CAB-1.x10.loop_n",
-        "x10.loop_p": "plant/net:CAB-1.x10.loop_p",
-        "x10.rtd1_n": "plant/net:CAB-1.x10.rtd1_n",
-        "x10.rtd1_p": "plant/net:CAB-1.x10.rtd1_p",
-        "x10.vent_out": "plant/net:CAB-1.x10.vent_out",
-        "x10.vent_ret": "plant/net:CAB-1.x10.vent_ret"
+        "x10.fill_out": "plant/net:x10.fill_out",
+        "x10.fill_ret": "plant/net:x10.fill_ret",
+        "x10.loop_n": "plant/net:x10.loop_n",
+        "x10.loop_p": "plant/net:x10.loop_p",
+        "x10.rtd1_n": "plant/net:x10.rtd1_n",
+        "x10.rtd1_p": "plant/net:x10.rtd1_p",
+        "x10.vent_out": "plant/net:x10.vent_out",
+        "x10.vent_ret": "plant/net:x10.vent_ret"
       },
       "attributes": {
         "ITF": {
@@ -431,7 +431,7 @@
       "path": "plant/CAB-1/X10",
       "parent": "plant/CAB-1",
       "kind": "component",
-      "type": "pf.Connector",
+      "type": "pf.Connector8",
       "attributes": {
         "gender": "female"
       },
@@ -712,14 +712,14 @@
         "do[0].ret": "plant/net:fill.ret",
         "do[1].out": "plant/net:vent_coil.out",
         "do[1].ret": "plant/net:vent_coil.ret",
-        "field.fill_out": "plant/net:JB-1.field.fill_out",
-        "field.fill_ret": "plant/net:JB-1.field.fill_ret",
-        "field.loop_n": "plant/net:JB-1.field.loop_n",
-        "field.loop_p": "plant/net:JB-1.field.loop_p",
-        "field.rtd1_n": "plant/net:JB-1.field.rtd1_n",
-        "field.rtd1_p": "plant/net:JB-1.field.rtd1_p",
-        "field.vent_out": "plant/net:JB-1.field.vent_out",
-        "field.vent_ret": "plant/net:JB-1.field.vent_ret",
+        "field.fill_out": "plant/net:field.fill_out",
+        "field.fill_ret": "plant/net:field.fill_ret",
+        "field.loop_n": "plant/net:field.loop_n",
+        "field.loop_p": "plant/net:field.loop_p",
+        "field.rtd1_n": "plant/net:field.rtd1_n",
+        "field.rtd1_p": "plant/net:field.rtd1_p",
+        "field.vent_out": "plant/net:field.vent_out",
+        "field.vent_ret": "plant/net:field.vent_ret",
         "loop.n": "plant/net:pressure.n",
         "loop.p": "plant/net:pressure.p",
         "rtd[0].n": "plant/net:rtd1.n",
@@ -807,14 +807,14 @@
       "kind": "module",
       "type": "@hardware/TerminalStrip.star",
       "io": {
-        "a.fill_out": "plant/net:JB-1.field.fill_out",
-        "a.fill_ret": "plant/net:JB-1.field.fill_ret",
-        "a.loop_n": "plant/net:JB-1.field.loop_n",
-        "a.loop_p": "plant/net:JB-1.field.loop_p",
-        "a.rtd1_n": "plant/net:JB-1.field.rtd1_n",
-        "a.rtd1_p": "plant/net:JB-1.field.rtd1_p",
-        "a.vent_out": "plant/net:JB-1.field.vent_out",
-        "a.vent_ret": "plant/net:JB-1.field.vent_ret",
+        "a.fill_out": "plant/net:field.fill_out",
+        "a.fill_ret": "plant/net:field.fill_ret",
+        "a.loop_n": "plant/net:field.loop_n",
+        "a.loop_p": "plant/net:field.loop_p",
+        "a.rtd1_n": "plant/net:field.rtd1_n",
+        "a.rtd1_p": "plant/net:field.rtd1_p",
+        "a.vent_out": "plant/net:field.vent_out",
+        "a.vent_ret": "plant/net:field.vent_ret",
         "b.fill_out": "plant/net:fill.out",
         "b.fill_ret": "plant/net:fill.ret",
         "b.loop_n": "plant/net:pressure.n",
@@ -1249,22 +1249,22 @@
       "kind": "module",
       "type": "harness.star",
       "io": {
-        "cab.fill_out": "plant/net:CAB-1.x10.fill_out",
-        "cab.fill_ret": "plant/net:CAB-1.x10.fill_ret",
-        "cab.loop_n": "plant/net:CAB-1.x10.loop_n",
-        "cab.loop_p": "plant/net:CAB-1.x10.loop_p",
-        "cab.rtd1_n": "plant/net:CAB-1.x10.rtd1_n",
-        "cab.rtd1_p": "plant/net:CAB-1.x10.rtd1_p",
-        "cab.vent_out": "plant/net:CAB-1.x10.vent_out",
-        "cab.vent_ret": "plant/net:CAB-1.x10.vent_ret",
-        "jb.fill_out": "plant/net:JB-1.field.fill_out",
-        "jb.fill_ret": "plant/net:JB-1.field.fill_ret",
-        "jb.loop_n": "plant/net:JB-1.field.loop_n",
-        "jb.loop_p": "plant/net:JB-1.field.loop_p",
-        "jb.rtd1_n": "plant/net:JB-1.field.rtd1_n",
-        "jb.rtd1_p": "plant/net:JB-1.field.rtd1_p",
-        "jb.vent_out": "plant/net:JB-1.field.vent_out",
-        "jb.vent_ret": "plant/net:JB-1.field.vent_ret"
+        "cab.fill_out": "plant/net:x10.fill_out",
+        "cab.fill_ret": "plant/net:x10.fill_ret",
+        "cab.loop_n": "plant/net:x10.loop_n",
+        "cab.loop_p": "plant/net:x10.loop_p",
+        "cab.rtd1_n": "plant/net:x10.rtd1_n",
+        "cab.rtd1_p": "plant/net:x10.rtd1_p",
+        "cab.vent_out": "plant/net:x10.vent_out",
+        "cab.vent_ret": "plant/net:x10.vent_ret",
+        "jb.fill_out": "plant/net:field.fill_out",
+        "jb.fill_ret": "plant/net:field.fill_ret",
+        "jb.loop_n": "plant/net:field.loop_n",
+        "jb.loop_p": "plant/net:field.loop_p",
+        "jb.rtd1_n": "plant/net:field.rtd1_n",
+        "jb.rtd1_p": "plant/net:field.rtd1_p",
+        "jb.vent_out": "plant/net:field.vent_out",
+        "jb.vent_ret": "plant/net:field.vent_ret"
       },
       "attributes": {
         "ITF": {
@@ -1329,45 +1329,14 @@
             ],
             "type": "Field"
           }
-        },
-        "terminations": [
-          {
-            "form": "ferrule",
-            "on": [
-              "plant/net:JB-1.field.fill_out",
-              "plant/net:JB-1.field.fill_ret",
-              "plant/net:JB-1.field.loop_n",
-              "plant/net:JB-1.field.loop_p",
-              "plant/net:JB-1.field.rtd1_n",
-              "plant/net:JB-1.field.rtd1_p",
-              "plant/net:JB-1.field.vent_out",
-              "plant/net:JB-1.field.vent_ret"
-            ],
-            "parts": [
-              {
-                "gauge": {
-                  "unit": "mm2",
-                  "value": 0.5
-                },
-                "insulated": true,
-                "kind": "ferrule",
-                "length": {
-                  "unit": "mm",
-                  "value": 8
-                },
-                "spec": "0.5 mm2",
-                "standard": "DIN 46228-4"
-              }
-            ]
-          }
-        ]
+        }
       }
     },
     {
       "path": "plant/W-FIELD-1/W1",
       "parent": "plant/W-FIELD-1",
       "kind": "component",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "attributes": {
         "length": {
           "unit": "mm",
@@ -1376,17 +1345,81 @@
       },
       "aspects": {
         "part": {
+          "colour_scheme": "DIN 47100",
+          "doc": "A generic cable of 8 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
           "spec": {
-            "conductors": 8,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
+            "conductors": {
+              "1": {
+                "colour": "WH",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "2": {
+                "colour": "BN",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "3": {
+                "colour": "GN",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "4": {
+                "colour": "YE",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "5": {
+                "colour": "GY",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "6": {
+                "colour": "PK",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "7": {
+                "colour": "BU",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "8": {
+                "colour": "RD",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              }
             },
             "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
+            "pairs": {},
+            "screens": {}
+          },
+          "type": "hardware.DinCable8x05"
         },
         "presentation": {
           "kind": "cable",
@@ -1398,7 +1431,7 @@
       "path": "plant/W-FIELD-1/X1",
       "parent": "plant/W-FIELD-1",
       "kind": "component",
-      "type": "pf.Connector",
+      "type": "pf.Connector8",
       "attributes": {
         "gender": "male"
       },
@@ -1595,7 +1628,7 @@
       "path": "plant/W101",
       "parent": "plant",
       "kind": "component",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "attributes": {
         "length": {
           "unit": "mm",
@@ -1604,17 +1637,33 @@
       },
       "aspects": {
         "part": {
+          "colour_scheme": "DIN 47100",
+          "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
           "spec": {
-            "conductors": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
+            "conductors": {
+              "1": {
+                "colour": "WH",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "2": {
+                "colour": "BN",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              }
             },
             "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
+            "pairs": {},
+            "screens": {}
+          },
+          "type": "hardware.DinCable2x05"
         },
         "presentation": {
           "kind": "cable",
@@ -1626,7 +1675,7 @@
       "path": "plant/W102",
       "parent": "plant",
       "kind": "component",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "attributes": {
         "length": {
           "unit": "mm",
@@ -1635,17 +1684,33 @@
       },
       "aspects": {
         "part": {
+          "colour_scheme": "DIN 47100",
+          "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
           "spec": {
-            "conductors": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
+            "conductors": {
+              "1": {
+                "colour": "WH",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "2": {
+                "colour": "BN",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              }
             },
             "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
+            "pairs": {},
+            "screens": {}
+          },
+          "type": "hardware.DinCable2x05"
         },
         "presentation": {
           "kind": "cable",
@@ -1657,7 +1722,7 @@
       "path": "plant/W103",
       "parent": "plant",
       "kind": "component",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "attributes": {
         "length": {
           "unit": "mm",
@@ -1666,17 +1731,33 @@
       },
       "aspects": {
         "part": {
+          "colour_scheme": "DIN 47100",
+          "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
           "spec": {
-            "conductors": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
+            "conductors": {
+              "1": {
+                "colour": "WH",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "2": {
+                "colour": "BN",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              }
             },
             "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
+            "pairs": {},
+            "screens": {}
+          },
+          "type": "hardware.DinCable2x05"
         },
         "presentation": {
           "kind": "cable",
@@ -1688,7 +1769,7 @@
       "path": "plant/W104",
       "parent": "plant",
       "kind": "component",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "attributes": {
         "length": {
           "unit": "mm",
@@ -1697,17 +1778,33 @@
       },
       "aspects": {
         "part": {
+          "colour_scheme": "DIN 47100",
+          "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100.",
           "kind": "cable",
           "spec": {
-            "conductors": 2,
-            "gauge": {
-              "unit": "mm2",
-              "value": 0.5
+            "conductors": {
+              "1": {
+                "colour": "WH",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              },
+              "2": {
+                "colour": "BN",
+                "gauge": {
+                  "unit": "mm2",
+                  "value": 0.5
+                },
+                "stranding": "fine"
+              }
             },
             "jacket": "PUR",
-            "shield": null,
-            "twisted": true
-          }
+            "pairs": {},
+            "screens": {}
+          },
+          "type": "hardware.DinCable2x05"
         },
         "presentation": {
           "kind": "cable",
@@ -1946,56 +2043,56 @@
       "instance": "plant/CAB-1/X10",
       "name": "face.1",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.loop_p"
+      "net": "plant/net:x10.loop_p"
     },
     {
       "id": "plant/CAB-1/X10:face.2",
       "instance": "plant/CAB-1/X10",
       "name": "face.2",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.loop_n"
+      "net": "plant/net:x10.loop_n"
     },
     {
       "id": "plant/CAB-1/X10:face.3",
       "instance": "plant/CAB-1/X10",
       "name": "face.3",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.fill_out"
+      "net": "plant/net:x10.fill_out"
     },
     {
       "id": "plant/CAB-1/X10:face.4",
       "instance": "plant/CAB-1/X10",
       "name": "face.4",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.fill_ret"
+      "net": "plant/net:x10.fill_ret"
     },
     {
       "id": "plant/CAB-1/X10:face.5",
       "instance": "plant/CAB-1/X10",
       "name": "face.5",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.vent_out"
+      "net": "plant/net:x10.vent_out"
     },
     {
       "id": "plant/CAB-1/X10:face.6",
       "instance": "plant/CAB-1/X10",
       "name": "face.6",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.vent_ret"
+      "net": "plant/net:x10.vent_ret"
     },
     {
       "id": "plant/CAB-1/X10:face.7",
       "instance": "plant/CAB-1/X10",
       "name": "face.7",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.rtd1_p"
+      "net": "plant/net:x10.rtd1_p"
     },
     {
       "id": "plant/CAB-1/X10:face.8",
       "instance": "plant/CAB-1/X10",
       "name": "face.8",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.rtd1_n"
+      "net": "plant/net:x10.rtd1_n"
     },
     {
       "id": "plant/FV-201:A1",
@@ -2051,7 +2148,7 @@
       "instance": "plant/JB-1/X2/1",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.loop_p"
+      "net": "plant/net:field.loop_p"
     },
     {
       "id": "plant/JB-1/X2/1:b",
@@ -2065,7 +2162,7 @@
       "instance": "plant/JB-1/X2/2",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.loop_n"
+      "net": "plant/net:field.loop_n"
     },
     {
       "id": "plant/JB-1/X2/2:b",
@@ -2079,7 +2176,7 @@
       "instance": "plant/JB-1/X2/3",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.fill_out"
+      "net": "plant/net:field.fill_out"
     },
     {
       "id": "plant/JB-1/X2/3:b",
@@ -2093,7 +2190,7 @@
       "instance": "plant/JB-1/X2/4",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.fill_ret"
+      "net": "plant/net:field.fill_ret"
     },
     {
       "id": "plant/JB-1/X2/4:b",
@@ -2107,7 +2204,7 @@
       "instance": "plant/JB-1/X2/5",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.vent_out"
+      "net": "plant/net:field.vent_out"
     },
     {
       "id": "plant/JB-1/X2/5:b",
@@ -2121,7 +2218,7 @@
       "instance": "plant/JB-1/X2/6",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.vent_ret"
+      "net": "plant/net:field.vent_ret"
     },
     {
       "id": "plant/JB-1/X2/6:b",
@@ -2135,7 +2232,7 @@
       "instance": "plant/JB-1/X2/7",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.rtd1_p"
+      "net": "plant/net:field.rtd1_p"
     },
     {
       "id": "plant/JB-1/X2/7:b",
@@ -2149,7 +2246,7 @@
       "instance": "plant/JB-1/X2/8",
       "name": "a",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.rtd1_n"
+      "net": "plant/net:field.rtd1_n"
     },
     {
       "id": "plant/JB-1/X2/8:b",
@@ -2282,112 +2379,112 @@
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.1",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.loop_p"
+      "net": "plant/net:field.loop_p"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.2",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.2",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.loop_n"
+      "net": "plant/net:field.loop_n"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.3",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.3",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.fill_out"
+      "net": "plant/net:field.fill_out"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.4",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.4",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.fill_ret"
+      "net": "plant/net:field.fill_ret"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.5",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.5",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.vent_out"
+      "net": "plant/net:field.vent_out"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.6",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.6",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.vent_ret"
+      "net": "plant/net:field.vent_ret"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.7",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.7",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.rtd1_p"
+      "net": "plant/net:field.rtd1_p"
     },
     {
       "id": "plant/W-FIELD-1/X1:back.8",
       "instance": "plant/W-FIELD-1/X1",
       "name": "back.8",
       "domain": "electrical",
-      "net": "plant/net:JB-1.field.rtd1_n"
+      "net": "plant/net:field.rtd1_n"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.1",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.1",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.loop_p"
+      "net": "plant/net:x10.loop_p"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.2",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.2",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.loop_n"
+      "net": "plant/net:x10.loop_n"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.3",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.3",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.fill_out"
+      "net": "plant/net:x10.fill_out"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.4",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.4",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.fill_ret"
+      "net": "plant/net:x10.fill_ret"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.5",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.5",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.vent_out"
+      "net": "plant/net:x10.vent_out"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.6",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.6",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.vent_ret"
+      "net": "plant/net:x10.vent_ret"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.7",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.7",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.rtd1_p"
+      "net": "plant/net:x10.rtd1_p"
     },
     {
       "id": "plant/W-FIELD-1/X1:face.8",
       "instance": "plant/W-FIELD-1/X1",
       "name": "face.8",
       "domain": "electrical",
-      "net": "plant/net:CAB-1.x10.rtd1_n"
+      "net": "plant/net:x10.rtd1_n"
     }
   ],
   "nets": [
@@ -2819,102 +2916,6 @@
       ]
     },
     {
-      "id": "plant/net:CAB-1.x10.fill_out",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.fill_out"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.fill_ret",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.fill_ret"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.loop_n",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.loop_n"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.loop_p",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.loop_p"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.rtd1_n",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.rtd1_n"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.rtd1_p",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.rtd1_p"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.vent_out",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.vent_out"
-    },
-    {
-      "id": "plant/net:CAB-1.x10.vent_ret",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "CAB-1.x10.vent_ret"
-    },
-    {
-      "id": "plant/net:JB-1.field.fill_out",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.fill_out"
-    },
-    {
-      "id": "plant/net:JB-1.field.fill_ret",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.fill_ret"
-    },
-    {
-      "id": "plant/net:JB-1.field.loop_n",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.loop_n"
-    },
-    {
-      "id": "plant/net:JB-1.field.loop_p",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.loop_p"
-    },
-    {
-      "id": "plant/net:JB-1.field.rtd1_n",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.rtd1_n"
-    },
-    {
-      "id": "plant/net:JB-1.field.rtd1_p",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.rtd1_p"
-    },
-    {
-      "id": "plant/net:JB-1.field.vent_out",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.vent_out"
-    },
-    {
-      "id": "plant/net:JB-1.field.vent_ret",
-      "owner": "plant",
-      "domain": "electrical",
-      "name": "JB-1.field.vent_ret"
-    },
-    {
       "id": "plant/net:L-001",
       "owner": "plant",
       "domain": "fluidic",
@@ -2949,6 +2950,54 @@
       "owner": "plant",
       "domain": "fluidic",
       "name": "L-006"
+    },
+    {
+      "id": "plant/net:field.fill_out",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.fill_out"
+    },
+    {
+      "id": "plant/net:field.fill_ret",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.fill_ret"
+    },
+    {
+      "id": "plant/net:field.loop_n",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.loop_n"
+    },
+    {
+      "id": "plant/net:field.loop_p",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.loop_p"
+    },
+    {
+      "id": "plant/net:field.rtd1_n",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.rtd1_n"
+    },
+    {
+      "id": "plant/net:field.rtd1_p",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.rtd1_p"
+    },
+    {
+      "id": "plant/net:field.vent_out",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.vent_out"
+    },
+    {
+      "id": "plant/net:field.vent_ret",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "field.vent_ret"
     },
     {
       "id": "plant/net:fill.out",
@@ -3009,13 +3058,61 @@
       "owner": "plant",
       "domain": "electrical",
       "name": "vent_coil.ret"
+    },
+    {
+      "id": "plant/net:x10.fill_out",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.fill_out"
+    },
+    {
+      "id": "plant/net:x10.fill_ret",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.fill_ret"
+    },
+    {
+      "id": "plant/net:x10.loop_n",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.loop_n"
+    },
+    {
+      "id": "plant/net:x10.loop_p",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.loop_p"
+    },
+    {
+      "id": "plant/net:x10.rtd1_n",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.rtd1_n"
+    },
+    {
+      "id": "plant/net:x10.rtd1_p",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.rtd1_p"
+    },
+    {
+      "id": "plant/net:x10.vent_out",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.vent_out"
+    },
+    {
+      "id": "plant/net:x10.vent_ret",
+      "owner": "plant",
+      "domain": "electrical",
+      "name": "x10.vent_ret"
     }
   ],
   "connections": [
     {
       "id": "plant/W-FIELD-1/connection:W1.1",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.loop_p",
+      "net": "plant/net:field.loop_p",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.1"
       },
@@ -3024,10 +3121,9 @@
       },
       "by": "conductor",
       "designator": "W1/1",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "loop_p",
         "colour": "WH",
         "gauge": {
           "unit": "mm2",
@@ -3036,7 +3132,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3067,7 +3164,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.2",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.loop_n",
+      "net": "plant/net:field.loop_n",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.2"
       },
@@ -3076,10 +3173,9 @@
       },
       "by": "conductor",
       "designator": "W1/2",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "loop_n",
         "colour": "BN",
         "gauge": {
           "unit": "mm2",
@@ -3088,7 +3184,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3119,7 +3216,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.3",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.fill_out",
+      "net": "plant/net:field.fill_out",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.3"
       },
@@ -3128,10 +3225,9 @@
       },
       "by": "conductor",
       "designator": "W1/3",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "fill_out",
         "colour": "GN",
         "gauge": {
           "unit": "mm2",
@@ -3140,7 +3236,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3171,7 +3268,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.4",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.fill_ret",
+      "net": "plant/net:field.fill_ret",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.4"
       },
@@ -3180,10 +3277,9 @@
       },
       "by": "conductor",
       "designator": "W1/4",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "fill_ret",
         "colour": "YE",
         "gauge": {
           "unit": "mm2",
@@ -3192,7 +3288,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3223,7 +3320,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.5",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.vent_out",
+      "net": "plant/net:field.vent_out",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.5"
       },
@@ -3232,10 +3329,9 @@
       },
       "by": "conductor",
       "designator": "W1/5",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "vent_out",
         "colour": "GY",
         "gauge": {
           "unit": "mm2",
@@ -3244,7 +3340,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3275,7 +3372,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.6",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.vent_ret",
+      "net": "plant/net:field.vent_ret",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.6"
       },
@@ -3284,10 +3381,9 @@
       },
       "by": "conductor",
       "designator": "W1/6",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "vent_ret",
         "colour": "PK",
         "gauge": {
           "unit": "mm2",
@@ -3296,7 +3392,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3327,7 +3424,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.7",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.rtd1_p",
+      "net": "plant/net:field.rtd1_p",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.7"
       },
@@ -3336,10 +3433,9 @@
       },
       "by": "conductor",
       "designator": "W1/7",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "rtd1_p",
         "colour": "BU",
         "gauge": {
           "unit": "mm2",
@@ -3348,7 +3444,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3379,7 +3476,7 @@
     {
       "id": "plant/W-FIELD-1/connection:W1.8",
       "owner": "plant/W-FIELD-1",
-      "net": "plant/net:JB-1.field.rtd1_n",
+      "net": "plant/net:field.rtd1_n",
       "a": {
         "port": "plant/W-FIELD-1/X1:back.8"
       },
@@ -3388,10 +3485,9 @@
       },
       "by": "conductor",
       "designator": "W1/8",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable8x05",
       "cable": "plant/W-FIELD-1/W1",
       "attributes": {
-        "circuit": "rtd1_n",
         "colour": "RD",
         "gauge": {
           "unit": "mm2",
@@ -3400,7 +3496,8 @@
         "length": {
           "unit": "mm",
           "value": 18000
-        }
+        },
+        "stranding": "fine"
       },
       "aspects": {
         "terminations": {
@@ -3680,10 +3777,9 @@
       },
       "by": "conductor",
       "designator": "W101/1",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W101",
       "attributes": {
-        "circuit": "p",
         "colour": "WH",
         "gauge": {
           "unit": "mm2",
@@ -3692,7 +3788,8 @@
         "length": {
           "unit": "mm",
           "value": 2500
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3707,10 +3804,9 @@
       },
       "by": "conductor",
       "designator": "W101/2",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W101",
       "attributes": {
-        "circuit": "n",
         "colour": "BN",
         "gauge": {
           "unit": "mm2",
@@ -3719,7 +3815,8 @@
         "length": {
           "unit": "mm",
           "value": 2500
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3734,10 +3831,9 @@
       },
       "by": "conductor",
       "designator": "W102/1",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W102",
       "attributes": {
-        "circuit": "p",
         "colour": "WH",
         "gauge": {
           "unit": "mm2",
@@ -3746,7 +3842,8 @@
         "length": {
           "unit": "mm",
           "value": 2000
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3761,10 +3858,9 @@
       },
       "by": "conductor",
       "designator": "W102/2",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W102",
       "attributes": {
-        "circuit": "n",
         "colour": "BN",
         "gauge": {
           "unit": "mm2",
@@ -3773,7 +3869,8 @@
         "length": {
           "unit": "mm",
           "value": 2000
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3788,10 +3885,9 @@
       },
       "by": "conductor",
       "designator": "W103/1",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W103",
       "attributes": {
-        "circuit": "out",
         "colour": "WH",
         "gauge": {
           "unit": "mm2",
@@ -3800,7 +3896,8 @@
         "length": {
           "unit": "mm",
           "value": 2000
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3815,10 +3912,9 @@
       },
       "by": "conductor",
       "designator": "W103/2",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W103",
       "attributes": {
-        "circuit": "ret",
         "colour": "BN",
         "gauge": {
           "unit": "mm2",
@@ -3827,7 +3923,8 @@
         "length": {
           "unit": "mm",
           "value": 2000
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3842,10 +3939,9 @@
       },
       "by": "conductor",
       "designator": "W104/1",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W104",
       "attributes": {
-        "circuit": "out",
         "colour": "WH",
         "gauge": {
           "unit": "mm2",
@@ -3854,7 +3950,8 @@
         "length": {
           "unit": "mm",
           "value": 3000
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
@@ -3869,10 +3966,9 @@
       },
       "by": "conductor",
       "designator": "W104/2",
-      "type": "pf.Cable",
+      "type": "hardware.DinCable2x05",
       "cable": "plant/W104",
       "attributes": {
-        "circuit": "ret",
         "colour": "BN",
         "gauge": {
           "unit": "mm2",
@@ -3881,13 +3977,14 @@
         "length": {
           "unit": "mm",
           "value": 3000
-        }
+        },
+        "stranding": "fine"
       }
     },
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E1",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.loop_p",
+      "net": "plant/net:x10.loop_p",
       "a": {
         "port": "plant/CAB-1/X10:face.1"
       },
@@ -3903,7 +4000,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E2",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.loop_n",
+      "net": "plant/net:x10.loop_n",
       "a": {
         "port": "plant/CAB-1/X10:face.2"
       },
@@ -3919,7 +4016,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E3",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.fill_out",
+      "net": "plant/net:x10.fill_out",
       "a": {
         "port": "plant/CAB-1/X10:face.3"
       },
@@ -3935,7 +4032,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E4",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.fill_ret",
+      "net": "plant/net:x10.fill_ret",
       "a": {
         "port": "plant/CAB-1/X10:face.4"
       },
@@ -3951,7 +4048,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E5",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.vent_out",
+      "net": "plant/net:x10.vent_out",
       "a": {
         "port": "plant/CAB-1/X10:face.5"
       },
@@ -3967,7 +4064,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E6",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.vent_ret",
+      "net": "plant/net:x10.vent_ret",
       "a": {
         "port": "plant/CAB-1/X10:face.6"
       },
@@ -3983,7 +4080,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E7",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.rtd1_p",
+      "net": "plant/net:x10.rtd1_p",
       "a": {
         "port": "plant/CAB-1/X10:face.7"
       },
@@ -3999,7 +4096,7 @@
     {
       "id": "plant/connection:mate.CAB-1.X10.face%2E8",
       "owner": "plant",
-      "net": "plant/net:CAB-1.x10.rtd1_n",
+      "net": "plant/net:x10.rtd1_n",
       "a": {
         "port": "plant/CAB-1/X10:face.8"
       },
@@ -4065,6 +4162,14 @@
           "parameter": "ret2"
         }
       }
+    },
+    "hardware.DinCable2x05": {
+      "by": "conductor",
+      "doc": "A generic cable of 2 conductors, 0.5 mm2, numbered and coloured by DIN 47100."
+    },
+    "hardware.DinCable8x05": {
+      "by": "conductor",
+      "doc": "A generic cable of 8 conductors, 0.5 mm2, numbered and coloured by DIN 47100."
     },
     "hardware.Frame": {
       "port_order": [],
@@ -4188,6 +4293,16 @@
     },
     "hardware.NormallyClosedSolenoid": {
       "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins nothing in the design, so a\ntrace along the line stops at it; that it opens is a state.",
+      "landing": {
+        "A1": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "A2": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        }
+      },
       "port_order": [
         "A1",
         "A2",
@@ -4354,6 +4469,16 @@
       }
     },
     "hardware.PressureTransmitter": {
+      "landing": {
+        "1": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "2": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        }
+      },
       "port_order": [
         "1",
         "2",
@@ -4447,6 +4572,16 @@
     },
     "hardware.Pt100Probe": {
       "doc": "Temperature measurement at the tank well.",
+      "landing": {
+        "1": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "2": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        }
+      },
       "port_order": [
         "1",
         "2",
@@ -4556,6 +4691,16 @@
           "doc": "",
           "required": false,
           "type": "mm2"
+        }
+      },
+      "landing": {
+        "a": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "b": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
         }
       },
       "nets": [
@@ -4773,15 +4918,45 @@
     "junction.star": {
       "doc": "Junction box: the field harness lands on terminal strip X2.\n\nThe harness arrives as flying leads rather than a plug, so each core lands on\nits own terminal. Probe, transmitter, and valve cables leave from the other\nside of the same terminals, at the same node under different names."
     },
-    "pf.Cable": {
-      "by": "conductor",
-      "doc": "A generic cable, one conductor per field of an interface."
-    },
-    "pf.Connector": {
-      "doc": "One mating face and its back connections.\n\n`face.*` ports mate, `back.*` ports are wired inside the assembly, and one net\nper port joins each pair. Two connectors whose faces sit on the same nets\nare a mated pair; whether they are one male and one female is a check's\nquestion, not a rule of the drawing."
+    "pf.Connector8": {
+      "doc": "One mating face and its back connections.\n\n`face.*` ports mate, `back.*` ports are wired inside the assembly, and one net\nper port joins each pair. Two connectors whose faces sit on the same nets\nare a mated pair; whether they are one male and one female is a check's\nquestion, not a rule of the drawing.",
+      "landing": {
+        "back.1": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.2": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.3": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.4": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.5": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.6": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.7": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        },
+        "back.8": {
+          "conductors": 1,
+          "source": "generic: no datasheet behind it"
+        }
+      }
     },
     "plant.star": {
-      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares."
+      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1, and the second of a pair: stand-1 is the\nexplicit sheet, written out first, and this is its abstraction, which pays for\nthe number of probes as a parameter with loops over the interface and its\nmaps. Both build to the same ports and nodes. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares."
     }
   },
   "derived": {
@@ -4796,9 +4971,9 @@
           "plant/CAB-1/net:card.fill_out",
           "plant/JB-1/X2/3/net:a",
           "plant/W-FIELD-1/X1/net:3",
-          "plant/net:CAB-1.x10.fill_out",
-          "plant/net:JB-1.field.fill_out",
-          "plant/net:fill.out"
+          "plant/net:field.fill_out",
+          "plant/net:fill.out",
+          "plant/net:x10.fill_out"
         ],
         "ports": [
           "plant/CAB-1/A_DO:1",
@@ -4823,9 +4998,9 @@
           "plant/CAB-1/net:card.fill_ret",
           "plant/JB-1/X2/4/net:a",
           "plant/W-FIELD-1/X1/net:4",
-          "plant/net:CAB-1.x10.fill_ret",
-          "plant/net:JB-1.field.fill_ret",
-          "plant/net:fill.ret"
+          "plant/net:field.fill_ret",
+          "plant/net:fill.ret",
+          "plant/net:x10.fill_ret"
         ],
         "ports": [
           "plant/CAB-1/A_DO:2",
@@ -4850,9 +5025,9 @@
           "plant/CAB-1/net:card.loop_n",
           "plant/JB-1/X2/2/net:a",
           "plant/W-FIELD-1/X1/net:2",
-          "plant/net:CAB-1.x10.loop_n",
-          "plant/net:JB-1.field.loop_n",
-          "plant/net:pressure.n"
+          "plant/net:field.loop_n",
+          "plant/net:pressure.n",
+          "plant/net:x10.loop_n"
         ],
         "ports": [
           "plant/CAB-1/A_AI:2",
@@ -4877,9 +5052,9 @@
           "plant/CAB-1/net:card.loop_p",
           "plant/JB-1/X2/1/net:a",
           "plant/W-FIELD-1/X1/net:1",
-          "plant/net:CAB-1.x10.loop_p",
-          "plant/net:JB-1.field.loop_p",
-          "plant/net:pressure.p"
+          "plant/net:field.loop_p",
+          "plant/net:pressure.p",
+          "plant/net:x10.loop_p"
         ],
         "ports": [
           "plant/CAB-1/A_AI:1",
@@ -4904,9 +5079,9 @@
           "plant/CAB-1/net:card.rtd1_n",
           "plant/JB-1/X2/8/net:a",
           "plant/W-FIELD-1/X1/net:8",
-          "plant/net:CAB-1.x10.rtd1_n",
-          "plant/net:JB-1.field.rtd1_n",
-          "plant/net:rtd1.n"
+          "plant/net:field.rtd1_n",
+          "plant/net:rtd1.n",
+          "plant/net:x10.rtd1_n"
         ],
         "ports": [
           "plant/CAB-1/A_RTD:2",
@@ -4931,9 +5106,9 @@
           "plant/CAB-1/net:card.rtd1_p",
           "plant/JB-1/X2/7/net:a",
           "plant/W-FIELD-1/X1/net:7",
-          "plant/net:CAB-1.x10.rtd1_p",
-          "plant/net:JB-1.field.rtd1_p",
-          "plant/net:rtd1.p"
+          "plant/net:field.rtd1_p",
+          "plant/net:rtd1.p",
+          "plant/net:x10.rtd1_p"
         ],
         "ports": [
           "plant/CAB-1/A_RTD:1",
@@ -4958,9 +5133,9 @@
           "plant/CAB-1/net:card.vent_out",
           "plant/JB-1/X2/5/net:a",
           "plant/W-FIELD-1/X1/net:5",
-          "plant/net:CAB-1.x10.vent_out",
-          "plant/net:JB-1.field.vent_out",
-          "plant/net:vent_coil.out"
+          "plant/net:field.vent_out",
+          "plant/net:vent_coil.out",
+          "plant/net:x10.vent_out"
         ],
         "ports": [
           "plant/CAB-1/A_DO:3",
@@ -4985,9 +5160,9 @@
           "plant/CAB-1/net:card.vent_ret",
           "plant/JB-1/X2/6/net:a",
           "plant/W-FIELD-1/X1/net:6",
-          "plant/net:CAB-1.x10.vent_ret",
-          "plant/net:JB-1.field.vent_ret",
-          "plant/net:vent_coil.ret"
+          "plant/net:field.vent_ret",
+          "plant/net:vent_coil.ret",
+          "plant/net:x10.vent_ret"
         ],
         "ports": [
           "plant/CAB-1/A_DO:4",
@@ -5080,7 +5255,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.fill_out",
-        "net": "plant/net:CAB-1.x10.fill_out",
+        "net": "plant/net:x10.fill_out",
         "inside": [
           "plant/CAB-1/X10:face.3"
         ],
@@ -5091,7 +5266,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.fill_ret",
-        "net": "plant/net:CAB-1.x10.fill_ret",
+        "net": "plant/net:x10.fill_ret",
         "inside": [
           "plant/CAB-1/X10:face.4"
         ],
@@ -5102,7 +5277,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.loop_n",
-        "net": "plant/net:CAB-1.x10.loop_n",
+        "net": "plant/net:x10.loop_n",
         "inside": [
           "plant/CAB-1/X10:face.2"
         ],
@@ -5113,7 +5288,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.loop_p",
-        "net": "plant/net:CAB-1.x10.loop_p",
+        "net": "plant/net:x10.loop_p",
         "inside": [
           "plant/CAB-1/X10:face.1"
         ],
@@ -5124,7 +5299,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.rtd1_n",
-        "net": "plant/net:CAB-1.x10.rtd1_n",
+        "net": "plant/net:x10.rtd1_n",
         "inside": [
           "plant/CAB-1/X10:face.8"
         ],
@@ -5135,7 +5310,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.rtd1_p",
-        "net": "plant/net:CAB-1.x10.rtd1_p",
+        "net": "plant/net:x10.rtd1_p",
         "inside": [
           "plant/CAB-1/X10:face.7"
         ],
@@ -5146,7 +5321,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.vent_out",
-        "net": "plant/net:CAB-1.x10.vent_out",
+        "net": "plant/net:x10.vent_out",
         "inside": [
           "plant/CAB-1/X10:face.5"
         ],
@@ -5157,7 +5332,7 @@
       {
         "module": "plant/CAB-1",
         "field": "x10.vent_ret",
-        "net": "plant/net:CAB-1.x10.vent_ret",
+        "net": "plant/net:x10.vent_ret",
         "inside": [
           "plant/CAB-1/X10:face.6"
         ],
@@ -5388,7 +5563,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.fill_out",
-        "net": "plant/net:JB-1.field.fill_out",
+        "net": "plant/net:field.fill_out",
         "inside": [
           "plant/JB-1/X2/3:a"
         ],
@@ -5399,7 +5574,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.fill_ret",
-        "net": "plant/net:JB-1.field.fill_ret",
+        "net": "plant/net:field.fill_ret",
         "inside": [
           "plant/JB-1/X2/4:a"
         ],
@@ -5410,7 +5585,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.loop_n",
-        "net": "plant/net:JB-1.field.loop_n",
+        "net": "plant/net:field.loop_n",
         "inside": [
           "plant/JB-1/X2/2:a"
         ],
@@ -5421,7 +5596,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.loop_p",
-        "net": "plant/net:JB-1.field.loop_p",
+        "net": "plant/net:field.loop_p",
         "inside": [
           "plant/JB-1/X2/1:a"
         ],
@@ -5432,7 +5607,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.rtd1_n",
-        "net": "plant/net:JB-1.field.rtd1_n",
+        "net": "plant/net:field.rtd1_n",
         "inside": [
           "plant/JB-1/X2/8:a"
         ],
@@ -5443,7 +5618,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.rtd1_p",
-        "net": "plant/net:JB-1.field.rtd1_p",
+        "net": "plant/net:field.rtd1_p",
         "inside": [
           "plant/JB-1/X2/7:a"
         ],
@@ -5454,7 +5629,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.vent_out",
-        "net": "plant/net:JB-1.field.vent_out",
+        "net": "plant/net:field.vent_out",
         "inside": [
           "plant/JB-1/X2/5:a"
         ],
@@ -5465,7 +5640,7 @@
       {
         "module": "plant/JB-1",
         "field": "field.vent_ret",
-        "net": "plant/net:JB-1.field.vent_ret",
+        "net": "plant/net:field.vent_ret",
         "inside": [
           "plant/JB-1/X2/6:a"
         ],
@@ -5520,7 +5695,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.fill_out",
-        "net": "plant/net:JB-1.field.fill_out",
+        "net": "plant/net:field.fill_out",
         "inside": [
           "plant/JB-1/X2/3:a"
         ],
@@ -5531,7 +5706,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.fill_ret",
-        "net": "plant/net:JB-1.field.fill_ret",
+        "net": "plant/net:field.fill_ret",
         "inside": [
           "plant/JB-1/X2/4:a"
         ],
@@ -5542,7 +5717,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.loop_n",
-        "net": "plant/net:JB-1.field.loop_n",
+        "net": "plant/net:field.loop_n",
         "inside": [
           "plant/JB-1/X2/2:a"
         ],
@@ -5553,7 +5728,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.loop_p",
-        "net": "plant/net:JB-1.field.loop_p",
+        "net": "plant/net:field.loop_p",
         "inside": [
           "plant/JB-1/X2/1:a"
         ],
@@ -5564,7 +5739,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.rtd1_n",
-        "net": "plant/net:JB-1.field.rtd1_n",
+        "net": "plant/net:field.rtd1_n",
         "inside": [
           "plant/JB-1/X2/8:a"
         ],
@@ -5575,7 +5750,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.rtd1_p",
-        "net": "plant/net:JB-1.field.rtd1_p",
+        "net": "plant/net:field.rtd1_p",
         "inside": [
           "plant/JB-1/X2/7:a"
         ],
@@ -5586,7 +5761,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.vent_out",
-        "net": "plant/net:JB-1.field.vent_out",
+        "net": "plant/net:field.vent_out",
         "inside": [
           "plant/JB-1/X2/5:a"
         ],
@@ -5597,7 +5772,7 @@
       {
         "module": "plant/JB-1/X2",
         "field": "a.vent_ret",
-        "net": "plant/net:JB-1.field.vent_ret",
+        "net": "plant/net:field.vent_ret",
         "inside": [
           "plant/JB-1/X2/6:a"
         ],
@@ -5696,7 +5871,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.fill_out",
-        "net": "plant/net:CAB-1.x10.fill_out",
+        "net": "plant/net:x10.fill_out",
         "inside": [
           "plant/W-FIELD-1/X1:face.3"
         ],
@@ -5707,7 +5882,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.fill_ret",
-        "net": "plant/net:CAB-1.x10.fill_ret",
+        "net": "plant/net:x10.fill_ret",
         "inside": [
           "plant/W-FIELD-1/X1:face.4"
         ],
@@ -5718,7 +5893,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.loop_n",
-        "net": "plant/net:CAB-1.x10.loop_n",
+        "net": "plant/net:x10.loop_n",
         "inside": [
           "plant/W-FIELD-1/X1:face.2"
         ],
@@ -5729,7 +5904,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.loop_p",
-        "net": "plant/net:CAB-1.x10.loop_p",
+        "net": "plant/net:x10.loop_p",
         "inside": [
           "plant/W-FIELD-1/X1:face.1"
         ],
@@ -5740,7 +5915,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.rtd1_n",
-        "net": "plant/net:CAB-1.x10.rtd1_n",
+        "net": "plant/net:x10.rtd1_n",
         "inside": [
           "plant/W-FIELD-1/X1:face.8"
         ],
@@ -5751,7 +5926,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.rtd1_p",
-        "net": "plant/net:CAB-1.x10.rtd1_p",
+        "net": "plant/net:x10.rtd1_p",
         "inside": [
           "plant/W-FIELD-1/X1:face.7"
         ],
@@ -5762,7 +5937,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.vent_out",
-        "net": "plant/net:CAB-1.x10.vent_out",
+        "net": "plant/net:x10.vent_out",
         "inside": [
           "plant/W-FIELD-1/X1:face.5"
         ],
@@ -5773,7 +5948,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "cab.vent_ret",
-        "net": "plant/net:CAB-1.x10.vent_ret",
+        "net": "plant/net:x10.vent_ret",
         "inside": [
           "plant/W-FIELD-1/X1:face.6"
         ],
@@ -5784,7 +5959,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.fill_out",
-        "net": "plant/net:JB-1.field.fill_out",
+        "net": "plant/net:field.fill_out",
         "inside": [
           "plant/W-FIELD-1/X1:back.3"
         ],
@@ -5795,7 +5970,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.fill_ret",
-        "net": "plant/net:JB-1.field.fill_ret",
+        "net": "plant/net:field.fill_ret",
         "inside": [
           "plant/W-FIELD-1/X1:back.4"
         ],
@@ -5806,7 +5981,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.loop_n",
-        "net": "plant/net:JB-1.field.loop_n",
+        "net": "plant/net:field.loop_n",
         "inside": [
           "plant/W-FIELD-1/X1:back.2"
         ],
@@ -5817,7 +5992,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.loop_p",
-        "net": "plant/net:JB-1.field.loop_p",
+        "net": "plant/net:field.loop_p",
         "inside": [
           "plant/W-FIELD-1/X1:back.1"
         ],
@@ -5828,7 +6003,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.rtd1_n",
-        "net": "plant/net:JB-1.field.rtd1_n",
+        "net": "plant/net:field.rtd1_n",
         "inside": [
           "plant/W-FIELD-1/X1:back.8"
         ],
@@ -5839,7 +6014,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.rtd1_p",
-        "net": "plant/net:JB-1.field.rtd1_p",
+        "net": "plant/net:field.rtd1_p",
         "inside": [
           "plant/W-FIELD-1/X1:back.7"
         ],
@@ -5850,7 +6025,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.vent_out",
-        "net": "plant/net:JB-1.field.vent_out",
+        "net": "plant/net:field.vent_out",
         "inside": [
           "plant/W-FIELD-1/X1:back.5"
         ],
@@ -5861,7 +6036,7 @@
       {
         "module": "plant/W-FIELD-1",
         "field": "jb.vent_ret",
-        "net": "plant/net:JB-1.field.vent_ret",
+        "net": "plant/net:field.vent_ret",
         "inside": [
           "plant/W-FIELD-1/X1:back.6"
         ],
@@ -5882,7 +6057,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.1"
           },
-          "net": "plant/net:JB-1.field.loop_p",
+          "net": "plant/net:field.loop_p",
           "lands": [
             "plant/W-FIELD-1/X1:back.1"
           ]
@@ -5892,13 +6067,12 @@
           "at": {
             "io": "jb.loop_p"
           },
-          "net": "plant/net:JB-1.field.loop_p",
+          "net": "plant/net:field.loop_p",
           "lands": [
             "plant/JB-1/X2/1:a"
           ]
         },
         "attributes": {
-          "circuit": "loop_p",
           "colour": "WH",
           "gauge": {
             "unit": "mm2",
@@ -5907,7 +6081,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -5921,7 +6096,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.2"
           },
-          "net": "plant/net:JB-1.field.loop_n",
+          "net": "plant/net:field.loop_n",
           "lands": [
             "plant/W-FIELD-1/X1:back.2"
           ]
@@ -5931,13 +6106,12 @@
           "at": {
             "io": "jb.loop_n"
           },
-          "net": "plant/net:JB-1.field.loop_n",
+          "net": "plant/net:field.loop_n",
           "lands": [
             "plant/JB-1/X2/2:a"
           ]
         },
         "attributes": {
-          "circuit": "loop_n",
           "colour": "BN",
           "gauge": {
             "unit": "mm2",
@@ -5946,7 +6120,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -5960,7 +6135,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.3"
           },
-          "net": "plant/net:JB-1.field.fill_out",
+          "net": "plant/net:field.fill_out",
           "lands": [
             "plant/W-FIELD-1/X1:back.3"
           ]
@@ -5970,13 +6145,12 @@
           "at": {
             "io": "jb.fill_out"
           },
-          "net": "plant/net:JB-1.field.fill_out",
+          "net": "plant/net:field.fill_out",
           "lands": [
             "plant/JB-1/X2/3:a"
           ]
         },
         "attributes": {
-          "circuit": "fill_out",
           "colour": "GN",
           "gauge": {
             "unit": "mm2",
@@ -5985,7 +6159,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -5999,7 +6174,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.4"
           },
-          "net": "plant/net:JB-1.field.fill_ret",
+          "net": "plant/net:field.fill_ret",
           "lands": [
             "plant/W-FIELD-1/X1:back.4"
           ]
@@ -6009,13 +6184,12 @@
           "at": {
             "io": "jb.fill_ret"
           },
-          "net": "plant/net:JB-1.field.fill_ret",
+          "net": "plant/net:field.fill_ret",
           "lands": [
             "plant/JB-1/X2/4:a"
           ]
         },
         "attributes": {
-          "circuit": "fill_ret",
           "colour": "YE",
           "gauge": {
             "unit": "mm2",
@@ -6024,7 +6198,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6038,7 +6213,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.5"
           },
-          "net": "plant/net:JB-1.field.vent_out",
+          "net": "plant/net:field.vent_out",
           "lands": [
             "plant/W-FIELD-1/X1:back.5"
           ]
@@ -6048,13 +6223,12 @@
           "at": {
             "io": "jb.vent_out"
           },
-          "net": "plant/net:JB-1.field.vent_out",
+          "net": "plant/net:field.vent_out",
           "lands": [
             "plant/JB-1/X2/5:a"
           ]
         },
         "attributes": {
-          "circuit": "vent_out",
           "colour": "GY",
           "gauge": {
             "unit": "mm2",
@@ -6063,7 +6237,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6077,7 +6252,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.6"
           },
-          "net": "plant/net:JB-1.field.vent_ret",
+          "net": "plant/net:field.vent_ret",
           "lands": [
             "plant/W-FIELD-1/X1:back.6"
           ]
@@ -6087,13 +6262,12 @@
           "at": {
             "io": "jb.vent_ret"
           },
-          "net": "plant/net:JB-1.field.vent_ret",
+          "net": "plant/net:field.vent_ret",
           "lands": [
             "plant/JB-1/X2/6:a"
           ]
         },
         "attributes": {
-          "circuit": "vent_ret",
           "colour": "PK",
           "gauge": {
             "unit": "mm2",
@@ -6102,7 +6276,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6116,7 +6291,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.7"
           },
-          "net": "plant/net:JB-1.field.rtd1_p",
+          "net": "plant/net:field.rtd1_p",
           "lands": [
             "plant/W-FIELD-1/X1:back.7"
           ]
@@ -6126,13 +6301,12 @@
           "at": {
             "io": "jb.rtd1_p"
           },
-          "net": "plant/net:JB-1.field.rtd1_p",
+          "net": "plant/net:field.rtd1_p",
           "lands": [
             "plant/JB-1/X2/7:a"
           ]
         },
         "attributes": {
-          "circuit": "rtd1_p",
           "colour": "BU",
           "gauge": {
             "unit": "mm2",
@@ -6141,7 +6315,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6155,7 +6330,7 @@
           "at": {
             "port": "plant/W-FIELD-1/X1:back.8"
           },
-          "net": "plant/net:JB-1.field.rtd1_n",
+          "net": "plant/net:field.rtd1_n",
           "lands": [
             "plant/W-FIELD-1/X1:back.8"
           ]
@@ -6165,13 +6340,12 @@
           "at": {
             "io": "jb.rtd1_n"
           },
-          "net": "plant/net:JB-1.field.rtd1_n",
+          "net": "plant/net:field.rtd1_n",
           "lands": [
             "plant/JB-1/X2/8:a"
           ]
         },
         "attributes": {
-          "circuit": "rtd1_n",
           "colour": "RD",
           "gauge": {
             "unit": "mm2",
@@ -6180,7 +6354,8 @@
           "length": {
             "unit": "mm",
             "value": 18000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6450,7 +6625,6 @@
           ]
         },
         "attributes": {
-          "circuit": "p",
           "colour": "WH",
           "gauge": {
             "unit": "mm2",
@@ -6459,7 +6633,8 @@
           "length": {
             "unit": "mm",
             "value": 2500
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6489,7 +6664,6 @@
           ]
         },
         "attributes": {
-          "circuit": "n",
           "colour": "BN",
           "gauge": {
             "unit": "mm2",
@@ -6498,7 +6672,8 @@
           "length": {
             "unit": "mm",
             "value": 2500
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6528,7 +6703,6 @@
           ]
         },
         "attributes": {
-          "circuit": "p",
           "colour": "WH",
           "gauge": {
             "unit": "mm2",
@@ -6537,7 +6711,8 @@
           "length": {
             "unit": "mm",
             "value": 2000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6567,7 +6742,6 @@
           ]
         },
         "attributes": {
-          "circuit": "n",
           "colour": "BN",
           "gauge": {
             "unit": "mm2",
@@ -6576,7 +6750,8 @@
           "length": {
             "unit": "mm",
             "value": 2000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6606,7 +6781,6 @@
           ]
         },
         "attributes": {
-          "circuit": "out",
           "colour": "WH",
           "gauge": {
             "unit": "mm2",
@@ -6615,7 +6789,8 @@
           "length": {
             "unit": "mm",
             "value": 2000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6645,7 +6820,6 @@
           ]
         },
         "attributes": {
-          "circuit": "ret",
           "colour": "BN",
           "gauge": {
             "unit": "mm2",
@@ -6654,7 +6828,8 @@
           "length": {
             "unit": "mm",
             "value": 2000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6684,7 +6859,6 @@
           ]
         },
         "attributes": {
-          "circuit": "out",
           "colour": "WH",
           "gauge": {
             "unit": "mm2",
@@ -6693,7 +6867,8 @@
           "length": {
             "unit": "mm",
             "value": 3000
-          }
+          },
+          "stranding": "fine"
         }
       },
       {
@@ -6723,7 +6898,6 @@
           ]
         },
         "attributes": {
-          "circuit": "ret",
           "colour": "BN",
           "gauge": {
             "unit": "mm2",
@@ -6732,7 +6906,8 @@
           "length": {
             "unit": "mm",
             "value": 3000
-          }
+          },
+          "stranding": "fine"
         }
       }
     ],
@@ -6744,14 +6919,14 @@
           "plant/W-FIELD-1/X1"
         ],
         "nets": [
-          "plant/net:CAB-1.x10.fill_out",
-          "plant/net:CAB-1.x10.fill_ret",
-          "plant/net:CAB-1.x10.loop_n",
-          "plant/net:CAB-1.x10.loop_p",
-          "plant/net:CAB-1.x10.rtd1_n",
-          "plant/net:CAB-1.x10.rtd1_p",
-          "plant/net:CAB-1.x10.vent_out",
-          "plant/net:CAB-1.x10.vent_ret"
+          "plant/net:x10.fill_out",
+          "plant/net:x10.fill_ret",
+          "plant/net:x10.loop_n",
+          "plant/net:x10.loop_p",
+          "plant/net:x10.rtd1_n",
+          "plant/net:x10.rtd1_p",
+          "plant/net:x10.vent_out",
+          "plant/net:x10.vent_ret"
         ],
         "faces": [
           [
@@ -7681,6 +7856,462 @@
     ],
     "findings": [
       {
+        "id": "termination:plant/W-FIELD-1/connection:W1.1#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.1#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.1#a lands on plant/W-FIELD-1/X1:back.1 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.2#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.2#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.2#a lands on plant/W-FIELD-1/X1:back.2 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.3#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.3#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.3#a lands on plant/W-FIELD-1/X1:back.3 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.4#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.4#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.4#a lands on plant/W-FIELD-1/X1:back.4 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.5#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.5#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.5#a lands on plant/W-FIELD-1/X1:back.5 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.6#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.6#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.6#a lands on plant/W-FIELD-1/X1:back.6 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.7#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.7#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.7#a lands on plant/W-FIELD-1/X1:back.7 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/W-FIELD-1/connection:W1.8#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/connection:W1.8#a"
+        ],
+        "message": "plant/W-FIELD-1/connection:W1.8#a lands on plant/W-FIELD-1/X1:back.8 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W101.1#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W101.1#a"
+        ],
+        "message": "plant/connection:W101.1#a lands on plant/TT-101:1 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W101.1#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W101.1#b"
+        ],
+        "message": "plant/connection:W101.1#b lands on plant/JB-1/X2/7:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W101.2#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W101.2#a"
+        ],
+        "message": "plant/connection:W101.2#a lands on plant/TT-101:2 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W101.2#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W101.2#b"
+        ],
+        "message": "plant/connection:W101.2#b lands on plant/JB-1/X2/8:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W102.1#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W102.1#a"
+        ],
+        "message": "plant/connection:W102.1#a lands on plant/PT-101:1 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W102.1#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W102.1#b"
+        ],
+        "message": "plant/connection:W102.1#b lands on plant/JB-1/X2/1:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W102.2#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W102.2#a"
+        ],
+        "message": "plant/connection:W102.2#a lands on plant/PT-101:2 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W102.2#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W102.2#b"
+        ],
+        "message": "plant/connection:W102.2#b lands on plant/JB-1/X2/2:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W103.1#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W103.1#a"
+        ],
+        "message": "plant/connection:W103.1#a lands on plant/FV-201:A1 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W103.1#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W103.1#b"
+        ],
+        "message": "plant/connection:W103.1#b lands on plant/JB-1/X2/3:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W103.2#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W103.2#a"
+        ],
+        "message": "plant/connection:W103.2#a lands on plant/FV-201:A2 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W103.2#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W103.2#b"
+        ],
+        "message": "plant/connection:W103.2#b lands on plant/JB-1/X2/4:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W104.1#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W104.1#a"
+        ],
+        "message": "plant/connection:W104.1#a lands on plant/VV-202:A1 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W104.1#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W104.1#b"
+        ],
+        "message": "plant/connection:W104.1#b lands on plant/JB-1/X2/5:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W104.2#a",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W104.2#a"
+        ],
+        "message": "plant/connection:W104.2#a lands on plant/VV-202:A2 and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/connection:W104.2#b",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/connection:W104.2#b"
+        ],
+        "message": "plant/connection:W104.2#b lands on plant/JB-1/X2/6:b and nothing says how it is finished"
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/1:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/1:a"
+        ],
+        "message": "plant/CAB-1/X1/1:a takes a conductor and is on plant/CAB-1/net:back.loop_p, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/2:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/2:a"
+        ],
+        "message": "plant/CAB-1/X1/2:a takes a conductor and is on plant/CAB-1/net:back.loop_n, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/3:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/3:a"
+        ],
+        "message": "plant/CAB-1/X1/3:a takes a conductor and is on plant/CAB-1/net:back.fill_out, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/4:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/4:a"
+        ],
+        "message": "plant/CAB-1/X1/4:a takes a conductor and is on plant/CAB-1/net:back.fill_ret, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/5:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/5:a"
+        ],
+        "message": "plant/CAB-1/X1/5:a takes a conductor and is on plant/CAB-1/net:back.vent_out, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/6:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/6:a"
+        ],
+        "message": "plant/CAB-1/X1/6:a takes a conductor and is on plant/CAB-1/net:back.vent_ret, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/7:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/7:a"
+        ],
+        "message": "plant/CAB-1/X1/7:a takes a conductor and is on plant/CAB-1/net:back.rtd1_p, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X1/8:a#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X1/8:a"
+        ],
+        "message": "plant/CAB-1/X1/8:a takes a conductor and is on plant/CAB-1/net:back.rtd1_n, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X1/8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.1#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.1"
+        ],
+        "message": "plant/CAB-1/X10:back.1 takes a conductor and is on plant/CAB-1/net:back.loop_p, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.2#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.2"
+        ],
+        "message": "plant/CAB-1/X10:back.2 takes a conductor and is on plant/CAB-1/net:back.loop_n, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.3#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.3"
+        ],
+        "message": "plant/CAB-1/X10:back.3 takes a conductor and is on plant/CAB-1/net:back.fill_out, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.4#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.4"
+        ],
+        "message": "plant/CAB-1/X10:back.4 takes a conductor and is on plant/CAB-1/net:back.fill_ret, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.5#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.5"
+        ],
+        "message": "plant/CAB-1/X10:back.5 takes a conductor and is on plant/CAB-1/net:back.vent_out, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.6#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.6"
+        ],
+        "message": "plant/CAB-1/X10:back.6 takes a conductor and is on plant/CAB-1/net:back.vent_ret, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.7#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.7"
+        ],
+        "message": "plant/CAB-1/X10:back.7 takes a conductor and is on plant/CAB-1/net:back.rtd1_p, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "termination:plant/CAB-1/X10:back.8#unbuilt",
+        "check": "termination",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/CAB-1/X10:back.8"
+        ],
+        "message": "plant/CAB-1/X10:back.8 takes a conductor and is on plant/CAB-1/net:back.rtd1_n, and no conductor lands on that net: nothing builds it",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
         "id": "mating-interface:plant/CAB-1/X10+plant/W-FIELD-1/X1",
         "check": "mating-interface",
         "outcome": "insufficient",
@@ -7692,6 +8323,974 @@
         "coverage": [
           "plant/CAB-1/X10",
           "plant/W-FIELD-1/X1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/1:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/1",
+          "plant/CAB-1/X1/1:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/1:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/1",
+          "plant/CAB-1/X1/1:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/2:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/2",
+          "plant/CAB-1/X1/2:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/2:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/2",
+          "plant/CAB-1/X1/2:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/3:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/3",
+          "plant/CAB-1/X1/3:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/3:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/3",
+          "plant/CAB-1/X1/3:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/4:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/4",
+          "plant/CAB-1/X1/4:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/4:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/4",
+          "plant/CAB-1/X1/4:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/5:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/5",
+          "plant/CAB-1/X1/5:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/5:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/5",
+          "plant/CAB-1/X1/5:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/6:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/6",
+          "plant/CAB-1/X1/6:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/6:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/6",
+          "plant/CAB-1/X1/6:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/7:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/7",
+          "plant/CAB-1/X1/7:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/7:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/7",
+          "plant/CAB-1/X1/7:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/8:a",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/8",
+          "plant/CAB-1/X1/8:a"
+        ],
+        "message": "no conductor reaches pin a",
+        "coverage": [
+          "plant/CAB-1/X1/8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X1/8:b",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X1/8",
+          "plant/CAB-1/X1/8:b"
+        ],
+        "message": "no conductor reaches pin b",
+        "coverage": [
+          "plant/CAB-1/X1/8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.1",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.1"
+        ],
+        "message": "no conductor reaches pin back.1",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.2",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.2"
+        ],
+        "message": "no conductor reaches pin back.2",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.3",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.3"
+        ],
+        "message": "no conductor reaches pin back.3",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.4",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.4"
+        ],
+        "message": "no conductor reaches pin back.4",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.5",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.5"
+        ],
+        "message": "no conductor reaches pin back.5",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.6",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.6"
+        ],
+        "message": "no conductor reaches pin back.6",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.7",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.7"
+        ],
+        "message": "no conductor reaches pin back.7",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/CAB-1/X10:back.8",
+        "check": "fit",
+        "outcome": "not-applicable",
+        "subjects": [
+          "plant/CAB-1/X10",
+          "plant/CAB-1/X10:back.8"
+        ],
+        "message": "no conductor reaches pin back.8",
+        "coverage": [
+          "plant/CAB-1/X10"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/FV-201:A1",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/FV-201",
+          "plant/FV-201:A1",
+          "plant/connection:W103.1"
+        ],
+        "message": "pin A1: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/FV-201",
+          "plant/connection:W103.1"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/FV-201:A2",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/FV-201",
+          "plant/FV-201:A2",
+          "plant/connection:W103.2"
+        ],
+        "message": "pin A2: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/FV-201",
+          "plant/connection:W103.2"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/1:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/1",
+          "plant/JB-1/X2/1:a",
+          "plant/W-FIELD-1/connection:W1.1"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/1",
+          "plant/W-FIELD-1/connection:W1.1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/1:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/1",
+          "plant/JB-1/X2/1:b",
+          "plant/connection:W102.1"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/1",
+          "plant/connection:W102.1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/2:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/2",
+          "plant/JB-1/X2/2:a",
+          "plant/W-FIELD-1/connection:W1.2"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/2",
+          "plant/W-FIELD-1/connection:W1.2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/2:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/2",
+          "plant/JB-1/X2/2:b",
+          "plant/connection:W102.2"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/2",
+          "plant/connection:W102.2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/3:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/3",
+          "plant/JB-1/X2/3:a",
+          "plant/W-FIELD-1/connection:W1.3"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/3",
+          "plant/W-FIELD-1/connection:W1.3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/3:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/3",
+          "plant/JB-1/X2/3:b",
+          "plant/connection:W103.1"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/3",
+          "plant/connection:W103.1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/4:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/4",
+          "plant/JB-1/X2/4:a",
+          "plant/W-FIELD-1/connection:W1.4"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/4",
+          "plant/W-FIELD-1/connection:W1.4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/4:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/4",
+          "plant/JB-1/X2/4:b",
+          "plant/connection:W103.2"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/4",
+          "plant/connection:W103.2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/5:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/5",
+          "plant/JB-1/X2/5:a",
+          "plant/W-FIELD-1/connection:W1.5"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/5",
+          "plant/W-FIELD-1/connection:W1.5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/5:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/5",
+          "plant/JB-1/X2/5:b",
+          "plant/connection:W104.1"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/5",
+          "plant/connection:W104.1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/6:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/6",
+          "plant/JB-1/X2/6:a",
+          "plant/W-FIELD-1/connection:W1.6"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/6",
+          "plant/W-FIELD-1/connection:W1.6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/6:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/6",
+          "plant/JB-1/X2/6:b",
+          "plant/connection:W104.2"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/6",
+          "plant/connection:W104.2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/7:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/7",
+          "plant/JB-1/X2/7:a",
+          "plant/W-FIELD-1/connection:W1.7"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/7",
+          "plant/W-FIELD-1/connection:W1.7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/7:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/7",
+          "plant/JB-1/X2/7:b",
+          "plant/connection:W101.1"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/7",
+          "plant/connection:W101.1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/8:a",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/8",
+          "plant/JB-1/X2/8:a",
+          "plant/W-FIELD-1/connection:W1.8"
+        ],
+        "message": "pin a: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/8",
+          "plant/W-FIELD-1/connection:W1.8"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/JB-1/X2/8:b",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/JB-1/X2/8",
+          "plant/JB-1/X2/8:b",
+          "plant/connection:W101.2"
+        ],
+        "message": "pin b: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/JB-1/X2/8",
+          "plant/connection:W101.2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/PT-101:1",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/PT-101",
+          "plant/PT-101:1",
+          "plant/connection:W102.1"
+        ],
+        "message": "pin 1: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/PT-101",
+          "plant/connection:W102.1"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/PT-101:2",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/PT-101",
+          "plant/PT-101:2",
+          "plant/connection:W102.2"
+        ],
+        "message": "pin 2: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/PT-101",
+          "plant/connection:W102.2"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/TT-101:1",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/TT-101",
+          "plant/TT-101:1",
+          "plant/connection:W101.1"
+        ],
+        "message": "pin 1: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/TT-101",
+          "plant/connection:W101.1"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/TT-101:2",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/TT-101",
+          "plant/TT-101:2",
+          "plant/connection:W101.2"
+        ],
+        "message": "pin 2: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/TT-101",
+          "plant/connection:W101.2"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/VV-202:A1",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/VV-202",
+          "plant/VV-202:A1",
+          "plant/connection:W104.1"
+        ],
+        "message": "pin A1: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/VV-202",
+          "plant/connection:W104.1"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/VV-202:A2",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/VV-202",
+          "plant/VV-202:A2",
+          "plant/connection:W104.2"
+        ],
+        "message": "pin A2: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/VV-202",
+          "plant/connection:W104.2"
+        ],
+        "domains": [
+          "electrical",
+          "fluidic"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.1",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.1",
+          "plant/W-FIELD-1/connection:W1.1"
+        ],
+        "message": "pin back.1: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.1"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.2",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.2",
+          "plant/W-FIELD-1/connection:W1.2"
+        ],
+        "message": "pin back.2: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.2"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.3",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.3",
+          "plant/W-FIELD-1/connection:W1.3"
+        ],
+        "message": "pin back.3: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.3"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.4",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.4",
+          "plant/W-FIELD-1/connection:W1.4"
+        ],
+        "message": "pin back.4: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.4"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.5",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.5",
+          "plant/W-FIELD-1/connection:W1.5"
+        ],
+        "message": "pin back.5: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.5"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.6",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.6",
+          "plant/W-FIELD-1/connection:W1.6"
+        ],
+        "message": "pin back.6: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.6"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.7",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.7",
+          "plant/W-FIELD-1/connection:W1.7"
+        ],
+        "message": "pin back.7: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.7"
+        ],
+        "domains": [
+          "electrical"
+        ]
+      },
+      {
+        "id": "fit:plant/W-FIELD-1/X1:back.8",
+        "check": "fit",
+        "outcome": "insufficient",
+        "subjects": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/X1:back.8",
+          "plant/W-FIELD-1/connection:W1.8"
+        ],
+        "message": "pin back.8: the pin states no accepted conductor sizes; the pin states no insulation diameter range",
+        "coverage": [
+          "plant/W-FIELD-1/X1",
+          "plant/W-FIELD-1/connection:W1.8"
         ],
         "domains": [
           "electrical"

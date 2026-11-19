@@ -1,3 +1,5 @@
+load('interfaces.star','Rtd2Wire')
 Sensor=Module('rtd.star')
-sensor=Sensor(name='TT')
-Component('card',ports={'1':sensor.rtd.p})
+rtd=Rtd2Wire('rtd')
+Sensor(name='TT',rtd=rtd)
+Component('card',ports={'1':rtd.p})
