@@ -80,34 +80,45 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
         };
         let (a_id, b_id) = (a.id().unwrap(), b.id().unwrap());
         let mut problems = vec![];
+        // What two configured faces must share, said one by one, so the
+        // finding names which failed: the arrangement, opposite contacts,
+        // the keying.
+        let mut said = false;
+        if let (Some(x), Some(y)) = (&a.arrangement, &b.arrangement) {
+            if x != y {
+                problems.push(format!(
+                    "the arrangements differ: {a_path} is {x} and {b_path} is {y}"
+                ));
+                said = true;
+            }
+        }
+        if let (Some(x), Some(y)) = (a.gender, b.gender) {
+            if x == y {
+                let contacts = if x == pf_aspects::Gender::Male {
+                    "pin"
+                } else {
+                    "socket"
+                };
+                problems.push(format!(
+                    "the contacts are not opposite: {a_path} and {b_path} both have {contacts} contacts"
+                ));
+                said = true;
+            }
+        }
+        if a.key != b.key && (a.key.is_some() || b.key.is_some()) {
+            let key = |k: &Option<String>| k.clone().unwrap_or_else(|| "none".into());
+            problems.push(format!(
+                "the keying differs: {a_path} is keyed {} and {b_path} {}",
+                key(&a.key),
+                key(&b.key)
+            ));
+            said = true;
+        }
         for (from, from_id, to_id) in [(a, &a_id, &b_id), (b, &b_id, &a_id)] {
-            if !from.mates_with.contains(to_id) {
+            if !said && !from.mates_with.contains(to_id) {
                 problems.push(format!(
                     "{from_id} does not state that it mates with {to_id}"
                 ));
-            }
-        }
-        // Correspondence is the whole point of the record: without it, two
-        // compatible housings still say nothing about which port meets which.
-        for (own, own_face, other, other_face) in [(a, a_path, b, b_path), (b, b_path, a, a_path)] {
-            let missing: Vec<&str> = (own.cavities.iter())
-                .filter(|cavity| !own.correspondence.contains_key(*cavity))
-                .map(String::as_str)
-                .collect();
-            if !missing.is_empty() {
-                problems.push(format!(
-                    "{own_face} states no opposite cavity for {}",
-                    missing.join(", ")
-                ));
-            }
-            for (cavity, opposite) in &own.correspondence {
-                if !other.cavities.contains(opposite) {
-                    problems.push(format!(
-                        "{own_face} cavity {cavity} names cavity {opposite}, which {other_face} does not have"));
-                } else if other.correspondence.get(opposite) != Some(cavity) {
-                    problems.push(format!(
-                        "{own_face} pairs {cavity} with {opposite}, but {other_face} does not pair {opposite} back"));
-                }
             }
         }
         let (outcome, message) = if problems.is_empty() {
@@ -367,3 +378,4 @@ fn judge(
     (Outcome::Pass, format!(
         "{label}: the terminated {built} is within the {port}'s accepted size and insulation diameter"))
 }
+

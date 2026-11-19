@@ -1098,7 +1098,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("demo-4/plug/B does not state that it mates with demo-4/receptacle/A"),
+        text.contains("the keying differs: plant/A/X is keyed B and plant/B/X A"),
         "{text}"
     );
 
