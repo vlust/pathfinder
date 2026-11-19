@@ -55,8 +55,11 @@ def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
     return (width, height, centres)
 
 def terminal_face(name, ports, size, columns = 2, label = "Connection level",
-                  radius = None, source = None, doc = None, prefix = ""):
-    """The one face of a terminal block: the points a wire lands on, as numbered.
+                  radius = None, source = None, doc = None, prefix = "", span = (0.0, 1.0),
+                  bridge = None, leds = 0):
+    """The one face of a terminal block or a terminal: the points a wire lands
+    on, as numbered, each drawn as its clamp, the opening the conductor
+    enters and the release above it.
 
     A terminal has no mating face to mirror, so this is drawn as it is read.
     How a part numbers its points is the part's claim, not the grid's. `size`
@@ -69,17 +72,22 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
       size: the part's outline, `(width, height)` in mm.
       columns: how many points across.
       label: the view's title.
-      radius: each point's radius in mm; a share of the cell by default.
+      radius: each opening's half width in mm; a share of the cell by default.
       source: where the outline came from.
       doc: what the view shows.
       prefix: a prefix to the port each region reaches, when a point's name is
         not its port's.
+      span: the share of the height the points take, `(top, bottom)`, from
+        0 at the top to 1 at the bottom: a terminal's LEDs sit above them.
+      bridge: where a block's bridge or jumper slot is, as a share of the
+        height, drawn across the block.
+      leds: how many status LEDs the front shows above the points.
 
     Examples:
 
     ```python
     face = terminal_face("beckhoff.el1008.face", [str(i) for i in range(1, 9)], (12, 100),
-        source = "Beckhoff documentation: terminal points 1 to 8")
+        span = (0.3, 0.95), leds = 8, source = "Beckhoff documentation: terminal points 1 to 8")
     ```
     """
     if type(ports) != "list" or not ports:
@@ -89,20 +97,33 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     if type(size) not in ["list", "tuple"] or len(size) != 2:
         fail("a terminal face needs the part's (width, height) outline")
     width, height = size[0], size[1]
+    top, bottom = span[0] * height, span[1] * height
     rows = (len(ports) + columns - 1) // columns
-    r = radius if radius != None else min(width / columns, height / rows) * 0.3
-    placed = [(point, width * (i % columns + 0.5) / columns, height * (i // columns + 0.5) / rows)
+    cell_w, cell_h = width / columns, (bottom - top) / rows
+    r = radius if radius != None else min(cell_w * 0.32, cell_h * 0.2)
+    placed = [(point, cell_w * (i % columns + 0.5), top + cell_h * (i // columns + 0.62))
               for i, point in enumerate(ports)]
+    draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}]
+    # Each clamp: the opening its conductor enters, and the release above it.
+    for _, x, y in placed:
+        draw.append(_rect(x - r, y - r * 1.3, 2 * r, 2.6 * r))
+        draw.append(_rect(x - r * 0.7, y - r * 1.3 - cell_h * 0.32, 1.4 * r, cell_h * 0.2))
+    if bridge != None:
+        draw.append(_rect(width * 0.18, bridge * height - 0.6, width * 0.64, 1.2))
+    for n in range(leds):
+        column, row = n % 2, n // 2
+        draw.append(_circle(width * (0.3 + 0.4 * column), height * 0.05 + row * min(3.0, top / 6),
+                            min(0.9, width * 0.06)))
     return representation(
         "%s.connection" % name, kind = "wire-entry", label = label, units = "mm",
         size = (width, height),
-        draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}] +
-               [_circle(x, y, r) for _, x, y in placed],
-        regions = {point: {"port": prefix + point, "label": point, "circle": (x, y, r)}
+        draw = draw,
+        regions = {point: {"port": prefix + point, "label": point,
+                           "rect": (x - r, y - r * 1.3, 2 * r, 2.6 * r)}
                    for point, x, y in placed},
         landmarks = {"first": {"label": "Terminal point %s" % ports[0],
                                "at": (placed[0][1], placed[0][2])}},
-        source = source or "points spread evenly inside the stated outline; not a manufacturer drawing",
+        source = source or "clamps spread evenly inside the stated outline; not a manufacturer drawing",
         **({"doc": doc} if doc != None else {})
     )
 

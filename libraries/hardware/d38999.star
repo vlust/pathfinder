@@ -25,7 +25,9 @@ arrangement, opposite contacts and the same keying; the mating check says
 which of the three failed.
 """
 load("@pf/connector.star", "Cavity", "Housing", "Insert", "configured")
-load("@pf/specs.star", "Form", "Landing")
+load("@pf/components.star", "Pin")
+load("@pf/specs.star", "Form", "Landing", "Mating", "face_id")
+load("@pf/representations.star", "circular_faces")
 load("@pf/terminations.star", "Bare", "Crimp")
 
 _1560 = "https://everyspec.com/MIL-STD/MIL-STD-1500-1599/MIL-STD-1560C_CHG-2_56319/"
@@ -219,7 +221,8 @@ def D38999(name, style, arrangement, contacts, key, cls = CLASS_F, backshell = N
         size = str(size), arrangement = layout["name"], datasheet = layout["source"],
         spare = {s: SEALING_PLUGS[s] for s in sizes})
     housing = Housing(FAMILY, "D38999/%s shell %d" % (style["slash"], size), style["role"], takes = [str(size)],
-        style = style["style"], datasheet = _SUPPLEMENT, screen = backshell["screen"] if backshell != None else None)
+        style = style["style"], datasheet = _SUPPLEMENT, shell = True,
+        screen = backshell["screen"] if backshell != None else None)
     return configured(name, housing, insert, key = polarization["letter"],
         type_name = type_name or "d38999.%s" % pn.replace("D38999/", "D38999_"),
         part = Part(kind = "connector", standard = "MIL-DTL-38999 Series III", mpn = pn,
@@ -301,3 +304,50 @@ A_15_97 = Arrangement("15-97", shell = 15, source = _figure(4), cavities = [
     Cavity("L", size = "16", x = mm(-1.19), y = mm(2.06)),
     Cavity("M", size = "16", x = mm(1.19), y = mm(-2.06)),
 ])
+
+def device_face(style, arrangement, contacts, key, cls = CLASS_F):
+    """The D38999 receptacle a device brings as its own face, for the
+    device's type: its pins, one per cavity, `face1` to `face6`, and its
+    mating record. A device's type adds a circuit over them,
+    `"loop": Pins(Loop420, p = "face.1", n = "face.2")`, and the connector's
+    part number to its part.
+
+    Args:
+      style: the shell style the device has, `HERMETIC` or `WALL_MOUNT`.
+      arrangement: its insert arrangement.
+      contacts: its contacts, `PINS` or `EYELET_PINS`.
+      key: its polarization.
+      cls: its class.
+
+    Examples:
+
+    ```python
+    face = device_face(HERMETIC, A_9_35, EYELET_PINS, KEY_N, cls = CLASS_Y)
+    Sensor = ComponentType("x.Sensor", pins = face["pins"], mating = face["mating"])
+    ```
+    """
+    style = _value(style, "d38999-style", "style", "HERMETIC or WALL_MOUNT")
+    layout = _value(arrangement, "arrangement", "arrangement", "an arrangement such as A_9_35")
+    contact = _value(contacts, "d38999-contacts", "contacts", "PINS or EYELET_PINS")
+    polarization = _value(key, "d38999-key", "key", "KEY_N or KEY_A to KEY_D")
+    finish = _value(cls, "d38999-class", "cls", "a class such as CLASS_Y")
+    cavities = [c["id"] for c in layout["cavities"]]
+    opposite = "plug" if style["role"] == "receptacle" else "receptacle"
+    pn = "D38999/%s%s%s%s%s%s" % (style["slash"], finish["letter"], _SHELL_CODE[layout["shell"]],
+        layout["name"].split("-")[1], contact["letter"], polarization["letter"])
+    # The device's shell is on its face too: a plug's backshell carries a
+    # screen to it across the mate, and so to the device's body.
+    face = ["face." + c for c in cavities] + ["shell"]
+    return {
+        "pins": {"face" + c: "face." + c for c in cavities} |
+                {"shell": Pin("shell", optional = True, doc = "the receptacle's shell, the device's body")},
+        "mating": Mating(face = face, family = FAMILY, role = style["role"],
+            key = polarization["letter"], shell = "%s shell %d" % (style["style"], layout["shell"]),
+            cavities = cavities + ["shell"], mates_with = [face_id(FAMILY, opposite, polarization["letter"])],
+            correspondence = {c: c for c in cavities + ["shell"]}, gender = contact["gender"],
+            arrangement = layout["name"], source = layout["source"]),
+        "connector": pn,
+        "representations": circular_faces("d38999.%s" % pn.replace("D38999/", "D38999_"),
+            [(c["id"], c["x"], c["y"]) for c in layout["cavities"]], mating_port = "face.",
+            label = "shell %d, %s" % (layout["shell"], layout["name"]), source = layout["source"])[:1],
+    }

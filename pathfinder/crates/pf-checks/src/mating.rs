@@ -139,9 +139,25 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
         }
         // Correspondence is the whole point of the record: without it, two
         // compatible housings still say nothing about which port meets which.
+        // A cavity that carries a net must meet one; one that carries none
+        // may meet nothing, as the positions a 5-pin socket has beyond a
+        // 3-pin plug's.
+        let net_of = |port: &str| {
+            (design.ports.iter())
+                .find(|p| p.id == port)
+                .map(|p| p.net.as_str())
+        };
+        let carried = |net: &str| design.ports.iter().filter(|p| p.net == net).count() > 1;
+        let carries = |path: &str, face: &Face, cavity: &str| {
+            (face.cavities.iter().position(|c| c == cavity))
+                .and_then(|n| face.ports.get(n))
+                .and_then(|pin| net_of(&format!("{path}:{pin}")))
+                .is_some_and(carried)
+        };
         for (own, own_face, other, other_face) in [(a, a_path, b, b_path), (b, b_path, a, a_path)] {
             let missing: Vec<&str> = (own.cavities.iter())
                 .filter(|cavity| !own.correspondence.contains_key(*cavity))
+                .filter(|cavity| carries(own_face, own, cavity))
                 .map(String::as_str)
                 .collect();
             if !missing.is_empty() {
@@ -151,6 +167,9 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
                 ));
             }
             for (cavity, opposite) in &own.correspondence {
+                if !other.cavities.contains(opposite) && !carries(own_face, own, cavity) {
+                    continue;
+                }
                 if !other.cavities.contains(opposite) {
                     problems.push(format!(
                         "{own_face} cavity {cavity} names cavity {opposite}, which {other_face} does not have"));
@@ -187,9 +206,16 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
 /// wire in that cavity lands.
 fn behind<'d>(design: &'d Design, path: &str, face: &Face, nth: usize) -> Vec<&'d str> {
     let port = format!("{path}:{}", face.ports[nth]);
-    let on_face: BTreeSet<String> = face
-        .ports
-        .iter()
+    // What is behind a cavity is where a conductor enters, never another
+    // mating face: a box's sockets share a supply inside, and a cordset's
+    // two ends are each a face.
+    let faces = (design.instances.iter())
+        .find(|i| i.path == path)
+        .and_then(|i| aspect::<Mating>(i, "mating").ok().flatten())
+        .map(|m| m.faces)
+        .unwrap_or_default();
+    let on_face: BTreeSet<String> = (faces.iter().flat_map(|f| f.ports.iter()))
+        .chain(face.ports.iter())
         .map(|pin| format!("{path}:{pin}"))
         .collect();
     let mut pins = vec![];

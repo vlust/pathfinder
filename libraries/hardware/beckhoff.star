@@ -74,9 +74,15 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
         datasheet = datasheet, nets = nets, doc = doc,
         construction = _POWER_CONTACTS if contacts else [],
         landing = {parameter: _POINT for parameter in points},
-        representations = [terminal_face("beckhoff." + mpn, order, housing,
+        # The front: status LEDs at the top, the eight spring-loaded points
+        # in two columns below them, each a conductor opening with its
+        # release above. Where they sit inside the stated housing is drawn,
+        # not measured: no page read states their positions.
+        representations = [terminal_face("beckhoff." + mpn, order, housing, span = (0.3, 0.97),
+            leds = len(points) if len(points) <= 8 else 8,
             source = "terminal point numbering from the Beckhoff documentation; " +
-                     "the points are spread evenly inside the stated housing, which is not a manufacturer drawing")])
+                     "the points are drawn in their columns below the LEDs inside the stated housing; " +
+                     "no page read states their positions")])
 
 # Source: https://infosys.beckhoff.com/content/1033/ek110x_ek15xx/1880439691.html
 # Dimensions (W x H x D) 44 mm x 100 mm x 68 mm, read from the product page
@@ -223,3 +229,75 @@ EL9011 = ComponentType("beckhoff.EL9011",
     wrong. It is 5 mm wide; Beckhoff states no height for it, so a layout
     knows how much rail it takes and not how tall it stands.
     """)
+
+# Source: https://infosys.beckhoff.com/content/1033/el600x_el602x/1718703371.html
+#   point: 1=TxD+  5=TxD-  2=RxD+  6=RxD-  3,7=GND  4,8=Shield
+# Dimensions (W x H x D) 12 mm x 100 mm x 68 mm, from the product page. It is
+# powered from the E-bus and draws on no power contact. In RS485 mode the
+# transmit and receive lines are connected to one another, by the wiring: a
+# sheet puts TxD+ and RxD+ on one net, TxD- and RxD- on another.
+EL6021 = _terminal("EL6021", "serial-interface-terminal",
+    {"tx_p": "1", "tx_n": "5", "rx_p": "2", "rx_n": "6", "gnd": "3", "gnd2": "7", "shield": "4", "shield2": "8"},
+    datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed6xxx-communication/el6021.html",
+    contacts = False,
+    nets = [{"name": "gnd", "ports": ["3", "7"]}, {"name": "shield", "ports": ["4", "8"]}],
+    doc = """Serial interface, one RS422/RS485 channel, 2400 to 115,200 baud, in a 12 mm housing.
+
+    Ground is bridged inside between points 3 and 7, and the shield between
+    4 and 8. In RS485 mode the transmit and receive lines are joined by the
+    wiring, so a half-duplex pair lands on TxD+ and RxD+, and TxD- and RxD-.
+    """)
+
+# --- EtherCAT Box ------------------------------------------------------------------
+load("@pf/components.star", "Pins")
+load("@hardware/interfaces.star", "DigitalOut24V")
+load("@hardware/m12.star", "m12_face")
+
+_EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
+_EP2028_PINS = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/1143596939.html"
+
+def _ep2028_0032():
+    """EP2028-0032: eight M12 output sockets X01 to X08, one output each on
+    pin 4, +24 V UP on pin 1, GNDP on pin 3, FE on pin 5; pin 2 of each socket
+    carries the output of its neighbour, X01 with X02 and on. Two EtherCAT
+    sockets, M8 4-pin, and a 7/8" power feed and downstream connection."""
+    sockets = ["x0%d" % (n + 1) for n in range(8)]
+    pins = {}
+    faces = []
+    for socket in sockets:
+        face = m12_face("A", 5, "female", "receptacle", prefix = socket + ".")
+        pins = pins | face["pins"]
+        faces.append(face["mating"])
+    for name in ["ecat_in", "ecat_out"]:
+        face = m12_face("A", 4, "female", "receptacle", size = "M8", prefix = name + ".")
+        pins = pins | face["pins"]
+        faces.append(face["mating"])
+    channels = {"out%d" % (n + 1): Pins(DigitalOut24V, out = s + ".4", ret = s + ".3",
+                    doc = "output %d on socket %s, pin 4, its return GNDP on pin 3" % (n + 1, s.upper()))
+                for n, s in enumerate(sockets)}
+    nets = [{"name": "UP", "ports": [s + ".1" for s in sockets]},
+            {"name": "GNDP", "ports": [s + ".3" for s in sockets]},
+            {"name": "FE", "ports": [s + ".5" for s in sockets]}]
+    for n in range(0, 8, 2):
+        a, b = sockets[n], sockets[n + 1]
+        nets.append({"name": "%s-%s.out" % (a, b), "ports": [a + ".2", b + ".4"]})
+        nets.append({"name": "%s-%s.out" % (b, a), "ports": [b + ".2", a + ".4"]})
+    return ComponentType("beckhoff.EP2028-0032",
+        pins = pins | channels,
+        nets = nets,
+        mating = {"faces": [{"ports": f["face"]} | {k: v for k, v in f.items() if k != "face"} for f in faces]},
+        part = Part(kind = "ethercat-box", manufacturer = "Beckhoff", mpn = "EP2028-0032",
+            width = mm(60), height = mm(150), depth = mm(26.5), protection = "IP65/66/67", datasheet = _EP2028),
+        datasheet = _EP2028,
+        doc = """EtherCAT Box, eight digital outputs, 24 V DC, 2.8 A each, 16 A in all, one per M12 socket.
+
+        Sockets X01 to X08 are M12 5-pin A-coded; the pin assignment is the
+        Beckhoff Information System's for this box (pins 2 and 4 of each pair
+        of sockets are joined inside). EtherCAT enters and leaves on M8 4-pin
+        sockets; power is fed and passed on by 7/8" 5-pin connectors, which
+        the page names and this type does not declare: no page read states
+        their pins. 60 x 150 x 26.5 mm, IP65/66/67.
+        """)
+
+"""EP2028-0032: EtherCAT Box, 8 digital outputs at 2.8 A on M12 sockets."""
+EP2028_0032 = _ep2028_0032()

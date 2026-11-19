@@ -20,6 +20,7 @@ load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
 load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/representations.star", "terminal_face")
 
 def _conductors(push_in_solid):
     """The family's clamping range. Only the push-in minimum varies by block."""
@@ -92,6 +93,15 @@ def _block(mpn, kind, points, colour, doc, datasheet, height, width = 5.2, fuse 
         nets = [] if fuse else [[str(i + 1) for i in range(points)] + (["rail"] if rail_foot else []) + ["jumper"]],
         construction = (["rail"] if rail_foot else []) + ([] if fuse else ["jumper"]),
         landing = {"p%d" % (i + 1): point or _point(datasheet, ferrule) for i in range(points)},
+        # Its front: each clamping point a conductor opening with the
+        # operating slot above it, top to bottom, and the jumper slot
+        # between, inside the data sheet's outline. The data sheet states no
+        # positions.
+        representations = [terminal_face("wago.TopJobS_%s" % mpn.replace("-", "_"),
+            [str(i + 1) for i in range(points)], (width, height), columns = 1, label = "Front",
+            bridge = None if fuse else 0.5,
+            source = datasheet + "; the clamps are drawn top to bottom inside the stated outline; " +
+                     "the data sheet states no positions")],
         doc = doc)
 
 # Source: https://www.wago.com/global/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201

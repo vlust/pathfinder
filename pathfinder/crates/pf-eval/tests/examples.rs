@@ -5,7 +5,8 @@ use std::path::Path;
 use pf_aspects::mates;
 use pf_ir::InstanceKind;
 
-const EXAMPLES: [&str; 11] = [
+const EXAMPLES: [&str; 12] = [
+    "methalox/plant.star",
     "stand-1/plant.star",
     "stand-1-configurable/plant.star",
     "cabinet-io/plant.star",
@@ -131,7 +132,7 @@ fn a_fuse_joins_nothing_so_the_supply_and_the_fused_rail_are_two_nodes() {
 
 /// The projects whose sheets name nothing in a string: every string a call
 /// is given there is a name being given, a purpose or a tag.
-const NO_NAMES_IN_STRINGS: [&str; 1] = ["explicit-panel"];
+const NO_NAMES_IN_STRINGS: [&str; 2] = ["explicit-panel", "methalox"];
 
 /// Where a string literal stands in a call: as the keyword argument it
 /// is, as the first positional argument, or elsewhere.
@@ -253,6 +254,11 @@ fn a_sheet_names_nothing_in_a_string() {
         sheets.sort();
         for sheet in sheets {
             let source = std::fs::read_to_string(&sheet).unwrap();
+            // A file that defines types is a library: a pin's marking is a
+            // name its type gives.
+            if source.contains("ComponentType(") {
+                continue;
+            }
             for (line, text, stands) in strings(&source) {
                 let allowed = match &stands {
                     Stands::First => true,

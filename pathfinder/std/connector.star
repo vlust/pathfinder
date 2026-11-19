@@ -120,7 +120,8 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
             "landing": landings, "size": size, "arrangement": arrangement, "part": part,
             "datasheet": datasheet, "spare": spares, "doc": doc}
 
-def Housing(family, name, role, takes, style = None, part = None, datasheet = None, screen = None, doc = None):
+def Housing(family, name, role, takes, style = None, part = None, datasheet = None, shell = False, screen = None,
+            doc = None):
     """A housing: the shell an insert sits in, the plug or the receptacle
     side of a mate.
 
@@ -133,9 +134,12 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
         mounting base`, `wall mounting flange`.
       part: its part record, where it is bought on its own.
       datasheet: its page.
-      screen: where its metal carries a screen across the mate, shell to
-        shell: the `Landing` of the screen behind it. The connector then has
-        `shell` and `screen` ports.
+      shell: its metal shell meets the mating connector's shell: the
+        connector has a `shell` port on its face, which mates.
+      screen: where a screen is terminated on it behind, a backshell's
+        band: the `Landing` of the screen there. The connector then has a
+        `screen` port, joined to its shell, so a screen reaches the mating
+        shell.
       doc: what it is.
 
     Examples:
@@ -151,8 +155,10 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
         fail("a housing takes a list of insert sizes")
     if screen != None and (type(screen) != "dict" or "conductors" not in screen):
         fail("a housing's screen is the Landing a screen is terminated on behind it")
+    if screen != None and not shell:
+        fail("a housing that terminates a screen has a shell for it to reach")
     return {"pf": "housing", "family": family, "name": name, "role": role, "takes": takes, "style": style,
-            "part": part, "datasheet": datasheet, "screen": screen, "doc": doc}
+            "part": part, "datasheet": datasheet, "shell": shell, "screen": screen, "doc": doc}
 
 def _check(value, kind, what):
     if type(value) != "dict" or value.get("pf") != kind:
@@ -205,11 +211,12 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         pins["back" + c] = "back." + c
     nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in cavities]
     face = ["face." + c for c in cavities]
+    if housing["shell"]:
+        pins["shell"] = Pin("shell", optional = True, doc = "the shell, which meets the mating shell")
+        face.append("shell")
     if housing["screen"]:
-        pins["shell"] = Pin("shell", optional = True, doc = "the shell, where the mate carries a screen across")
         pins["screen"] = Pin("screen", optional = True, doc = "the backshell, where a screen is passed")
         nets.append({"name": "shell", "ports": ["shell", "screen"]})
-        face.append("shell")
     role = housing["role"]
     opposite = "receptacle" if role == "plug" else "plug"
     landing = {"back" + c["id"]: insert["landing"][c["size"]] for c in insert["cavities"]}
@@ -231,9 +238,9 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         datasheet = insert["datasheet"] or housing["datasheet"],
         representations = views,
         mating = Mating(face = face, family = insert["family"], role = role, key = key,
-            shell = housing["name"], cavities = cavities + (["shell"] if housing["screen"] else []),
+            shell = housing["name"], cavities = cavities + (["shell"] if housing["shell"] else []),
             mates_with = [face_id(insert["family"], opposite, key)],
-            correspondence = {c: c for c in cavities + (["shell"] if housing["screen"] else [])},
+            correspondence = {c: c for c in cavities + (["shell"] if housing["shell"] else [])},
             gender = insert["gender"], arrangement = insert["arrangement"] or insert["name"],
             source = insert["datasheet"]),
         landing = landing,
@@ -251,3 +258,44 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
             if spare != None:
                 fitted.append({"role": role_name, "at": "back." + c["id"], "part": spare})
     return Type(name, purpose = purpose, tag = tag, fitted = fitted, **given)
+
+def cordset(type_name, ends, wires, length, part, doc = None):
+    """A cordset: a cable bought made, with a moulded connector at each end,
+    as one part. Each end is a mating face; each wire joins a pin of one end
+    to a pin of the other, as the part's own net. It is one line on the
+    bill, at its stated length, and never on a cut list: nobody cuts it.
+
+    Args:
+      type_name: the type's name.
+      ends: the two faces, each with its own port prefix: `a.` and `b.`, as
+        a family's face helper makes them (`m12_face(..., prefix = "a.")`).
+      wires: a pin of end a to the pin of end b its wire runs to.
+      length: its stated length, `mm(...)`.
+      part: its part record.
+      doc: what it is.
+
+    Examples:
+
+    ```python
+    SAC = cordset("phoenix.SAC", ends = [m12_face("A", 5, "male", "plug", prefix = "a."),
+        m12_face("A", 5, "female", "plug", prefix = "b.")], wires = {"1": "1"}, length = mm(1500),
+        part = Part(kind = "cordset", mpn = "1681606"))
+    ```
+    """
+    if type(ends) != "list" or len(ends) != 2:
+        fail("%s: a cordset has two ends" % type_name)
+    if not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
+        fail("%s: a cordset states its length, a positive mm(...)" % type_name)
+    a, b = ends
+    pa, pb = a["mating"]["face"], b["mating"]["face"]
+    prefix = lambda ports: ports[0][:ports[0].index(".") + 1]
+    nets = []
+    for x, y in wires.items():
+        if prefix(pa) + x not in pa or prefix(pb) + y not in pb:
+            fail("%s: wire %s to %s names a pin neither end has" % (type_name, x, y))
+        nets.append({"name": "%s-%s" % (x, y), "ports": [prefix(pa) + x, prefix(pb) + y]})
+    faces = [{"ports": f["mating"]["face"]} | {k: v for k, v in f["mating"].items() if k != "face"} for f in ends]
+    return ComponentType(type_name, pins = a["pins"] | b["pins"], nets = nets,
+        mating = {"faces": faces},
+        part = part | {"length": length, "moulded": True},
+        datasheet = part.get("datasheet"), doc = doc)

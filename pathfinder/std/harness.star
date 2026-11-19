@@ -128,7 +128,8 @@ def cable(name, conductors, length, nets = {}, record = None, part = {}, purpose
         aspects = {"part": {"kind": "cable"} | part} |
                   {"presentation": {"kind": "cable"} | ({"purpose": purpose} if purpose != None else {})})
 
-def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None):
+def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part = {}, datasheet = None, doc = None,
+              diameter = None, moulded = False):
     """Define a cable product: its conductors, how they are twisted and
     screened.
 
@@ -157,6 +158,10 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
       part: the cable's part record.
       datasheet: an http(s) link to the product's page.
       doc: what the product is.
+      diameter: its outside diameter, `mm(...)`, as its datasheet states
+        it: what a harness section and a gland are sized by.
+      moulded: it is bought made, a cordset with a moulded connector at an
+        end: on the bill once, by its stated length, and never on a cut list.
 
     Examples:
 
@@ -206,7 +211,12 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
             records[screen] = records[screen] | {"drain": drain, "gauge": gauge}
     if not all([type(id) == "string" and id and not any([c in id for c in ["/", ":", ".", "#"]]) for id in list(records) + drains]):
         fail("cable {built} IDs must be simple nonempty strings".format(built = _BUILT))
+    if diameter != None and (not hasattr(diameter, "unit") or diameter.unit != "mm" or diameter.value <= 0):
+        fail(type_name + ": diameter is the cable's outside diameter, a positive mm(...)")
+    if type(moulded) != "bool":
+        fail(type_name + ": moulded is True for a cordset bought made, else False")
     spec = {"conductors": conductors, "pairs": pairs, "screens": screens, "jacket": jacket}
+    part = dict(part) | ({"diameter": diameter} if diameter != None else {}) | ({"moulded": True} if moulded else {})
     stated = {"type": type_name, "spec": spec} | part | \
              ({"datasheet": datasheet} if datasheet != None else {}) | \
              ({"doc": clean(doc)} if clean(doc) != None else {})

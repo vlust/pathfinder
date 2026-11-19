@@ -96,7 +96,9 @@ pub fn connections(design: &Design, conductors: &[Conductor], harnesses: &[Harne
 /// conductor and pipe that is not one of a cable's. A cable is cut once, so
 /// its conductors, which repeat its length, are not rows of their own.
 /// Beside each cut is the run its harness's formboard gives it, where there
-/// is one; no allowance is inferred from either.
+/// is one; no allowance is inferred from either. A cordset is bought made at
+/// its length, its part `moulded`: nobody cuts it, so it is on the bill and
+/// never here.
 pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
     let routes = routes(harnesses);
     let route = |row: &mut Value, id: &str| {
@@ -110,6 +112,9 @@ pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
         .filter_map(|instance| {
             let length = instance.attributes.get("length")?;
             let part = aspect::<Part>(instance, "part").ok().flatten()?;
+            if part.0.get("moulded") == Some(&json!(true)) {
+                return None;
+            }
             let mut row = json!({"instance": instance.path, "part": part, "length": length});
             route(&mut row, &instance.path);
             Some(row)
