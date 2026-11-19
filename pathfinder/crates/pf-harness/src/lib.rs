@@ -28,7 +28,7 @@ use pf_ir::{within, Design, Index, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use reports::{connections, cutlist};
+pub use reports::{connections, cutlist, finishes, label_list, terminations};
 
 /// The name this crate's derived values carry.
 pub const TOOL: &str = "pf-harness";

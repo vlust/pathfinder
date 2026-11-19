@@ -1,8 +1,9 @@
-//! The two lists a harness is built from: what joins what, and what to cut.
+//! The lists a harness is built from: what joins what, what to cut, how
+//! each connector is terminated, and the labels.
 use std::collections::BTreeMap;
 
-use pf_aspects::{aspect, Conductor, End, Part};
-use pf_ir::{Design, InstanceKind, Port};
+use pf_aspects::{aspect, landings, Conductor, End, Part, Termination};
+use pf_ir::{within, Design, InstanceKind, Port};
 use serde_json::{json, Value};
 
 use crate::{Harness, Route};
@@ -134,4 +135,107 @@ pub fn cutlist(design: &Design, harnesses: &[Harness]) -> Value {
         rows.push(row);
     }
     json!(rows)
+}
+
+/// What finishes each conductor end, by the end's key: the termination's
+/// form and parts.
+pub fn finishes(terminations: &[Termination]) -> BTreeMap<&str, &Termination> {
+    (terminations.iter())
+        .flat_map(|t| t.ends.iter().map(move |end| (end.as_str(), t)))
+        .collect()
+}
+
+/// One termination table per connector of a harness, as a bench works
+/// through it: each cavity behind the face, in the connector's order, with
+/// the conductor that lands in it, its colour and size, the strip length
+/// the connector's landing states, and the contact or ferrule on its end.
+/// A cavity marked spare lists what fills it, a spare contact and a sealing
+/// plug; one with nothing and no mark is listed empty, so the gap shows.
+pub fn terminations(
+    design: &Design,
+    conductors: &[Conductor],
+    terminations: &[Termination],
+    harness: &Harness,
+) -> Value {
+    let path = harness.assembly.as_str();
+    let local = |p: &str| p.strip_prefix(&format!("{path}/")).unwrap_or(p).to_owned();
+    let finished = finishes(terminations);
+    let stated = landings(design).unwrap_or_default();
+    let mut landing: BTreeMap<&str, Vec<(&Conductor, &End)>> = BTreeMap::new();
+    for conductor in conductors.iter().filter(|c| within(&c.owner, path)) {
+        for end in conductor.ends() {
+            for port in &end.lands {
+                landing.entry(port.as_str()).or_default().push((conductor, end));
+            }
+        }
+    }
+    let tables: Vec<Value> = (design.instances.iter())
+        .filter(|i| within(&i.path, path) && i.path != path)
+        .filter_map(|instance| {
+            let mating = instance.aspects.get("mating")?;
+            let face: Vec<&str> = (mating.get("face").and_then(Value::as_array).into_iter().flatten())
+                .filter_map(Value::as_str)
+                .collect();
+            let spare: Vec<&str> = (instance.aspects.get("pf.not_connected").and_then(Value::as_array))
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let fitted: Vec<&Value> = (instance.aspects.get("pf.parts").and_then(Value::as_array))
+                .into_iter()
+                .flatten()
+                .collect();
+            let landings = instance.ty.as_deref().and_then(|t| stated.get(t));
+            // In the connector's order of cavities; a port behind it that is
+            // no cavity, a backshell's screen, after them.
+            let order: Vec<&str> = (mating.get("cavities").and_then(Value::as_array).into_iter().flatten())
+                .filter_map(Value::as_str)
+                .collect();
+            let mut behind: Vec<&Port> = (design.ports.iter())
+                .filter(|port| port.instance == instance.path && !face.contains(&port.name.as_str()))
+                .collect();
+            behind.sort_by_key(|port| {
+                let cavity = port.name.strip_prefix("back.").unwrap_or(&port.name);
+                order.iter().position(|c| *c == cavity).unwrap_or(order.len())
+            });
+            let rows: Vec<Value> = (behind.into_iter())
+                .flat_map(|port| {
+                    let cavity = port.name.strip_prefix("back.").unwrap_or(&port.name).to_owned();
+                    let strip = landings.and_then(|l| l.get(&port.name)).and_then(|l| l.strip.clone());
+                    let ends = landing.get(port.id.as_str()).cloned().unwrap_or_default();
+                    let mut rows: Vec<Value> = ends
+                        .iter()
+                        .map(|(conductor, end)| {
+                            let key = end.key(&conductor.id);
+                            let finish = finished.get(key.as_str());
+                            json!({"cavity": cavity, "conductor": conductor.designator,
+                                "colour": conductor.attributes.get("colour"),
+                                "gauge": conductor.attributes.get("gauge"),
+                                "strip": strip,
+                                "form": finish.map(|t| t.form.as_str()),
+                                "parts": finish.map(|t| t.parts.clone()).unwrap_or_default()})
+                        })
+                        .collect();
+                    if rows.is_empty() {
+                        let parts: Vec<&Value> = (fitted.iter())
+                            .filter(|f| f.get("at").and_then(Value::as_str) == Some(port.name.as_str()))
+                            .filter_map(|f| f.get("part"))
+                            .collect();
+                        rows.push(json!({"cavity": cavity, "spare": spare.contains(&port.name.as_str()),
+                            "strip": strip, "parts": parts}));
+                    }
+                    rows
+                })
+                .collect();
+            Some(json!({"connector": instance.path, "designator": local(&instance.path),
+                "part": instance.aspects.get("part"), "rows": rows}))
+        })
+        .collect();
+    json!(tables)
+}
+
+/// A harness's label list: every label's text, the marker it is printed
+/// on, the end it goes on and the board node it is at.
+pub fn label_list(harness: &Harness) -> Value {
+    json!(harness.labels)
 }

@@ -38,7 +38,7 @@ pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
 pub use html::{render_html, render_html_against};
-pub use reports::{bom, cables, connections, cutlist, library, netlist, summary, verdict};
+pub use reports::{bench, bom, cables, connections, cutlist, label_lists, library, netlist, summary, termination_tables, verdict};
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
@@ -101,6 +101,32 @@ pub struct Built {
     /// written into the page and not into `design.json`.
     #[serde(skip)]
     pub library: Vec<pf_eval::catalogue::Library>,
+    /// The commit the sheets were built from, for a printed page's title
+    /// block: like the library, it describes where the design came from,
+    /// so it is written into the page and not into `design.json`.
+    #[serde(skip)]
+    pub commit: Option<Commit>,
+}
+
+/// The commit of the repository a project's sheets are in, and whether
+/// they differ from it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Commit {
+    pub id: String,
+    /// The project's files differ from the commit: the build is of
+    /// uncommitted work.
+    pub modified: bool,
+}
+
+/// The commit `project` is checked out at, where it is in a git repository.
+pub fn commit(project: &Path) -> Option<Commit> {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").arg("-C").arg(project).args(args).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let id = git(&["rev-parse", "--short=12", "HEAD"])?;
+    let modified = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.is_empty());
+    Some(Commit { id, modified })
 }
 
 #[derive(Debug)]
@@ -319,6 +345,7 @@ pub fn build(
         layouts,
         derived,
         library: vec![],
+        commit: None,
     })
 }
 
@@ -548,6 +575,7 @@ pub fn load(
     // none to look at.
     if root.extension().is_some_and(|ext| ext == "star") {
         built.library = catalogue(root.parent().unwrap_or(Path::new(".")))?;
+        built.commit = commit(root.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
     }
     Ok(built)
 }

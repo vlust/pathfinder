@@ -30,6 +30,7 @@ use std::fmt;
 
 pub mod faces;
 pub mod solve;
+pub mod tables;
 
 /// The requirements this crate verifies, for a cabinet: that its parts are
 /// on the panel its sheet states.

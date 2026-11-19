@@ -106,6 +106,81 @@ pub fn connections(built: &Built) -> serde_json::Value {
     pf_harness::connections(&built.design, &derived.conductors, &derived.harnesses)
 }
 
+/// Each harness's termination tables, one per connector, as `pf-harness`
+/// derives them.
+pub fn termination_tables(built: &Built) -> serde_json::Value {
+    let derived = &built.derived;
+    serde_json::Value::Array(
+        (derived.harnesses.iter())
+            .map(|harness| {
+                serde_json::json!({"harness": harness.assembly, "connectors":
+                    pf_harness::terminations(&built.design, &derived.conductors, &derived.terminations, harness)})
+            })
+            .collect(),
+    )
+}
+
+/// Each harness's label list.
+pub fn label_lists(built: &Built) -> serde_json::Value {
+    serde_json::Value::Array(
+        (built.derived.harnesses.iter())
+            .map(|harness| serde_json::json!({"harness": harness.assembly, "labels": pf_harness::label_list(harness)}))
+            .collect(),
+    )
+}
+
+/// What a bench builds each assembly from, in the order it prints: for a
+/// harness the cut list, a termination table per connector, the label list
+/// and the bill; for a cabinet the wire list, the terminal strip table and
+/// the bill. The drawings, the board and the faces, are the viewer's
+/// Layout. Each names the sheet it comes from.
+pub fn bench(built: &Built) -> serde_json::Value {
+    let design = &built.design;
+    let derived = &built.derived;
+    let index = design.index();
+    let bill = bom(built);
+    let bill_of = |path: &str| {
+        (bill.as_array().into_iter().flatten())
+            .find(|group| group["assembly"] == path)
+            .map(|group| group["items"].clone())
+            .unwrap_or_else(|| serde_json::json!([]))
+    };
+    let about = |path: &str| {
+        let instance = index.instance(path);
+        serde_json::json!({"assembly": path,
+            "name": instance.and_then(|i| i.aspects.get("assembly")).and_then(|a| a.get("name")),
+            "sheet": instance.and_then(|i| i.ty.as_deref())})
+    };
+    let cuts = cutlist(built);
+    let mut out = vec![];
+    for harness in &derived.harnesses {
+        let path = harness.assembly.as_str();
+        let mut entry = about(path);
+        entry["kind"] = "harness".into();
+        entry["cutlist"] = (cuts.as_array().into_iter().flatten())
+            .filter(|row| {
+                let at = row.get("instance").or_else(|| row.get("connection")).and_then(|v| v.as_str()).unwrap_or("");
+                pf_ir::within(at, path)
+            })
+            .cloned()
+            .collect();
+        entry["terminations"] = pf_harness::terminations(design, &derived.conductors, &derived.terminations, harness);
+        entry["labels"] = pf_harness::label_list(harness);
+        entry["bill"] = bill_of(path);
+        out.push(entry);
+    }
+    for arrangement in &derived.arrangements {
+        let path = arrangement.assembly.as_str();
+        let mut entry = about(path);
+        entry["kind"] = "cabinet".into();
+        entry["wires"] = pf_cabinet::tables::wires(design, &derived.conductors, &derived.terminations, path);
+        entry["strips"] = pf_cabinet::tables::strips(design, &derived.conductors, arrangement);
+        entry["bill"] = bill_of(path);
+        out.push(entry);
+    }
+    serde_json::Value::Array(out)
+}
+
 /// The cable list of each system: one row per harness and per cable at its
 /// top level, as `pf-system` writes it.
 pub fn cables(built: &Built) -> serde_json::Value {

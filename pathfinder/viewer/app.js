@@ -638,6 +638,74 @@
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
     zoomTo(shownZoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY,true);
   },{passive:false});
+  // Printing, the browser's own command, gives the assembly in scope as a
+  // bench builds it: whole A3 pages with a title block, its drawings first
+  // and its tables after. The
+  // drawings are its Layout, drawn for the page and cut to what each page
+  // shows: a harness's board; a cabinet's mounting plate and each face of
+  // its enclosure. Anything else prints as the screen shows it.
+  let printTheme = null;
+  function benchOf(path) {
+    for (let at = path; at; at = merged.instances.get(at)?.parent) {
+      const one = PFPrint.entry(at);
+      if (one) return one;
+    }
+    return null;
+  }
+  const FACE_NAMES = {door: "Door", back: "Back wall", left: "Left wall", right: "Right wall", top: "Top wall", bottom: "Bottom wall"};
+  function printDrawings(one) {
+    if (!offered("layout", one.assembly)) return [];
+    rememberViewport();
+    const kept = {scope, view, selected, hidden: $("components").hidden};
+    scope = one.assembly; view = "layout"; selected = NOTHING; $("components").hidden = false;
+    try {
+      PFLayout.render(ctx, ++generation);
+      const canvas = $("canvas");
+      const box = elements => {
+        const boxes = elements.map(element => element.getBBox()).filter(b => b.width || b.height);
+        if (!boxes.length) return null;
+        const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+        const w = Math.max(...boxes.map(b => b.x + b.width)) - x, h = Math.max(...boxes.map(b => b.y + b.height)) - y;
+        const pad = Math.max(w, h) * .03;
+        return [x - pad, y - pad, w + 2 * pad, h + 2 * pad];
+      };
+      // A page's copy holds only what it shows: a viewBox that does not
+      // match the page's shape would show what stands beside it.
+      const cut = (title, elements) => {
+        const at = box(elements);
+        if (!at) return null;
+        const copy = canvas.cloneNode(false);
+        for (const child of canvas.children)
+          if (child.tagName === "defs" || elements.includes(child)) copy.append(child.cloneNode(true));
+        for (const name of ["id", "style", "width", "height", "aria-label", "data-following"]) copy.removeAttribute(name);
+        copy.setAttribute("viewBox", at.join(" "));
+        copy.setAttribute("preserveAspectRatio", "xMidYMid meet");
+        copy.setAttribute("class", "print-drawing");
+        return {title, svg: copy};
+      };
+      const drawn = [...canvas.children].filter(child => child.tagName !== "defs");
+      if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(Boolean);
+      const faces = drawn.filter(child => child.matches("[data-face]"));
+      return [cut("Mounting plate", drawn.filter(child => !faces.includes(child))),
+        ...faces.map(face => cut(FACE_NAMES[face.dataset.face] || face.dataset.face, [face]))].filter(Boolean);
+    } finally {
+      scope = kept.scope; view = kept.view; selected = kept.selected; $("components").hidden = kept.hidden;
+      renderCanvas();
+    }
+  }
+  window.addEventListener("beforeprint", () => {
+    $("print")?.remove();
+    const one = benchOf(scope);
+    if (!one) return;
+    printTheme = document.documentElement.dataset.theme;
+    document.documentElement.dataset.theme = "light";
+    const project = merged.instances.get(design.root)?.aspects?.assembly?.name || design.root;
+    document.body.append(PFPrint.render(one, printDrawings(one), project));
+  });
+  window.addEventListener("afterprint", () => {
+    $("print")?.remove();
+    if (printTheme) { document.documentElement.dataset.theme = printTheme; printTheme = null; renderTheme(); }
+  });
   // Esc stops the highlighting, as the bottom bar's Stop does.
   document.addEventListener("keydown", event => {
     // A key pressed between two clicks makes them two clicks.

@@ -394,9 +394,9 @@
     .carrier.pipe { --kind:var(--fluidic); }
     /* On the interconnect drawing a cable or a pipe is one line in its
        domain's colour: blue is electrical, orange fluidic. */
-    #canvas .run.carrier .run-line { fill:none; stroke:var(--kind); stroke-width:1.8; }
-    #canvas .run.carrier.selected .run-line { stroke-width:3; }
-    #canvas .run.carrier.carrying .run-line { stroke-width:2.6; }
+    :is(#canvas,.print-drawing) .run.carrier .run-line { fill:none; stroke:var(--kind); stroke-width:1.8; }
+    :is(#canvas,.print-drawing) .run.carrier.selected .run-line { stroke-width:3; }
+    :is(#canvas,.print-drawing) .run.carrier.carrying .run-line { stroke-width:2.6; }
     .carrier.pipe .carrier-casing { stroke-width:6.4; }
     .carrier.pipe .carrier-fill { stroke-width:3.4; stroke:var(--sheet); }
     .carrier.wiring .carrier-label,.carrier.harness .carrier-label,.carrier.pipe .carrier-label { fill:var(--kind); }
@@ -471,6 +471,7 @@
        lines are floored at one screen pixel (--hairline, set with the zoom) so
        they stay crisp rather than fading to grey. */
     #canvas { display:block; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
+    .print-drawing { display:block; font-family:var(--mono); --hairline:1px; }
     /* Hardware is a card laid on the sheet: a white face, a crisp frame in a
        neutral grey rather than the ink, and a header band that separates what
        the part is from the ports it offers. */
@@ -798,6 +799,35 @@
     .validation-detail-row td { padding:0 20px 14px 22px; box-shadow:inset 4px 0 var(--control-line); }
     .validation-expansion { max-width:76rem; padding:.45rem .8rem; border:1px solid var(--line); background:var(--ticks),var(--paper); }
     .validation-expansion .finding { padding:.5rem 0; }
+    /* PRINTING. An assembly prints as A3 landscape pages, each with a title
+       block; print.js lays them out. A table row is 5 mm and one line, so
+       the rows a page holds are counted, never measured. */
+    @media screen { #print { display:none; } }
+    @media print {
+      @page { size:420mm 297mm; margin:0; }
+      html, body { height:auto; background:#fff; }
+      body:has(> #print) { display:block; }
+      body:has(> #print) > :not(#print) { display:none !important; }
+      #print { display:block; color:#000; }
+      .print-page { position:relative; width:420mm; height:297mm; padding:10mm; overflow:hidden; break-inside:avoid; }
+      .print-page + .print-page { break-before:page; }
+      .print-body h1 { margin:0; height:10mm; font:600 14pt/10mm var(--mono); text-transform:uppercase; letter-spacing:.04em; }
+      .print-drawing-frame { height:235mm; border:.3mm solid #000; }
+      .print-drawing { width:100%; height:100%; }
+      .print-block { margin-top:2mm; }
+      .print-block h2 { margin:0; height:5mm; font:600 9pt/5mm var(--mono); }
+      .print-block h2.print-caption-same { visibility:hidden; }
+      .print-table { width:100%; table-layout:fixed; border-collapse:collapse; }
+      .print-table th, .print-table td { height:5mm; padding:0 1.5mm; text-align:left; white-space:nowrap; overflow:hidden;
+        text-overflow:ellipsis; border-bottom:.2mm solid #999; font:8.5pt/5mm var(--mono); }
+      .print-table th { font:600 7.5pt/5mm var(--mono); text-transform:uppercase; border-bottom:.3mm solid #000; }
+      .print-title { position:absolute; right:10mm; bottom:10mm; width:200mm; margin:0; display:grid;
+        grid-template-columns:1fr 1fr; border:.4mm solid #000; }
+      .print-title > div { display:flex; align-items:baseline; gap:2mm; height:7mm; padding:0 2mm; border:.15mm solid #000; overflow:hidden; }
+      .print-title > div:first-child { grid-column:1 / -1; }
+      .print-title dt { font:600 6.5pt/7mm var(--mono); text-transform:uppercase; flex:none; }
+      .print-title dd { margin:0; font:9pt/7mm var(--mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    }
     @media(max-width:800px) {
       body { height:auto; min-height:100vh; }
       .workspace { flex:none; grid-template-columns:1fr; }
@@ -853,6 +883,7 @@
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="domains">__PF_DOMAINS_JSON__</script>
   <script type="application/json" id="library">__PF_LIBRARY_JSON__</script>
+  <script type="application/json" id="bench">__PF_BENCH_JSON__</script>
   <!-- ELK.js 0.10.0, Eclipse Public License 2.0. Source: https://github.com/kieler/elkjs/tree/0.10.0
 __PF_ELK_LICENSE__
   -->
@@ -867,6 +898,7 @@ __PF_ELK_LICENSE__
   <script>__PF_BOM_JS__</script>
   <script>__PF_LIBRARY_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
+  <script>__PF_PRINT_JS__</script>
   <script>__PF_APP_JS__</script>
 </body>
 </html>

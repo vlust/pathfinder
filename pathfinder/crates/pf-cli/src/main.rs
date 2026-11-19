@@ -86,6 +86,12 @@ enum Command {
     Connections(Source),
     /// Print declared material cut lengths, once per physical instance
     Cutlist(Source),
+    /// Print each harness's termination tables: per connector, every cavity
+    /// with its conductor, colour, size, strip length and contact or ferrule
+    Terminations(Source),
+    /// Print each harness's label list: every label's text, its marker, and
+    /// where it goes
+    Labels(Source),
     /// Print each system's cable list: every harness and cable at its top level
     Cables(Source),
     /// Port the wiring a policy derives: write each sheet's .wiring.lock.json beside it
@@ -266,6 +272,14 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Connections(source) => println!(
             "{}",
             serde_json::to_string_pretty(&pf_build::connections(&load(&source)?))?
+        ),
+        Command::Terminations(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&pf_build::termination_tables(&load(&source)?))?
+        ),
+        Command::Labels(source) => println!(
+            "{}",
+            serde_json::to_string_pretty(&pf_build::label_lists(&load(&source)?))?
         ),
         Command::Cutlist(source) => println!(
             "{}",

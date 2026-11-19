@@ -1009,6 +1009,15 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
         serde_json::from_slice::<Value>(&output.stdout).unwrap(),
         cuts
     );
+    // The termination tables and the label lists print as the cut list does.
+    for (command, expected) in [
+        ("terminations", pf_build::termination_tables(&graph)),
+        ("labels", pf_build::label_lists(&graph)),
+    ] {
+        let output = cli(&[command], &source);
+        assert!(output.status.success(), "{command}");
+        assert_eq!(serde_json::from_slice::<Value>(&output.stdout).unwrap(), expected, "{command}");
+    }
 }
 
 #[test]

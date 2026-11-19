@@ -3410,3 +3410,30 @@ test('a splice on the board shows the ends entering each side, and each part say
   assert.equal(count,'4');
   assert.deepEqual(errors,[]);await page.close();
 });
+
+test('printing an assembly gives whole A3 pages with a title block: the pilot harness and cabinet',async()=>{
+  // Each is printed from its own tab: a browser fires beforeprint once a tab.
+  for (const [id,count,sheet,first] of [['plant/VEHICLE/W-VEH-1',8,'vehicle/harness.star','Board'],
+    ['plant/STATION/CAB-1',7,'station/cabinet.star','Mounting plate']]) {
+    const {page,errors}=await open('methalox');
+    await enter(page,id);
+    const pdf=(await page.pdf({preferCSSPageSize:true})).toString('latin1');
+    assert.equal((pdf.match(/\/Type\s*\/Page[^s]/g)||[]).length,count,id);
+    // The same document, laid out as print lays it out.
+    await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+    assert.equal(await page.locator('#print').getAttribute('data-pages'),String(count));
+    assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
+    const block=await page.locator('#print .print-page[data-page="1"] .print-title').innerText();
+    for (const said of ['METHALOX',sheet,`${first} · 1 of ${count}`]) assert.ok(block.includes(said),`${said} in ${block}`);
+    assert.match(block,/commit\s*[0-9a-f]{12}/i);
+    // The first page is the drawing, the last the bill.
+    assert.equal(await page.locator('#print .print-page[data-page="1"] svg.print-drawing').count(),1);
+    assert.match(await page.locator(`#print .print-page[data-page="${count}"] h1`).innerText(),/bill of materials/i);
+    // After printing, the screen is as it was.
+    await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('#print').count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+    assert.equal(await page.locator('#canvas').getAttribute('data-scope'),id);
+    assert.deepEqual(errors,[]);await page.close();
+  }
+});
