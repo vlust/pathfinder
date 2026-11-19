@@ -3,7 +3,7 @@
 //!
 //! A sheet states `Breakout("B1")` values and `Section(a, b, mm(...))`
 //! lines, each section between two of its points: a connector, a splice, a
-//! cable's side or a breakout. This builds the formboard from them: a node
+//! cable's side, a lead's free end or a breakout. This builds the formboard from them: a node
 //! per point, a segment per section with its length, and where each node
 //! is drawn, derived. The tree is drawn from the first section's start: a
 //! node's first branch carries on the way it came, the others leave it at
@@ -52,9 +52,10 @@ fn point(harness: &str, end: &Value) -> Result<(String, Option<String>), Formboa
     let Some(local) = path.strip_prefix(&format!("{harness}/")) else {
         return Err(FormboardError(format!("a section of {harness} ends at {path}, which is not in it")));
     };
+    // A lead's free end is named by its designator, as the board shows it.
     let id = match side {
         Some(side) => format!("{local}.{side}"),
-        None => local.to_owned(),
+        None => local.strip_prefix("connection:").unwrap_or(local).to_owned(),
     };
     Ok((id, Some(local.to_owned())))
 }

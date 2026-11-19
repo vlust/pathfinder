@@ -24,6 +24,8 @@ load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 load("@pf/terminations.star", "Bare", "Crimp")
 load("@pf/harness.star", "CableType", "Conductor")
 load("@hardware/ferrules.star", "FERRULES", "TWIN_FERRULES")
+load("@hardware/m12.star", "m12_face")
+load("@pf/connector.star", "cordset")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
@@ -416,8 +418,6 @@ PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
     """)
 
 # --- Signal tower and cordsets --------------------------------------------------
-load("@hardware/m12.star", "m12_face")
-load("@pf/connector.star", "cordset")
 
 # Source: https://www.phoenixcontact.com/en-pc/products/connection-element-psd-s-50-ce-m12-5p-1018853
 # The PSD-S 50 connection element with an M12 5-pin connection, end cover

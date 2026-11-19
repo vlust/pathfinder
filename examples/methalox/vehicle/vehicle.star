@@ -8,11 +8,18 @@ every connector is a D38999.
 Each device takes its circuit in one argument, on its own receptacle; the
 harness's plug meets it there. The umbilical plate is where the station's
 umbilical mates: its D38999 receptacle is the harness's, and its two fill
-couplings are the plate's.
+couplings are the plate's; beside it, the structure's ground stud, where the
+data link's screen is earthed.
+
+The vehicle is a system of its own: its boxes are bodies, its tanks,
+valves and instruments the parts between them, and its Layout is how the
+harness and the lines run between them. The battery box is drawn open on
+this sheet. The P&ID's flow is stated beside it, vehicle.flow.json.
 """
 load("@hardware/druck.star", "UNIK5000F_PTX_L")
 load("@hardware/cpi.star", "TS1000_PT100")
 load("@hardware/moog.star", "MOOG_54X135")
+load("@hardware/electrical.star", "EarthStud")
 load("@hardware/process.star", "Tube", "VentBoundary")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("//lib/interfaces.star", "BatteryAtBox", "Fill", "PowerAtBox", "TankAtBox", "Umbilical")
@@ -42,6 +49,8 @@ pt101_shell = Net("PT-101.shell")
 tt101_shell = Net("TT-101.shell")
 pt201_shell = Net("PT-201.shell")
 tt201_shell = Net("TT-201.shell")
+# The vehicle's structure, at its ground stud.
+structure = Net("structure")
 # At the boxes, as their receptacles have them.
 lox = TankAtBox("LOX")
 ch4 = TankAtBox("LCH4")
@@ -84,10 +93,15 @@ TS1000_PT100("TT-201", well = tk201.well1, rtd = tt201, shell = tt201_shell, tag
     purpose = "LCH4 tank temperature")
 VentBoundary("LCH4-VENT", port = l204)
 
+# --- Structure ground ----------------------------------------------------------------
+EarthStud("GND-1", PE = structure, purpose = "structure ground at the umbilical plate")
+
 # --- Boxes and harness ---------------------------------------------------------------
 AvionicsBox(name = "AV-1", lox = lox, ch4 = ch4, power = power)
 BatteryBox(name = "BAT-1", battery = battery)
 Harness(name = "W-VEH-1",
     pt101 = pt101, pt101_shell = pt101_shell, tt101 = tt101, tt101_shell = tt101_shell, fv101 = fv101, vv102 = vv102,
     pt201 = pt201, pt201_shell = pt201_shell, tt201 = tt201, tt201_shell = tt201_shell, fv201 = fv201, vv202 = vv202,
-    lox = lox, ch4 = ch4, power = power, battery = battery, umbilical = umbilical)
+    lox = lox, ch4 = ch4, power = power, battery = battery, umbilical = umbilical, structure = structure)
+
+System(name = "VEHICLE")

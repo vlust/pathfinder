@@ -14,6 +14,7 @@ for the wetted parts. A model number needs the pressure range, which the
 examples do not choose; the part records the options that are chosen.
 """
 load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
 load("@hardware/d38999.star", "A_9_35", "CLASS_Y", "EYELET_PINS", "HERMETIC", "KEY_N", "device_face")
 load("@hardware/m12.star", "m12_face")
@@ -28,6 +29,7 @@ UNIK5000F_PTX_L = ComponentType("druck.UNIK5000F-PTX-L-2",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 2 -ve supply")},
     ports = ["process"],
     mating = _FACE_L["mating"], representations = _FACE_L["representations"],
+    symbol = {"fluidic": Transmitter, "electrical": LoopSource},
     part = Part(kind = "pressure-transmitter", manufacturer = "Druck", series = "UNIK5000F",
         variant = "PTX", connector = _FACE_L["connector"], electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),
@@ -46,7 +48,7 @@ UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2",
     pins = _FACE_G["pins"] | {"loop": Pins(Loop420, p = "face.1", n = "face.3",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 3 -ve supply")},
     ports = ["process"],
-    mating = _FACE_G["mating"],
+    mating = _FACE_G["mating"], symbol = {"fluidic": Transmitter, "electrical": LoopSource},
     part = Part(kind = "pressure-transmitter", manufacturer = "Druck", series = "UNIK5000F",
         variant = "PTX", connector = "M12 x 1 4-pin male", electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),

@@ -34,8 +34,8 @@ fn copy_of(name: &str) -> PathBuf {
 }
 
 #[test]
-fn a_locked_showcase_builds_to_the_same_terminations() {
-    let root = copy_of("stand-showcase");
+fn a_locked_pilot_builds_to_the_same_terminations() {
+    let root = copy_of("methalox");
     let sheet = root.join("plant.star");
     let unlocked = pf_build::load(&sheet, Default::default(), &[]).unwrap();
     for (file, lock) in pf_build::locks(&sheet, Default::default()).unwrap() {
@@ -91,17 +91,12 @@ fn an_end_passed_nowhere_is_a_finding_unless_it_is_marked_not_connected() {
         link[0].message,
         "W1/S, end b, is free: the sheet passes it nowhere"
     );
-    // The showcase's W1 screen is cut back at JB-1, NotConnected(w1.bS):
-    // free on purpose, and not reported.
-    assert!(free("stand-showcase/plant.star").is_empty());
-    let built = pf_build::load(
-        &example("stand-showcase/plant.star"),
-        Default::default(),
-        &[],
-    )
-    .unwrap();
+    // The vehicle harness's W1 screen is cut back at the avionics,
+    // NotConnected(w1.bS): free on purpose, and not reported.
+    assert!(free("methalox/plant.star").is_empty());
+    let built = pf_build::load(&example("methalox/plant.star"), Default::default(), &[]).unwrap();
     let screen = (built.design.connections.iter())
-        .find(|c| c.id == "plant/W-FIELD-1/connection:W1.S")
+        .find(|c| c.id == "plant/VEHICLE/W-VEH-1/connection:W1.S")
         .unwrap();
     assert_eq!(screen.b, pf_ir::End::Free);
     assert_eq!(screen.aspects["pf.not_connected"], serde_json::json!(["b"]));
@@ -109,13 +104,8 @@ fn an_end_passed_nowhere_is_a_finding_unless_it_is_marked_not_connected() {
 
 #[test]
 fn the_mates_a_build_writes_are_the_mates_of_its_design() {
-    let built = pf_build::load(
-        &example("stand-showcase/plant.star"),
-        Default::default(),
-        &[],
-    )
-    .unwrap();
-    assert_eq!(built.derived.mates.len(), 3);
+    let built = pf_build::load(&example("methalox/plant.star"), Default::default(), &[]).unwrap();
+    assert_eq!(built.derived.mates.len(), 19);
     assert_eq!(
         pf_aspects::mates(&built.design).unwrap(),
         built.derived.mates
@@ -190,92 +180,4 @@ fn two_designs_differ_by_record_and_field_and_a_record_one_has_alone() {
         "instance plant/X: attributes.length: 1 -> 2"
     );
     assert!(differences(&old, &old).is_empty());
-}
-
-#[test]
-fn the_showcases_w1_is_mains_but_for_the_nets_the_plant_now_makes_and_its_ends_finished_by_their_ports(
-) {
-    // main's W1 as it built it (a2c1e90): the cable and its five conductors,
-    // with their ends and the terminations on them.
-    let main: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tests/fixtures/showcase-w1.main.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let built = pf_build::load(
-        &example("stand-showcase/plant.star"),
-        Default::default(),
-        &[],
-    )
-    .unwrap();
-    let design = serde_json::to_value(&built).unwrap();
-    let cable = "plant/W-FIELD-1/W1";
-    let of = |key: &str, keep: &dyn Fn(&serde_json::Value) -> bool| {
-        serde_json::Value::Array(
-            design[key]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|r| keep(r))
-                .cloned()
-                .collect(),
-        )
-    };
-    let w1 = serde_json::json!({
-        "instances": of("instances", &|r| r["path"] == cable),
-        "connections": of("connections", &|r| r["cable"] == cable),
-    });
-    // What sits on each end is the same termination and part as on main,
-    // now finished by the port it lands on rather than stated: derived, and
-    // naming the port.
-    let on = |design: &serde_json::Value, id: &str, end: &str| {
-        let connection = (design["connections"].as_array().unwrap().iter())
-            .find(|c| c["id"] == id)
-            .unwrap();
-        connection["aspects"]["terminations"][end].clone()
-    };
-    for n in ["1", "2", "3", "4", "S"] {
-        let id = format!("plant/W-FIELD-1/connection:W1.{n}");
-        for end in ["a", "b"] {
-            let (was, now) = (on(&main, &id, end), on(&w1, &id, end));
-            assert_eq!(
-                (&was["form"], &was["parts"]),
-                (&now["form"], &now["parts"]),
-                "{id}#{end}"
-            );
-            if !was.is_null() {
-                assert_eq!(
-                    (was["origin"].as_str(), now["origin"].as_str()),
-                    (Some("authored"), Some("derived"))
-                );
-            }
-        }
-    }
-    assert_eq!(
-        on(&w1, "plant/W-FIELD-1/connection:W1.1", "b")["at"],
-        "plant/JB-1/X2.1:1",
-        "a lead's end names the port it lands on"
-    );
-    let found: Vec<String> = (pf_build::differences(&main, &w1).iter())
-        .filter(|d| !matches!(d, pf_build::Difference::Field { field, .. } if field == "aspects.terminations"))
-        .map(ToString::to_string)
-        .collect();
-    let net = |n: u8, old: &str, new: &str| {
-        format!("connection plant/W-FIELD-1/connection:W1.{n}: net: \"plant/net:{old}\" -> \"plant/net:{new}\"")
-    };
-    assert_eq!(
-        found,
-        [
-            net(1, "JB-1.field.rtd1_p", "field.rtd1_p"),
-            net(2, "JB-1.field.rtd1_n", "field.rtd1_n"),
-            net(3, "JB-1.field.loop_p", "field.loop_p"),
-            net(4, "JB-1.field.loop_n", "field.loop_n"),
-            // Its screen is cut back at JB-1 on purpose, and says so.
-            "connection plant/W-FIELD-1/connection:W1.S: aspects.pf.not_connected: null -> [\"b\"]".into(),
-            "connection plant/W-FIELD-1/connection:W1.S: net: \"plant/net:CAB-1.analog_screen\" -> \"plant/net:analog_screen\"".into(),
-        ]
-    );
 }

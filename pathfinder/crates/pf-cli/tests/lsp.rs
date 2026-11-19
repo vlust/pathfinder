@@ -1,5 +1,5 @@
 //! The language server resolves module paths the way a build does, against the
-//! real showcase design, so the editor and the evaluator never disagree.
+//! real pilot design, so the editor and the evaluator never disagree.
 
 use pf_cli::lsp::Context;
 use starlark_lsp::server::{LspContext, LspUri};
@@ -26,39 +26,35 @@ fn resolved(context: &Context, path: &str, from: &str) -> PathBuf {
 #[test]
 fn every_path_form_names_the_file_a_build_loads() {
     let context = Context::new();
-    let junction = "examples/stand-showcase/junction.star";
+    let junction = "examples/methalox/station/junction.star";
     // A shared library, by the name pathfinder.json gives it.
     assert_eq!(
-        resolved(&context, "@hardware/wago.star", junction),
-        Path::new("libraries/hardware/wago.star")
+        resolved(&context, "@hardware/phoenix.star", junction),
+        Path::new("libraries/hardware/phoenix.star")
     );
     // The bundled standard library.
     assert_eq!(
         resolved(&context, "@pf/drawing.star", junction),
         Path::new("pathfinder/std/drawing.star")
     );
-    // A project path, without knowing which entry file the build starts from.
+    // A project path from a nested file, without knowing which entry file
+    // the build starts from, finds the design's own lib.
     assert_eq!(
         resolved(&context, "//lib/interfaces.star", junction),
-        Path::new("examples/stand-showcase/lib/interfaces.star")
+        Path::new("examples/methalox/lib/interfaces.star")
     );
     // A path relative to the current file.
     assert_eq!(
-        resolved(
-            &context,
-            "cabinet.star",
-            "examples/stand-showcase/plant.star"
-        ),
-        Path::new("examples/stand-showcase/cabinet.star")
+        resolved(&context, "cabinet.star", "examples/methalox/station/station.star"),
+        Path::new("examples/methalox/station/cabinet.star")
     );
-    // A project path from a nested file still finds the design's own lib.
     assert_eq!(
         resolved(
             &context,
             "//lib/interfaces.star",
-            "examples/stand-showcase/lib/interfaces.star"
+            "examples/methalox/lib/interfaces.star"
         ),
-        Path::new("examples/stand-showcase/lib/interfaces.star")
+        Path::new("examples/methalox/lib/interfaces.star")
     );
     assert!(context
         .resolve_load("@nowhere/x.star", &file(junction), None)
@@ -69,12 +65,12 @@ fn every_path_form_names_the_file_a_build_loads() {
 #[test]
 fn a_module_path_in_a_string_is_a_link_and_other_strings_are_not() {
     let context = Context::new();
-    let plant = file("examples/stand-showcase/plant.star");
+    let plant = file("examples/methalox/plant.star");
     let target = context
-        .resolve_string_literal("cabinet.star", &plant, None)
+        .resolve_string_literal("vehicle/vehicle.star", &plant, None)
         .unwrap()
-        .expect("Module(\"cabinet.star\") opens the module");
-    assert_eq!(target.uri, file("examples/stand-showcase/cabinet.star"));
+        .expect("Module(\"vehicle/vehicle.star\") opens the module");
+    assert_eq!(target.uri, file("examples/methalox/vehicle/vehicle.star"));
     assert!(context
         .resolve_string_literal("X2.1", &plant, None)
         .unwrap()
@@ -85,13 +81,13 @@ fn a_module_path_in_a_string_is_a_link_and_other_strings_are_not() {
 fn designs_report_no_pathfinder_names_as_undefined() {
     let context = Context::new();
     for design in [
-        "examples/stand-showcase/plant.star",
-        "examples/stand-showcase/junction.star",
-        "examples/stand-showcase/cabinet.star",
-        "examples/stand-showcase/harness.star",
-        "examples/stand-showcase/lib/interfaces.star",
-        "examples/stand-showcase/lib/policies.star",
-        "libraries/hardware/wago.star",
+        "examples/methalox/plant.star",
+        "examples/methalox/station/junction.star",
+        "examples/methalox/station/cabinet.star",
+        "examples/methalox/vehicle/harness.star",
+        "examples/methalox/lib/interfaces.star",
+        "examples/methalox/lib/policies.star",
+        "libraries/hardware/phoenix.star",
     ] {
         let uri = file(design);
         let source = context.get_load_contents(&uri).unwrap().unwrap();
@@ -105,22 +101,18 @@ fn designs_report_no_pathfinder_names_as_undefined() {
 #[test]
 fn loads_are_rendered_by_library_name_or_relative_to_the_file() {
     let context = Context::new();
-    let junction = file("examples/stand-showcase/junction.star");
+    let junction = file("examples/methalox/station/junction.star");
     assert_eq!(
         context
-            .render_as_load(&file("libraries/hardware/wago.star"), &junction, None)
+            .render_as_load(&file("libraries/hardware/phoenix.star"), &junction, None)
             .unwrap(),
-        "@hardware/wago.star"
+        "@hardware/phoenix.star"
     );
     assert_eq!(
         context
-            .render_as_load(
-                &file("examples/stand-showcase/lib/interfaces.star"),
-                &junction,
-                None
-            )
+            .render_as_load(&file("examples/methalox/station/cabinet.star"), &junction, None)
             .unwrap(),
-        "lib/interfaces.star"
+        "cabinet.star"
     );
 }
 

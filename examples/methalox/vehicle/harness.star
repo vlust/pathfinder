@@ -6,7 +6,11 @@ box, and the jam nut receptacle on the umbilical plate. Each pressure and
 temperature circuit is a screened pair whose screen is terminated in the
 device plug's backshell and so on the device's body, and cut back at the
 avionics: earthed at one end. The two valves of a tank return on one
-conductor, joined in a splice near the tank.
+conductor, joined in a splice near the tank. The RS-485 screen is earthed
+at both ends, as the link's two boxes share the vehicle's structure: at the
+avionics through its receptacle, and at the umbilical plate, where splice
+SP3 joins it to the ground lead W29, which leaves the harness there and
+lands on the structure's ground stud in a ring lug.
 
     Avionics J1 (LOX)  P1  ──┬── P4 PT-101, P5 TT-101, P6 FV-101, P7 VV-102
     Avionics J2 (LCH4) P2  ──┼── P8 PT-201, P9 TT-201, P10 FV-201, P11 VV-202
@@ -18,7 +22,7 @@ and a sealing plug.
 """
 load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "SOCKETS", "PINS", "KEY_N", "KEY_A", "KEY_B",
      "A_9_35", "A_9_98", "A_13_98", "A_15_97", "M85049_69_09N")
-load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20", "M27500_22SB2T23", "M81824_1_1_Y")
+load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20", "M22759_16_22", "M27500_22SB2T23", "M81824_1_1", "M81824_1_1_Y")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("@pf/harness.star", "Breakout", "Labels", "Section")
 load("@hardware/sleeving.star", "PTN0_25", "PTN0_50")
@@ -78,6 +82,9 @@ w25 = M22759_16_20("W25")
 w26 = M22759_16_20("W26")
 w27 = M27500_22SB2T23("W27")
 w28 = M22759_16_20("W28", length = mm(150))
+# The RS-485 screen's ground lead, from its splice at the umbilical plate to
+# the structure's ground stud.
+w29 = M22759_16_22("W29")
 
 # --- LOX tank ----------------------------------------------------------------------
 p4 = D38999("P4", style = PLUG, arrangement = A_9_35, contacts = SOCKETS, key = KEY_N, backshell = M85049_69_09N,
@@ -160,7 +167,11 @@ j_umb = D38999("J-UMB", style = JAM_NUT, arrangement = A_15_97, contacts = PINS,
     backC = w23, backG = w24, backA = w27.a1, backB = w27.a2, backE = w28, backF = w28,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "umbilical plate, charge and data")
-NotConnected(w27.aS)
+sp3 = M81824_1_1("SP3", a = w27.aS, b = w29, purpose = "RS-485 screen to its ground lead")
+
+# --- The lead that leaves the harness -------------------------------------------
+# The screen's ground lead lands outside, on the structure's ground stud.
+structure = io(w29)
 
 # --- Labels: on every conductor end at a connector or a splice, and on
 # every cable end; their texts come from the designators.
@@ -193,5 +204,7 @@ Section(sp2, p11, mm(250))
 Section(b1, b4, mm(900), cover = PTN0_25)
 Section(b4, p12, mm(300))
 Section(b4, j_umb, mm(500))
+Section(j_umb, sp3, mm(80))
+Section(sp3, w29, mm(300))
 
 Harness(name = "W-VEH-1")

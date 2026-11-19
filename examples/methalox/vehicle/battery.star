@@ -13,6 +13,8 @@ positive and one for the return, take the lugs that meet there.
 
 The bus leaves on 20 AWG in size 20 cavities, as far as the avionics,
 whose receptacle has no larger; the charge current on 16 AWG in size 16.
+The vehicle's sheet draws the box open, so the pack is read there with the
+harness that reaches it.
 """
 load("@hardware/battery.star", "LEV200_24V", "PC925")
 load("@hardware/d38999.star", "D38999", "WALL_MOUNT", "PINS", "KEY_N", "A_15_97")
@@ -22,7 +24,7 @@ load("//lib/parts.star", "BusStud")
 
 battery = io(BatteryAtBox)
 
-Presentation(kind = "battery box")
+Presentation(kind = "battery box", draw = FRAME)
 
 # --- The conductors ----------------------------------------------------------------
 w1 = M22759_16_16("W1", length = mm(250))

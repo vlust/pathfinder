@@ -27,7 +27,7 @@ const EXAMPLES: [&str; 11] = [
     "bom-review",
     "validation-review",
     "layout-placements",
-    "stand-showcase",
+    "methalox",
     "relay-cabinet",
     "explicit-panel",
 ];

@@ -21,6 +21,13 @@ fn system(built: &Built) -> &System {
     &built.derived.systems[0]
 }
 
+/// The system at `path`, in a design with several.
+fn system_at<'a>(built: &'a Built, path: &str) -> &'a System {
+    (built.derived.systems.iter())
+        .find(|s| s.assembly == path)
+        .unwrap_or_else(|| panic!("no system {path}"))
+}
+
 fn run<'a>(system: &'a System, id: &str) -> &'a Run {
     (system.runs.iter())
         .find(|r| r.id == id)
@@ -61,137 +68,119 @@ pub fn project(files: &[(&str, &str)]) -> PathBuf {
 }
 
 #[test]
-fn the_showcase_derives_its_bodies_parts_and_where_every_run_lands() {
-    let built = build(&example("stand-showcase/plant.star"));
-    let system = system(&built);
-    assert_eq!(system.assembly, "plant");
+fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
+    let built = build(&example("methalox/plant.star"));
+    // Three systems: the whole, and the vehicle and the station within it.
+    let systems: Vec<&str> = (built.derived.systems.iter()).map(|s| s.assembly.as_str()).collect();
+    assert_eq!(systems, ["plant", "plant/STATION", "plant/VEHICLE"]);
 
-    let bodies: Vec<(&str, Vec<&str>)> = (system.bodies.iter())
-        .map(|b| {
-            let connectors = b.connectors.iter().map(String::as_str).collect();
-            (b.path.as_str(), connectors)
-        })
+    // The top level: the station and the vehicle are bodies, reached by the
+    // umbilical at a connector of each, and the two hoses run between them.
+    let top = system_at(&built, "plant");
+    let bodies: Vec<(&str, Vec<&str>)> = (top.bodies.iter())
+        .map(|b| (b.path.as_str(), b.connectors.iter().map(String::as_str).collect()))
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            ("plant/STATION", vec!["plant/STATION/CAB-1/X11"]),
+            ("plant/VEHICLE", vec!["plant/VEHICLE/W-VEH-1/J-UMB"]),
+        ]
+    );
+    let umbilical = run(top, "plant/W-UMB-1");
+    assert_eq!(umbilical.kind, RunKind::Harness);
+    assert_eq!(
+        lands(umbilical),
+        set(&[
+            "plant/STATION plant/STATION/CAB-1/X11",
+            "plant/VEHICLE plant/VEHICLE/W-VEH-1/J-UMB"
+        ])
+    );
+    assert_eq!(
+        lands(run(top, "plant/connection:H-1")),
+        set(&[
+            "plant/STATION plant/STATION/SKID-1/T-301:2",
+            "plant/VEHICLE plant/VEHICLE/QD-101:umbilical"
+        ])
+    );
+
+    // The vehicle: its boxes are bodies, its process parts parts.
+    let vehicle = system_at(&built, "plant/VEHICLE");
+    let bodies: Vec<(&str, Vec<&str>)> = (vehicle.bodies.iter())
+        .map(|b| (b.path.as_str(), b.connectors.iter().map(String::as_str).collect()))
         .collect();
     assert_eq!(
         bodies,
         [
             (
-                "plant/CAB-1",
-                vec!["plant/CAB-1/X10", "plant/CAB-1/X11", "plant/CAB-1/X12"]
+                "plant/VEHICLE/AV-1",
+                vec!["plant/VEHICLE/AV-1/J1", "plant/VEHICLE/AV-1/J2", "plant/VEHICLE/AV-1/J3"]
             ),
-            ("plant/JB-1", vec![]),
+            ("plant/VEHICLE/BAT-1", vec!["plant/VEHICLE/BAT-1/J1"]),
         ]
     );
-    let parts: Vec<&str> = system.parts.iter().map(String::as_str).collect();
+    let parts: Vec<&str> = (vehicle.parts.iter())
+        .map(|p| p.strip_prefix("plant/VEHICLE/").unwrap())
+        .collect();
     assert_eq!(
         parts,
         [
-            "plant/FRAME",
-            "plant/FV-201",
-            "plant/GN2-SUPPLY",
-            "plant/HV-001",
-            "plant/PR-100",
-            "plant/PS-1",
-            "plant/PT-101",
-            "plant/TK-100",
-            "plant/TT-101",
-            "plant/VENT",
-            "plant/VV-202",
-            "plant/ZS-201"
+            "FV-101", "FV-201", "GND-1", "LCH4-VENT", "LOX-VENT", "PT-101", "PT-201", "QD-101", "QD-201",
+            "TK-101", "TK-201", "TT-101", "TT-201", "VV-102", "VV-202"
         ]
     );
-
-    // The harness lands on CAB-1 at its three connectors and with its two
-    // earth leads, and on every terminal of JB-1 and its earth stud.
-    let harness = run(system, "plant/W-FIELD-1");
+    // The harness lands on each box at its receptacle, on each device at its
+    // own, and on the structure's ground stud with the screen's lead.
+    let harness = run(vehicle, "plant/VEHICLE/W-VEH-1");
     assert_eq!(harness.kind, RunKind::Harness);
-    assert_eq!(harness.connections.len(), 15);
     let mut expected = set(&[
-        "plant/CAB-1 plant/CAB-1/X10",
-        "plant/CAB-1 plant/CAB-1/X11",
-        "plant/CAB-1 plant/CAB-1/X12",
-        "plant/CAB-1 plant/CAB-1/HOUSING/PE1:PE",
-        "plant/CAB-1 plant/CAB-1/X1.S3:1",
-        "plant/JB-1 plant/JB-1/PE1:PE",
+        "plant/VEHICLE/AV-1 plant/VEHICLE/AV-1/J1",
+        "plant/VEHICLE/AV-1 plant/VEHICLE/AV-1/J2",
+        "plant/VEHICLE/AV-1 plant/VEHICLE/AV-1/J3",
+        "plant/VEHICLE/BAT-1 plant/VEHICLE/BAT-1/J1",
+        "plant/VEHICLE/GND-1 plant/VEHICLE/GND-1:PE",
     ]);
-    for n in 1..=12 {
-        expected.insert(format!("plant/JB-1 plant/JB-1/X2.{n}:1"));
+    for device in ["FV-101", "FV-201", "PT-101", "PT-201", "TT-101", "TT-201", "VV-102", "VV-202"] {
+        expected.insert(format!("plant/VEHICLE/{device} plant/VEHICLE/{device}"));
     }
     assert_eq!(lands(harness), expected);
     // Each plug of it is named where it lands.
     let plugs: Vec<(&str, &str)> = (harness.legs.iter())
         .filter_map(|leg| Some((leg.connector.as_deref()?, leg.plug.as_deref()?)))
+        .filter(|(connector, _)| connector.contains("AV-1"))
         .collect();
     assert_eq!(
         plugs,
         [
-            ("plant/CAB-1/X10", "plant/W-FIELD-1/X1"),
-            ("plant/CAB-1/X11", "plant/W-FIELD-1/X2"),
-            ("plant/CAB-1/X12", "plant/W-FIELD-1/X3")
+            ("plant/VEHICLE/AV-1/J1", "plant/VEHICLE/W-VEH-1/P1"),
+            ("plant/VEHICLE/AV-1/J2", "plant/VEHICLE/W-VEH-1/P2"),
+            ("plant/VEHICLE/AV-1/J3", "plant/VEHICLE/W-VEH-1/P3")
         ]
     );
-    // It leaves where it is plugged in.
-    assert_eq!(harness.from.as_deref(), Some("plant/CAB-1"));
-    // Each mated connector carries the four conductors of one cable.
-    let x10 = (harness.lands.iter())
-        .find(|l| l.connector.as_deref() == Some("plant/CAB-1/X10"))
-        .unwrap();
-    assert_eq!(
-        x10.ends,
-        (1..=4)
-            .map(|n| format!("plant/W-FIELD-1/connection:W1.{n}#a"))
-            .collect::<Vec<_>>()
-    );
-
-    // Each field cable runs between a terminal pair of JB-1 and its instrument.
-    for (cable, part, a, b, terminals) in [
-        ("W101", "TT-101", "1", "2", [1, 2]),
-        ("W102", "PT-101", "1", "2", [3, 4]),
-        ("W103", "FV-201", "A1", "A2", [5, 6]),
-        ("W104", "VV-202", "A1", "A2", [7, 8]),
-        ("W106", "ZS-201", "1", "2", [11, 12]),
-    ] {
-        let found = run(system, &format!("plant/{cable}"));
-        assert_eq!(
-            found.from,
-            Some(format!("plant/{part}")),
-            "{cable} starts at its end A"
-        );
-        assert_eq!(
-            (found.kind, found.designator.as_str()),
-            (RunKind::Cable, cable)
-        );
-        assert_eq!(
-            lands(found),
-            set(&[
-                &format!("plant/{part} plant/{part}:{a}"),
-                &format!("plant/{part} plant/{part}:{b}"),
-                &format!("plant/JB-1 plant/JB-1/X2.{}:2", terminals[0]),
-                &format!("plant/JB-1 plant/JB-1/X2.{}:2", terminals[1]),
-            ]),
-            "{cable}"
-        );
-    }
-
     // Each pipe runs between its two ports.
     for (pipe, a, b) in [
-        ("L-001", "GN2-SUPPLY:port", "HV-001:a"),
-        ("L-002", "HV-001:b", "PR-100:inlet"),
-        ("L-003", "PR-100:outlet", "FV-201:a"),
-        ("L-004", "FV-201:b", "TK-100:N1"),
-        ("L-005", "TK-100:N4", "VV-202:a"),
-        ("L-006", "VV-202:b", "VENT:port"),
+        ("L-101", "QD-101:vehicle", "FV-101:a"),
+        ("L-102", "FV-101:b", "TK-101:N1"),
+        ("L-103", "TK-101:N4", "VV-102:a"),
+        ("L-104", "VV-102:b", "LOX-VENT:port"),
     ] {
-        let found = run(system, &format!("plant/connection:{pipe}"));
-        assert_eq!(
-            (found.kind, found.designator.as_str()),
-            (RunKind::Pipe, pipe)
-        );
-        let on = |port: &str| format!("plant/{} plant/{port}", port.split(':').next().unwrap());
+        let found = run(vehicle, &format!("plant/VEHICLE/connection:{pipe}"));
+        assert_eq!((found.kind, found.designator.as_str()), (RunKind::Pipe, pipe));
+        let on = |port: &str| {
+            format!("plant/VEHICLE/{} plant/VEHICLE/{port}", port.split(':').next().unwrap())
+        };
         assert_eq!(lands(found), set(&[&on(a), &on(b)]), "{pipe}");
     }
-    // Nothing else runs at the top level, and everything lands.
-    assert_eq!(system.runs.len(), 1 + 5 + 6);
+    // Nothing else runs on the vehicle, and everything lands.
+    assert_eq!(vehicle.runs.len(), 1 + 8);
+
+    // The station: the cabinet and the skid, and the field harness from the
+    // cabinet's X10 to the skid's junction box.
+    let station = system_at(&built, "plant/STATION");
+    let field = run(station, "plant/STATION/W-FLD-1");
+    assert_eq!(field.from.as_deref(), Some("plant/STATION/CAB-1"));
+    assert!(lands(field).contains("plant/STATION/CAB-1 plant/STATION/CAB-1/X10"));
+    assert!(lands(field).contains("plant/STATION/SKID-1 plant/STATION/SKID-1/JB-1/X1.1:1"));
     assert!(!(built.derived.findings.iter()).any(|f| f.check == pf_system::CHECK));
 }
 
@@ -263,8 +252,8 @@ fn a_run_end_that_lands_on_no_body_is_a_finding_naming_the_run_and_the_end() {
 }
 
 #[test]
-fn the_showcase_cable_list_has_a_row_per_harness_and_cable_with_where_it_runs() {
-    let built = build(&example("stand-showcase/plant.star"));
+fn the_stand_cable_list_has_a_row_per_harness_and_cable_with_where_it_runs() {
+    let built = build(&example("stand-1/plant.star"));
     let lists = pf_build::cables(&built);
     assert_eq!(lists[0]["system"], "plant");
     let rows = lists[0]["rows"].as_array().unwrap();
@@ -278,23 +267,16 @@ fn the_showcase_cable_list_has_a_row_per_harness_and_cable_with_where_it_runs() 
         .iter()
         .map(|r| r["designator"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["W-FIELD-1", "W101", "W102", "W103", "W104", "W106"]);
+    assert_eq!(names, ["W-FIELD-1", "W101", "W102", "W103", "W104"]);
 
     let harness = row("W-FIELD-1");
-    assert_eq!(harness["type"], "field harness");
-    assert_eq!(harness["conductors"], 15);
+    assert_eq!(harness["type"], "harness");
+    assert_eq!(harness["conductors"], 8);
     assert_eq!(harness["from"]["on"], "plant/CAB-1");
-    assert_eq!(
-        harness["from"]["connectors"],
-        serde_json::json!(["plant/CAB-1/X10", "plant/CAB-1/X11", "plant/CAB-1/X12"])
-    );
-    assert_eq!(
-        harness["from"]["ports"],
-        serde_json::json!(["plant/CAB-1/HOUSING/PE1:PE", "plant/CAB-1/X1.S3:1"])
-    );
+    assert_eq!(harness["from"]["connectors"], serde_json::json!(["plant/CAB-1/X10"]));
     assert_eq!(harness["to"].as_array().unwrap().len(), 1);
     assert_eq!(harness["to"][0]["on"], "plant/JB-1");
-    assert_eq!(harness["to"][0]["ports"].as_array().unwrap().len(), 13);
+    assert_eq!(harness["to"][0]["ports"].as_array().unwrap().len(), 8);
     assert!(
         harness.get("length").is_none(),
         "a harness states no length of its own"
@@ -309,7 +291,7 @@ fn the_showcase_cable_list_has_a_row_per_harness_and_cable_with_where_it_runs() 
     );
     assert_eq!(
         w101["to"],
-        serde_json::json!([{"on": "plant/JB-1", "ports": ["plant/JB-1/X2.1:2", "plant/JB-1/X2.2:2"]}])
+        serde_json::json!([{"on": "plant/JB-1", "ports": ["plant/JB-1/X2/7:b", "plant/JB-1/X2/8:b"]}])
     );
     assert_eq!(
         w101["length"],
@@ -331,19 +313,23 @@ fn legs(run: &Run) -> Vec<String> {
 }
 
 #[test]
-fn the_field_harness_is_one_bundle_and_each_field_cable_and_pipe_one_line() {
-    let built = build(&example("stand-showcase/plant.star"));
-    let system = system(&built);
-    assert_eq!(
-        legs(run(system, "plant/W-FIELD-1")),
-        [
-            "plant/CAB-1",
-            "plant/CAB-1 plant/CAB-1/X10",
-            "plant/CAB-1 plant/CAB-1/X11",
-            "plant/CAB-1 plant/CAB-1/X12",
-            "plant/JB-1"
-        ]
-    );
+fn the_vehicle_harness_is_one_bundle_and_each_pipe_one_line() {
+    let built = build(&example("methalox/plant.star"));
+    let system = system_at(&built, "plant/VEHICLE");
+    let v = |one: &str| format!("plant/VEHICLE/{one}");
+    // It leaves the vehicle at its umbilical io, where it plugs into the
+    // umbilical at the plate.
+    let mut expected: Vec<String> = vec!["open umbilical".into()];
+    expected.extend(["AV-1/J1", "AV-1/J2", "AV-1/J3"].iter().map(|j| format!("{} {}", v("AV-1"), v(j))));
+    expected.push(format!("{} {}", v("BAT-1"), v("BAT-1/J1")));
+    for device in ["FV-101", "FV-201"] {
+        expected.push(format!("{} {}", v(device), v(device)));
+    }
+    expected.push(v("GND-1"));
+    for device in ["PT-101", "PT-201", "TT-101", "TT-201", "VV-102", "VV-202"] {
+        expected.push(format!("{} {}", v(device), v(device)));
+    }
+    assert_eq!(legs(run(system, "plant/VEHICLE/W-VEH-1")), expected);
     for run in system.runs.iter().filter(|r| r.kind != RunKind::Harness) {
         assert_eq!(run.legs.len(), 2, "{} is one line", run.id);
     }
@@ -398,8 +384,8 @@ Pair = CableType("test.Pair",
 
 #[test]
 fn a_part_joined_to_another_at_a_port_without_a_pipe_is_attached_to_it() {
-    let built = build(&example("stand-showcase/plant.star"));
-    let attached: Vec<(&str, &str, &str, &str)> = (system(&built).attached.iter())
+    let built = build(&example("methalox/plant.star"));
+    let attached: Vec<(&str, &str, &str, &str)> = (system_at(&built, "plant/VEHICLE").attached.iter())
         .map(|a| {
             (
                 a.part.as_str(),
@@ -409,23 +395,23 @@ fn a_part_joined_to_another_at_a_port_without_a_pipe_is_attached_to_it() {
             )
         })
         .collect();
-    assert_eq!(
-        attached,
-        [
-            (
-                "plant/PT-101",
-                "plant/PT-101:process",
-                "plant/TK-100",
-                "plant/TK-100:N2"
-            ),
-            (
-                "plant/TT-101",
-                "plant/TT-101:well",
-                "plant/TK-100",
-                "plant/TK-100:well1"
-            ),
-        ]
-    );
+    // A transmitter on its tank's nozzle and a probe in its well: each has
+    // one process port, the tank four, so each stands on the tank, however
+    // many pins its connector has.
+    let v = |one: &str| format!("plant/VEHICLE/{one}");
+    let expected: Vec<(String, String, String, String)> = [
+        ("PT-101", "process", "TK-101", "N2"),
+        ("PT-201", "process", "TK-201", "N2"),
+        ("TT-101", "well", "TK-101", "well1"),
+        ("TT-201", "well", "TK-201", "well1"),
+    ]
+    .iter()
+    .map(|(part, port, to, at)| (v(part), format!("{}:{port}", v(part)), v(to), format!("{}:{at}", v(to))))
+    .collect();
+    let attached: Vec<(String, String, String, String)> = (attached.iter())
+        .map(|(a, b, c, d)| (a.to_string(), b.to_string(), c.to_string(), d.to_string()))
+        .collect();
+    assert_eq!(attached, expected);
     // The rule is general: two parts on one net with nothing built on it,
     // the one with fewer ports on the other; a pipe between two is a run.
     let root = project(&[(

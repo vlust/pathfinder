@@ -276,11 +276,11 @@ def Breakout(name):
     return {"pf": "breakout", "name": name.strip()}
 
 def _section_end(value, label):
-    if type(value) in ["component", "cable_side"]:
+    if type(value) in ["component", "cable_side", "conductor"]:
         return value
     if type(value) == "dict" and value.get("pf") == "breakout":
         return {"breakout": value["name"]}
-    fail("%s of a Section is a connector, a splice, a cable's side (w1.b) or a Breakout; got %s" % (label, type(value)))
+    fail("%s of a Section is a connector, a splice, a cable's side (w1.b), a lead (w2) or a Breakout; got %s" % (label, type(value)))
 
 def Section(a, b, length, cover = None):
     """One section of a harness: the bundle between two points of it, as
@@ -290,8 +290,9 @@ def Section(a, b, length, cover = None):
     board drawing. A splice in a branch is two sections meeting at it.
 
     Args:
-      a: where it starts: a connector, a splice, a cable's side or a
-        `Breakout`.
+      a: where it starts: a connector, a splice, a cable's side, a lead
+        (a conductor whose other end lands outside the harness: the section
+        ends where it leaves) or a `Breakout`.
       b: where it ends.
       length: how long it is, `mm(...)`.
       cover: the sleeving over it, a library's part; it is cut to the

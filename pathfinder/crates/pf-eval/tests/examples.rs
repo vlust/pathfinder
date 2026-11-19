@@ -5,7 +5,7 @@ use std::path::Path;
 use pf_aspects::mates;
 use pf_ir::InstanceKind;
 
-const EXAMPLES: [&str; 12] = [
+const EXAMPLES: [&str; 11] = [
     "methalox/plant.star",
     "stand-1/plant.star",
     "stand-1-configurable/plant.star",
@@ -15,7 +15,6 @@ const EXAMPLES: [&str; 12] = [
     "bom-review/plant.star",
     "validation-review/plant.star",
     "layout-placements/plant.star",
-    "stand-showcase/plant.star",
     "relay-cabinet/plant.star",
     "explicit-panel/plant.star",
 ];

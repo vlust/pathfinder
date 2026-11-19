@@ -60,8 +60,9 @@ pub struct System {
 /// where that port is.
 ///
 /// Two parts are joined so where a net holds one port of each and nothing
-/// else, and no connection builds it. The part with fewer ports is the one
-/// attached; of two with as many, the second by path.
+/// else, and no connection builds it. The part with fewer ports in that
+/// net's domain is the one attached; of two with as many, the second by
+/// path.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Attached {
     /// The part attached, and its port that touches.
@@ -310,6 +311,15 @@ pub fn derive(
         // plugs in.
         let mut plugged: BTreeMap<&str, (String, String)> = BTreeMap::new();
         let mut unplaced = BTreeSet::new();
+        // A housing mated to one outside the system leaves it at the io its
+        // face's nets are, as a lead does: a vehicle's harness plugs into the
+        // umbilical at the vehicle's edge.
+        let mut open: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let edge = |port: &str| -> Option<String> {
+            let net = design.ports.iter().find(|p| p.id == port)?.net.as_str();
+            let io = &index.instance(system)?.io;
+            io.iter().find(|(_, n)| n.as_str() == net).map(|(field, _)| io_of(field))
+        };
         for mate in design.connections.iter().filter(|c| c.by == "mate") {
             let [Some(a), Some(b)] = [mate.a.port(), mate.b.port()] else {
                 continue;
@@ -322,6 +332,12 @@ pub fn derive(
                 };
                 if !within(own, &run.path) || within(other, &run.path) {
                     continue;
+                }
+                if !within(other, system) {
+                    if let Some(io) = edge(own_port) {
+                        open.entry(io).or_default();
+                        continue;
+                    }
                 }
                 match place(other_port) {
                     Some(on) => {
@@ -346,7 +362,6 @@ pub fn derive(
                 }
             }
         }
-        let mut open: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let own: Vec<&Conductor> = (conductors.iter())
             .filter(|c| within(&c.owner, &run.path))
             .collect();
@@ -495,9 +510,11 @@ pub fn derive(
 /// The parts joined at a port with nothing built between them.
 fn attachments(design: &Design, parts: &[String]) -> Vec<Attached> {
     let part_of = |instance: &str| parts.iter().find(|p| within(instance, p));
-    let count = |part: &str| {
+    // Ports of the joining net's domain only: a transmitter's pins do not
+    // make it larger than the tank its one process port sits on.
+    let count = |part: &str, domain: &str| {
         (design.ports.iter())
-            .filter(|p| within(&p.instance, part))
+            .filter(|p| within(&p.instance, part) && p.domain == domain)
             .count()
     };
     let built: BTreeSet<&str> = design.connections.iter().map(|c| c.net.as_str()).collect();
@@ -519,7 +536,7 @@ fn attachments(design: &Design, parts: &[String]) -> Vec<Attached> {
         if first == second {
             continue;
         }
-        let ((part, port), (to, at)) = if count(second) <= count(first) {
+        let ((part, port), (to, at)) = if count(second, &two.domain) <= count(first, &one.domain) {
             ((second, two), (first, one))
         } else {
             ((first, one), (second, two))

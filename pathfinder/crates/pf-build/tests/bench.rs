@@ -41,7 +41,7 @@ fn a_harness_prints_its_cut_list_its_termination_tables_its_labels_and_its_bill(
     assert_eq!(fills, ["M39029/56-351", "MS27488-20-2"]);
     // The labels and the cut list are this harness's, and the bill is its
     // group of the project's bill.
-    assert_eq!(harness["labels"].as_array().unwrap().len(), 69);
+    assert_eq!(harness["labels"].as_array().unwrap().len(), 71);
     let cuts = harness["cutlist"].as_array().unwrap();
     assert!(cuts.iter().all(|row| {
         let at = row.get("instance").or_else(|| row.get("connection")).and_then(Value::as_str).unwrap();

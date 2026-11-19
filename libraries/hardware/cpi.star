@@ -11,6 +11,7 @@ pressure transmitter's plug fits it, the element on pins 1 and 2. That
 order is this library's, not the sheet's, and says so in its part.
 """
 load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/symbols.star", "Rtd", "Well")
 load("@hardware/interfaces.star", "Rtd2Wire")
 load("@hardware/d38999.star", "A_9_35", "CLASS_F", "KEY_A", "PINS", "WALL_MOUNT", "device_face")
 
@@ -24,6 +25,7 @@ TS1000_PT100 = ComponentType("cpi.TS1000-PT100B",
         doc = "the PT100 element, two-wire, on the pins this library orders")},
     ports = ["well"],
     mating = _FACE["mating"], representations = _FACE["representations"],
+    symbol = {"electrical": Rtd, "fluidic": Well},
     part = Part(kind = "rtd-probe", manufacturer = "Control Products Inc.", series = "TS1000",
         element = "PT100 class B", connector = _FACE["connector"],
         ordered = "connector, arrangement and pinout chosen by this library; the sheet states none",

@@ -96,12 +96,12 @@
     "reveal": "always"
   },
   {
-    "label": "Pathfinder: check showcase",
+    "label": "Pathfinder: check methalox",
     "command": "bash",
     "args": [
       "pathfinder/run",
       "check",
-      "examples/stand-showcase/plant.star"
+      "examples/methalox/plant.star"
     ],
     "cwd": "$ZED_WORKTREE_ROOT",
     "save": "all",
@@ -110,14 +110,14 @@
     "reveal": "always"
   },
   {
-    "label": "Pathfinder: watch showcase",
+    "label": "Pathfinder: watch methalox",
     "command": "bash",
     "args": [
       "pathfinder/run",
       "watch",
-      "examples/stand-showcase/plant.star",
+      "examples/methalox/plant.star",
       "-o",
-      "out/stand-showcase-live",
+      "out/methalox-live",
       "--serve",
       "127.0.0.1:0"
     ],

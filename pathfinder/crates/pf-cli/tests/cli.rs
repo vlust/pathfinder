@@ -1192,90 +1192,68 @@ fn source_and_saved_design_rebuild_the_same_findings() {
 }
 
 #[test]
-fn showcase_routes_field_circuits_and_earths_each_screen_its_own_way() {
-    let source = example("stand-showcase/plant.star");
+fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_own_way() {
+    let source = example("methalox/plant.star");
     let before = built(&source, &[]);
-    for (field, card) in [
-        ("plant/TT-101:1", "plant/CAB-1/K2:1"),
-        ("plant/TT-101:2", "plant/CAB-1/K2:2"),
-        ("plant/PT-101:1", "plant/CAB-1/K3:2"),
-        ("plant/PT-101:2", "plant/CAB-1/K3:1"),
-        ("plant/FV-201:A1", "plant/CAB-1/K4:1"),
-        ("plant/VV-202:A1", "plant/CAB-1/K4:5"),
-        ("plant/ZS-201:2", "plant/CAB-1/K5:1"),
+    // Each tank device reaches the flight computer through its own plug,
+    // the harness and the avionics box's receptacle.
+    for (device, card) in [
+        ("plant/VEHICLE/PT-101:face.1", "plant/VEHICLE/AV-1/A1:LOX.P+"),
+        ("plant/VEHICLE/TT-101:face.1", "plant/VEHICLE/AV-1/A1:LOX.T+"),
+        ("plant/VEHICLE/FV-101:face.A", "plant/VEHICLE/AV-1/A1:LOX.FILL"),
     ] {
-        assert!(connected(&before, field, card), "{field} must reach {card}");
+        assert!(connected(&before, device, card), "{device} must reach {card}");
     }
-    assert!(!connected(&before, "plant/FV-201:a", "plant/FV-201:b"));
-    assert!(!connected(&before, "plant/TT-101:1", "plant/TT-101:2"));
-    // The spare RTD circuit is wired through from JB-1 to K2.
-    assert!(connected(&before, "plant/JB-1/X2.9:2", "plant/CAB-1/K2:5"));
-    // A fuse joins nothing: the supply and what is behind the fuse are two
-    // nodes, and the supply reaches the fuse.
-    assert!(!connected(
-        &before,
-        "plant/CAB-1/X1.F1:1",
-        "plant/CAB-1/X1.F1:2"
-    ));
-    assert!(connected(&before, "plant/PS-1:+", "plant/CAB-1/X1.F1:1"));
+    // The charge current crosses four assemblies: from the station's charger,
+    // through the cabinet's strip and wall connector, the umbilical and the
+    // vehicle harness, to the battery box's receptacle.
     assert!(connected(
         &before,
-        "plant/CAB-1/X1.F1:2",
-        "plant/CAB-1/K1:Up +24 V"
+        "plant/STATION/CAB-1/G2:Bat +",
+        "plant/VEHICLE/BAT-1/J1:face.L"
     ));
-    // The two Belden screens are earthed at the cabinet end in the two ways a
-    // screen can be: W1's drain straight on the cabinet's earth stud in a
-    // ring lug; W3's drain crimped to a lead in a splice, and the lead on a
-    // PE block of its own. W1 is cut back at JB-1; W3 is earthed there too,
-    // on JB-1's earth stud, to show a screen can be earthed at both ends.
+    // A valve joins nothing, and a fuse neither.
+    assert!(!connected(&before, "plant/VEHICLE/FV-101:a", "plant/VEHICLE/FV-101:b"));
+    assert!(!connected(&before, "plant/STATION/CAB-1/F1:1", "plant/STATION/CAB-1/F1:2"));
+    // The screens end each their own way: a sensor pair's in its plug's
+    // backshell, on the device's body, and cut back at the avionics; the
+    // RS-485 screen at the avionics through a cavity, and at the umbilical
+    // plate in a splice to a ground lead, which lands on the structure's stud
+    // in a ring lug.
     let conductor = |id: &str| {
         (before.derived.conductors.iter())
             .find(|c| c.id == id)
-            .unwrap()
+            .unwrap_or_else(|| panic!("no conductor {id}"))
     };
-    let w1 = conductor("plant/W-FIELD-1/connection:W1.S");
-    assert_eq!(w1.a.lands, ["plant/CAB-1/HOUSING/PE1:PE"]);
+    let w1 = conductor("plant/VEHICLE/W-VEH-1/connection:W1.S");
+    assert_eq!(w1.a.lands, ["plant/VEHICLE/W-VEH-1/P4:screen"]);
     assert!(w1.b.lands.is_empty());
-    let finished = (before.design.connections.iter())
-        .find(|c| c.id == w1.id)
-        .unwrap();
-    assert_eq!(
-        finished.aspects["terminations"]["a"]["form"], "lug",
-        "W1's drain goes onto the stud in a ring lug"
-    );
-    let w3 = conductor("plant/W-FIELD-1/connection:W3.S");
-    assert_eq!(w3.a.lands, ["plant/W-FIELD-1/SP3:1"]);
-    assert_eq!(w3.b.lands, ["plant/JB-1/PE1:PE"]);
-    let finished = (before.design.connections.iter())
-        .find(|c| c.id == w3.id)
-        .unwrap();
-    assert_eq!(finished.aspects["terminations"]["b"]["form"], "lug");
-    let lead = conductor("plant/W-FIELD-1/connection:W-D3");
-    assert_eq!(lead.b.lands, ["plant/CAB-1/X1.S3:1"]);
+    let w27 = conductor("plant/VEHICLE/W-VEH-1/connection:W27.S");
+    assert_eq!(w27.a.lands, ["plant/VEHICLE/W-VEH-1/SP3:A"]);
+    assert_eq!(w27.b.lands, ["plant/VEHICLE/W-VEH-1/P3:back.G"]);
+    let lead = conductor("plant/VEHICLE/W-VEH-1/connection:W29");
+    assert_eq!(lead.b.lands, ["plant/VEHICLE/GND-1:PE"]);
+    let finish = |end: &str| {
+        (before.derived.terminations.iter())
+            .find(|t| t.ends.iter().any(|e| e == end))
+            .map(|t| t.form.as_str())
+    };
+    assert_eq!(finish("plant/VEHICLE/W-VEH-1/connection:W29#b"), Some("lug"));
     assert!(connected(
         &before,
-        "plant/W-FIELD-1/SP3:1",
-        "plant/CAB-1/X1.PE:1"
+        "plant/VEHICLE/W-VEH-1/SP3:A",
+        "plant/VEHICLE/GND-1:PE"
     ));
-    assert!(connected(
-        &before,
-        "plant/JB-1/PE1:PE",
-        "plant/CAB-1/X1.S3:1"
-    ));
-    // The two doors stay two nets: the harness's own screen net joins them.
-    let harness = before.design.instance("plant/W-FIELD-1").unwrap();
-    assert_ne!(harness.io["jb_earth"], harness.io["auxiliary_screen"]);
-    assert!(before.design.instance("plant/W-FIELD-1/SP1").is_none());
-    assert!(!(before.design.connections.iter()).any(|c| c.id.ends_with("connection:W-D1")));
-    assert_eq!(before.derived.mates.len(), 3);
     // Every port of a plug's mating face has a `mate` connection to the
-    // cabinet connector it plugs into.
-    for (plug, socket) in [("X1", "X10"), ("X2", "X11"), ("X3", "X12")] {
-        for n in 1..=4 {
-            let (from, to) = (
-                format!("plant/W-FIELD-1/{plug}:face.{n}"),
-                format!("plant/CAB-1/{socket}:face.{n}"),
-            );
+    // connector it plugs into.
+    assert_eq!(before.derived.mates.len(), 19);
+    for (plug, socket, cavities) in [
+        ("plant/STATION/W-FLD-1/X1", "plant/STATION/CAB-1/X10", ["1", "2", "3", "4"]),
+        // P4's cavities 3 to 6 are spare, and carry no net to mate.
+        ("plant/VEHICLE/W-VEH-1/P4", "plant/VEHICLE/PT-101", ["1", "2", "1", "2"]),
+    ] {
+        for n in cavities {
+            let (from, to) = (format!("{plug}:face.{n}"), format!("{socket}:face.{n}"));
             let mated = (before.design.connections.iter())
                 .filter(|c| c.by == "mate")
                 .any(|c| {
@@ -1285,6 +1263,7 @@ fn showcase_routes_field_circuits_and_earths_each_screen_its_own_way() {
             assert!(mated, "{from} mates {to}");
         }
     }
+    let harness = before.design.instance("plant/VEHICLE/W-VEH-1").unwrap();
     assert_eq!(harness.aspects["assembly"]["kind"], "harness");
 }
 
@@ -1504,7 +1483,7 @@ fn a_relay_contact_and_a_valve_seat_are_open_ends() {
             &format!("plant/CAB-RL/KA1:{port}")
         ));
     }
-    let stand = built(&example("stand-showcase/plant.star"), &[]);
+    let stand = built(&example("stand-1/plant.star"), &[]);
     assert!(!joined(&stand, "plant/FV-201:a", "plant/FV-201:b"));
     assert!(!joined(&stand, "plant/HV-001:a", "plant/HV-001:b"));
     // A regulator joins nothing either: two pressures, two nodes.
@@ -1600,24 +1579,24 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
 
     // A cable is one route for all its conductors, with its free end where
     // the board places the cable itself.
-    let showcase = built(&example("stand-showcase/plant.star"), &[]);
-    let field = &showcase.derived.harnesses[0];
-    let w1 = field
+    let pilot = built(&example("methalox/plant.star"), &[]);
+    let vehicle = (pilot.derived.harnesses.iter())
+        .find(|h| h.assembly == "plant/VEHICLE/W-VEH-1")
+        .unwrap();
+    let w1 = vehicle
         .routes
         .iter()
-        .find(|r| r.carrier == "plant/W-FIELD-1/W1")
+        .find(|r| r.carrier == "plant/VEHICLE/W-VEH-1/W1")
         .unwrap();
-    assert_eq!(
-        w1.conductors.len(),
-        5,
-        "four conductors and a screen, landed by its drain"
-    );
+    assert_eq!(w1.conductors.len(), 3, "a pair and its screen");
     assert_eq!(
         (w1.from.as_deref(), w1.to.as_deref()),
-        (Some("X1"), Some("W1"))
+        (Some("P4"), Some("P1"))
     );
-    assert_eq!((w1.length, w1.cut), (Some(5000.0), Some(5500.0)));
-    assert_eq!(field.segments["TRUNK"].carries.len(), 14);
+    // Its route runs S5, the trunk and S1: 300 + 1800 + 200 mm; it states
+    // 2600 mm, which is cut.
+    assert_eq!((w1.length, w1.cut), (Some(2300.0), Some(2600.0)));
+    assert_eq!(vehicle.segments["S4"].carries.len(), 18);
 
     // The board is input, kept in the build, so a saved build derives the
     // same routes without the file.
