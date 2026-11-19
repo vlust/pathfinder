@@ -1,12 +1,11 @@
 """The nets and interfaces this project's sheets share."""
-load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
+load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
 
 # A supply's nets carry a class: this project's word for what a net carries.
 Dc24 = net("electrical", netclass = "dc24v")
 Dc0 = net("electrical", netclass = "dc0v")
 Pe = net("electrical", netclass = "pe")
 Dc24V = interface(p = Dc24, n = Dc0, pe = Pe)
-DigitalIn24V = interface(feed = Net, sig = Net)
 
 # The four contacts of one wall connector.
 Four = interface(c1 = Net, c2 = Net, c3 = Net, c4 = Net)

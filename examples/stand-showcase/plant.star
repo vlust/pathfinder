@@ -56,19 +56,19 @@ gn2 = GasSupply("GN2-SUPPLY", port = l001, pressure = bar(200))
 hv = IsolationValve("HV-001", a = l001, b = l002)
 reg = PressureRegulator("PR-100", inlet = l002, outlet = l003, outlet_pressure = bar(30))
 fv = NormallyClosedSolenoid("FV-201", a = l003, b = l004,
-    A1 = w103.a1, A2 = w103.a2, tag = "FV-201", purpose = "fills the tank")
+    coil = DigitalOut24V(out = w103.a1, ret = w103.a2), tag = "FV-201", purpose = "fills the tank")
 tank = Tank("TK-100", N1 = l004, N4 = l005, N2 = Line("tank_pressure"),
     well1 = Line("tank_well1"), well2 = Line("tank_well2"), volume_l = 50)
 vv = NormallyClosedSolenoid("VV-202", a = l005, b = l006,
-    A1 = w104.a1, A2 = w104.a2, tag = "VV-202", purpose = "vents the tank")
+    coil = DigitalOut24V(out = w104.a1, ret = w104.a2), tag = "VV-202", purpose = "vents the tank")
 vent = VentBoundary("VENT", port = l006)
 
 # --- Instruments ---------------------------------------------------------------
-PressureTransmitter("PT-101", process = tank.N2, p = w102.a1, n = w102.a2, tag = "PT-101",
+PressureTransmitter("PT-101", process = tank.N2, loop = Loop420(p = w102.a1, n = w102.a2), tag = "PT-101",
     purpose = "tank pressure")
-Pt100Probe("TT-101", p = w101.a1, n = w101.a2, well = tank.well1, tag = "TT-101",
+Pt100Probe("TT-101", rtd = Rtd2Wire(p = w101.a1, n = w101.a2), well = tank.well1, tag = "TT-101",
     purpose = "tank temperature")
-LimitSwitch("ZS-201", a = w106.a1, b = w106.a2, tag = "ZS-201",
+LimitSwitch("ZS-201", contact = DigitalIn24V(feed = w106.a1, sig = w106.a2), tag = "ZS-201",
     purpose = "fill valve open feedback")
 
 # --- Control -------------------------------------------------------------------

@@ -1,4 +1,15 @@
-"""Shared logical signal interfaces; physical pin allocations belong to the sheets that use them."""
+"""Shared logical signal interfaces; physical pin allocations belong to the
+types and sheets that use them.
+
+A field device's type takes its circuit in one argument through these, as
+`coil = Pins(DigitalOut24V, out = "A1", ret = "A2")`, and an interface is
+told apart by where it is declared: a sheet loads these to pass one.
+"""
+"""A two-wire RTD: its two leads."""
 Rtd2Wire = interface(p = Net, n = Net)
+"""A two-wire 4-20 mA loop: supply and return."""
 Loop420 = interface(p = Net, n = Net)
+"""A 24 V DC output driving a load: the switched output and its return."""
 DigitalOut24V = interface(out = Net, ret = Net)
+"""A 24 V DC input read through a contact: the feed and the signal back."""
+DigitalIn24V = interface(feed = Net, sig = Net)

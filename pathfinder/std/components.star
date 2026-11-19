@@ -141,6 +141,75 @@ def Port(physical, required = False, optional = False, doc = ""):
     """
     return _place("fluidic", physical, required, optional, doc)
 
+def _circuit(domain, interface, fields, doc):
+    """A parameter that takes one instance of `interface`, each field landing
+    on the marking `fields` names for it."""
+    port = words(domain)["port"]
+    if type(interface) != "interface":
+        fail("a parameter for a circuit takes an interface, such as DigitalOut24V; got " + type(interface))
+    names = interface.fields
+    missing = [f for f in names if f not in fields]
+    extra = [f for f in fields if f not in names]
+    if missing or extra:
+        fail("%s says which %s each field of %s lands on, every field once: %s" % (
+            "a circuit", port, interface.name,
+            "; ".join((["missing " + ", ".join(missing)] if missing else []) +
+                      (["no field " + ", ".join(extra)] if extra else []))))
+    markings = [fields[f] for f in names]
+    if not all([type(m) == "string" and m for m in markings]):
+        fail("a circuit names each field's %s by its marking, a nonempty string" % port)
+    if len(markings) != len({m: True for m in markings}):
+        fail("a circuit lands each field on a %s of its own" % port)
+    if type(doc) != "string":
+        fail("%s doc must be a string" % port)
+    return {"circuit": interface, "fields": {f: fields[f] for f in names}, "domain": domain, "doc": doc}
+
+def Pins(interface, doc = "", **fields):
+    """A parameter of a type that takes a whole circuit in one argument: an
+    instance of `interface`, each of whose fields lands on the pin named
+    here, in the type's `pins` group.
+
+    A valve's coil, a transmitter's loop: the sheet passes the circuit,
+    `coil = fill`, or an instance of the interface whose fields are ends,
+    `coil = DigitalOut24V(out = w103.a1, ret = w103.a2)`. An instance of
+    another interface stops the build at that line. Interfaces are told
+    apart by where they are declared, never by their field names, so a type
+    and its sheets load the same one. The pins stay parameters of their own,
+    and a pin is given through one parameter or the other, never both.
+
+    Args:
+      interface: the interface the parameter takes.
+      doc: what the circuit is, shown with the type.
+      **fields: each field of the interface to the marking of the pin it
+        lands on.
+
+    Examples:
+
+    ```python
+    pins = {"A1": "A1", "A2": "A2", "coil": Pins(DigitalOut24V, out = "A1", ret = "A2")}
+    fv = Valve("FV-201", coil = fill)
+    ```
+    """
+    return _circuit("electrical", interface, fields, doc)
+
+def Ports(interface, doc = "", **fields):
+    """A parameter that takes a whole circuit of lines in one argument, in a
+    type's `ports` group. It is `Pins` for the fluid domain.
+
+    Args:
+      interface: the interface the parameter takes.
+      doc: what the circuit is.
+      **fields: each field of the interface to the marking of the port it
+        lands on.
+
+    Examples:
+
+    ```python
+    ports = {"a": "1", "b": "2", "line": Ports(Through, inlet = "1", outlet = "2")}
+    ```
+    """
+    return _circuit("fluidic", interface, fields, doc)
+
 def _group(type_name, keyword, group, domain):
     """A type's places in one domain, as (parameter, place): a list names
     markings that are their own parameters; a dict maps a parameter to a
@@ -152,6 +221,11 @@ def _group(type_name, keyword, group, domain):
         fail(type_name + ": " + keyword + " is a list of markings or a dictionary of parameters")
     places = []
     for parameter, value in group.items():
+        if type(value) == "dict" and "circuit" in value:
+            if value["domain"] != domain:
+                fail("%s: %s holds %s places; %r is declared for another domain" % (type_name, keyword, words(domain)["name"].lower(), parameter))
+            places.append((parameter, value))
+            continue
         if type(value) == "dict":
             if value.get("domain") != domain:
                 fail("%s: %s holds %s places; %r is declared for another domain" % (type_name, keyword, words(domain)["name"].lower(), parameter))
@@ -159,7 +233,7 @@ def _group(type_name, keyword, group, domain):
         elif type(value) in ["string", "list"]:
             place = _place(domain, value, False, False, "")
         else:
-            fail("%s: %s %r is a marking, a list of markings, or %s(...)" % (type_name, port, parameter, port[:1].upper() + port[1:]))
+            fail("%s: %s %r is a marking, a list of markings, %s(...) or a circuit" % (type_name, port, parameter, port[:1].upper() + port[1:]))
         places.append((parameter, place))
     return places
 
@@ -295,10 +369,18 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     # A parameter over several ports declares each of them, as a parameter
     # for one does; a port may be reached by both kinds.
     several = {}
+    # A parameter that takes a circuit: an interface instance, each field
+    # landing on a pin the type declares on its own.
+    circuits = {}
     places = []
     for keyword, group in [("pins", pins), ("ports", ports)]:
         places += _group(type_name, keyword, group, GROUPS[keyword])
     for parameter, field in places:
+        if "circuit" in field:
+            if not _identifier(parameter) or parameter in _RESERVED or parameter in attributes:
+                fail(type_name + ": invalid or conflicting parameter " + str(parameter))
+            circuits[parameter] = field
+            continue
         physical = field["physical"]
         port = words(field["domain"])["port"]
         # A marking that is its own parameter is one where it can be; any
@@ -324,6 +406,13 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                 fail(type_name + ": parameter " + parameter + " names places in two domains")
         if parameter in declared_ports:
             fail("%s: parameter %s shadows the %s %s" % (type_name, parameter, words(declared_ports[parameter])["port"], parameter))
+    for parameter, field in circuits.items():
+        for marking in field["fields"].values():
+            if declared_ports.get(marking) != field["domain"]:
+                fail("%s: circuit %s lands a field on %s, which is not one of its %ss" % (
+                    type_name, parameter, marking, words(field["domain"])["port"]))
+        if parameter in declared_ports or parameter in parameters or parameter in several:
+            fail("%s: parameter %s is declared twice" % (type_name, parameter))
     for parameter, field in parameters.items():
         if parameter in declared_ports and field["physical"] != parameter:
             fail("%s: parameter %s shadows the %s %s" % (type_name, parameter, words(declared_ports[parameter])["port"], parameter))
@@ -375,6 +464,10 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     }
     if own:
         record["nets"] = own
+    if circuits:
+        record["circuits"] = {parameter: {"interface": field["circuit"].name, "fields": field["fields"]} |
+                                         ({"doc": field["doc"]} if field["doc"] else {})
+                              for parameter, field in circuits.items()}
     if type(construction) != "list" or [port for port in construction if port not in declared]:
         fail(type_name + ": construction must list physical ports of the type")
     if construction:
@@ -443,10 +536,11 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             fail(type_name + ": purpose must be a nonempty string")
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
-        unknown = [key for key in values if key not in attributes and key not in parameters and key not in several]
+        unknown = [key for key in values if key not in attributes and key not in parameters and
+                   key not in several and key not in circuits]
         if unknown:
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
-                ", ".join(sorted(list(parameters) + list(several) + list(attributes))))
+                ", ".join(sorted(list(parameters) + list(several) + list(circuits) + list(attributes))))
         supplied = dict(by_marking)
         given_by = {marking: "pins" if marking in pins else "ports" for marking in by_marking}
         for parameter, field in list(parameters.items()) + list(several.items()):
@@ -464,6 +558,25 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                         type_name, port, marking, given_by[marking], parameter, port))
                 supplied[marking] = values[parameter]
                 given_by[marking] = parameter
+        # A circuit given whole: each field lands on its pin, as though
+        # passed into it.
+        for parameter, field in circuits.items():
+            if parameter not in values:
+                continue
+            given = values[parameter]
+            interface = field["circuit"]
+            if not conforms(given, interface):
+                got = ("an instance of %s with fields %s" % ("another interface" if type(given) == "bundle" else type(given),
+                       ", ".join(given.fields))) if type(given) == "bundle" else "a " + type(given)
+                fail("%s: %s takes one %s, fields %s; it is given %s" % (
+                    type_name, parameter, interface.name, ", ".join(interface.fields), got))
+            for each, marking in field["fields"].items():
+                if marking in supplied:
+                    port = words(declared_ports[marking])["port"]
+                    fail("%s: %s %s is given through both %s and %s; a %s is given once" % (
+                        type_name, port, marking, given_by[marking], parameter + "." + each, port))
+                supplied[marking] = getattr(given, each)
+                given_by[marking] = parameter + "." + each
         for parameter, field in parameters.items():
             physical = field["physical"]
             if field["required"] and supplied.get(physical) == None:

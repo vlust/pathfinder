@@ -268,6 +268,7 @@ impl TypeSpec {
         match self {
             Self::Interface(spec) => heap.alloc(InterfaceValue {
                 spec: *spec.clone(),
+                name: Default::default(),
             }),
             Self::Array(element, len) => heap.alloc(ArrayType {
                 element: *element.clone(),
@@ -395,11 +396,18 @@ impl<'v> StarlarkValue<'v> for BundleValue {
 pub(crate) struct InterfaceValue {
     #[allocative(skip)]
     pub spec: InterfaceSpec,
+    /// The name it is exported under, once a sheet assigns it: what an
+    /// error and a type's record call it.
+    #[allocative(skip)]
+    pub name: std::sync::OnceLock<String>,
 }
 starlark_simple_value!(InterfaceValue);
 impl fmt::Display for InterfaceValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "interface({})", self.spec.key)
+        match self.name.get() {
+            Some(name) => f.write_str(name),
+            None => write!(f, "interface({})", self.spec.key),
+        }
     }
 }
 #[starlark_value(type = "interface")]
@@ -407,6 +415,9 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
     fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         if name == "fields" {
             return Some(heap.alloc(self.spec.field_order.clone()));
+        }
+        if name == "name" {
+            return Some(heap.alloc(self.to_string()));
         }
         self.spec.attrs.get(name).map(|v| alloc_json(v, heap, true))
     }
@@ -422,6 +433,7 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
             .borrow_mut()
             .entry(self.spec.key.clone())
             .or_insert_with(|| name.into());
+        let _ = self.name.set(name.into());
         Ok(())
     }
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {

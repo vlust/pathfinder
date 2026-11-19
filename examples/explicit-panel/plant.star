@@ -8,7 +8,8 @@ other examples explore; this one is the style to follow.
 Open CAB-EX and choose Layout: everything there was derived from the `Panel`
 in cabinet.star, which names every part and no coordinate.
 """
-load("//interfaces.star", "Ac230", "DigitalIn24V")
+load("//interfaces.star", "Ac230")
+load("@hardware/interfaces.star", "DigitalIn24V")
 load("@hardware/electrical.star", "MainsFeed")
 load("@hardware/process.star", "LimitSwitch")
 
@@ -19,8 +20,8 @@ MainsFeed("MAINS", tag = "MAINS", L = mains.L, N = mains.N, PE = mains.PE)
 
 switch1 = DigitalIn24V("switch1")
 switch2 = DigitalIn24V("switch2")
-LimitSwitch("ZS-1", tag = "ZS-1", a = switch1.feed, b = switch1.sig)
-LimitSwitch("ZS-2", tag = "ZS-2", a = switch2.feed, b = switch2.sig)
+LimitSwitch("ZS-1", tag = "ZS-1", contact = switch1)
+LimitSwitch("ZS-2", tag = "ZS-2", contact = switch2)
 
 CabinetModule(name = "CAB-EX", mains = mains, in1 = switch1, in2 = switch2)
 

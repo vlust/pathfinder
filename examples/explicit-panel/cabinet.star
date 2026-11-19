@@ -17,7 +17,8 @@ load("@hardware/cables.star", "HookupWire")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL9011")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "FBS_2_5", "NS_35_7_5_PERF",
      "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
-load("//interfaces.star", "Ac230", "Dc0", "Dc24", "DigitalIn24V", "Pe")
+load("//interfaces.star", "Ac230", "Dc0", "Dc24", "Pe")
+load("@hardware/interfaces.star", "DigitalIn24V")
 
 mains = io(Ac230)
 in1 = io(DigitalIn24V)

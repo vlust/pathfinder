@@ -1,5 +1,6 @@
 """Reusable generic process equipment; product selection remains an engineering step."""
-load("@pf/components.star", "ComponentType", "ConductorType", "Attribute")
+load("@pf/components.star", "ComponentType", "ConductorType", "Attribute", "Pins")
+load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("@pf/specs.star", "Landing")
 
 # The field devices here are generic, with no datasheet behind them: a
@@ -24,7 +25,9 @@ IsolationValve = ComponentType("hardware.IsolationValve", ports = ["a", "b"],
 PressureRegulator = ComponentType("hardware.PressureRegulator", ports = ["inlet", "outlet"],
     attributes = {"outlet_pressure": Attribute(bar, required = True)}, part = Part(kind = "regulator"), symbol = Regulator)
 NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
-    pins = ["A1", "A2"], ports = ["a", "b"],
+    pins = {"A1": "A1", "A2": "A2",
+            "coil": Pins(DigitalOut24V, out = "A1", ret = "A2", doc = "the 24 V coil, in one argument")},
+    ports = ["a", "b"],
     part = Part(kind = "solenoid-valve", normally = "closed"),
     symbol = {"fluidic": SolenoidValve, "electrical": Coil},
     landing = {"A1": _GENERIC, "A2": _GENERIC},
@@ -36,7 +39,8 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     trace along the line stops at it; that it opens is a state.
     """)
 VentBoundary = ComponentType("hardware.VentBoundary", ports = ["port"], symbol = Vent)
-LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": "1", "b": "2"},
+LimitSwitch = ComponentType("hardware.LimitSwitch",
+    pins = {"a": "1", "b": "2", "contact": Pins(DigitalIn24V, feed = "1", sig = "2")},
     part = Part(kind = "limit-switch"), landing = {"1": _GENERIC, "2": _GENERIC},
     doc = """Two-wire position switch reporting that a valve has reached an end position.
 
@@ -44,10 +48,12 @@ LimitSwitch = ComponentType("hardware.LimitSwitch", pins = {"a": "1", "b": "2"},
     not read a path through it; that it closes at all is what the switch is
     for, and a state, which the design does not know.
     """)
-PressureTransmitter = ComponentType("hardware.PressureTransmitter", pins = {"p": "1", "n": "2"}, ports = ["process"],
+PressureTransmitter = ComponentType("hardware.PressureTransmitter",
+    pins = {"p": "1", "n": "2", "loop": Pins(Loop420, p = "1", n = "2")}, ports = ["process"],
     part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource},
     landing = {"1": _GENERIC, "2": _GENERIC})
-Pt100Probe = ComponentType("hardware.Pt100Probe", pins = {"p": "1", "n": "2"}, ports = ["well"],
+Pt100Probe = ComponentType("hardware.Pt100Probe",
+    pins = {"p": "1", "n": "2", "rtd": Pins(Rtd2Wire, p = "1", n = "2")}, ports = ["well"],
     part = Part(kind = "Pt100-probe"), symbol = {"electrical": Rtd, "fluidic": Well},
     landing = {"1": _GENERIC, "2": _GENERIC},
     doc = "Temperature measurement at the tank well.")
