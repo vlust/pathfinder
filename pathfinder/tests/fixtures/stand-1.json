@@ -6977,6 +6977,40 @@
             "plant/W-FIELD-1/X1:face.7",
             "plant/W-FIELD-1/X1:face.8"
           ]
+        ],
+        "pairs": [
+          [
+            "plant/CAB-1/X10:face.1",
+            "plant/W-FIELD-1/X1:face.1"
+          ],
+          [
+            "plant/CAB-1/X10:face.2",
+            "plant/W-FIELD-1/X1:face.2"
+          ],
+          [
+            "plant/CAB-1/X10:face.3",
+            "plant/W-FIELD-1/X1:face.3"
+          ],
+          [
+            "plant/CAB-1/X10:face.4",
+            "plant/W-FIELD-1/X1:face.4"
+          ],
+          [
+            "plant/CAB-1/X10:face.5",
+            "plant/W-FIELD-1/X1:face.5"
+          ],
+          [
+            "plant/CAB-1/X10:face.6",
+            "plant/W-FIELD-1/X1:face.6"
+          ],
+          [
+            "plant/CAB-1/X10:face.7",
+            "plant/W-FIELD-1/X1:face.7"
+          ],
+          [
+            "plant/CAB-1/X10:face.8",
+            "plant/W-FIELD-1/X1:face.8"
+          ]
         ]
       }
     ],

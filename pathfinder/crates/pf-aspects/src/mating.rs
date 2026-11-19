@@ -166,19 +166,25 @@ pub struct Mate {
     pub nets: Vec<String>,
     /// Each connector's face ports, in the order of `connectors`.
     pub faces: Vec<Vec<String>>,
+    /// Each cavity of the first face and the one it meets on the second,
+    /// as ports, by position: spare cavities too.
+    #[serde(default)]
+    pub pairs: Vec<[String; 2]>,
 }
 
-/// Mated pairs: two faces of different components whose ports sit on exactly
-/// the same module nets. The derivation keys on face ports, so a housing with
-/// a net of its own that joins several ports still mates. A face nothing
-/// else shares, or one three components share, forms no pair.
+/// Mated pairs: two mating faces of different components whose ports share
+/// module nets. Which cavity meets which is the faces' correspondence, by
+/// position: every pair is recorded, a spare cavity's too, so a pinout table
+/// reads each cavity and the one it meets. Faces that state no
+/// correspondence pair the ports that share a net. A net on the faces of
+/// three or more components is a junction no mate decides, and makes none.
 pub fn mates(design: &Design) -> Result<Vec<Mate>, AspectError> {
     let nets: BTreeMap<&str, &str> = design
         .ports
         .iter()
         .map(|p| (p.id.as_str(), p.net.as_str()))
         .collect();
-    let mut groups: BTreeMap<Vec<&str>, Vec<(&str, Vec<String>)>> = BTreeMap::new();
+    let mut faces: Vec<(&str, Face, Vec<String>)> = vec![];
     for instance in &design.instances {
         let Some(mating) = aspect::<Mating>(instance, "mating")? else {
             continue;
@@ -189,39 +195,75 @@ pub fn mates(design: &Design) -> Result<Vec<Mate>, AspectError> {
                 "a mating face belongs to a component",
             ));
         }
-        for face in &mating.faces {
+        for face in mating.faces {
             let ports: Vec<String> = face
                 .ports
                 .iter()
                 .map(|pin| format!("{}:{pin}", instance.path))
                 .collect();
-            let mut on = vec![];
-            for port in &ports {
-                on.push(*nets.get(port.as_str()).ok_or_else(|| {
-                    AspectError::new(
-                        format!("{}: mating", instance.path),
-                        format!("the face names {port}, which the component does not have"),
-                    )
-                })?);
+            if let Some(port) = ports.iter().find(|p| !nets.contains_key(p.as_str())) {
+                return Err(AspectError::new(
+                    format!("{}: mating", instance.path),
+                    format!("the face names {port}, which the component does not have"),
+                ));
             }
-            on.sort_unstable();
-            on.dedup();
-            groups.entry(on).or_default().push((&instance.path, ports));
+            faces.push((&instance.path, face, ports));
         }
     }
-    let mut mates: Vec<Mate> = groups
-        .into_iter()
-        .filter(|(_, faces)| faces.len() == 2 && faces[0].0 != faces[1].0)
-        .map(|(nets, mut faces)| {
-            faces.sort();
-            Mate {
-                id: format!("mate:{}+{}", faces[0].0, faces[1].0),
-                connectors: faces.iter().map(|(path, _)| (*path).to_owned()).collect(),
-                nets: nets.into_iter().map(str::to_owned).collect(),
-                faces: faces.into_iter().map(|(_, ports)| ports).collect(),
+    // The faces each net reaches; a net on two faces of two components is
+    // one they share.
+    let mut reached: BTreeMap<&str, std::collections::BTreeSet<usize>> = BTreeMap::new();
+    for (k, (_, _, ports)) in faces.iter().enumerate() {
+        for port in ports {
+            reached.entry(nets[port.as_str()]).or_default().insert(k);
+        }
+    }
+    let mut shared: BTreeMap<(usize, usize), Vec<&str>> = BTreeMap::new();
+    for (net, at) in &reached {
+        if let [i, j] = at.iter().copied().collect::<Vec<_>>()[..] {
+            if faces[i].0 != faces[j].0 {
+                let key = if faces[i].0 <= faces[j].0 {
+                    (i, j)
+                } else {
+                    (j, i)
+                };
+                shared.entry(key).or_default().push(net);
             }
-        })
-        .collect();
+        }
+    }
+    let mut mates: Vec<Mate> = vec![];
+    for ((i, j), on) in shared {
+        let ((a, fa, pa), (b, fb, pb)) = (&faces[i], &faces[j]);
+        // By position where the first face states the cavity it meets; else
+        // the port of the second face on the same net.
+        let pairs: Vec<[String; 2]> = (pa.iter().enumerate())
+            .filter_map(|(n, p)| {
+                let stated = (fa.cavities.get(n))
+                    .and_then(|cavity| fa.correspondence.get(cavity))
+                    .and_then(|other| fb.cavities.iter().position(|c| c == other));
+                let q = match stated {
+                    Some(m) => pb.get(m)?,
+                    None => pb.iter().find(|q| nets[q.as_str()] == nets[p.as_str()])?,
+                };
+                Some([p.clone(), q.clone()])
+            })
+            .collect();
+        // The nets the mate carries: those both ports of a pair sit on.
+        let mut on: Vec<String> = (pairs.iter())
+            .filter(|[p, q]| nets[p.as_str()] == nets[q.as_str()])
+            .map(|[p, _]| nets[p.as_str()].to_owned())
+            .chain(on.into_iter().map(str::to_owned))
+            .collect();
+        on.sort();
+        on.dedup();
+        mates.push(Mate {
+            id: format!("mate:{a}+{b}"),
+            connectors: vec![(*a).to_owned(), (*b).to_owned()],
+            nets: on,
+            faces: vec![pa.clone(), pb.clone()],
+            pairs,
+        });
+    }
     mates.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(mates)
 }

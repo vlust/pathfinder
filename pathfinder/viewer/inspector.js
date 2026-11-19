@@ -18,7 +18,8 @@
  */
 const PFInspector = (() => {
   const {$, el, button, svg, activate, localName, quantity, domainLabel} = PFUI;
-  const TABS = ["Connections", "Documentation", "Findings"];
+  const TABS = ["Connections", "Pinout", "Documentation", "Findings"];
+  const PINOUT_TABLE = ["Cavity", "Net", "Conductor", "Colour", "Finish", "Mates with"];
   // The first heading of a table of ports is what the face's domain calls a
   // port, from the table of words; a module's are its io fields.
   const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
@@ -489,7 +490,47 @@ const PFInspector = (() => {
       if (face) node.dataset.face = face.id;
       panel.appendChild(node);
     }};
-    tabs(`instances:${path}`, [connections, documentation(ctx, record, "The part"), findingsTab(ctx, path)]);
+    tabs(`instances:${path}`, [connections, pinout(ctx, record), documentation(ctx, record, "The part"), findingsTab(ctx, path)]);
+  }
+
+  // A connector's pinout, as its sheet states it: one row per cavity of each
+  // face, with the net it carries, the conductor landed behind it and its
+  // colour, what finishes that end, and the cavity it meets through the
+  // derived mate. A spare cavity says so; two cavities on one net are each
+  // their own row.
+  function pinout(ctx, record) {
+    const idx = ctx.merged, path = record.path, mating = record.aspects?.mating;
+    const faces = (mating?.faces || (mating ? [{...mating, ports: mating.face}] : []))
+      .filter(face => (face.cavities || []).length);
+    if (!faces.length) return {};
+    const spare = new Set((record.aspects?.["pf.not_connected"] || []).map(port => `${path}:${port}`));
+    const own = (idx.design.nets || []).filter(net => net.owner === path);
+    const behind = port => own.filter(net => (net.ports || []).includes(port))
+      .flatMap(net => net.ports.filter(other => other !== port));
+    const meets = new Map();
+    for (const mate of idx.mates || []) {
+      for (const [a, b] of mate.pairs || []) { meets.set(a, b); meets.set(b, a); }
+    }
+    const rows = faces.flatMap(face => face.cavities.map((cavity, n) => {
+      const facePort = `${path}:${face.ports[n]}`, backs = behind(facePort);
+      const at = backs.flatMap(port => idx.atPort.get(port) || []);
+      const netOf = id => idx.ports.get(id)?.net;
+      const carried = [...backs, facePort].map(netOf).find(net => net && portsOnNet(idx, net).length > 1) || null;
+      const isSpare = backs.some(port => spare.has(port));
+      const conductor = at.length ? joined(at.map(({id}) => connectionLink(ctx, idx, id)))
+        : isSpare ? [el("span", "spare", "spare")] : [];
+      const colour = at.map(({id}) => idx.conductors.get(id)?.attributes?.colour).filter(Boolean).join(", ");
+      const finish = at.map(({id, end}) => {
+        const finished = idx.connections.get(id)?.aspects?.terminations?.[end];
+        return finished ? [finished.form, ...(finished.parts || []).map(part => part.mpn || part.spec)].filter(Boolean).join(" ") : "";
+      }).filter(Boolean).join("; ");
+      const other = meets.get(facePort);
+      const cell = parts => { const span = el("span"); span.append(...parts); return span; };
+      return {attrs: {portId: facePort}, net: carried,
+        cells: [cavity, carried ? netLink(ctx, idx, carried) : "", cell(conductor), colour, finish,
+          other && idx.ports.get(other) ? portLink(ctx, idx, other, carried) : ""]};
+    }));
+    return {fill: panel => panel.appendChild(table(PINOUT_TABLE, rows, "connections pinout", ctx))};
   }
 
   // What a module holds, counted: its parts, and its conductors and cables.
@@ -546,7 +587,7 @@ const PFInspector = (() => {
         portsOnNet(idx, net).filter(port => !inside(port)), {io: field})];
     });
     const connections = rows.length ? {fill: panel => panel.appendChild(table(IO_TABLE, rows, "connections", ctx))} : {};
-    tabs(`instances:${path}`, [connections, documentation(ctx, record, "The sheet"), findingsTab(ctx, path)]);
+    tabs(`instances:${path}`, [connections, {}, documentation(ctx, record, "The sheet"), findingsTab(ctx, path)]);
   }
 
   // A connection: what is built, the net it builds as a link, its ends, how
@@ -578,7 +619,7 @@ const PFInspector = (() => {
       panel.appendChild(about);
       panel.appendChild(table(CONNECTION_TABLE, [connectionRow(ctx, idx, id)], "connections", ctx));
     };
-    tabs(`connections:${id}`, [{fill}, {}, findingsTab(ctx, id)]);
+    tabs(`connections:${id}`, [{fill}, {}, {}, findingsTab(ctx, id)]);
   }
 
   function cable(ctx, record) {
@@ -592,7 +633,7 @@ const PFInspector = (() => {
     const ids = [...(idx.cables.get(path) || [])].sort(byDesignator(idx));
     const connections = ids.length ? {fill: panel => panel.appendChild(table(CONNECTION_TABLE,
       ids.map(id => connectionRow(ctx, idx, id)), "connections", ctx))} : {};
-    tabs(`instances:${path}`, [connections, documentation(ctx, record, "The part"), findingsTab(ctx, path)]);
+    tabs(`instances:${path}`, [connections, {}, documentation(ctx, record, "The part"), findingsTab(ctx, path)]);
   }
 
   // A net: its name, its class, its ports, the connections that build it,
@@ -614,7 +655,7 @@ const PFInspector = (() => {
       ...ports.filter(port => !reached.has(port)).map(port => ({attrs: {portId: port, unbuilt: "true"}, net: id,
         cells: [el("span", ctx.netLabel(id), "net-name"), portLink(ctx, idx, port, id), ""]}))];
     const connections = rows.length ? {fill: panel => panel.appendChild(table(CONNECTION_TABLE, rows, "connections", ctx))} : {};
-    tabs(`nets:${id}`, [connections, {}, findingsTab(ctx, id)]);
+    tabs(`nets:${id}`, [connections, {}, {}, findingsTab(ctx, id)]);
   }
   const humanDomain = domain => domain ? domainLabel(domain) : "";
 
@@ -629,7 +670,7 @@ const PFInspector = (() => {
     picture(ctx, null, false);
     const members = segment?.members || [];
     const carries = members.length ? {name: "Carries", fill: panel => carriesTable(ctx, panel, members)} : {};
-    tabs(`section:${harness}:${id}`, [carries, {}, {}]);
+    tabs(`section:${harness}:${id}`, [carries, {}, {}, {}]);
   }
   // What one would see cutting the harness here: the build's ordered
   // members, a cable with its conductors under it, then the loose conductors.
@@ -658,7 +699,7 @@ const PFInspector = (() => {
     const part = record.part || {};
     const rows = Object.entries(part).filter(([key]) => !["datasheet", "doc", "kind"].includes(key))
       .map(([key, value]) => [key === "mpn" ? "Part number" : key, quantity(value) || String(value)]);
-    tabs(`mounting:${ctx.selected.id}`, [{}, {fill: panel => {
+    tabs(`mounting:${ctx.selected.id}`, [{}, {}, {fill: panel => {
       const block = el("section", undefined, "doc-block");
       block.appendChild(el("h3", "The part"));
       if (part.datasheet) {

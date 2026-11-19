@@ -174,6 +174,16 @@ before(async()=>{
   writeFileSync(join(clamps,'cabinet.star'),sheet.replace(stated,'x1_p3 = PT_2_5("X1.P3", p1 = fused, p2 = fused,'));
   writeFileSync(join(clamps,'pathfinder.json'),JSON.stringify(manifest));
   execFileSync(pf,['build',join(clamps,'plant.star'),'-o',join(temp,'panel-clamps')]);
+  // The same cabinet with no wiring policy: nothing derives its wires, so
+  // its nets are stated and not built.
+  const unwired=join(temp,'panel-unwired-source');
+  cpSync(join(root,'examples/explicit-panel'),unwired,{recursive:true});
+  const policy='Cabinet(name = "CAB-EX", wiring = Wiring, layout = Layout)';
+  const cabinet=readFileSync(join(unwired,'cabinet.star'),'utf8');
+  assert(cabinet.includes(policy));
+  writeFileSync(join(unwired,'cabinet.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)'));
+  writeFileSync(join(unwired,'pathfinder.json'),JSON.stringify(manifest));
+  execFileSync(pf,['build',join(unwired,'plant.star'),'-o',join(temp,'panel-unwired')]);
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
     ['X1','X2','X3','X4'].map(name=>`Component("${name}", ports = {"1": signal})`).join('\n'));
   execFileSync(pf,['build',join(temp,'junction.star'),'-o',join(temp,'junction')]);
@@ -2552,9 +2562,9 @@ test('a cabinet terminal names the conductor the wiring policy derived on it, an
 });
 
 test('a port whose net is not built shows the net by name, and its To is the net\'s other ports',async()=>{
-  const {page,errors}=await open('panel');
-  // The mains strip is not wired in the cabinet: the open check says so,
-  // and the strip's rows say which net each clamp is on.
+  const {page,errors}=await open('panel-unwired');
+  // With no wiring policy the mains strip is not wired in the cabinet: the
+  // open check says so, and the strip's rows say which net each clamp is on.
   await pick(page,'plant/CAB-EX/X0.L');
   const rows=await tableRows(page);
   const clamp=rows.find(row=>row.port==='plant/CAB-EX/X0.L:1');
@@ -2725,7 +2735,7 @@ test('a net is found by name, shows its class, ports and connections, and is lin
   assert.equal(await page.locator('#canvas').getAttribute('data-selected'),'nets:plant/CAB-1/net:+24V-F');
   await page.close();
   // A finding of the open check links to its net.
-  const panel=await open('panel');
+  const panel=await open('panel-unwired');
   await view(panel.page,'validation');
   const row=panel.page.locator('#report tr').filter({hasText:'mains.L is not built in CAB-EX'});
   await row.locator('button.link').first().click();await ready(panel.page);
@@ -3351,5 +3361,23 @@ test('a harness on the interconnect drawing stays visible under the pointer, in 
     const apart=Math.max(Math.abs(lum(jacket)-lum(sheet)),Math.abs(lum(edge)-lum(sheet)));
     assert(apart>0.3,`${name}: jacket ${jacket}, edge ${edge}, on ${sheet}`);
   }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a connector shows its pinout: each cavity, its net, its conductor and colour, its finish, and the cavity it meets',async()=>{
+  const {page,errors}=await open('showcase');
+  await pick(page,'plant/W-FIELD-1/X1');
+  await page.locator('#tab-bar [data-tab="Pinout"]').click();await ready(page);
+  assert.deepEqual(await headings(page),[['Cavity','Net','Conductor','Colour','Finish','Mates with']]);
+  const rows=await tableRows(page);
+  assert.deepEqual(rows.map(row=>row.cells[0]),['1','2','3','4']);
+  // Cavity 1 carries W1/1, white-blue, landed bare, and meets X10's cavity 1.
+  assert.match(rows[0].cells[2],/W1\/1/);
+  assert.equal(rows[0].cells[3],'WHBU');
+  assert.match(rows[0].cells[4],/^bare/);
+  assert(rows[0].links.includes('plant/CAB-1/X10:face.1'),rows[0].links.join(', '));
+  // A part with no mating face has no pinout.
+  await pick(page,'plant/CAB-1/X1.1');
+  assert.equal(await page.locator('#tab-bar [data-tab="Pinout"]').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 });

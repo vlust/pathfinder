@@ -1,7 +1,7 @@
 //! Configured connectors: HEAVYCON and D38999 are a housing, an insert and
 //! contacts chosen by value; what mates is derived by position; every
 //! cavity is connected or spare.
-use pf_aspects::{conductors, Outcome};
+use pf_aspects::{conductors, mates, Outcome};
 use pf_eval::evaluate_source;
 use pf_ir::Design;
 
@@ -101,4 +101,72 @@ fn a_d38999_part_number_is_derived_and_a_spare_cavity_bills_its_contact_and_plug
         .find(|f| f.id == "fit:plant/P1:1")
         .unwrap_or_else(|| panic!("{fit:?}"));
     assert_ne!(back1.outcome, Outcome::Pass, "{back1:?}");
+}
+
+#[test]
+fn two_d38999_mate_only_with_one_arrangement_opposite_contacts_and_one_key() {
+    let check = |a: &str, b: &str| {
+        let design = sheet(&format!(
+            "x = Net('x')\nD38999('P1', style = PLUG, {a}, face1 = x)\n\
+             D38999('J1', style = JAM_NUT, {b}, face1 = x)\n"
+        ));
+        let found = mates(&design).unwrap();
+        let findings = pf_checks::mating(&design, &found).unwrap();
+        findings
+            .into_iter()
+            .find(|f| f.check == "mating-interface")
+            .unwrap()
+    };
+    let good = check(
+        "arrangement = A_9_35, contacts = SOCKETS, key = KEY_N",
+        "arrangement = A_9_35, contacts = PINS, key = KEY_N",
+    );
+    assert_eq!(good.outcome, Outcome::Pass, "{}", good.message);
+    let keyed = check(
+        "arrangement = A_9_35, contacts = SOCKETS, key = KEY_N",
+        "arrangement = A_9_35, contacts = PINS, key = KEY_A",
+    );
+    assert_eq!(
+        keyed.message,
+        "the keying differs: plant/J1 is keyed A and plant/P1 N"
+    );
+    let same = check(
+        "arrangement = A_9_35, contacts = SOCKETS, key = KEY_N",
+        "arrangement = A_9_35, contacts = SOCKETS, key = KEY_N",
+    );
+    assert_eq!(
+        same.message,
+        "the contacts are not opposite: plant/J1 and plant/P1 both have socket contacts"
+    );
+}
+
+#[test]
+fn a_mate_pairs_cavities_by_position_and_every_cavity_is_connected_or_spare() {
+    let design = sheet(
+        "a = Net('a')\nb = Net('b')\nw = TwoCore05('W1', length = mm(1000))\nv = TwoCore05('W2', length = mm(1000))\n\
+         Heavycon('X1', housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F, face1 = a, face2 = b,\n\
+             back1 = w.a1, back2 = w.a2, back3 = NotConnected(), back4 = NotConnected(), back5 = NotConnected(),\n\
+             back6 = NotConnected(), back7 = NotConnected(), back8 = NotConnected(), back9 = NotConnected(),\n\
+             back10 = NotConnected(), backPE = NotConnected())\n\
+         Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, face1 = a, face2 = b,\n\
+             back1 = v.a1, back2 = v.a2)\n",
+    );
+    let [mate] = &mates(&design).unwrap()[..] else {
+        panic!("one mate")
+    };
+    // Eleven pairs by position, spare cavities too; two carry a net.
+    assert_eq!(mate.pairs.len(), 11);
+    assert_eq!(
+        mate.pairs[0],
+        ["plant/X1:face.1".to_owned(), "plant/X2:face.1".to_owned()]
+    );
+    assert_eq!(mate.nets, ["plant/net:a", "plant/net:b"]);
+    let wires = conductors(&design).unwrap();
+    let pinout = pf_checks::pinout(&design, &wires).unwrap();
+    let left: Vec<_> = pinout.iter().map(|f| f.message.as_str()).collect();
+    // X1 states every cavity; X2 leaves nine out.
+    assert_eq!(left.len(), 9, "{left:?}");
+    assert!(left.iter().all(|m| m.ends_with(
+        "of X2 is neither connected nor spare: pass it a net or a conductor, or NotConnected()"
+    )));
 }

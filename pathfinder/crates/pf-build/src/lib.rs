@@ -284,6 +284,8 @@ pub fn build(
     let mates = mates(&design).map_err(BuildError::Aspect)?;
     checked.extend(pf_checks::mating(&design, &mates).map_err(BuildError::Aspect)?);
     checked.extend(pf_checks::fit(&design, &conductors).map_err(BuildError::Aspect)?);
+    // Every cavity of a connector is connected or spare, never left out.
+    checked.extend(pf_checks::pinout(&design, &conductors).map_err(BuildError::Aspect)?);
     // Every net inside an assembly is built, or the gap is a finding.
     checked.extend(pf_checks::open(&design, &conductors).map_err(BuildError::Aspect)?);
     checked.extend(routed);

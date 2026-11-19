@@ -121,6 +121,45 @@ pub fn mating(design: &Design, mates: &[Mate]) -> Result<Vec<Finding>, AspectErr
                 ));
             }
         }
+        // A cavity pair whose two ports carry two nets crosses them.
+        let net_of = |port: &str| {
+            (design.ports.iter())
+                .find(|p| p.id == port)
+                .map(|p| p.net.as_str())
+        };
+        let carried = |net: &str| design.ports.iter().filter(|p| p.net == net).count() > 1;
+        for [x, y] in &mate.pairs {
+            if let (Some(nx), Some(ny)) = (net_of(x), net_of(y)) {
+                if nx != ny && carried(nx) && carried(ny) {
+                    problems.push(format!(
+                        "{x} meets {y}, and they are on two nets, {nx} and {ny}"
+                    ));
+                }
+            }
+        }
+        // Correspondence is the whole point of the record: without it, two
+        // compatible housings still say nothing about which port meets which.
+        for (own, own_face, other, other_face) in [(a, a_path, b, b_path), (b, b_path, a, a_path)] {
+            let missing: Vec<&str> = (own.cavities.iter())
+                .filter(|cavity| !own.correspondence.contains_key(*cavity))
+                .map(String::as_str)
+                .collect();
+            if !missing.is_empty() {
+                problems.push(format!(
+                    "{own_face} states no opposite cavity for {}",
+                    missing.join(", ")
+                ));
+            }
+            for (cavity, opposite) in &own.correspondence {
+                if !other.cavities.contains(opposite) {
+                    problems.push(format!(
+                        "{own_face} cavity {cavity} names cavity {opposite}, which {other_face} does not have"));
+                } else if other.correspondence.get(opposite) != Some(cavity) {
+                    problems.push(format!(
+                        "{own_face} pairs {cavity} with {opposite}, but {other_face} does not pair {opposite} back"));
+                }
+            }
+        }
         let (outcome, message) = if problems.is_empty() {
             (
                 Outcome::Pass,
@@ -379,3 +418,69 @@ fn judge(
         "{label}: the terminated {built} is within the {port}'s accepted size and insulation diameter"))
 }
 
+/// Every cavity of a connector's face is stated: connected, its back on a
+/// net with another port or a conductor landed on it, or spare, passed
+/// `NotConnected()`. A cavity the sheet does neither is a finding, so a
+/// pinout is never complete by omission.
+pub fn pinout(design: &Design, conductors: &[Conductor]) -> Result<Vec<Finding>, AspectError> {
+    let index = design.index();
+    let faces = stated(design)?;
+    let landed: BTreeSet<&str> = (conductors.iter())
+        .flat_map(|c| {
+            c.ends()
+                .into_iter()
+                .flat_map(|end| end.lands.iter().map(String::as_str))
+        })
+        .collect();
+    let mut on_net: BTreeMap<&str, usize> = BTreeMap::new();
+    for port in &design.ports {
+        *on_net.entry(port.net.as_str()).or_default() += 1;
+    }
+    let net_of: BTreeMap<&str, &str> = (design.ports.iter())
+        .map(|p| (p.id.as_str(), p.net.as_str()))
+        .collect();
+    let mut findings = vec![];
+    for (path, mating) in &faces {
+        let instance = index.instance(path);
+        let spare: BTreeSet<String> = (instance.and_then(|i| i.aspects.get("pf.not_connected")))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|port| format!("{path}:{port}"))
+            .collect();
+        for face in &mating.faces {
+            for (nth, cavity) in face.cavities.iter().enumerate() {
+                let backs: Vec<String> = behind(design, path, face, nth)
+                    .into_iter()
+                    .map(|pin| format!("{path}:{pin}"))
+                    .collect();
+                if backs.is_empty() {
+                    continue;
+                }
+                // A net passed into the face reaches it through the mate.
+                let face_port = format!("{path}:{}", face.ports[nth]);
+                let stated = std::iter::once(&face_port).chain(backs.iter()).any(|port| {
+                    spare.contains(port)
+                        || landed.contains(port.as_str())
+                        || net_of.get(port.as_str()).is_some_and(|net| on_net[net] > 1)
+                });
+                if stated {
+                    continue;
+                }
+                let name = path.rsplit_once('/').map_or(*path, |(_, n)| n);
+                findings.push(Finding::new(
+                    &index,
+                    "pinout",
+                    format_args!("{path}:{cavity}"),
+                    Outcome::Fail,
+                    vec![(*path).to_owned()],
+                    format!(
+                        "cavity {cavity} of {name} is neither connected nor spare: pass it a net or a conductor, or NotConnected()"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(findings)
+}
