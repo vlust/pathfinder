@@ -11,4 +11,4 @@ _valid = None if sorted(assigned.values()) == ["1", "2", "3", "4"] else fail("Ph
 Housing = IC4 if gender == "male" else MSTB4
 x = Housing("X", pins = {"face." + assigned[f]: face[f] for f in ITF.fields} |
                        {"back." + assigned[f]: back[f] for f in ITF.fields})
-Presentation(lens = "electrical")
+Presentation(lens = ELECTRICAL)

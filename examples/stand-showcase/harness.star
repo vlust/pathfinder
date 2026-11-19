@@ -13,6 +13,7 @@ carries any current between the two earths.
 Cut lengths include spare; the run lengths are on the formboard beside this
 sheet.
 """
+load("@pf/colours.star", "GNYE")
 load("@hardware/phoenix.star", "MSTB4")
 load("@hardware/cables.star", "Belden9842", "hookup_wire")
 load("@hardware/showcase-cables.star", "ActuatorCable")
@@ -23,7 +24,7 @@ analog = io(Four)
 actuators = io(Four)
 auxiliary = io(Four)
 
-Presentation(kind = "field harness", lens = "electrical")
+Presentation(kind = "field harness", lens = ELECTRICAL)
 
 # --- The cables --------------------------------------------------------------
 # A screen and its drain are one conductor end, so a Belden cable gives each
@@ -31,7 +32,7 @@ Presentation(kind = "field harness", lens = "electrical")
 w1 = Belden9842("W1", length = mm(5500))
 w2 = ActuatorCable("W2", length = mm(5500))
 w3 = Belden9842("W3", length = mm(5500))
-DrainWire = hookup_wire("GNYE")
+DrainWire = hookup_wire(GNYE)
 drain = DrainWire("W-D3", length = mm(200))
 
 # --- Cabinet end: the plugs --------------------------------------------------

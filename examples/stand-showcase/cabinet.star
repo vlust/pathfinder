@@ -29,7 +29,7 @@ auxiliary = io(Four)
 analog_screen = io(Net)
 auxiliary_screen = io(Net)
 
-Presentation(kind = "control cabinet", lens = "electrical")
+Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
 # --- Nets ----------------------------------------------------------------------
 # The field circuits, named where they enter: each is the field side of a

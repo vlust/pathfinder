@@ -14,7 +14,7 @@ available = [str(i + 1) for i in range(n)]
 _capacity = None if all([p in available for p in assigned.values()]) else fail("terminal position outside strip capacity")
 a = io(ITF)
 b = io(ITF)
-Presentation(kind = "terminal strip", lens = "electrical")
+Presentation(kind = "terminal strip", lens = ELECTRICAL)
 
 used = {assigned[f]: SpringTerminal(assigned[f], a = a[f], b = b[f]) for f in ITF.fields}
 spares = {p: SpringTerminal(p, purpose = "Spare") for p in available if p not in used}

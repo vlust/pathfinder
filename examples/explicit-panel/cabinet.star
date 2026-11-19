@@ -11,13 +11,14 @@ above every rail and below the last, and the end brackets each row asks for.
     Rail 2  X1.P1 X1.P2 X1.P3 | X1.M1 X1.M2 X1.M3
     Rail 3  X2.1 X2.2 X2.3 X2.4
 """
-load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "Rail", "Row")
-load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/colours.star", "BK", "BU", "GNYE", "RD", "WH")
+load("@pf/layout.star", "Gap", "LayoutPolicy", "Panel", "RIGHT", "Rail", "Row")
+load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
 load("@hardware/cables.star", "HookupWire")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL9011")
 load("@hardware/phoenix.star", "CD_40X60_CUS", "CLIPFIX_35", "FBS_2_5", "NS_35_7_5_PERF",
      "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
-load("//interfaces.star", "Ac230", "Dc0", "Dc24", "Pe")
+load("//interfaces.star", "Ac230", "AcL", "AcN", "Dc0", "Dc24", "Pe")
 load("@hardware/interfaces.star", "DigitalIn24V")
 
 mains = io(Ac230)
@@ -87,9 +88,9 @@ Layout = LayoutPolicy(
 Wiring = WiringPolicy(
     conductor = HookupWire,
     gauge = mm2(0.75),
-    colour = {"dc24v": "RD", "dc0v": "BU", "pe": "GNYE", "ac-l": "BK", "ac-n": "BU"},
-    default_colour = "WH",
-    strategy = Star(hub = "terminal-block"))
+    colour = {Dc24: RD, Dc0: BU, Pe: GNYE, AcL: BK, AcN: BU},
+    default_colour = WH,
+    strategy = Star(hub = TERMINAL_BLOCKS))
 
 # --- Where everything goes -----------------------------------------------------
 # Rails from the top; on each rail, rows from the left. A row is parts that
@@ -104,7 +105,7 @@ Panel(
         Gap(mm(10)),
         Row(f1),
         Gap(mm(15)),
-        Row(k1, k2, k3, k4, ends = "right"),
+        Row(k1, k2, k3, k4, ends = RIGHT),
     ),
     Rail(
         Row(x1_p1, x1_p2, x1_p3),

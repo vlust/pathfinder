@@ -13,7 +13,7 @@ load("@hardware/electrical.star", "EarthStud")
 
 screen = io(Net)
 
-Presentation(kind = "cabinet housing", draw = "frame")
+Presentation(kind = "cabinet housing", draw = FRAME)
 
 CabinetEnclosure("ENCLOSURE")
 # W1's drain lands straight on the earth stud, in a ring lug: a 24 AWG drain

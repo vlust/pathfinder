@@ -23,7 +23,7 @@ vent = io(DigitalOut24V)
 position = io(DigitalIn24V)
 earth = io(Net)
 
-Presentation(kind = "junction box", lens = "electrical")
+Presentation(kind = "junction box", lens = ELECTRICAL)
 
 # --- Rail 1: terminal strip X2 -----------------------------------------------
 x2_1 = TopJobS_2000_1201("X2.1", p1 = field.rtd1_p, p2 = temperature.p, purpose = "TT-101 +")

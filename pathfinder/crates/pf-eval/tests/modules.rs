@@ -654,7 +654,7 @@ fn the_prelude_gives_every_sheet_the_std_names_it_would_load_first() {
         ),
         (
             "leaf.star",
-            "load('lib.star', 'declare')\ndeclare()\nPresentation(kind = 'terminal strip', lens = 'electrical', draw = 'box')",
+            "load('lib.star', 'declare')\ndeclare()\nPresentation(kind = 'terminal strip', lens = ELECTRICAL, draw = BOX)",
         ),
         ("lib.star", "def declare():\n    Harness(name = 'H')\nKIND = Net.domain"),
     ]);
@@ -687,10 +687,13 @@ fn the_prelude_gives_every_sheet_the_std_names_it_would_load_first() {
             "Presentation kind must not be empty",
         ),
         (
-            "Presentation(lens = 'thermal')",
-            "unknown Presentation lens",
+            "Presentation(lens = 'electrical')",
+            "Presentation lens is OVERVIEW, ELECTRICAL or FLUIDIC; got string",
         ),
-        ("Presentation(draw = 'line')", "unknown Presentation draw"),
+        (
+            "Presentation(draw = 'frame')",
+            "Presentation draw is BOX, FRAME or CONNECTION; got string",
+        ),
         (
             "Presentation(kind = 'a')\nPresentation(kind = 'b')",
             "already states its \"presentation\" aspect",

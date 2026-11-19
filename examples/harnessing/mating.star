@@ -59,4 +59,4 @@ other = DemoReceptacle(
 )
 
 Harness(name = "MATED-PAIR")
-Presentation(lens = "electrical")
+Presentation(lens = ELECTRICAL)

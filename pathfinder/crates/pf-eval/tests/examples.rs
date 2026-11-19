@@ -128,3 +128,174 @@ fn a_fuse_joins_nothing_so_the_supply_and_the_fused_rail_are_two_nodes() {
     // The fuse states no net of its own: nothing inside it joins its sides.
     assert!(!design.nets.iter().any(|n| n.owner == "plant/CAB-EX/F1"));
 }
+
+/// The projects whose sheets name nothing in a string: every string a call
+/// is given there is a name being given, a purpose or a tag.
+const NO_NAMES_IN_STRINGS: [&str; 1] = ["explicit-panel"];
+
+/// Where a string literal stands in a call: as the keyword argument it
+/// is, as the first positional argument, or elsewhere.
+#[derive(Debug, PartialEq)]
+enum Stands {
+    Keyword(String),
+    First,
+    Elsewhere,
+}
+
+/// Every string literal of a sheet outside docstrings, comments and load
+/// statements, with its line and where it stands.
+fn strings(source: &str) -> Vec<(usize, String, Stands)> {
+    let bytes: Vec<char> = source.chars().collect();
+    let mut out = vec![];
+    let mut i = 0;
+    let mut line = 1;
+    // The tokens before the current one that are not whitespace: enough to
+    // tell `kw = "x"` and `f("x"` from the rest.
+    let mut before: Vec<String> = vec![];
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        if c == '#' {
+            while i < bytes.len() && bytes[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '"' || c == '\'' {
+            let triple = bytes.get(i + 1) == Some(&c) && bytes.get(i + 2) == Some(&c);
+            let start_line = line;
+            let mut text = String::new();
+            if triple {
+                i += 3;
+                while i + 2 < bytes.len()
+                    && !(bytes[i] == c && bytes[i + 1] == c && bytes[i + 2] == c)
+                {
+                    if bytes[i] == '\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+                i += 3;
+                // A docstring is documentation, never an argument.
+                before.push("doc".into());
+                continue;
+            }
+            i += 1;
+            while i < bytes.len() && bytes[i] != c {
+                if bytes[i] == '\\' {
+                    text.push(bytes[i]);
+                    i += 1;
+                }
+                text.push(bytes[i]);
+                i += 1;
+            }
+            i += 1;
+            let n = before.len();
+            let stands = match (
+                n.checked_sub(2).map(|k| before[k].as_str()),
+                before.last().map(String::as_str),
+            ) {
+                (Some(keyword), Some("=")) => Stands::Keyword(keyword.to_owned()),
+                (_, Some("(")) => Stands::First,
+                _ => Stands::Elsewhere,
+            };
+            let in_load = before
+                .iter()
+                .rev()
+                .take_while(|t| *t != ")" && *t != "\n")
+                .any(|t| t == "load");
+            if !in_load {
+                out.push((start_line, text, stands));
+            }
+            before.push("string".into());
+            continue;
+        }
+        if c.is_alphanumeric() || c == '_' {
+            let mut word = String::new();
+            while i < bytes.len() && (bytes[i].is_alphanumeric() || bytes[i] == '_') {
+                word.push(bytes[i]);
+                i += 1;
+            }
+            before.push(word);
+            continue;
+        }
+        // `==` is no keyword's `=`.
+        if c == '=' && bytes.get(i + 1) == Some(&'=') {
+            before.push("==".into());
+            i += 2;
+            continue;
+        }
+        before.push(c.to_string());
+        i += 1;
+    }
+    out
+}
+
+#[test]
+fn a_sheet_names_nothing_in_a_string() {
+    // A string in a sheet is a name being given (the first argument of a
+    // part, a net, a module, an assembly's name, a net class where it is
+    // declared, the kind of thing a module is), a purpose, or a tag.
+    // Everything else is a value, so a wrong one fails at the sheet line.
+    const ALLOWED: [&str; 5] = ["name", "purpose", "tag", "kind", "netclass"];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
+    let mut found = vec![];
+    for project in NO_NAMES_IN_STRINGS {
+        let mut sheets: Vec<_> = walk(&root.join(project));
+        sheets.sort();
+        for sheet in sheets {
+            let source = std::fs::read_to_string(&sheet).unwrap();
+            for (line, text, stands) in strings(&source) {
+                let allowed = match &stands {
+                    Stands::First => true,
+                    Stands::Keyword(keyword) => ALLOWED.contains(&keyword.as_str()),
+                    Stands::Elsewhere => false,
+                };
+                if !allowed {
+                    let shown = sheet.strip_prefix(&root).unwrap().display().to_string();
+                    found.push(format!("{shown}:{line}: {text:?} {stands:?}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "names in strings:\n{}", found.join("\n"));
+}
+
+#[test]
+fn the_string_reader_tells_a_name_from_a_name_in_a_string() {
+    let read = strings(
+        "\"\"\"Doc.\"\"\"\nload(\"@pf/x.star\", \"A\")\n# \"comment\"\nx = A(\"X1\", purpose = \"p\", ends = \"right\")\nB(c = {\"dc24v\": \"RD\"})\n",
+    );
+    assert_eq!(
+        read,
+        [
+            (4, "X1".to_owned(), Stands::First),
+            (4, "p".to_owned(), Stands::Keyword("purpose".into())),
+            (4, "right".to_owned(), Stands::Keyword("ends".into())),
+            (5, "dc24v".to_owned(), Stands::Elsewhere),
+            (5, "RD".to_owned(), Stands::Elsewhere),
+        ]
+    );
+}
+
+/// Every `.star` file under `dir`.
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = vec![];
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else if path.extension().is_some_and(|e| e == "star") {
+            out.push(path);
+        }
+    }
+    out
+}

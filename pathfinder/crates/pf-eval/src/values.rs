@@ -58,7 +58,7 @@ impl<'v> StarlarkValue<'v> for NetValue {
 )]
 pub(crate) struct NetType {
     pub domain: String,
-    /// What a net of this type carries: `net("electrical", netclass = "dc24v")`.
+    /// What a net of this type carries: `net(Net, netclass = "dc24v")`.
     pub class: Option<String>,
 }
 starlark_simple_value!(NetType);
@@ -87,6 +87,17 @@ impl<'v> StarlarkValue<'v> for NetType {
 
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
         Ok(other.downcast_ref::<Self>() == Some(self))
+    }
+
+    // A net type is a key: a wiring policy's colours are keyed by it.
+    fn write_hash(
+        &self,
+        hasher: &mut starlark::collections::StarlarkHasher,
+    ) -> starlark::Result<()> {
+        use std::hash::Hash;
+        self.domain.hash(hasher);
+        self.class.hash(hasher);
+        Ok(())
     }
 
     fn invoke(

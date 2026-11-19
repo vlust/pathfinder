@@ -524,7 +524,7 @@ fn an_assembly_is_never_drawn_open_and_says_so_at_the_sheet_line() {
     let root = project(&[
         (
             "box.star",
-            "Presentation(kind = 'box', draw = 'frame')\nCabinet(name = 'B')\n",
+            "Presentation(kind = 'box', draw = FRAME)\nCabinet(name = 'B')\n",
         ),
         (
             "plant.star",
@@ -543,7 +543,7 @@ fn an_assembly_is_never_drawn_open_and_says_so_at_the_sheet_line() {
     let root = project(&[
         (
             "group.star",
-            "Presentation(kind = 'group', draw = 'frame')\nComponent('T')\n",
+            "Presentation(kind = 'group', draw = FRAME)\nComponent('T')\n",
         ),
         (
             "plant.star",

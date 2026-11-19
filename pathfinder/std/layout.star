@@ -19,7 +19,7 @@ and is not placed anywhere.
 
 `Panel` lists rails from the top, `Rail` lists one rail from the left, and a
 `Row` is parts standing together, closed by the policy's end brackets at the
-ends `ends` names and by its family's end cover where the library names one.
+ends `ends` names (`BOTH`, `LEFT`, `RIGHT` or None) and by its family's end cover where the library names one.
 A `Gap` inside a `Rail` is space along it; a `Gap` between `Rail`s is space
 between them. A layout file beside the sheet still wins: it is what someone
 pinned, and the build checks it against the `Panel`.
@@ -89,7 +89,12 @@ def Gap(length):
     """
     return {"pf": "gap", "gap": _mm(length, "Gap")}
 
-_ENDS = ["both", "left", "right"]
+"""A row closed by end brackets at both ends."""
+BOTH = {"pf": "ends", "ends": "both"}
+"""A row closed by an end bracket at its left end only."""
+LEFT = {"pf": "ends", "ends": "left"}
+"""A row closed by an end bracket at its right end only."""
+RIGHT = {"pf": "ends", "ends": "right"}
 
 def _parts(items, into):
     for item in items:
@@ -101,13 +106,13 @@ def _parts(items, into):
             fail("Row takes components, modules, or lists of them; got " + type(item))
     return into
 
-def Row(*parts, ends = "both"):
+def Row(*parts, ends = BOTH):
     """Parts that stand together on one rail, in this order.
 
     Args:
       *parts: components or modules, or lists of them.
-      ends: which ends the policy's end brackets close: `both`, `left`,
-        `right`, or None.
+      ends: which ends the policy's end brackets close: `BOTH`, `LEFT`,
+        `RIGHT`, or None.
 
     Examples:
 
@@ -116,12 +121,12 @@ def Row(*parts, ends = "both"):
     Row(supply, ends = None)
     ```
     """
-    if ends != None and ends not in _ENDS:
-        fail("ends is both, left, right or None")
+    if ends != None and (type(ends) != "dict" or ends.get("pf") != "ends"):
+        fail("ends is BOTH, LEFT, RIGHT or None; got " + type(ends))
     found = _parts(parts, [])
     if not found:
         fail("a Row needs at least one part")
-    return {"pf": "row", "row": found, "ends": ends if ends != None else "none"}
+    return {"pf": "row", "row": found, "ends": ends["ends"] if ends != None else "none"}
 
 def Rail(*items):
     """One rail's contents from the left: rows and gaps. A part on its own is

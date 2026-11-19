@@ -8,6 +8,7 @@ stops being wiring and becomes process data.
 Both halves are real products, so the pin numbers here are the manufacturers'
 own and not this sheet's invention. Which point a circuit is put on still is.
 """
+load("@pf/colours.star", "BU", "RD", "WH")
 load("//lib/interfaces.star", "Dc24V", "DigitalIn24V")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL3204", "EL9187", "EL9011")
@@ -21,11 +22,11 @@ temperature = io(Rtd2Wire)
 pressure = io(Loop420)
 valve = io(DigitalOut24V)
 position = io(DigitalIn24V)
-Presentation(kind = "control cabinet", lens = "electrical")
+Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
-Signal = hookup_wire("WH")
-Positive = hookup_wire("RD")
-Return = hookup_wire("BU")
+Signal = hookup_wire(WH)
+Positive = hookup_wire(RD)
+Return = hookup_wire(BU)
 
 # The three power contacts run the length of the block behind the terminals, so
 # every terminal that uses them sits on the same three nodes. The coupler is

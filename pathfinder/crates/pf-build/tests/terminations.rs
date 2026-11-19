@@ -9,6 +9,7 @@ const PARTS: &str = r#"
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/colours.star", "WH")
 load("@pf/terminations.star", "Bare", "Ferrule", "TwinFerrule")
 
 SINGLE = Ferrule(size = mm2(0.5), length = mm(8))
@@ -29,8 +30,8 @@ Wire = ConductorType("t.Wire", part = {"kind": "conductor"}, attributes = {
 SolidWire = ConductorType("t.SolidWire", part = {"kind": "conductor"}, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "solid")})
-Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = "WH")
-Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = "WH")
+Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = WH)
+Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = WH)
 "#;
 
 fn sheet(body: &str) -> Design {

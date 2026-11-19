@@ -19,4 +19,4 @@ b = TestConnector4("X2", p1 = w2, p2 = w3)
 Heatshrink("H1", length = mm(30), diameter = mm(6))
 
 Harness(name = "POWER-BREAKOUT")
-Presentation(lens = "electrical")
+Presentation(lens = ELECTRICAL)

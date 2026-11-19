@@ -2,9 +2,9 @@
 load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
 
 # A supply's nets carry a class: this project's word for what a net carries.
-Dc24 = net("electrical", netclass = "dc24v")
-Dc0 = net("electrical", netclass = "dc0v")
-Pe = net("electrical", netclass = "pe")
+Dc24 = net(Net, netclass = "dc24v")
+Dc0 = net(Net, netclass = "dc0v")
+Pe = net(Net, netclass = "pe")
 Dc24V = interface(p = Dc24, n = Dc0, pe = Pe)
 
 # The four contacts of one wall connector.

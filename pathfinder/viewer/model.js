@@ -650,7 +650,7 @@ const PF = (() => {
   // conductors are the lines.
   // Whether a module is drawn open on its parent's sheet: a frame with its
   // children inside, rather than a closed box to enter. Its sheet states the
-  // default, `Presentation(draw = "frame")`; the reader may open or close
+  // default, `Presentation(draw = FRAME)`; the reader may open or close
   // one box, which `opened` says, and nothing is written back. An assembly
   // is a body of its own and is never drawn open.
   // A module from a library, whose sheet a named library or the standard

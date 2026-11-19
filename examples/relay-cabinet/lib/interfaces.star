@@ -3,11 +3,11 @@
 A class is this project's word for what a net carries: the wiring policy colours by
 it, and every net that fills one of these fields carries it.
 """
-Dc24 = net("electrical", netclass = "dc24v")
-Dc0 = net("electrical", netclass = "dc0v")
-Pe = net("electrical", netclass = "pe")
-AcL = net("electrical", netclass = "ac-l")
-AcN = net("electrical", netclass = "ac-n")
+Dc24 = net(Net, netclass = "dc24v")
+Dc0 = net(Net, netclass = "dc0v")
+Pe = net(Net, netclass = "pe")
+AcL = net(Net, netclass = "ac-l")
+AcN = net(Net, netclass = "ac-n")
 
 # Single-phase mains, with the protective conductor that arrives with it.
 Ac230 = interface(L = AcL, N = AcN, PE = Pe)

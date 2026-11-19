@@ -10,7 +10,7 @@ load("@hardware/electrical.star", "SpringTerminal")
 
 a = io(Field)
 b = io(Field)
-Presentation(kind = "terminal strip", lens = "electrical")
+Presentation(kind = "terminal strip", lens = ELECTRICAL)
 
 SpringTerminal("1", a = a.loop_p, b = b.loop_p)
 SpringTerminal("2", a = a.loop_n, b = b.loop_n)
