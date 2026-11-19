@@ -62,13 +62,17 @@ def _single(type_name, conductor, part, datasheet, doc):
             fixed[key] = Attribute(mm if key == "insulation" else str,
                 default = conductor[key], allowed = [conductor[key]])
     Constructor = ConductorType(type_name,
-        attributes = {"length": Attribute(mm, required = True)} | fixed,
+        attributes = {"length": Attribute(mm)} | fixed,
         part = part, datasheet = datasheet, doc = doc)
 
     def instantiate(name, net = None, length = None, tag = None, describe = False):
         if describe:
             return Constructor(name, describe = True)
-        if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
+        # A wire whose length the sheet does not state takes the one its
+        # harness's route derives.
+        if length == None:
+            return Constructor(name, net, tag = tag)
+        if not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
             fail(type_name + ": length must be positive mm")
         return Constructor(name, net, length = length, tag = tag)
 
@@ -122,9 +126,10 @@ def cable(name, conductors, length, nets = {}, record = None, part = {}, purpose
     for id, spec in conductors.items():
         made[id] = Connection([name, id], nets.get(id), by = "conductor", designator = name + "/" + id,
             type = record["name"] if record != None else None, cable = name,
-            attributes = {key: value for key, value in spec.items() if key != "id"} | {"length": length})
+            attributes = {key: value for key, value in spec.items() if key != "id"} |
+                         ({"length": length} if length != None else {}))
     return Component(name, ports = {}, type = record, conductors = made,
-        attributes = {"length": length} | ({"tag": tag} if tag != None else {}),
+        attributes = ({"length": length} if length != None else {}) | ({"tag": tag} if tag != None else {}),
         aspects = {"part": {"kind": "cable"} | part} |
                   {"presentation": {"kind": "cable"} | ({"purpose": purpose} if purpose != None else {})})
 
@@ -233,8 +238,8 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
         # listing reads what it makes.
         if describe:
             return {"kind": "cable", "aspects": {"part": stated}, "type": record}
-        if length == None or not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
-            fail(type_name + ": length must be positive mm")
+        if length != None and (not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0):
+            fail(type_name + ": length must be positive mm, or left out for the harness to derive")
         # A conductor given a net is a span of it, as a single conductor is.
         spans = {}
         for key, net in nets.items():
@@ -250,3 +255,60 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
                       (", %s jacket" % jacket if jacket else ""))
 
     return instantiate
+
+
+def Breakout(name):
+    """A breakout of a harness: a named point where its bundle divides and
+    no conductor does. It is a value a `Section` ends at, and is no part.
+
+    Args:
+      name: what the board calls it, `B1`.
+
+    Examples:
+
+    ```python
+    b1 = Breakout("B1")
+    Section(p1, b1, mm(800))
+    ```
+    """
+    if type(name) != "string" or not name.strip():
+        fail("a breakout needs a name, such as \"B1\"")
+    return {"pf": "breakout", "name": name.strip()}
+
+def _section_end(value, label):
+    if type(value) in ["component", "cable_side"]:
+        return value
+    if type(value) == "dict" and value.get("pf") == "breakout":
+        return {"breakout": value["name"]}
+    fail("%s of a Section is a connector, a splice, a cable's side (w1.b) or a Breakout; got %s" % (label, type(value)))
+
+def Section(a, b, length, cover = None):
+    """One section of a harness: the bundle between two points of it, as
+    long as it is. A harness states its breakouts and sections flat, one
+    line each, so one change is one line; `pf-harness` derives which
+    conductors run in each section, its diameter, every cut length and the
+    board drawing. A splice in a branch is two sections meeting at it.
+
+    Args:
+      a: where it starts: a connector, a splice, a cable's side or a
+        `Breakout`.
+      b: where it ends.
+      length: how long it is, `mm(...)`.
+      cover: the sleeving over it, a library's part; it is cut to the
+        section's length and is on the harness's bill.
+
+    Examples:
+
+    ```python
+    b1 = Breakout("B1")
+    Section(p1, b1, mm(800))
+    Section(b1, p2, mm(300), cover = BRAID_12)
+    ```
+    """
+    if not hasattr(length, "unit") or length.unit != "mm" or length.value <= 0:
+        fail("a Section's length is a positive mm(...)")
+    if cover != None and (type(cover) != "dict" or "kind" not in cover):
+        fail("a Section's cover is a library's part, such as a braided sleeve")
+    aspect("pf.sections", {"a": _section_end(a, "end a"), "b": _section_end(b, "end b"),
+        "length": {"value": length.value, "unit": "mm"}} | ({"cover": cover} if cover != None else {}),
+        append = True)

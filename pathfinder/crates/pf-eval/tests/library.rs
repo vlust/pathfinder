@@ -545,8 +545,7 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
     assert_eq!(names, ["W1.1"]);
 
     for (call, expected) in [
-        ("Pair(\"W\")", "length must be positive mm"),
-        ("Pair(\"W\", length = mm(0))", "length must be positive mm"),
+        ("Pair(\"W\", length = mm(0))", "length must be positive mm, or left out for the harness to derive"),
         (
             "Open(\"Z\", ports = {\"1\": Pair(\"W\", length = mm(1)).aD})",
             "has no attribute `aD`",

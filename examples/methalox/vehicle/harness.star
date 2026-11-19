@@ -20,6 +20,8 @@ load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "SOCKETS", "PINS", "K
      "A_9_35", "A_9_98", "A_13_98", "A_15_97", "M85049_69_09N")
 load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20", "M27500_22SB2T23", "M81824_1_1_Y")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
+load("@pf/harness.star", "Breakout", "Section")
+load("@hardware/sleeving.star", "PTN0_25", "PTN0_50")
 load("//lib/interfaces.star", "BatteryAtBox", "PowerAtBox", "TankAtBox", "Umbilical")
 
 # --- What the harness meets ------------------------------------------------------
@@ -46,32 +48,34 @@ umbilical = io(Umbilical)
 Presentation(kind = "vehicle harness", lens = ELECTRICAL)
 
 # --- The cables and wires ------------------------------------------------------
-# End a is at the tank or the battery, end b at the avionics.
+# End a is at the tank or the battery, end b at the avionics. Each takes the
+# length its route along the sections below gives it; W1 states one, and is
+# checked against its route.
 w1 = M27500_22SB2T23("W1", length = mm(2600))
-w2 = M27500_22SB2T23("W2", length = mm(2600))
-w3 = M22759_16_20("W3", length = mm(2500))
-w4 = M22759_16_20("W4", length = mm(350))
-w5 = M22759_16_20("W5", length = mm(2700))
-w6 = M22759_16_20("W6", length = mm(450))
-w7 = M22759_16_20("W7", length = mm(2300))
-w11 = M27500_22SB2T23("W11", length = mm(4100))
-w12 = M27500_22SB2T23("W12", length = mm(4100))
-w13 = M22759_16_20("W13", length = mm(4000))
-w14 = M22759_16_20("W14", length = mm(350))
-w15 = M22759_16_20("W15", length = mm(4200))
-w16 = M22759_16_20("W16", length = mm(450))
-w17 = M22759_16_20("W17", length = mm(3800))
+w2 = M27500_22SB2T23("W2")
+w3 = M22759_16_20("W3")
+w4 = M22759_16_20("W4")
+w5 = M22759_16_20("W5")
+w6 = M22759_16_20("W6")
+w7 = M22759_16_20("W7")
+w11 = M27500_22SB2T23("W11")
+w12 = M27500_22SB2T23("W12")
+w13 = M22759_16_20("W13")
+w14 = M22759_16_20("W14")
+w15 = M22759_16_20("W15")
+w16 = M22759_16_20("W16")
+w17 = M22759_16_20("W17")
 # The bus and the contactor coil, battery box to avionics; the charge
 # current, umbilical plate to battery box; the RS-485 link, umbilical plate
 # to avionics; and the loop that tells the station the umbilical is mated,
 # a jumper in the plate's receptacle.
-w21 = M22759_16_20("W21", length = mm(1900))
-w22 = M22759_16_20("W22", length = mm(1900))
-w23 = M22759_16_16("W23", length = mm(900))
-w24 = M22759_16_16("W24", length = mm(900))
-w25 = M22759_16_20("W25", length = mm(1900))
-w26 = M22759_16_20("W26", length = mm(1900))
-w27 = M27500_22SB2T23("W27", length = mm(2400))
+w21 = M22759_16_20("W21")
+w22 = M22759_16_20("W22")
+w23 = M22759_16_16("W23")
+w24 = M22759_16_16("W24")
+w25 = M22759_16_20("W25")
+w26 = M22759_16_20("W26")
+w27 = M27500_22SB2T23("W27")
 w28 = M22759_16_20("W28", length = mm(150))
 
 # --- LOX tank ----------------------------------------------------------------------
@@ -156,5 +160,33 @@ j_umb = D38999("J-UMB", style = JAM_NUT, arrangement = A_15_97, contacts = PINS,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "umbilical plate, charge and data")
 NotConnected(w27.aS)
+
+# --- Where it runs --------------------------------------------------------------
+# From the avionics box, a trunk to each tank in turn and one aft to the
+# battery box and the umbilical plate. The trunks are sleeved, each in the
+# braid its bundle fits: the trunk to the LOX tank carries both tanks'
+# circuits, the others half or less.
+b1 = Breakout("B1")
+b2 = Breakout("B2")
+b3 = Breakout("B3")
+b4 = Breakout("B4")
+Section(p1, b1, mm(200))
+Section(p2, b1, mm(250))
+Section(p3, b1, mm(300))
+Section(b1, b2, mm(1800), cover = PTN0_50)
+Section(b2, p4, mm(300))
+Section(b2, p5, mm(300))
+Section(b2, sp1, mm(250))
+Section(sp1, p6, mm(200))
+Section(sp1, p7, mm(250))
+Section(b2, b3, mm(1500), cover = PTN0_25)
+Section(b3, p8, mm(300))
+Section(b3, p9, mm(300))
+Section(b3, sp2, mm(250))
+Section(sp2, p10, mm(200))
+Section(sp2, p11, mm(250))
+Section(b1, b4, mm(900), cover = PTN0_25)
+Section(b4, p12, mm(300))
+Section(b4, j_umb, mm(500))
 
 Harness(name = "W-VEH-1")

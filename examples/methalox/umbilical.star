@@ -10,6 +10,7 @@ of its size at the vehicle. The two hoses beside it are the system's.
 """
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_HLFD", "HC_B10_I_CT_M")
 load("@hardware/d38999.star", "D38999", "PLUG", "SOCKETS", "KEY_N", "A_15_97")
+load("@pf/harness.star", "Section")
 load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20")
 load("//lib/interfaces.star", "Umbilical")
 
@@ -18,12 +19,12 @@ vehicle = io(Umbilical)
 
 Presentation(kind = "umbilical", lens = ELECTRICAL)
 
-w1 = M22759_16_16("W1", length = mm(8000))
-w2 = M22759_16_16("W2", length = mm(8000))
-w3 = M22759_16_20("W3", length = mm(8000))
-w4 = M22759_16_20("W4", length = mm(8000))
-w5 = M22759_16_20("W5", length = mm(8000))
-w6 = M22759_16_20("W6", length = mm(8000))
+w1 = M22759_16_16("W1")
+w2 = M22759_16_16("W2")
+w3 = M22759_16_20("W3")
+w4 = M22759_16_20("W4")
+w5 = M22759_16_20("W5")
+w6 = M22759_16_20("W6")
 
 # --- Station end ---------------------------------------------------------------------------
 x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M,
@@ -40,5 +41,8 @@ p1 = D38999("P1", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key =
     backC = w1, backG = w2, backA = w3, backB = w4, backE = w5, backF = w6,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "to the vehicle's umbilical plate")
+
+# --- Where it runs: one section, station to vehicle -----------------------
+Section(x1, p1, mm(8000))
 
 Harness(name = "W-UMB-1")

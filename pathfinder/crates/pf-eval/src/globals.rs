@@ -262,6 +262,11 @@ pub(crate) fn metadata(
         if let Some(cable) = value.downcast_ref::<CableValue>() {
             return Ok(cable.path.clone().into());
         }
+        // A cable's side, where a harness section ends: the cable and the
+        // side, `plant/H/W1#b`.
+        if let Some(side) = value.downcast_ref::<crate::values::CableSideValue>() {
+            return Ok(format!("{}#{}", side.path, if side.end == 0 { "a" } else { "b" }).into());
+        }
         if let Some(module) = value.downcast_ref::<ModuleValue>() {
             return Ok(module.path.clone().into());
         }

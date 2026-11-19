@@ -281,6 +281,7 @@ impl CableValue {
     fn side(&self, end: usize) -> CableSideValue {
         CableSideValue {
             cable: self.shown.clone(),
+            path: self.path.clone(),
             end,
             ends: (self.conductors.iter())
                 .map(|(id, ends)| (id.clone(), ends[end].clone()))
@@ -337,6 +338,8 @@ impl<'v> StarlarkValue<'v> for CableValue {
 #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct CableSideValue {
     pub cable: String,
+    /// The cable's path in the design.
+    pub path: String,
     /// 0 for side A, 1 for side B.
     pub end: usize,
     #[allocative(skip)]

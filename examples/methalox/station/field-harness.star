@@ -7,6 +7,7 @@ box's blocks. The cable is a generic one until a sourced cable is chosen:
 Phoenix's cable pages refused the requests made for one.
 """
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_HLFD", "HC_B10_I_UT_M")
+load("@pf/harness.star", "Section")
 load("@hardware/cables.star", "din_cable")
 load("@hardware/interfaces.star", "Loop420")
 
@@ -17,7 +18,7 @@ field2 = io(Loop420)
 
 Presentation(kind = "field harness", lens = ELECTRICAL)
 
-w1 = Cable4("W1", length = mm(12000))
+w1 = Cable4("W1")
 
 # --- Cabinet end ------------------------------------------------------------------------
 x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_UT_M,
@@ -29,5 +30,8 @@ x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_UT_M,
 # --- JB-1 end: leads -----------------------------------------------------------------------
 jb = io(Loop420(p = w1.b1, n = w1.b2))
 jb2 = io(Loop420(p = w1.b3, n = w1.b4))
+
+# --- Where it runs: one section, from the plug to its leads at JB-1 -------
+Section(x1, w1.b, mm(12000))
 
 Harness(name = "W-FLD-1")

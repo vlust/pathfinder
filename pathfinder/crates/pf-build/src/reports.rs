@@ -294,6 +294,28 @@ pub fn bom(built: &Built) -> serde_json::Value {
     for assembly in mounted.keys() {
         groups.entry(assembly).or_default();
     }
+    // A harness's covers, each cut to its section's length.
+    let mut covers: BTreeMap<&str, Vec<pf_cabinet::Mounted>> = BTreeMap::new();
+    for harness in &built.derived.harnesses {
+        for (id, cover) in &harness.covers {
+            let length = harness.segments.get(id).and_then(|s| s.length);
+            let lines = covers.entry(harness.assembly.as_str()).or_default();
+            match lines.iter_mut().find(|line| &line.part == cover) {
+                Some(line) => {
+                    line.at.push(format!("section {id}"));
+                    line.lengths.extend(length);
+                }
+                None => lines.push(pf_cabinet::Mounted {
+                    part: cover.clone(),
+                    at: vec![format!("section {id}")],
+                    lengths: length.into_iter().collect(),
+                }),
+            }
+        }
+    }
+    for assembly in covers.keys() {
+        groups.entry(assembly).or_default();
+    }
     serde_json::Value::Array(
         groups
             .into_iter()
@@ -319,7 +341,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
                     let (labels, fitted): (Vec<_>, Vec<_>) = at.iter().cloned().unzip();
                     serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
                         "quantity": labels.len(), "parts": labels, "fitted": fitted})
-                })).chain(mounted.get(assembly).into_iter().flatten().map(|line| {
+                })).chain(mounted.get(assembly).into_iter().flatten().chain(covers.get(assembly).into_iter().flatten()).map(|line| {
                     let mut item = serde_json::json!({"part": line.part, "quantity": line.at.len(), "mounted": line.at});
                     if !line.lengths.is_empty() {
                         item["lengths"] = serde_json::json!(line.lengths);

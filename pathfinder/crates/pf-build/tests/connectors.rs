@@ -170,3 +170,65 @@ fn a_mate_pairs_cavities_by_position_and_every_cavity_is_connected_or_spare() {
         "of X2 is neither connected nor spare: pass it a net or a conductor, or NotConnected()"
     )));
 }
+
+#[test]
+fn a_harness_states_its_sections_and_the_crate_derives_its_board_and_its_lengths() {
+    let source = format!(
+        "{HEAD}load('@pf/harness.star', 'Breakout', 'Section')\n\
+         a = Net('a')\nb = Net('b')\nc = Net('c')\n\
+         w1 = TwoCore05('W1')\nw2 = TwoCore05('W2', length = mm(500))\n\
+         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, face1 = a, face2 = b, face3 = c,\n\
+             back1 = w1.a1, back2 = w1.a2, back3 = w2.a1)\n\
+         b1 = Breakout('B1')\n\
+         Section(x1, b1, mm(800))\nSection(b1, w1.b, mm(300))\nSection(b1, w2.b, mm(450))\n\
+         NotConnected(w2.a2)\nNotConnected(w2.b2)\n\
+         Harness(name = 'H1')\n"
+    );
+    let design = evaluate_source("plant.star", &source)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    let built = pf_build::derive(design, vec![]).unwrap();
+    let harness = &built.derived.harnesses[0];
+    // A node per point, a segment per section, in sheet order.
+    assert_eq!(harness.segments.len(), 3);
+    assert_eq!(harness.segments["S1"].from, "X1");
+    assert_eq!(harness.segments["S1"].to, "B1");
+    assert!(harness.nodes.contains_key("W1.b"));
+    // The trunk carries both cables; each branch one.
+    assert_eq!(harness.segments["S1"].members.len(), 2);
+    assert_eq!(harness.segments["S2"].members[0].path, "plant/W1");
+    // W1 states no length and takes its route's; W2 states 500 mm, and its
+    // route is 1250: short.
+    let w1 = built.design.instances.iter().find(|i| i.path == "plant/W1").unwrap();
+    assert_eq!(w1.attributes["length"]["value"], 1100.0);
+    let short = built.derived.findings.iter().find(|f| f.id == "route-length:plant/W2").unwrap();
+    assert_eq!(short.outcome, Outcome::Fail, "{}", short.message);
+    // The trunk is drawn from X1, the branches off it.
+    assert_eq!(harness.nodes["X1"].at, [0.0, 0.0]);
+    assert_eq!(harness.nodes["B1"].at, [800.0, 0.0]);
+}
+
+#[test]
+fn a_formboard_file_beside_sections_only_pins_the_nodes_someone_moved() {
+    let source = format!(
+        "{HEAD}load('@pf/harness.star', 'Breakout', 'Section')\n\
+         w1 = TwoCore05('W1')\n\
+         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1.a1, back2 = w1.a2)\n\
+         b1 = Breakout('B1')\nSection(x1, b1, mm(800))\nSection(b1, w1.b, mm(300))\nHarness(name = 'H1')\n"
+    );
+    let design = evaluate_source("plant.star", &source).unwrap().design;
+    let pins = pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B1": {"at": [700, 120]}}}"#).unwrap();
+    let derived = pf_harness::sections::solve(&design, "plant", Some(&pins)).unwrap().unwrap();
+    assert_eq!(derived.board.nodes["B1"].at, [700.0, 120.0]);
+    assert_eq!(derived.board.nodes["X1"].at, [0.0, 0.0]);
+    // A file that states a section beside a sheet that states its own is
+    // refused, and so is a pin no section reaches.
+    let segment = pf_harness::Formboard::parse(
+        r#"{"units": "mm", "nodes": {"B1": {"at": [0, 0]}, "X": {"at": [1, 0]}}, "segments": {"S1": {"from": "B1", "to": "X"}}}"#,
+    )
+    .unwrap();
+    assert!(pf_harness::sections::solve(&design, "plant", Some(&segment)).unwrap().is_err());
+    let stray = pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B9": {"at": [0, 0]}}}"#).unwrap();
+    let error = pf_harness::sections::solve(&design, "plant", Some(&stray)).unwrap().unwrap_err();
+    assert_eq!(error.0, "the formboard file pins B9, which no section of the sheet reaches");
+}

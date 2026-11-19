@@ -271,7 +271,9 @@ pub fn build(
     let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
     findings.extend(measured);
     let conductors = conductors(&design).map_err(BuildError::Aspect)?;
+    design.clear_derived(pf_harness::TOOL);
     let (harnesses, routed) = measure_harnesses(&design, &conductors, &layouts, &mut diagnostics)?;
+    pf_harness::annotate(&mut design, &harnesses);
 
     // What the sheets require comes first, in the order they stated it, and
     // then what each step above found.
@@ -433,6 +435,18 @@ fn measure_harnesses(
     for harness in taken(design, AssemblyCrate::Harness) {
         let sheet = harness.ty.as_deref().unwrap_or_default();
         let file = formboard_name(sheet);
+        // A sheet that states its sections makes its own board; the file
+        // beside it only pins nodes.
+        if let Some(derived) = pf_harness::sections::solve(design, &harness.path, layouts.formboards.get(sheet)) {
+            let derived = derived.map_err(|error| BuildError::Formboard(file.clone(), error))?;
+            let (mut routed, found) = pf_harness::route(design, conductors, &harness.path, &derived.board)
+                .map_err(|error| BuildError::Formboard(file.clone(), error))?;
+            routed.covers = derived.covers;
+            findings.extend(found);
+            findings.extend(pf_harness::layout_findings(design, &routed));
+            harnesses.push(routed);
+            continue;
+        }
         match layouts.formboards.get(sheet) {
             Some(board) => {
                 let (routed, found) =
