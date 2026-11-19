@@ -66,7 +66,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 # Python/Starlark keywords and constructor metadata cannot be port parameters.
 _RESERVED = ["name", "pins", "ports", "nets", "tag", "purpose", "datasheet", "part", "attributes",
     "aspects", "symbol", "representations", "mating", "model", "device",
-    "parameters", "type", "accessories"]
+    "parameters", "type", "accessories", "fitted"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
     "if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or", "pass",
@@ -514,7 +514,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
 
-    def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, **values):
+    def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
@@ -606,6 +606,13 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         shown = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
         if shown:
             stated["presentation"] = shown
+        # Parts bought with this one and fitted to it, each with its role
+        # and where it goes: a connector's housing, its spare cavities'
+        # contacts and plugs. The bill lists them beside it.
+        if type(fitted) != "list" or not all([type(f) == "dict" and "part" in f and "role" in f for f in fitted]):
+            fail(type_name + ": fitted is a list of {\"role\": ..., \"part\": ...}")
+        if fitted:
+            stated["pf.parts"] = fitted
         return Component(name, ports = connected,
             parameters = {parameter: field["physical"] for parameter, field in parameters.items() if parameter != field["physical"]} |
                          {parameter: field["physical"] for parameter, field in several.items()},

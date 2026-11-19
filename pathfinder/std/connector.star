@@ -1,0 +1,253 @@
+"""Configured connectors: a housing, an insert and its contacts, each chosen
+by value, made into one connector.
+
+A connector family is library data in three kinds of record. An `Insert`
+is the mating face: its cavities, by the designation moulded on it, each
+with the size of contact it takes and where it sits, and what each cavity
+takes behind it, a `Landing`. A `Housing` is the shell around it: its
+style, whether it is the plug or the receptacle side, and the insert sizes
+it takes. A contact is a termination type (`Crimp`), brought by the insert's
+landing where the connector comes with its contacts, or named in its forms
+where a sheet's builder buys them.
+
+A library family function puts them together for a sheet:
+
+    x10 = Heavycon("X10", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
+        face1 = field.valve_out, back1 = valve.out, ...)
+
+and `configured` here makes the one component: two ports per cavity,
+`face.<cavity>` that mates and `back.<cavity>` where a conductor lands,
+joined by the contact; a sheet reaches them as `face1` and `back1`, or
+`faceA` and `backA`, by the cavity's designation. A housing that carries a
+screen across the mate has a `shell` port on the face and a `screen` port
+behind, joined by the shell's metal: a screen passed into `screen` reaches
+the other connector's shell through the mate, and no drain lead is needed.
+
+A housing and an insert that do not fit stop the build at the sheet line.
+A cavity whose back port is passed `NotConnected()` is spare: it takes the
+contact its insert brings and the insert's sealing plug, and both are on
+the connector's bill as fitted there.
+"""
+load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/specs.star", "Mating", "face_id")
+load("@pf/representations.star", "circular_faces", "connector_faces")
+
+def _id(cavity):
+    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    return type(cavity) == "string" and bool(cavity) and all([c in letters for c in cavity.elems()])
+
+def Cavity(id, size = None, x = None, y = None):
+    """One cavity of an insert, as its standard or its manufacturer states it.
+
+    Args:
+      id: the designation moulded on the insert, `A` or `1`: letters and
+        digits, so the sheet's parameters are `faceA` and `backA`.
+      size: the size of contact it takes, as the standard names it, `22D`;
+        left out for an insert of one contact size.
+      x: where its centre sits across the face, as `mm(...)`, the
+        insert's centre at zero; left out where no page states it.
+      y: where its centre sits up the face, as `mm(...)`.
+
+    Examples:
+
+    ```python
+    Cavity("A", size = "20", x = mm(1.65), y = mm(5.94))
+    ```
+    """
+    if not _id(id):
+        fail("a cavity's designation is letters and digits, so a sheet can name it; got %r" % (id,))
+    if (x == None) != (y == None):
+        fail("cavity %s: a position is x and y, or neither" % id)
+    for value in [x, y]:
+        if value != None and (not hasattr(value, "unit") or value.unit != "mm"):
+            fail("cavity %s: a position is in mm, as mm(...)" % id)
+    if size != None and (type(size) != "string" or not size):
+        fail("cavity %s: a contact size is the standard's name for it, such as \"22D\"" % id)
+    return {"pf": "cavity", "id": id, "size": size,
+            "x": x.value if x != None else None, "y": y.value if y != None else None}
+
+def Insert(family, name, gender, cavities, landing, size = None, arrangement = None, part = None,
+           datasheet = None, spare = None, doc = None):
+    """An insert: the mating face of a connector family, and what lands
+    behind each cavity.
+
+    Args:
+      family: the family it mates within, as its maker names it.
+      name: the insert's designation, which the type is named after.
+      gender: `male` (pin contacts) or `female` (socket contacts).
+      cavities: its cavities, `Cavity(...)`, in the order the face reads.
+      landing: what lands behind a cavity: one `Landing(...)` for every
+        cavity, or a dict from a contact size to its landing.
+      size: the insert size a housing takes, `B10`.
+      arrangement: the cavity layout, which two inserts must share to mate,
+        `11-35`.
+      part: its part record, where it is bought on its own; a connector
+        whose part number covers the whole states none.
+      datasheet: the page its figures came from.
+      spare: what goes in a cavity left spare, beside its contact: a part,
+        or a dict from a contact size to one, a sealing plug.
+      doc: what it is.
+
+    Examples:
+
+    ```python
+    HC_B10_I_UT_F = Insert("phoenix.HEAVYCON-B", "HC-B 10-I-UT-F", "female",
+        cavities = [Cavity(str(n)) for n in range(1, 11)] + [Cavity("PE")],
+        landing = SCREW, size = "B10", part = Part(kind = "contact-insert", mpn = "1648186"))
+    ```
+    """
+    if gender not in ["male", "female"]:
+        fail("an insert is male or female; got %r" % (gender,))
+    if type(cavities) != "list" or not cavities or not all([type(c) == "dict" and c.get("pf") == "cavity" for c in cavities]):
+        fail("an insert's cavities are a list of Cavity(...)")
+    ids = [c["id"] for c in cavities]
+    if len(ids) != len({i: True for i in ids}):
+        fail("%s names a cavity twice" % name)
+    sizes = {c["size"]: True for c in cavities}
+    if type(landing) == "dict" and "conductors" in landing:
+        landings = {size: landing for size in sizes}
+    elif type(landing) == "dict":
+        landings = landing
+        missing = [s for s in sizes if s not in landings]
+        if missing:
+            fail("%s: no landing for contact size %s" % (name, ", ".join([str(s) for s in missing])))
+    else:
+        fail("an insert's landing is one Landing(...) or a dict from a contact size to one")
+    spares = {}
+    if spare != None:
+        spares = spare if type(spare) == "dict" and "kind" not in spare else {s: spare for s in sizes}
+    return {"pf": "insert", "family": family, "name": name, "gender": gender, "cavities": cavities,
+            "landing": landings, "size": size, "arrangement": arrangement, "part": part,
+            "datasheet": datasheet, "spare": spares, "doc": doc}
+
+def Housing(family, name, role, takes, style = None, part = None, datasheet = None, screen = None, doc = None):
+    """A housing: the shell an insert sits in, the plug or the receptacle
+    side of a mate.
+
+    Args:
+      family: the family it mates within.
+      name: its designation.
+      role: `plug` or `receptacle`; a plug mates a receptacle.
+      takes: the insert sizes it takes, `["B10"]`.
+      style: how it is fitted, as its maker says: `sleeve housing`, `panel
+        mounting base`, `wall mounting flange`.
+      part: its part record, where it is bought on its own.
+      datasheet: its page.
+      screen: where its metal carries a screen across the mate, shell to
+        shell: the `Landing` of the screen behind it. The connector then has
+        `shell` and `screen` ports.
+      doc: what it is.
+
+    Examples:
+
+    ```python
+    HC_STA_B10_BWD = Housing("phoenix.HEAVYCON-B", "HC-STA-B10-BWD-ELC-AL", "receptacle",
+        takes = ["B10"], style = "panel mounting base", part = Part(kind = "connector-housing"))
+    ```
+    """
+    if role not in ["plug", "receptacle"]:
+        fail("a housing is the plug or the receptacle side; got %r" % (role,))
+    if type(takes) != "list" or not takes:
+        fail("a housing takes a list of insert sizes")
+    if screen != None and (type(screen) != "dict" or "conductors" not in screen):
+        fail("a housing's screen is the Landing a screen is terminated on behind it")
+    return {"pf": "housing", "family": family, "name": name, "role": role, "takes": takes, "style": style,
+            "part": part, "datasheet": datasheet, "screen": screen, "doc": doc}
+
+def _check(value, kind, what):
+    if type(value) != "dict" or value.get("pf") != kind:
+        fail("%s takes %s, such as a library's %s; got %s" % (what, "an " + kind if kind[0] in "aeiou" else "a " + kind,
+             kind, type(value)))
+
+def configured(name, housing, insert, key = None, type_name = None, part = None, parts = [],
+               shell_label = None, purpose = None, tag = None, **given):
+    """Make one connector from a housing and an insert, chosen by value.
+
+    The family function in a library calls this with what its sheet chose
+    and the part number it derives; a sheet calls the family function.
+
+    Args:
+      name: the connector's name.
+      housing: its `Housing(...)`.
+      insert: its `Insert(...)`.
+      key: its keying, where the family has several; two connectors mate
+        only with the same.
+      type_name: the type it is, `library.Name`; by default the family, the
+        housing and the insert.
+      part: the connector's part record; by default the insert's.
+      parts: parts bought with it and fitted to it, `{"role": ..., "part":
+        ...}`: a housing bought apart, a backshell.
+      shell_label: what the face drawing calls the shell, its size.
+      purpose: what this one is for.
+      tag: its tag on drawings.
+      **given: a value per cavity, `face1 = ...`, `back1 = ...`, and
+        `shell` and `screen` where the housing carries a screen.
+
+    Examples:
+
+    ```python
+    x10 = configured("X10", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
+        face1 = field.c1, back1 = valve.out)
+    ```
+    """
+    _check(housing, "housing", "housing")
+    _check(insert, "insert", "insert")
+    if housing["family"] != insert["family"]:
+        fail("%s: housing %s is of %s and insert %s of %s; a connector is of one family" % (
+            name, housing["name"], housing["family"], insert["name"], insert["family"]))
+    if insert["size"] != None and insert["size"] not in housing["takes"]:
+        fail("%s: housing %s takes inserts %s, and insert %s is %s; they do not fit" % (
+            name, housing["name"], ", ".join(housing["takes"]), insert["name"], insert["size"]))
+    cavities = [c["id"] for c in insert["cavities"]]
+    pins = {}
+    for c in cavities:
+        pins["face" + c] = "face." + c
+        pins["back" + c] = "back." + c
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in cavities]
+    face = ["face." + c for c in cavities]
+    if housing["screen"]:
+        pins["shell"] = Pin("shell", optional = True, doc = "the shell, where the mate carries a screen across")
+        pins["screen"] = Pin("screen", optional = True, doc = "the backshell, where a screen is passed")
+        nets.append({"name": "shell", "ports": ["shell", "screen"]})
+        face.append("shell")
+    role = housing["role"]
+    opposite = "receptacle" if role == "plug" else "plug"
+    landing = {"back" + c["id"]: insert["landing"][c["size"]] for c in insert["cavities"]}
+    if housing["screen"]:
+        landing["screen"] = housing["screen"]
+    title = type_name or "%s.%s+%s%s" % (insert["family"], housing["name"], insert["name"],
+                                          ("/" + key) if key != None else "")
+    positions = [c for c in insert["cavities"] if c["x"] != None]
+    if len(positions) == len(cavities):
+        views = circular_faces(title, [(c["id"], c["x"], c["y"]) for c in insert["cavities"]],
+            mating_port = "face.", wire_port = "back.", label = shell_label,
+            source = insert["datasheet"])
+    else:
+        views = connector_faces(title, cavities, min(len(cavities), 4), keyed = False,
+            mating_port = "face.", wire_port = "back.",
+            source = "Grid in cavity order; the page states no cavity positions")
+    Type = ComponentType(title, pins = pins, nets = nets,
+        part = part if part != None else insert["part"],
+        datasheet = insert["datasheet"] or housing["datasheet"],
+        representations = views,
+        mating = Mating(face = face, family = insert["family"], role = role, key = key,
+            shell = housing["name"], cavities = cavities + (["shell"] if housing["screen"] else []),
+            mates_with = [face_id(insert["family"], opposite, key)],
+            correspondence = {c: c for c in cavities + (["shell"] if housing["screen"] else [])},
+            gender = insert["gender"], arrangement = insert["arrangement"] or insert["name"],
+            source = insert["datasheet"]),
+        landing = landing,
+        doc = "\n\n".join([d for d in [insert["doc"], housing["doc"]] if d]) or None)
+    # A spare cavity takes its contact and a sealing plug, fitted at the
+    # factory or the bench: the bill says which goes where.
+    fitted = list(parts)
+    for c in insert["cavities"]:
+        value = given.get("back" + c["id"])
+        if type(value) != "not_connected":
+            continue
+        contact = insert["landing"][c["size"]].get("contact")
+        for role_name, spare in [("spare contact", contact["parts"][0] if contact and contact["parts"] else None),
+                                 ("sealing plug", insert["spare"].get(c["size"]))]:
+            if spare != None:
+                fitted.append({"role": role_name, "at": "back." + c["id"], "part": spare})
+    return Type(name, purpose = purpose, tag = tag, fitted = fitted, **given)

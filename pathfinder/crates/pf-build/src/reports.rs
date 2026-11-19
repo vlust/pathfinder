@@ -202,6 +202,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
     // By assembly, then by part: each finished end's label and where it is.
     type Fitted = Vec<(String, serde_json::Value)>;
     let mut finished: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
+    let mut fitted_parts: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
     for termination in &built.derived.terminations {
         let label = match &termination.at {
             Some(at) => format!("{} at {at}", termination.ends.join(" + ")),
@@ -238,7 +239,45 @@ pub fn bom(built: &Built) -> serde_json::Value {
                 .push((label.clone(), fitted.clone()));
         }
     }
-    for assembly in finished.keys() {
+    // Parts bought with a component and fitted to it: a connector's housing
+    // and backshell, a spare cavity's contact and sealing plug. Each is on
+    // the bill of the component's assembly, with where it goes.
+    for instance in &design.instances {
+        let Some(serde_json::Value::Array(parts)) = instance.aspects.get("pf.parts") else {
+            continue;
+        };
+        let mut owner = instance;
+        while !assembly(owner) {
+            let Some(parent) = &owner.parent else {
+                break;
+            };
+            owner = instances[parent.as_str()];
+        }
+        for fitted in parts {
+            let Some(part) = fitted.get("part") else {
+                continue;
+            };
+            let role = fitted
+                .get("role")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("part");
+            let mut at = serde_json::json!({"component": instance.path, "role": role});
+            let label = match fitted.get("at").and_then(serde_json::Value::as_str) {
+                Some(port) => {
+                    at["at"] = serde_json::json!(format!("{}:{port}", instance.path));
+                    format!("{role} at {}:{port}", instance.path)
+                }
+                None => format!("{role} of {}", instance.path),
+            };
+            fitted_parts
+                .entry(owner.path.as_str())
+                .or_default()
+                .entry(serde_json::to_string(part).expect("JSON part metadata"))
+                .or_default()
+                .push((label, at));
+        }
+    }
+    for assembly in finished.keys().chain(fitted_parts.keys()) {
         groups.entry(assembly).or_default();
     }
     // Mounting hardware is on the bill of the assembly whose layout places
@@ -276,6 +315,10 @@ pub fn bom(built: &Built) -> serde_json::Value {
                     let (labels, fitted): (Vec<_>, Vec<_>) = ends.iter().cloned().unzip();
                     serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
                         "quantity": labels.len(), "terminations": labels, "fitted": fitted})
+                })).chain(fitted_parts.get(assembly).into_iter().flatten().map(|(part, at)| {
+                    let (labels, fitted): (Vec<_>, Vec<_>) = at.iter().cloned().unzip();
+                    serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
+                        "quantity": labels.len(), "parts": labels, "fitted": fitted})
                 })).chain(mounted.get(assembly).into_iter().flatten().map(|line| {
                     let mut item = serde_json::json!({"part": line.part, "quantity": line.at.len(), "mounted": line.at});
                     if !line.lengths.is_empty() {

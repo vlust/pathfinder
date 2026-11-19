@@ -58,6 +58,9 @@ pub struct Face {
     pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
+    /// The cavity layout two faces must share to mate, `11-35`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<String>,
     /// The housing's cavities, one per face port and in the same order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cavities: Vec<String>,
