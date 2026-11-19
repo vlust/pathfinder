@@ -43,7 +43,7 @@ HC_STA_B10_BWD = Housing(FAMILY, "HC-STA-B10-BWD-ELC-AL", "receptacle", takes = 
     part = Part(kind = "connector-housing", manufacturer = "Phoenix Contact", mpn = "1411322",
         designation = "HC-STA-B10-BWD-ELC-AL", series = "HEAVYCON STANDARD", type = "B10",
         material = "die-cast aluminum", protection = "IP66", width = mm(53), height = mm(30.5),
-        depth = mm(93.5), cutout = (mm(35), mm(65)), datasheet = _BWD),
+        depth = mm(93.5), cutout = (mm(35), mm(65)), front = (mm(53), mm(93.5)), datasheet = _BWD),
     datasheet = _BWD)
 
 _HLFD = _page("housing-hc-sta-b10-hlfd-1stm25-el-al-1412617")

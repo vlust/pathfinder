@@ -371,7 +371,7 @@ C_S6_A_600X600X210 = Part(kind = "enclosure", manufacturer = "Phoenix Contact", 
 # M20 x 1.5, hole 20.1 to 20.2 mm, cable 6 to 12 mm, IP66/IP68, PA, wrench 24 mm.
 G_INS_M20 = Part(kind = "cable-gland", manufacturer = "Phoenix Contact", mpn = "1411133",
     designation = "G-INS-M20-S68N-PNES-BK", thread = "M20 x 1.5", hole = mm(20.2),
-    cable = (mm(6), mm(12)), across_corners = mm(27.8), length = mm(42),
+    cable = (mm(6), mm(12)), across_corners = mm(27.8), length = mm(42), front = (mm(27.8), mm(27.8)),
     datasheet = _page("cable-gland-g-ins-m20-s68n-pnes-bk-1411133"))
 
 # The PHT22 operators: push-in, 0.5 to 2.5 mm² rigid, 0.5 to 1.5 mm² flexible,

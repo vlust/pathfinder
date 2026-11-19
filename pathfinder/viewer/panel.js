@@ -51,6 +51,22 @@ const PFPanel = (() => {
       for (const [, duct] of ducts) { grow(...duct.from); grow(...duct.to); }
       for (const [, one] of placed) grow(...one.at);
     }
+    // The enclosure's faces stand to the right of the plate, one under the
+    // other, each as seen from outside, at the same scale.
+    const FACE_GAP = 80;
+    const faces = Object.entries(arranged.enclosure?.faces || {});
+    const faceAt = new Map();
+    {
+      let y = extent.minY;
+      for (const [name, face] of faces) {
+        faceAt.set(name, [extent.maxX + FACE_GAP, y]);
+        y += face.size[1] + FACE_GAP;
+      }
+      if (faces.length) {
+        extent.maxX += FACE_GAP + Math.max(...faces.map(([, face]) => face.size[0]));
+        extent.maxY = Math.max(extent.maxY, y - FACE_GAP);
+      }
+    }
     const X = x => (x - extent.minX) * SCALE + MARGIN, Y = y => (y - extent.minY) * SCALE + MARGIN;
     ctx.setLayout({width: (extent.maxX - extent.minX) * SCALE + 2 * MARGIN,
       height: (extent.maxY - extent.minY) * SCALE + 2 * MARGIN});
@@ -211,8 +227,37 @@ const PFPanel = (() => {
       canvas.appendChild(group);
     }
 
+    // Each face: its outline and size, and what is on it, a part selectable
+    // as on the plate, a gland opening its part.
+    const FACE_NAMES = {door: "Door", back: "Back wall", left: "Left wall", right: "Right wall", top: "Top", bottom: "Bottom"};
+    for (const [name, face] of faces) {
+      const [ox, oy] = faceAt.get(name);
+      const group = svg("g", {"data-face": name, class: "panel-face"});
+      group.append(svg("rect", {x: X(ox), y: Y(oy), width: face.size[0] * SCALE, height: face.size[1] * SCALE,
+        class: "panel-plate face-plate"}),
+        svg("text", {x: X(ox + face.size[0] / 2), y: Y(oy) - 14, "text-anchor": "middle", class: "panel-dimension"},
+          `${FACE_NAMES[name] || name} ${mmText(face.size[0])} × ${mmText(face.size[1])}`));
+      for (const item of face.items) {
+        const box = {x: X(ox + item.at[0] - item.width / 2), y: Y(oy + item.at[1] - item.height / 2),
+          width: item.width * SCALE, height: item.height * SCALE};
+        const instance = !item.part && merged.instances.get(item.id);
+        const label = instance ? localName(item.id) : partName(item.part);
+        const rect = svg("rect", {...box, rx: 0, "data-on-face": item.id,
+          class: `box panel-part ${tint(item.part || instance?.aspects?.part)} ${item.nominal ? "unsized" : ""} ` +
+            (instance ? `${ctx.mark("instances", item.id)} ${chosen("instances", item.id) ? "selected" : ""}` : "")});
+        if (instance) activate(rect, () => ctx.pick("instances", item.id));
+        else activate(rect, mounting(item.id, label, {kind: "item", id: item.id, part: item.part}));
+        rect.setAttribute("aria-label", `${label} on the ${name}`);
+        group.append(rect, svg("title", {}, `${label}\non the ${name} at ${mmText(item.at[0])}, ${mmText(item.at[1])}` +
+          `\n${mmText(item.width)} × ${mmText(item.height)}${item.nominal ? ", no outline stated" : ""}`));
+        caption(group, box, label, instance ? (instance.aspects?.part?.designation || instance.aspects?.part?.mpn || "") : "");
+      }
+      canvas.appendChild(group);
+    }
+
     ctx.finish(ticket, {view: "layout", provider: "panel", availability: capability.availability,
-      placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length)});
+      placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length),
+      faces: faces.map(([name]) => name).join(" ")});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
   }
 

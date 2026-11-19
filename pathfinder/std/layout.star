@@ -102,8 +102,12 @@ def _parts(items, into):
             _parts(item, into)
         elif type(item) in ["component", "module_instance"]:
             into.append(item)
+        elif type(item) == "dict" and "kind" in item:
+            # Mounting hardware with no connectivity, a gland: placed on a
+            # face, billed with the assembly, never an instance.
+            into.append({"part": item})
         else:
-            fail("Row takes components, modules, or lists of them; got " + type(item))
+            fail("Row takes components, modules, a library's part such as a gland, or lists of them; got " + type(item))
     return into
 
 def Row(*parts, ends = BOTH):
@@ -127,6 +131,82 @@ def Row(*parts, ends = BOTH):
     if not found:
         fail("a Row needs at least one part")
     return {"pf": "row", "row": found, "ends": ends["ends"] if ends != None else "none"}
+
+def Face(*items):
+    """One face of an enclosure: rows of parts from its top, each row from
+    its left as seen from outside, and gaps between rows. `pf-cabinet`
+    derives every millimetre from the parts' stated sizes and the policy's
+    margin and gap, and reports a row or a face that does not fit.
+
+    Args:
+      *items: `Row(...)`s and `Gap(...)`s; a row may hold a library's part
+        that is mounting hardware, a gland.
+
+    Examples:
+
+    ```python
+    Face(Row(start_button, ready_lamp))
+    Face(Row(x10, x11), Gap(mm(20)), Row(G_INS_M20))
+    ```
+    """
+    rows = []
+    for item in items:
+        if type(item) == "dict" and item.get("pf") in ["row", "gap"]:
+            rows.append(item)
+        elif type(item) in ["component", "module_instance", "list", "tuple"]:
+            rows.append(Row(item))
+        else:
+            fail("Face takes Row(...) and Gap(...); got " + type(item))
+    if not [one for one in rows if one["pf"] == "row"]:
+        fail("a Face needs at least one row")
+    return {"pf": "face", "rows": rows}
+
+_FACES = ["door", "back", "left", "right", "top", "bottom"]
+
+def Enclosure(part, door = None, back = None, left = None, right = None, top = None, bottom = None):
+    """This cabinet's enclosure, a library's part, and what is on each of its
+    faces, in values: `door`, the wall opposite the mounting plate's
+    `back`, `left` and `right` as seen from the front, `top`, and `bottom`,
+    where a gland plate is. The mounting plate is the `Panel`.
+
+    `pf-cabinet` places each face's rows as `Face` describes them, from the
+    enclosure part's width, height and depth, reports what does not fit, and
+    estimates the length of a wire from the plate to a part on a face.
+
+    Args:
+      part: the enclosure, with `width`, `height` and `depth`.
+      door: `Face(...)` on the door.
+      back: on the back wall, behind the plate.
+      left: on the left wall, seen from the front.
+      right: on the right wall.
+      top: on the top.
+      bottom: on the bottom, a gland plate.
+
+    Examples:
+
+    ```python
+    Enclosure(C_S6_A_600X600X210, door = Face(Row(s1, h1)), bottom = Face(Row(x10, x11)))
+    ```
+    """
+    if type(part) != "dict" or "kind" not in part:
+        fail("Enclosure takes the enclosure's part from a library, such as C_S6_A_600X600X210")
+    faces = {}
+    subjects = []
+    for name, face in [("door", door), ("back", back), ("left", left), ("right", right), ("top", top),
+                       ("bottom", bottom)]:
+        if face == None:
+            continue
+        if type(face) != "dict" or face.get("pf") != "face":
+            fail("Enclosure %s takes Face(...); got %s" % (name, type(face)))
+        faces[name] = [{"row": one["row"]} if one["pf"] == "row" else {"gap": one["gap"]} for one in face["rows"]]
+        for one in face["rows"]:
+            if one["pf"] == "row":
+                subjects.extend([p for p in one["row"] if type(p) != "dict"])
+    if not faces:
+        fail("an Enclosure states what is on at least one face")
+    if not subjects:
+        fail("an Enclosure places at least one of the cabinet's parts on a face")
+    require("enclosure", at = subjects, part = part, faces = faces)
 
 def Rail(*items):
     """One rail's contents from the left: rows and gaps. A part on its own is
@@ -183,6 +263,8 @@ def Panel(*items, plate = None):
                                    else {"gap": one["gap"]} for one in item["rail"]]})
             for one in item["rail"]:
                 if one["pf"] == "row":
+                    if [p for p in one["row"] if type(p) == "dict"]:
+                        fail("a Panel's rows hold parts that stand on a rail; a gland goes on an Enclosure's Face")
                     subjects.extend(one["row"])
         elif type(item) == "dict" and item.get("pf") == "gap":
             rails.append({"gap": item["gap"]})

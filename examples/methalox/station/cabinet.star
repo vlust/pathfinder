@@ -3,8 +3,10 @@
 A Phoenix stainless enclosure. On the mounting plate, the mains strip, a
 24 V supply and the battery charger that charges the vehicle through the
 umbilical, a Beckhoff EtherCAT block, and the two terminal strips the wall
-connectors are wired from. On the wall, two HEAVYCON bulkhead connectors:
-X10 to the skid's junction box, X11 to the umbilical.
+connectors are wired from. On the door, the start button and the
+lamp; on the bottom wall, two HEAVYCON bulkhead connectors, X10 to the
+skid's junction box and X11 to the umbilical, and the gland the mains
+cable enters by.
 
     Rail 1  X0.L X0.N X0.PE | G1 | G2 | F1
     Rail 2  K1 K2 K3 K4 K5 K6
@@ -13,10 +15,10 @@ X10 to the skid's junction box, X11 to the umbilical.
 The wires are derived from the nets by the project's wiring policy; the
 charge current's are stated, since they are larger than the policy's.
 """
-load("@pf/layout.star", "Gap", "Panel", "RIGHT", "Rail", "Row")
+load("@pf/layout.star", "Enclosure", "Face", "Gap", "Panel", "RIGHT", "Rail", "Row")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL6021", "EL9011")
 load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5",
-     "QUINT4_CHARGER_1AC_24DC_10", "FBS_2_5", "PHT22_FR_GN_PT10", "PHT22_PL_GN")
+     "QUINT4_CHARGER_1AC_24DC_10", "FBS_2_5", "PHT22_FR_GN_PT10", "PHT22_PL_GN", "C_S6_A_600X600X210", "G_INS_M20")
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_BWD", "HC_B10_I_UT_F")
 load("@hardware/cables.star", "hookup_wire")
 load("@hardware/ferrules.star", "TWIN_FERRULE_075")
@@ -67,8 +69,8 @@ charge_out = hookup_wire(RD, gauge = mm2(2.5))
 charge_ret = hookup_wire(BU, gauge = mm2(2.5))
 wc1 = charge_out("WC1", length = mm(700))
 wc2 = charge_ret("WC2", length = mm(700))
-wc3 = charge_out("WC3", length = mm(400))
-wc4 = charge_ret("WC4", length = mm(400))
+wc3 = charge_out("WC3", length = mm(500))
+wc4 = charge_ret("WC4", length = mm(500))
 g2 = QUINT4_CHARGER_1AC_24DC_10("G2", L = mains.L, N = mains.N, PE = mains.PE, bat_p = wc1, bat_n = wc2,
     purpose = "vehicle battery charger")
 f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit fuse")
@@ -150,6 +152,17 @@ Panel(
         Row(x2_1, x2_2, x2_3, x2_4, x2_5, x2_6),
         Gap(mm(10)),
         Row(x3_p1, x3_p2, x3_p3, x3_m1, x3_m2),
+    ))
+
+# The enclosure, and what is on its faces: the start button and the lamp on
+# the door; on the bottom, where the field harness and the umbilical plug in
+# and the mains cable enters, the two wall connectors and a gland.
+Enclosure(C_S6_A_600X600X210,
+    door = Face(
+        Row(s1, h1),
+    ),
+    bottom = Face(
+        Row(x10, x11, G_INS_M20),
     ))
 
 Cabinet(name = "CAB-1", wiring = Wiring, layout = Layout)

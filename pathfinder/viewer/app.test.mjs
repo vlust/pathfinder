@@ -166,6 +166,7 @@ before(async()=>{
   // The reference cabinet, and the same cabinet with one distribution block
   // given clamp by clamp rather than by one argument over both.
   execFileSync(pf,['build',join(root,'examples/explicit-panel/plant.star'),'-o',join(temp,'panel')]);
+  execFileSync(pf,['build',join(root,'examples/methalox/plant.star'),'-o',join(temp,'methalox')]);
   const clamps=join(temp,'panel-clamps-source');
   cpSync(join(root,'examples/explicit-panel'),clamps,{recursive:true});
   const sheet=readFileSync(join(clamps,'cabinet.star'),'utf8');
@@ -3379,5 +3380,20 @@ test('a connector shows its pinout: each cavity, its net, its conductor and colo
   // A part with no mating face has no pinout.
   await pick(page,'plant/CAB-1/X1.1');
   assert.equal(await page.locator('#tab-bar [data-tab="Pinout"]').count(),0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a cabinet\'s layout shows each face of its enclosure beside the plate, with what is on it',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');
+  await view(page,'layout');
+  assert.equal(await page.locator('#canvas').getAttribute('data-faces'),'bottom door');
+  // The door holds the start button and the lamp; the bottom the two wall
+  // connectors and a gland, which opens its part.
+  const on=face=>page.locator(`#canvas g[data-face="${face}"] [data-on-face]`).evaluateAll(rects=>rects.map(r=>r.dataset.onFace));
+  assert.deepEqual(await on('door'),['plant/STATION/CAB-1/S1','plant/STATION/CAB-1/H1']);
+  assert.deepEqual(await on('bottom'),['plant/STATION/CAB-1/X10','plant/STATION/CAB-1/X11','bottom:1.3']);
+  await page.locator('#canvas [data-on-face="plant/STATION/CAB-1/S1"]').click();await ready(page);
+  assert.equal(await page.locator('#inspector').getAttribute('data-selection'),'component');
   assert.deepEqual(errors,[]);await page.close();
 });
