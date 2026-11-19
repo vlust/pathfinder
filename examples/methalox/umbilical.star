@@ -10,8 +10,9 @@ of its size at the vehicle. The two hoses beside it are the system's.
 """
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_HLFD", "HC_B10_I_CT_M")
 load("@hardware/d38999.star", "D38999", "PLUG", "SOCKETS", "KEY_N", "A_15_97")
-load("@pf/harness.star", "Section")
+load("@pf/harness.star", "Labels", "Section")
 load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20")
+load("@hardware/markers.star", "TMS_SCE_1_8")
 load("//lib/interfaces.star", "Umbilical")
 
 station = io(Umbilical)
@@ -41,6 +42,10 @@ p1 = D38999("P1", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key =
     backC = w1, backG = w2, backA = w3, backB = w4, backE = w5, backF = w6,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "to the vehicle's umbilical plate")
+
+# --- Labels: on every conductor end at a connector or a splice, and on
+# every cable end; their texts come from the designators.
+Labels(conductor = TMS_SCE_1_8)
 
 # --- Where it runs: one section, station to vehicle -----------------------
 Section(x1, p1, mm(8000))

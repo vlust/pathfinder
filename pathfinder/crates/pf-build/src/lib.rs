@@ -444,6 +444,9 @@ fn measure_harnesses(
             routed.covers = derived.covers;
             findings.extend(found);
             findings.extend(pf_harness::layout_findings(design, &routed));
+            let (labels, unfit) = pf_harness::labels(design, conductors, &routed);
+            routed.labels = labels;
+            findings.extend(unfit);
             harnesses.push(routed);
             continue;
         }

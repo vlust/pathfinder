@@ -920,10 +920,17 @@ const PF = (() => {
     // A formboard node is a placed instance or a point the bundle divides at.
     // A section names its ends by the instance where one is placed there.
     const end = id => harness.nodes?.[id]?.instance || id;
+    // The labels the harness puts at each node, by their text.
+    const labelled = new Map();
+    for (const label of harness.labels || []) if (label.at) {
+      if (!labelled.has(label.at)) labelled.set(label.at, []);
+      labelled.get(label.at).push(label.text);
+    }
     for (const [id, node] of Object.entries(harness.nodes || {}))
       points.set(end(id), node.instance
-        ? {id: node.instance, kind: "placement", at: node.at, rotation: 0, label: node.label || null, instance: node.instance}
-        : {id, kind: "branch", at: node.at, label: node.label || null});
+        ? {id: node.instance, kind: "placement", at: node.at, rotation: 0, label: node.label || null, instance: node.instance,
+          labels: labelled.get(id) || []}
+        : {id, kind: "branch", at: node.at, label: node.label || null, labels: labelled.get(id) || []});
     // Which conductors run along each segment: the routes the build derived,
     // each one conductor's way from one end to the other.
     const along = new Map();

@@ -109,8 +109,19 @@ const PFLoom = (() => {
     leads: {box: [-2, -11, 26, 11], tip: 26, draw: () => [-8, 0, 8].flatMap(dy => [
       svg("path", {d: `M0,0 C8,0 9,${dy} 16,${dy}`, class: "loom-lead"}),
       svg("rect", {x: 16, y: dy - 2, width: 9, height: 4, rx: 1, class: "loom-boot"})])},
-    splice: {box: [-2, -8, 22, 8], tip: 22, draw: () => [
-      svg("rect", {x: -2, y: -7, width: 24, height: 14, rx: 4, class: "loom-boot"})]},
+    // A splice as it is: its cover, the barrel inside, and each end that
+    // enters it on its side, side A from the left and side B from the
+    // right, as many as there are.
+    splice: {box: [-14, -12, 14, 12], tip: 14, centred: true, draw: (info = {a: 1, b: 1}) => {
+      const leads = (count, from, to) => Array.from({length: count}, (_, i) => {
+        const dy = count === 1 ? 0 : -6 + 12 * i / (count - 1);
+        return svg("path", {d: `M${from},${dy} L${to},${dy * 0.3}`, class: "loom-lead", "data-side": from < 0 ? "A" : "B"});
+      });
+      return [
+        svg("rect", {x: -12, y: -9, width: 24, height: 18, rx: 6, class: "loom-boot splice-cover"}),
+        svg("rect", {x: -5, y: -3.5, width: 10, height: 7, rx: 1, class: "loom-lug splice-barrel"}),
+        ...leads(info.a, -14, -5), ...leads(info.b, 14, 5)];
+    }},
     cable: {box: [-2, -8, 31, 8], tip: 31, draw: () => [
       svg("rect", {x: -2, y: -4.5, width: 28, height: 9, rx: 1, class: "loom-shell"}),
       svg("path", {d: "M25,-8 L31,8", class: "loom-break"})]},
@@ -363,7 +374,15 @@ const PFLoom = (() => {
         activate(frame, () => pickPoint(subject));
         frame.setAttribute("aria-label", `${end ? named : subject} · ${kindOf}`);
         const picture = svg("g", {class: `loom-glyph ${followed ? "highlight" : ""}`});
-        picture.append(...glyph.draw());
+        // A splice says how many ends enter each side: its ports' markings,
+        // A on one side, B on the other; a splice that marks no side takes
+        // them all on side A.
+        const sides = kind === "splice" ? (() => {
+          const ports = merged.design.ports.filter(one => one.instance === point.instance).map(one => one.name);
+          const b = ports.filter(name => /^B/.test(name)).length;
+          return {a: ports.length - b, b};
+        })() : undefined;
+        picture.append(...glyph.draw(sides));
         art.append(frame, picture);
         // The caption stands just past the part, on the side it points to.
         const reach = (centred ? Math.max(Math.abs(x0), Math.abs(x1)) : glyph.tip + shift) + 9;
@@ -373,7 +392,13 @@ const PFLoom = (() => {
         const lines = across ? [cy - 1, cy + 13] : dir[1] > 0 ? [cy + 11, cy + 25] : [cy - 17, cy - 3];
         const name = svg("text", {x: cx, y: lines[0], "text-anchor": anchor, class: "route-part-name"}, short(named, 22));
         name.addEventListener("click", () => pickPoint(subject));
-        group.append(art, name,
+        // The labels fitted here, by count; their texts are the title's and
+        // the label list's.
+        const marked = point.labels?.length ? svg("text", {x: cx, y: lines[1] + 13, "text-anchor": anchor,
+          class: "route-part-labels", "data-labels": String(point.labels.length)},
+          `${point.labels.length} label${point.labels.length === 1 ? "" : "s"}`) : null;
+        if (marked) marked.appendChild(svg("title", {}, point.labels.join("\n")));
+        group.append(art, name, ...(marked ? [marked] : []),
           svg("text", {x: cx, y: lines[1], "text-anchor": anchor, class: "route-part-type"}, short(point.label || kindOf, 30)),
           svg("title", {}, said(end ? named : point.instance, identity.type, CHANGES[ctx.mark("instances", point.instance)])));
         canvas.appendChild(group);

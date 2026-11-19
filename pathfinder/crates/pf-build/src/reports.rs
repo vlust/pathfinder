@@ -316,6 +316,21 @@ pub fn bom(built: &Built) -> serde_json::Value {
     for assembly in covers.keys() {
         groups.entry(assembly).or_default();
     }
+    // A harness's labels, by marker, each with its text and where it goes.
+    let mut marked: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
+    for harness in &built.derived.harnesses {
+        for label in &harness.labels {
+            marked
+                .entry(harness.assembly.as_str())
+                .or_default()
+                .entry(serde_json::to_string(&label.part).expect("JSON part metadata"))
+                .or_default()
+                .push((label.text.clone(), serde_json::json!({"on": label.on, "at": label.at})));
+        }
+    }
+    for assembly in marked.keys() {
+        groups.entry(assembly).or_default();
+    }
     serde_json::Value::Array(
         groups
             .into_iter()
@@ -337,6 +352,10 @@ pub fn bom(built: &Built) -> serde_json::Value {
                     let (labels, fitted): (Vec<_>, Vec<_>) = ends.iter().cloned().unzip();
                     serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
                         "quantity": labels.len(), "terminations": labels, "fitted": fitted})
+                })).chain(marked.get(assembly).into_iter().flatten().map(|(part, at)| {
+                    let (labels, fitted): (Vec<_>, Vec<_>) = at.iter().cloned().unzip();
+                    serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
+                        "quantity": labels.len(), "labels": labels, "fitted": fitted})
                 })).chain(fitted_parts.get(assembly).into_iter().flatten().map(|(part, at)| {
                     let (labels, fitted): (Vec<_>, Vec<_>) = at.iter().cloned().unzip();
                     serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),

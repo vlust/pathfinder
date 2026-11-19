@@ -232,3 +232,43 @@ fn a_formboard_file_beside_sections_only_pins_the_nodes_someone_moved() {
     let error = pf_harness::sections::solve(&design, "plant", Some(&stray)).unwrap().unwrap_err();
     assert_eq!(error.0, "the formboard file pins B9, which no section of the sheet reaches");
 }
+
+#[test]
+fn a_harness_names_its_markers_once_and_every_label_text_is_derived_from_designators() {
+    let source = format!(
+        "{HEAD}load('@pf/harness.star', 'Breakout', 'Labels', 'Section')\n\
+         load('@hardware/cables.star', 'ThinWire', 'ThickWire')\n\
+         load('@hardware/markers.star', 'TMS_SCE_1_4', 'TMS_SCE_1_8')\n\
+         w1 = ThinWire('W1')\nw2 = ThickWire('W2')\nw3 = TwoCore05('W3')\n\
+         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1, back2 = w2,\n\
+             back3 = w3.a1, back4 = w3.a2)\n\
+         x2 = Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1, back2 = w2,\n\
+             back3 = w3.b1, back4 = w3.b2)\n\
+         Section(x1, x2, mm(600))\n\
+         Labels(conductor = TMS_SCE_1_8, cable = TMS_SCE_1_4)\n\
+         Harness(name = 'H1')\n"
+    );
+    let design = evaluate_source("plant.star", &source)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    let built = pf_build::derive(design, vec![]).unwrap();
+    let harness = &built.derived.harnesses[0];
+    let texts: Vec<&str> = harness.labels.iter().map(|l| l.text.as_str()).collect();
+    // A conductor's label at each end names it and where it lands, a
+    // cable's core by the cable and the core; a cable's at each end names
+    // the cable.
+    assert!(texts.contains(&"W1 X1-1") && texts.contains(&"W1 X2-1"), "{texts:?}");
+    assert!(texts.contains(&"W3/2 X2-4"), "{texts:?}");
+    assert_eq!(texts.iter().filter(|t| **t == "W3").count(), 2, "{texts:?}");
+    // Every label sits at the node of the part it lands on.
+    assert!(harness.labels.iter().filter(|l| l.text == "W1 X1-1").all(|l| l.at.as_deref() == Some("X1")));
+    // W2's insulation, 3.4 mm, is too thick for the 1/8 marker.
+    let unfit: Vec<_> = built.derived.findings.iter().filter(|f| f.check == "label-fit").collect();
+    assert_eq!(unfit.len(), 2, "{unfit:?}");
+    assert!(unfit[0].message.contains("TMS-SCE-1/8-2.0-9 fits 1.1 mm to 2.6 mm"), "{}", unfit[0].message);
+    // The bill counts the markers.
+    let bom = pf_build::bom(&built);
+    let lines = bom.as_array().unwrap().iter().flat_map(|group| group["items"].as_array().unwrap());
+    let eighth = lines.clone().find(|l| l["part"]["mpn"] == "TMS-SCE-1/8-2.0-9").unwrap();
+    assert_eq!(eighth["quantity"], 8, "{eighth}");
+}

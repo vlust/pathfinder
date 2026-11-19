@@ -20,8 +20,9 @@ load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "SOCKETS", "PINS", "K
      "A_9_35", "A_9_98", "A_13_98", "A_15_97", "M85049_69_09N")
 load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20", "M27500_22SB2T23", "M81824_1_1_Y")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
-load("@pf/harness.star", "Breakout", "Section")
+load("@pf/harness.star", "Breakout", "Labels", "Section")
 load("@hardware/sleeving.star", "PTN0_25", "PTN0_50")
+load("@hardware/markers.star", "TMS_SCE_1_4", "TMS_SCE_1_8")
 load("//lib/interfaces.star", "BatteryAtBox", "PowerAtBox", "TankAtBox", "Umbilical")
 
 # --- What the harness meets ------------------------------------------------------
@@ -160,6 +161,10 @@ j_umb = D38999("J-UMB", style = JAM_NUT, arrangement = A_15_97, contacts = PINS,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "umbilical plate, charge and data")
 NotConnected(w27.aS)
+
+# --- Labels: on every conductor end at a connector or a splice, and on
+# every cable end; their texts come from the designators.
+Labels(conductor = TMS_SCE_1_8, cable = TMS_SCE_1_4)
 
 # --- Where it runs --------------------------------------------------------------
 # From the avionics box, a trunk to each tank in turn and one aft to the

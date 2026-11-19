@@ -222,6 +222,103 @@ pub struct Section {
     pub diameter: Option<f64>,
 }
 
+/// One label on a harness: its text, derived from designators, the marker
+/// it is printed on, what it is on and where on the board.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Label {
+    pub text: String,
+    pub part: Value,
+    /// A conductor's end, `<connection>#a`, or a cable's side,
+    /// `<cable>#b`.
+    pub on: String,
+    /// The board node it is at, where the board places one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+}
+
+/// The labels a harness's sheet asks for, `Labels(conductor = ..., cable =
+/// ...)`: one on each conductor end that lands on a connector or a splice,
+/// its text the conductor's designator and the part and cavity it lands
+/// on; one on each end of a cable, its designator. A marker that does not
+/// fit what it goes on, by the diameters both state, is a finding.
+pub fn labels(design: &Design, conductors: &[Conductor], harness: &Harness) -> (Vec<Label>, Vec<Finding>) {
+    let index = design.index();
+    let path = harness.assembly.as_str();
+    let Some(stated) = index.instance(path).and_then(|i| i.aspects.get("pf.labels")) else {
+        return (vec![], vec![]);
+    };
+    let node_of = |instance: &str| {
+        (harness.nodes.iter())
+            .find(|(_, node)| node.instance.as_deref() == Some(instance))
+            .map(|(id, _)| id.clone())
+    };
+    let local = |p: &str| p.strip_prefix(&format!("{path}/")).unwrap_or(p).to_owned();
+    let range = |part: &Value| -> Option<(f64, f64)> {
+        let r = part.get("fits")?.as_array()?;
+        Some((millimetres(r.first())?, millimetres(r.get(1))?))
+    };
+    let mut labels = vec![];
+    let mut findings = vec![];
+    let mut fit = |text: &str, part: &Value, diameter: Option<f64>, subject: &str| {
+        let (Some(d), Some((low, high))) = (diameter, range(part)) else { return };
+        if d < low || d > high {
+            let mpn = part.get("mpn").and_then(Value::as_str).unwrap_or("its marker");
+            findings.push(Finding::new(&index, "label-fit", format_args!("{subject}#label"), Outcome::Fail,
+                vec![subject.to_owned()],
+                format!("label {text}: {mpn} fits {} to {}, and what it goes on is {}", mm(low), mm(high), mm(d))));
+        }
+    };
+    if let Some(part) = stated.get("conductor") {
+        for conductor in conductors.iter().filter(|c| c.by == "conductor" && within(&c.owner, path)) {
+            for end in conductor.ends() {
+                let [port] = &end.lands[..] else { continue };
+                let Some(at) = design.ports.iter().find(|p| &p.id == port) else { continue };
+                let instance = index.instance(&at.instance);
+                let onto = instance.is_some_and(|i| {
+                    i.aspects.contains_key("mating")
+                        || aspect::<Part>(i, "part").ok().flatten()
+                            .and_then(|p| p.kind().map(|k| k.contains("splice"))).unwrap_or(false)
+                });
+                if !onto {
+                    continue;
+                }
+                let cavity = at.name.strip_prefix("back.").unwrap_or(&at.name);
+                let text = format!("{} {}-{cavity}", conductor.designator, local(&at.instance));
+                let insulation = millimetres(conductor.attributes.get("insulation"));
+                fit(&text, part, insulation, &conductor.id);
+                labels.push(Label { text, part: part.clone(), on: end.key(&conductor.id), at: node_of(&at.instance) });
+            }
+        }
+    }
+    if let Some(part) = stated.get("cable") {
+        let cables: BTreeSet<&str> = (conductors.iter())
+            .filter(|c| within(&c.owner, path))
+            .filter_map(|c| c.cable.as_deref())
+            .collect();
+        for cable in cables {
+            let instance = index.instance(cable);
+            let designator = local(cable);
+            let diameter = instance
+                .and_then(|i| aspect::<Part>(i, "part").ok().flatten())
+                .and_then(|p| millimetres(p.0.get("diameter")));
+            for side in ["a", "b"] {
+                // Where its conductors' ends on that side land, or its own
+                // free end's node.
+                let landed = (conductors.iter())
+                    .filter(|c| c.cable.as_deref() == Some(cable))
+                    .filter_map(|c| c.end(side))
+                    .filter_map(|end| end.lands.first())
+                    .filter_map(|port| design.ports.iter().find(|p| &p.id == port))
+                    .find_map(|p| node_of(&p.instance))
+                    .or_else(|| harness.nodes.contains_key(&format!("{designator}.{side}")).then(|| format!("{designator}.{side}")));
+                fit(&designator, part, diameter, cable);
+                labels.push(Label { text: designator.clone(), part: part.clone(), on: format!("{cable}#{side}"), at: landed });
+            }
+        }
+    }
+    (labels, findings)
+}
+
 /// The share of a bundle's cross section its members fill: round wires and
 /// cables laid together leave the rest as gaps between them.
 pub const BUNDLE_FILL: f64 = 0.75;
@@ -240,6 +337,9 @@ pub struct Harness {
     /// section's length, on the harness's bill.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub covers: BTreeMap<String, Value>,
+    /// Every label the harness's `Labels` puts on it, derived.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<Label>,
     /// What the board names that this build of the harness does not
     /// contain, said in words. A configured sheet leaves things out; a
     /// misspelt path looks the same, so it is never silent.
@@ -853,6 +953,7 @@ pub fn route(
         segments,
         routes,
         covers: BTreeMap::new(),
+        labels: vec![],
         absent,
         source: board.source.clone(),
         doc: board.doc.clone(),

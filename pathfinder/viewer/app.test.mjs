@@ -3397,3 +3397,16 @@ test('a cabinet\'s layout shows each face of its enclosure beside the plate, wit
   assert.equal(await page.locator('#inspector').getAttribute('data-selection'),'component');
   assert.deepEqual(errors,[]);await page.close();
 });
+
+test('a splice on the board shows the ends entering each side, and each part says how many labels it carries',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/VEHICLE/W-VEH-1');
+  await view(page,'layout');
+  // SP1 takes two returns on side B and leaves on one on side A.
+  const sides=await page.locator('#canvas g[data-placed="plant/VEHICLE/W-VEH-1/SP1"] [data-side]').evaluateAll(leads=>leads.map(l=>l.dataset.side));
+  assert.deepEqual(sides.sort(),['A','B','B']);
+  // P4 carries two conductor labels and the cable's.
+  const count=await page.locator('#canvas g[data-placed="plant/VEHICLE/W-VEH-1/P4"] [data-labels]').getAttribute('data-labels');
+  assert.equal(count,'4');
+  assert.deepEqual(errors,[]);await page.close();
+});

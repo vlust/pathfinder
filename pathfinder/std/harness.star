@@ -312,3 +312,28 @@ def Section(a, b, length, cover = None):
     aspect("pf.sections", {"a": _section_end(a, "end a"), "b": _section_end(b, "end b"),
         "length": {"value": length.value, "unit": "mm"}} | ({"cover": cover} if cover != None else {}),
         append = True)
+
+def Labels(conductor = None, cable = None):
+    """Which marker parts a harness uses and where they go, said once: one
+    on each end of a conductor where it lands on a connector or a splice,
+    and one on each end of a cable. Every label's text is derived from
+    designators, the conductor's and the part and cavity it lands on, or the
+    cable's: it follows the identity of what it is on, and is never stated
+    per wire.
+
+    Args:
+      conductor: the marker for each conductor end at a connector.
+      cable: the marker for each end of a cable's jacket.
+
+    Examples:
+
+    ```python
+    Labels(conductor = TMS_SCE_1_8, cable = TMS_SCE_1_4)
+    ```
+    """
+    for label, part in [("conductor", conductor), ("cable", cable)]:
+        if part != None and (type(part) != "dict" or "kind" not in part):
+            fail("Labels %s takes a marker part from a library, such as TMS_SCE_1_8" % label)
+    if conductor == None and cable == None:
+        fail("Labels names a marker for conductor ends, for cable ends, or both")
+    aspect("pf.labels", {key: value for key, value in [("conductor", conductor), ("cable", cable)] if value != None})
