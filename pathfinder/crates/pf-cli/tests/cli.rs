@@ -2082,9 +2082,12 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // Only a sheet changes a net: after wiring, every net it stated is there
     // with the same id and the same ports, and the policy added none.
     assert_eq!(ports_of(&graph.design), ports_of(&sheet));
-    // The wires main had: eleven, the same far ends, colours and gauges. On
-    // a bridged rail each takes the nearest free clamp, since the sheet puts
-    // every block on its net.
+    // The eleven wires main had, the same far ends, colours and gauges, and
+    // the three where the mains enters: the sheet passes each mains field
+    // into its strip block first, so the outside conductor lands there and
+    // the policy wires onward to the supply. On a bridged rail each wire
+    // takes the nearest free clamp, since the sheet puts every block on its
+    // net.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
         .filter(|c| {
             c.origin
@@ -2108,6 +2111,9 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         ("W1", "F1:1", "G1:+", "RD"),
         ("W10", "X2.2:2", "K2:1", "WH"),
         ("W11", "X2.4:2", "K2:5", "WH"),
+        ("W12", "X0.L:1", "G1:L", "BK"),
+        ("W13", "X0.N:1", "G1:N", "BU"),
+        ("W14", "X0.PE:1", "G1:PE", "GNYE"),
         ("W2", "X1.P3:1", "F1:2", "RD"),
         ("W3", "X1.P3:2", "K1:Up +24 V", "RD"),
         ("W4", "X1.P2:1", "K1:Us +24 V", "RD"),
@@ -2120,23 +2126,13 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     .map(|(n, a, b, c)| (n.into(), a.into(), b.into(), c.into(), 0.75))
     .to_vec();
     assert_eq!(wires, expected);
-    // Where the mains enters, nothing is wired yet: the open check says so
-    // for each of its three nets, inside the cabinet.
-    for net in ["L", "N", "PE"] {
-        let finding = (graph.derived.findings.iter())
-            .find(|f| f.id == format!("open:plant/net:mains.{net}@plant/CAB-EX"))
-            .unwrap_or_else(|| panic!("mains.{net} is reported open"));
-        assert_eq!(finding.outcome, Outcome::Fail);
-        assert_eq!(
-            finding.message,
-            format!("mains.{net} is not built in CAB-EX: G1 and X0.{net} are not joined")
-        );
-    }
+    // Nothing in the cabinet is left open.
     assert_eq!(
         (graph.derived.findings.iter())
             .filter(|f| f.check == "open")
-            .count(),
-        3
+            .map(|f| f.message.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new()
     );
 }
 

@@ -13,9 +13,9 @@
 //! that port: a statement in the module's `terminations` aspect, at the port,
 //! that every conductor end the policy derives there ends so. A build
 //! resolves each statement to those ends and records it on them.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use pf_ir::{within, Design};
+use pf_ir::Design;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -127,6 +127,26 @@ pub fn assembly_of(design: &Design, path: &str) -> String {
 }
 
 /// The longest path both `a` and `b` lie within.
+/// Who puts a termination on: the one owner of all its ends; ends of
+/// several meet only at the port, so the instance that holds the port, and
+/// so its assembly: a harness lead and a cabinet wire in one twin ferrule
+/// are the cabinet's. Without a port, the owners' common module.
+fn builder<'a>(owners: impl Iterator<Item = &'a str>, at: Option<&str>, fallback: &str) -> String {
+    let owners: Vec<&str> = owners.collect::<BTreeSet<_>>().into_iter().collect();
+    match (&owners[..], at) {
+        ([], _) => fallback.to_owned(),
+        ([one], _) => (*one).to_owned(),
+        (_, Some(at)) => at
+            .split_once(':')
+            .map_or(at, |(instance, _)| instance)
+            .to_owned(),
+        (several, None) => (several.iter())
+            .map(|o| (*o).to_owned())
+            .reduce(|acc, owner| common(&acc, &owner))
+            .unwrap_or_else(|| fallback.to_owned()),
+    }
+}
+
 fn common(a: &str, b: &str) -> String {
     let mut out = vec![];
     for (x, y) in a.split('/').zip(b.split('/')) {
@@ -199,28 +219,16 @@ pub fn resolve(
         let Some(stated) = aspect::<Terminations>(module, "terminations")? else {
             continue;
         };
-        for (n, entry) in stated.0.iter().enumerate() {
+        for entry in &stated.0 {
             let here: Vec<String> = (ends.iter())
                 .filter(|(key, (_, end))| {
                     end.lands.contains(&entry.at) && !finished.contains(key.as_str())
                 })
                 .map(|(key, _)| key.clone())
                 .collect();
-            // A termination is stated where all its ends can be seen.
-            if let Some(end) = here
-                .iter()
-                .find(|e| !within(&ends[e.as_str()].0.owner, &module.path))
-            {
-                findings.push(Finding::new(
-                    &index,
-                    "termination",
-                    format_args!("{}#{n}", module.path),
-                    Outcome::Fail,
-                    vec![module.path.clone()],
-                    format!("{end} is not inside {}, which states it", module.path),
-                ));
-                continue;
-            }
+            // Every end that lands on the port is covered, a lead from
+            // outside the module too: the port is the module's, so what
+            // arrives at it is in its hand.
             let takes = entry.conductors.unwrap_or(1);
             let groups: Vec<Vec<String>> = if takes == 1 {
                 here.into_iter().map(|e| vec![e]).collect()
@@ -248,10 +256,11 @@ pub fn resolve(
                 continue;
             };
             for ends_here in groups {
-                let path = (ends_here.iter())
-                    .map(|e| ends[e.as_str()].0.owner.clone())
-                    .reduce(|acc, owner| common(&acc, &owner))
-                    .unwrap_or_else(|| module.path.clone());
+                let path = builder(
+                    ends_here.iter().map(|e| ends[e.as_str()].0.owner.as_str()),
+                    Some(&entry.at),
+                    &module.path,
+                );
                 out.push(Termination {
                     module: module.path.clone(),
                     form: entry.form.clone(),
@@ -375,10 +384,12 @@ pub fn terminations(
                 .and_then(|at| design.ports.iter().find(|p| p.id == at))
                 .map(|p| p.instance.clone());
             let path = component.unwrap_or_else(|| {
-                (keys.iter())
-                    .filter_map(|k| ends.get(k.as_str()).map(|(c, _)| c.owner.clone()))
-                    .reduce(|acc, owner| common(&acc, &owner))
-                    .unwrap_or_else(|| connection.owner.clone())
+                builder(
+                    (keys.iter())
+                        .filter_map(|k| ends.get(k.as_str()).map(|(c, _)| c.owner.as_str())),
+                    on.at.as_deref(),
+                    &connection.owner,
+                )
             });
             out.push(Termination {
                 module: on.module,

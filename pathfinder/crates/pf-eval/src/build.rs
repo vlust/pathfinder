@@ -31,7 +31,10 @@
 //!
 //! An end passed to an io leaves the module there. An end handed to a child
 //! or into an interface field lands, when the module closes, on the one port
-//! of that net inside the module, as a lead lands.
+//! of that net inside the module, as a lead lands. Where the child's sheet
+//! passes the field into several ports, the end lands on the first: each
+//! module records, under `pf.entries`, where each such io field enters it,
+//! and a lead from outside lands there too.
 //!
 //! # When a module closes
 //!
@@ -64,6 +67,11 @@ pub(crate) const CHOSEN: &str = "pf.chosen";
 
 /// The aspect a component's deliberately open ports are recorded under.
 pub(crate) const NOT_CONNECTED: &str = "pf.not_connected";
+
+/// The aspect a module records, by io field, the port inside where the
+/// field enters it, when its sheet passes the field into several: the first
+/// it passes it into. Read by `pf_aspects::conductors`.
+pub(crate) const ENTRIES: &str = pf_aspects::ENTRIES;
 
 /// What a component's port is given.
 pub(crate) enum PortNet {
@@ -460,13 +468,50 @@ impl Build {
             .unwrap_or_default()
     }
 
+    /// Record where each io field of the module being closed enters it: the
+    /// first port inside, in the order its sheet passes the field, where
+    /// the sheet passes it into more than one. A conductor from outside
+    /// lands there, and a wiring policy wires onward from it to the rest.
+    /// The sheet reads in that order too: the strip a field arrives on is
+    /// written before the parts it feeds.
+    fn record_entries(&mut self) {
+        let here = self.current().path.clone();
+        let io = self.current().io.clone();
+        let mut entries = serde_json::Map::new();
+        for (field, net) in io {
+            let net = self.resolve(&net);
+            // Ports are in the design in the order the sheets made them.
+            let inside: Vec<&Port> = (self.design.ports.iter())
+                .filter(|p| p.net == net && pf_ir::within(&p.instance, &here))
+                .collect();
+            if let [first, _, ..] = inside[..] {
+                entries.insert(field, Value::String(first.id.clone()));
+            }
+        }
+        if !entries.is_empty() {
+            (self.current_mut().aspects).insert(ENTRIES.into(), Value::Object(entries));
+        }
+    }
+
     /// Where an end handed to `child` as `net` lands: on the one port of
-    /// that net inside the child, as a lead lands.
+    /// that net inside the child, as a lead lands, or where the child's
+    /// sheet has the net enter when it has several.
     fn land(&self, shown: &str, which: &str, net: &str, child: &str) -> anyhow::Result<pf_ir::End> {
         let net = self.resolve(net);
         let inside: Vec<&Port> = (self.design.ports.iter())
             .filter(|p| p.net == net && pf_ir::within(&p.instance, child))
             .collect();
+        let entry = (self.design.instances.iter())
+            .find(|i| i.path == child)
+            .and_then(|i| i.aspects.get(ENTRIES))
+            .and_then(Value::as_object)
+            .and_then(|entries| {
+                (entries.values().filter_map(Value::as_str))
+                    .find(|port| inside.iter().any(|p| p.id == *port))
+            });
+        if let Some(entry) = entry {
+            return Ok(pf_ir::End::Port(entry.to_owned()));
+        }
         match inside[..] {
             [one] => Ok(pf_ir::End::Port(one.id.clone())),
             [] => bail!(
@@ -1150,6 +1195,7 @@ impl Build {
     /// reported. Errors point at the sheet line they are about.
     pub fn close(&mut self) -> Result<(), crate::EvalError> {
         let here = self.current().path.clone();
+        self.record_entries();
         let fail = |at: &str, message: String| crate::EvalError::new(at, message);
         let (mine, rest): (Vec<Stated>, Vec<Stated>) = std::mem::take(&mut self.stated)
             .into_iter()
