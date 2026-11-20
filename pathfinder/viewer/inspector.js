@@ -141,7 +141,8 @@ const PFInspector = (() => {
     });
   }
   // The faces of a part: one per physical view where its type states more
-  // than one with the ports each shows (a mating face first, as it is made),
+  // than one with the ports each shows (a mating face first, as it is made;
+  // a port no view shows is on each),
   // else one per domain where its ports are in two. Each face is one picture
   // and one table. Null for a part with one face.
   function facesOf(idx, record) {
@@ -154,8 +155,10 @@ const PFInspector = (() => {
         return {id: view.id, label: view.label || view.id, mating: view.kind === "mating-face", view,
           ports: ports.filter(port => shows.has(port.name))};
       });
-      if (ports.every(port => faces.some(face => face.ports.includes(port))))
-        return [...faces.filter(face => face.mating), ...faces.filter(face => !face.mating)];
+      // A port no view draws, a connector's shell, is on every face's table.
+      const unshown = ports.filter(port => !faces.some(face => face.ports.includes(port)));
+      for (const face of faces) face.ports.push(...unshown);
+      return [...faces.filter(face => face.mating), ...faces.filter(face => !face.mating)];
     }
     const domains = PF.DOMAINS.filter(domain => ports.some(port => port.domain === domain));
     if (domains.length < 2) return null;

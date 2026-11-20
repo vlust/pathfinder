@@ -27,7 +27,7 @@ which of the three failed.
 load("@pf/connector.star", "Cavity", "Housing", "Insert", "configured")
 load("@pf/components.star", "Pin")
 load("@pf/specs.star", "Form", "Landing", "Mating", "face_id")
-load("@pf/representations.star", "circular_faces")
+load("@pf/representations.star", "insert_faces")
 load("@pf/terminations.star", "Bare", "Crimp")
 
 _1560 = "https://everyspec.com/MIL-STD/MIL-STD-1500-1599/MIL-STD-1560C_CHG-2_56319/"
@@ -347,7 +347,7 @@ def device_face(style, arrangement, contacts, key, cls = CLASS_F):
             correspondence = {c: c for c in cavities + ["shell"]}, gender = contact["gender"],
             arrangement = layout["name"], source = layout["source"]),
         "connector": pn,
-        "representations": circular_faces("d38999.%s" % pn.replace("D38999/", "D38999_"),
+        "representations": insert_faces("d38999.%s" % pn.replace("D38999/", "D38999_"),
             [(c["id"], c["x"], c["y"]) for c in layout["cavities"]], mating_port = "face.",
             label = "shell %d, %s" % (layout["shell"], layout["name"]), source = layout["source"])[:1],
     }

@@ -30,7 +30,7 @@ the connector's bill as fitted there.
 """
 load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/specs.star", "Mating", "face_id")
-load("@pf/representations.star", "circular_faces", "connector_faces")
+load("@pf/representations.star", "insert_faces", "connector_faces")
 
 def _id(cavity):
     letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -67,7 +67,7 @@ def Cavity(id, size = None, x = None, y = None):
             "x": x.value if x != None else None, "y": y.value if y != None else None}
 
 def Insert(family, name, gender, cavities, landing, size = None, arrangement = None, part = None,
-           datasheet = None, spare = None, doc = None):
+           datasheet = None, spare = None, doc = None, outline = None, positions = None):
     """An insert: the mating face of a connector family, and what lands
     behind each cavity.
 
@@ -87,6 +87,10 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
       spare: what goes in a cavity left spare, beside its contact: a part,
         or a dict from a contact size to one, a sealing plug.
       doc: what it is.
+      outline: a rectangular insert's face, `(mm(...), mm(...))` across and
+        up, which its cavities' positions are centred in.
+      positions: where the cavities' positions came from, where it is not
+        the datasheet's dimensioned drawing.
 
     Examples:
 
@@ -116,9 +120,14 @@ def Insert(family, name, gender, cavities, landing, size = None, arrangement = N
     spares = {}
     if spare != None:
         spares = spare if type(spare) == "dict" and "kind" not in spare else {s: spare for s in sizes}
+    if outline != None and (type(outline) not in ["list", "tuple"] or len(outline) != 2 or
+                            not all([hasattr(v, "unit") and v.unit == "mm" for v in outline])):
+        fail("%s: an insert's outline is (mm(...), mm(...))" % name)
     return {"pf": "insert", "family": family, "name": name, "gender": gender, "cavities": cavities,
             "landing": landings, "size": size, "arrangement": arrangement, "part": part,
-            "datasheet": datasheet, "spare": spares, "doc": doc}
+            "datasheet": datasheet, "spare": spares, "doc": doc,
+            "outline": (outline[0].value, outline[1].value) if outline != None else None,
+            "positions": positions}
 
 def Housing(family, name, role, takes, style = None, part = None, datasheet = None, shell = False, screen = None,
             doc = None):
@@ -226,9 +235,9 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
                                           ("/" + key) if key != None else "")
     positions = [c for c in insert["cavities"] if c["x"] != None]
     if len(positions) == len(cavities):
-        views = circular_faces(title, [(c["id"], c["x"], c["y"]) for c in insert["cavities"]],
+        views = insert_faces(title, [(c["id"], c["x"], c["y"]) for c in insert["cavities"]],
             mating_port = "face.", wire_port = "back.", label = shell_label,
-            source = insert["datasheet"])
+            source = insert["positions"] or insert["datasheet"], outline = insert["outline"])
     else:
         views = connector_faces(title, cavities, min(len(cavities), 4), keyed = False,
             mating_port = "face.", wire_port = "back.",

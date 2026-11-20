@@ -9,9 +9,14 @@ said so:
 - The HC-B inserts snap into the HEAVYCON STANDARD and EVO housings of
   their type; a housing page lists the insert types it is for. The B10
   housings here take the B10 inserts and no other.
-- Every B10 insert here is 10+PE: positions 1 to 10 and PE. The pages give
-  no position coordinates, so the faces are drawn as a grid in numbering
-  order.
+- Every B10 insert here is 10+PE: positions 1 to 10 and PE. Each page's
+  schematic diagram shows the mating face: two columns of five, 1 to 5 down
+  one and 6 to 10 down the other, PE at the end; a female insert is the
+  male's mirror. Its dimensional drawing gives the body as 57 x 27 mm
+  (63 x 34 over the fixing flanges) and dimensions no position, so each
+  position is the diagram's, scaled onto that body: columns 7 mm apart,
+  rows 6.2 mm, PE 23.5 mm from the centre. The B16 insert's diagram was not
+  read; its face is drawn as a grid in numbering order.
 - The sleeve housing (hood) is the plug side and the panel mounting base
   the receptacle side. Which insert gender sits in which is the sheet's
   choice: the pages pair any male insert with any female one of its type.
@@ -30,7 +35,16 @@ FAMILY = "phoenix.HEAVYCON-B"
 def _page(slug):
     return "https://www.phoenixcontact.com/en-pc/products/" + slug
 
-_B10_CAVITIES = [Cavity(str(n)) for n in range(1, 11)] + [Cavity("PE")]
+# The B10 face, looking at a male insert's mating face, PE up: 1 to 5 down
+# the right column, 6 to 10 down the left. A female insert is its mirror.
+def _b10(gender):
+    side = 1 if gender == "male" else -1
+    return ([Cavity(str(n), x = mm(side * 3.5), y = mm(12.4 - 6.2 * (n - 1))) for n in range(1, 6)] +
+            [Cavity(str(n), x = mm(-side * 3.5), y = mm(12.4 - 6.2 * (n - 6))) for n in range(6, 11)] +
+            [Cavity("PE", x = mm(0), y = mm(23.5))])
+
+_B10_POSITIONS = ("the page's schematic diagram, scaled onto the 57 x 27 mm body of its dimensional drawing; " +
+                  "no position is dimensioned")
 
 # --- Housings ----------------------------------------------------------------------
 
@@ -105,10 +119,13 @@ def _crimp(url, contacts):
 
 # --- Inserts -----------------------------------------------------------------------
 
-def _insert(name, mpn, slug, gender, landing, height, size = "B10", length = 64, cavities = _B10_CAVITIES,
+def _insert(name, mpn, slug, gender, landing, height, size = "B10", length = 64, cavities = None,
             doc = None):
     url = _page(slug)
+    cavities = cavities or _b10(gender)
+    b10 = size == "B10"
     return Insert(FAMILY, name, gender, cavities = cavities, landing = landing(url), size = size,
+        outline = (mm(27), mm(57)) if b10 else None, positions = _B10_POSITIONS if b10 else None,
         arrangement = "HC-%s %s+PE" % (size, len(cavities) - 1),
         part = Part(kind = "contact-insert", manufacturer = "Phoenix Contact", mpn = mpn, designation = name,
             series = "HC-B", type = size, gender = gender, rated = "500 V, 16 A",

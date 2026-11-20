@@ -24,6 +24,15 @@ def _rect(x, y, w, h):
     return "M %s %s L %s %s L %s %s L %s %s Z" % (
         _n(x), _n(y), _n(x + w), _n(y), _n(x + w), _n(y + h), _n(x), _n(y + h))
 
+def _rounded(x, y, w, h, r):
+    """A rectangle with its corners rounded by r."""
+    return ("M %s %s L %s %s A %s %s 0 0 1 %s %s L %s %s A %s %s 0 0 1 %s %s " +
+            "L %s %s A %s %s 0 0 1 %s %s L %s %s A %s %s 0 0 1 %s %s Z") % (
+        _n(x + r), _n(y), _n(x + w - r), _n(y), _n(r), _n(r), _n(x + w), _n(y + r),
+        _n(x + w), _n(y + h - r), _n(r), _n(r), _n(x + w - r), _n(y + h),
+        _n(x + r), _n(y + h), _n(r), _n(r), _n(x), _n(y + h - r),
+        _n(x), _n(y + r), _n(r), _n(r), _n(x + r), _n(y))
+
 def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
     """Cavity centres for a rectangular grid, filled left to right, top down.
 
@@ -193,15 +202,16 @@ def _sqrt(value):
         root = (root + value / root) / 2
     return root
 
-def circular_faces(name, cavities, mating_port = "", wire_port = "", label = None, source = None, doc = None):
-    """A circular insert drawn twice, as its mating face and as its wire
-    entry, with every cavity where its standard puts it.
+def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None, source = None, doc = None,
+                 outline = None):
+    """An insert drawn twice, as its mating face and as its wire entry, with
+    every cavity where its standard or its maker puts it.
 
-    The positions are the standard's, from the insert's centre, x across and
-    y up, looking at the mating face; the wire entry is the same part from
-    behind, so it is mirrored. The outline is a circle around the cavities
-    with a margin, not the shell's own dimension, which the drawing does not
-    claim.
+    The positions are from the insert's centre, x across and y up, looking at
+    the mating face; the wire entry is the same part from behind, so it is
+    mirrored. A circular insert's outline is a circle around the cavities with
+    a margin, not the shell's own dimension, which the drawing does not claim;
+    a rectangular insert states its outline.
 
     Args:
       name: the views' id prefix, `library.name`.
@@ -211,35 +221,45 @@ def circular_faces(name, cavities, mating_port = "", wire_port = "", label = Non
       label: what the views call the shell, such as its size.
       source: where the positions came from.
       doc: what the views show.
+      outline: a rectangular insert's face, `(width, height)` in mm, centred
+        on the positions' zero.
 
     Examples:
 
     ```python
-    mating, entry = circular_faces("d38999.9-35", [("1", 1.14, 1.98), ("6", 0, 0)],
+    mating, entry = insert_faces("d38999.9-35", [("1", 1.14, 1.98), ("6", 0, 0)],
         mating_port = "face.", wire_port = "back.", source = "MIL-STD-1560C")
     ```
     """
     if type(cavities) != "list" or not cavities:
-        fail("a circular face needs its cavities, (designation, x, y)")
+        fail("an insert face needs its cavities, (designation, x, y)")
     reach = _sqrt(max([(x * x + y * y) for _, x, y in cavities]))
     radius = 0.6
     if len(cavities) > 1:
         nearest = _sqrt(min([(a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])
                              for i, a in enumerate(cavities) for b in cavities[i + 1:]]))
         radius = max(0.3, min(1.6, nearest * 0.38))
-    outer = reach + radius + 2.0
-    size = 2 * outer
+    if outline != None:
+        width, height = outline[0], outline[1]
+        centre = (width / 2, height / 2)
+        corner = min(width, height) * 0.15
+        shape = _rounded(0, 0, width, height, corner)
+    else:
+        outer = reach + radius + 2.0
+        width, height = 2 * outer, 2 * outer
+        centre = (outer, outer)
+        shape = _circle(outer, outer, outer)
     faces = []
     for kind, title, prefix in [("mating-face", "Mating face", mating_port),
                                 ("wire-entry", "Wire entry", wire_port)]:
         mirrored = kind == "wire-entry"
         # Up is up on the page: y grows downward in a drawing.
-        placed = [(c, outer + (-x if mirrored else x), outer - y) for c, x, y in cavities]
+        placed = [(c, centre[0] + (-x if mirrored else x), centre[1] - y) for c, x, y in cavities]
         faces.append(representation(
             "%s.%s" % (name, kind), kind = kind,
             label = title + (" · " + label if label else ""), units = "mm",
-            size = (size, size),
-            draw = [{"d": _circle(outer, outer, outer), "fill": "surface"}] +
+            size = (width, height),
+            draw = [{"d": shape, "fill": "surface"}] +
                    [_circle(x, y, radius) for _, x, y in placed],
             regions = {c: {"port": prefix + c, "label": c, "circle": (x, y, radius)} for c, x, y in placed},
             landmarks = {"first": {"label": "Cavity %s" % cavities[0][0], "at": (placed[0][1], placed[0][2])}},
