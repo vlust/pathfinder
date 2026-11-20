@@ -3,7 +3,7 @@
 Pin and attribute declarations live here; sheets only allocate instances.
 Generic numbered devices are design specifications, not verified vendor pinouts.
 """
-load("@pf/components.star", "ComponentType", "Attribute")
+load("@pf/components.star", "ComponentType", "Attribute", "Pin")
 load("@pf/symbols.star", "Terminal")
 load("@pf/representations.star", "connector_faces")
 load("@pf/terminations.star", "Crimp", "Lug")
@@ -77,8 +77,9 @@ CrimpSplice3 = crimp_splice(3)
 # contacts join nothing in the design: which one is closed is a state, so a
 # trace stops at them. The contact form is the part's `contacts`.
 Relay1CO = ComponentType("hardware.Relay1CO",
-    pins = {"A1": "A1", "A2": "A2",
-            "c11": "11", "c12": "12", "c14": "14"},
+    pins = {"A1": Pin("A1", doc = "coil, 24 V DC"), "A2": Pin("A2", doc = "coil, 24 V DC"),
+            "c11": Pin("11", doc = "changeover contact, common"), "c12": Pin("12", doc = "normally closed"),
+            "c14": Pin("14", doc = "normally open")},
     part = Part(kind = "interface-relay", contacts = "1 CO"),
     doc = """Interface relay, one changeover contact, 24 V DC coil.
 

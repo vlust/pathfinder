@@ -1,7 +1,7 @@
 """Batteries and contactors for a 24 V nominal, 28 V charged bus, as the
 pages linked from each type state them.
 """
-load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/components.star", "ComponentType", "Pin", "Pins")
 load("@pf/specs.star", "Landing")
 load("@hardware/interfaces.star", "DigitalOut24V")
 
@@ -39,7 +39,9 @@ _COIL = Landing(source = _LEV200 + "; the coil's connection is not stated")
 """KILOVAC LEV200 contactor, 24 V DC coil (7-1618387-1), 500 A, one normally
 open main contact."""
 LEV200_24V = ComponentType("te.LEV200_24V",
-    pins = {"main1": "1", "main2": "2", "x1": "X1", "x2": "X2",
+    pins = {"main1": Pin("1", doc = "main contact, normally open, 500 A, stud"),
+            "main2": Pin("2", doc = "main contact, normally open, 500 A, stud"),
+            "x1": Pin("X1", doc = "coil, 24 V DC, 40 ohm"), "x2": Pin("X2", doc = "coil, 24 V DC, 40 ohm"),
             "coil": Pins(DigitalOut24V, out = "X1", ret = "X2", doc = "the 24 V DC coil")},
     landing = {"1": _STUD, "2": _STUD, "X1": _COIL, "X2": _COIL},
     part = Part(kind = "contactor", manufacturer = "TE Connectivity", mpn = "7-1618387-1",

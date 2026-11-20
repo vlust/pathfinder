@@ -269,7 +269,7 @@ test('each kind of selection shows its zones in order and its Connections column
   assert.deepEqual(shown.tabs.filter(tab=>tab!=='Findings'),['Documentation']);
   assert.match(await page.locator('#identity [data-line="attributes"]').textContent(),/^\d+ parts · \d+ cables · \d+ conductors$/);
   for (const [path,kind,zones,columns] of [
-    ['plant/STATION/CAB-1/K1','component',['identity','picture','tabs'],['Pin','Connection','To']],
+    ['plant/STATION/CAB-1/K1','component',['identity','picture','tabs'],['Pin','Description','Connection','To']],
     ['plant/STATION/CAB-1','module',['identity','tabs'],['Io','Connection','To']],
     ['plant/VEHICLE/W-VEH-1/W1','cable',['identity','tabs'],['Connection','From','To']],
   ]) {
@@ -2624,20 +2624,23 @@ test('every table has the columns of what is selected, and no other',async()=>{
   const {page,errors}=await open('methalox');
   const PIN=['Pin','Connection','To'], PORT=['Port','Connection','To'], IO=['Io','Connection','To'], CONNECTION=['Connection','From','To'];
   // Electrical things with ports: a terminal, a connector on each face, an
-  // I/O terminal. A table's first heading is its domain's word for a port.
-  for (const path of ['plant/STATION/CAB-1/X1.1','plant/STATION/W-FLD-1/X1','plant/STATION/CAB-1/K2']) {
+  // I/O terminal. A table's first heading is its domain's word for a port;
+  // a part whose type says what its pins do adds a Description.
+  for (const [path,columns] of [['plant/STATION/CAB-1/X1.1',PIN],['plant/STATION/W-FLD-1/X1',PIN],
+    ['plant/STATION/CAB-1/K2',['Pin','Description','Connection','To']]]) {
     await pick(page,path);
     for (const face of await page.locator('#picture-tabs [data-face]').all()) {
       if (await face.isDisabled()) continue;
       await face.click();await ready(page);
-      assert.deepEqual(await headings(page),[PIN],path);
+      assert.deepEqual(await headings(page),[columns],path);
     }
-    assert.deepEqual(await headings(page),[PIN],path);
+    assert.deepEqual(await headings(page),[columns],path);
   }
   // A valve: its coil is electrical, its process face fluidic.
   await pick(page,'plant/VEHICLE/FV-201');
   await page.locator('#picture-tabs [data-face="electrical"]').click();await ready(page);
-  assert.deepEqual(await headings(page),[PIN],'valve coil');
+  // Its connector's shell says what it is, so the coil's face describes.
+  assert.deepEqual(await headings(page),[['Pin','Description','Connection','To']],'valve coil');
   await page.locator('#picture-tabs [data-face="fluidic"]').click();await ready(page);
   assert.deepEqual(await headings(page),[PORT],'valve process face');
   // A module's ports are its io fields.
@@ -3481,6 +3484,19 @@ test('a harness on the interconnect drawing stays visible under the pointer, in 
     const apart=Math.max(Math.abs(lum(jacket)-lum(sheet)),Math.abs(lum(edge)-lum(sheet)));
     assert(apart>0.3,`${name}: jacket ${jacket}, edge ${edge}, on ${sheet}`);
   }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a part\'s pins say what they do, as its type states, and nowhere else',async()=>{
+  const {page,errors}=await open('methalox');
+  await pick(page,'plant/STATION/CAB-1/K2');
+  assert.deepEqual(await headings(page),[['Pin','Description','Connection','To']]);
+  const rows=await tableRows(page);
+  assert.deepEqual(rows.slice(0,2).map(row=>row.cells.slice(0,2)),[['1','input 1, 24 V DC'],['5','input 2, 24 V DC']]);
+  // The description stays with the part: a part whose type says nothing has
+  // no column for it, and the trace through a pin does not carry it.
+  await pick(page,'plant/STATION/CAB-1/X1.1');
+  assert.deepEqual(await headings(page),[['Pin','Connection','To']]);
   assert.deepEqual(errors,[]);await page.close();
 });
 

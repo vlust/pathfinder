@@ -17,7 +17,7 @@ port is eight conductors and a screen, not one node, and nothing here
 states their pinout. The E-bus that carries the terminals' own communication
 is internal to the block and is not a wired connection either.
 """
-load("@pf/components.star", "ComponentType")
+load("@pf/components.star", "ComponentType", "Pin")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
@@ -33,9 +33,12 @@ _READING_ORDER = ["1", "5", "2", "6", "3", "7", "4", "8"]
 
 # Every EtherCAT Terminal carries the same three power contacts along the
 # block, behind the terminal points. They are one contact each: the knife
-# passes straight through, so the terminals on a rail sit at one node.
+# passes straight through, so the terminals on a rail sit at one node. The
+# coupler's Up feeds the +24 V and 0 V contacts (its documentation, below).
 def _power_contacts():
-    return {"pc_24v": "+24 V", "pc_0v": "0 V", "pc_pe": "PE"}
+    return {"pc_24v": Pin("+24 V", doc = "+24 V power contact, fed by the coupler's Up"),
+            "pc_0v": Pin("0 V", doc = "0 V power contact, fed by the coupler's Up"),
+            "pc_pe": Pin("PE", doc = "PE power contact")}
 
 # The power contacts join the next terminal by mounting it, never by a wire.
 _POWER_CONTACTS = ["+24 V", "0 V", "PE"]
@@ -58,13 +61,15 @@ _POINT = Landing(
     source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 
 def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
-              nets = [], housing = _HOUSING, order = _READING_ORDER):
+              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a parameter to the terminal point it lands on, which is
-    the manufacturer's connection table read the other way round.
+    the manufacturer's connection table read the other way round; `does`
+    maps a parameter to what that table says its point is.
     """
-    ports = {parameter: point for parameter, point in points.items()}
+    ports = {parameter: Pin(point, doc = does[parameter]) if parameter in does else point
+             for parameter, point in points.items()}
     return ComponentType("beckhoff." + mpn,
         pins = ports | (_power_contacts() if contacts else {}),
         # The width is the housing's, which is what the terminal takes of
@@ -93,8 +98,10 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
 # names rather than invented numbers.
 EK1100 = ComponentType("beckhoff.EK1100",
     pins = {
-        "us_p": "Us +24 V", "us_n": "Us 0 V",
-        "up_p": "Up +24 V", "up_n": "Up 0 V",
+        "us_p": Pin("Us +24 V", doc = "supply of the coupler and the E-bus, +24 V"),
+        "us_n": Pin("Us 0 V", doc = "supply of the coupler and the E-bus, 0 V"),
+        "up_p": Pin("Up +24 V", doc = "supply of the power contacts, +24 V, up to 10 A"),
+        "up_n": Pin("Up 0 V", doc = "supply of the power contacts, 0 V"),
     } | _power_contacts(),
     part = Part(kind = "ethercat-bus-coupler", manufacturer = "Beckhoff", mpn = "EK1100",
         width = mm(44), height = mm(100), depth = mm(68)),
@@ -124,6 +131,7 @@ EK1100 = ComponentType("beckhoff.EK1100",
 EL1008 = _terminal("EL1008", "digital-input-terminal",
     {"in1": "1", "in2": "5", "in3": "2", "in4": "6",
      "in5": "3", "in6": "7", "in7": "4", "in8": "8"},
+    does = {"in%d" % n: "input %d, 24 V DC" % n for n in range(1, 9)},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el1xxx-digital-input/el1008.html",
     doc = """8-channel digital input, 24 V DC, 3 ms filter, in a 12 mm housing.
 
@@ -143,6 +151,7 @@ EL1008 = _terminal("EL1008", "digital-input-terminal",
 EL2008 = _terminal("EL2008", "digital-output-terminal",
     {"out1": "1", "out2": "5", "out3": "2", "out4": "6",
      "out5": "3", "out6": "7", "out7": "4", "out8": "8"},
+    does = {"out%d" % n: "output %d, 24 V DC, 0.5 A" % n for n in range(1, 9)},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el2xxx-digital-output/el2008.html",
     doc = """8-channel digital output, 24 V DC, 0.5 A per channel, in a 12 mm housing.
 
@@ -162,6 +171,8 @@ EL2008 = _terminal("EL2008", "digital-output-terminal",
 EL3054 = _terminal("EL3054", "analog-input-terminal",
     {"in1": "1", "in2": "5", "in3": "3", "in4": "7",
      "supply1": "2", "supply2": "4", "supply3": "6", "supply4": "8"},
+    does = {"in%d" % n: "input %d, 4 to 20 mA, at most 40 mA" % n for n in range(1, 5)} |
+           {"supply%d" % n: "+24 V supply beside input %d, at most 1 A" % n for n in range(1, 5)},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3054.html",
     # One net, five points: the +24 V power contact and the four supply points.
     nets = [{"name": "supply", "ports": ["+24 V", "2", "4", "6", "8"]}],
@@ -187,6 +198,8 @@ EL3054 = _terminal("EL3054", "analog-input-terminal",
 EL3204 = _terminal("EL3204", "rtd-input-terminal",
     {"ch1_p": "1", "ch1_n": "2", "ch2_p": "5", "ch2_n": "6",
      "ch3_p": "3", "ch3_n": "4", "ch4_p": "7", "ch4_n": "8"},
+    does = {"ch%d_%s" % (n, s): "%sR%d, RTD channel %d" % ("+" if s == "p" else "-", n, n)
+            for n in range(1, 5) for s in ["p", "n"]},
     contacts = False,
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3204.html",
     doc = """4-channel resistance-sensor input, Pt100 and relatives, 16 bit, in a 12 mm housing.
@@ -207,6 +220,7 @@ EL3204 = _terminal("EL3204", "rtd-input-terminal",
 EL9187 = _terminal("EL9187", "potential-distribution-terminal",
     {"p1": "1", "p2": "5", "p3": "2", "p4": "6",
      "p5": "3", "p6": "7", "p7": "4", "p8": "8"},
+    does = {"p%d" % n: "0 V, on the 0 V power contact" for n in range(1, 9)},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el9xxx-system/el9187.html",
     nets = [{"name": "0v", "ports": ["0 V", "1", "2", "3", "4", "5", "6", "7", "8"]}],
     doc = """0 V potential distribution terminal: eight front points on the 0 V power contact.
@@ -238,6 +252,11 @@ EL9011 = ComponentType("beckhoff.EL9011",
 # sheet puts TxD+ and RxD+ on one net, TxD- and RxD- on another.
 EL6021 = _terminal("EL6021", "serial-interface-terminal",
     {"tx_p": "1", "tx_n": "5", "rx_p": "2", "rx_n": "6", "gnd": "3", "gnd2": "7", "shield": "4", "shield2": "8"},
+    does = {"tx_p": "TxD+, transmit +; RS485: joined to RxD+ by the wiring",
+            "tx_n": "TxD-, transmit -; RS485: joined to RxD- by the wiring",
+            "rx_p": "RxD+, receive +", "rx_n": "RxD-, receive -",
+            "gnd": "signal ground, bridged to point 7", "gnd2": "signal ground, bridged to point 3",
+            "shield": "shield, bridged to point 8", "shield2": "shield, bridged to point 4"},
     datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed6xxx-communication/el6021.html",
     contacts = False,
     nets = [{"name": "gnd", "ports": ["3", "7"]}, {"name": "shield", "ports": ["4", "8"]}],
@@ -264,9 +283,15 @@ def _ep2028_0032():
     sockets = ["x0%d" % (n + 1) for n in range(8)]
     pins = {}
     faces = []
-    for socket in sockets:
+    # What each socket pin carries, from the Beckhoff Information System's
+    # pin assignment; pin 2 carries the output of the socket's neighbour.
+    does = {"1": "+24 V UP", "3": "GNDP", "4": "output", "5": "FE"}
+    for n, socket in enumerate(sockets):
         face = m12_face("A", 5, "female", "receptacle", prefix = socket + ".")
-        pins = pins | face["pins"]
+        neighbour = sockets[n + 1 if n % 2 == 0 else n - 1].upper()
+        pins = pins | {parameter: Pin(marking, doc = ("output of " + neighbour) if marking.endswith(".2")
+                                       else does[marking.split(".")[-1]])
+                       for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
     for name in ["ecat_in", "ecat_out"]:
         face = m12_face("A", 4, "female", "receptacle", size = "M8", prefix = name + ".")

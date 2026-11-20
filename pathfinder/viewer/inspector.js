@@ -479,13 +479,20 @@ const PFInspector = (() => {
     const prefix = ports[0]?.name.includes(".") ? ports[0].name.slice(0, ports[0].name.indexOf(".") + 1) : "";
     return prefix && ports.every(port => port.name.startsWith(prefix)) ? name => name.slice(prefix.length) : name => name;
   }
-  function portRows(ctx, idx, ports, named = name => name) {
+  // What a pin does, as its type states it. It is the type's and stays
+  // with the part: no other table and no trace carries it.
+  const portDoc = (idx, port) => idx.design.types?.[idx.instances.get(port.instance)?.type]?.ports?.[port.name]?.doc || "";
+  function portRows(ctx, idx, ports, named = name => name, described = false) {
+    const head = port => described ? [named(port.name, port), portDoc(idx, port)] : [named(port.name, port)];
     return ports.flatMap(port => {
       const at = idx.atPort.get(port.id) || [];
-      if (!at.length) return [unbuilt(ctx, idx, named(port.name, port), port.net,
-        portsOnNet(idx, port.net).filter(id => id !== port.id), {portId: port.id})];
+      if (!at.length) {
+        const row = unbuilt(ctx, idx, named(port.name, port), port.net,
+          portsOnNet(idx, port.net).filter(id => id !== port.id), {portId: port.id});
+        return [{...row, cells: [...head(port), ...row.cells.slice(1)]}];
+      }
       return at.map(({id, other}) => ({attrs: {portId: port.id, connection: id}, net: port.net,
-        cells: [named(port.name, port), connectionLink(ctx, idx, id), endCell(ctx, idx, idx.conductors.get(id), other, port.net)]}));
+        cells: [...head(port), connectionLink(ctx, idx, id), endCell(ctx, idx, idx.conductors.get(id), other, port.net)]}));
     });
   }
   // The trace: every port on the followed node, in a port table like a
@@ -520,7 +527,11 @@ const PFInspector = (() => {
     const connections = !ports.length ? {} : {fill: panel => {
       // A face is in one domain, so a table never mixes them.
       const domain = face?.domain || ports[0].domain;
-      const node = table(portTable(domain), portRows(ctx, idx, ports, face?.view ? shortNames(ports) : undefined), "connections", ctx);
+      // A Description column where the type says what any of these pins do.
+      const described = ports.some(port => portDoc(idx, port));
+      const columns = portTable(domain);
+      const node = table(described ? [columns[0], "Description", ...columns.slice(1)] : columns,
+        portRows(ctx, idx, ports, face?.view ? shortNames(ports) : undefined, described), "connections", ctx);
       if (face) node.dataset.face = face.id;
       panel.appendChild(node);
     }};
