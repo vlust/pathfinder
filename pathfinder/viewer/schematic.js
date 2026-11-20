@@ -527,8 +527,8 @@ const PFSchematic = (() => {
         const rect=box.junction ? null : svg("rect",{width:placed.width,height:frameHeight,rx:0,class:`box ${symbol?"symbol-frame":box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(rect && path){ activate(rect,()=>ctx.pick("instances",path)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); }
         if(rect) group.appendChild(rect);
-        // A module that is not an assembly can be drawn open in place.
-        if (box.instance?.kind==="module" && !box.boundary && !box.instance.aspects?.assembly && !PF.fromLibrary(box.instance))
+        // Any module but a library's leaf can be drawn open in place.
+        if (box.instance?.kind==="module" && !box.boundary && !PF.fromLibrary(box.instance))
           group.appendChild(toggle(ctx,path,false,placed.width-26,8));
         // Pins of one node share their spine, so a followed or changed link
         // is drawn over the quiet ones rather than under them.

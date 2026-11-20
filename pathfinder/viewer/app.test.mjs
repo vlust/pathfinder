@@ -685,10 +685,18 @@ test('the schematic shows one domain, each arranged on its own, and switching ke
     await view(page,name);
     assert.equal(await switcher.isVisible(),false,`no domain switch in ${name}`);
   }
-  // A scope with one domain has no choice to make.
+  // A scope with one domain still says which it is; the other cannot be chosen.
   await view(page,'schematic');await enter(page,'plant/STATION/CAB-1');
-  assert.equal(await switcher.isVisible(),false);
+  assert.equal(await switcher.isVisible(),true);
+  assert.equal(await switcher.locator('[data-domain-choice="electrical"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await switcher.locator('[data-domain-choice="fluidic"]').isDisabled(),true);
   assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'electrical');
+  // A part with fluidic ports only says in the sidebar that it is fluidic.
+  await pick(page,'plant/VEHICLE/TK-101');
+  const tabs=page.locator('#picture-tabs [data-face]');
+  assert.deepEqual(await tabs.allTextContents(),['Electrical','Fluidic']);
+  assert.equal(await page.locator('#picture-tabs [data-face="fluidic"]').getAttribute('aria-selected'),'true');
+  assert.equal(await page.locator('#picture-tabs [data-face="electrical"]').isDisabled(),true);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -3255,6 +3263,29 @@ test('a module drawn open is a frame on its parent sheet, and its toggle opens o
   await page.locator('#canvas [data-frame-toggle="plant/VEHICLE/BAT-1"]').click();await ready(page);
   await page.reload();await ready(page);await enter(page,'plant/VEHICLE');
   assert.equal(await frame.count(),1,'the sheet says open');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('any module opens in place, an assembly too, from its box or from its sidebar',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant');await domain(page,'fluidic');
+  // The station and the vehicle are assemblies, drawn closed, and open in place on the fluidic sheet.
+  for (const path of ['plant/STATION','plant/VEHICLE']) {
+    await page.locator(`#canvas [data-frame-toggle="${path}"]`).click();await ready(page);
+    assert.equal(await page.locator(`#canvas g[data-frame="${path}"]`).count(),1,path);
+  }
+  assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/TK-101"]').count(),1,'the vehicle\'s tank on the plant\'s sheet');
+  // The module's sidebar closes it again.
+  await pick(page,'plant/VEHICLE');
+  const side=page.locator('#identity [data-frame-toggle="plant/VEHICLE"]');
+  assert.equal(await side.getAttribute('data-frame-open'),'true');
+  await side.click();await ready(page);
+  assert.equal(await page.locator('#canvas g[data-frame="plant/VEHICLE"]').count(),0);
+  assert.equal(await page.locator('#identity [data-frame-toggle="plant/VEHICLE"]').getAttribute('data-frame-open'),'false');
+  assert.equal(await selectedPath(page),'plant/VEHICLE','the module stays selected');
+  // The sheet in scope is not opened in place on itself.
+  await pick(page,'plant');
+  assert.equal(await page.locator('#identity [data-frame-toggle]').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 });
 

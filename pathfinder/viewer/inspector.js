@@ -194,6 +194,17 @@ const PFInspector = (() => {
     link.dataset.libraryOpen = key; link.title = `${key} in the Library`;
     line.replaceChildren(link);
   }
+  // A module drawn on this Schematic opens or closes in place from its
+  // name line too, as its box's toggle does.
+  function frameToggle(ctx, record) {
+    if (ctx.view !== "schematic" || PF.fromLibrary(record) || record.path === ctx.scope ||
+      !PF.within(record.path, ctx.scope)) return;
+    const open = ctx.drawnOpen(record.path);
+    const control = button(open ? "Close" : "Open", () => ctx.toggleFrame(record.path), "identity-frame");
+    control.dataset.frameToggle = record.path; control.dataset.frameOpen = String(open);
+    control.title = `${open ? "Close" : "Open"} ${localName(record.path)} in place on this sheet`;
+    $("identity").querySelector('[data-line="name"]').appendChild(control);
+  }
   const facts = (...values) => values.filter(Boolean).join(" · ");
   // An instance's own attribute values, as values: a colour by its code, a
   // quantity with its unit. Its tag is said only where it is not its name;
@@ -234,6 +245,18 @@ const PFInspector = (() => {
       const choice = button(one.label, () => { faceChoice.set(path, one.id); render(ctx); }, "picture-tab");
       choice.setAttribute("role", "tab"); choice.dataset.face = one.id;
       choice.setAttribute("aria-selected", String(one.id === face.id));
+      tabs.appendChild(choice);
+    }
+    // A part in one domain still says which: its domain's tab, chosen, and
+    // the other's, which cannot be.
+    const own = !faces && record?.kind === "component"
+      ? PF.DOMAINS.filter(domain => portsOf(idx, record).some(port => port.domain === domain)) : [];
+    if (own.length === 1) for (const domain of PF.DOMAINS) {
+      const choice = button(domainLabel(domain), null, "picture-tab");
+      choice.setAttribute("role", "tab"); choice.dataset.face = domain;
+      choice.setAttribute("aria-selected", String(domain === own[0]));
+      choice.disabled = domain !== own[0];
+      if (choice.disabled) choice.title = `${localName(path)} has no ${domainLabel(domain).toLowerCase()} ${PF.words(domain).port}`;
       tabs.appendChild(choice);
     }
     if (!chosen) { framing = {key: null, box: null, whole: null}; return; }
@@ -552,6 +575,7 @@ const PFInspector = (() => {
     identity({name: localName(path), type: identityOf.type, parent: record.parent, purpose: identityOf.purpose,
       attributes: facts(contents(idx, path), attributeValues(record))});
     typeLink(ctx, record);
+    frameToggle(ctx, record);
     picture(ctx, null, false);
     const declared = Object.entries(record.aspects?.["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
     const fields = declared.flatMap(([name, io]) => io.fields || Object.keys(record.io || {}).filter(field =>

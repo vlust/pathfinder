@@ -652,14 +652,14 @@ const PF = (() => {
   // children inside, rather than a closed box to enter. Its sheet states the
   // default, `Presentation(draw = FRAME)`; the reader may open or close
   // one box, which `opened` says, and nothing is written back. An assembly
-  // is a body of its own and is never drawn open.
+  // is a body of its own and is drawn closed unless the reader opens it.
   // A module from a library, whose sheet a named library or the standard
   // library defines (`@hardware/...`): the lowest building block. The tree
   // and the drawings keep it closed, and its inside is in the Library view.
   const fromLibrary = instance => instance?.kind === "module" && String(instance.type || "").startsWith("@");
   function drawnOpen(idx, path, opened) {
     const instance = idx.instances.get(path);
-    if (instance?.kind !== "module" || aspects(instance).assembly || fromLibrary(instance)) return false;
+    if (instance?.kind !== "module" || fromLibrary(instance)) return false;
     return opened?.has(path) ? opened.get(path) : shown(instance).draw === "frame";
   }
   function project(idx, scope, opened) {

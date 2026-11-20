@@ -127,8 +127,9 @@
   function toggleFrame(path) {
     opened.set(path, !PF.drawnOpen(drawingIndex(), path, opened));
     lastProjection = null;
-    renderCanvas();
+    renderDetail(); renderCanvas();
   }
+  const drawnOpen = path => PF.drawnOpen(drawingIndex(), path, opened);
   // The shared context every panel reads. Nothing here is a copy: a getter
   // returns the one piece of state the shell owns, so a drawing and the
   // inspector can never disagree about what is selected.
@@ -150,7 +151,7 @@
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, snapshotFor,
-    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, openLibrary,
+    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, drawnOpen, openLibrary,
     reportState, updateReport, selectFinding,
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -563,14 +564,18 @@
       choice.setAttribute("aria-pressed", String(view === name));
       return choice;
     }));
-    // Only where the scope has both domains: a choice of one is not a
-    // choice. Outside Schematic its place stays, empty, so no control in the
-    // toolbar moves when the view changes; zoom keeps its place the same way.
-    $("domain-choices").hidden = scopeDomains().length < 2;
+    // Always there in Schematic, so the reader sees which domain a sheet
+    // is in; a domain the scope has nothing of cannot be chosen. Outside
+    // Schematic its place stays, empty, so no control in the toolbar moves
+    // when the view changes; zoom keeps its place the same way.
+    const has = scopeDomains();
+    $("domain-choices").hidden = false;
     $("domain-choices").classList.toggle("idle", view !== "schematic");
     $("domain-choices").replaceChildren(...PF.DOMAINS.map(one => {
       const choice = button(domainLabel(one), () => setDomain(one), "toolbar-choice");
       choice.dataset.domainChoice = one; choice.dataset.label = domainLabel(one);
+      choice.disabled = has.length > 0 && !has.includes(one);
+      if (choice.disabled) choice.title = `Nothing here is ${domainLabel(one).toLowerCase()}`;
       choice.setAttribute("aria-pressed", String(shownDomain() === one));
       return choice;
     }));
