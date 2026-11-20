@@ -656,18 +656,28 @@ fn a_panel_the_sheet_states_is_built_exactly_and_only_the_millimetres_are_derive
         Some(10.0 + 5.2 + 2.0 + 10.0 + 10.0)
     );
     // Along: the longest rail is 66 mm, and a fifth of every rail is spare.
+    // A duct runs down each side, and a rail starts the clearance beside it.
     assert_eq!(cab.rails["R1"].length, 82.5);
-    assert_eq!(cab.rails["R1"].at[0], 30.0);
+    assert_eq!(cab.rails["R1"].at[0], 40.0 + 10.0);
     // Down: a duct, each rail as close under it as its tallest part allows,
-    // the stated gap between rails, and a duct below the last.
+    // the stated gap between rails, and a duct below the last; the side
+    // ducts join the first to the last.
     assert_eq!(
         (cab.rails["R1"].at[1], cab.rails["R2"].at[1]),
         (80.0, 220.0)
     );
-    assert_eq!(cab.ducts.len(), 3);
+    assert_eq!(cab.ducts.len(), 5);
+    let sides: Vec<_> = (cab.ducts.values())
+        .filter(|d| d.from[0] == d.to[0])
+        .map(|d| (d.from, d.to))
+        .collect();
+    assert_eq!(
+        sides,
+        [([20.0, 20.0], [20.0, 280.0]), ([162.5, 20.0], [162.5, 280.0])]
+    );
     assert_eq!(
         cab.panel.as_ref().map(|p| (p.width, p.height)),
-        Some((142.5, 300.0))
+        Some((182.5, 300.0))
     );
     assert!(
         cab.unplaced == ["plant/CAB/ENCLOSURE"],
@@ -686,16 +696,33 @@ fn a_panel_the_sheet_states_is_built_exactly_and_only_the_millimetres_are_derive
 
     // A plate the sheet fixes sets the rails' length and the plate's height.
     let fixed = with_panel(
-        rails,
+        rails.clone(),
         Some(json!({"width": {"value": 300, "unit": "mm"},
         "height": {"value": 400, "unit": "mm"}})),
     );
     let (cab, _, _) = solved(&fixed);
-    assert_eq!(cab.rails["R1"].length, 240.0);
+    assert_eq!(cab.rails["R1"].length, 200.0);
     assert_eq!(
         cab.panel.as_ref().map(|p| (p.width, p.height)),
         Some((300.0, 400.0))
     );
+
+    // With no plate stated, the enclosure's own mounting panel is the plate.
+    let mut boxed = with_panel(rails, None);
+    let cab = boxed.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let stated = cab.aspects.get_mut("requirements").unwrap();
+    stated.as_array_mut().unwrap().push(json!({
+        "check": "enclosure", "at": ["plant/CAB/K1"],
+        "params": {"part": {"kind": "enclosure", "width": mm(300.0), "height": mm(400.0), "depth": mm(200.0),
+            "mounting_panel": {"kind": "mounting-plate", "width": mm(250.0), "height": mm(350.0)}},
+            "faces": {}}}));
+    let (cab, _, _) = solved(&boxed);
+    assert_eq!(
+        cab.panel.as_ref().map(|p| (p.width, p.height)),
+        Some((250.0, 350.0))
+    );
+    assert_eq!(cab.rails["R1"].length, 150.0);
 }
 
 #[test]

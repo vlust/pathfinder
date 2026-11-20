@@ -46,7 +46,7 @@ const PFLayout = (() => {
       omitted(scope);
       const partial = unplaced.length > 0 || loom.unrouted.length > 0;
       return {provider: "loom", availability: partial ? "partial" : "ready",
-        label: "Loom layout", provenance: loom.source || "Authored Layout", loom, unplaced, idx};
+        label: "Loom layout · not to scale", provenance: loom.source || "Authored Layout", loom, unplaced, idx};
     }
     const representation = PF.views(idx, scope).find(one => !one.missing);
     if (instance.kind === "component" && representation)
@@ -437,7 +437,7 @@ const PFLayout = (() => {
     // Lines first, so the hardware they run between sits on top of them.
     // Where each line ends is kept, so the mark it ends at stands there.
     const routes = new Map((laid.edges || []).map(edge => [edge.id, edge]));
-    const ends = new Map();
+    const ends = new Map(), backs = new Map();
     for (const line of plan.lines) {
       const run = line.run;
       const followed = run.connections.some(id => ctx.highlight.connections.has(id));
@@ -455,6 +455,11 @@ const PFLayout = (() => {
           if (stubs.has(from.id)) points.unshift(stubs.get(from.id));
           if (stubs.has(to.id)) points.push(stubs.get(to.id));
           ends.set(from.id, points[0]); ends.set(to.id, points.at(-1));
+          // Where a plug at a symbol stands: back along the line from the
+          // frame, clear of the symbol's caption.
+          const edgeOf = (list, stubbed) => back(stubbed ? list.slice(1) : list, PLUG_BACK);
+          backs.set(from.id, edgeOf(points, stubs.has(from.id)));
+          backs.set(to.id, edgeOf([...points].reverse(), stubs.has(to.id)));
           const d = PFUI.roundedPath(points.map(([x, y]) => ({x, y})), run.kind === "harness" ? 14 : 8);
           const attrs = {d, "data-leg": key(from.leg), "data-leg-to": key(to.leg),
             "data-from": points[0].join(","), "data-to": points.at(-1).join(",")};
@@ -481,6 +486,13 @@ const PFLayout = (() => {
         domains.map(domain => PF.words(domain).name).join(", ") || null, CHANGES[state])));
       canvas.appendChild(group);
     }
+    // A run plugged into a part drawn as its symbol has its plug where the
+    // line meets the part, named, as a card has it in its wall.
+    const plugs = [];
+    for (const line of plan.lines) for (const pair of line.pairs) for (const end of pair) {
+      if (!end.leg?.plug || plan.units.get(end.unit)?.kind !== "symbol" || !portAt.has(end.id)) continue;
+      plugs.push(plugAt(ctx, end.leg, line.run, backs.get(end.id) || portAt.get(end.id)));
+    }
     for (const unit of plan.units.values()) {
       const node = placed.get(unit.id);
       if (!node) continue;
@@ -495,6 +507,15 @@ const PFLayout = (() => {
         const group = svg("g", {"data-split": unit.run.id, "data-at": `${x},${y}`, class: "carrier harness"});
         group.appendChild(name); canvas.appendChild(group);
       }
+      else if (unit.kind === "open" && unit.leg.plug) {
+        // A harness that leaves the system through its own housing ends in
+        // that housing, named, where it plugs into what is outside.
+        const x = node.x + node.width / 2, y = node.y + node.height / 2;
+        const group = plugAt(ctx, unit.leg, unit.run, [x, y]);
+        group.dataset.openEnd = `${unit.run.id}#${unit.leg.io}`;
+        group.appendChild(svg("text", {x, y: y + 34, "text-anchor": "middle", class: "boundary-label"}, `to ${unit.leg.io}`));
+        canvas.appendChild(group);
+      }
       else if (unit.kind === "open") {
         const x = node.x + node.width / 2, y = node.y + node.height / 2;
         const group = svg("g", {"data-open-end": `${unit.run.id}#${unit.leg.io}`, class: "carrier-open-end"});
@@ -506,6 +527,31 @@ const PFLayout = (() => {
         canvas.appendChild(group);
       }
     }
+    canvas.append(...plugs);
+  }
+
+  // The point `distance` along a polyline from its first point.
+  const PLUG_BACK = 40;
+  function back(points, distance) {
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1], points[i]], step = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (step >= distance) return [a[0] + (b[0] - a[0]) * distance / step, a[1] + (b[1] - a[1]) * distance / step];
+      distance -= step;
+    }
+    return points.at(-1);
+  }
+  // A run's own housing at one end: the plug mark at the point, its name
+  // beside it, and one click selects it.
+  function plugAt(ctx, leg, run, [x, y]) {
+    const chosen = ctx.selected.kind === "instances" && ctx.selected.id === leg.plug;
+    const group = svg("g", {"data-plug": leg.plug, "data-run": run.id, "data-at": `${x},${y}`,
+      class: `boundary-access plug-side ${chosen ? "selected" : ""}`});
+    group.append(svg("rect", {x: x - TAB, y: y - 11, width: TAB * 2, height: 22, class: "boundary-hit"}),
+      ...mark("connector", x - TAB / 2, y, 1),
+      svg("text", {x: x + TAB, y: y - 9, class: "boundary-label"}, localName(leg.plug)),
+      svg("title", {}, `${localName(leg.plug)} · ${run.designator}'s plug${leg.on ? ` on ${localName(leg.on)}` : ""}`));
+    activate(group, () => ctx.pick("instances", leg.plug));
+    return group;
   }
 
   // A symbol unit: each member painted as the Schematic paints its symbol,

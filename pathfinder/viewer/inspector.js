@@ -80,6 +80,15 @@ const PFInspector = (() => {
     const item = button(PF.connectionLabel(idx, id), event => { event.stopPropagation(); ctx.select("connections", id, net); },
       "link connection-link");
     item.dataset.connection = id; item.title = id;
+    // A conductor with a colour shows it, as the line in the drawing does.
+    const stated = idx.conductors.get(id)?.attributes?.colour, colour = stated && PF.wireColour(stated);
+    if (colour?.colours.length) {
+      const swatch = el("span", undefined, "wire-swatch");
+      swatch.dataset.wireColour = colour.label;
+      swatch.style.background = colour.inks.length > 1
+        ? `linear-gradient(135deg, ${colour.inks[0]} 0 55%, ${colour.inks[1]} 55% 100%)` : colour.inks[0];
+      item.prepend(swatch);
+    }
     return item;
   }
   // Where one end of a connection is: the ports it lands on, else the io it

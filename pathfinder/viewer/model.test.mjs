@@ -318,12 +318,12 @@ test('a module drawn open is a frame on its parent sheet, and lines end on its c
   assert.deepEqual(tray.boxes.map(box=>[box.id,box.frame]),[['p/RACK/A',null],['p/RACK/SHELF/TRAY','p/RACK/SHELF']]);
 });
 
-test('a module that states nothing is closed, and an assembly is never drawn open',()=>{
+test('a module that states nothing is closed, and an assembly is drawn closed until the reader opens it',()=>{
   assert.equal(PF.drawnOpen(PF.index(racked({kind:'shelf'})),'p/RACK/SHELF'),false,'stating nothing is closed');
   const assembly=PF.index(racked({draw:'frame'},{kind:'cabinet'}));
   assert.equal(PF.drawnOpen(assembly,'p/RACK/SHELF'),false);
-  assert.equal(PF.drawnOpen(assembly,'p/RACK/SHELF',new Map([['p/RACK/SHELF',true]])),false,'not even when asked');
   assert.deepEqual(PF.projectSchematic(assembly,'p/RACK','electrical').frames,[]);
+  assert.equal(PF.drawnOpen(assembly,'p/RACK/SHELF',new Map([['p/RACK/SHELF',true]])),true,'the reader may open it');
   assert.equal(PF.drawnOpen(PF.index(racked()),'p/RACK/SHELF/TRAY/B'),false,'a component is no frame');
 });
 
@@ -756,7 +756,11 @@ test('a loom projects the formboard onto the hardware the schematic already has'
   assert.equal(loom.sections.find(s=>s.id==='S3').length,undefined);
   assert.deepEqual(loom.routed,['p/H/connection:W1']);
   assert.deepEqual(loom.unrouted,['p/H/connection:W2']);
-  assert.deepEqual(loom.bounds,{minX:0,maxX:600,minY:100,maxY:100});
+  // Drawn out of scale: each section as long as twelve times the root of
+  // its length, in its own direction; each node keeps where it is in mm.
+  const drawn=2*12*Math.sqrt(300);
+  assert.deepEqual(loom.bounds,{minX:0,maxX:drawn,minY:100,maxY:100});
+  assert.deepEqual(loom.points.find(p=>p.id==='p/H/X2').mm,[600,100]);
 });
 
 test('a run carries cables, and a cable finds its route through its conductors',()=>{

@@ -586,6 +586,7 @@
        broken wire. */
     .edge.logical-link { stroke:var(--wire-unknown); stroke-width:max(1.5px,var(--hairline)); stroke-dasharray:0 4; stroke-linecap:round; }
     .edge.logical-link.added { stroke:var(--added); } .edge.logical-link.changed { stroke:var(--changed); }
+    .edge.mated-link { stroke-dasharray:9 4; }
     .edge.logical-link.removed { stroke:var(--removed); stroke-dasharray:0 4; }
     /* A run of harness is neither a wire nor a net, so it is drawn as neither:
        it is the jacketed bundle itself, a pale band with a dark edge, and the
@@ -704,8 +705,8 @@
     .socket.changed { fill:color-mix(in srgb,var(--changed) 16%,transparent); }
     .box.added.highlight,.box.removed.highlight,.box.changed.highlight { stroke-width:3.5; }
     .edge.added.highlight,.edge.removed.highlight,.edge.changed.highlight { stroke-width:4.5; }
-    .wire-swatch { vertical-align:-2px; margin-right:.5rem; flex:0 0 auto; }
-    .wire-swatch.blank { display:inline-block; width:12px; height:12px; }
+    .wire-swatch { display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px;
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 28%,transparent); }
     .swatch-rim { fill:none; stroke:color-mix(in srgb,var(--ink) 28%,transparent); stroke-width:1; }
     .swatch-rim.unspecified { stroke:var(--wire-unknown); stroke-dasharray:2 1.6; }
     .diff-mark { font-size:.75rem; margin-left:.4rem; }

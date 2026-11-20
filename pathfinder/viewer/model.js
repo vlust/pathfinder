@@ -660,7 +660,7 @@ const PF = (() => {
   function drawnOpen(idx, path, opened) {
     const instance = idx.instances.get(path);
     if (instance?.kind !== "module" || fromLibrary(instance)) return false;
-    return opened?.has(path) ? opened.get(path) : shown(instance).draw === "frame";
+    return opened?.has(path) ? opened.get(path) : !aspects(instance).assembly && shown(instance).draw === "frame";
   }
   function project(idx, scope, opened) {
     // What stands on this sheet: the scope's children, and the children of
@@ -688,7 +688,10 @@ const PF = (() => {
       .map(id => ({id, instance: scopeInstance, boundary: true, field: id.slice("@boundary:".length), sockets: []}));
     const owner = new Map();
     for (const child of children) for (const i of idx.design.instances) if (within(i.path, child.path)) owner.set(i.path, child.path);
-    const boxes = children.map(instance => ({id: instance.path, instance, sockets: [], frame: frameOf.get(instance.path)}));
+    // A part its type draws as a connection, a tee, is no box: its ports
+    // meet at one point, as lines do, and it carries no name.
+    const boxes = children.map(instance => ({id: instance.path, instance, sockets: [], frame: frameOf.get(instance.path),
+      ...(instance.kind === "component" && shown(instance).draw === "connection" ? {junction: true} : {})}));
     boxes.unshift(...boundaries);
     const byId = new Map(boxes.map(box => [box.id, box]));
     const leads = [];
@@ -913,6 +916,37 @@ const PF = (() => {
   // piece: a conductor of a cable is that cable on a run, the way it is on the
   // bench. A loose conductor is itself.
   const cableOf = (idx, id) => idx.conductors.get(id)?.cable || id;
+  const DRAWN = {per: 12, least: 80};
+  function drawnShort(points, sections) {
+    const next = new Map();
+    for (const section of sections) {
+      if (!section.from || !section.to) continue;
+      const real = section.length?.value ?? Math.hypot(section.to.at[0] - section.from.at[0], section.to.at[1] - section.from.at[1]);
+      for (const [a, b] of [[section.from, section.to], [section.to, section.from]]) {
+        if (!next.has(a)) next.set(a, []);
+        next.get(a).push({to: b, real});
+      }
+    }
+    const placed = new Map();
+    // Each part of the board from its first node, as the board has it.
+    for (const start of points.values()) {
+      if (placed.has(start)) continue;
+      placed.set(start, [...start.at]);
+      const queue = [start];
+      while (queue.length) {
+        const from = queue.shift();
+        for (const {to, real} of next.get(from) || []) {
+          if (placed.has(to)) continue;
+          const [dx, dy] = [to.at[0] - from.at[0], to.at[1] - from.at[1]], along = Math.hypot(dx, dy) || 1;
+          const drawn = Math.max(DRAWN.least, DRAWN.per * Math.sqrt(real));
+          const [x, y] = placed.get(from);
+          placed.set(to, [x + dx / along * drawn, y + dy / along * drawn]);
+          queue.push(to);
+        }
+      }
+    }
+    for (const [point, at] of placed) { point.mm = point.at; point.at = at; }
+  }
   function loom(idx, scope) {
     const harness = idx.harnesses.get(scope);
     if (!harness) return null;
@@ -962,6 +996,11 @@ const PF = (() => {
     // fact about the design, not an absence in the drawing.
     const inside = [...idx.conductors.values()]
       .filter(one => one.by !== "mate" && within(one.owner, scope)).map(one => one.id).sort();
+    // The board is drawn out of scale, so a trunk of metres does not shrink
+    // a breakout of centimetres to nothing: each section keeps its direction
+    // and is drawn as long as the square root of its length, and says its
+    // length in mm. Where each node is in mm stays on it as `mm`.
+    drawnShort(points, sections);
     const at = axis => [...points.values()].map(point => point.at[axis]);
     const bounds = points.size
       ? {minX: Math.min(...at(0)), maxX: Math.max(...at(0)), minY: Math.min(...at(1)), maxY: Math.max(...at(1))}

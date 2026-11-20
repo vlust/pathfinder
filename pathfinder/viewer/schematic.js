@@ -27,11 +27,16 @@ const PFSchematic = (() => {
   // insulation is; one that states no colour is neutral grey and says so in
   // its hover text. Several conductors in one run are neutral ink. A connection
   // with no conductor behind it is continuity the design states without a
-  // wire: a quiet dotted line. Following, selection and comparison recolour
-  // the line as they do any other connection.
+  // wire: a quiet dotted line. Two ports that touch, a mate, are a dashed
+  // line: something joins them, and it is no wire. Following, selection and
+  // comparison recolour the line as they do any other connection.
   function paintWire(target, d, classes, colour, attrs = {}) {
     if(colour.logical) {
       target.appendChild(svg('path',{d,class:`${classes} logical-link`,...attrs}));
+      return;
+    }
+    if(colour.mated) {
+      target.appendChild(svg('path',{d,class:`${classes} mated-link`,...attrs}));
       return;
     }
     const unstated = colour.label === 'Colour unspecified';
@@ -588,9 +593,13 @@ const PFSchematic = (() => {
           const colour=null;
           const active=box.sockets.some(socket=>socket.nets.some(n=>ctx.highlight.nets.has(n)));
           const state=stateOf("nets",box.sockets.flatMap(s=>s.nets));
-          group.appendChild(svg("circle",{cx:placed.width/2,cy:placed.height/2,r:4,
-            class:`junction-dot ${box.sockets[0]?.domain || ""} ${state} ${active?"highlight":""}`,
-            ...(colour?.inks && !state ? {style:`fill:${colour.inks[0]}`} : {})}));
+          const dot=svg("circle",{cx:placed.width/2,cy:placed.height/2,r:4,
+            class:`junction-dot ${box.sockets[0]?.domain || ""} ${state} ${active?"highlight":""} ${box.instance && selected.kind==="instances" && selected.id===path ? "selected" : ""}`,
+            ...(colour?.inks && !state ? {style:`fill:${colour.inks[0]}`} : {})});
+          // A part drawn as a junction is still a part: its dot selects it.
+          if (box.instance) { activate(dot,()=>ctx.pick("instances",path)); dot.setAttribute("aria-label",`${path} · ${box.identity?.type || "junction"}`);
+            dot.appendChild(svg("title",{},`${localName(path)}${box.identity?.type ? " · "+box.identity.type : ""}`)); }
+          group.appendChild(dot);
         }
         if (box.cable) { drawCable(box,placed,group); canvas.appendChild(group); continue; }
         for(const p of placed.ports || []) {

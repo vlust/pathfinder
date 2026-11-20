@@ -336,7 +336,9 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       mating: the `mating` aspect, as `Mating(...)` from specs.star.
       model: the `model` aspect: what a simulation puts in its place.
       device: the `device` aspect: channels and how they are read.
-      draw: `box` or `connection`, overriding how a parent draws an instance.
+      draw: `BOX` or `CONNECTION`, overriding how a parent draws an instance:
+        a connection, a tee, is drawn as its ports meeting at one point,
+        with no box and no name.
       aspects: a library's own aspects, under namespaced keys.
       construction: the ports joined by mounting rather than by a conductor:
         power rails between bus terminals, the foot that clips a block to a
@@ -500,9 +502,9 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         record["symbols"] = {use["name"]: use["definition"] for use in used.values()}
     if views:
         record["representations"] = views
-    if draw not in [None, "box", "connection"]:
-        fail(type_name + ": draw must be box or connection")
-    presentation = {"draw": draw} if draw != None else {}
+    if draw != None and (type(draw) != "dict" or draw.get("pf") != "draw" or draw["draw"] not in ["box", "connection"]):
+        fail(type_name + ": draw takes BOX or CONNECTION")
+    presentation = {"draw": draw["draw"]} if draw != None else {}
     if used:
         presentation["symbol"] = {view: {"name": use["name"]} | ({"anchors": use["anchors"]} if use["anchors"] else {})
                                   for view, use in used.items()}

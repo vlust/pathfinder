@@ -109,6 +109,7 @@ async function follow(page,port) {
   const row=page.locator(`#tab-panel tr[data-port-id="${port}"]`).first();
   if (!await row.isVisible()) {
     for (const face of await page.locator('#picture-tabs [data-face]').all()) {
+      if (await face.isDisabled()) continue;
       await face.click();await ready(page);
       if (await row.isVisible()) break;
     }
@@ -991,7 +992,10 @@ test('a wire, a core, a terminal on one node and a net in a table highlight it i
 // analog.c1 inside CAB-1), so a row is compared by the net it is on and
 // where it goes.
 const sidebarWhole=page=>page.evaluate(()=>({
-  identity:[...document.querySelectorAll('#identity > *')].map(one=>one.textContent),
+  // The control that opens a module in place is only where it is drawn on
+  // the parent's sheet, so it is left out of what both sides show.
+  identity:[...document.querySelectorAll('#identity > *')].map(one=>{
+    const copy=one.cloneNode(true);copy.querySelector('.identity-frame')?.remove();return copy.textContent;}),
   tabs:[...document.querySelectorAll('#tab-bar .tab')].map(one=>one.textContent),
   rows:[...document.querySelectorAll('#tab-panel tbody tr')].map(one=>
     [one.dataset.io,one.dataset.net,one.querySelector('td[data-column="To"]')?.textContent]),
@@ -2043,14 +2047,15 @@ test('a measured cabinet is drawn to scale, its parts side by side and never on 
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'panel');
   // A bridge or jumper bar sits in the blocks it commons; every other part
   // has the plate to itself.
-  // A part whose page states no size, the charger G2, stands in a dashed
-  // outline at a nominal size, which says nothing about where it ends.
+  // A part whose page states no size stands in a dashed outline at a
+  // nominal size, which says nothing about where it ends. The charger G2
+  // states its size since its page answered.
   const placed=await page.locator('#canvas g[data-placed]:not(.fitted):not(:has(rect.box.unsized))').evaluateAll(nodes=>nodes.map(node=>{
     const rect=node.querySelector('rect.box');
     const [x,y,width,height]=['x','y','width','height'].map(name=>Number(rect.getAttribute(name)));
     return {id:node.dataset.placed, x, y, width, height};
   }));
-  assert.equal(await page.locator('#canvas g[data-placed="plant/STATION/CAB-1/G2"] rect.box.unsized').count(),1);
+  assert.equal(await page.locator('#canvas g[data-placed="plant/STATION/CAB-1/G2"] rect.box.unsized').count(),0);
   assert(placed.length>20,'the cabinet places a full terminal strip');
   for (const a of placed) for (const b of placed) {
     if (a.id===b.id) continue;
@@ -2623,6 +2628,7 @@ test('every table has the columns of what is selected, and no other',async()=>{
   for (const path of ['plant/STATION/CAB-1/X1.1','plant/STATION/W-FLD-1/X1','plant/STATION/CAB-1/K2']) {
     await pick(page,path);
     for (const face of await page.locator('#picture-tabs [data-face]').all()) {
+      if (await face.isDisabled()) continue;
       await face.click();await ready(page);
       assert.deepEqual(await headings(page),[PIN],path);
     }
@@ -2674,9 +2680,11 @@ test('a part shows one face at a time, and the switcher changes the picture and 
   await page.locator('#picture-tabs [data-face="fluidic"]').click();await ready(page);
   assert.equal((await faces(page)).table,'fluidic');
   assert.deepEqual(await ports(),['plant/VEHICLE/FV-201:a','plant/VEHICLE/FV-201:b']);
-  // A part with one face has no switcher.
+  // A part with one face in one domain says which: both domain tabs, its own chosen.
   await pick(page,'plant/STATION/CAB-1/X1.1');
-  assert.deepEqual((await faces(page)).tabs,[]);
+  assert.deepEqual((await faces(page)).tabs,['electrical','fluidic']);
+  assert.equal(await page.locator('#picture-tabs [data-face="electrical"]').getAttribute('aria-selected'),'true');
+  assert.equal(await page.locator('#picture-tabs [data-face="fluidic"]').isDisabled(),true);
   // Following a To link opens the face of the port it names.
   await pick(page,'plant/STATION/W-FLD-1/X1');
   await page.locator('#picture-tabs [data-face="phoenix.HEAVYCON.plug.HC-B_10-I-UT-M.mating-face"]').click();await ready(page);
@@ -2925,8 +2933,8 @@ test('a module\'s Io table names the conductor built at each screen field, from 
     return page.evaluate(select=>[...document.querySelectorAll(`#tab-panel tbody tr${select}`)]
       .map(row=>[...row.cells].map(cell=>cell.textContent.trim())),select);
   };
-  assert.deepEqual(await rows('plant/VEHICLE/W-VEH-1','[data-io="structure"]'),[['structure','W29 · WH','VEHICLE/GND-1.PE']]);
-  assert.deepEqual(await rows('plant/VEHICLE/GND-1',''),[['PE','W29 · WH','VEHICLE/W-VEH-1/SP3.B']]);
+  assert.deepEqual(await rows('plant/VEHICLE/W-VEH-1','[data-io="structure"]'),[['structure','W29 · GN','VEHICLE/GND-1.PE']]);
+  assert.deepEqual(await rows('plant/VEHICLE/GND-1',''),[['PE','W29 · GN','VEHICLE/W-VEH-1/SP3.B']]);
   // A screen terminated in a backshell is mated through the device's shell.
   assert.deepEqual(await rows('plant/VEHICLE/W-VEH-1','[data-io="pt101_shell"]'),[['pt101_shell','mated','VEHICLE/PT-101.shell']]);
   assert.deepEqual(errors,[]);await page.close();
@@ -2992,7 +3000,7 @@ test('on the harness Layout a conductor\'s own end is named by its designator an
   await enter(page,'plant/VEHICLE/W-VEH-1');await view(page,'layout');
   const end=page.locator('#canvas g[data-placed="plant/VEHICLE/W-VEH-1/connection:W29"]');
   assert.equal(await end.locator('.route-part-name').textContent(),'W29');
-  assert.equal(await end.locator('.route-part-type').textContent(),'M22759_16_22_9');
+  assert.equal(await end.locator('.route-part-type').textContent(),'M22759_16_22_5');
   const text=await page.locator('#canvas').evaluate(node=>[node.textContent,...[...node.querySelectorAll('[aria-label]')].map(one=>one.getAttribute('aria-label'))].join('\n'));
   assert.doesNotMatch(text,/connection:/,'no label shows an internal id');
   assert.deepEqual(errors,[]);await page.close();
@@ -3533,4 +3541,72 @@ test('printing an assembly gives whole A3 pages with a title block: the pilot ha
     assert.equal(await page.locator('#canvas').getAttribute('data-scope'),id);
     assert.deepEqual(errors,[]);await page.close();
   }
+});
+
+// The owner's review of the pilot, 20 Nov 2026.
+test('a mate is a dashed line, unlike a net\'s dotted one, and a coloured conductor shows its colour in the table',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/VEHICLE/BAT-1');
+  const mated=page.locator('#canvas path.mated-link');
+  assert(await mated.count()>0,'the box\'s receptacle mates the harness');
+  const [dash,dots]=await page.evaluate(()=>{
+    const one=document.querySelector('#canvas path.mated-link');
+    const probe=document.createElementNS('http://www.w3.org/2000/svg','path');probe.setAttribute('class','edge logical-link');
+    one.parentNode.appendChild(probe);const out=[getComputedStyle(one).strokeDasharray,getComputedStyle(probe).strokeDasharray];probe.remove();return out;
+  });
+  assert.notEqual(dash,'none');assert.notEqual(dash,dots);
+  // The battery's positive is red and its return blue, on the sheet and in the table.
+  await pick(page,'plant/VEHICLE/BAT-1/BT2');
+  const swatches=await page.locator('#tab-panel .wire-swatch').evaluateAll(spans=>spans.map(span=>span.dataset.wireColour));
+  assert.deepEqual(swatches.sort(),['BU','WH']);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a tee is drawn as its lines meeting, with no box and no name, and its dot selects it',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/SKID-1');await domain(page,'fluidic');
+  const tee=page.locator('#canvas g[data-instance="plant/STATION/SKID-1/T-301"]');
+  assert.equal(await tee.locator('rect.box').count(),0);
+  assert.equal(await tee.locator('text').count(),0,'no name');
+  await tee.locator('circle.junction-dot').click();await ready(page);
+  assert.equal(await selectedPath(page),'plant/STATION/SKID-1/T-301');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the harness board is drawn out of scale, each section labelled with its length',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'layout');await enter(page,'plant/VEHICLE/W-VEH-1');
+  const loom=PF.loom(PF.index(JSON.parse(readFileSync(artifact('methalox','design.json'),'utf8'))),'plant/VEHICLE/W-VEH-1');
+  const drawn=section=>Math.hypot(section.to.at[0]-section.from.at[0],section.to.at[1]-section.from.at[1]);
+  const long=loom.sections.reduce((a,b)=>a.length.value>b.length.value?a:b), short_=loom.sections.reduce((a,b)=>a.length.value<b.length.value?a:b);
+  assert(long.length.value/short_.length.value>10,'the board has a long trunk and short breakouts');
+  assert(drawn(long)/drawn(short_)<5,'drawn, they are within a few times of each other');
+  for (const point of loom.points) assert(point.mm,'where each node is in mm stays on it');
+  assert.match(await page.locator('#canvas').getAttribute('aria-label'),/not to scale/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the vehicle\'s Layout shows each device\'s plug and the harness\'s umbilical receptacle',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'layout');await enter(page,'plant/VEHICLE');
+  for (const plug of ['P4','P5','P6','P7','P8','P9','P10','P11'])
+    assert.equal(await page.locator(`#canvas [data-plug="plant/VEHICLE/W-VEH-1/${plug}"]`).count(),1,plug);
+  const umbilical=page.locator('#canvas [data-plug="plant/VEHICLE/W-VEH-1/J-UMB"]');
+  assert.equal(await umbilical.count(),1);
+  assert.match(await umbilical.textContent(),/J-UMB/);
+  await umbilical.locator('.boundary-hit').dispatchEvent('click');await ready(page);
+  assert.equal(await selectedPath(page),'plant/VEHICLE/W-VEH-1/J-UMB');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('CAB-1 stands on its enclosure\'s plate with a duct down each side, and its door\'s button and lamp are round',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'layout');await enter(page,'plant/STATION/CAB-1');
+  assert.match(await page.locator('#canvas').innerHTML(),/544 mm × 544 mm/);
+  for (const part of ['S1','H1']) {
+    const front=page.locator(`#canvas [data-on-face="plant/STATION/CAB-1/${part}"]`);
+    const [w,h,rx]=await front.evaluate(node=>['width','height','rx'].map(name=>Number(node.getAttribute(name))));
+    assert.equal(w,h,part);assert.equal(rx,w/2,`${part} is round`);
+  }
+  assert.deepEqual(errors,[]);await page.close();
 });

@@ -65,6 +65,7 @@ fn a_harness_with_three_plugs_and_flying_leads_is_one_bundle_with_a_leg_per_plac
     let open = [Open {
         io: "spare".into(),
         ends: vec!["H/W4.1#b".into(), "H/W4.2#b".into()],
+        plug: None,
     }];
     let legs = fold(&lands, &open);
     assert_eq!(

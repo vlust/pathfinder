@@ -129,6 +129,10 @@ pub struct Open {
     /// The io the ends leave at, as its owner names it: `spare`.
     pub io: String,
     pub ends: Vec<String>,
+    /// The run's own housing that leaves there, mated to one outside the
+    /// system: a vehicle harness's umbilical receptacle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plug: Option<String>,
 }
 
 /// One leg of a run on the interconnect drawing: one place it lands.
@@ -192,7 +196,7 @@ pub fn fold(lands: &[Landing], open: &[Open]) -> Vec<Leg> {
         let leg = legs.entry(key).or_insert_with(|| Leg {
             on: None,
             connector: None,
-            plug: None,
+            plug: one.plug.clone(),
             ports: vec![],
             io: Some(one.io.clone()),
             ends: vec![],
@@ -315,6 +319,7 @@ pub fn derive(
         // face's nets are, as a lead does: a vehicle's harness plugs into the
         // umbilical at the vehicle's edge.
         let mut open: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut leaves: BTreeMap<String, String> = BTreeMap::new();
         let edge = |port: &str| -> Option<String> {
             let net = design.ports.iter().find(|p| p.id == port)?.net.as_str();
             let io = &index.instance(system)?.io;
@@ -335,7 +340,8 @@ pub fn derive(
                 }
                 if !within(other, system) {
                     if let Some(io) = edge(own_port) {
-                        open.entry(io).or_default();
+                        open.entry(io.clone()).or_default();
+                        leaves.insert(io, (*own).to_owned());
                         continue;
                     }
                 }
@@ -413,6 +419,15 @@ pub fn derive(
             lands,
             open,
         );
+        // The housing that leaves at an io is that open leg's plug.
+        for (io, plug) in &leaves {
+            for one in built.open.iter_mut().filter(|o| &o.io == io) {
+                one.plug = Some(plug.clone());
+            }
+            for leg in built.legs.iter_mut().filter(|l| l.io.as_ref() == Some(io)) {
+                leg.plug = Some(plug.clone());
+            }
+        }
         // Which of its own housings is mated at each connector it lands on.
         let plug_of: BTreeMap<&str, &str> = (plugged.iter())
             .map(|(own, (_, other))| (other.as_str(), *own))
@@ -425,7 +440,7 @@ pub fn derive(
         for landing in &mut built.lands {
             landing.plug = plug(&landing.connector);
         }
-        for leg in &mut built.legs {
+        for leg in built.legs.iter_mut().filter(|l| l.io.is_none()) {
             leg.plug = plug(&leg.connector);
         }
         runs.push(built);
@@ -563,7 +578,11 @@ fn made(
 ) -> Run {
     let lands = landings(lands);
     let open: Vec<Open> = (open.into_iter())
-        .map(|(io, ends)| Open { io, ends })
+        .map(|(io, ends)| Open {
+            io,
+            ends,
+            plug: None,
+        })
         .collect();
     let legs = fold(&lands, &open);
     let from = (connections.iter())
