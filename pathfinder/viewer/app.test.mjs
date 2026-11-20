@@ -3523,6 +3523,39 @@ test('a pin followed anywhere is traced through the system Layout: along the leg
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a harness\'s box groups its ports by connector, each group facing what it plugs into',async()=>{
+  const {page,errors}=await open('methalox');
+  const sides=async harness=>page.locator(`#canvas g[data-instance="${harness}"] rect.socket`).evaluateAll((rects,id)=>{
+    const box=document.querySelector(`#canvas g[data-instance="${id}"] rect.box`).getBBox();
+    return rects.map(rect=>({name:rect.dataset.portId.split(':').slice(-1)[0]||rect.dataset.portId,
+      side:+rect.getAttribute('x')-box.x<box.width/2?'WEST':'EAST',y:+rect.getAttribute('y')}));
+  },harness);
+  const centre=async path=>page.locator(`#canvas g[data-instance="${path}"] rect.box`).first().evaluate(r=>{const b=r.getBoundingClientRect();return b.x+b.width/2;});
+  // The umbilical: the station's end on one side, the vehicle's on the other,
+  // each facing its neighbour.
+  await enter(page,'plant');await domain(page,'electrical');
+  const umbilical=await sides('plant/W-UMB-1');
+  const [station,vehicle,harness]=[await centre('plant/STATION'),await centre('plant/VEHICLE'),await centre('plant/W-UMB-1')];
+  assert(station<harness&&harness<vehicle,'the umbilical stands between what it joins');
+  assert.equal(umbilical.length,12);
+  assert.equal(umbilical.filter(one=>one.side==='WEST').length,6,JSON.stringify(umbilical));
+  // The field harness: its plug's mating side toward the cabinet, its wires
+  // toward the skid.
+  await enter(page,'plant/STATION');
+  const field=await page.locator('#canvas g[data-instance="plant/STATION/W-FLD-1"] .socket-label').evaluateAll(labels=>labels.map(label=>({
+    text:label.textContent,anchor:label.getAttribute('text-anchor')})));
+  const faceSide=new Set(field.filter(one=>one.text.includes('face')).map(one=>one.anchor));
+  const backSide=new Set(field.filter(one=>one.text.includes('back')).map(one=>one.anchor));
+  assert.equal(faceSide.size,1);assert.equal(backSide.size,1);
+  assert.notDeepEqual([...faceSide],[...backSide],JSON.stringify(field));
+  // A harness that splits: a row is left free between two connectors.
+  await enter(page,'plant/VEHICLE');
+  const rows=(await sides('plant/VEHICLE/W-VEH-1')).filter(one=>one.side==='EAST').map(one=>one.y).sort((a,b)=>a-b);
+  const steps=new Set(rows.slice(1).map((y,i)=>Math.round(y-rows[i])));
+  assert(steps.size===2,`rows a step apart, and two steps between groups: ${[...steps]}`);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a cabinet\'s layout shows each face of its enclosure beside the plate, with what is on it',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/STATION/CAB-1');

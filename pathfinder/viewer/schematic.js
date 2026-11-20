@@ -242,6 +242,50 @@ const PFSchematic = (() => {
       partners.get(own).push(sockets.get(other).box);
     }
     const fixedSides = PF.presentationSides(merged,boxes,edges,sockets);
+    // A harness's ports are grouped by the connector they are on, a flying
+    // lead's by its cable, and a group stands together on the side that
+    // faces what it plugs into: an umbilical has one end on each side, a
+    // harness that splits has each group where its neighbour is. Nothing
+    // is fixed: where the arranger cannot keep a side, it moves.
+    const matingPorts=path=>{
+      const mating=merged.instances.get(path)?.aspects?.mating;
+      return new Set((mating?.faces || (mating ? [{ports: mating.face}] : [])).flatMap(face=>face.ports || []));
+    };
+    const groupOf=new Map(), onNet=new Map();
+    for (const port of merged.design.ports) {
+      if (!onNet.has(port.net)) onNet.set(port.net,[]);
+      onNet.get(port.net).push(port);
+    }
+    for (const box of boxes) if (box.instance?.aspects?.assembly?.kind === "harness")
+      for (const socket of box.sockets) {
+        // An io lands on a connector inside the harness: the part with a
+        // mating face on the io's net. A socket drawn at a part's own port
+        // is on that part.
+        const inside=socket.nets.flatMap(net=>onNet.get(net) || [])
+          .filter(port=>port.instance!==box.instance.path && PF.within(port.instance,box.instance.path));
+        // At a connector's pins, its mating side and its wire side are two
+        // groups: one meets the mate, the other leaves along its wires.
+        const at=socket.ports.map(port=>merged.ports.get(port)).find(Boolean)
+          || inside.find(port=>merged.instances.get(port.instance)?.aspects?.mating) || inside[0];
+        const mating=at ? matingPorts(at.instance) : new Set();
+        const on=at && (mating.size && !mating.has(at.name) ? `${at.instance}#wires` : at.instance);
+        groupOf.set(socket.id, on || merged.conductors.get(socket.conductor)?.cable || socket.name.split(/[:.]/)[0]);
+      }
+    // Where a line meets a harness, neither end has a side of its own: the
+    // harness's groups face their neighbours, and the neighbours face back.
+    for (const edge of edges) if (groupOf.has(edge.a) || groupOf.has(edge.b)) {
+      fixedSides.delete(edge.a); fixedSides.delete(edge.b);
+    }
+    // The harness stands between what it joins: its lines are entered at the
+    // housing where pf-system says it starts, and leave at every other, so
+    // the arranger puts that end's neighbour on one side and the rest on the
+    // other, as the system Layout draws the bundle.
+    const entered=new Set();
+    for (const box of boxes) if (box.sockets.some(socket=>groupOf.has(socket.id))) {
+      const run=[...merged.systems.values()].flatMap(one=>one.runs || []).find(one=>one.id===box.instance.path);
+      const entry=run?.legs.find(leg=>leg.on && leg.on===run.from)?.plug;
+      for (const socket of box.sockets) if (entry && groupOf.get(socket.id)===entry) entered.add(socket.id);
+    }
     // A parent net with one destination belongs beside that pin. Reserve its
     // label space on the hardware node, then draw a straight lead after layout.
     // Shared parent nets keep their routed branches and junctions, and so does
@@ -300,11 +344,22 @@ const PFSchematic = (() => {
         // a conductor on one row.
         if (box.cable) for (const socket of order) rowOf.set(socket.id,box.rows.findIndex(row=>row.name===socket.row));
         const take=(socket,row)=>{ rowOf.set(socket.id,row); used[side(socket)].add(row); };
-        if (!box.cable) order.filter(socket=>side(socket)==="WEST").forEach((socket,row)=>take(socket,row));
+        // A harness: each side's groups one after another, a row apart.
+        const grouped=!box.cable && order.some(socket=>groupOf.has(socket.id));
+        if (grouped) for (const one of ["WEST","EAST"]) {
+          let row=0, last=null;
+          const mine=order.filter(socket=>side(socket)===one).sort((a,b)=>
+            String(groupOf.get(a.id)).localeCompare(String(groupOf.get(b.id)),undefined,{numeric:true}));
+          for (const socket of mine) {
+            if (last!==null && groupOf.get(socket.id)!==last) row++;
+            take(socket,row++); last=groupOf.get(socket.id);
+          }
+        }
+        if (!box.cable && !grouped) order.filter(socket=>side(socket)==="WEST").forEach((socket,row)=>take(socket,row));
         const across=socket=>box.joins.map(join=>join.a.id===socket.id ? join.b : join.b.id===socket.id ? join.a : null)
           .find(other=>other && side(other)==="WEST" && rowOf.has(other.id) && !used.EAST.has(rowOf.get(other.id)));
         const east=order.filter(socket=>side(socket)==="EAST");
-        if (!box.cable) for (const socket of east) { const other=across(socket); if (other) take(socket,rowOf.get(other.id)); }
+        if (!box.cable && !grouped) for (const socket of east) { const other=across(socket); if (other) take(socket,rowOf.get(other.id)); }
         for (const socket of east.filter(socket=>!rowOf.has(socket.id))) {
           let row=0; while (used.EAST.has(row)) row++;
           take(socket,row);
@@ -342,7 +397,9 @@ const PFSchematic = (() => {
       for(const edge of edges) {
         if (attached.has(edge.id)) continue;
         const rank = id => ({EAST:1,WEST:-1}[fixedSides.get(id)] || 0);
-        const [source,target] = rank(edge.a) < rank(edge.b) ? [edge.b,edge.a] : [edge.a,edge.b];
+        let [source,target] = rank(edge.a) < rank(edge.b) ? [edge.b,edge.a] : [edge.a,edge.b];
+        const own=[edge.a,edge.b].find(id=>groupOf.has(id)), other=own===edge.a ? edge.b : edge.a;
+        if (own && !groupOf.has(other)) [source,target] = entered.has(own) ? [other,own] : [own,other];
         graph.edges.push({id:edge.id,sources:[source],targets:[target],
           ...(sides && !edge.quiet ? {labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]} : {})});
       }
@@ -368,10 +425,14 @@ const PFSchematic = (() => {
       const probe=await layOut(build(null)).then(flatten).catch(()=>null);
       const centre=new Map((probe?.children || []).map(child=>[child.id,child.x+child.width/2]));
       const sides=new Map();
-      for(const box of boxes) for(const socket of box.sockets) {
-        const seen=(partners.get(socket.id) || []).map(id=>centre.get(id)).filter(x=>x !== undefined);
-        const towards=seen.length ? seen.reduce((a,b)=>a+b,0)/seen.length : Infinity;
-        sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
+      for(const box of boxes) {
+        // A group faces together: where its ports' neighbours are on average.
+        const members=socket=>groupOf.has(socket.id) ? box.sockets.filter(one=>groupOf.get(one.id)===groupOf.get(socket.id)) : [socket];
+        for(const socket of box.sockets) {
+          const seen=members(socket).flatMap(one=>partners.get(one.id) || []).map(id=>centre.get(id)).filter(x=>x !== undefined);
+          const towards=seen.length ? seen.reduce((a,b)=>a+b,0)/seen.length : Infinity;
+          sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
+        }
       }
       const layout=flatten(await layOut(build(sides)));
       for (const {edge,parent,pin,side,label,length} of attached.values()) {
@@ -713,3 +774,4 @@ const PFSchematic = (() => {
   return {render, arrange, paint, paintWire, crossings};
 })();
 if (typeof module !== "undefined") module.exports = PFSchematic;
+

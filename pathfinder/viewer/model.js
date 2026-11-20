@@ -134,7 +134,9 @@ const PF = (() => {
           const [x,y] = box.symbol.def.anchors[box.symbol.anchors.get(socket.id)];
           sides.set(socket.id,anchorSide(box.symbol.def,x,y));
         }
-      } else if (box.instance && !box.boundary) {
+      } else if (box.instance && !box.boundary && aspects(box.instance).assembly?.kind !== "harness") {
+        // A harness's sides follow its connectors, which the drawing
+        // arranges; no side of it is fixed here.
         const ends = new Map();
         for (const [id, outer] of idx.joins) if (within(idx.nets.get(id).owner, box.instance.path))
           for (const [net,side] of outer.map((net,i)=>[net,i ? "EAST" : "WEST"])) {
