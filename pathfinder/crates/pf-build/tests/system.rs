@@ -329,7 +329,13 @@ fn the_vehicle_harness_is_one_bundle_and_each_pipe_one_line() {
     for device in ["PT-101", "PT-201", "TT-101", "TT-201", "VV-102", "VV-202"] {
         expected.push(format!("{} {}", v(device), v(device)));
     }
-    assert_eq!(legs(run(system, "plant/VEHICLE/W-VEH-1")), expected);
+    let harness = run(system, "plant/VEHICLE/W-VEH-1");
+    assert_eq!(legs(harness), expected);
+    // The open leg carries what its housing J-UMB carries out of the
+    // vehicle: the six conductors the umbilical meets.
+    let open = harness.legs.iter().find(|leg| leg.io.is_some()).unwrap();
+    assert_eq!(open.plug.as_deref(), Some("plant/VEHICLE/W-VEH-1/J-UMB"));
+    assert_eq!(open.ends.len(), 6, "{:?}", open.ends);
     for run in system.runs.iter().filter(|r| r.kind != RunKind::Harness) {
         assert_eq!(run.legs.len(), 2, "{} is one line", run.id);
     }

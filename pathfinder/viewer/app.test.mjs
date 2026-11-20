@@ -3500,6 +3500,29 @@ test('a part\'s pins say what they do, as its type states, and nowhere else',asy
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a pin followed anywhere is traced through the system Layout: along the legs its conductor takes, and at each connector it passes',async()=>{
+  const {page,errors}=await open('methalox');
+  // RS-485 A leaves CAB-1's EL6021 at point 1, through X2.3 and X11, into
+  // the umbilical's W3 and on into the vehicle.
+  await enter(page,'plant');await view(page,'layout');
+  await follow(page,'plant/STATION/CAB-1/K5:1');
+  await view(page,'layout');
+  const traced=()=>page.locator('#canvas .run-conductor').evaluateAll(lines=>lines.map(line=>line.dataset.conductor));
+  assert.deepEqual([...new Set(await traced())],['plant/W-UMB-1/connection:W3'],'the umbilical carries it, in its own colour');
+  for (const plug of ['plant/W-UMB-1/X1','plant/W-UMB-1/P1'])
+    assert.equal(await page.locator(`#canvas [data-plug="${plug}"].carrying`).count()>0,true,plug);
+  // In the vehicle the harness splits: the conductor takes the umbilical's
+  // leg and the avionics' leg, and no other.
+  await enter(page,'plant/VEHICLE');await view(page,'layout');
+  const legs=await page.locator('#canvas [data-run="plant/VEHICLE/W-VEH-1"] path.carrier-casing').evaluateAll(paths=>
+    paths.map(path=>({leg:path.dataset.leg+'>'+path.dataset.legTo,carrying:path.classList.contains('carrying')})));
+  const carrying=legs.filter(one=>one.carrying);
+  assert(carrying.length>=1&&carrying.length<legs.length,JSON.stringify(legs));
+  assert.equal(carrying.length,2,JSON.stringify(legs));
+  assert((await traced()).length>0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a cabinet\'s layout shows each face of its enclosure beside the plate, with what is on it',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/STATION/CAB-1');

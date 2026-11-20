@@ -371,6 +371,11 @@ pub fn derive(
         let own: Vec<&Conductor> = (conductors.iter())
             .filter(|c| within(&c.owner, &run.path))
             .collect();
+        // The ends in a housing that leaves at an io are that open leg's
+        // ends, so the conductors it carries out of the system are known.
+        let leaving: BTreeMap<&str, &str> = (leaves.iter())
+            .map(|(io, own)| (own.as_str(), io.as_str()))
+            .collect();
         for conductor in &own {
             for end in conductor.ends() {
                 let key = end.key(&conductor.id);
@@ -384,6 +389,8 @@ pub fn derive(
                                 .entry((on.clone(), Some(connector.clone()), None))
                                 .or_default()
                                 .push(key);
+                        } else if let Some(io) = leaving.get(*instance) {
+                            open.entry((*io).to_owned()).or_default().push(key);
                         } else if !within(instance, &run.path) {
                             land_port(&mut lands, &mut lost, &place, &run.path, port, key);
                         }
