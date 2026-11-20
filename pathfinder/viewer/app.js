@@ -130,6 +130,14 @@
     renderDetail(); renderCanvas();
   }
   const drawnOpen = path => PF.drawnOpen(drawingIndex(), path, opened);
+  // Close all: every module below the sheet is closed, the ones inside a
+  // closed module too, so opening one again shows it with nothing open.
+  function closeAll() {
+    for (const path of drawingIndex().instances.keys())
+      if (path.startsWith(`${scope}/`) && drawnOpen(path)) opened.set(path, false);
+    lastProjection = null;
+    renderDetail(); renderCanvas();
+  }
   // The shared context every panel reads. Nothing here is a copy: a getter
   // returns the one piece of state the shell owns, so a drawing and the
   // inspector can never disagree about what is selected.
@@ -584,6 +592,10 @@
     if (restore) document.querySelector(
       `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
     $("zoom").classList.toggle("idle", isReportView());
+    // Close all keeps its place beside zoom; it can be pressed while the
+    // sheet shows a module open.
+    $("frames").classList.toggle("idle", view !== "schematic");
+    $("close-all").disabled = view !== "schematic" || !viewProjection().frames?.length;
   }
   async function renderCanvas() {
     const ticket = ++generation;
@@ -632,6 +644,7 @@
   $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
   $("zoom-out").addEventListener("click",()=>zoomTo(shownZoom/1.25));
   $("fit").addEventListener("click",() => fitToView());
+  $("close-all").addEventListener("click", closeAll);
   // The drawing is browsed the way any graphical canvas is: the wheel zooms
   // about the pointer, and a right drag pans, so a large sheet never needs a
   // scrollbar and the left button stays free to select. Scrollbars stay

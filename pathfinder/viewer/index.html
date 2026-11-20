@@ -301,6 +301,7 @@
     .toolbar-choice + .toolbar-choice,.zoom button + button { border-left:1px solid var(--line); }
     .toolbar-choice:hover,.zoom button:hover { color:var(--ink); background:var(--hover); }
     .toolbar-choice[aria-pressed=true],.toolbar-choice[aria-pressed=true]:hover { color:var(--paper); background:var(--ink); font-weight:600; }
+    .zoom button:disabled,.zoom button:disabled:hover { color:var(--muted); background:transparent; opacity:.55; cursor:default; }
     .zoom button { min-width:44px; padding:0 12px; font-size:12px; }
     /* A choice is as wide pressed as not: its bold label's room is kept by an
        unseen copy, so pressing one moves no other control. */
@@ -863,6 +864,7 @@
         <nav id="breadcrumb" aria-label="Scope"></nav>
         <span id="view-choices" class="switch" role="group" aria-label="View"></span>
         <span id="domain-choices" class="switch" role="group" aria-label="Domain" hidden></span>
+        <span id="frames" class="zoom"><button id="close-all" title="Close every module drawn open on this sheet">Close all</button></span>
         <span id="zoom" class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></span>
       </div>
       <div class="drawing" data-region="drawing">

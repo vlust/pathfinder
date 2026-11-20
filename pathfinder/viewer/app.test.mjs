@@ -208,7 +208,7 @@ test('each of the five regions holds only what its row allows',async()=>{
   const children=region=>page.locator(`[data-region="${region}"]`).evaluate(node=>
     [...node.children].filter(one=>!one.hidden).map(one=>one.id));
   assert.deepEqual(await children('tree'),['search','results','tree-scroll']);
-  assert.deepEqual(await children('toolbar'),['breadcrumb','view-choices','domain-choices','zoom']);
+  assert.deepEqual(await children('toolbar'),['breadcrumb','view-choices','domain-choices','frames','zoom']);
   assert.deepEqual(await children('drawing'),['components']);
   assert.deepEqual(await page.locator('[data-region="bottom"]').evaluate(node=>[...node.children].map(one=>one.id)),
     ['followed','finding-counts','freshness','theme']);
@@ -1571,19 +1571,18 @@ test('drawings show individual conductors, and a click on a conductor selects it
   const label=text=>page.locator('#canvas text.edge-label').filter({hasText:text}).first();
   await enter(page,'plant/W-FIELD-1');
   assert.equal(await page.locator('#canvas g[data-edge-id]').count(),24,'the mates in, and each conductor into its cable and out to the leads');
-  const labels=await page.locator('#canvas text.edge-label').allTextContents();
-  assert.deepEqual(labels,Array(8).fill('mated'),'a conductor\'s line needs no label: its cable\'s box names it');
+  assert.equal(await page.locator('#canvas text.edge-label').count(),0,'neither a mate nor a conductor is labelled: its look says what it is');
   assert.equal(await page.locator('#canvas g[data-instance="plant/W-FIELD-1/X1"] rect.socket').count(),16);
   // A conductor's row selects that conductor, and highlights its node.
   await page.locator('#canvas rect.cable-row-hit[data-conductor="plant/W-FIELD-1/connection:W1.7"]').dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),'connections:plant/W-FIELD-1/connection:W1.7');
   assert.equal(await page.locator('#canvas').getAttribute('data-following'),'true');
   assert(await page.locator('#canvas path.edge.selected,#canvas .wire-paint.selected').count()>0,'the selected conductor is marked');
-  // Terminals keep two named connections at one node.
+  // Terminals keep two connections at one node, each its own line, named on hover.
   await enter(page,'plant/CAB-1');
-  const wires=await page.locator('#canvas text.edge-label').allTextContents();
-  assert(wires.includes('back.rtd1_p')&&wires.includes('card.rtd1_p'),`${wires}`);
-  assert(!wires.some(text=>/Field/.test(text)),'interface names never label a line');
+  const wires=await page.locator('#canvas g[data-edge-id] > title').allTextContents();
+  assert(wires.some(text=>text.startsWith('back.rtd1_p'))&&wires.some(text=>text.startsWith('card.rtd1_p')),`${wires}`);
+  assert(!(await page.locator('#canvas text.edge-label').allTextContents()).some(text=>/Field/.test(text)),'interface names never label a line');
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -1610,9 +1609,9 @@ test('parent net tags mark the node they carry, and a box is focused by a stroke
     return {horizontal:Math.abs(a.y-b.y)<.01,straight:Math.abs(path.getTotalLength()-Math.abs(a.x-b.x))<.01};
   }));
   assert(associations.length>0 && associations.every(edge=>edge.horizontal&&edge.straight),'each association runs straight from its actual pin');
-  const labels=await page.locator('#canvas .edge-label').allTextContents();
-  assert(labels.length && labels.every(text=>/^W\d+\/\d$/.test(text)),
-    `each line names the conductor it is, and the net is named once at the tag: ${labels}`);
+  assert.equal(await page.locator('#canvas .edge-label').count(),0,'the net is named once, at the tag');
+  const titles=await page.locator('#canvas g[data-edge-id] > title').allTextContents();
+  assert(titles.length && titles.every(text=>/^W\d+\/\d/.test(text)),`each line names the conductor it is on hover: ${titles}`);
   assert(await page.evaluate(()=>{
     const canvas=document.getElementById('canvas').getBoundingClientRect();
     const hardware=[...document.querySelectorAll('#canvas rect.box')].map(box=>box.getBoundingClientRect());
@@ -2536,11 +2535,12 @@ test('the overview names each line by what is built and each port by its part, n
   const labels=await page.locator('#canvas .edge-label').allTextContents();
   // The field harness's plug is mated to the cabinet's X10, and the cabinet's
   // X11 to the umbilical; the harness's conductors leave it as lines named
-  // by what they are, and its cable is drawn inside it.
-  assert.equal(labels.filter(label=>label==='mated').length,10);
+  // by what they are on hover, and its cable is drawn inside it.
+  assert(!labels.includes('mated'),'a mate is said by its dashes');
   assert.equal(await page.locator('#canvas g[data-instance="cable:plant/STATION/W-FLD-1/W1"]').count(),0);
-  assert(labels.includes('W1/1')&&labels.includes('W1/4'),'a harness conductor is named on its line');
-  assert(!labels.some(label=>/connections|Loop420|Umbilical/.test(label)));
+  const titles=await page.locator('#canvas g[data-edge-id] > title').allTextContents();
+  assert(titles.some(t=>t.startsWith('W1/1'))&&titles.some(t=>t.startsWith('W1/4')),'a harness conductor is named on its line');
+  assert(!labels.some(label=>/W1\/|connections|Loop420|Umbilical/.test(label)));
   const harness=await page.locator('[data-instance="plant/STATION/W-FLD-1"] .socket-label').allTextContents();
   const skid=await page.locator('[data-instance="plant/STATION/SKID-1"] .socket-label').allTextContents();
   assert(harness.includes('X1:face.1')&&skid.includes('JB-1/X1.1:1'),'a pin is named by the part and pin it is');
@@ -2697,7 +2697,7 @@ test('a part shows one face at a time, and the switcher changes the picture and 
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('the overview draws one line per connection, labelled with its designator, and its colour is the line\'s',async()=>{
+test('the overview draws one line per connection, named by its designator on hover, and its colour is the line\'s',async()=>{
   const {page,errors}=await open('methalox');
   // The station's sheet, where the field harness's conductors are lines.
   await enter(page,'plant/STATION');
@@ -2727,7 +2727,7 @@ test('the overview draws one line per connection, labelled with its designator, 
     assert.doesNotMatch(label,/ · /,`${label} says no colour`);
     for (const shown of line.labels) assert(label.startsWith(shown.replace(/…$/,'')),`${shown} is the line's label`);
   }
-  assert(lines.some(line=>line.labels.length),'labels are drawn on the lines');
+  assert(lines.every(line=>!line.labels.length),'no words on a line of a conductor or a mate');
   // A conductor of a cable is clicked where it is drawn, and selected.
   await page.locator('#canvas g[data-connections="plant/STATION/W-FLD-1/connection:W1.1"] .edge-hit').first().dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),'connections:plant/STATION/W-FLD-1/connection:W1.1');
@@ -3294,13 +3294,25 @@ test('any module opens in place, an assembly too, from its box or from its sideb
   // The sheet in scope is not opened in place on itself.
   await pick(page,'plant');
   assert.equal(await page.locator('#identity [data-frame-toggle]').count(),0);
+  // Close all closes every module open on the sheet, and is idle when none is.
+  const closeAll=page.locator('#close-all');
+  assert.equal(await closeAll.isDisabled(),false,'the station is still open');
+  await page.locator('#canvas [data-frame-toggle="plant/VEHICLE"]').click();await ready(page);
+  await closeAll.click();await ready(page);
+  assert.equal(await page.locator('#canvas g[data-frame]').count(),0,'nothing is drawn open');
+  assert.equal(await closeAll.isDisabled(),true);
+  // A module inside one that was open is closed too.
+  await page.locator('#canvas [data-frame-toggle="plant/VEHICLE"]').click();await ready(page);
+  assert.deepEqual(await page.locator('#canvas g[data-frame]').evaluateAll(gs=>gs.map(g=>g.dataset.frame)),['plant/VEHICLE']);
   assert.deepEqual(errors,[]);await page.close();
 });
 
 test('clicking a frame selects its module, which the sidebar and the tree show as any module',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/VEHICLE');
-  const head=await page.locator('#canvas g[data-frame="plant/VEHICLE/BAT-1"] rect.frame').boundingBox();
+  const frame=page.locator('#canvas g[data-frame="plant/VEHICLE/BAT-1"] rect.frame');
+  await frame.scrollIntoViewIfNeeded();
+  const head=await frame.boundingBox();
   await page.mouse.click(head.x+head.width-6,head.y+6);await ready(page);
   assert.equal(await selectedPath(page),'plant/VEHICLE/BAT-1');
   assert.deepEqual(await page.locator('#tab-panel table:first-of-type thead th').allTextContents(),['Io','Connection','To']);
