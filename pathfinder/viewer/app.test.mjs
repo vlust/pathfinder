@@ -3323,6 +3323,30 @@ test('the page lists what pf library lists, and a type used here says how often'
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a type a function made is listed by the name its type gives, a search narrows the list, and the type stays in view',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'library');
+  const made=page.locator('#report [data-library-type="d38999.D38999_26FC98SA"]');
+  assert.match(await made.textContent(),/D38999_26FC98SA.*component.*used 1×/);
+  // The list and the type scroll apart: a type far down the list is shown at the top.
+  await made.click();await ready(page);
+  const detail=page.locator('#report [data-library-detail="d38999.D38999_26FC98SA"]');
+  assert((await detail.locator('h2').boundingBox()).y<120,'the type is at the top, not where the list was scrolled');
+  assert.deepEqual(await detail.locator('[data-library-table="ports-electrical"] tbody td:first-child').first().textContent(),'back.A');
+  // A family is a function a sheet calls, listed with its doc.
+  assert.match(await page.locator('#report [data-library-type$="#D38999"]').textContent(),/function/);
+  await page.locator('#report .library-search').fill('heavycon');
+  const shown=await page.locator('#report [data-library-type]').evaluateAll(rows=>rows.filter(row=>row.offsetParent).map(row=>row.dataset.libraryType));
+  assert(shown.length>0 && shown.every(key=>/heavycon/i.test(key)||/HEAVYCON/.test(key)||key.includes('heavycon')),shown.join(' '));
+  assert(shown.some(key=>key.startsWith('phoenix.HEAVYCON')),'the configured connectors the design uses');
+  // The row's text stays readable where the pointer is.
+  const row=page.locator('#report [data-library-type]').filter({visible:true}).first();await row.hover();
+  const [ink,background]=await row.evaluate(node=>[getComputedStyle(node).color,getComputedStyle(node).backgroundColor]);
+  assert.notEqual(ink,background);
+  assert.equal(await row.evaluate(node=>getComputedStyle(node).textTransform),'none');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('one click on a selected part\'s type opens it in the Library view',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/STATION/CAB-1/X1.1');

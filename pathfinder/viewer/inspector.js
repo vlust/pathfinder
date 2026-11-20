@@ -188,7 +188,7 @@ const PFInspector = (() => {
   // in the Library view with one click.
   function typeLink(ctx, record) {
     const key = record?.type;
-    if (!key || !PFLibrary.known(key)) return;
+    if (!key || !PFLibrary.known(key, ctx.merged)) return;
     const line = $("identity").querySelector('[data-line="type"]');
     const link = button(line.textContent || key, () => ctx.openLibrary(key), "link identity-type");
     link.dataset.libraryOpen = key; link.title = `${key} in the Library`;
