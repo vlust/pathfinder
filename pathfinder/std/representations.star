@@ -65,10 +65,10 @@ def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
 
 def terminal_face(name, ports, size, columns = 2, label = "Connection level",
                   radius = None, source = None, doc = None, prefix = "", span = (0.0, 1.0),
-                  bridge = None, leds = 0):
+                  bridge = None, leds = 0, fuse = None):
     """The one face of a terminal block or a terminal: the points a wire lands
-    on, as numbered, each drawn as its clamp, the opening the conductor
-    enters and the release above it.
+    on, as numbered, each drawn as its clamp: the round opening the
+    conductor enters and the rectangular release above it.
 
     A terminal has no mating face to mirror, so this is drawn as it is read.
     How a part numbers its points is the part's claim, not the grid's. `size`
@@ -91,6 +91,8 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
       bridge: where a block's bridge or jumper slot is, as a share of the
         height, drawn across the block.
       leds: how many status LEDs the front shows above the points.
+      fuse: where a fuse terminal's carrier is, `(top, bottom)` as shares of
+        the height, drawn with the cartridge it holds.
 
     Examples:
 
@@ -109,16 +111,32 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     top, bottom = span[0] * height, span[1] * height
     rows = (len(ports) + columns - 1) // columns
     cell_w, cell_h = width / columns, (bottom - top) / rows
-    r = radius if radius != None else min(cell_w * 0.32, cell_h * 0.2)
-    placed = [(point, cell_w * (i % columns + 0.5), top + cell_h * (i // columns + 0.62))
-              for i, point in enumerate(ports)]
+    if fuse != None:
+        # A fuse terminal's two points stand at its ends, outside the carrier.
+        if len(ports) != 2 or columns != 1:
+            fail("a fuse terminal's face has two points, one above the carrier and one below")
+        placed = [(ports[0], width / 2, top + (fuse[0] * height - top) * 0.62),
+                  (ports[1], width / 2, fuse[1] * height + (bottom - fuse[1] * height) * 0.62)]
+        cell_h = min(fuse[0] * height - top, bottom - fuse[1] * height)
+    else:
+        placed = [(point, cell_w * (i % columns + 0.5), top + cell_h * (i // columns + 0.62))
+                  for i, point in enumerate(ports)]
+    r = radius if radius != None else min(cell_w * 0.3, cell_h * 0.16)
     draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}]
-    # Each clamp: the opening its conductor enters, and the release above it.
+    # Each clamp: the round opening its conductor enters, and the release
+    # above it, which a screwdriver pushes.
     for _, x, y in placed:
-        draw.append(_rect(x - r, y - r * 1.3, 2 * r, 2.6 * r))
-        draw.append(_rect(x - r * 0.7, y - r * 1.3 - cell_h * 0.32, 1.4 * r, cell_h * 0.2))
+        draw.append(_circle(x, y, r))
+        draw.append(_rect(x - r * 0.75, y - r - cell_h * 0.34, 1.5 * r, cell_h * 0.24))
     if bridge != None:
         draw.append(_rect(width * 0.18, bridge * height - 0.6, width * 0.64, 1.2))
+    if fuse != None:
+        # The carrier, and the 5 x 20 cartridge in it, lengthways.
+        f0, f1 = fuse[0] * height, fuse[1] * height
+        draw.append({"d": _rect(width * 0.06, f0, width * 0.88, f1 - f0), "fill": "surface"})
+        cartridge = min(20.0, (f1 - f0) * 0.8)
+        draw.append(_rounded(width / 2 - min(2.5, width * 0.4), (f0 + f1) / 2 - cartridge / 2,
+                             2 * min(2.5, width * 0.4), cartridge, min(1.0, width * 0.15)))
     for n in range(leds):
         column, row = n % 2, n // 2
         draw.append(_circle(width * (0.3 + 0.4 * column), height * 0.05 + row * min(3.0, top / 6),
@@ -127,8 +145,7 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
         "%s.connection" % name, kind = "wire-entry", label = label, units = "mm",
         size = (width, height),
         draw = draw,
-        regions = {point: {"port": prefix + point, "label": point,
-                           "rect": (x - r, y - r * 1.3, 2 * r, 2.6 * r)}
+        regions = {point: {"port": prefix + point, "label": point, "circle": (x, y, r)}
                    for point, x, y in placed},
         landmarks = {"first": {"label": "Terminal point %s" % ports[0],
                                "at": (placed[0][1], placed[0][2])}},

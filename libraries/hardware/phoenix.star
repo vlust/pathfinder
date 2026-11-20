@@ -196,6 +196,13 @@ PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
     landing = {"p1": _HESI_POINT, "p2": _HESI_POINT},
+    # Its front: a push-in point at each end and the hinged fuse carrier
+    # between them, the 5 x 20 cartridge lengthways in it. Drawn inside the
+    # page's outline; the page states no positions.
+    representations = [terminal_face("phoenix.PT_4_HESI_5X20", ["1", "2"], (6.2, 55.9), columns = 1,
+        label = "Front", fuse = (0.3, 0.7),
+        source = _HESI + "; the points are drawn at the ends and the carrier between them inside the " +
+                 "stated outline; the page states no positions")],
     doc = """Fuse terminal block for a 5 x 20 mm glass or ceramic fuse, push-in, 4 mm², black.
 
     Its two points are joined through the fuse, as shipped with one fitted, so
@@ -336,30 +343,39 @@ CLIPFIX_35 = Part(kind = "end-bracket", manufacturer = "Phoenix Contact", mpn = 
 # Source: https://www.phoenixcontact.com/en-pc/products/battery-charger-quint4-charger-1ac-24dc-10-2907990
 # Input 100 to 240 V AC; output 24 V DC nominal, set 19.2 to 28.6 V DC, 10 A,
 # charging voltage max. 32 V DC, for VRLA, VRLA-WTR and LiFePO4 batteries of
-# 7 to 300 Ah, IU charge curve. Screw connection, 0.2 to 2.5 mm². The page
-# names its signals (UIn OK, Bat.-Voltage OK, Alarm, SGnd) and gives no
-# terminal markings and no housing dimensions, so the type declares its
-# power points by their function and states no size.
+# 7 to 300 Ah, IU charge curve. Screw connection, 0.2 to 2.5 mm², stripped
+# 6.5 mm. 60 x 130 x 126 mm (read 20 Nov 2026; on 19 Nov the page answered
+# 403). The page names its signals (UIn OK, Bat.-Voltage OK, Alarm, SGnd)
+# and gives no terminal markings, so the type declares its power points by
+# their function.
 _CHARGER = _page("battery-charger-quint4-charger-1ac-24dc-10-2907990")
-_CHARGER_POINT = Landing(gauge = [(mm2(0.2), mm2(2.5))], insulation = UNLIMITED,
+_CHARGER_POINT = Landing(gauge = [(mm2(0.2), mm2(2.5))], insulation = UNLIMITED, strip = (mm(6.5), mm(6.5)),
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
              Form(Bare, stranding = "fine")],
     source = _CHARGER)
 QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
     pins = {"L": "L", "N": "N", "PE": "PE", "bat_p": "Bat +", "bat_n": "Bat -"},
     part = Part(kind = "battery-charger", manufacturer = "Phoenix Contact", mpn = "2907990",
-        designation = "QUINT4-CHARGER/1AC/24DC/10", output = "19.2 to 28.6 V DC, 10 A", datasheet = _CHARGER),
+        designation = "QUINT4-CHARGER/1AC/24DC/10", output = "19.2 to 28.6 V DC, 10 A",
+        width = mm(60), height = mm(130), depth = mm(126), datasheet = _CHARGER),
     datasheet = _CHARGER,
     landing = {pin: _CHARGER_POINT for pin in ["L", "N", "PE", "bat_p", "bat_n"]},
     doc = """Battery charger, 1-phase input, 24 V DC nominal, 10 A, IU curve, 7 to 300 Ah.
 
     The output is set from 19.2 to 28.6 V DC; the page states a charging
-    voltage of at most 32 V DC. It states no terminal markings and no
-    dimensions: its points are named by what they carry, and a layout
-    cannot know how much rail it takes.
+    voltage of at most 32 V DC. It states no terminal markings: its points
+    are named by what they carry.
     """)
 
+# Source: https://www.phoenixcontact.com/en-pc/products/mounting-plate-ae-mp-sh-600x600-0161988
+# The mounting plate the 600 x 600 enclosures list: 544 x 544 mm, 2 mm thick,
+# fixed at four 8.5 mm holes 530 mm apart.
+AE_MP_SH_600X600 = Part(kind = "mounting-plate", manufacturer = "Phoenix Contact", mpn = "0161988",
+    designation = "AE MP SH 600X600", width = mm(544), height = mm(544), thickness = mm(2),
+    datasheet = _page("mounting-plate-ae-mp-sh-600x600-0161988"))
+
 # Source: https://www.phoenixcontact.com/en-pc/products/junction-box-c-s6-a-600x600x210-0899105
+# The enclosure's scope of supply includes its mounting panel, the plate above.
 # Stainless steel 316L, 600 x 600 x 210 mm, IP66, with a door (quarter turn
 # lock), a mounting panel and external M12 grounding bolts. The page states
 # no mounting panel size and no wall thickness beyond "max. material
@@ -367,7 +383,7 @@ QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
 C_S6_A_600X600X210 = Part(kind = "enclosure", manufacturer = "Phoenix Contact", mpn = "0899105",
     designation = "C S6 A 600X600X210", material = "stainless steel 316L", protection = "IP66",
     width = mm(600), height = mm(600), depth = mm(210), door = "hinged, quarter turn lock",
-    mounting_panel = "included; size not stated", datasheet = _page("junction-box-c-s6-a-600x600x210-0899105"))
+    mounting_panel = AE_MP_SH_600X600, datasheet = _page("junction-box-c-s6-a-600x600x210-0899105"))
 
 # Source: https://www.phoenixcontact.com/en-pc/products/cable-gland-g-ins-m20-s68n-pnes-bk-1411133
 # M20 x 1.5, hole 20.1 to 20.2 mm, cable 6 to 12 mm, IP66/IP68, PA, wrench 24 mm.
@@ -378,7 +394,9 @@ G_INS_M20 = Part(kind = "cable-gland", manufacturer = "Phoenix Contact", mpn = "
 
 # The PHT22 operators: push-in, 0.5 to 2.5 mm² rigid, 0.5 to 1.5 mm² flexible,
 # two of one size in a twin ferrule 0.5 to 1.5 mm² (the lamp) or 2.5 mm²
-# (the button), stripped 8 mm; panel mounting in a 22.3 mm hole.
+# (the button), stripped 8 mm; panel mounting in a 22.3 mm hole. On the door
+# each is its round 30 mm front ring, as the product photo shows; the
+# button's 46 mm height is its contact block behind.
 def _pht22_point(url, twin):
     return Landing(gauge = [(mm2(0.5), mm2(2.5))], insulation = UNLIMITED, strip = (mm(8), mm(8)),
         forms = [Form(Bare, stranding = "solid"),
@@ -392,7 +410,7 @@ PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
     pins = {"a": "13", "b": "14"},
     part = Part(kind = "push-button", manufacturer = "Phoenix Contact", mpn = "1108217",
         designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO",
-        width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), datasheet = _BUTTON),
+        width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
     datasheet = _BUTTON,
     landing = {"a": _pht22_point(_BUTTON, mm2(2.5)), "b": _pht22_point(_BUTTON, mm2(2.5))},
     doc = """Flat push button, green, momentary, one normally open contact, push-in, IP66.
@@ -408,7 +426,7 @@ PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
     pins = {"a": "X1", "b": "X2"},
     part = Part(kind = "indicator-light", manufacturer = "Phoenix Contact", mpn = "1109037",
         designation = "PHT22-PL-GN", colour = "green", current = "25 mA max.",
-        width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), datasheet = _LAMP),
+        width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _LAMP),
     datasheet = _LAMP,
     landing = {"a": _pht22_point(_LAMP, mm2(1.5)), "b": _pht22_point(_LAMP, mm2(1.5))},
     doc = """LED indicator light, green, two connections, push-in, IP66; 25 mA at most.

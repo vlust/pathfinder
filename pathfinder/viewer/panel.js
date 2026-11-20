@@ -242,7 +242,8 @@ const PFPanel = (() => {
           width: item.width * SCALE, height: item.height * SCALE};
         const instance = !item.part && merged.instances.get(item.id);
         const label = instance ? localName(item.id) : partName(item.part);
-        const rect = svg("rect", {...box, rx: 0, "data-on-face": item.id,
+        // A round front, a push button's ring, is drawn round.
+        const rect = svg("rect", {...box, rx: item.round ? box.width / 2 : 0, "data-on-face": item.id,
           class: `box panel-part ${tint(item.part || instance?.aspects?.part)} ${item.nominal ? "unsized" : ""} ` +
             (instance ? `${ctx.mark("instances", item.id)} ${chosen("instances", item.id) ? "selected" : ""}` : "")});
         if (instance) activate(rect, () => ctx.pick("instances", item.id));

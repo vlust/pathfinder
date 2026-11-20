@@ -482,6 +482,70 @@ fn nearest(duct: &DuctUse, p: [f64; 2]) -> [f64; 2] {
     [duct.from[0] + t * d[0], duct.from[1] + t * d[1]]
 }
 
+/// Where two ducts meet: the point on both centre lines, if each reaches it.
+fn joint(a: &DuctUse, b: &DuctUse) -> Option<[f64; 2]> {
+    let p = nearest(a, nearest(b, a.from));
+    let q = nearest(b, p);
+    (along(p, q) < 1e-6).then_some(p).or_else(|| {
+        // Two ducts at right angles meet where their lines cross.
+        let (h, v) = if a.from[1] == a.to[1] { (a, b) } else { (b, a) };
+        let cross = [v.from[0], h.from[1]];
+        (along(nearest(h, cross), cross) < 1e-6 && along(nearest(v, cross), cross) < 1e-6).then_some(cross)
+    })
+}
+
+/// The shortest way from `a` to `b` through the ducts: into the duct
+/// nearest to where it leaves, along ducts and across their joints, and out
+/// at the duct nearest to where it arrives. None without ducts.
+fn ducted(ducts: &BTreeMap<String, DuctUse>, a: [f64; 2], b: [f64; 2]) -> Option<f64> {
+    let ducts: Vec<&DuctUse> = ducts.values().collect();
+    if ducts.is_empty() {
+        return None;
+    }
+    // The points a route can turn at, each on the ducts it lies on: every
+    // joint, and each end's nearest point on every duct.
+    let mut points: Vec<([f64; 2], Vec<usize>)> = vec![];
+    for (i, x) in ducts.iter().enumerate() {
+        for (j, y) in ducts.iter().enumerate().skip(i + 1) {
+            if let Some(at) = joint(x, y) {
+                points.push((at, vec![i, j]));
+            }
+        }
+    }
+    let first = points.len();
+    for (i, duct) in ducts.iter().enumerate() {
+        points.push((nearest(duct, a), vec![i]));
+    }
+    let last = points.len();
+    for (i, duct) in ducts.iter().enumerate() {
+        points.push((nearest(duct, b), vec![i]));
+    }
+    // From every entry point, the least distance to every point, moving
+    // only along a duct both points are on.
+    let mut best = vec![f64::INFINITY; points.len()];
+    let mut done = vec![false; points.len()];
+    for k in first..last {
+        best[k] = along(a, points[k].0);
+    }
+    while let Some(k) = (0..points.len())
+        .filter(|&k| !done[k] && best[k].is_finite())
+        .min_by(|&x, &y| best[x].total_cmp(&best[y]))
+    {
+        done[k] = true;
+        for m in 0..points.len() {
+            if !done[m] && points[k].1.iter().any(|d| points[m].1.contains(d)) {
+                let through = best[k] + along(points[k].0, points[m].0);
+                if through < best[m] {
+                    best[m] = through;
+                }
+            }
+        }
+    }
+    (last..points.len())
+        .map(|k| best[k] + along(points[k].0, b))
+        .min_by(f64::total_cmp)
+}
+
 /// A rectangle on the panel, as left, top, right, bottom.
 type Rect = [f64; 4];
 
@@ -1038,9 +1102,14 @@ pub fn arrange(
                 }
             }
         }
+        // Two ducts that join meet on purpose.
+        let joined = |a: &str, b: &str| {
+            let duct = |name: &str| name.strip_prefix("duct ").and_then(|id| ducts.get(id));
+            duct(a).zip(duct(b)).is_some_and(|(x, y)| joint(x, y).is_some())
+        };
         for (i, (a, ra, _)) in fixed.iter().enumerate() {
             for (b, rb, _) in &fixed[i + 1..] {
-                if overlap(ra, rb) {
+                if overlap(ra, rb) && !joined(a, b) {
                     clashes.push(format!("{a} and {b}"));
                 }
             }
@@ -1183,16 +1252,10 @@ pub fn arrange(
                 (Some(pa), Some(pb)) => {
                     let direct = along(pa.at, pb.at);
                     let shared = pa.rail.is_some() && pa.rail == pb.rail;
-                    let ducted = (ducts.values())
-                        .map(|duct| {
-                            let (enter, leave) = (nearest(duct, pa.at), nearest(duct, pb.at));
-                            along(pa.at, enter) + along(enter, leave) + along(leave, pb.at)
-                        })
-                        .min_by(f64::total_cmp);
                     if shared {
                         direct
                     } else {
-                        ducted.unwrap_or(direct)
+                        ducted(&ducts, pa.at, pb.at).unwrap_or(direct)
                     }
                 }
                 // To a part on a face: along the enclosure's three axes.

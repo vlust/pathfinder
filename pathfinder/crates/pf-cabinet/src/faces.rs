@@ -10,7 +10,8 @@
 //! the drawing shows by how much.
 //!
 //! A part's outline on a face is its part's `front` where it states one, a
-//! connector housing's flange, else its `width` and `height`.
+//! connector housing's flange or, a length alone, the diameter of a round
+//! front such as a push button's ring; else its `width` and `height`.
 //!
 //! A wire from the plate to a part on a face covers the distance along the
 //! enclosure's three axes: the plate is the back of the enclosure, the door
@@ -43,6 +44,9 @@ pub struct OnFace {
     /// Its outline is not stated, and is drawn at a nominal size.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub nominal: bool,
+    /// Its front is round, `width` across.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub round: bool,
 }
 
 /// One face: its size and what is on it.
@@ -99,6 +103,9 @@ fn millimetres(value: Option<&Value>) -> Option<f64> {
 fn outline(part: &Value) -> Option<(f64, f64)> {
     if let Some([w, h]) = part.get("front").and_then(Value::as_array).map(|v| &v[..]) {
         return Some((millimetres(Some(w))?, millimetres(Some(h))?));
+    }
+    if let Some(d) = millimetres(part.get("front")) {
+        return Some((d, d));
     }
     Some((
         millimetres(part.get("width"))?,
@@ -162,7 +169,7 @@ pub fn enclosure(
             let mut tallest: f64 = 0.0;
             let mut placed = vec![];
             for (n, item) in row.iter().enumerate() {
-                let (id, part, outline) = match item {
+                let (id, gland, part) = match item {
                     Value::String(at) => {
                         let instance = index.instance(at);
                         let part = instance
@@ -175,23 +182,20 @@ pub fn enclosure(
                             .into_iter()
                             .flatten()
                             .filter_map(|f| f.get("part"))
-                            .find(|p| p.get("front").is_some())
-                            .and_then(outline);
-                        (
-                            at.clone(),
-                            None,
-                            fitted.or_else(|| part.as_ref().and_then(outline)),
-                        )
+                            .find(|p| p.get("front").is_some() && outline(p).is_some())
+                            .cloned();
+                        let shown = fitted.or(part);
+                        (at.clone(), None, shown)
                     }
                     other => {
                         let part = other.get("part").cloned().unwrap_or(Value::Null);
-                        (
-                            format!("{face}:{}.{}", r + 1, n + 1),
-                            Some(part.clone()),
-                            outline(&part),
-                        )
+                        (format!("{face}:{}.{}", r + 1, n + 1), Some(part.clone()), Some(part))
                     }
                 };
+                let round = part
+                    .as_ref()
+                    .is_some_and(|p| millimetres(p.get("front")).is_some());
+                let outline = part.as_ref().and_then(outline);
                 let nominal = outline.is_none();
                 let (w, h) = outline.unwrap_or((NOMINAL, NOMINAL));
                 if n > 0 {
@@ -199,11 +203,12 @@ pub fn enclosure(
                 }
                 placed.push(OnFace {
                     id,
-                    part,
+                    part: gland,
                     at: [x + w / 2.0, 0.0],
                     width: w,
                     height: h,
                     nominal,
+                    round,
                 });
                 x += w;
                 tallest = tallest.max(h);
