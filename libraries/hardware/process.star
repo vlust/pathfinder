@@ -79,5 +79,5 @@ Tube = ConductorType("hardware.Tube", domain = Line,
 Tee = ComponentType("hardware.Tee", ports = {"p1": "1", "p2": "2", "p3": "3"},
     attributes = {"pn": Attribute(bar, required = True), "dn": Attribute(DN, default = DN(6))},
     part = {"kind": "tee"}, part_attributes = {"dn": "dn", "pn": "pn"},
-    nets = [["1", "2", "3"]],
-    doc = "A three-way fitting: three branches on one connected volume.")
+    nets = [["1", "2", "3"]], draw = CONNECTION,
+    doc = "A three-way fitting: three branches on one connected volume, drawn as the lines meeting.")

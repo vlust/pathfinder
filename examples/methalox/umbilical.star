@@ -11,7 +11,8 @@ of its size at the vehicle. The two hoses beside it are the system's.
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_HLFD", "HC_B10_I_CT_M")
 load("@hardware/d38999.star", "D38999", "PLUG", "SOCKETS", "KEY_N", "A_15_97")
 load("@pf/harness.star", "Labels", "Section")
-load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20")
+load("@hardware/milspec.star", "M22759_16_16_2", "M22759_16_16_6", "M22759_16_20_4", "M22759_16_20_5",
+    "M22759_16_20_7", "M22759_16_20_8")
 load("@hardware/markers.star", "TMS_SCE_1_8")
 load("//lib/interfaces.star", "Umbilical")
 
@@ -20,12 +21,15 @@ vehicle = io(Umbilical)
 
 Presentation(kind = "umbilical", lens = ELECTRICAL)
 
-w1 = M22759_16_16("W1")
-w2 = M22759_16_16("W2")
-w3 = M22759_16_20("W3")
-w4 = M22759_16_20("W4")
-w5 = M22759_16_20("W5")
-w6 = M22759_16_20("W6")
+# Coloured by what each carries, as the vehicle harness is: the charge
+# positive red, its return blue, RS-485 A violet and B grey, the present
+# loop's feed yellow and its signal green.
+w1 = M22759_16_16_2("W1")
+w2 = M22759_16_16_6("W2")
+w3 = M22759_16_20_7("W3")
+w4 = M22759_16_20_8("W4")
+w5 = M22759_16_20_4("W5")
+w6 = M22759_16_20_5("W6")
 
 # --- Station end ---------------------------------------------------------------------------
 x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M,

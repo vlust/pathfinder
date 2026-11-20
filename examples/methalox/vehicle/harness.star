@@ -22,7 +22,9 @@ and a sealing plug.
 """
 load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "SOCKETS", "PINS", "KEY_N", "KEY_A", "KEY_B",
      "A_9_35", "A_9_98", "A_13_98", "A_15_97", "M85049_69_09N")
-load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20", "M22759_16_22", "M27500_22SB2T23", "M81824_1_1", "M81824_1_1_Y")
+load("@hardware/milspec.star", "M22759_16_16_2", "M22759_16_16_6", "M22759_16_20_2", "M22759_16_20_3",
+    "M22759_16_20_4", "M22759_16_20_6", "M22759_16_22_5",
+    "M27500_22SB2T23", "M81824_1_1", "M81824_1_1_Y")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("@pf/harness.star", "Breakout", "Labels", "Section")
 load("@hardware/sleeving.star", "PTN0_25", "PTN0_50")
@@ -53,38 +55,40 @@ umbilical = io(Umbilical)
 Presentation(kind = "vehicle harness", lens = ELECTRICAL)
 
 # --- The cables and wires ------------------------------------------------------
+# A wire's colour says what it carries: supply positive red, return blue, a
+# switched 24 V output orange, the present loop yellow, the ground lead green.
 # End a is at the tank or the battery, end b at the avionics. Each takes the
 # length its route along the sections below gives it; W1 states one, and is
 # checked against its route.
 w1 = M27500_22SB2T23("W1", length = mm(2600))
 w2 = M27500_22SB2T23("W2")
-w3 = M22759_16_20("W3")
-w4 = M22759_16_20("W4")
-w5 = M22759_16_20("W5")
-w6 = M22759_16_20("W6")
-w7 = M22759_16_20("W7")
+w3 = M22759_16_20_3("W3")
+w4 = M22759_16_20_6("W4")
+w5 = M22759_16_20_3("W5")
+w6 = M22759_16_20_6("W6")
+w7 = M22759_16_20_6("W7")
 w11 = M27500_22SB2T23("W11")
 w12 = M27500_22SB2T23("W12")
-w13 = M22759_16_20("W13")
-w14 = M22759_16_20("W14")
-w15 = M22759_16_20("W15")
-w16 = M22759_16_20("W16")
-w17 = M22759_16_20("W17")
+w13 = M22759_16_20_3("W13")
+w14 = M22759_16_20_6("W14")
+w15 = M22759_16_20_3("W15")
+w16 = M22759_16_20_6("W16")
+w17 = M22759_16_20_6("W17")
 # The bus and the contactor coil, battery box to avionics; the charge
 # current, umbilical plate to battery box; the RS-485 link, umbilical plate
 # to avionics; and the loop that tells the station the umbilical is mated,
 # a jumper in the plate's receptacle.
-w21 = M22759_16_20("W21")
-w22 = M22759_16_20("W22")
-w23 = M22759_16_16("W23")
-w24 = M22759_16_16("W24")
-w25 = M22759_16_20("W25")
-w26 = M22759_16_20("W26")
+w21 = M22759_16_20_2("W21")
+w22 = M22759_16_20_6("W22")
+w23 = M22759_16_16_2("W23")
+w24 = M22759_16_16_6("W24")
+w25 = M22759_16_20_3("W25")
+w26 = M22759_16_20_6("W26")
 w27 = M27500_22SB2T23("W27")
-w28 = M22759_16_20("W28", length = mm(150))
+w28 = M22759_16_20_4("W28", length = mm(150))
 # The RS-485 screen's ground lead, from its splice at the umbilical plate to
 # the structure's ground stud.
-w29 = M22759_16_22("W29")
+w29 = M22759_16_22_5("W29")
 
 # --- LOX tank ----------------------------------------------------------------------
 p4 = D38999("P4", style = PLUG, arrangement = A_9_35, contacts = SOCKETS, key = KEY_N, backshell = M85049_69_09N,

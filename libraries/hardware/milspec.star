@@ -3,7 +3,10 @@ the pages linked from each type state them.
 
 - M22759/16 wire: ETFE insulated, tinned copper, 600 V, 150 °C. Its
   stranding and finished diameter per gauge are Allied Wire & Cable's
-  pages (min and max O.D.); the colour is the order's, white, dash 9.
+  pages (min and max O.D.). The colour is the part number's last digit,
+  the MIL-STD-681 code: 0 black, 1 brown, 2 red, 3 orange, 4 yellow,
+  5 green, 6 blue, 7 violet, 8 grey, 9 white; `M22759_16_20_2` is
+  M22759/16-20-2, 20 AWG red.
 - M27500-22SB2T23: two M22759/32 22 AWG conductors, a tinned copper braid
   at 85 % coverage, an XL-ETFE jacket, 0.128 in max O.D. (Allied Wire &
   Cable; its conductors' 0.045 in max O.D. is that page's for M22759/32-22).
@@ -19,24 +22,61 @@ load("@pf/components.star", "ComponentType")
 load("@pf/harness.star", "CableType", "Conductor")
 load("@pf/specs.star", "Landing")
 load("@pf/terminations.star", "Crimp")
+load("@pf/colours.star", "colour_name")
 
 _AWC = "https://www.awcwire.com/product/"
 
-def _m22759_16(gauge, stranding, od):
-    url = _AWC + "m22759_16-%d" % gauge
-    return CableType("milspec.M22759_16_%d_9" % gauge,
-        conductors = {"1": Conductor("WH", awg(gauge), insulation = mm(od), stranding = "stranded")},
-        part = {"kind": "conductor", "standard": "SAE AS22759/16", "mpn": "M22759/16-%d-9" % gauge,
-                "stranding": stranding, "insulation": "ETFE", "datasheet": url},
-        datasheet = url,
-        doc = "M22759/16 wire, %d AWG, %s tinned copper, ETFE, white; %s mm max O.D." % (gauge, stranding, od))
+# The MIL-STD-681 colour code, the last digit of the part number.
+_COLOURS = ["BK", "BN", "RD", "OG", "YE", "GN", "BU", "VT", "GY", "WH"]
+_M22759_16 = {22: ("19/34", 1.37), 20: ("19/32", 1.57), 16: ("19/29", 2.06)}
 
-"""M22759/16-22-9: 22 AWG, 19/34, 1.37 mm max O.D. (0.054 in), white."""
-M22759_16_22 = _m22759_16(22, "19/34", 1.37)
-"""M22759/16-20-9: 20 AWG, 19/32, 1.57 mm max O.D. (0.062 in), white."""
-M22759_16_20 = _m22759_16(20, "19/32", 1.57)
-"""M22759/16-16-9: 16 AWG, 19/29, 2.06 mm max O.D. (0.081 in), white."""
-M22759_16_16 = _m22759_16(16, "19/29", 2.06)
+def _m22759_16(gauge, code):
+    stranding, od = _M22759_16[gauge]
+    colour = _COLOURS[code]
+    url = _AWC + "m22759_16-%d" % gauge
+    return CableType("milspec.M22759_16_%d_%d" % (gauge, code),
+        conductors = {"1": Conductor(colour, awg(gauge), insulation = mm(od), stranding = "stranded")},
+        part = {"kind": "conductor", "standard": "SAE AS22759/16", "mpn": "M22759/16-%d-%d" % (gauge, code),
+                "stranding": stranding, "insulation": "ETFE", "colour": colour, "datasheet": url},
+        datasheet = url,
+        doc = "M22759/16 wire, %d AWG, %s tinned copper, ETFE, %s; %s mm max O.D." % (
+            gauge, stranding, colour_name(colour), od))
+
+# M22759/16-22-n: 22 AWG, 19/34, 1.37 mm max O.D. (0.054 in), in each MIL-STD-681 colour.
+M22759_16_22_0 = _m22759_16(22, 0)
+M22759_16_22_1 = _m22759_16(22, 1)
+M22759_16_22_2 = _m22759_16(22, 2)
+M22759_16_22_3 = _m22759_16(22, 3)
+M22759_16_22_4 = _m22759_16(22, 4)
+M22759_16_22_5 = _m22759_16(22, 5)
+M22759_16_22_6 = _m22759_16(22, 6)
+M22759_16_22_7 = _m22759_16(22, 7)
+M22759_16_22_8 = _m22759_16(22, 8)
+M22759_16_22_9 = _m22759_16(22, 9)
+
+# M22759/16-20-n: 20 AWG, 19/32, 1.57 mm max O.D. (0.062 in), in each MIL-STD-681 colour.
+M22759_16_20_0 = _m22759_16(20, 0)
+M22759_16_20_1 = _m22759_16(20, 1)
+M22759_16_20_2 = _m22759_16(20, 2)
+M22759_16_20_3 = _m22759_16(20, 3)
+M22759_16_20_4 = _m22759_16(20, 4)
+M22759_16_20_5 = _m22759_16(20, 5)
+M22759_16_20_6 = _m22759_16(20, 6)
+M22759_16_20_7 = _m22759_16(20, 7)
+M22759_16_20_8 = _m22759_16(20, 8)
+M22759_16_20_9 = _m22759_16(20, 9)
+
+# M22759/16-16-n: 16 AWG, 19/29, 2.06 mm max O.D. (0.081 in), in each MIL-STD-681 colour.
+M22759_16_16_0 = _m22759_16(16, 0)
+M22759_16_16_1 = _m22759_16(16, 1)
+M22759_16_16_2 = _m22759_16(16, 2)
+M22759_16_16_3 = _m22759_16(16, 3)
+M22759_16_16_4 = _m22759_16(16, 4)
+M22759_16_16_5 = _m22759_16(16, 5)
+M22759_16_16_6 = _m22759_16(16, 6)
+M22759_16_16_7 = _m22759_16(16, 7)
+M22759_16_16_8 = _m22759_16(16, 8)
+M22759_16_16_9 = _m22759_16(16, 9)
 
 _M27500 = _AWC + "m27500-22sb2t23"
 

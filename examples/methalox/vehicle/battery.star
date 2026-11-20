@@ -18,7 +18,8 @@ harness that reaches it.
 """
 load("@hardware/battery.star", "LEV200_24V", "PC925")
 load("@hardware/d38999.star", "D38999", "WALL_MOUNT", "PINS", "KEY_N", "A_15_97")
-load("@hardware/milspec.star", "M22759_16_16", "M22759_16_20")
+load("@hardware/milspec.star", "M22759_16_16_2", "M22759_16_16_6", "M22759_16_16_9", "M22759_16_20_2",
+    "M22759_16_20_3", "M22759_16_20_6")
 load("//lib/interfaces.star", "BatteryAtBox")
 load("//lib/parts.star", "BusStud")
 
@@ -27,16 +28,19 @@ battery = io(BatteryAtBox)
 Presentation(kind = "battery box", draw = FRAME)
 
 # --- The conductors ----------------------------------------------------------------
-w1 = M22759_16_16("W1", length = mm(250))
-w2 = M22759_16_16("W2", length = mm(150))
-w3 = M22759_16_16("W3", length = mm(200))
-w4 = M22759_16_16("W4", length = mm(300))
-w5 = M22759_16_20("W5", length = mm(200))
-w6 = M22759_16_16("W6", length = mm(200))
-w7 = M22759_16_20("W7", length = mm(200))
-w8 = M22759_16_16("W8", length = mm(200))
-w9 = M22759_16_20("W9", length = mm(250))
-w10 = M22759_16_20("W10", length = mm(250))
+# Coloured by what they carry, as the vehicle's harnesses are: the positive
+# red, the return blue, the contactor's switched coil feed orange; the link
+# between the two batteries, which is neither, white.
+w1 = M22759_16_16_2("W1", length = mm(250))
+w2 = M22759_16_16_2("W2", length = mm(150))
+w3 = M22759_16_16_9("W3", length = mm(200))
+w4 = M22759_16_16_6("W4", length = mm(300))
+w5 = M22759_16_20_2("W5", length = mm(200))
+w6 = M22759_16_16_2("W6", length = mm(200))
+w7 = M22759_16_20_6("W7", length = mm(200))
+w8 = M22759_16_16_6("W8", length = mm(200))
+w9 = M22759_16_20_3("W9", length = mm(250))
+w10 = M22759_16_20_6("W10", length = mm(250))
 
 # --- The pack ----------------------------------------------------------------------
 bt1 = PC925("BT1", p = w1, n = w3, purpose = "pack, upper battery")
