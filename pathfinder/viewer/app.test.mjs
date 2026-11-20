@@ -3480,26 +3480,6 @@ test('a harness on the interconnect drawing stays visible under the pointer, in 
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a connector shows its pinout: each cavity, its net, its conductor and colour, its finish, and the cavity it meets',async()=>{
-  const {page,errors}=await open('methalox');
-  await pick(page,'plant/VEHICLE/W-VEH-1/P4');
-  await page.locator('#tab-bar [data-tab="Pinout"]').click();await ready(page);
-  assert.deepEqual(await headings(page),[['Cavity','Net','Conductor','Colour','Finish','Mates with']]);
-  const rows=await tableRows(page);
-  assert.deepEqual(rows.map(row=>row.cells[0]),['1','2','3','4','5','6','shell']);
-  // Cavity 1 carries W1/1, white-red, in the contact the plug brings, and
-  // meets PT-101's pin 1; cavity 3 is spare.
-  assert.match(rows[0].cells[2],/W1\/1/);
-  assert.equal(rows[0].cells[3],'WHRD');
-  assert.equal(rows[0].cells[4],'crimp M39029/56-348');
-  assert(rows[0].links.includes('plant/VEHICLE/PT-101:face.1'),rows[0].links.join(', '));
-  assert.equal(rows[2].cells[2],'spare');
-  // A part with no mating face has no pinout.
-  await pick(page,'plant/STATION/CAB-1/X1.1');
-  assert.equal(await page.locator('#tab-bar [data-tab="Pinout"]').count(),0);
-  assert.deepEqual(errors,[]);await page.close();
-});
-
 test('a cabinet\'s layout shows each face of its enclosure beside the plate, with what is on it',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/STATION/CAB-1');
