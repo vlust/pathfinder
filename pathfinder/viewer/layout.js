@@ -218,6 +218,7 @@ const PFLayout = (() => {
             ? {at: member.anchors.get(leg.ports[0]), outward: inUnit(member, member.shape.anchors.get(leg.ports[0])).outward}
             : member.cable;
           if (!point.at) return null;
+          if (point === member.cable) member.cabled = true;
           unit.ports.push({id, at: point.at, outward: point.outward});
           return {id, leg, unit: unit.id, member: member.path, anchor: point.at};
         }
@@ -437,7 +438,7 @@ const PFLayout = (() => {
     // Lines first, so the hardware they run between sits on top of them.
     // Where each line ends is kept, so the mark it ends at stands there.
     const routes = new Map((laid.edges || []).map(edge => [edge.id, edge]));
-    const ends = new Map(), backs = new Map();
+    const ends = new Map(), dirs = new Map();
     for (const line of plan.lines) {
       const run = line.run;
       const traced = tracedIn(ctx, run);
@@ -459,21 +460,22 @@ const PFLayout = (() => {
           if (stubs.has(from.id)) points.unshift(stubs.get(from.id));
           if (stubs.has(to.id)) points.push(stubs.get(to.id));
           ends.set(from.id, points[0]); ends.set(to.id, points.at(-1));
-          // Where a plug at a symbol stands: back along the line from the
-          // frame, clear of the symbol's caption.
-          const edgeOf = (list, stubbed) => back(stubbed ? list.slice(1) : list, PLUG_BACK);
-          backs.set(from.id, edgeOf(points, stubs.has(from.id)));
-          backs.set(to.id, edgeOf([...points].reverse(), stubs.has(to.id)));
+          // Which way the line arrives at each end, so a plug there lies along it.
+          dirs.set(from.id, arriving([...points].reverse())); dirs.set(to.id, arriving(points));
           const d = PFUI.roundedPath(points.map(([x, y]) => ({x, y})), run.kind === "harness" ? 14 : 8);
           const attrs = {d, "data-leg": key(from.leg), "data-leg-to": key(to.leg),
             "data-from": points[0].join(","), "data-to": points.at(-1).join(",")};
           // What is followed along this stretch: a conductor runs along the
           // legs its ends are in, so a harness that splits shows the way it
           // takes and no other.
+          // A stretch the trace does not take stands back with everything else.
           const along = traced.filter(id => [from.leg, to.leg].filter(Boolean).every(leg => onLeg(leg, id)));
-          if (run.kind === "harness") group.append(svg("path", {...attrs, class: `carrier-casing ${along.length ? "carrying" : ""}`}), svg("path", {d, class: "carrier-fill"}));
-          else group.append(svg("path", {...attrs, class: `edge run-line ${run.kind === "pipe" ? "fluidic" : "electrical"}`}));
-          if (run.kind !== "pipe") over.push(...conductorsAlong(idx, d, along));
+          const off = followed && !along.length ? "off-trace" : "";
+          if (run.kind === "harness") group.append(svg("path", {...attrs, class: `carrier-casing ${along.length ? "carrying" : ""} ${off}`}), svg("path", {d, class: `carrier-fill ${off}`}));
+          else group.append(svg("path", {...attrs, class: `edge run-line ${run.kind === "pipe" ? "fluidic" : "electrical"} ${off}`}));
+          // The conductors inside, drawn as the harness view draws them.
+          if (run.kind !== "pipe") over.push(...PFLoom.conductorsAlong(idx, points,
+            along.map(id => idx.conductors.get(id)).filter(Boolean), {band: 5, round: run.kind === "harness" ? 14 : 8}));
           const hit = svg("path", {d, class: "carrier-hit"});
           activate(hit, () => pickRun(ctx, run));
           if (run.kind === "harness") hit.dataset.open = run.id;
@@ -501,7 +503,7 @@ const PFLayout = (() => {
     const plugs = [];
     for (const line of plan.lines) for (const pair of line.pairs) for (const end of pair) {
       if (!end.leg?.plug || plan.units.get(end.unit)?.kind !== "symbol" || !portAt.has(end.id)) continue;
-      plugs.push(plugAt(ctx, end.leg, line.run, backs.get(end.id) || portAt.get(end.id)));
+      plugs.push(plugAt(ctx, end.leg, line.run, ends.get(end.id) || portAt.get(end.id), dirs.get(end.id)));
     }
     for (const unit of plan.units.values()) {
       const node = placed.get(unit.id);
@@ -521,7 +523,7 @@ const PFLayout = (() => {
         // A harness that leaves the system through its own housing ends in
         // that housing, named, where it plugs into what is outside.
         const x = node.x + node.width / 2, y = node.y + node.height / 2;
-        const group = plugAt(ctx, unit.leg, unit.run, [x, y]);
+        const group = plugAt(ctx, unit.leg, unit.run, [x, y], dirs.get(unit.ports[0].id));
         group.dataset.openEnd = `${unit.run.id}#${unit.leg.io}`;
         group.appendChild(svg("text", {x, y: y + 34, "text-anchor": "middle", class: "boundary-label"}, `to ${unit.leg.io}`));
         canvas.appendChild(group);
@@ -548,42 +550,38 @@ const PFLayout = (() => {
   }
   // Whether one of a conductor's ends is in a leg.
   const onLeg = (leg, id) => (leg.ends || []).some(end => end.startsWith(`${id}#`));
-  // The followed conductors drawn along a stretch of their run, each in its
-  // own colour; several share the line in turns, so each colour shows.
-  const STRIPE = 10;
-  function conductorsAlong(idx, d, ids) {
-    if (!ids.length) return [];
-    const casing = svg("path", {d, class: "run-conductor-casing"});
-    return [casing, ...ids.map((id, i) => {
-      const colour = PF.wireColour(idx.conductors.get(id)?.attributes?.colour);
-      const line = svg("path", {d, class: "run-conductor", "data-conductor": id,
-        style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`,
-        ...(ids.length > 1 ? {"stroke-dasharray": `${STRIPE} ${STRIPE * (ids.length - 1)}`, "stroke-dashoffset": -i * STRIPE} : {})});
-      line.appendChild(svg("title", {}, `${PF.connectionName(idx, id)} · ${colour.label}`));
-      return line;
-    })];
+  // The direction a polyline arrives at its last point.
+  function arriving(points) {
+    const end = points.at(-1);
+    const from = [...points].reverse().find(p => Math.hypot(p[0] - end[0], p[1] - end[1]) > .5) || [end[0] - 1, end[1]];
+    const length = Math.hypot(end[0] - from[0], end[1] - from[1]);
+    return [(end[0] - from[0]) / length, (end[1] - from[1]) / length];
   }
-
-  // The point `distance` along a polyline from its first point.
-  const PLUG_BACK = 40;
-  function back(points, distance) {
-    for (let i = 1; i < points.length; i++) {
-      const [a, b] = [points[i - 1], points[i]], step = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (step >= distance) return [a[0] + (b[0] - a[0]) * distance / step, a[1] + (b[1] - a[1]) * distance / step];
-      distance -= step;
-    }
-    return points.at(-1);
+  // A plug as the harness view draws it, in its side view, at the size of
+  // the system's narrower bundles: lying along the line it ends, its mating
+  // end at `at`, marked where a followed conductor passes through it.
+  const PLUG_SCALE = .65;
+  function plugGlyph(at, dir = [1, 0], {carrying = false, chosen = false} = {}) {
+    const {art, glyph} = PFLoom.glyphArt("connector", dir, {followed: carrying, frameClass: chosen ? "selected" : ""});
+    const tip = glyph.tip * PLUG_SCALE;
+    const placed = svg("g", {transform: `translate(${at[0] - dir[0] * tip},${at[1] - dir[1] * tip}) scale(${PLUG_SCALE})`});
+    placed.appendChild(art);
+    return {placed, tip};
   }
   // A run's own housing at one end: the plug mark at the point, its name
   // beside it, and one click selects it.
-  function plugAt(ctx, leg, run, [x, y]) {
+  function plugAt(ctx, leg, run, [x, y], dir = [1, 0]) {
     const chosen = ctx.selected.kind === "instances" && ctx.selected.id === leg.plug;
     const carrying = tracedIn(ctx, run).some(id => onLeg(leg, id));
     const group = svg("g", {"data-plug": leg.plug, "data-run": run.id, "data-at": `${x},${y}`,
-      class: `boundary-access plug-side ${chosen ? "selected" : ""} ${carrying ? "carrying" : ""}`});
-    group.append(svg("rect", {x: x - TAB, y: y - 11, width: TAB * 2, height: 22, class: "boundary-hit"}),
-      ...mark("connector", x - TAB / 2, y, 1),
-      svg("text", {x: x + TAB, y: y - 9, class: "boundary-label"}, localName(leg.plug)),
+      class: `boundary-access plug-side ${chosen ? "selected" : ""} ${carrying ? "carrying on-trace" : ""}`});
+    const {placed, tip} = plugGlyph([x, y], dir, {carrying, chosen});
+    // Its name beside it: to the right of a plug that stands upright, above
+    // one that lies across.
+    const [mx, my] = [x - dir[0] * tip / 2, y - dir[1] * tip / 2], upright = Math.abs(dir[1]) > Math.abs(dir[0]);
+    group.append(placed,
+      svg("text", {x: upright ? mx + 14 : mx, y: upright ? my + 4 : my - 13, "text-anchor": upright ? "start" : "middle",
+        class: "boundary-label"}, localName(leg.plug)),
       svg("title", {}, `${localName(leg.plug)} · ${run.designator}'s plug${leg.on ? ` on ${localName(leg.on)}` : ""}`));
     activate(group, () => ctx.pick("instances", leg.plug));
     return group;
@@ -612,7 +610,10 @@ const PFLayout = (() => {
       PFSchematic.paint(member.shape.def, group, `${ctx.mark("instances", path)} ${followed ? "highlight" : ""}`,
         {transform: `translate(${origin[0]},${origin[1]}) ${member.turn.matrix(w, h)}`});
       const [title, type] = captionLines(idx(ctx), path);
-      const top = origin[1] - 10, centre = origin[0] + tw / 2;
+      // The caption stands above the part, or below it where its cable and
+      // plug come in from above, so neither covers the other.
+      const below = member.cabled && member.cable.outward?.[1] < -.5;
+      const top = below ? origin[1] + th + 38 : origin[1] - 10, centre = origin[0] + tw / 2;
       for (const [n, line] of [title, type].entries()) {
         const text = svg("text", {x: centre, y: top - (1 - n) * 15, "text-anchor": "middle",
           class: `${n ? "node-subtitle" : "node-title"} caption`}, line);
@@ -668,11 +669,11 @@ const PFLayout = (() => {
           ...mark("connector", inside, y));
       } else place.append(...mark("leads", inside, y));
       for (const {leg, run} of port.connector ? port.legs : []) {
-        const x = wall + (east ? 0 : -TAB);
+        const plugged = leg.plug && chosen(leg.plug);
         const plug = svg("g", {"data-plug": leg.plug || "", "data-run": run.id,
-          class: `boundary-access plug-side ${leg.plug && chosen(leg.plug) ? "selected" : ""} ${carrying ? "carrying" : ""}`});
-        plug.append(svg("rect", {x: x - (east ? 0 : 4), y: y - 11, width: TAB + 4, height: 22, class: "boundary-hit"}),
-          ...mark("connector", x, y, -out),
+          class: `boundary-access plug-side ${plugged ? "selected" : ""} ${carrying ? "carrying" : ""}`});
+        // The plug outside the wall, mated to the receptacle inside it.
+        plug.append(plugGlyph([wall, y], [-out, 0], {carrying, chosen: plugged}).placed,
           svg("title", {}, `${leg.plug ? localName(leg.plug) : run.designator} · ${run.designator}'s plug`));
         if (leg.plug) activate(plug, () => ctx.pick("instances", leg.plug));
         group.appendChild(plug);

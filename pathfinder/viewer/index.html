@@ -392,14 +392,12 @@
     .carrier.wiring { --kind:var(--electrical); }
     .carrier.harness { --kind:var(--loom-edge); }
     /* A harness here is the same jacketed bundle the loom draws. */
-    .carrier.harness .carrier-casing { stroke-width:9; }
-    .carrier.harness .carrier-fill { stroke:var(--loom-jacket); stroke-width:6; }
-    /* A followed conductor in the system Layout, as the harness view draws
-       it: its own colour inside the bundle, the stretch it runs along marked,
-       and both halves of each connector it passes through. */
-    .carrier.harness .carrier-casing.carrying { stroke:var(--ink-strong); stroke-width:11; }
-    .run-conductor-casing { fill:none; stroke:var(--ink); stroke-width:4.4; stroke-linejoin:round; stroke-linecap:round; pointer-events:none; }
-    .run-conductor { fill:none; stroke-width:3; stroke-linejoin:round; pointer-events:none; }
+    .carrier.harness .carrier-casing { stroke-width:11; }
+    .carrier.harness .carrier-fill { stroke:var(--loom-jacket); stroke-width:8; }
+    /* A followed conductor in the system Layout is drawn as the harness view
+       draws it, and a stretch of its run it does not take stands back with
+       everything else the trace does not reach. */
+    #canvas[data-following] .off-trace { opacity:var(--faded); }
     .boundary-access.carrying .boundary-mark { stroke:var(--ink-strong); stroke-width:2.4; }
     .boundary-access.carrying .boundary-label { fill:var(--ink-strong); font-weight:700; }
     .boundary-mark.plug { fill:var(--loom-shell); stroke:var(--loom-edge); }

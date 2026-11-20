@@ -136,6 +136,55 @@ const PFLoom = (() => {
     part: {box: [-14, -11, 14, 11], tip: 14, centred: true, draw: () => [
       svg("rect", {x: -14, y: -11, width: 28, height: 22, rx: 4, class: "loom-shell"})]},
   };
+  // A part's side view, facing `dir`: the art, and the frame around it that
+  // carries selection and the click. The system's Layout draws its plugs
+  // with it, so a plug looks the same on the system as on its harness.
+  function glyphArt(kind, dir, {shift = 0, sides, followed = false, frameClass = ""} = {}) {
+    const glyph = GLYPHS[kind] || GLYPHS.part;
+    const art = svg("g", {transform: `rotate(${Math.atan2(dir[1], dir[0]) * 180 / Math.PI}) translate(${shift},0)`});
+    const [x0, y0, x1, y1] = glyph.box, pad = 5;
+    const frame = svg("rect", {x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad, rx: 5,
+      class: `box route-placement glyph ${frameClass} ${followed ? "highlight" : ""}`});
+    const picture = svg("g", {class: `loom-glyph ${followed ? "highlight" : ""}`});
+    picture.append(...glyph.draw(sides));
+    art.append(frame, picture);
+    return {art, frame, glyph};
+  }
+  // A polyline moved sideways by `offset`, its corners mitred, so a
+  // conductor keeps its place across the bundle round every bend.
+  function offsetLine(points, offset) {
+    const unit = ([ax, ay], [bx, by]) => { const l = Math.hypot(bx - ax, by - ay) || 1; return [(bx - ax) / l, (by - ay) / l]; };
+    return points.map((point, i) => {
+      const before = i > 0 ? unit(points[i - 1], point) : null, after = i < points.length - 1 ? unit(point, points[i + 1]) : null;
+      const normals = [before, after].filter(Boolean).map(([dx, dy]) => [-dy, dx]);
+      const [nx, ny] = normals.reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0]);
+      const length = Math.hypot(nx, ny) || 1, [mx, my] = [nx / length, ny / length];
+      const cos = normals.length > 1 ? Math.max(.3, mx * normals[0][0] + my * normals[0][1]) : 1;
+      return [point[0] + mx * offset / cos, point[1] + my * offset / cos];
+    });
+  }
+  // The followed conductors along a stretch of bundle, spread across its
+  // width. They keep their own colour: a route does not recolour a
+  // conductor, it only says where the conductor goes. The system's Layout
+  // draws its harnesses with it, `band` narrower for its narrower bundles.
+  function conductorsAlong(merged, points, conductors, {band = BAND, round = 0} = {}) {
+    const draw = line => round ? PFUI.roundedPath(line.map(([x, y]) => ({x, y})), round)
+      : `M ${line.map(([x, y]) => `${x} ${y}`).join(" L ")}`;
+    return conductors.flatMap((conductor, i) => {
+      const colour = PF.wireColour(conductor.attributes?.colour);
+      const path = draw(offsetLine(points, (i - (conductors.length - 1) / 2) * (band / Math.max(conductors.length, 1))));
+      // Inside the envelope conductors lie side by side on its fill, so each
+      // keeps a casing: a black conductor has to stay visible against its
+      // neighbours, and the casing is what carries contrast there.
+      const line = svg("path", {d: path, class: "route-conductor",
+        style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-conductor": conductor.id});
+      line.appendChild(svg("title", {}, `${PF.connectionName(merged, conductor.id)} · ${colour.label}`));
+      return [svg("path", {d: path, class: "route-conductor-casing"}), line,
+        ...(colour.inks || []).slice(1).map((stripe, n) => svg("path", {d: path,
+          class: "route-conductor route-stripe", style: `stroke:${stripe}`,
+          "stroke-dasharray": "6 12", "stroke-dashoffset": -n * 9}))];
+    });
+  }
   function glyphOf(merged, point, body) {
     const placed = merged.instances.get(point.instance);
     if (merged.conductors.has(point.instance)) return "end";
@@ -250,26 +299,7 @@ const PFLoom = (() => {
         class: followed.length || chosen ? "on-trace" : ""});
       group.append(svg("path", {d, class: `route-casing ${chosen ? "selected" : ""} ${followed.length ? "carrying" : ""}`}),
         svg("path", {d, class: "route-fill"}));
-      // Only the followed conductors are exposed, spread across the width of
-      // the bundle they run inside. They keep their own colour: a route does
-      // not recolour a conductor, it only says where the conductor goes.
-      followed.forEach((conductor, i) => {
-        const colour = PF.wireColour(conductor.attributes?.colour);
-        const offset = (i - (followed.length - 1) / 2) * (BAND / Math.max(followed.length, 1));
-        const [dx, dy] = [normal[0] * offset, normal[1] * offset];
-        const path = `M ${x1 + dx} ${y1 + dy} L ${x2 + dx} ${y2 + dy}`;
-        // Inside the envelope conductors lie side by side on its fill, so each
-        // keeps a casing: a black conductor has to stay visible against its
-        // neighbours, and the casing is what carries contrast there.
-        group.appendChild(svg("path", {d: path, class: "route-conductor-casing"}));
-        const line = svg("path", {d: path, class: "route-conductor",
-          style: `stroke:${colour.inks?.[0] || "var(--wire-unknown)"}`, "data-conductor": conductor.id});
-        line.appendChild(svg("title", {}, `${PF.connectionName(merged, conductor.id)} · ${colour.label}`));
-        group.appendChild(line);
-        (colour.inks || []).slice(1).forEach((stripe, n) => group.appendChild(svg("path", {d: path,
-          class: "route-conductor route-stripe", style: `stroke:${stripe}`,
-          "stroke-dasharray": "6 12", "stroke-dashoffset": -n * 9})));
-      });
+      group.append(...conductorsAlong(merged, [[x1, y1], [x2, y2]], followed));
       // The clickable area is the band itself rather than its centre line: a
       // run of harness has width on the sheet, and a line has none to aim at.
       const [nx, ny] = [normal[0] * 14, normal[1] * 14];
@@ -365,15 +395,6 @@ const PFLoom = (() => {
         const group = svg("g", {"data-placed": point.instance, "data-glyph": kind,
           ...(placed?.kind === "module" ? {"data-open": point.instance} : {}),
           transform: `translate(${x},${y})`, class: followed || chosen ? "on-trace" : ""});
-        const art = svg("g", {transform: `rotate(${Math.atan2(dir[1], dir[0]) * 180 / Math.PI}) translate(${shift},0)`});
-        const [x0, y0, x1, y1] = glyph.box, pad = 5;
-        // The frame carries selection, comparison and the click; the art
-        // underneath is only the picture of the part.
-        const frame = svg("rect", {x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad, rx: 5,
-          class: `box route-placement glyph ${ctx.mark("instances", point.instance)} ${followed ? "highlight" : ""} ${chosen ? "selected" : ""}`});
-        activate(frame, () => pickPoint(subject));
-        frame.setAttribute("aria-label", `${end ? named : subject} · ${kindOf}`);
-        const picture = svg("g", {class: `loom-glyph ${followed ? "highlight" : ""}`});
         // A splice says how many ends enter each side: its ports' markings,
         // A on one side, B on the other; a splice that marks no side takes
         // them all on side A.
@@ -382,8 +403,11 @@ const PFLoom = (() => {
           const b = ports.filter(name => /^B/.test(name)).length;
           return {a: ports.length - b, b};
         })() : undefined;
-        picture.append(...glyph.draw(sides));
-        art.append(frame, picture);
+        const {art, frame} = glyphArt(kind, dir, {shift, sides, followed: !!followed,
+          frameClass: `${ctx.mark("instances", point.instance)} ${chosen ? "selected" : ""}`});
+        const [x0, , x1] = glyph.box;
+        activate(frame, () => pickPoint(subject));
+        frame.setAttribute("aria-label", `${end ? named : subject} · ${kindOf}`);
         // The caption stands just past the part, on the side it points to.
         const reach = (centred ? Math.max(Math.abs(x0), Math.abs(x1)) : glyph.tip + shift) + 9;
         const [cx, cy] = [dir[0] * reach, dir[1] * reach];
@@ -445,6 +469,6 @@ const PFLoom = (() => {
       sections: String(loom.sections.length)});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll:true});
   }
-  return {render};
+  return {render, glyphArt, conductorsAlong, GLYPHS};
 })();
 if (typeof module !== "undefined") module.exports = PFLoom;

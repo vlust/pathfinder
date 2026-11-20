@@ -3040,7 +3040,7 @@ test('every process part with a P&ID symbol is drawn with it in the system Layou
   }
   // A part with no symbol, and every body, is a card.
   for (const path of ['plant/VEHICLE/QD-101','plant/VEHICLE/AV-1','plant/VEHICLE/BAT-1'])
-    assert.equal(await page.locator(`#canvas g[data-equipment="${path}"] rect.box`).count(),1,path);
+    assert.equal(await page.locator(`#canvas g[data-equipment="${path}"] > rect.box`).count(),1,path);
   assert.equal(system.parts.length+system.bodies.length,
     await page.locator('#canvas g[data-part],#canvas g[data-equipment]').count(),'every part and body is drawn once');
   await page.locator('#fit').click();
@@ -3138,11 +3138,11 @@ test('a body shows every connector it is reached at, with the harness plug mated
   // harness's plug mated to it.
   for (const [connector,plug] of [['J1','P1'],['J2','P2'],['J3','P3']]) {
     const mated=card.locator(`[data-plug="${H}/${plug}"]`);
-    assert.equal(await mated.locator('.boundary-mark.plug').count(),1,`W-VEH-1's ${plug} is mated to ${connector}`);
+    assert.equal(await mated.locator('.loom-glyph').count(),1,`W-VEH-1's ${plug} is mated to ${connector}`);
     // Clicked with the mouse where each is drawn, as a reader does.
     const centre=async locator=>{const b=await locator.boundingBox();return [b.x+b.width/2,b.y+b.height/2];};
-    await mated.locator('.boundary-mark.plug').scrollIntoViewIfNeeded();
-    await page.mouse.click(...await centre(mated.locator('.boundary-mark.plug')));await ready(page);
+    await mated.locator('.loom-glyph').scrollIntoViewIfNeeded();
+    await page.mouse.click(...await centre(mated.locator('.loom-glyph')));await ready(page);
     assert.equal(await selectedPath(page),`${H}/${plug}`);
     assert.equal(await card.locator(`[data-plug="${H}/${plug}"].selected`).count(),1,'and the plug is marked');
     await page.mouse.click(...await centre(card.locator(`[data-place="plant/VEHICLE/AV-1/${connector}"] .boundary-mark`)));await ready(page);
@@ -3507,7 +3507,7 @@ test('a pin followed anywhere is traced through the system Layout: along the leg
   await enter(page,'plant');await view(page,'layout');
   await follow(page,'plant/STATION/CAB-1/K5:1');
   await view(page,'layout');
-  const traced=()=>page.locator('#canvas .run-conductor').evaluateAll(lines=>lines.map(line=>line.dataset.conductor));
+  const traced=()=>page.locator('#canvas .route-conductor:not(.route-stripe)').evaluateAll(lines=>lines.map(line=>line.dataset.conductor));
   assert.deepEqual([...new Set(await traced())],['plant/W-UMB-1/connection:W3'],'the umbilical carries it, in its own colour');
   for (const plug of ['plant/W-UMB-1/X1','plant/W-UMB-1/P1'])
     assert.equal(await page.locator(`#canvas [data-plug="${plug}"].carrying`).count()>0,true,plug);
@@ -3520,6 +3520,14 @@ test('a pin followed anywhere is traced through the system Layout: along the leg
   assert(carrying.length>=1&&carrying.length<legs.length,JSON.stringify(legs));
   assert.equal(carrying.length,2,JSON.stringify(legs));
   assert((await traced()).length>0);
+  // A stretch the trace does not take stands back, as on the harness's own view.
+  assert.equal(await page.locator('#canvas [data-run="plant/VEHICLE/W-VEH-1"] path.carrier-casing.off-trace').count(),legs.length-2);
+  // A plug on a device is the harness view's side view of it, its mating
+  // end on the device where the cable comes in.
+  const p8=page.locator('#canvas g[data-plug="plant/VEHICLE/W-VEH-1/P8"]');
+  assert.equal(await p8.locator('.loom-glyph').count(),1);
+  const anchor=JSON.parse(await page.locator('#canvas g[data-part="plant/VEHICLE/PT-201"]').getAttribute('data-cable-anchor'));
+  assert.deepEqual((await p8.getAttribute('data-at')).split(',').map(Number),anchor);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -3662,7 +3670,7 @@ test('the vehicle\'s Layout shows each device\'s plug and the harness\'s umbilic
   const umbilical=page.locator('#canvas [data-plug="plant/VEHICLE/W-VEH-1/J-UMB"]');
   assert.equal(await umbilical.count(),1);
   assert.match(await umbilical.textContent(),/J-UMB/);
-  await umbilical.locator('.boundary-hit').dispatchEvent('click');await ready(page);
+  await umbilical.locator('.loom-glyph').dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),'plant/VEHICLE/W-VEH-1/J-UMB');
   assert.deepEqual(errors,[]);await page.close();
 });
