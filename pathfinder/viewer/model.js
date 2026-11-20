@@ -854,12 +854,12 @@ const PF = (() => {
       const side = run.cable ? (run.b.box === `cable:${run.cable}` ? "#a" : "#b") : "";
       edges.push({id: one ? `edge:${one.id}${side}` : `edge:net:${run.nets[0]}#${n}`, a: a.id, b: b.id, nets: run.nets,
         connections: one ? [one.id] : [], owner: one?.owner || null, domain,
-        // A line carries no words for what is built on it: its colour and
-        // its dashes say conductor or mate, a cable's box names its cores,
-        // and the name is one hover or click away. A pipe keeps its size,
-        // which nothing else on the drawing shows; a bare net keeps its name.
+        // A line carries no words for what is built on it: its look says
+        // conductor, pipe or mate, a cable's box names its cores, and the
+        // name and a pipe's size are one hover or click away. Only a bare
+        // net keeps its name.
         ...(run.cable ? {cable: run.cable} : {}),
-        ...(run.cable || one?.by === "conductor" || one?.by === "mate" ? {quiet: true} : {}),
+        ...(run.cable || one ? {quiet: true} : {}),
         label: one ? lineLabel(idx, one.id) : netName(idx, run.nets[0], scope)});
     });
     // A component keeps every port it has. A spare terminal on a strip is

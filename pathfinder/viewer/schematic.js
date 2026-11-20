@@ -16,6 +16,22 @@ const PFSchematic = (() => {
   // above its baseline, so the lines are spaced for it rather than for mono.
   const CAPTION_LINE = 15;
   const layOut = cachedLayout(new ELK());
+  // How wide a line of text is drawn in a class, so the layouter keeps the
+  // room the caption takes and no more. A sheet not on screen measures
+  // nothing, and a monospace estimate stands in.
+  const measured = new Map();
+  function textWidth(text, cls) {
+    const key = `${cls}\n${text}`;
+    if (!measured.has(key)) {
+      const node = svg("text", {class: cls, visibility: "hidden"}, text);
+      document.getElementById("canvas").appendChild(node);
+      const width = node.getComputedTextLength();
+      node.remove();
+      if (!width) return String(text).length * 7.8;
+      measured.set(key, width);
+    }
+    return measured.get(key);
+  }
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
 
@@ -265,7 +281,7 @@ const PFSchematic = (() => {
           const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
           graph.children.push({id:box.id,width:symbol.width,height:symbol.height,
             layoutOptions:{"elk.portConstraints":"FIXED_POS","elk.nodeLabels.placement":placement,"elk.spacing.labelNode":"12"},
-            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map(line=>line.length))*7.8,height:caption.length*CAPTION_LINE+4}],
+            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map((line,i)=>textWidth(line,i?"node-subtitle":"node-title")))+6,height:caption.length*CAPTION_LINE+4}],
             ports:box.sockets.map(socket=>{
               const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
               return {id:socket.id,width:6,height:6,x:x-3,y:y-3,

@@ -3283,6 +3283,10 @@ test('any module opens in place, an assembly too, from its box or from its sideb
     assert.equal(await page.locator(`#canvas g[data-frame="${path}"]`).count(),1,path);
   }
   assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/TK-101"]').count(),1,'the vehicle\'s tank on the plant\'s sheet');
+  // A pipe's line carries no words: its designator and size are on hover.
+  const piped=await page.locator('#canvas g[data-edge-id]').evaluateAll(gs=>gs.filter(g=>g.dataset.connections)
+    .map(g=>({labels:g.querySelectorAll('.edge-label').length,title:g.querySelector('title')?.textContent||''})));
+  assert(piped.length>0&&piped.every(one=>!one.labels&&one.title),'every pipe is drawn unlabelled, named on hover');
   // The module's sidebar closes it again.
   await pick(page,'plant/VEHICLE');
   const side=page.locator('#identity [data-frame-toggle="plant/VEHICLE"]');
