@@ -365,7 +365,7 @@
       ],
       "module": "plant/STATION/SKID-1/JB-1",
       "outside": [
-        "plant/STATION/SKID-1/PT-301:face.3"
+        "plant/STATION/SKID-1/W311.S:back.3"
       ]
     },
     {
@@ -375,7 +375,7 @@
       ],
       "module": "plant/STATION/SKID-1/JB-1",
       "outside": [
-        "plant/STATION/SKID-1/PT-301:face.1"
+        "plant/STATION/SKID-1/W311.S:back.1"
       ]
     },
     {
@@ -385,7 +385,7 @@
       ],
       "module": "plant/STATION/SKID-1/JB-1",
       "outside": [
-        "plant/STATION/SKID-1/PT-302:face.3"
+        "plant/STATION/SKID-1/W312.S:back.3"
       ]
     },
     {
@@ -395,7 +395,7 @@
       ],
       "module": "plant/STATION/SKID-1/JB-1",
       "outside": [
-        "plant/STATION/SKID-1/PT-302:face.1"
+        "plant/STATION/SKID-1/W312.S:back.1"
       ]
     },
     {
@@ -1579,6 +1579,10 @@
       "plant/STATION/SKID-1/JB-1/X1.3:bridge",
       "plant/STATION/SKID-1/PT-301:face.1",
       "plant/STATION/SKID-1/PT-302:face.1",
+      "plant/STATION/SKID-1/W311.S:back.1",
+      "plant/STATION/SKID-1/W311.S:face.1",
+      "plant/STATION/SKID-1/W312.S:back.1",
+      "plant/STATION/SKID-1/W312.S:face.1",
       "plant/STATION/W-FLD-1/X1:back.1",
       "plant/STATION/W-FLD-1/X1:back.3",
       "plant/STATION/W-FLD-1/X1:face.1",
@@ -1743,6 +1747,8 @@
       "plant/STATION/SKID-1/JB-1/X1.2:2",
       "plant/STATION/SKID-1/JB-1/X1.2:bridge",
       "plant/STATION/SKID-1/PT-301:face.3",
+      "plant/STATION/SKID-1/W311.S:back.3",
+      "plant/STATION/SKID-1/W311.S:face.3",
       "plant/STATION/W-FLD-1/X1:back.2",
       "plant/STATION/W-FLD-1/X1:face.2"
     ],
@@ -1760,6 +1766,8 @@
       "plant/STATION/SKID-1/JB-1/X1.4:2",
       "plant/STATION/SKID-1/JB-1/X1.4:bridge",
       "plant/STATION/SKID-1/PT-302:face.3",
+      "plant/STATION/SKID-1/W312.S:back.3",
+      "plant/STATION/SKID-1/W312.S:face.3",
       "plant/STATION/W-FLD-1/X1:back.4",
       "plant/STATION/W-FLD-1/X1:face.4"
     ],
@@ -2032,6 +2040,14 @@
     ],
     [
       "plant/STATION/SKID-1/PT-302:face.4"
+    ],
+    [
+      "plant/STATION/SKID-1/W311.S:back.4",
+      "plant/STATION/SKID-1/W311.S:face.4"
+    ],
+    [
+      "plant/STATION/SKID-1/W312.S:back.4",
+      "plant/STATION/SKID-1/W312.S:face.4"
     ],
     [
       "plant/STATION/W-FLD-1/X1:back.10",
