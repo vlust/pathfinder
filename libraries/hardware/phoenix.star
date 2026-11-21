@@ -513,3 +513,25 @@ SAC_3P_M12MS_50_PUR = CableType("phoenix.SAC_3P_M12MS_50_PUR",
             "length": mm(5000)},
     datasheet = _page("sensor-actuator-cable-sac-3p-m12ms-50-pur-1668030"),
     doc = """An M12 3-pin plug moulded onto 5 m of cable with a free end: bought made, at its length.""")
+
+# --- Cable by the meter ---------------------------------------------------------------
+
+# Source: https://www.phoenixcontact.com/en-pc/products/cable-reel-sac-4p-1000-186-075-1457461
+# (read 21 Nov 2026). Sold on a 100 m reel and cut to length. 4 x 0.75 mm²,
+# 42 x 0.15 mm bare copper litz, PVC insulation 1.75 mm over the core, the
+# four twisted together, unscreened; PUR sheath black-gray, 5.90 mm ±0.15 mm
+# outside; 300 V; -25 to 80 °C fixed. The page lists the cores brown, white,
+# blue, black; the conductor numbers are our own and follow that order.
+SAC_4P_186_075 = CableType("phoenix.SAC_4P_186_075",
+    conductors = {"1": Conductor("BN", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
+                  "2": Conductor("WH", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
+                  "3": Conductor("BU", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
+                  "4": Conductor("BK", mm2(0.75), insulation = mm(1.75), stranding = "fine")},
+    jacket = "PUR", diameter = mm(5.9),
+    part = {"manufacturer": "Phoenix Contact", "mpn": "1457461", "designation": "SAC-4P-100,0-186/0,75"},
+    datasheet = _page("cable-reel-sac-4p-1000-186-075-1457461"),
+    doc = """Four-core PUR cable by the meter, 4 x 0.75 mm², unscreened, 5.9 mm.
+
+    Cut from a 100 m reel, so a harness gives its length. The cores are
+    brown, white, blue and black, numbered 1 to 4 in that order.
+    """)

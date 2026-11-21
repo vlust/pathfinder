@@ -2503,11 +2503,11 @@ test('a cable states its cut, and its conductors the runs they take',async()=>{
   await searchFor(page,'W1/1','connections','plant/VEHICLE/W-VEH-1/connection:W1.1');
   assert.deepEqual(await page.locator('#tab-panel .connection-facts [data-section]').evaluateAll(links=>links.map(one=>one.dataset.section)),
     ['S5','S4','S1'],'the runs a conductor takes, from its end a');
-  // A generic cable says what it is made of in The part, once.
+  // A cable by the meter says what it is made of in The part, once.
   await pick(page,'plant/STATION/W-FLD-1/W1');
   await page.locator('#tab-bar .tab[data-tab="Documentation"]').click();
   const part=await page.locator('#tab-panel .doc-block').first().innerText();
-  for (const fact of [/conductors\s+4/,/gauge\s+0\.5 mm2/,/jacket\s+PUR/,/colour_scheme\s+DIN 47100/]) assert.match(part,fact);
+  for (const fact of [/Part number\s+1457461/,/diameter\s+5\.9 mm/,/conductors\s+4/,/gauge\s+0\.75 mm2/,/jacket\s+PUR/]) assert.match(part,fact);
   assert.doesNotMatch(part,/pairs|screens/,'a cable with none says nothing of them');
   assert(!(await page.locator('#tab-panel table.facts td:first-child').allTextContents()).includes('length'),'the length is in the identity, once');
   assert.deepEqual(errors,[]);await page.close();
@@ -2580,7 +2580,7 @@ test('a plug shows what is built at each port: a conductor at its wire entry, a 
   await page.locator('#picture-tabs [data-face="phoenix.HEAVYCON.plug.HC-B_10-I-UT-M.wire-entry"]').click();await ready(page);
   const entry=(await tableRows(page)).find(row=>row.port==='plant/STATION/W-FLD-1/X1:back.1');
   // A port is named as read from the open sheet, the root.
-  assert.deepEqual(entry.cells,['1','W1/1 · WH','STATION/SKID-1/JB-1/X1.1.1']);
+  assert.deepEqual(entry.cells,['1','W1/1 · BN','STATION/SKID-1/JB-1/X1.1.1']);
   assert.deepEqual(entry.links,['plant/STATION/SKID-1/JB-1/X1.1:1']);
   // Mating face, port 1: mated, to the cabinet's receptacle.
   await page.locator('#picture-tabs [data-face="phoenix.HEAVYCON.plug.HC-B_10-I-UT-M.mating-face"]').click();await ready(page);
