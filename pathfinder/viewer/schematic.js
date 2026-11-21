@@ -242,6 +242,9 @@ const PFSchematic = (() => {
       partners.get(own).push(sockets.get(other).box);
     }
     const fixedSides = PF.presentationSides(merged,boxes,edges,sockets);
+    // A connector's sides, once the probe has placed what it meets.
+    const facing = new Map();
+    const fixed = id => facing.get(id) || fixedSides.get(id);
     // A harness's ports are grouped by the connector they are on, a flying
     // lead's by its cable, and a group stands together on the side that
     // faces what it plugs into: an umbilical has one end on each side, a
@@ -308,9 +311,21 @@ const PFSchematic = (() => {
       const length=Math.max(44,label?label.length*6+20:0);
       attached.set(edge.id,{edge,parent,pin,side,label,length}); attachedSockets.add(parent.id);
     }
-    function build(sides) {
+    const mates=new Map();
+    for(const edge of edges) for(const [own,other] of [[edge.a,edge.b],[edge.b,edge.a]]) {
+      if(!mates.has(own)) mates.set(own,[]);
+      mates.get(own).push(other);
+    }
+    function build(sides, tops) {
       const graph={id:"view",layoutOptions:{"elk.algorithm":"layered","elk.direction":direction,"elk.spacing.nodeNode":"45","elk.layered.spacing.nodeNodeBetweenLayers":"100","elk.edgeRouting":"ORTHOGONAL","elk.padding":"[top=35,left=35,bottom=35,right=35]"}, children:[],edges:[]};
-      for(const box of boxes) {
+      // Where each pin stands in its box: a sheet's io are stacked in the
+      // order of the pins they meet, so their lines do not cross on the way.
+      const pinY=new Map();
+      const meets=socket=>{
+        const ys=(mates.get(socket.id) || []).map(id=>tops?.has(sockets.get(id)?.box) && pinY.has(id) ? tops.get(sockets.get(id).box)+pinY.get(id) : null).filter(y=>y!==null);
+        return ys.length ? ys.reduce((a,b)=>a+b,0)/ys.length : Infinity;
+      };
+      for(const box of [...boxes.filter(one=>!one.boundary),...boxes.filter(one=>one.boundary)]) {
         if (box.boundary && box.sockets.every(socket=>attachedSockets.has(socket.id))) continue;
         // A symbol places its own ports: the author fixed them, and the
         // drawing must not move a connection away from the shape it belongs to.
@@ -328,17 +343,19 @@ const PFSchematic = (() => {
             labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map((line,i)=>textWidth(line,i?"node-subtitle":"node-title")))+6,height:caption.length*CAPTION_LINE+4}],
             ports:box.sockets.map(socket=>{
               const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
+              pinY.set(socket.id,y);
               return {id:socket.id,width:6,height:6,x:x-3,y:y-3,
                 layoutOptions:{"elk.port.side":anchorSide(symbol,x,y)}};
             })});
           continue;
         }
-        const side=socket=>fixedSides.get(socket.id) || sides?.get(socket.id) || "WEST";
+        const side=socket=>fixed(socket.id) || sides?.get(socket.id) || "WEST";
         // The two columns share one grid of rows. A pin on the right joined
         // inside the part to one on the left takes that pin's row, so the
         // join runs straight across instead of crossing other rows; the
         // other pins on the right fill the rows left free, from the top.
-        const order=box.sockets.filter(socket=>!attachedSockets.has(socket.id)).sort((a,b)=>(a.physicalName || a.name).localeCompare(b.physicalName || b.name,undefined,{numeric:true}));
+        const order=box.sockets.filter(socket=>!attachedSockets.has(socket.id)).sort((a,b)=>(box.boundary && tops ? meets(a)-meets(b) : 0)
+          || (a.physicalName || a.name).localeCompare(b.physicalName || b.name,undefined,{numeric:true}));
         const rowOf=new Map(), used={WEST:new Set(),EAST:new Set()};
         // A cable's rows are its conductors, in its own order, both sides of
         // a conductor on one row.
@@ -355,11 +372,23 @@ const PFSchematic = (() => {
             take(socket,row++); last=groupOf.get(socket.id);
           }
         }
-        if (!box.cable && !grouped) order.filter(socket=>side(socket)==="WEST").forEach((socket,row)=>take(socket,row));
+        // A sheet's io keep the spacing of the pins they meet, so each line
+        // runs straight where the pins allow it.
+        const level=box.boundary && tops && order.some(socket=>meets(socket)!==Infinity);
+        if (level) {
+          let prev=-1, base=null;
+          for (const socket of order) {
+            const at=meets(socket);
+            if (at!==Infinity && base===null) base=at-24*(prev+1);
+            const row=at===Infinity ? prev+1 : Math.max(prev+1,Math.round((at-base)/24));
+            take(socket,row); prev=row;
+          }
+        }
+        if (!box.cable && !grouped && !level) order.filter(socket=>side(socket)==="WEST").forEach((socket,row)=>take(socket,row));
         const across=socket=>box.joins.map(join=>join.a.id===socket.id ? join.b : join.b.id===socket.id ? join.a : null)
           .find(other=>other && side(other)==="WEST" && rowOf.has(other.id) && !used.EAST.has(rowOf.get(other.id)));
         const east=order.filter(socket=>side(socket)==="EAST");
-        if (!box.cable && !grouped) for (const socket of east) { const other=across(socket); if (other) take(socket,rowOf.get(other.id)); }
+        if (!box.cable && !grouped && !level) for (const socket of east) { const other=across(socket); if (other) take(socket,rowOf.get(other.id)); }
         for (const socket of east.filter(socket=>!rowOf.has(socket.id))) {
           let row=0; while (used.EAST.has(row)) row++;
           take(socket,row);
@@ -372,6 +401,7 @@ const PFSchematic = (() => {
           ...[box.identity?.type || "",...box.purposeLines].map(line=>line.length*6+24));
         const height=box.boundary ? Math.max(24,rows*24) : box.junction ? 16 : box.cable ? rows*24+24 : Math.max(92,rows*24+box.headerHeight+8);
         box.width=width; box.height=height;
+        for (const {socket,row} of placed) pinY.set(socket.id,(box.boundary?9:box.headerHeight)+row*24);
         graph.children.push({id:box.id,width,height,
           layoutOptions:{"elk.portConstraints":sides || box.sockets.some(s=>fixedSides.has(s.id)) ? "FIXED_POS":"FREE"},
           ports:placed.map(({socket,side,row})=>({id:socket.id,width:6,height:6,
@@ -396,13 +426,16 @@ const PFSchematic = (() => {
         child.layoutOptions["elk.layered.crossingMinimization.inLayerSuccOf"] = stacked.get(child.id);
       for(const edge of edges) {
         if (attached.has(edge.id)) continue;
-        const rank = id => ({EAST:1,WEST:-1}[fixedSides.get(id)] || 0);
+        const rank = id => ({EAST:1,WEST:-1}[fixed(id)] || 0);
         let [source,target] = rank(edge.a) < rank(edge.b) ? [edge.b,edge.a] : [edge.a,edge.b];
         const own=[edge.a,edge.b].find(id=>groupOf.has(id)), other=own===edge.a ? edge.b : edge.a;
         if (own && !groupOf.has(other)) [source,target] = entered.has(own) ? [other,own] : [own,other];
         graph.edges.push({id:edge.id,sources:[source],targets:[target],
           ...(sides && !edge.quiet ? {labels:[{text:short(edge.label),width:Math.min(edge.label.length,42)*6,height:14}]} : {})});
       }
+      // The boxes keep the sheet's order: it is what the arranger starts from.
+      const index=new Map(boxes.map((box,n)=>[box.id,n]));
+      graph.children.sort((a,b)=>index.get(a.id)-index.get(b.id));
       // A module drawn open is a frame around its children: a node the
       // layouter lays out with them inside, under a head for its name.
       const frames = projection.frames || [];
@@ -434,7 +467,32 @@ const PFSchematic = (() => {
           sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
         }
       }
-      const layout=flatten(await layOut(build(sides)));
+      // A connector is read across: its mating face on one side, its wires
+      // on the other, each face pin on the row of the pin behind it. The face
+      // turns towards what it meets, or away from where its wires go.
+      for (const box of boxes) {
+        if (box.boundary || box.cable || box.symbol?.drawn || box.instance?.kind !== "component") continue;
+        const face = matingPorts(box.instance.path);
+        if (!face.size) continue;
+        const onFace = socket => socket.ports.some(port => face.has(merged.ports.get(port)?.name));
+        const mean = list => {
+          const xs = list.flatMap(socket => partners.get(socket.id) || []).map(id => centre.get(id)).filter(x => x !== undefined);
+          return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+        };
+        const own = centre.get(box.id) ?? 0;
+        // A box of sockets, every pin a face, has no wire side to turn from.
+        if (box.sockets.every(onFace) || !box.sockets.some(onFace)) continue;
+        const front = mean(box.sockets.filter(onFace)), back = mean(box.sockets.filter(socket => !onFace(socket)));
+        const west = front !== null && back !== null ? front < back : front !== null ? front < own : back !== null ? back > own : true;
+        for (const socket of box.sockets) facing.set(socket.id, onFace(socket) === west ? "WEST" : "EAST");
+      }
+      // An io faces the connector pin it meets, as a part's pin does.
+      for (const box of boxes) if (box.boundary) for (const socket of box.sockets) {
+        const seen = new Set((mates.get(socket.id) || []).map(id => facing.get(id)).filter(Boolean));
+        if (seen.size === 1) facing.set(socket.id, [...seen][0] === "WEST" ? "EAST" : "WEST");
+      }
+      const tops=new Map((probe?.children || []).map(child=>[child.id,child.y]));
+      const layout=flatten(await layOut(build(sides,tops)));
       for (const {edge,parent,pin,side,label,length} of attached.values()) {
         const node=layout.children.find(node=>node.id===pin.box), port=node.ports.find(port=>port.id===pin.id);
         const start={x:node.x+port.x+3,y:node.y+port.y+3};
