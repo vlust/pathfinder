@@ -43,19 +43,26 @@ fn point(harness: &str, end: &Value) -> Result<(String, Option<String>), Formboa
         return Ok((name.to_owned(), None));
     }
     let Some(text) = end.as_str() else {
-        return Err(FormboardError("a section ends at a part, a cable's side or a breakout".into()));
+        return Err(FormboardError(
+            "a section ends at a part, a cable's side or a breakout".into(),
+        ));
     };
     let (path, side) = match text.split_once('#') {
         Some((path, side)) => (path, Some(side)),
         None => (text, None),
     };
     let Some(local) = path.strip_prefix(&format!("{harness}/")) else {
-        return Err(FormboardError(format!("a section of {harness} ends at {path}, which is not in it")));
+        return Err(FormboardError(format!(
+            "a section of {harness} ends at {path}, which is not in it"
+        )));
     };
     // A lead's free end is named by its designator, as the board shows it.
     let id = match side {
         Some(side) => format!("{local}.{side}"),
-        None => local.strip_prefix("connection:").unwrap_or(local).to_owned(),
+        None => local
+            .strip_prefix("connection:")
+            .unwrap_or(local)
+            .to_owned(),
     };
     Ok((id, Some(local.to_owned())))
 }
@@ -99,19 +106,25 @@ pub fn solve(
                 ends.push(node);
             }
             if ends[0] == ends[1] {
-                return Err(FormboardError(format!("section {id} starts and ends at {}", ends[0])));
+                return Err(FormboardError(format!(
+                    "section {id} starts and ends at {}",
+                    ends[0]
+                )));
             }
             if let Some(cover) = section.get("cover") {
                 covers.insert(id.clone(), cover.clone());
             }
             order.push((ends[0].clone(), ends[1].clone(), length));
-            segments.insert(id, Segment {
-                from: ends[0].clone(),
-                to: ends[1].clone(),
-                length: Some(length),
-                label: None,
-                carries: vec![],
-            });
+            segments.insert(
+                id,
+                Segment {
+                    from: ends[0].clone(),
+                    to: ends[1].clone(),
+                    length: Some(length),
+                    label: None,
+                    carries: vec![],
+                },
+            );
         }
         // Where each node is drawn: the tree from the first section's start,
         // each run as long as it is.
@@ -125,7 +138,13 @@ pub fn solve(
                 let here = at[&node];
                 let branches: Vec<(String, f64)> = (order.iter())
                     .filter_map(|(a, b, length)| {
-                        if *a == node { Some((b.clone(), *length)) } else if *b == node { Some((a.clone(), *length)) } else { None }
+                        if *a == node {
+                            Some((b.clone(), *length))
+                        } else if *b == node {
+                            Some((a.clone(), *length))
+                        } else {
+                            None
+                        }
                     })
                     .filter(|(other, _)| !seen.contains(other))
                     .collect();
@@ -134,7 +153,10 @@ pub fn solve(
                 const TURNS: [f64; 7] = [0.0, 90.0, -90.0, 45.0, -45.0, 135.0, -135.0];
                 for (k, (other, length)) in branches.into_iter().enumerate() {
                     let angle = heading + TURNS[k % TURNS.len()].to_radians();
-                    let position = [here[0] + length * angle.cos(), here[1] + length * angle.sin()];
+                    let position = [
+                        here[0] + length * angle.cos(),
+                        here[1] + length * angle.sin(),
+                    ];
                     seen.insert(other.clone());
                     at.insert(other.clone(), position);
                     stack.push((other, angle));

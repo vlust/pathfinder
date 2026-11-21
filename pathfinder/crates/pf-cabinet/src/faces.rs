@@ -189,7 +189,11 @@ pub fn enclosure(
                     }
                     other => {
                         let part = other.get("part").cloned().unwrap_or(Value::Null);
-                        (format!("{face}:{}.{}", r + 1, n + 1), Some(part.clone()), Some(part))
+                        (
+                            format!("{face}:{}.{}", r + 1, n + 1),
+                            Some(part.clone()),
+                            Some(part),
+                        )
                     }
                 };
                 let round = part

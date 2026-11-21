@@ -241,10 +241,17 @@ pub struct Label {
 /// its text the conductor's designator and the part and cavity it lands
 /// on; one on each end of a cable, its designator. A marker that does not
 /// fit what it goes on, by the diameters both state, is a finding.
-pub fn labels(design: &Design, conductors: &[Conductor], harness: &Harness) -> (Vec<Label>, Vec<Finding>) {
+pub fn labels(
+    design: &Design,
+    conductors: &[Conductor],
+    harness: &Harness,
+) -> (Vec<Label>, Vec<Finding>) {
     let index = design.index();
     let path = harness.assembly.as_str();
-    let Some(stated) = index.instance(path).and_then(|i| i.aspects.get("pf.labels")) else {
+    let Some(stated) = index
+        .instance(path)
+        .and_then(|i| i.aspects.get("pf.labels"))
+    else {
         return (vec![], vec![]);
     };
     let node_of = |instance: &str| {
@@ -260,24 +267,47 @@ pub fn labels(design: &Design, conductors: &[Conductor], harness: &Harness) -> (
     let mut labels = vec![];
     let mut findings = vec![];
     let mut fit = |text: &str, part: &Value, diameter: Option<f64>, subject: &str| {
-        let (Some(d), Some((low, high))) = (diameter, range(part)) else { return };
+        let (Some(d), Some((low, high))) = (diameter, range(part)) else {
+            return;
+        };
         if d < low || d > high {
-            let mpn = part.get("mpn").and_then(Value::as_str).unwrap_or("its marker");
-            findings.push(Finding::new(&index, "label-fit", format_args!("{subject}#label"), Outcome::Fail,
+            let mpn = part
+                .get("mpn")
+                .and_then(Value::as_str)
+                .unwrap_or("its marker");
+            findings.push(Finding::new(
+                &index,
+                "label-fit",
+                format_args!("{subject}#label"),
+                Outcome::Fail,
                 vec![subject.to_owned()],
-                format!("label {text}: {mpn} fits {} to {}, and what it goes on is {}", mm(low), mm(high), mm(d))));
+                format!(
+                    "label {text}: {mpn} fits {} to {}, and what it goes on is {}",
+                    mm(low),
+                    mm(high),
+                    mm(d)
+                ),
+            ));
         }
     };
     if let Some(part) = stated.get("conductor") {
-        for conductor in conductors.iter().filter(|c| c.by == "conductor" && within(&c.owner, path)) {
+        for conductor in conductors
+            .iter()
+            .filter(|c| c.by == "conductor" && within(&c.owner, path))
+        {
             for end in conductor.ends() {
                 let [port] = &end.lands[..] else { continue };
-                let Some(at) = design.ports.iter().find(|p| &p.id == port) else { continue };
+                let Some(at) = design.ports.iter().find(|p| &p.id == port) else {
+                    continue;
+                };
                 let instance = index.instance(&at.instance);
                 let onto = instance.is_some_and(|i| {
                     i.aspects.contains_key("mating")
-                        || aspect::<Part>(i, "part").ok().flatten()
-                            .and_then(|p| p.kind().map(|k| k.contains("splice"))).unwrap_or(false)
+                        || aspect::<Part>(i, "part")
+                            .ok()
+                            .flatten()
+                            .and_then(|p| p.kind().map(|k| k.contains("splice")))
+                            .unwrap_or(false)
                 });
                 if !onto {
                     continue;
@@ -286,7 +316,12 @@ pub fn labels(design: &Design, conductors: &[Conductor], harness: &Harness) -> (
                 let text = format!("{} {}-{cavity}", conductor.designator, local(&at.instance));
                 let insulation = millimetres(conductor.attributes.get("insulation"));
                 fit(&text, part, insulation, &conductor.id);
-                labels.push(Label { text, part: part.clone(), on: end.key(&conductor.id), at: node_of(&at.instance) });
+                labels.push(Label {
+                    text,
+                    part: part.clone(),
+                    on: end.key(&conductor.id),
+                    at: node_of(&at.instance),
+                });
             }
         }
     }
@@ -310,9 +345,19 @@ pub fn labels(design: &Design, conductors: &[Conductor], harness: &Harness) -> (
                     .filter_map(|end| end.lands.first())
                     .filter_map(|port| design.ports.iter().find(|p| &p.id == port))
                     .find_map(|p| node_of(&p.instance))
-                    .or_else(|| harness.nodes.contains_key(&format!("{designator}.{side}")).then(|| format!("{designator}.{side}")));
+                    .or_else(|| {
+                        harness
+                            .nodes
+                            .contains_key(&format!("{designator}.{side}"))
+                            .then(|| format!("{designator}.{side}"))
+                    });
                 fit(&designator, part, diameter, cable);
-                labels.push(Label { text: designator.clone(), part: part.clone(), on: format!("{cable}#{side}"), at: landed });
+                labels.push(Label {
+                    text: designator.clone(),
+                    part: part.clone(),
+                    on: format!("{cable}#{side}"),
+                    at: landed,
+                });
             }
         }
     }
@@ -874,7 +919,10 @@ pub fn route(
             (Some(routed), None) => report(
                 "route-length",
                 Outcome::NotApplicable,
-                format!("{name} states no length and is cut to its route, {}", mm(routed)),
+                format!(
+                    "{name} states no length and is cut to its route, {}",
+                    mm(routed)
+                ),
             ),
             (Some(routed), Some(cut)) if cut < routed => report(
                 "route-length",
@@ -927,11 +975,14 @@ pub fn route(
             let mut carries = carried.remove(id.as_str()).unwrap_or_default();
             carries.sort();
             let (members, without_diameter) = members(&index, &mine, &carries);
-            let diameter = (without_diameter.is_empty() && !members.is_empty())
-                .then(|| {
-                    let area: f64 = members.iter().filter_map(|m| m.diameter).map(|d| d * d).sum();
-                    ((area / BUNDLE_FILL).sqrt() * 10.0).round() / 10.0
-                });
+            let diameter = (without_diameter.is_empty() && !members.is_empty()).then(|| {
+                let area: f64 = members
+                    .iter()
+                    .filter_map(|m| m.diameter)
+                    .map(|d| d * d)
+                    .sum();
+                ((area / BUNDLE_FILL).sqrt() * 10.0).round() / 10.0
+            });
             (
                 id.clone(),
                 Section {
@@ -989,7 +1040,6 @@ pub fn unrouted(
     })
 }
 
-
 /// What a harness whose sheet states its sections leaves out of them, said
 /// as findings: a part of it on no section, which no route can reach, and
 /// a section nothing runs through.
@@ -998,7 +1048,13 @@ pub fn layout_findings(design: &Design, harness: &Harness) -> Vec<Finding> {
     let path = harness.assembly.as_str();
     let placed: BTreeSet<String> = (harness.nodes.values())
         .filter_map(|node| node.instance.as_ref())
-        .map(|at| if at.starts_with(&format!("{path}/")) { at.clone() } else { format!("{path}/{at}") })
+        .map(|at| {
+            if at.starts_with(&format!("{path}/")) {
+                at.clone()
+            } else {
+                format!("{path}/{at}")
+            }
+        })
         .collect();
     let cables: BTreeSet<&str> = (design.connections.iter())
         .filter_map(|c| c.cable.as_deref())
@@ -1018,15 +1074,25 @@ pub fn layout_findings(design: &Design, harness: &Harness) -> Vec<Finding> {
             format_args!("{}#section", instance.path),
             Outcome::Fail,
             vec![instance.path.clone()],
-            format!("{} is on no section of {}, so nothing that lands on it is routed", name(&instance.path), name(path)),
+            format!(
+                "{} is on no section of {}, so nothing that lands on it is routed",
+                name(&instance.path),
+                name(path)
+            ),
         ));
     }
     for (id, cover) in &harness.covers {
-        let Some(section) = harness.segments.get(id) else { continue };
-        let range = cover.get("expansion").and_then(Value::as_array).and_then(|r| {
-            Some((millimetres(r.first())?, millimetres(r.get(1))?))
-        });
-        let designation = cover.get("mpn").and_then(Value::as_str).unwrap_or("its cover");
+        let Some(section) = harness.segments.get(id) else {
+            continue;
+        };
+        let range = cover
+            .get("expansion")
+            .and_then(Value::as_array)
+            .and_then(|r| Some((millimetres(r.first())?, millimetres(r.get(1))?)));
+        let designation = cover
+            .get("mpn")
+            .and_then(Value::as_str)
+            .unwrap_or("its cover");
         let (outcome, message) = match (section.diameter, range) {
             (Some(d), Some((low, high))) if d >= low && d <= high => (Outcome::Pass, format!(
                 "section {id}'s bundle, {}, is within {designation}'s {} to {}", mm(d), mm(low), mm(high))),
@@ -1037,8 +1103,14 @@ pub fn layout_findings(design: &Design, harness: &Harness) -> Vec<Finding> {
             (_, None) => (Outcome::Insufficient, format!(
                 "{designation} states no range it fits, so whether it fits section {id} is not known")),
         };
-        findings.push(Finding::new(&index, "harness-cover", format_args!("{path}#{id}.cover"), outcome,
-            vec![path.to_owned()], message));
+        findings.push(Finding::new(
+            &index,
+            "harness-cover",
+            format_args!("{path}#{id}.cover"),
+            outcome,
+            vec![path.to_owned()],
+            message,
+        ));
     }
     for (id, section) in &harness.segments {
         if section.carries.is_empty() {
@@ -1048,7 +1120,10 @@ pub fn layout_findings(design: &Design, harness: &Harness) -> Vec<Finding> {
                 format_args!("{path}#{id}"),
                 Outcome::Fail,
                 vec![path.to_owned()],
-                format!("section {id} from {} to {} carries nothing", section.from, section.to),
+                format!(
+                    "section {id} from {} to {} carries nothing",
+                    section.from, section.to
+                ),
             ));
         }
     }
@@ -1065,14 +1140,18 @@ pub fn annotate(design: &mut Design, harnesses: &[Harness]) {
         .filter(|route| route.cut.is_none())
         .filter_map(|route| Some((route.carrier.as_str(), route.length?)))
         .collect();
-    let rounded = |length: f64| serde_json::json!({"value": (length * 10.0).round() / 10.0, "unit": "mm"});
+    let rounded =
+        |length: f64| serde_json::json!({"value": (length * 10.0).round() / 10.0, "unit": "mm"});
     for instance in &mut design.instances {
         if let Some(length) = derived.get(instance.path.as_str()) {
             instance.derive("length", rounded(*length), TOOL);
         }
     }
     for connection in &mut design.connections {
-        let carrier = connection.cable.as_deref().unwrap_or(connection.id.as_str());
+        let carrier = connection
+            .cable
+            .as_deref()
+            .unwrap_or(connection.id.as_str());
         if let Some(length) = derived.get(carrier) {
             connection.derive("length", rounded(*length), TOOL);
         }

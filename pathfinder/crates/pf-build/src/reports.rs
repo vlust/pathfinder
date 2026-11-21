@@ -159,12 +159,17 @@ pub fn bench(built: &Built) -> serde_json::Value {
         entry["kind"] = "harness".into();
         entry["cutlist"] = (cuts.as_array().into_iter().flatten())
             .filter(|row| {
-                let at = row.get("instance").or_else(|| row.get("connection")).and_then(|v| v.as_str()).unwrap_or("");
+                let at = row
+                    .get("instance")
+                    .or_else(|| row.get("connection"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 pf_ir::within(at, path)
             })
             .cloned()
             .collect();
-        entry["terminations"] = pf_harness::terminations(design, &derived.conductors, &derived.terminations, harness);
+        entry["terminations"] =
+            pf_harness::terminations(design, &derived.conductors, &derived.terminations, harness);
         entry["labels"] = pf_harness::label_list(harness);
         entry["bill"] = bill_of(path);
         out.push(entry);
@@ -173,7 +178,8 @@ pub fn bench(built: &Built) -> serde_json::Value {
         let path = arrangement.assembly.as_str();
         let mut entry = about(path);
         entry["kind"] = "cabinet".into();
-        entry["wires"] = pf_cabinet::tables::wires(design, &derived.conductors, &derived.terminations, path);
+        entry["wires"] =
+            pf_cabinet::tables::wires(design, &derived.conductors, &derived.terminations, path);
         entry["strips"] = pf_cabinet::tables::strips(design, &derived.conductors, arrangement);
         entry["bill"] = bill_of(path);
         out.push(entry);
@@ -400,7 +406,10 @@ pub fn bom(built: &Built) -> serde_json::Value {
                 .or_default()
                 .entry(serde_json::to_string(&label.part).expect("JSON part metadata"))
                 .or_default()
-                .push((label.text.clone(), serde_json::json!({"on": label.on, "at": label.at})));
+                .push((
+                    label.text.clone(),
+                    serde_json::json!({"on": label.on, "at": label.at}),
+                ));
         }
     }
     for assembly in marked.keys() {

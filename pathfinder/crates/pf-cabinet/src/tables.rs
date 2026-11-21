@@ -20,12 +20,20 @@ fn finishes(terminations: &[Termination]) -> BTreeMap<&str, &Termination> {
 }
 
 fn local(path: &str, assembly: &str) -> String {
-    path.strip_prefix(&format!("{assembly}/")).unwrap_or(path).to_owned()
+    path.strip_prefix(&format!("{assembly}/"))
+        .unwrap_or(path)
+        .to_owned()
 }
 
 /// Where an end lands, as the bench reads it: the part, the port, and what
 /// finishes the end there.
-fn end(design: &Design, assembly: &str, conductor: &Conductor, end: &End, finished: &BTreeMap<&str, &Termination>) -> Value {
+fn end(
+    design: &Design,
+    assembly: &str,
+    conductor: &Conductor,
+    end: &End,
+    finished: &BTreeMap<&str, &Termination>,
+) -> Value {
     let ports: Vec<&Port> = (end.lands.iter())
         .filter_map(|id| design.ports.iter().find(|p| &p.id == id))
         .collect();
@@ -42,9 +50,13 @@ fn natural(text: &str) -> Vec<(String, u64)> {
     let mut out = vec![];
     let mut rest = text;
     while !rest.is_empty() {
-        let split = rest.find(|c: char| c.is_ascii_digit()).unwrap_or(rest.len());
+        let split = rest
+            .find(|c: char| c.is_ascii_digit())
+            .unwrap_or(rest.len());
         let (word, tail) = rest.split_at(split);
-        let digits = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+        let digits = tail
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(tail.len());
         let (number, tail) = tail.split_at(digits);
         out.push((word.to_owned(), number.parse().unwrap_or(0)));
         rest = tail;
@@ -55,7 +67,12 @@ fn natural(text: &str) -> Vec<(String, u64)> {
 /// The wire list: every conductor the cabinet's sheet states or its wiring
 /// policy derives, in the order of their designators, with its colour, size
 /// and length, and both ends with what finishes them.
-pub fn wires(design: &Design, conductors: &[Conductor], terminations: &[Termination], assembly: &str) -> Value {
+pub fn wires(
+    design: &Design,
+    conductors: &[Conductor],
+    terminations: &[Termination],
+    assembly: &str,
+) -> Value {
     let finished = finishes(terminations);
     let mut listed: Vec<&Conductor> = (conductors.iter())
         .filter(|c| c.by == "conductor" && within(&c.owner, assembly))
@@ -92,7 +109,10 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
     for conductor in conductors.iter().filter(|c| within(&c.owner, assembly)) {
         for end in conductor.ends() {
             for port in &end.lands {
-                landing.entry(port.as_str()).or_default().push((conductor, end));
+                landing
+                    .entry(port.as_str())
+                    .or_default()
+                    .push((conductor, end));
             }
         }
     }
@@ -109,7 +129,11 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
             .is_some_and(|table| table.contains_key(port))
     };
     let other = |conductor: &Conductor, end: &End| {
-        let far = if end.name == "a" { &conductor.b } else { &conductor.a };
+        let far = if end.name == "a" {
+            &conductor.b
+        } else {
+            &conductor.a
+        };
         (far.lands.iter())
             .filter_map(|id| design.ports.iter().find(|p| &p.id == id))
             .map(|p| format!("{}:{}", local(&p.instance, assembly), p.name))
@@ -125,7 +149,13 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
             let names: Vec<String> = run.iter().map(|p| local(p, assembly)).collect();
             let prefix = names[0].rsplit_once('.').map(|(s, _)| s.to_owned());
             let name = match &prefix {
-                Some(p) if names.iter().all(|n| n.rsplit_once('.').map(|(s, _)| s) == Some(p.as_str())) => p.clone(),
+                Some(p)
+                    if names
+                        .iter()
+                        .all(|n| n.rsplit_once('.').map(|(s, _)| s) == Some(p.as_str())) =>
+                {
+                    p.clone()
+                }
                 _ if names.len() == 1 => names[0].clone(),
                 _ => format!("{} to {}", names[0], names[names.len() - 1]),
             };
@@ -135,18 +165,29 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
                     let points: Vec<Value> = (design.ports.iter())
                         .filter(|p| p.instance == *path)
                         .map(|port| {
-                            let wires: Vec<Value> = (landing.get(port.id.as_str()).into_iter().flatten())
-                                .map(|(c, e)| json!({"conductor": c.designator, "to": other(c, e)}))
-                                .collect();
+                            let wires: Vec<Value> = (landing
+                                .get(port.id.as_str())
+                                .into_iter()
+                                .flatten())
+                            .map(|(c, e)| json!({"conductor": c.designator, "to": other(c, e)}))
+                            .collect();
                             // What sits on the point with no wire: a bridge, or
                             // the contacts a rail joins. A free point of another
                             // block on the same net is not fitted here.
-                            let fitted: Vec<String> = (on_net.get(port.net.as_str()).into_iter().flatten())
-                                .filter(|p| p.instance != *path && !landing.contains_key(p.id.as_str()))
-                                .filter(|p| within(&p.instance, assembly) && !terminal(design, &p.instance))
-                                .map(|p| format!("{}:{}", local(&p.instance, assembly), p.name))
-                                .collect();
-                            (port, json!({"point": port.name, "wires": wires, "fitted": fitted}))
+                            let fitted: Vec<String> = (on_net
+                                .get(port.net.as_str())
+                                .into_iter()
+                                .flatten())
+                            .filter(|p| p.instance != *path && !landing.contains_key(p.id.as_str()))
+                            .filter(|p| {
+                                within(&p.instance, assembly) && !terminal(design, &p.instance)
+                            })
+                            .map(|p| format!("{}:{}", local(&p.instance, assembly), p.name))
+                            .collect();
+                            (
+                                port,
+                                json!({"point": port.name, "wires": wires, "fitted": fitted}),
+                            )
                         })
                         // A point that takes no wire and has nothing on it, a
                         // bridge slot left empty, is not a line of the table.

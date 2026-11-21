@@ -83,7 +83,8 @@ pub fn render_html_against(
     // What the project can use, as `pf library` lists it.
     let library = inline_json(&design.library)?;
     // What the bench prints, and the commit for its title blocks.
-    let bench = inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
+    let bench =
+        inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
     let fonts = fonts_css();
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),

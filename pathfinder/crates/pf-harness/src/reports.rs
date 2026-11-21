@@ -165,7 +165,10 @@ pub fn terminations(
     for conductor in conductors.iter().filter(|c| within(&c.owner, path)) {
         for end in conductor.ends() {
             for port in &end.lands {
-                landing.entry(port.as_str()).or_default().push((conductor, end));
+                landing
+                    .entry(port.as_str())
+                    .or_default()
+                    .push((conductor, end));
             }
         }
     }
@@ -173,14 +176,21 @@ pub fn terminations(
         .filter(|i| within(&i.path, path) && i.path != path)
         .filter_map(|instance| {
             let mating = instance.aspects.get("mating")?;
-            let face: Vec<&str> = (mating.get("face").and_then(Value::as_array).into_iter().flatten())
-                .filter_map(Value::as_str)
-                .collect();
-            let spare: Vec<&str> = (instance.aspects.get("pf.not_connected").and_then(Value::as_array))
+            let face: Vec<&str> = (mating
+                .get("face")
+                .and_then(Value::as_array)
                 .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
+                .flatten())
+            .filter_map(Value::as_str)
+            .collect();
+            let spare: Vec<&str> = (instance
+                .aspects
+                .get("pf.not_connected")
+                .and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
             let fitted: Vec<&Value> = (instance.aspects.get("pf.parts").and_then(Value::as_array))
                 .into_iter()
                 .flatten()
@@ -188,20 +198,35 @@ pub fn terminations(
             let landings = instance.ty.as_deref().and_then(|t| stated.get(t));
             // In the connector's order of cavities; a port behind it that is
             // no cavity, a backshell's screen, after them.
-            let order: Vec<&str> = (mating.get("cavities").and_then(Value::as_array).into_iter().flatten())
-                .filter_map(Value::as_str)
-                .collect();
+            let order: Vec<&str> = (mating
+                .get("cavities")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten())
+            .filter_map(Value::as_str)
+            .collect();
             let mut behind: Vec<&Port> = (design.ports.iter())
-                .filter(|port| port.instance == instance.path && !face.contains(&port.name.as_str()))
+                .filter(|port| {
+                    port.instance == instance.path && !face.contains(&port.name.as_str())
+                })
                 .collect();
             behind.sort_by_key(|port| {
                 let cavity = port.name.strip_prefix("back.").unwrap_or(&port.name);
-                order.iter().position(|c| *c == cavity).unwrap_or(order.len())
+                order
+                    .iter()
+                    .position(|c| *c == cavity)
+                    .unwrap_or(order.len())
             });
             let rows: Vec<Value> = (behind.into_iter())
                 .flat_map(|port| {
-                    let cavity = port.name.strip_prefix("back.").unwrap_or(&port.name).to_owned();
-                    let strip = landings.and_then(|l| l.get(&port.name)).and_then(|l| l.strip.clone());
+                    let cavity = port
+                        .name
+                        .strip_prefix("back.")
+                        .unwrap_or(&port.name)
+                        .to_owned();
+                    let strip = landings
+                        .and_then(|l| l.get(&port.name))
+                        .and_then(|l| l.strip.clone());
                     let ends = landing.get(port.id.as_str()).cloned().unwrap_or_default();
                     let mut rows: Vec<Value> = ends
                         .iter()
@@ -218,17 +243,23 @@ pub fn terminations(
                         .collect();
                     if rows.is_empty() {
                         let parts: Vec<&Value> = (fitted.iter())
-                            .filter(|f| f.get("at").and_then(Value::as_str) == Some(port.name.as_str()))
+                            .filter(|f| {
+                                f.get("at").and_then(Value::as_str) == Some(port.name.as_str())
+                            })
                             .filter_map(|f| f.get("part"))
                             .collect();
-                        rows.push(json!({"cavity": cavity, "spare": spare.contains(&port.name.as_str()),
-                            "strip": strip, "parts": parts}));
+                        rows.push(
+                            json!({"cavity": cavity, "spare": spare.contains(&port.name.as_str()),
+                            "strip": strip, "parts": parts}),
+                        );
                     }
                     rows
                 })
                 .collect();
-            Some(json!({"connector": instance.path, "designator": local(&instance.path),
-                "part": instance.aspects.get("part"), "rows": rows}))
+            Some(
+                json!({"connector": instance.path, "designator": local(&instance.path),
+                "part": instance.aspects.get("part"), "rows": rows}),
+            )
         })
         .collect();
     json!(tables)

@@ -1016,7 +1016,11 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
     ] {
         let output = cli(&[command], &source);
         assert!(output.status.success(), "{command}");
-        assert_eq!(serde_json::from_slice::<Value>(&output.stdout).unwrap(), expected, "{command}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            expected,
+            "{command}"
+        );
     }
 }
 
@@ -1198,11 +1202,23 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
     // Each tank device reaches the flight computer through its own plug,
     // the harness and the avionics box's receptacle.
     for (device, card) in [
-        ("plant/VEHICLE/PT-101:face.1", "plant/VEHICLE/AV-1/A1:LOX.P+"),
-        ("plant/VEHICLE/TT-101:face.1", "plant/VEHICLE/AV-1/A1:LOX.T+"),
-        ("plant/VEHICLE/FV-101:face.A", "plant/VEHICLE/AV-1/A1:LOX.FILL"),
+        (
+            "plant/VEHICLE/PT-101:face.1",
+            "plant/VEHICLE/AV-1/A1:LOX.P+",
+        ),
+        (
+            "plant/VEHICLE/TT-101:face.1",
+            "plant/VEHICLE/AV-1/A1:LOX.T+",
+        ),
+        (
+            "plant/VEHICLE/FV-101:face.A",
+            "plant/VEHICLE/AV-1/A1:LOX.FILL",
+        ),
     ] {
-        assert!(connected(&before, device, card), "{device} must reach {card}");
+        assert!(
+            connected(&before, device, card),
+            "{device} must reach {card}"
+        );
     }
     // The charge current crosses four assemblies: from the station's charger,
     // through the cabinet's strip and wall connector, the umbilical and the
@@ -1213,8 +1229,16 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
         "plant/VEHICLE/BAT-1/J1:face.L"
     ));
     // A valve joins nothing, and a fuse neither.
-    assert!(!connected(&before, "plant/VEHICLE/FV-101:a", "plant/VEHICLE/FV-101:b"));
-    assert!(!connected(&before, "plant/STATION/CAB-1/F1:1", "plant/STATION/CAB-1/F1:2"));
+    assert!(!connected(
+        &before,
+        "plant/VEHICLE/FV-101:a",
+        "plant/VEHICLE/FV-101:b"
+    ));
+    assert!(!connected(
+        &before,
+        "plant/STATION/CAB-1/F1:1",
+        "plant/STATION/CAB-1/F1:2"
+    ));
     // The screens end each their own way: a sensor pair's in its plug's
     // backshell, on the device's body, and cut back at the avionics; the
     // RS-485 screen at the avionics through a cavity, and at the umbilical
@@ -1238,7 +1262,10 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
             .find(|t| t.ends.iter().any(|e| e == end))
             .map(|t| t.form.as_str())
     };
-    assert_eq!(finish("plant/VEHICLE/W-VEH-1/connection:W29#b"), Some("lug"));
+    assert_eq!(
+        finish("plant/VEHICLE/W-VEH-1/connection:W29#b"),
+        Some("lug")
+    );
     assert!(connected(
         &before,
         "plant/VEHICLE/W-VEH-1/SP3:A",
@@ -1248,11 +1275,23 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
     // connector it plugs into.
     assert_eq!(before.derived.mates.len(), 21);
     for (plug, socket, cavities) in [
-        ("plant/STATION/W-FLD-1/X1", "plant/STATION/CAB-1/X10", ["1", "2", "3", "4"]),
+        (
+            "plant/STATION/W-FLD-1/X1",
+            "plant/STATION/CAB-1/X10",
+            ["1", "2", "3", "4"],
+        ),
         // A transmitter's cordset socket carries its loop on 1 and 3.
-        ("plant/STATION/SKID-1/W311.S", "plant/STATION/SKID-1/PT-301", ["1", "3", "1", "3"]),
+        (
+            "plant/STATION/SKID-1/W311.S",
+            "plant/STATION/SKID-1/PT-301",
+            ["1", "3", "1", "3"],
+        ),
         // P4's cavities 3 to 6 are spare, and carry no net to mate.
-        ("plant/VEHICLE/W-VEH-1/P4", "plant/VEHICLE/PT-101", ["1", "2", "1", "2"]),
+        (
+            "plant/VEHICLE/W-VEH-1/P4",
+            "plant/VEHICLE/PT-101",
+            ["1", "2", "1", "2"],
+        ),
     ] {
         for n in cavities {
             let (from, to) = (format!("{plug}:face.{n}"), format!("{socket}:face.{n}"));

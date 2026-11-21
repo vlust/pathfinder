@@ -71,14 +71,21 @@ pub fn project(files: &[(&str, &str)]) -> PathBuf {
 fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
     let built = build(&example("methalox/plant.star"));
     // Three systems: the whole, and the vehicle and the station within it.
-    let systems: Vec<&str> = (built.derived.systems.iter()).map(|s| s.assembly.as_str()).collect();
+    let systems: Vec<&str> = (built.derived.systems.iter())
+        .map(|s| s.assembly.as_str())
+        .collect();
     assert_eq!(systems, ["plant", "plant/STATION", "plant/VEHICLE"]);
 
     // The top level: the station and the vehicle are bodies, reached by the
     // umbilical at a connector of each, and the two hoses run between them.
     let top = system_at(&built, "plant");
     let bodies: Vec<(&str, Vec<&str>)> = (top.bodies.iter())
-        .map(|b| (b.path.as_str(), b.connectors.iter().map(String::as_str).collect()))
+        .map(|b| {
+            (
+                b.path.as_str(),
+                b.connectors.iter().map(String::as_str).collect(),
+            )
+        })
         .collect();
     assert_eq!(
         bodies,
@@ -107,14 +114,23 @@ fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
     // The vehicle: its boxes are bodies, its process parts parts.
     let vehicle = system_at(&built, "plant/VEHICLE");
     let bodies: Vec<(&str, Vec<&str>)> = (vehicle.bodies.iter())
-        .map(|b| (b.path.as_str(), b.connectors.iter().map(String::as_str).collect()))
+        .map(|b| {
+            (
+                b.path.as_str(),
+                b.connectors.iter().map(String::as_str).collect(),
+            )
+        })
         .collect();
     assert_eq!(
         bodies,
         [
             (
                 "plant/VEHICLE/AV-1",
-                vec!["plant/VEHICLE/AV-1/J1", "plant/VEHICLE/AV-1/J2", "plant/VEHICLE/AV-1/J3"]
+                vec![
+                    "plant/VEHICLE/AV-1/J1",
+                    "plant/VEHICLE/AV-1/J2",
+                    "plant/VEHICLE/AV-1/J3"
+                ]
             ),
             ("plant/VEHICLE/BAT-1", vec!["plant/VEHICLE/BAT-1/J1"]),
         ]
@@ -125,8 +141,21 @@ fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
     assert_eq!(
         parts,
         [
-            "FV-101", "FV-201", "GND-1", "LCH4-VENT", "LOX-VENT", "PT-101", "PT-201", "QD-101", "QD-201",
-            "TK-101", "TK-201", "TT-101", "TT-201", "VV-102", "VV-202"
+            "FV-101",
+            "FV-201",
+            "GND-1",
+            "LCH4-VENT",
+            "LOX-VENT",
+            "PT-101",
+            "PT-201",
+            "QD-101",
+            "QD-201",
+            "TK-101",
+            "TK-201",
+            "TT-101",
+            "TT-201",
+            "VV-102",
+            "VV-202"
         ]
     );
     // The harness lands on each box at its receptacle, on each device at its
@@ -140,7 +169,9 @@ fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
         "plant/VEHICLE/BAT-1 plant/VEHICLE/BAT-1/J1",
         "plant/VEHICLE/GND-1 plant/VEHICLE/GND-1:PE",
     ]);
-    for device in ["FV-101", "FV-201", "PT-101", "PT-201", "TT-101", "TT-201", "VV-102", "VV-202"] {
+    for device in [
+        "FV-101", "FV-201", "PT-101", "PT-201", "TT-101", "TT-201", "VV-102", "VV-202",
+    ] {
         expected.insert(format!("plant/VEHICLE/{device} plant/VEHICLE/{device}"));
     }
     assert_eq!(lands(harness), expected);
@@ -165,9 +196,15 @@ fn the_pilot_derives_each_systems_bodies_parts_and_where_every_run_lands() {
         ("L-104", "VV-102:b", "LOX-VENT:port"),
     ] {
         let found = run(vehicle, &format!("plant/VEHICLE/connection:{pipe}"));
-        assert_eq!((found.kind, found.designator.as_str()), (RunKind::Pipe, pipe));
+        assert_eq!(
+            (found.kind, found.designator.as_str()),
+            (RunKind::Pipe, pipe)
+        );
         let on = |port: &str| {
-            format!("plant/VEHICLE/{} plant/VEHICLE/{port}", port.split(':').next().unwrap())
+            format!(
+                "plant/VEHICLE/{} plant/VEHICLE/{port}",
+                port.split(':').next().unwrap()
+            )
         };
         assert_eq!(lands(found), set(&[&on(a), &on(b)]), "{pipe}");
     }
@@ -273,7 +310,10 @@ fn the_stand_cable_list_has_a_row_per_harness_and_cable_with_where_it_runs() {
     assert_eq!(harness["type"], "harness");
     assert_eq!(harness["conductors"], 8);
     assert_eq!(harness["from"]["on"], "plant/CAB-1");
-    assert_eq!(harness["from"]["connectors"], serde_json::json!(["plant/CAB-1/X10"]));
+    assert_eq!(
+        harness["from"]["connectors"],
+        serde_json::json!(["plant/CAB-1/X10"])
+    );
     assert_eq!(harness["to"].as_array().unwrap().len(), 1);
     assert_eq!(harness["to"][0]["on"], "plant/JB-1");
     assert_eq!(harness["to"][0]["ports"].as_array().unwrap().len(), 8);
@@ -320,7 +360,11 @@ fn the_vehicle_harness_is_one_bundle_and_each_pipe_one_line() {
     // It leaves the vehicle at its umbilical io, where it plugs into the
     // umbilical at the plate.
     let mut expected: Vec<String> = vec!["open umbilical".into()];
-    expected.extend(["AV-1/J1", "AV-1/J2", "AV-1/J3"].iter().map(|j| format!("{} {}", v("AV-1"), v(j))));
+    expected.extend(
+        ["AV-1/J1", "AV-1/J2", "AV-1/J3"]
+            .iter()
+            .map(|j| format!("{} {}", v("AV-1"), v(j))),
+    );
     expected.push(format!("{} {}", v("BAT-1"), v("BAT-1/J1")));
     for device in ["FV-101", "FV-201"] {
         expected.push(format!("{} {}", v(device), v(device)));
@@ -391,16 +435,17 @@ Pair = CableType("test.Pair",
 #[test]
 fn a_part_joined_to_another_at_a_port_without_a_pipe_is_attached_to_it() {
     let built = build(&example("methalox/plant.star"));
-    let attached: Vec<(&str, &str, &str, &str)> = (system_at(&built, "plant/VEHICLE").attached.iter())
-        .map(|a| {
-            (
-                a.part.as_str(),
-                a.port.as_str(),
-                a.to.as_str(),
-                a.at.as_str(),
-            )
-        })
-        .collect();
+    let attached: Vec<(&str, &str, &str, &str)> =
+        (system_at(&built, "plant/VEHICLE").attached.iter())
+            .map(|a| {
+                (
+                    a.part.as_str(),
+                    a.port.as_str(),
+                    a.to.as_str(),
+                    a.at.as_str(),
+                )
+            })
+            .collect();
     // A transmitter on its tank's nozzle and a probe in its well: each has
     // one process port, the tank four, so each stands on the tank, however
     // many pins its connector has.
@@ -412,7 +457,14 @@ fn a_part_joined_to_another_at_a_port_without_a_pipe_is_attached_to_it() {
         ("TT-201", "well", "TK-201", "well1"),
     ]
     .iter()
-    .map(|(part, port, to, at)| (v(part), format!("{}:{port}", v(part)), v(to), format!("{}:{at}", v(to))))
+    .map(|(part, port, to, at)| {
+        (
+            v(part),
+            format!("{}:{port}", v(part)),
+            v(to),
+            format!("{}:{at}", v(to)),
+        )
+    })
     .collect();
     let attached: Vec<(String, String, String, String)> = (attached.iter())
         .map(|(a, b, c, d)| (a.to_string(), b.to_string(), c.to_string(), d.to_string()))

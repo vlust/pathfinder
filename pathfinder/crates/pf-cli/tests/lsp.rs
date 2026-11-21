@@ -45,7 +45,11 @@ fn every_path_form_names_the_file_a_build_loads() {
     );
     // A path relative to the current file.
     assert_eq!(
-        resolved(&context, "cabinet.star", "examples/methalox/station/station.star"),
+        resolved(
+            &context,
+            "cabinet.star",
+            "examples/methalox/station/station.star"
+        ),
         Path::new("examples/methalox/station/cabinet.star")
     );
     assert_eq!(
@@ -110,7 +114,11 @@ fn loads_are_rendered_by_library_name_or_relative_to_the_file() {
     );
     assert_eq!(
         context
-            .render_as_load(&file("examples/methalox/station/cabinet.star"), &junction, None)
+            .render_as_load(
+                &file("examples/methalox/station/cabinet.star"),
+                &junction,
+                None
+            )
             .unwrap(),
         "cabinet.star"
     );

@@ -199,9 +199,19 @@ fn a_harness_states_its_sections_and_the_crate_derives_its_board_and_its_lengths
     assert_eq!(harness.segments["S2"].members[0].path, "plant/W1");
     // W1 states no length and takes its route's; W2 states 500 mm, and its
     // route is 1250: short.
-    let w1 = built.design.instances.iter().find(|i| i.path == "plant/W1").unwrap();
+    let w1 = built
+        .design
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/W1")
+        .unwrap();
     assert_eq!(w1.attributes["length"]["value"], 1100.0);
-    let short = built.derived.findings.iter().find(|f| f.id == "route-length:plant/W2").unwrap();
+    let short = built
+        .derived
+        .findings
+        .iter()
+        .find(|f| f.id == "route-length:plant/W2")
+        .unwrap();
     assert_eq!(short.outcome, Outcome::Fail, "{}", short.message);
     // The trunk is drawn from X1, the branches off it.
     assert_eq!(harness.nodes["X1"].at, [0.0, 0.0]);
@@ -217,8 +227,12 @@ fn a_formboard_file_beside_sections_only_pins_the_nodes_someone_moved() {
          b1 = Breakout('B1')\nSection(x1, b1, mm(800))\nSection(b1, w1.b, mm(300))\nHarness(name = 'H1')\n"
     );
     let design = evaluate_source("plant.star", &source).unwrap().design;
-    let pins = pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B1": {"at": [700, 120]}}}"#).unwrap();
-    let derived = pf_harness::sections::solve(&design, "plant", Some(&pins)).unwrap().unwrap();
+    let pins =
+        pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B1": {"at": [700, 120]}}}"#)
+            .unwrap();
+    let derived = pf_harness::sections::solve(&design, "plant", Some(&pins))
+        .unwrap()
+        .unwrap();
     assert_eq!(derived.board.nodes["B1"].at, [700.0, 120.0]);
     assert_eq!(derived.board.nodes["X1"].at, [0.0, 0.0]);
     // A file that states a section beside a sheet that states its own is
@@ -227,10 +241,20 @@ fn a_formboard_file_beside_sections_only_pins_the_nodes_someone_moved() {
         r#"{"units": "mm", "nodes": {"B1": {"at": [0, 0]}, "X": {"at": [1, 0]}}, "segments": {"S1": {"from": "B1", "to": "X"}}}"#,
     )
     .unwrap();
-    assert!(pf_harness::sections::solve(&design, "plant", Some(&segment)).unwrap().is_err());
-    let stray = pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B9": {"at": [0, 0]}}}"#).unwrap();
-    let error = pf_harness::sections::solve(&design, "plant", Some(&stray)).unwrap().unwrap_err();
-    assert_eq!(error.0, "the formboard file pins B9, which no section of the sheet reaches");
+    assert!(
+        pf_harness::sections::solve(&design, "plant", Some(&segment))
+            .unwrap()
+            .is_err()
+    );
+    let stray = pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B9": {"at": [0, 0]}}}"#)
+        .unwrap();
+    let error = pf_harness::sections::solve(&design, "plant", Some(&stray))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.0,
+        "the formboard file pins B9, which no section of the sheet reaches"
+    );
 }
 
 #[test]
@@ -257,18 +281,43 @@ fn a_harness_names_its_markers_once_and_every_label_text_is_derived_from_designa
     // A conductor's label at each end names it and where it lands, a
     // cable's core by the cable and the core; a cable's at each end names
     // the cable.
-    assert!(texts.contains(&"W1 X1-1") && texts.contains(&"W1 X2-1"), "{texts:?}");
+    assert!(
+        texts.contains(&"W1 X1-1") && texts.contains(&"W1 X2-1"),
+        "{texts:?}"
+    );
     assert!(texts.contains(&"W3/2 X2-4"), "{texts:?}");
     assert_eq!(texts.iter().filter(|t| **t == "W3").count(), 2, "{texts:?}");
     // Every label sits at the node of the part it lands on.
-    assert!(harness.labels.iter().filter(|l| l.text == "W1 X1-1").all(|l| l.at.as_deref() == Some("X1")));
+    assert!(harness
+        .labels
+        .iter()
+        .filter(|l| l.text == "W1 X1-1")
+        .all(|l| l.at.as_deref() == Some("X1")));
     // W2's insulation, 3.4 mm, is too thick for the 1/8 marker.
-    let unfit: Vec<_> = built.derived.findings.iter().filter(|f| f.check == "label-fit").collect();
+    let unfit: Vec<_> = built
+        .derived
+        .findings
+        .iter()
+        .filter(|f| f.check == "label-fit")
+        .collect();
     assert_eq!(unfit.len(), 2, "{unfit:?}");
-    assert!(unfit[0].message.contains("TMS-SCE-1/8-2.0-9 fits 1.1 mm to 2.6 mm"), "{}", unfit[0].message);
+    assert!(
+        unfit[0]
+            .message
+            .contains("TMS-SCE-1/8-2.0-9 fits 1.1 mm to 2.6 mm"),
+        "{}",
+        unfit[0].message
+    );
     // The bill counts the markers.
     let bom = pf_build::bom(&built);
-    let lines = bom.as_array().unwrap().iter().flat_map(|group| group["items"].as_array().unwrap());
-    let eighth = lines.clone().find(|l| l["part"]["mpn"] == "TMS-SCE-1/8-2.0-9").unwrap();
+    let lines = bom
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["items"].as_array().unwrap());
+    let eighth = lines
+        .clone()
+        .find(|l| l["part"]["mpn"] == "TMS-SCE-1/8-2.0-9")
+        .unwrap();
     assert_eq!(eighth["quantity"], 8, "{eighth}");
 }

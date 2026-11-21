@@ -490,7 +490,8 @@ fn joint(a: &DuctUse, b: &DuctUse) -> Option<[f64; 2]> {
         // Two ducts at right angles meet where their lines cross.
         let (h, v) = if a.from[1] == a.to[1] { (a, b) } else { (b, a) };
         let cross = [v.from[0], h.from[1]];
-        (along(nearest(h, cross), cross) < 1e-6 && along(nearest(v, cross), cross) < 1e-6).then_some(cross)
+        (along(nearest(h, cross), cross) < 1e-6 && along(nearest(v, cross), cross) < 1e-6)
+            .then_some(cross)
     })
 }
 
@@ -1105,7 +1106,9 @@ pub fn arrange(
         // Two ducts that join meet on purpose.
         let joined = |a: &str, b: &str| {
             let duct = |name: &str| name.strip_prefix("duct ").and_then(|id| ducts.get(id));
-            duct(a).zip(duct(b)).is_some_and(|(x, y)| joint(x, y).is_some())
+            duct(a)
+                .zip(duct(b))
+                .is_some_and(|(x, y)| joint(x, y).is_some())
         };
         for (i, (a, ra, _)) in fixed.iter().enumerate() {
             for (b, rb, _) in &fixed[i + 1..] {

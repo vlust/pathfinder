@@ -38,7 +38,10 @@ pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
 pub use html::{render_html, render_html_against};
-pub use reports::{bench, bom, cables, connections, cutlist, label_lists, library, netlist, summary, termination_tables, verdict};
+pub use reports::{
+    bench, bom, cables, connections, cutlist, label_lists, library, netlist, summary,
+    termination_tables, verdict,
+};
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
@@ -121,8 +124,15 @@ pub struct Commit {
 /// The commit `project` is checked out at, where it is in a git repository.
 pub fn commit(project: &Path) -> Option<Commit> {
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(project).args(args).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
     let id = git(&["rev-parse", "--short=12", "HEAD"])?;
     let modified = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.is_empty());
@@ -464,10 +474,13 @@ fn measure_harnesses(
         let file = formboard_name(sheet);
         // A sheet that states its sections makes its own board; the file
         // beside it only pins nodes.
-        if let Some(derived) = pf_harness::sections::solve(design, &harness.path, layouts.formboards.get(sheet)) {
+        if let Some(derived) =
+            pf_harness::sections::solve(design, &harness.path, layouts.formboards.get(sheet))
+        {
             let derived = derived.map_err(|error| BuildError::Formboard(file.clone(), error))?;
-            let (mut routed, found) = pf_harness::route(design, conductors, &harness.path, &derived.board)
-                .map_err(|error| BuildError::Formboard(file.clone(), error))?;
+            let (mut routed, found) =
+                pf_harness::route(design, conductors, &harness.path, &derived.board)
+                    .map_err(|error| BuildError::Formboard(file.clone(), error))?;
             routed.covers = derived.covers;
             findings.extend(found);
             findings.extend(pf_harness::layout_findings(design, &routed));
@@ -575,7 +588,11 @@ pub fn load(
     // none to look at.
     if root.extension().is_some_and(|ext| ext == "star") {
         built.library = catalogue(root.parent().unwrap_or(Path::new(".")))?;
-        built.commit = commit(root.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
+        built.commit = commit(
+            root.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")),
+        );
     }
     Ok(built)
 }

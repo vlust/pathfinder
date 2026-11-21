@@ -323,7 +323,9 @@ pub fn derive(
         let edge = |port: &str| -> Option<String> {
             let net = design.ports.iter().find(|p| p.id == port)?.net.as_str();
             let io = &index.instance(system)?.io;
-            io.iter().find(|(_, n)| n.as_str() == net).map(|(field, _)| io_of(field))
+            io.iter()
+                .find(|(_, n)| n.as_str() == net)
+                .map(|(field, _)| io_of(field))
         };
         for mate in design.connections.iter().filter(|c| c.by == "mate") {
             let [Some(a), Some(b)] = [mate.a.port(), mate.b.port()] else {

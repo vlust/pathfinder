@@ -673,7 +673,10 @@ fn a_panel_the_sheet_states_is_built_exactly_and_only_the_millimetres_are_derive
         .collect();
     assert_eq!(
         sides,
-        [([20.0, 20.0], [20.0, 280.0]), ([162.5, 20.0], [162.5, 280.0])]
+        [
+            ([20.0, 20.0], [20.0, 280.0]),
+            ([162.5, 20.0], [162.5, 280.0])
+        ]
     );
     assert_eq!(
         cab.panel.as_ref().map(|p| (p.width, p.height)),
