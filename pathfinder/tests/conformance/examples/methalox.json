@@ -1621,7 +1621,7 @@
       "plant/STATION/CAB-1/G1:14"
     ],
     [
-      "plant/STATION/CAB-1/G2:Bat +",
+      "plant/STATION/CAB-1/G2:+",
       "plant/STATION/CAB-1/X11:back.1",
       "plant/STATION/CAB-1/X11:face.1",
       "plant/STATION/CAB-1/X2.1:1",
@@ -1652,7 +1652,7 @@
       "plant/W-UMB-1/X1:face.1"
     ],
     [
-      "plant/STATION/CAB-1/G2:Bat -",
+      "plant/STATION/CAB-1/G2:-",
       "plant/STATION/CAB-1/X11:back.2",
       "plant/STATION/CAB-1/X11:face.2",
       "plant/STATION/CAB-1/X2.2:1",
@@ -1681,6 +1681,9 @@
       "plant/W-UMB-1/P1:face.G",
       "plant/W-UMB-1/X1:back.2",
       "plant/W-UMB-1/X1:face.2"
+    ],
+    [
+      "plant/STATION/CAB-1/G2:LIN"
     ],
     [
       "plant/STATION/CAB-1/H1:X1",
@@ -1884,6 +1887,52 @@
       "plant/STATION/SKID-1/A1:ecat_out.4"
     ],
     [
+      "plant/STATION/SKID-1/A1:pwr_in.1",
+      "plant/STATION/SKID-1/A1:pwr_out.1",
+      "plant/STATION/SKID-1/A1:x01.3",
+      "plant/STATION/SKID-1/A1:x02.3",
+      "plant/STATION/SKID-1/A1:x03.3",
+      "plant/STATION/SKID-1/A1:x04.3",
+      "plant/STATION/SKID-1/A1:x05.3",
+      "plant/STATION/SKID-1/A1:x06.3",
+      "plant/STATION/SKID-1/A1:x07.3",
+      "plant/STATION/SKID-1/A1:x08.3",
+      "plant/STATION/SKID-1/FV-301:2",
+      "plant/STATION/SKID-1/FV-302:2",
+      "plant/STATION/SKID-1/H1:face.3",
+      "plant/STATION/SKID-1/W301.P:back.3",
+      "plant/STATION/SKID-1/W301.P:face.3",
+      "plant/STATION/SKID-1/W302.P:back.3",
+      "plant/STATION/SKID-1/W302.P:face.3",
+      "plant/STATION/SKID-1/W303:a.3",
+      "plant/STATION/SKID-1/W303:b.3"
+    ],
+    [
+      "plant/STATION/SKID-1/A1:pwr_in.2",
+      "plant/STATION/SKID-1/A1:pwr_out.2"
+    ],
+    [
+      "plant/STATION/SKID-1/A1:pwr_in.3",
+      "plant/STATION/SKID-1/A1:pwr_out.3",
+      "plant/STATION/SKID-1/A1:x01.5",
+      "plant/STATION/SKID-1/A1:x02.5",
+      "plant/STATION/SKID-1/A1:x03.5",
+      "plant/STATION/SKID-1/A1:x04.5",
+      "plant/STATION/SKID-1/A1:x05.5",
+      "plant/STATION/SKID-1/A1:x06.5",
+      "plant/STATION/SKID-1/A1:x07.5",
+      "plant/STATION/SKID-1/A1:x08.5",
+      "plant/STATION/SKID-1/H1:face.5",
+      "plant/STATION/SKID-1/W303:a.5",
+      "plant/STATION/SKID-1/W303:b.5"
+    ],
+    [
+      "plant/STATION/SKID-1/A1:pwr_in.4",
+      "plant/STATION/SKID-1/A1:pwr_out.4"
+    ],
+    [
+      "plant/STATION/SKID-1/A1:pwr_in.5",
+      "plant/STATION/SKID-1/A1:pwr_out.5",
       "plant/STATION/SKID-1/A1:x01.1",
       "plant/STATION/SKID-1/A1:x02.1",
       "plant/STATION/SKID-1/A1:x03.1",
@@ -1908,43 +1957,11 @@
       "plant/STATION/SKID-1/W302.P:face.4"
     ],
     [
-      "plant/STATION/SKID-1/A1:x01.3",
-      "plant/STATION/SKID-1/A1:x02.3",
-      "plant/STATION/SKID-1/A1:x03.3",
-      "plant/STATION/SKID-1/A1:x04.3",
-      "plant/STATION/SKID-1/A1:x05.3",
-      "plant/STATION/SKID-1/A1:x06.3",
-      "plant/STATION/SKID-1/A1:x07.3",
-      "plant/STATION/SKID-1/A1:x08.3",
-      "plant/STATION/SKID-1/FV-301:2",
-      "plant/STATION/SKID-1/FV-302:2",
-      "plant/STATION/SKID-1/H1:face.3",
-      "plant/STATION/SKID-1/W301.P:back.3",
-      "plant/STATION/SKID-1/W301.P:face.3",
-      "plant/STATION/SKID-1/W302.P:back.3",
-      "plant/STATION/SKID-1/W302.P:face.3",
-      "plant/STATION/SKID-1/W303:a.3",
-      "plant/STATION/SKID-1/W303:b.3"
-    ],
-    [
       "plant/STATION/SKID-1/A1:x01.4",
       "plant/STATION/SKID-1/A1:x02.2",
       "plant/STATION/SKID-1/FV-301:1",
       "plant/STATION/SKID-1/W301.P:back.4",
       "plant/STATION/SKID-1/W301.P:face.4"
-    ],
-    [
-      "plant/STATION/SKID-1/A1:x01.5",
-      "plant/STATION/SKID-1/A1:x02.5",
-      "plant/STATION/SKID-1/A1:x03.5",
-      "plant/STATION/SKID-1/A1:x04.5",
-      "plant/STATION/SKID-1/A1:x05.5",
-      "plant/STATION/SKID-1/A1:x06.5",
-      "plant/STATION/SKID-1/A1:x07.5",
-      "plant/STATION/SKID-1/A1:x08.5",
-      "plant/STATION/SKID-1/H1:face.5",
-      "plant/STATION/SKID-1/W303:a.5",
-      "plant/STATION/SKID-1/W303:b.5"
     ],
     [
       "plant/STATION/SKID-1/A1:x03.2",

@@ -348,27 +348,31 @@ CLIPFIX_35 = Part(kind = "end-bracket", manufacturer = "Phoenix Contact", mpn = 
 # charging voltage max. 32 V DC, for VRLA, VRLA-WTR and LiFePO4 batteries of
 # 7 to 300 Ah, IU charge curve. Screw connection, 0.2 to 2.5 mm², stripped
 # 6.5 mm. 60 x 130 x 126 mm (read 20 Nov 2026; on 19 Nov the page answered
-# 403). The page names its signals (UIn OK, Bat.-Voltage OK, Alarm, SGnd)
-# and gives no terminal markings, so the type declares its power points by
-# their function.
+# 403). The terminal markings are the data sheet's, DB EN
+# QUINT4-CHARGER/1AC/24DC/10 (107808_en_00), in the page's downloads, section
+# 9: input L, N and earth on points 1.1 to 1.3; output/battery +, - and LIN
+# on points 4.1 to 4.3. The signal block is not declared.
 _CHARGER = _page("battery-charger-quint4-charger-1ac-24dc-10-2907990")
 _CHARGER_POINT = Landing(gauge = [(mm2(0.2), mm2(2.5))], insulation = UNLIMITED, strip = (mm(6.5), mm(6.5)),
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
              Form(Bare, stranding = "fine")],
     source = _CHARGER)
 QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
-    pins = {"L": Pin("L", doc = "input line"), "N": Pin("N", doc = "input neutral"), "PE": Pin("PE", doc = "protective earth"),
-            "bat_p": Pin("Bat +", doc = "battery +, 19.2 to 28.6 V DC, 10 A"), "bat_n": Pin("Bat -", doc = "battery -")},
+    pins = {"L": Pin("L", doc = "input line, point 1.1"), "N": Pin("N", doc = "input neutral, point 1.2"),
+            "PE": Pin("PE", doc = "protective earth, point 1.3"),
+            "bat_p": Pin("+", doc = "output/battery +, 19.2 to 28.6 V DC, 10 A, point 4.1"),
+            "bat_n": Pin("-", doc = "output/battery -, point 4.2"),
+            "lin": Pin("LIN", optional = True, doc = "battery communication (LIN), point 4.3")},
     part = Part(kind = "battery-charger", manufacturer = "Phoenix Contact", mpn = "2907990",
         designation = "QUINT4-CHARGER/1AC/24DC/10", output = "19.2 to 28.6 V DC, 10 A",
         width = mm(60), height = mm(130), depth = mm(126), datasheet = _CHARGER),
     datasheet = _CHARGER,
-    landing = {pin: _CHARGER_POINT for pin in ["L", "N", "PE", "bat_p", "bat_n"]},
+    landing = {pin: _CHARGER_POINT for pin in ["L", "N", "PE", "bat_p", "bat_n", "lin"]},
     doc = """Battery charger, 1-phase input, 24 V DC nominal, 10 A, IU curve, 7 to 300 Ah.
 
     The output is set from 19.2 to 28.6 V DC; the page states a charging
-    voltage of at most 32 V DC. It states no terminal markings: its points
-    are named by what they carry.
+    voltage of at most 32 V DC. The markings are the data sheet's: L, N and
+    earth on the input block, +, - and LIN on the output/battery block.
     """)
 
 # Source: https://www.phoenixcontact.com/en-pc/products/mounting-plate-ae-mp-sh-600x600-0161988
@@ -444,20 +448,26 @@ PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
 # Source: https://www.phoenixcontact.com/en-pc/products/connection-element-psd-s-50-ce-m12-5p-1018853
 # The PSD-S 50 connection element with an M12 5-pin connection, end cover
 # and seal, for up to 4 signal elements, 50 mm diameter, IP65, M22 mounting.
-# The page states no pin assignment of its M12, so which signal element a pin
-# drives is not known, and the type joins no element to a pin.
+# The page states no pin assignment. The data sheet, DB EN PSD-S 50
+# CE-M12-5P (109309_en_01), in the page's downloads, figure 1, numbers the
+# M12's connections 0 to 4 by their place on the face: 0 the reference (GND,
+# N), 1 to 4 the control of signal elements 1 to 4, 4 at the centre, 3 at the
+# top, 2 on the right, 1 at the bottom, 0 on the left. It does not give the
+# IEC 61076-2-101 pin number of each place, and no position layout of the
+# standard has been read, so the type joins no element to a pin.
 _TOWER_FACE = m12_face("A", 5, "male", "receptacle")
 PSD_S_50_CE_M12_5P = ComponentType("phoenix.PSD_S_50_CE_M12_5P",
     pins = _TOWER_FACE["pins"],
     mating = _TOWER_FACE["mating"],
     part = Part(kind = "signal-tower-base", manufacturer = "Phoenix Contact", mpn = "1018853",
         designation = "PSD-S 50 CE-M12-5P", height = mm(90), diameter = mm(50),
-        pinout = "not stated by the page", datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853")),
+        pinout = "by face position only, data sheet figure 1", datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853")),
     datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853"),
     doc = """Signal tower connection element with an M12 5-pin connection, for up to four elements.
 
-    Its page states no pin assignment: which element each pin drives is an
-    open question until a datasheet says.
+    Its data sheet numbers the connections 0 to 4 by their place on the
+    face, 0 the reference and 1 to 4 the four elements; which IEC pin number
+    each place is, it does not say, so no element is joined to a pin.
     """)
 
 """PSD-S OE LED GN, 2700119: a green LED signal element, 24 V AC/DC, 25 mA."""

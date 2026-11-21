@@ -382,7 +382,8 @@ test('a click on a thing in the drawing or the tree selects it, and highlights i
   const before=await state(page);
   assert.equal(before.selected,'');
   // A part on several nodes is selected, and nothing is highlighted.
-  await page.locator('#canvas [data-instance="plant/STATION/SKID-1/A1"] rect.box').first().click();await ready(page);
+  // Its header: the card's middle carries the lines it joins inside.
+  await page.locator('#canvas [data-instance="plant/STATION/SKID-1/A1"] rect.box').first().click({position:{x:40,y:20}});await ready(page);
   assert.deepEqual(await state(page),{...before,selected:'plant/STATION/SKID-1/A1'});
   assert.equal((await sidebar(page)).name,'A1');
   // A pin on a part's card selects the part and highlights that pin's node.
@@ -1888,7 +1889,7 @@ test('Validation lists the scope findings, and a finding names the things it is 
   // field-cable ends there, which nothing says how to finish.
   const {page,errors}=await open('cabinet-io');
   assert.equal(await page.locator('#count-fail').textContent(),'0 failed');
-  assert.equal(await page.locator('#count-insufficient').textContent(),'18 insufficient');
+  assert.equal(await page.locator('#count-insufficient').textContent(),'17 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
@@ -1908,7 +1909,7 @@ test('Validation lists the scope findings, and a finding names the things it is 
   await enter(page,'plant/CAB-IO');
   const inside=await page.locator('#report').innerText();
   assert.match(inside,/pin 2: the terminated conductor is within the pin's accepted size and insulation diameter/);
-  assert.match(inside,/K7 states no height, so whether everything fits the panel without overlapping is not known/);
+  assert.match(inside,/\d+ parts, \d+ rails? and \d+ ducts? fit .* without overlapping/);
   assert.doesNotMatch(inside,/no check engine/);
   assert.deepEqual(errors,[]);await page.close();
 });

@@ -9,9 +9,10 @@ status tower, and the junction box the field harness ends in.
 
 The EtherCAT box A1 drives each valve's solenoid on a bought cordset, an
 M12 plug moulded onto 5 m of cable whose free end lands in the valve's
-terminal box, and the status tower on a cordset moulded at both ends. Its
-EtherCAT and 7/8" power connections are not drawn: no page read states
-their pins.
+terminal box, and the status tower on a cordset moulded at both ends. The
+box's type states its M8 EtherCAT and 7/8" power pins; neither connection
+is drawn, because the library has no cordset for either and nothing models
+a data link yet (issue 49).
 """
 load("@hardware/beckhoff.star", "EP2028_0032")
 load("@hardware/buschjost.star", "A9128_0804_4242_F")

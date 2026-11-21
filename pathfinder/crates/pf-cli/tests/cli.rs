@@ -1089,7 +1089,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("38 passed, 0 failed, 18 insufficient, 57 not applicable"),
+        text.contains("39 passed, 0 failed, 17 insufficient, 57 not applicable"),
         "{text}"
     );
     assert!(
@@ -1209,7 +1209,7 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
     // vehicle harness, to the battery box's receptacle.
     assert!(connected(
         &before,
-        "plant/STATION/CAB-1/G2:Bat +",
+        "plant/STATION/CAB-1/G2:+",
         "plant/VEHICLE/BAT-1/J1:face.L"
     ));
     // A valve joins nothing, and a fuse neither.
@@ -1705,13 +1705,10 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         stated.message,
         "W-K1 is 250 mm and has 203.6 mm to cover between X1.L and K1: 46.4 mm to spare"
     );
-    // The end cap states its width and no height: its rail's fill is
-    // known, and whether the panel is clear is not.
+    // Every part states its size, so the rail's fill and the panel's
+    // clearance are both known.
     assert_eq!(finding("rail-fill:plant/CAB-IO#R1").outcome, Outcome::Pass);
-    assert_eq!(
-        finding("panel-fit:plant/CAB-IO").message,
-        "K7 states no height, so whether everything fits the panel without overlapping is not known"
-    );
+    assert_eq!(finding("panel-fit:plant/CAB-IO").outcome, Outcome::Pass);
     // The layout's mounting hardware is on the assembly's bill.
     let bill = pf_build::bom(&graph);
     let cabinet = bill

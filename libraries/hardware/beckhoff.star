@@ -232,16 +232,23 @@ EL9187 = _terminal("EL9187", "potential-distribution-terminal",
     """)
 
 # Source: https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html
-# The page states a housing width of 5 mm and no height or depth.
+# The page states a housing width of 5 mm. Height and depth are from
+# Beckhoff's technical drawing "EL9011 Endkappe / Bus end cover" (document
+# 0000011001, 10.11.2021), in the download finder:
+# https://www.beckhoff.com/en-us/support/download-finder/search-result/?download_group=37409417
+# It gives 100 mm high, 33.6 mm deep and 5 mm thick, 7.7 mm with the hooks
+# that reach into the last terminal; the STEP model in the same download
+# group has the same extents.
 EL9011 = ComponentType("beckhoff.EL9011",
-    part = Part(kind = "bus-end-cap", manufacturer = "Beckhoff", mpn = "EL9011", width = mm(5)),
+    part = Part(kind = "bus-end-cap", manufacturer = "Beckhoff", mpn = "EL9011",
+        width = mm(5), height = mm(100), depth = mm(33.6)),
     datasheet = "https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html",
     doc = """Bus end cap, closing the E-bus and the power contacts at the right of a block.
 
     It carries no connection. It is in the graph because it is in the cabinet:
     a block without one is not finished, and a parts list that omits it is
-    wrong. It is 5 mm wide; Beckhoff states no height for it, so a layout
-    knows how much rail it takes and not how tall it stands.
+    wrong. It is a plate 5 mm thick, 100 mm high like the terminals it closes,
+    and 33.6 mm deep, so it stands well back from their fronts.
     """)
 
 # Source: https://infosys.beckhoff.com/content/1033/el600x_el602x/1718703371.html
@@ -269,11 +276,35 @@ EL6021 = _terminal("EL6021", "serial-interface-terminal",
 
 # --- EtherCAT Box ------------------------------------------------------------------
 load("@pf/components.star", "Pins")
+load("@pf/specs.star", "Mating", "face_id")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/m12.star", "m12_face")
 
 _EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
 _EP2028_PINS = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/1143596939.html"
+# The Information System's EtherCAT Box documentation for the EP20xx, chapter
+# Mounting and connection, Connections: the EtherCAT sockets' pins, and the
+# supply voltages' pins with the statement that power IN and OUT are bridged.
+_EP_ETHERCAT = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/8287005963.html"
+_EP_SUPPLY = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/12125453067.html"
+
+# A 7/8"-16UN 5-pin power connector, as Beckhoff names the EtherCAT Box's
+# supply connectors; the pins are numbered as its pin assignment numbers them.
+_SEVEN_EIGHTHS = "7/8\"-16UN 5-pin"
+
+def _seven_eighths_face(prefix, gender):
+    """A box's 7/8" power connector: pins 1 to 5 and its mating record.
+    Beckhoff calls the male one a plug and the female one a socket; on the
+    box both are receptacles, and a cordset end is the plug that meets them."""
+    cavities = [str(n + 1) for n in range(5)]
+    return {
+        "pins": {prefix.rstrip(".") + c: prefix + c for c in cavities},
+        "mating": Mating(face = [prefix + c for c in cavities], family = _SEVEN_EIGHTHS,
+            role = "receptacle", cavities = cavities,
+            mates_with = [face_id(_SEVEN_EIGHTHS, "plug")],
+            correspondence = {c: c for c in cavities}, gender = gender,
+            arrangement = "7/8\" 5-pin", source = _EP_SUPPLY),
+    }
 
 def _ep2028_0032():
     """EP2028-0032: eight M12 output sockets X01 to X08, one output each on
@@ -293,16 +324,32 @@ def _ep2028_0032():
                                        else does[marking.split(".")[-1]])
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
-    for name in ["ecat_in", "ecat_out"]:
+    # EtherCAT in and out, M8 4-pin A-coded sockets; the shield is on the housing.
+    ethercat = {"1": "Tx+", "2": "Rx+", "3": "Rx-", "4": "Tx-"}
+    for name, way in [("ecat_in", "EtherCAT in"), ("ecat_out", "EtherCAT out")]:
         face = m12_face("A", 4, "female", "receptacle", size = "M8", prefix = name + ".")
-        pins = pins | face["pins"]
+        pins = pins | {parameter: Pin(marking, doc = way + ", " + ethercat[marking.split(".")[-1]])
+                       for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
+    # The supply: fed in on a 7/8" plug, passed on from a 7/8" socket.
+    supply = {"1": "GNDP, ground of UP", "2": "GNDS, ground of US", "3": "FE, functional earth",
+              "4": "+24 V US, control voltage", "5": "+24 V UP, peripheral voltage"}
+    for name, way, gender in [("pwr_in", "supply in", "male"), ("pwr_out", "supply passed on", "female")]:
+        face = _seven_eighths_face(name + ".", gender)
+        pins = pins | {parameter: Pin(marking, doc = way + ", " + supply[marking.split(".")[-1]])
+                       for parameter, marking in face["pins"].items()}
+        faces.append(face["mating"])
+    power = ["pwr_in.", "pwr_out."]
     channels = {"out%d" % (n + 1): Pins(DigitalOut24V, out = s + ".4", ret = s + ".3",
                     doc = "output %d on socket %s, pin 4, its return GNDP on pin 3" % (n + 1, s.upper()))
                 for n, s in enumerate(sockets)}
-    nets = [{"name": "UP", "ports": [s + ".1" for s in sockets]},
-            {"name": "GNDP", "ports": [s + ".3" for s in sockets]},
-            {"name": "FE", "ports": [s + ".5" for s in sockets]}]
+    # Power IN and OUT are bridged inside, and the outputs' UP, GNDP and FE
+    # are the supply's; GNDS and GNDP are isolated from each other.
+    nets = [{"name": "UP", "ports": [s + ".1" for s in sockets] + [p + "5" for p in power]},
+            {"name": "GNDP", "ports": [s + ".3" for s in sockets] + [p + "1" for p in power]},
+            {"name": "FE", "ports": [s + ".5" for s in sockets] + [p + "3" for p in power]},
+            {"name": "US", "ports": [p + "4" for p in power]},
+            {"name": "GNDS", "ports": [p + "2" for p in power]}]
     for n in range(0, 8, 2):
         a, b = sockets[n], sockets[n + 1]
         nets.append({"name": "%s-%s.out" % (a, b), "ports": [a + ".2", b + ".4"]})
@@ -319,9 +366,10 @@ def _ep2028_0032():
         Sockets X01 to X08 are M12 5-pin A-coded; the pin assignment is the
         Beckhoff Information System's for this box (pins 2 and 4 of each pair
         of sockets are joined inside). EtherCAT enters and leaves on M8 4-pin
-        sockets; power is fed and passed on by 7/8" 5-pin connectors, which
-        the page names and this type does not declare: no page read states
-        their pins. 60 x 150 x 26.5 mm, IP65/66/67.
+        sockets, Tx+ on 1, Rx+ on 2, Rx- on 3, Tx- on 4. Power is fed in on
+        a 7/8" plug and passed on from a 7/8" socket, bridged inside: GNDP on
+        1, GNDS on 2, FE on 3, US on 4, UP on 5. The outputs are supplied
+        from UP; GNDS and GNDP are isolated. 60 x 150 x 26.5 mm, IP65/66/67.
         """)
 
 """EP2028-0032: EtherCAT Box, 8 digital outputs at 2.8 A on M12 sockets."""
