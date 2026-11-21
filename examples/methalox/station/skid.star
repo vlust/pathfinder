@@ -1,6 +1,7 @@
 """Fuelling skid SKID-1: the LOX and LCH4 supplies, their fill valves and
 pressure transmitters, the EtherCAT box that drives the valves and the
-status tower, and the junction box the field harness ends in.
+status tower, and the junction box where the field harness and the
+transmitters' cordsets end.
 
     LOX supply  ── FV-301 ── T-301 ── to the umbilical's LOX hose
                                 └── PT-301
@@ -17,8 +18,8 @@ a data link yet (issue 49).
 load("@hardware/beckhoff.star", "EP2028_0032")
 load("@hardware/buschjost.star", "A9128_0804_4242_F")
 load("@hardware/druck.star", "UNIK5000F_PTX_G")
-load("@hardware/phoenix.star", "PSD_S_50_CE_M12_5P", "SAC_3P_M12MS_50_PUR", "SAC_3P_M12MS_50_PUR_PLUG",
-     "SAC_5P_M12MS_15_PUR_M12FS")
+load("@hardware/phoenix.star", "PSD_S_50_CE_M12_5P", "SAC_3P_50_PUR_M12FS", "SAC_3P_50_PUR_M12FS_SOCKET",
+     "SAC_3P_M12MS_50_PUR", "SAC_3P_M12MS_50_PUR_PLUG", "SAC_5P_M12MS_15_PUR_M12FS")
 load("@hardware/process.star", "Tee", "Tube")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420")
 load("//lib/interfaces.star", "Fill")
@@ -68,6 +69,13 @@ l313 = Tube("L-313", length = mm(150), pn = bar(40))
 w301 = SAC_3P_M12MS_50_PUR("W301", length = mm(5000))
 w302 = SAC_3P_M12MS_50_PUR("W302", length = mm(5000))
 
+# --- The transmitters' cordsets -----------------------------------------------------------
+# Each socket meets its transmitter's M12: pin 1 (brown) the loop's +, pin 3
+# (blue) its -, pin 4 (black) the case, which is cut back at JB-1: the case
+# is earthed through the process connection.
+w311 = SAC_3P_50_PUR_M12FS("W311", length = mm(5000))
+w312 = SAC_3P_50_PUR_M12FS("W312", length = mm(5000))
+
 # --- Process ---------------------------------------------------------------------------
 LoxSupply("LOX-SUPPLY", port = l301)
 fv301 = A9128_0804_4242_F("FV-301", a = l301, b = l302, coil = DigitalOut24V(out = w301.b4, ret = w301.b3),
@@ -75,13 +83,19 @@ fv301 = A9128_0804_4242_F("FV-301", a = l301, b = l302, coil = DigitalOut24V(out
 # The umbilical's hose lands on the tee's second branch.
 Tee("T-301", p1 = l302, p2 = fill.lox, p3 = l303, pn = bar(40), dn = DN(10))
 UNIK5000F_PTX_G("PT-301", process = l303, loop = pt301, tag = "PT-301", purpose = "LOX supply pressure")
+SAC_3P_50_PUR_M12FS_SOCKET("W311.S", face1 = pt301.p, face3 = pt301.n,
+    back1 = w311.a1, back3 = w311.a3, back4 = w311.a4)
 Ch4Supply("LCH4-SUPPLY", port = l311)
 fv302 = A9128_0804_4242_F("FV-302", a = l311, b = l312, coil = DigitalOut24V(out = w302.b4, ret = w302.b3),
     tag = "FV-302", purpose = "LCH4 fill valve")
 Tee("T-302", p1 = l312, p2 = fill.ch4, p3 = l313, pn = bar(40), dn = DN(10))
 UNIK5000F_PTX_G("PT-302", process = l313, loop = pt302, tag = "PT-302", purpose = "LCH4 supply pressure")
+SAC_3P_50_PUR_M12FS_SOCKET("W312.S", face1 = pt302.p, face3 = pt302.n,
+    back1 = w312.a1, back3 = w312.a3, back4 = w312.a4)
 NotConnected(w301.b1)
 NotConnected(w302.b1)
+NotConnected(w311.b4)
+NotConnected(w312.b4)
 
 # --- EtherCAT box ----------------------------------------------------------------------
 # Output 1 on socket X01 drives FV-301, output 2 on X02 FV-302; X03 feeds the
@@ -103,7 +117,8 @@ PSD_S_50_CE_M12_5P("H1", face1 = tower_1, face2 = tower_2, face3 = tower_3, face
     purpose = "fuelling status")
 
 # --- Junction box ------------------------------------------------------------------------
-# The transmitters' cables to JB-1 wait for their cordset's datasheet.
-JunctionBox(name = "JB-1", field = field, field2 = field2, pt301 = pt301, pt302 = pt302)
+# The transmitters' cordsets end in JB-1, beside the field harness's leads.
+JunctionBox(name = "JB-1", field = field, field2 = field2,
+    pt301 = Loop420(p = w311.b1, n = w311.b3), pt302 = Loop420(p = w312.b1, n = w312.b3))
 
 Skid(name = "SKID-1")

@@ -2,7 +2,7 @@
 ends, and each instrument's cable begins.
 
 The field harness's leads land on point 1 of each block; each transmitter's
-cable lands on point 2.
+cordset lands on point 2.
 
     Rail 1  X1.1 … X1.4
 """

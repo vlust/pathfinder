@@ -105,7 +105,7 @@ fn an_end_passed_nowhere_is_a_finding_unless_it_is_marked_not_connected() {
 #[test]
 fn the_mates_a_build_writes_are_the_mates_of_its_design() {
     let built = pf_build::load(&example("methalox/plant.star"), Default::default(), &[]).unwrap();
-    assert_eq!(built.derived.mates.len(), 19);
+    assert_eq!(built.derived.mates.len(), 21);
     assert_eq!(
         pf_aspects::mates(&built.design).unwrap(),
         built.derived.mates

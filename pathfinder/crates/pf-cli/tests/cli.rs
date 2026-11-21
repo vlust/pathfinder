@@ -1246,9 +1246,11 @@ fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_ow
     ));
     // Every port of a plug's mating face has a `mate` connection to the
     // connector it plugs into.
-    assert_eq!(before.derived.mates.len(), 19);
+    assert_eq!(before.derived.mates.len(), 21);
     for (plug, socket, cavities) in [
         ("plant/STATION/W-FLD-1/X1", "plant/STATION/CAB-1/X10", ["1", "2", "3", "4"]),
+        // A transmitter's cordset socket carries its loop on 1 and 3.
+        ("plant/STATION/SKID-1/W311.S", "plant/STATION/SKID-1/PT-301", ["1", "3", "1", "3"]),
         // P4's cavities 3 to 6 are spare, and carry no net to mate.
         ("plant/VEHICLE/W-VEH-1/P4", "plant/VEHICLE/PT-101", ["1", "2", "1", "2"]),
     ] {

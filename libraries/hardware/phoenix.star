@@ -514,6 +514,29 @@ SAC_3P_M12MS_50_PUR = CableType("phoenix.SAC_3P_M12MS_50_PUR",
     datasheet = _page("sensor-actuator-cable-sac-3p-m12ms-50-pur-1668030"),
     doc = """An M12 3-pin plug moulded onto 5 m of cable with a free end: bought made, at its length.""")
 
+# Source: https://www.phoenixcontact.com/en-pc/products/sensor-actuator-cable-sac-3p-50-pur-m12fs-1683510
+# (read 21 Nov 2026; on 19 Nov the page answered 403). A straight M12 3-pin
+# A-coded socket moulded onto 5 m of PUR cable with a free end, 3 x 0.34 mm²,
+# 42 x 0.10 mm litz, 1.27 mm over the core, 3.85 mm O.D., 250 V, 4 A, IP67.
+# The page's circuit diagram: socket 1 brown, 4 black, 3 blue.
+SAC_3P_50_PUR_M12FS_SOCKET = ComponentType("phoenix.SAC_3P_50_PUR_M12FS_SOCKET",
+    pins = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])["pins"] |
+           {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in ["1", "3", "4"]],
+    mating = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])["mating"],
+    landing = {"back" + c: Landing(contact = Crimp(), source = "moulded onto its cordset's cable")
+               for c in ["1", "3", "4"]},
+    doc = """The moulded M12 socket of an SAC-3P-.../M12FS cordset: bought with its cable, never apart.""")
+SAC_3P_50_PUR_M12FS = CableType("phoenix.SAC_3P_50_PUR_M12FS",
+    conductors = {"1": Conductor("BN", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
+                  "3": Conductor("BU", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
+                  "4": Conductor("BK", mm2(0.34), insulation = mm(1.27), stranding = "fine")},
+    jacket = "PUR", diameter = mm(3.85), moulded = True,
+    part = {"manufacturer": "Phoenix Contact", "mpn": "1683510", "designation": "SAC-3P- 5,0-PUR/M12FS",
+            "length": mm(5000)},
+    datasheet = _page("sensor-actuator-cable-sac-3p-50-pur-m12fs-1683510"),
+    doc = """An M12 3-pin socket moulded onto 5 m of cable with a free end: bought made, at its length.""")
+
 # --- Cable by the meter ---------------------------------------------------------------
 
 # Source: https://www.phoenixcontact.com/en-pc/products/cable-reel-sac-4p-1000-186-075-1457461
