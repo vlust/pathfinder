@@ -32,6 +32,10 @@ With Nix and flakes, `nix develop` at the repository root gives the pinned
 Rust toolchain and Node.js 22. With direnv, run `direnv allow` once and every
 shell, and Zed, enters it on its own.
 
+Without Nix, rustup reads `rust-toolchain.toml` (stable with rustfmt, Clippy
+and rust-analyzer) and mise reads `mise.toml` (Node.js 22): run
+`mise trust && mise install` once. `pathfinder/run` finds Cargo in `~/.cargo`.
+
 ## Build an example
 
 ```sh
