@@ -1,0 +1,3 @@
+# Non-Nix dev setup: rustup (stable, see rust-toolchain.toml) plus mise for Node.
+[tools]
+node = "22"
