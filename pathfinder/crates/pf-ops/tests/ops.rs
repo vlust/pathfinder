@@ -925,3 +925,96 @@ fn measure_a_tick_with_sequence_maps_recorder_and_a_browser_attached() {
         stats.lost
     );
 }
+
+#[test]
+fn a_write_while_the_clock_holds_still_reaches_the_stream() {
+    let scratch = Scratch::new("serve-writes");
+    let bus = Bus::create(&scratch.bus, &methalox(64)).unwrap();
+    let stop = Stop::new();
+    // A clock that commits a few ticks and then holds still, as a paused
+    // one does: no frame comes after them.
+    let (ticks, _) = plant(&bus, &[], 5, Duration::ZERO, &stop);
+    let options = ServeOptions {
+        address: "127.0.0.1:0".into(),
+        ..ServeOptions::default()
+    };
+    let server = serve(&scratch.bus, &options, &stop).unwrap();
+    let addr = server.addr();
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(LONG)).unwrap();
+    write!(s, "GET /live/stream?hz=50 HTTP/1.1\r\nHost: {addr}\r\n\r\n").unwrap();
+    let mut r = BufReader::new(s);
+    let mut next = || {
+        let mut name = String::new();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert!(r.read_line(&mut line).unwrap() > 0, "the stream ended");
+            let l = line.trim_end();
+            if let Some(n) = l.strip_prefix("event: ") {
+                name = n.to_owned();
+            } else if let Some(d) = l.strip_prefix("data: ") {
+                return (name, json(d));
+            }
+        }
+    };
+    while next().0 != "frame" {}
+    let (status, _) = post_write(addr, r#"{"slot": "sim/run", "value": 0}"#);
+    assert_eq!(status, 200);
+    let writes = loop {
+        let (name, data) = next();
+        assert_ne!(name, "frame", "no tick was committed");
+        if name == "writes" {
+            break data;
+        }
+    };
+    assert_eq!(writes["tick"].as_u64(), Some(ticks));
+    let run = bus.slot("sim/run").unwrap().index();
+    assert_eq!(writes["v"][run].as_f64(), Some(0.0));
+    stop.stop();
+    server.join();
+}
+
+#[test]
+fn a_player_shows_the_step_it_is_on_where_the_bus_has_a_place_for_it() {
+    let scratch = Scratch::new("progress");
+    let mut layout = methalox(4096);
+    layout.slots.push(slot(pf_ops::STEP_SLOT, -1.0));
+    let bus = Bus::create(&scratch.bus, &layout).unwrap();
+    let seq = Sequence {
+        name: "steps".into(),
+        doc: String::new(),
+        steps: vec![
+            Step::Set {
+                slot: "sig/FV-101.set".into(),
+                value: 1.0,
+            },
+            Step::Wait { seconds: 0.5 },
+            Step::Wait { seconds: 0.5 },
+        ],
+        finally: vec![Step::Wait { seconds: 0.2 }],
+    };
+    let stop = Stop::new();
+    let ticks = thread::scope(|s| {
+        let player = s.spawn(|| {
+            let r = play(&scratch.bus, &seq, &PlayOptions::default(), &Stop::new()).unwrap();
+            stop.stop();
+            r
+        });
+        let (ticks, _) = plant(&bus, &["sequence"], 100_000, Duration::ZERO, &stop);
+        assert!(player.join().unwrap().passed);
+        ticks
+    });
+    // What each frame held: nothing under way before the player's first
+    // turn, the waits in turn, then finally's wait, numbered after the steps.
+    let at = bus.slot(pf_ops::STEP_SLOT).unwrap().index();
+    let mut values = vec![0.0; bus.slot_count()];
+    let mut seen: Vec<f64> = Vec::new();
+    for t in 1..=ticks {
+        bus.frame(t, &mut values).unwrap();
+        if seen.last() != Some(&values[at]) {
+            seen.push(values[at]);
+        }
+    }
+    assert_eq!(seen[..4], [-1.0, 1.0, 2.0, 3.0], "{seen:?}");
+}

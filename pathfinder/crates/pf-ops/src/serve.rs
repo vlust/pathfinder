@@ -22,7 +22,12 @@
 //!   non-finite values as `null`; `lost` with `{"periods", "tick"}` when the
 //!   connection could not keep its rate and dropped that many samples; and
 //!   `layout` with `{"hash"}` when the bus was replaced by a new one at its
-//!   path, after which a client fetches the layout again. A comment line
+//!   path, after which a client fetches the layout again; and `writes`
+//!   with `{"tick", "v"}`, every slot as last written, when no tick was
+//!   committed since the last sample and a slot was written since the last
+//!   frame or `writes` sent: a paused clock commits nothing, and this is how
+//!   a screen sees the pause it asked for, or a valve commanded while
+//!   paused. It is no frame, and no frame's place in time. A comment line
 //!   every five seconds without frames keeps a paused stream's connection
 //!   alive. `hz` is held within 0.1 to 200.
 //! - `GET /live/history?slots=a,b&seconds=60&points=2000`: what the ring
@@ -616,6 +621,9 @@ fn stream_events(mut stream: TcpStream, ctx: &Ctx, req: &Request) -> std::io::Re
     event(&mut out, "hello", &hello(&joined.bus));
     let mut values = vec![0.0; joined.bus.slot_count()];
     let mut last_tick = 0;
+    // What a frame or a `writes` last said, to say only what changed.
+    let mut said: Vec<f64> = Vec::new();
+    let mut written = vec![0.0; joined.bus.slot_count()];
     let mut last_parts: Option<Value> = None;
     let mut deadline = Instant::now();
     let mut quiet = Instant::now();
@@ -627,6 +635,8 @@ fn stream_events(mut stream: TcpStream, ctx: &Ctx, req: &Request) -> std::io::Re
         if !Arc::ptr_eq(&now, &joined) {
             joined = now;
             values = vec![0.0; joined.bus.slot_count()];
+            written = vec![0.0; joined.bus.slot_count()];
+            said.clear();
             last_tick = 0;
             let data = json!({ "hash": joined.bus.layout_hash().to_string() }).to_string();
             event(&mut out, "layout", &data);
@@ -637,15 +647,31 @@ fn stream_events(mut stream: TcpStream, ctx: &Ctx, req: &Request) -> std::io::Re
             event(&mut out, "participants", &parts.to_string());
             last_parts = Some(parts);
         }
+        let mut framed = false;
         if let Some((tick, _)) = bus.latest() {
             if tick != last_tick {
                 if let Ok(m) = bus.frame(tick, &mut values) {
                     last_tick = tick;
+                    framed = true;
                     let mut data = format!("{{\"tick\":{tick},\"time\":{},\"v\":", number(m.time));
                     numbers(&mut data, values.iter().copied());
                     data.push('}');
                     event(&mut out, "frame", &data);
+                    said.clone_from(&values);
                 }
+            }
+        }
+        if !framed && !said.is_empty() {
+            for (i, (_, sample)) in bus.snapshot().into_iter().enumerate() {
+                written[i] = sample.value;
+            }
+            let same = |a: f64, b: f64| a == b || (a.is_nan() && b.is_nan());
+            if written.iter().zip(&said).any(|(a, b)| !same(*a, *b)) {
+                let mut data = format!("{{\"tick\":{last_tick},\"v\":");
+                numbers(&mut data, written.iter().copied());
+                data.push('}');
+                event(&mut out, "writes", &data);
+                said.clone_from(&written);
             }
         }
         if out.is_empty() && quiet.elapsed() >= Duration::from_secs(5) {

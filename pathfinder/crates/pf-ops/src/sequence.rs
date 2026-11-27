@@ -418,9 +418,18 @@ enum Part {
     Finally,
 }
 
+/// The slot a player shows its progress in, where the bus has one: the
+/// step under way, `n` for `steps[n]` and `steps.len() + n` for
+/// `finally[n]`, written on the player's turn whenever it moves on. A screen
+/// reads it against `sequence.json`; it is no command, so a recorder keeps it
+/// with the frames and not with the commands.
+pub const STEP_SLOT: &str = "sim/step";
+
 struct Player<'a> {
     bus: &'a Bus,
     me: &'a Participant,
+    /// [`STEP_SLOT`], and the value last written to it.
+    progress: Option<(pf_bus::SlotId, f64)>,
     seq: &'a Sequence,
     part: Part,
     /// The next step to take, in `part`.
@@ -582,6 +591,20 @@ impl Player<'_> {
         true
     }
 
+    /// Writes the step under way to [`STEP_SLOT`] if it moved on.
+    fn show_progress(&mut self) {
+        let at = match self.part {
+            Part::Main => self.next,
+            Part::Finally => self.seq.steps.len() + self.next,
+        } as f64;
+        if let Some((id, last)) = &mut self.progress {
+            if *last != at {
+                self.me.write(*id, at);
+                *last = at;
+            }
+        }
+    }
+
     /// Marks the step under way interrupted; the rest stay not run.
     fn interrupt(&mut self) {
         if self.started.is_some() {
@@ -679,6 +702,7 @@ pub fn play(
     let mut p = Player {
         bus: &bus,
         me: &me,
+        progress: bus.slot(STEP_SLOT).map(|id| (id, f64::NAN)),
         seq: sequence,
         part: Part::Main,
         next: 0,
@@ -752,6 +776,7 @@ pub fn play(
         };
         let mut done = p.turn(now);
         p.result.end = Some(now);
+        p.show_progress();
         while done && p.part == Part::Main {
             let aborted = p.next < sequence.steps.len();
             p.result.ended = if aborted { End::Aborted } else { End::Finished };
@@ -764,6 +789,7 @@ pub fn play(
             p.part = Part::Finally;
             p.next = 0;
             done = p.turn(now);
+            p.show_progress();
         }
         if done {
             write_at_end(&me);

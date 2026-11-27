@@ -1,0 +1,203 @@
+// The viewer as an operator screen: a real run of the methalox plant, its
+// gateway, and the page it serves, driven as an operator drives it. Needs
+// `pf` (PF_BIN, else the debug build), Rumoca (PF_RUMOCA, else `rumoca` on
+// PATH) and a Chrome (PF_BROWSER). With PF_SHOTS set to a directory, the
+// screens are saved there as they are reached, at twice the pixels.
+import test, {before, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {mkdtempSync, rmSync, existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, delimiter} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {execFileSync, spawn} from 'node:child_process';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const pf = process.env.PF_BIN || join(root, 'pathfinder/target/debug/pf');
+const shots = process.env.PF_SHOTS || null;
+const rumoca = process.env.PF_RUMOCA ||
+  (process.env.PATH || '').split(delimiter).map(dir => join(dir, 'rumoca')).find(existsSync);
+const noRumoca = rumoca ? false : 'Rumoca not found (set PF_RUMOCA): the live screen needs a running plant';
+if (noRumoca) console.warn(`SKIPPING the live screen tests: ${noRumoca}`);
+let browser, temp;
+
+before(async () => {
+  browser = await chromium.launch(process.env.PF_BROWSER ? {executablePath: process.env.PF_BROWSER} : {});
+  temp = mkdtempSync(join(tmpdir(), 'pf-live-'));
+});
+after(async () => { await browser?.close(); if (temp) rmSync(temp, {recursive: true, force: true}); });
+
+// A run of `experiment`, attended, its gateway on a free port: the address
+// is read from what `pf sim run` prints.
+async function startRun(experiment, dir) {
+  const child = spawn(pf, ['sim', 'run', join(root, 'examples/methalox/sim', experiment), '-o', join(temp, dir),
+    '--serve', '127.0.0.1:0'], {env: {...process.env, PF_RUMOCA: rumoca}, stdio: ['ignore', 'pipe', 'pipe']});
+  let out = '';
+  child.stdout.on('data', chunk => { out += chunk; });
+  child.stderr.on('data', chunk => { out += chunk; });
+  const ended = new Promise(resolve => child.on('exit', resolve));
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no operator screen in 120 s:\n${out}`)), 120000);
+    const look = () => {
+      const found = out.match(/operator screen: (http:\/\/\S+)/);
+      if (found) { clearTimeout(timer); resolve(found[1]); } else setTimeout(look, 100);
+    };
+    child.on('exit', code => reject(new Error(`pf sim run ended (${code}):\n${out}`)));
+    look();
+  });
+  return {child, url, ended, log: () => out};
+}
+async function page(url) {
+  const one = await browser.newPage({viewport: {width: 1600, height: 1000}, deviceScaleFactor: shots ? 2 : 1});
+  const errors = [], requests = [];
+  one.on('pageerror', error => errors.push(error.message));
+  one.on('request', request => requests.push(request.url()));
+  await one.goto(url);
+  await one.waitForFunction(() => document.getElementById('canvas').dataset.render);
+  return {page: one, errors, requests};
+}
+const rendered = (page, scope) => page.waitForFunction(scope => {
+  const canvas = document.getElementById('canvas');
+  return canvas.dataset.render && (!scope || canvas.dataset.scope === scope);
+}, scope);
+async function enter(page, path) {
+  const parts = path.split('/');
+  for (let n = 2; n < parts.length; n++) {
+    const toggle = page.locator(`#instances button[data-toggle="${parts.slice(0, n).join('/')}"]`);
+    if (await toggle.count() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  }
+  await page.locator(`#instances button[data-instance="${path}"]`).dblclick();
+  await rendered(page, path);
+  if (await page.locator('button[data-domain-choice="fluidic"]').isEnabled())
+    await page.locator('button[data-domain-choice="fluidic"]').click();
+  await rendered(page, path);
+  await page.locator('#fit').click();
+}
+const part = (page, path) => page.locator(`#canvas g[data-instance="${path}"] > rect.box`);
+const busTime = page => page.evaluate(() => {
+  const text = document.getElementById('live-time').textContent.match(/(\d+):(\d+\.\d)/);
+  return text ? Number(text[1]) * 60 + Number(text[2]) : NaN;
+});
+const shoot = (page, name) => shots ? page.screenshot({path: join(shots, name)}) : null;
+
+test('the vehicle is operated, filled, measured, paused and lost, from its screen', {skip: noRumoca, timeout: 300000}, async () => {
+  const run = await startRun('operate.star', 'operate');
+  let screen, errors = [];
+  try {
+    ({page: screen, errors} = await page(run.url));
+    await screen.waitForFunction(() => document.documentElement.dataset.live === 'on');
+    await enter(screen, 'plant/VEHICLE');
+    // Bus time advances on the bar while nothing is touched.
+    const t0 = await busTime(screen);
+    await screen.waitForTimeout(1500);
+    assert.ok(await busTime(screen) > t0 + .5, 'the bus clock advances on the screen');
+    assert.equal(await screen.locator('#live-state').getAttribute('data-state'), 'live');
+    // Every valve starts shut, drawn hollow, and reads back shut.
+    const body = path => screen.locator(`#canvas g[data-instance="${path}"] [data-symbol-part="body"]`);
+    assert.equal(await body('plant/VEHICLE/FV-101').getAttribute('data-live-state'), 'shut');
+    const level = () => screen.evaluate(() =>
+      Number(document.querySelector('#canvas g[data-instance="plant/VEHICLE/TK-101"] .live-level')?.getAttribute('height')));
+    const before = await level();
+    assert.ok(before >= 0, 'the tank is drawn with its level');
+    await shoot(screen, '01-vehicle-idle.png');
+
+    // Operate: a click on a valve commands it, pending until read back.
+    await screen.locator('button[data-tool="operate"]').click();
+    await part(screen, 'plant/VEHICLE/VV-102').click();
+    await part(screen, 'plant/VEHICLE/FV-101').click();
+    await screen.waitForFunction(() => ['pending', 'differs', 'agrees'].includes(
+      document.querySelector('#canvas g[data-instance="plant/VEHICLE/FV-101"]').dataset.liveCommand));
+    assert.ok(!(await screen.evaluate(() => document.getElementById('canvas').dataset.selected)),
+      'a command is not a selection');
+    await screen.waitForFunction(() => document.querySelector('#canvas g[data-instance="plant/VEHICLE/FV-101"]').dataset.liveCommand === 'agrees');
+    await screen.waitForFunction(() => document.querySelector('#canvas g[data-instance="plant/VEHICLE/FV-101"] [data-symbol-part="body"]').dataset.liveState === 'open');
+    // The skid valve is on the skid's sheet.
+    await enter(screen, 'plant/STATION/SKID-1');
+    await part(screen, 'plant/STATION/SKID-1/FV-301').click();
+    await screen.waitForFunction(() => document.querySelector('#canvas g[data-instance="plant/STATION/SKID-1/FV-301"] [data-symbol-part="body"]').dataset.liveState === 'open');
+    await screen.waitForFunction(() => /^[1-9]\d*\.\d{3} bar g$/.test(
+      document.querySelector('#canvas g[data-instance="plant/STATION/SKID-1/PT-301"] .live-readout.reading').textContent));
+    await enter(screen, 'plant/VEHICLE');
+    // The tank fills on the drawing, and its transmitter reads.
+    await screen.waitForFunction(before => Number(document.querySelector(
+      '#canvas g[data-instance="plant/VEHICLE/TK-101"] .live-level').getAttribute('height')) > before + 3, before, {timeout: 30000});
+    assert.match(await screen.locator('#canvas g[data-instance="plant/VEHICLE/PT-101"] .live-readout.reading').textContent(), /^\d+\.\d{3} bar g$/);
+    await screen.waitForFunction(() => document.querySelector('#canvas g[data-edge-id="edge:plant/VEHICLE/connection:L-102"]').dataset.liveFlow !== 'none');
+
+    // Measure: a probe on the fill line, its plot and its value.
+    await screen.locator('button[data-tool="measure"]').click();
+    await screen.locator('#canvas g[data-edge-id="edge:plant/VEHICLE/connection:L-102"] path.edge-hit').dispatchEvent('click');
+    await screen.waitForFunction(() => document.getElementById('probes').open);
+    await screen.waitForFunction(() => Number(document.querySelector('#probes .plot-line')?.dataset.points) > 20);
+    assert.match(await screen.locator('#probes .probe-now').first().textContent(), /^◇ \d+\.\d{3} bar a$/);
+    assert.ok(await screen.locator('#canvas .live-probe-mark[data-probe="1"]').count(), 'the probe is marked on the line');
+    assert.equal(await screen.locator('#probes .probes-plot').getAttribute('data-units'), 'bar a|kg/s',
+      'a pressure and a flow are two plots on one time axis');
+    await screen.locator('#canvas g[data-instance="plant/VEHICLE/TK-101"] > rect.box').click();
+    await screen.waitForTimeout(shots ? 30000 : 4000);
+    await shoot(screen, '03-probe-plot.png');
+    await screen.locator('#probes .probes-close').click();
+    await shoot(screen, '02-vehicle-filling.png');
+
+    // Selecting redraws the sheet; what is live is laid on it again.
+    await screen.locator('button[data-tool="select"]').click();
+    const ticket = await screen.evaluate(() => document.getElementById('canvas').dataset.render);
+    await part(screen, 'plant/VEHICLE/FV-101').click();
+    await screen.waitForFunction(ticket => {
+      const canvas = document.getElementById('canvas');
+      return canvas.dataset.render && canvas.dataset.render !== ticket && canvas.dataset.selected === 'plant/VEHICLE/FV-101';
+    }, ticket);
+    assert.equal(await body('plant/VEHICLE/FV-101').getAttribute('data-live-state'), 'open');
+    assert.ok(await level() > before + 3, 'the level is drawn again after the redraw');
+    assert.ok(await screen.locator('#canvas .live-probe-mark[data-probe="1"]').count(), 'the probe survives the redraw');
+    // The live card: signals, controls, and the simulation's truth apart.
+    assert.equal(await screen.locator('#tab-bar .tab[aria-selected="true"]').textContent(), 'Live');
+    assert.equal(await screen.locator('#tab-panel [data-live-slot="sig/FV-101.actual"]').textContent(), 'OPEN');
+    assert.match(await screen.locator('#tab-panel [data-live-slot="model/plant/VEHICLE/FV-101.m"]').textContent(), /^◇ /);
+    await shoot(screen, '04-inspector-live-card.png');
+
+    // Paused, the clock stands still.
+    await screen.locator('#live-run').click();
+    await screen.waitForFunction(() => document.getElementById('live-run').dataset.running === 'false');
+    const paused = await busTime(screen);
+    await screen.waitForTimeout(1500);
+    assert.equal(await busTime(screen), paused, 'time stands still while paused');
+    await screen.locator('#live-run').click();
+    await screen.waitForFunction(() => document.getElementById('live-run').dataset.running === 'true');
+
+    await enter(screen, 'plant/STATION/SKID-1');
+    await shoot(screen, '05-skid.png');
+    await enter(screen, 'plant/VEHICLE');
+    await screen.locator('#theme').click();
+    await screen.waitForTimeout(500);
+    await shoot(screen, '06-light-theme.png');
+    await screen.locator('#theme').click();
+
+    // The run ends: the screen says its stream is gone, and keeps the last values.
+    run.child.kill('SIGINT');
+    await run.ended;
+    await screen.waitForFunction(() => document.getElementById('live-state').dataset.state === 'lost', null, {timeout: 15000});
+    assert.equal(await screen.locator('#live-state').textContent(), 'Stream lost');
+    await shoot(screen, '08-stream-lost.png');
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    if (screen && shots) await screen.screenshot({path: join(shots, 'failed.png')});
+    throw new Error(`${error.message}\npage errors: ${errors.join('\n')}`);
+  } finally {
+    run.child.kill('SIGINT');
+  }
+});
+
+test('the page pf build writes, opened from a file, has nothing live and asks for nothing live', async () => {
+  const out = join(temp, 'built');
+  execFileSync(pf, ['build', join(root, 'examples/methalox/plant.star'), '-o', out], {encoding: 'utf8'});
+  const {page: screen, errors, requests} = await page(pathToFileURL(join(out, 'index.html')).href);
+  await enter(screen, 'plant/VEHICLE');
+  await screen.waitForTimeout(500);
+  assert.equal(await screen.evaluate(() => document.documentElement.dataset.live), undefined);
+  assert.equal(await screen.locator('#live-bar, [data-region="run"]').count(), 0);
+  assert.equal(await screen.locator('#canvas [data-live-added], #canvas [data-live-state]').count(), 0);
+  assert.equal(await screen.locator('#tab-bar .tab[data-tab="Live"]').count(), 0);
+  assert.deepEqual(requests.filter(url => url.includes('live/')), []);
+  assert.deepEqual(errors, []);
+});

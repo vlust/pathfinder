@@ -13,6 +13,7 @@ use crate::graph::{self, Network, UnionFind};
 use crate::library::{self, Class, Connector};
 use crate::tables::{
     Input, Island, Line, Open, Output, PlantFile, Report, Simulated, Size, Solver, View, ViewPort,
+    ViewSlot,
 };
 use crate::trace::{self, Link};
 use crate::{units, Compiled, Electrical, Error, Options};
@@ -195,6 +196,71 @@ fn role_unit(role: &str) -> &'static str {
         "flow" => "kg/s",
         _ => "",
     }
+}
+
+/// What each slot the view names is a reading of. A quantity is known by
+/// the unit the bus states, else by the display role that names the slot; a
+/// pressure is absolute, as the library states every pressure, unless it is
+/// a transmitter's gauge reading.
+fn view_slots(
+    view: &View,
+    bus: &Bus,
+    measured: &BTreeMap<String, (bool, [f64; 2])>,
+) -> BTreeMap<String, ViewSlot> {
+    let mut named: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    for instance in view.instances.values() {
+        for (role, slot) in &instance.show {
+            named.insert(slot, Some(role));
+        }
+        for slot in instance.signals.values().chain(instance.world.values()) {
+            named.entry(slot).or_insert(None);
+        }
+    }
+    for port in view.ports.values() {
+        named.entry(&port.potential).or_insert(None);
+        if let Some(flow) = &port.flow {
+            named.entry(flow).or_insert(None);
+        }
+    }
+    for slot in view.nodes.values() {
+        named.entry(slot).or_insert(None);
+    }
+    let mut slots = BTreeMap::new();
+    for (name, role) in named {
+        let Some(slot) = bus.0.get(name) else {
+            continue;
+        };
+        let quantity = match (slot.unit.as_str(), role) {
+            ("Pa" | "bar", _) => "pressure",
+            ("K", _) => "temperature",
+            ("kg/s", _) => "mass flow",
+            ("W", _) => "heat flow",
+            ("V", _) => "voltage",
+            ("A", _) => "current",
+            ("ohm", _) => "resistance",
+            (_, Some("level")) => "level",
+            (_, Some("position")) => "position",
+            _ if slot.kind == Kind::Bool => "state",
+            (_, Some("on")) => "state",
+            _ if name.starts_with("world/") => "state",
+            _ => continue,
+        };
+        let (gauge, range) = match measured.get(name) {
+            Some((gauge, range)) => (*gauge, Some(*range)),
+            None => (false, None),
+        };
+        let reference =
+            (quantity == "pressure").then(|| if gauge { "gauge" } else { "absolute" }.to_owned());
+        slots.insert(
+            name.to_owned(),
+            ViewSlot {
+                quantity: quantity.to_owned(),
+                reference,
+                range,
+            },
+        );
+    }
+    slots
 }
 
 /// The bus being laid out: slots by name, each written once.
@@ -1153,6 +1219,8 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             via: Transform::Copy,
         });
     }
+    // The signals a transmitter scales: whether each is gauge, and its range.
+    let mut measured: BTreeMap<String, (bool, [f64; 2])> = BTreeMap::new();
     for (link, circuit, tag) in &carried {
         let component = link.component.as_deref().expect("a carried link reaches");
         let variable = circuit.variable();
@@ -1206,6 +1274,15 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             Circuit::Measure { lo, hi, .. } => {
                 let range = binding::range(lo, hi, &at)?;
                 let actual = format!("sig/{tag}.actual");
+                // The reading is of the variable the part's model measures,
+                // against what that variable is measured against.
+                let gauge = placed
+                    .iter()
+                    .any(|o| o.path == component && o.class.gauge.contains(variable));
+                measured.insert(
+                    actual.clone(),
+                    (gauge, [range.lo / range.factor, range.hi / range.factor]),
+                );
                 bus.add(
                     &actual,
                     Kind::Real,
@@ -1307,6 +1384,8 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             v.tag.get_or_insert_with(|| tag.to_owned());
         }
     }
+
+    view.slots = view_slots(&view, &bus, &measured);
 
     // --- Report ------------------------------------------------------------------------------
     let live_cluster = |domain: Domain, cluster: usize| {

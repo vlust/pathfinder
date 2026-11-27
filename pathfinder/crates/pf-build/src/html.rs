@@ -15,6 +15,8 @@ const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
 const LIBRARY: &str = include_str!("../../../viewer/library.js");
 const PRINT: &str = include_str!("../../../viewer/print.js");
+const PROBE: &str = include_str!("../../../viewer/probe.js");
+const LIVE: &str = include_str!("../../../viewer/live.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
@@ -107,6 +109,8 @@ pub fn render_html_against(
         ("__PF_LIBRARY_JS__", LIBRARY),
         ("__PF_VALIDATION_JS__", VALIDATION),
         ("__PF_PRINT_JS__", PRINT),
+        ("__PF_PROBE_JS__", PROBE),
+        ("__PF_LIVE_JS__", LIVE),
         ("__PF_APP_JS__", APP),
     ];
     Ok(TEMPLATE

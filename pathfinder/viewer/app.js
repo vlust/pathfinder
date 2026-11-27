@@ -163,6 +163,9 @@
     reportState, updateReport, selectFinding,
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
+    // The live layer redraws the sheet and the sidebar when the run it
+    // shows has changed under them.
+    redraw() { renderDetail(); renderCanvas(); },
     finish(ticket, data) {
       if (ticket !== generation) return;
       Object.assign($("canvas").dataset, {scope, view, domains: domainMask(), render: String(ticket),
@@ -174,6 +177,9 @@
       // the sheet stand back as a whole while the node stands forward.
       if (followed) $("canvas").dataset.following = "true"; else delete $("canvas").dataset.following;
       renderBottomBar();
+      // A drawing is rebuilt whole; a running plant's state is laid on it
+      // again each time it is.
+      PFLive.drawn();
     },
   };
   function refreshIndex() {
@@ -801,6 +807,8 @@
   // schematic's domain once, at the door; from then on the switch says.
   if (!PF.initialDomains(merged, design.root).has("electrical")) domain = "fluidic";
   renderTree();renderViewChoice();renderDetail();renderCanvas();
+  // Served by an operator gateway, the viewer is an operator screen too.
+  PFLive.boot(ctx);
   if(location.protocol === "http:" || location.protocol === "https:") {
     let content=PF.stable(design);
     async function readStatus() {

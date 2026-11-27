@@ -95,7 +95,8 @@
     /* A label: the small uppercase mono every key, heading and control wears. */
     .doc-block h3,.pin-table th,.bom-table th { font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
     /* Five regions, and nothing outside them: the tree, the toolbar over the
-       drawing, the drawing, the sidebar, and the bottom bar. They are tiled on
+       drawing, the drawing, the sidebar, and the bottom bar. A page an
+       operator gateway serves has a sixth, the run, over the bottom bar. They are tiled on
        one-pixel gaps over the line colour, so every border is the same
        hairline and none is drawn twice. */
     /* The sidebar's width is the reader's: its left edge is dragged, and the
@@ -785,6 +786,142 @@
     .panel-aside[open] > summary { color:var(--ink); }
     .panel-aside .pin-table { margin:.6rem 0; }
     .hint { color:var(--muted); font-size:.8rem; }
+
+    /* A RUNNING PLANT. Served by an operator gateway the viewer is an
+       operator screen as well (live.js, probe.js); none of what follows
+       applies to a page with no run behind it.
+
+       The same rules hold: what is active now is lime (a drive energised,
+       a lamp lit), what needs a look is amber (a valve travelling, a
+       command not yet read back), a fault is red (a participant gone, a
+       stream lost, a write refused). An open valve's body is filled in its
+       medium's ink, a shut one is hollow. A value only the simulation knows
+       is written after ◇, and a state only it knows is hatched. */
+    :root { --probe-1:#8466f0; --probe-2:#e8559a; --probe-3:#0ea2bb; --probe-4:#b1861f; }
+    :root[data-theme=light] { --probe-1:#6a3fd0; --probe-2:#d0145f; --probe-3:#0083a3; --probe-4:#946200; }
+    .live-bar { display:flex; align-items:stretch; height:36px; flex:none; margin-top:1px; background:var(--paper);
+      font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); overflow:hidden; }
+    .live-cell { display:inline-flex; align-items:center; gap:8px; padding:0 12px; border-right:1px solid var(--line); white-space:nowrap; }
+    .live-key { color:var(--muted); }
+    .live-state { display:inline-flex; align-items:center; gap:8px; }
+    .live-state::before { content:""; width:8px; height:8px; background:var(--ok); }
+    .live-state[data-state=connecting]::before { background:transparent; box-shadow:inset 0 0 0 1.5px var(--muted); }
+    .live-state[data-state=stale]::before { background:var(--warn-fill); }
+    .live-cell:has(.live-state[data-state=lost]) { color:var(--on-fill); background:var(--fault-fill); }
+    .live-state[data-state=lost]::before { background:var(--on-fill); animation:pf-pulse 1.6s ease-in-out infinite; }
+    .live-time { font:600 13px var(--mono); letter-spacing:0; min-width:104px; }
+    .live-bar button { height:24px; padding:0 10px; }
+    .live-run-cell { padding:0 6px; }
+    #live-run { min-width:64px; }
+    #live-run[data-running=false] { color:var(--on-fill); background:var(--warn-fill); border-color:var(--warn-fill); }
+    .live-step { width:24px; padding:0 !important; }
+    .live-pace-value { min-width:34px; text-align:center; letter-spacing:0; }
+    .live-sequence-text { text-transform:none; letter-spacing:0; max-width:300px; overflow:hidden; text-overflow:ellipsis; }
+    .live-sequence-text[data-state=passed] { color:var(--ok); } .live-sequence-text[data-state=failed] { color:var(--fault); }
+    .live-who-cell { gap:3px; padding:0 8px; }
+    .live-who { padding:2px 5px; font-size:10px; letter-spacing:.02em; text-transform:none; box-shadow:inset 0 0 0 1px var(--control-line); }
+    .live-who[data-state=present] { box-shadow:inset 0 -2px 0 var(--ok), inset 0 0 0 1px var(--control-line); }
+    .live-who[data-state=done] { box-shadow:inset 0 0 0 1px var(--ok); color:var(--ok); }
+    .live-who[data-state=gone] { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; text-decoration:line-through; }
+    .live-who[data-state=unknown] { color:var(--muted); box-shadow:inset 0 0 0 1px var(--line); }
+    .live-tools-cell { padding:0 6px; }
+    .live-tools { display:inline-flex; }
+    .live-tool + .live-tool { border-left:0; }
+    .live-tool[aria-pressed=true] { color:var(--paper); background:var(--ink); border-color:var(--ink); font-weight:600; }
+    :root[data-live-tool=operate] .live-tool[data-tool=operate] { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
+    .live-note { display:inline-flex; align-items:center; padding:0 12px; color:var(--fault); text-transform:none; letter-spacing:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
+    .live-note:empty { padding:0; }
+    button.pending { box-shadow:inset 0 0 0 2px var(--warn); animation:pf-pulse 1s ease-in-out infinite; }
+    /* A sheet the run does not simulate says so along its foot. */
+    #live-sheet-note { position:absolute; left:0; right:0; bottom:0; z-index:4; padding:8px 14px; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase;
+      color:var(--ink); background:var(--paper); border-top:1px solid var(--line); box-shadow:inset 4px 0 var(--warn-fill); pointer-events:none; }
+    #live-sheet-note[data-state=lost] { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
+    /* Operate: what a click would command is pointed at as a control. */
+    :root[data-live-tool=operate] #canvas [data-live-commandable] { cursor:pointer; }
+    :root[data-live-tool=operate] #canvas [data-live-commandable] > .box.symbol-frame { stroke:var(--run); stroke-width:max(1px,var(--hairline)); stroke-dasharray:3 3; }
+    :root[data-live-tool=measure] #canvas :is(.edge-hit,.socket,[data-live-decorated] > rect) { cursor:crosshair; }
+    /* A symbol's parts in the state the run has them in. */
+    #canvas .symbol [data-live-state=open] { fill:var(--fluidic); }
+    #canvas .symbol [data-live-state=shut] { fill:var(--paper); }
+    #canvas .symbol [data-live-state=moving] { fill:var(--warn-fill); }
+    #canvas .symbol [data-live-role=command][data-live-state=on],#canvas .symbol [data-live-role=on][data-live-state=on] { fill:var(--run-fill); }
+    #canvas [data-live-command=differs] > .symbol [data-live-role=position],#canvas [data-live-command=pending] > .symbol [data-live-role=position] { stroke:var(--warn); }
+    #canvas [data-live-command=pending] > .box.symbol-frame { stroke:var(--warn); stroke-width:2; stroke-dasharray:4 3; animation:pf-pulse 1s ease-in-out infinite; }
+    #canvas .live-refused > .box { stroke:var(--fault); stroke-width:2; }
+    .live-readout,.live-chip { fill:var(--ink-strong); font:600 10.5px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+    .live-readout:is(.pressure,.temperature) { font-size:9px; letter-spacing:-.02em; }
+    .live-readout[data-live-command=differs],.live-readout[data-live-command=pending] { fill:var(--warn); }
+    .live-chip[data-live-state=on] { fill:var(--run); }
+    .live-level { fill:color-mix(in srgb,var(--fluidic) 35%,transparent); stroke:none; }
+    .live-level.truth { fill:url(#pf-live-truth); }
+    .live-hatch-ground { fill:color-mix(in srgb,var(--fluidic) 22%,transparent); }
+    .live-hatch-line { stroke:var(--fluidic); stroke-width:2.2; }
+    .symbol path.live-outline { fill:none; }
+    .live-not-simulated { fill:var(--warn); font:600 9.5px var(--mono); letter-spacing:.06em; paint-order:stroke; stroke:var(--sheet); stroke-width:3px; pointer-events:none; }
+    #canvas [data-live-sim=none] .symbol path,#canvas [data-live-sim=none] > .box { stroke-dasharray:5 3; }
+    /* Something flows in a line: its dashes run the way it flows. */
+    .live-flow { display:none; fill:none; stroke:var(--fluidic); stroke-width:3; stroke-dasharray:3 13; stroke-linecap:butt; pointer-events:none; animation:pf-flow 1s linear infinite; }
+    g[data-live-flow=forward] > .live-flow,g[data-live-flow=back] > .live-flow { display:inline; }
+    g[data-live-flow=back] > .live-flow { animation-direction:reverse; }
+    .live-flow.electrical { stroke:var(--electrical); }
+    @keyframes pf-flow { to { stroke-dashoffset:-16; } }
+    @media (prefers-reduced-motion:reduce) { .live-flow { animation:none; stroke-dasharray:6 10; } }
+    /* A stream that is gone leaves its last values standing, struck out. */
+    :root[data-live-stream=lost] :is(.live-readout,.live-chip,.live-value,.probe-now),
+    :root[data-live-stream=stale] :is(.live-readout,.live-chip,.live-value,.probe-now) { fill:var(--muted); color:var(--muted); text-decoration:line-through; }
+    :root[data-live-stream=lost] .live-flow,:root[data-live-stream=stale] .live-flow { animation:none; opacity:.4; }
+    #canvas[data-live-stream=lost] .symbol [data-live-state] { fill-opacity:.35; }
+    .live-probe-mark { cursor:pointer; }
+    .live-probe-mark rect { stroke:var(--sheet); stroke-width:1; }
+    .live-probe-mark path { stroke-width:1.5; }
+    .live-probe-mark text { fill:#000; font:700 9.5px var(--mono); pointer-events:none; }
+    /* The live card: signals, then the simulation's truth set apart. */
+    .live-card-head { display:flex; justify-content:space-between; align-items:center; height:36px; padding:0 20px; border-bottom:1px solid var(--line); font:600 12.5px var(--mono); color:var(--ink-strong); }
+    .live-section { margin:0; padding:14px 20px 6px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
+    .live-section.truth { border-top:1px solid var(--line); margin-top:10px; }
+    .live-table td { vertical-align:middle; }
+    .live-table thead th:first-child { width:38%; }
+    .live-row { cursor:crosshair; }
+    .live-row:hover { background:var(--hover); }
+    .live-value { font:600 12.5px var(--mono); color:var(--ink-strong); white-space:nowrap; }
+    .live-controls { text-align:right; white-space:nowrap; }
+    .live-command { height:24px; padding:0 9px; }
+    .live-command + .live-command { margin-left:4px; }
+    .live-command[aria-pressed=true] { color:var(--paper); background:var(--ink); }
+    .live-refusal { margin:10px 20px 0; color:var(--fault); font:12px var(--mono); }
+    .live-refusal:empty { display:none; }
+    .live-left-out { margin:12px 20px 0; padding:6px 10px; color:var(--warn); font:12px var(--mono); box-shadow:inset 3px 0 var(--warn-fill); }
+    .live-hint,.live-empty { margin:12px 20px; color:var(--muted); font-size:12px; }
+    /* The measurement panel floats over the drawing beside the tree, as the
+       trace table does beside the sidebar. */
+    #probes { position:fixed; left:288px; right:auto; bottom:92px; top:auto; margin:0; width:642px; max-height:calc(100vh - 160px); overflow:auto;
+      padding:0 0 12px; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:20; }
+    #probes-head { display:flex; align-items:center; gap:8px; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); }
+    #probes-head button { height:26px; }
+    .probes-title { font:600 12.5px var(--mono); color:var(--ink-strong); margin-right:auto; }
+    .probes-spans { display:inline-flex; }
+    .probes-span + .probes-span { border-left:0; }
+    :is(.probes-span,#probes-freeze)[aria-pressed=true] { color:var(--paper); background:var(--ink); }
+    #probes-note { margin:8px 20px 0; color:var(--warn); font:12px var(--mono); }
+    #probes-note:empty { display:none; }
+    .probes-table td { padding-top:5px; padding-bottom:5px; }
+    .probe-swatch { display:inline-block; width:10px; height:10px; margin-right:8px; vertical-align:-1px; }
+    .probe-name { font-weight:600; color:var(--ink-strong); }
+    .probe-now,.probe-cursor { font-weight:600; color:var(--ink-strong); white-space:nowrap; }
+    .probe-remove { height:22px; padding:0 8px; font-size:10px; }
+    .probes-plot { display:block; margin:12px 20px 0; overflow:visible; font-family:var(--mono); }
+    .plot-frame { fill:none; stroke:var(--line); stroke-width:1; }
+    .plot-grid { stroke:var(--grid); stroke-width:1; }
+    .plot-axis { stroke:var(--control-line); stroke-width:1; }
+    .plot-tick { fill:var(--ink); font:10px var(--mono); }
+    .plot-unit { fill:var(--ink-strong); font:600 10px var(--mono); letter-spacing:.04em; }
+    .plot-line { fill:none; stroke-width:2; stroke-linejoin:round; }
+    .plot-key { stroke-width:2; }
+    .plot-name { fill:var(--ink); font:10.5px var(--mono); }
+    .plot-cursor { stroke:var(--ink); stroke-width:1; stroke-dasharray:2 2; pointer-events:none; }
+    .plot-dot { stroke:var(--sheet); stroke-width:1; }
+    .plot-hit { fill:transparent; cursor:crosshair; }
+    .probes-empty { margin:16px 20px; color:var(--ink); }
     @media(max-width:1100px) {
       .workspace { grid-template-columns:220px minmax(300px,1fr) var(--sidebar-width,280px); }
     }
@@ -876,6 +1013,7 @@
       <div class="drawing" data-region="drawing">
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
         <section id="report" aria-label="Report" tabindex="0" hidden></section>
+        <div id="live-sheet-note" hidden></div>
       </div>
     </main>
     <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Selection">
@@ -893,6 +1031,7 @@
   </footer>
   <dialog id="trace" aria-labelledby="trace-name"><div class="trace-head"><span id="trace-name"></span><button id="trace-close" type="button">Close</button></div>
     <div id="trace-table"></div></dialog>
+  <dialog id="probes" aria-labelledby="probes-head"><div id="probes-head" class="trace-head"></div><p id="probes-note"></p><div id="probes-body"></div></dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="domains">__PF_DOMAINS_JSON__</script>
@@ -913,6 +1052,8 @@ __PF_ELK_LICENSE__
   <script>__PF_LIBRARY_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_PRINT_JS__</script>
+  <script>__PF_PROBE_JS__</script>
+  <script>__PF_LIVE_JS__</script>
   <script>__PF_APP_JS__</script>
 </body>
 </html>

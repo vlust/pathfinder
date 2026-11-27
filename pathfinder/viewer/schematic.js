@@ -821,11 +821,14 @@ const PFSchematic = (() => {
     activate(control,event=>{event?.stopPropagation?.();ctx.toggleFrame(path);});
     return control;
   }
-  // A symbol's art, as every drawing paints it.
+  // A symbol's art, as every drawing paints it. A path that names its part
+  // carries the name, so a screen with a running plant behind it can paint
+  // that part's state; nothing here reads it.
   function paint(def, target, classes = "", attrs = {}) {
     const art=svg("g",{...attrs,class:`symbol ${classes}`});
     for(const stroke of def.draw)
-      art.appendChild(svg("path",{d:stroke.d,class:stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:""}));
+      art.appendChild(svg("path",{d:stroke.d,class:stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:"",
+        ...(typeof stroke.part === "string" ? {"data-symbol-part":stroke.part} : {})}));
     target.appendChild(art);
     return art;
   }

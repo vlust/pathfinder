@@ -11,6 +11,11 @@ drawing, and it is bound to a real port or io field by the instance using it.
 Anchors sit on the symbol's own border with a short stub drawn in to the body,
 so the viewer can place a port and its label without covering the shape.
 An instance whose ports do not all reach an anchor keeps its labelled box.
+
+The parts a running plant's state is drawn on are named, and each symbol's
+`shows` says which role is drawn where: a valve's body is painted open or
+shut, a vessel fills inside its outline, an instrument's reading is written
+under its head. The drawing itself still states no state.
 """
 load("@pf/drawing.star", "symbol")
 
@@ -29,8 +34,9 @@ Terminal = symbol(
 Valve = symbol(
     "pf.valve", size = (120, 56),
     draw = ["M 0 28 L 34 28", "M 86 28 L 120 28",
-            "M 34 12 L 34 44 L 60 28 Z", "M 86 12 L 86 44 L 60 28 Z"],
+            {"d": "M 34 12 L 34 44 L 60 28 Z M 86 12 L 86 44 L 60 28 Z", "part": "body"}],
     anchors = {"a": (0, 28), "b": (120, 28)},
+    shows = {"position": {"part": "body", "at": (60, 56)}},
     doc = """Two-port valve, seen from the process side alone.
 
     This symbol declares no continuity or valve state. A component can attach
@@ -44,10 +50,11 @@ cable anchor `coil` on the actuator's plug.
 SolenoidValve = symbol(
     "pf.valve.solenoid", size = (120, 56),
     draw = ["M 0 38 L 34 38", "M 86 38 L 120 38",
-            "M 34 24 L 34 52 L 60 38 Z", "M 86 24 L 86 52 L 60 38 Z",
-            "M 60 38 L 60 14", {"d": "M 48 0 L 72 0 L 72 14 L 48 14 Z", "fill": "surface"}],
+            {"d": "M 34 24 L 34 52 L 60 38 Z M 86 24 L 86 52 L 60 38 Z", "part": "body"},
+            "M 60 38 L 60 14", {"d": "M 48 0 L 72 0 L 72 14 L 48 14 Z", "fill": "surface", "part": "actuator"}],
     anchors = {"a": (0, 38), "b": (120, 38)},
     cables = {"coil": (60, 0)},
+    shows = {"position": {"part": "body", "at": (60, 56)}, "command": {"part": "actuator"}},
     doc = """Two-port valve driven by a solenoid, seen from the process side.
 
     The box above the body is the solenoid, and its top is where the coil's
@@ -61,9 +68,10 @@ and `A2`.
 Coil = symbol(
     "pf.coil", size = (96, 48),
     draw = ["M 0 24 L 30 24", "M 66 24 L 96 24",
-            {"d": "M 30 14 L 66 14 L 66 34 L 30 34 Z", "fill": "surface"},
+            {"d": "M 30 14 L 66 14 L 66 34 L 30 34 Z", "fill": "surface", "part": "winding"},
             "M 36 18 L 36 30 M 44 18 L 44 30 M 52 18 L 52 30 M 60 18 L 60 30"],
     anchors = {"A1": (0, 24), "A2": (96, 24)},
+    shows = {"command": {"part": "winding"}},
     doc = "The coil of an actuator, seen from the electrical side alone.",
 )
 
@@ -89,10 +97,14 @@ def tank(wells):
         "pf.tank.w%d" % wells, size = (180, height),
         draw = ["M 100 0 L 100 16", "M 140 60 L 180 60", "M 100 %d L 100 %d" % (height - 16, height),
                 {"d": "M 60 34 A 40 18 0 0 1 140 34 L 140 %d A 40 18 0 0 1 60 %d Z" %
-                      (height - 34, height - 34), "fill": "surface"}] +
+                      (height - 34, height - 34), "fill": "surface", "part": "vessel"}] +
                ["M 0 %d L 80 %d M 80 %d L 80 %d" % (y, y, y - 5, y + 5) for y in rows],
         anchors = {"N1": (100, 0), "N2": (180, 60), "N4": (100, height)} |
                   {"well%d" % (i + 1): (0, y) for i, y in enumerate(rows)},
+        # The level fills the vessel from its lower head to its upper one;
+        # pressure and temperature are written in the ullage.
+        shows = {"level": {"part": "vessel", "fill": (60, 16, 80, height - 32)},
+                 "pressure": {"at": (100, 46)}, "temperature": {"at": (100, 60)}},
     )
 
 def connector(ports, gender):
@@ -138,9 +150,10 @@ Ferrule = symbol(
 HandValve = symbol(
     "pf.hand-valve", size = (120, 72),
     draw = ["M 0 44 L 34 44", "M 86 44 L 120 44",
-            "M 34 28 L 34 60 L 60 44 Z", "M 86 28 L 86 60 L 60 44 Z",
+            {"d": "M 34 28 L 34 60 L 60 44 Z M 86 28 L 86 60 L 60 44 Z", "part": "body"},
             "M 60 44 L 60 20", "M 44 20 L 76 20"],
     anchors = {"a": (0, 44), "b": (120, 44)},
+    shows = {"position": {"part": "body", "at": (60, 72)}},
     doc = """Manually operated two-port valve: the process body under a hand lever.
 
     The lever says an operator sets this valve, not what position it is in.
@@ -172,6 +185,7 @@ Supply = symbol(
             "M 40 28 L 40 20", "M 28 20 L 52 20",
             "M 60 64 L 104 64"],
     anchors = {"port": (104, 64)},
+    shows = {"pressure": {"at": (40, 100)}},
     doc = "A supplied medium entering the drawing: a cylinder with its outlet valve.",
 )
 
@@ -192,6 +206,7 @@ Transmitter = symbol(
             {"d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26", "fill": "surface"}],
     anchors = {"process": (0, 26)},
     cables = {"signal": (52, 0)},
+    shows = {"reading": {"at": (52, 52)}},
     doc = """A field instrument sensing the process, seen from the process side.
 
     The balloon is the instrument itself; what it measures and reports is the
@@ -206,6 +221,7 @@ LoopSource = symbol(
             {"d": "M 32 26 A 20 20 0 1 0 72 26 A 20 20 0 1 0 32 26", "fill": "surface"},
             "M 42 34 L 62 18", "M 62 18 L 54 20", "M 62 18 L 58 25"],
     anchors = {"1": (0, 26), "2": (104, 26)},
+    shows = {"reading": {"at": (52, 52)}},
     doc = "The two-wire signal side of a field instrument: a loop current source.",
 )
 
@@ -216,6 +232,7 @@ Rtd = symbol(
             {"d": "M 30 16 L 74 16 L 74 40 L 30 40 Z", "fill": "surface"},
             "M 32 50 L 72 6", "M 72 6 L 63 10", "M 72 6 L 68 15"],
     anchors = {"1": (0, 28), "2": (104, 28)},
+    shows = {"reading": {"at": (52, 56)}},
     doc = """A resistance sensing element: a resistor crossed by a sensing arrow.
 
     The arrow says the resistance follows a measured quantity. Which quantity,
@@ -229,5 +246,6 @@ Well = symbol(
     draw = ["M 0 28 L 30 28", "M 30 10 L 30 46",
             {"d": "M 30 16 L 64 16 A 12 12 0 0 1 64 40 L 30 40 Z", "fill": "surface"}],
     anchors = {"well": (0, 28)},
+    shows = {"reading": {"at": (52, 56)}},
     doc = "A closed pocket in a vessel wall that an element reaches into.",
 )

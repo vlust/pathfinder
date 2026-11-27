@@ -839,7 +839,7 @@ impl Prepared {
     /// Writes the run's tables into `dir`: the compiled plant, `index.html`
     /// and `design.json` for the viewer, `signals-down.json` and
     /// `signals-up.json`, `sequence.json` when there is a sequence, and
-    /// `experiment.json`.
+    /// `experiment.json`; a `result.json` from an earlier run is removed.
     pub fn write(&self, dir: &Path) -> std::io::Result<()> {
         self.compiled.write(dir)?;
         let json = |name: &str, text: String| std::fs::write(dir.join(name), text + "\n");
@@ -850,6 +850,9 @@ impl Prepared {
         let (down, up) = split_signals(&self.compiled.signals);
         json("signals-down.json", serde_json::to_string_pretty(&down)?)?;
         json("signals-up.json", serde_json::to_string_pretty(&up)?)?;
+        // A result is the run's to write; one left from an earlier run in
+        // this directory would be read as this run's.
+        let _ = std::fs::remove_file(dir.join("result.json"));
         match &self.sequence {
             Some(s) => json("sequence.json", serde_json::to_string_pretty(s)?)?,
             None => {
@@ -863,13 +866,32 @@ impl Prepared {
         Ok(())
     }
 
-    /// The bus layout with `sim/pace` starting at `pace`.
+    /// The bus layout with `sim/pace` starting at `pace`, and, where there
+    /// is a sequence, [`pf_ops::STEP_SLOT`] for its player to show the step
+    /// it is on.
     pub fn layout(&self, pace: f64) -> Layout {
         let mut layout = self.compiled.bus.clone();
         for s in &mut layout.slots {
             if s.name == "sim/pace" {
                 s.initial = pace;
             }
+        }
+        if self.sequence.is_some() {
+            let at = layout
+                .slots
+                .iter()
+                .position(|s| s.name.as_str() > pf_ops::STEP_SLOT || !s.name.starts_with("sim/"))
+                .unwrap_or(layout.slots.len());
+            layout.slots.insert(
+                at,
+                pf_bus::Slot {
+                    name: pf_ops::STEP_SLOT.to_owned(),
+                    kind: Kind::Real,
+                    unit: String::new(),
+                    initial: -1.0,
+                    doc: "the step of sequence.json under way; steps then finally, from 0".into(),
+                },
+            );
         }
         layout
     }

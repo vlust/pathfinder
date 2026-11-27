@@ -45,7 +45,7 @@ pub use ready::wait_for;
 pub use record::{record, Gap, RecordOptions, RecordStats};
 pub use sequence::{
     check as check_sequence, play, At, Condition, OnFail, OnTimeout, Outcome, PlayOptions,
-    Sequence, SequenceResult, Step, StepResult,
+    Sequence, SequenceResult, Step, StepResult, STEP_SLOT,
 };
 pub use serve::{serve, ServeOptions, Server};
 pub use stop::Stop;

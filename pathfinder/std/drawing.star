@@ -36,23 +36,87 @@ def _size(size, what, unit = ""):
             fail("%s %s must be 0 to 2000%s" % (what, label, unit))
     return width, height
 
-def _strokes(draw, limit):
+def _strokes(draw, limit, parts = False):
     if type(draw) != "list" or not draw or len(draw) > limit:
         fail("draw needs 1 to %d paths" % limit)
+    keys = ["d", "fill", "part"] if parts else ["d", "fill"]
     strokes = []
     for path in draw:
         if type(path) == "string":
             strokes.append({"d": path})
-        elif type(path) == "dict" and type(path.get("d")) == "string" and all([key in ["d", "fill"] for key in path]):
+        elif type(path) == "dict" and type(path.get("d")) == "string" and all([key in keys for key in path]):
             fill = path.get("fill", "none")
             if fill not in _FILLS:
                 fail("unknown fill %r; expected none, surface, or ink" % fill)
-            strokes.append({"d": path["d"]} | ({"fill": fill} if fill != "none" else {}))
+            stroke = {"d": path["d"]} | ({"fill": fill} if fill != "none" else {})
+            if "part" in path:
+                _name(path["part"], "part")
+                stroke["part"] = path["part"]
+            strokes.append(stroke)
         else:
-            fail("draw takes path strings or {\"d\": ..., \"fill\": ...} dictionaries")
+            fail("draw takes path strings or {\"d\": ..., \"fill\": ...%s} dictionaries" % (", \"part\": ..." if parts else ""))
     return strokes
 
-def symbol(name, size, draw, anchors, doc = None, cables = None):
+"""What a symbol may show of a running plant, by role: the roles a
+simulation's screen fills (`pf-sim`'s `view.json`), and what each needs of
+the drawing. A role is shown on a named part, at a point, or both."""
+SHOWS = {
+    "position": "a valve's travel, 0 shut to 1 open: its part painted open, shut or moving, the word at its point",
+    "command": "what a drive is commanded: its part painted energised while it is",
+    "on": "a lamp or a load: its part lit while it is on",
+    "level": "a vessel's level, 0 to 1: a fill rising inside its part, in the rectangle `fill`",
+    "pressure": "a pressure, written at its point",
+    "temperature": "a temperature, written at its point",
+    "reading": "the signal an instrument reports, with its unit, written at its point",
+}
+_ANCHORS = ["start", "middle", "end"]
+
+def _shows(shows, parts, width, height):
+    if type(shows) != "dict" or len(shows) > len(SHOWS):
+        fail("shows must be a dictionary of role to where it is shown")
+    out = {}
+    for role, spec in shows.items():
+        if role not in SHOWS:
+            fail("unknown role %r; a symbol shows %s" % (role, ", ".join(sorted(SHOWS))))
+        if type(spec) != "dict" or not spec or any([key not in ["part", "at", "anchor", "fill"] for key in spec]):
+            fail("shows[%r] is a dictionary of part, at, anchor and fill" % role)
+        one = {}
+        if "part" in spec:
+            if spec["part"] not in parts:
+                fail("shows[%r] names part %r, which no path of the drawing is; its parts are %s" %
+                     (role, spec["part"], ", ".join(sorted(parts)) or "none"))
+            one["part"] = spec["part"]
+        if "at" in spec:
+            x, y = _point(spec["at"], "shows[%r] at" % role)
+            if x < 0 or y < 0 or x > width or y > height:
+                fail("shows[%r] at lies outside the symbol's own %s by %s area" % (role, width, height))
+            one["at"] = [x, y]
+            anchor = spec.get("anchor", "middle")
+            if anchor not in _ANCHORS:
+                fail("shows[%r] anchor must be start, middle or end" % role)
+            one["anchor"] = anchor
+        elif "anchor" in spec:
+            fail("shows[%r] has an anchor and no point" % role)
+        if "fill" in spec:
+            if role != "level" or "part" not in spec:
+                fail("only a level has a fill, inside the part it names")
+            box = spec["fill"]
+            if type(box) not in ["list", "tuple"] or len(box) != 4 or not all([_number(v) for v in box]):
+                fail("shows[%r] fill is (x, y, width, height)" % role)
+            x, y, w, h = box
+            if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > width or y + h > height:
+                fail("shows[%r] fill must be a positive rectangle inside the symbol" % role)
+            one["fill"] = [x, y, w, h]
+        elif role == "level":
+            fail("a level needs a fill rectangle to rise in")
+        if role in ["position", "command", "on"] and "part" not in one:
+            fail("shows[%r] needs the part it paints" % role)
+        if role in ["pressure", "temperature", "reading"] and "at" not in one:
+            fail("shows[%r] needs the point it is written at" % role)
+        out[role] = one
+    return out
+
+def symbol(name, size, draw, anchors, doc = None, cables = None, shows = None):
     """Define a drawn symbol for a schematic.
 
     Paths are path data in the symbol's own coordinate space, and an anchor
@@ -66,6 +130,13 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
     `Valve(a = "inlet")` says anchor `a` reaches port `inlet`. Where a symbol is
     wanted, the definition itself stands for `Valve()`.
 
+    A path may name the part of the drawing it is, `{"d": ..., "part":
+    "body"}`, and `shows` says where a running plant's state is drawn on it,
+    by the roles in `SHOWS`: a valve's position on its body, a vessel's level
+    as a fill inside its outline, a reading at a point. A drawing says
+    nothing of state; a screen that has one paints it there, and a page
+    with none draws the symbol as it is.
+
     Args:
       name: the symbol's id, `library.name`.
       size: its `(width, height)` in its own units.
@@ -74,12 +145,16 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
       anchors: anchor name to `(x, y)` on the border, at most 64.
       doc: what it depicts.
       cables: cable anchor name to `(x, y)` on the border, at most 8.
+      shows: role to `{"part": ..., "at": (x, y), "anchor": "start" | "middle" | "end",
+        "fill": (x, y, width, height)}`, what each role needs as `SHOWS` says.
 
     Examples:
 
     ```python
-    Valve = symbol("pf.valve", size = (40, 20), draw = ["M 0 0 L 40 20 L 40 0 L 0 20 Z"],
-        anchors = {"a": (0, 10), "b": (40, 10)})
+    Valve = symbol("pf.valve", size = (40, 20),
+        draw = [{"d": "M 0 0 L 40 20 L 40 0 L 0 20 Z", "part": "body"}],
+        anchors = {"a": (0, 10), "b": (40, 10)},
+        shows = {"position": {"part": "body", "at": (20, 20)}})
     ```
     """
     _name(name, "symbol")
@@ -106,10 +181,13 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
         if x < 0 or y < 0 or x > width or y > height:
             fail("cable anchor %s lies outside the symbol's own %s by %s area" % (anchor, width, height))
         landings[anchor] = [x, y]
+    strokes = _strokes(draw, 64, parts = True)
     definition = {"id": name, "width": width, "height": height,
-                  "draw": _strokes(draw, 64), "anchors": points}
+                  "draw": strokes, "anchors": points}
     if landings:
         definition["cables"] = landings
+    if shows != None:
+        definition["shows"] = _shows(shows, [s["part"] for s in strokes if "part" in s], width, height)
     text = clean(doc)
     if doc != None and text == None:
         fail("symbol doc must not be empty")
