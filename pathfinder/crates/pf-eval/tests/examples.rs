@@ -258,6 +258,12 @@ fn a_sheet_names_nothing_in_a_string() {
             if source.contains("ComponentType(") {
                 continue;
             }
+            // An experiment is not a sheet: its strings are tags, texts and
+            // the plant's path, and its own evaluator resolves every one at
+            // its line before anything runs.
+            if source.contains("\nexperiment(") {
+                continue;
+            }
             for (line, text, stands) in strings(&source) {
                 let allowed = match &stands {
                     Stands::First => true,

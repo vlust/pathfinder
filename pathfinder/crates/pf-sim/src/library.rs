@@ -66,6 +66,13 @@ pub struct Class {
     /// Every Real it declares that is not a parameter, inputs and outputs
     /// too: what a start value or a display role may name.
     pub variables: BTreeSet<String>,
+    /// The unit of each parameter and variable whose description states
+    /// one, in brackets at its end: `"liquid mass [kg]"` is `kg`.
+    pub units: BTreeMap<String, String>,
+    /// The variables it integrates, `der(x)` in its equations: the only ones
+    /// a start value holds for. Any other variable is computed from these,
+    /// and a start value on it is at most a guess for the solver.
+    pub states: BTreeSet<String>,
 }
 
 /// Every model of the library by its full name, `PF.Fluid.Tube`.
@@ -79,10 +86,30 @@ pub fn parse(source: &str) -> BTreeMap<String, Class> {
     let mut classes = BTreeMap::new();
     // The model being read, until its `equation`.
     let mut open: Option<Class> = None;
+    // The model whose equations are being read, until its `end`.
+    let mut equations: Option<String> = None;
     for line in source.lines() {
         let line = line.split("//").next().unwrap_or("").trim();
         let mut words = line.split_whitespace();
         let Some(first) = words.next() else { continue };
+        if let Some(name) = &equations {
+            if first != "end" {
+                let class: &mut Class = classes.get_mut(name).expect("inserted at its equation");
+                for (_, rest) in line
+                    .match_indices("der(")
+                    .map(|(i, _)| ((), &line[i + 4..]))
+                {
+                    let state: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    if !state.is_empty() {
+                        class.states.insert(state);
+                    }
+                }
+                continue;
+            }
+        }
         match first {
             "package" | "model" | "connector" => {
                 let name = words.next().unwrap_or("").trim_end_matches(';').to_owned();
@@ -95,6 +122,10 @@ pub fn parse(source: &str) -> BTreeMap<String, Class> {
                 }
             }
             "end" => {
+                if equations.take().is_some() {
+                    scope.pop();
+                    continue;
+                }
                 if let Some(class) = open.take() {
                     classes.insert(class.name.clone(), class);
                 }
@@ -102,6 +133,7 @@ pub fn parse(source: &str) -> BTreeMap<String, Class> {
             }
             "equation" => {
                 if let Some(class) = open.take() {
+                    equations = Some(class.name.clone());
                     classes.insert(class.name.clone(), class);
                 }
             }
@@ -147,6 +179,16 @@ fn declare(class: &mut Class, line: &str) {
     }
     if kind != "Real" {
         return;
+    }
+    let unit = line
+        .rsplit_once('"')
+        .and_then(|(before, _)| before.rsplit_once('"'))
+        .and_then(|(_, description)| description.trim_end().strip_suffix(']'))
+        .and_then(|d| d.rsplit_once('['))
+        .map(|(_, unit)| unit.trim().to_owned())
+        .filter(|u| !u.is_empty());
+    if let Some(unit) = unit {
+        class.units.insert(name.clone(), unit);
     }
     match prefix {
         "parameter" => {

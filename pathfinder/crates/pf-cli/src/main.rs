@@ -10,6 +10,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use pf_build::{Built, Domain};
 
 mod serve;
+mod sim;
 mod watch;
 
 #[derive(Parser)]
@@ -72,7 +73,7 @@ struct SimBuild {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-enum ElectricalArg {
+pub(crate) enum ElectricalArg {
     /// Not at all: the channels reach the fluid model through their circuits' scaling
     Off,
     /// As wired, every conductor an ideal join
@@ -86,6 +87,129 @@ enum ElectricalArg {
 enum Sim {
     /// Compile the design into a Modelica plant and the tables beside it
     Build(SimBuild),
+    /// Run an experiment: the plant and every loop around it, each a process
+    /// of its own on one bus
+    Run(SimRun),
+    /// Run a compiled plant as the clock of a bus
+    Plant(SimPlant),
+}
+
+#[derive(Args)]
+pub(crate) struct SimRun {
+    /// The experiment, a .star file beside the plant
+    experiment: PathBuf,
+    /// The run directory; out/sim/<experiment name> by default
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// As fast as the plant steps, no gateway, ending with the sequence;
+    /// exit 0 only when it passed
+    #[arg(long)]
+    headless: bool,
+    /// Override the experiment's electrical depth
+    #[arg(long, value_enum)]
+    electrical: Option<ElectricalArg>,
+    /// Override the experiment's pace, the real-time factor (0: as fast as it steps)
+    #[arg(long)]
+    pace: Option<f64>,
+    /// Where the operator gateway listens
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8080")]
+    serve: String,
+    /// Run without the operator gateway
+    #[arg(long)]
+    no_serve: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct SimPlant {
+    /// The directory a compile wrote: plant.json, Plant.mo, PF.mo
+    dir: PathBuf,
+    /// The bus to be the clock of
+    #[arg(long)]
+    bus: PathBuf,
+    /// A participant to wait for, by name, before the first step; repeat
+    #[arg(long, value_name = "NAME")]
+    expect: Vec<String>,
+    /// How long to wait for them, in seconds
+    #[arg(long, default_value = "60")]
+    wait: f64,
+    /// Write what the plant did here as JSON when it ends
+    #[arg(long, value_name = "FILE")]
+    stats: Option<PathBuf>,
+    /// The pid of the supervisor that owns the bus: the plant removes the
+    /// bus when it ends and that process is gone
+    #[arg(long, value_name = "PID")]
+    owner: Option<u32>,
+}
+
+/// What `pf bus` does with a bus.
+#[derive(Subcommand)]
+pub(crate) enum BusCommand {
+    /// Print the bus's own table: its clock, participants and every slot
+    Dump {
+        bus: PathBuf,
+        /// Print it again every half second until Ctrl-C
+        #[arg(long)]
+        watch: bool,
+    },
+    /// Write one slot, as the participant "pf bus set"
+    Set {
+        bus: PathBuf,
+        slot: String,
+        /// A number, or true or false
+        value: String,
+    },
+    /// Apply a table of rows once per tick as a lockstep participant
+    Map {
+        bus: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        phase: u8,
+        /// The rows, a JSON array as io.json and signals.json hold them
+        rows: PathBuf,
+    },
+    /// Play a sequence as a lockstep participant; exit 0 only when it passed
+    Play {
+        bus: PathBuf,
+        /// The sequence, as sequence.json holds it
+        sequence: PathBuf,
+        #[arg(long, default_value = "sequence")]
+        name: String,
+        #[arg(long, default_value = "0")]
+        phase: u8,
+        /// Write the result here as JSON
+        #[arg(long, value_name = "FILE")]
+        result: Option<PathBuf>,
+        /// Write a slot on the last turn, after the last step; repeat
+        #[arg(long, value_name = "SLOT=VALUE", value_parser = parse_write)]
+        at_end: Vec<(String, f64)>,
+    },
+    /// Record every frame, and every command with who gave it
+    Record {
+        bus: PathBuf,
+        #[arg(long, value_name = "FILE")]
+        frames: PathBuf,
+        #[arg(long, value_name = "FILE")]
+        commands: Option<PathBuf>,
+        /// Record only slots that start with this; repeat
+        #[arg(long, value_name = "PREFIX")]
+        prefix: Vec<String>,
+        /// Start at the oldest frame the ring holds
+        #[arg(long)]
+        backfill: bool,
+        /// Write what was recorded here as JSON when it ends
+        #[arg(long, value_name = "FILE")]
+        stats: Option<PathBuf>,
+    },
+    /// Serve the operator gateway; prints "serving http://ADDR/" first
+    Serve {
+        bus: PathBuf,
+        /// The directory static files are served from
+        #[arg(long)]
+        root: Option<PathBuf>,
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        address: String,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -136,9 +260,14 @@ enum Command {
     },
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
-    /// Simulate a design: compile it into a plant Rumoca steps
+    /// Simulate a design: compile it into a plant Rumoca steps, and run
+    /// experiments on it
     #[command(subcommand)]
     Sim(Sim),
+    /// Take part in a bus: the loops a running system is made of, each a
+    /// process of its own
+    #[command(subcommand)]
+    Bus(BusCommand),
     /// Compare two designs record by record and print every difference, by
     /// record and field; exit with 1 when they differ
     Diff {
@@ -147,6 +276,21 @@ enum Command {
         /// The design after: a design.json, or a root .star file to build
         new: PathBuf,
     },
+}
+
+fn parse_write(raw: &str) -> Result<(String, f64), String> {
+    let (slot, value) = raw.split_once('=').ok_or("expected SLOT=VALUE")?;
+    Ok((slot.to_owned(), parse_value(value)?))
+}
+
+fn parse_value(raw: &str) -> Result<f64, String> {
+    match raw {
+        "true" => Ok(1.0),
+        "false" => Ok(0.0),
+        _ => raw
+            .parse()
+            .map_err(|_| format!("{raw:?} is not a number, true or false")),
+    }
 }
 
 fn parse_config(raw: &str) -> Result<(String, serde_json::Value), String> {
@@ -349,6 +493,9 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Library { project } => print!("{}", pf_build::library(&project)?),
         Command::Lsp => pf_cli::lsp::serve()?,
         Command::Sim(Sim::Build(args)) => sim_build(&args)?,
+        Command::Sim(Sim::Run(args)) => return sim::run(&args),
+        Command::Sim(Sim::Plant(args)) => sim::plant(&args)?,
+        Command::Bus(command) => return sim::bus(command),
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);
             for difference in &found {

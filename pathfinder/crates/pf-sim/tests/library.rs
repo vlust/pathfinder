@@ -285,3 +285,16 @@ fn every_class_is_read() {
     assert_eq!(fc.connectors.len(), 16);
     assert!(classes.contains_key("PF.Electrical.Parts.RtdInput"));
 }
+
+#[test]
+fn a_description_states_its_unit_in_brackets() {
+    let classes = classes();
+    let tank = &classes["PF.Fluid.Tank"];
+    assert_eq!(tank.units["m_liq"], "kg");
+    assert_eq!(tank.units["V"], "m3");
+    assert_eq!(tank.units["p_amb"], "Pa");
+    // "liquid level, 0 to 1" states none.
+    assert!(!tank.units.contains_key("level"));
+    let states: Vec<&str> = tank.states.iter().map(String::as_str).collect();
+    assert_eq!(states, ["m_gas", "m_liq"], "the tank integrates its masses");
+}

@@ -135,6 +135,16 @@ pub enum Condition {
         #[serde(default)]
         tolerance: f64,
     },
+    /// `low <= slot - minus <= high`, either bound left open when absent:
+    /// how far one value is from another, a reading from the truth it reads.
+    Difference {
+        slot: String,
+        minus: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        low: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        high: Option<f64>,
+    },
     All(Vec<Condition>),
     Any(Vec<Condition>),
     Not(Box<Condition>),
@@ -147,6 +157,10 @@ impl Condition {
             | Condition::Below { slot, .. }
             | Condition::Within { slot, .. }
             | Condition::Equal { slot, .. } => out.push(slot),
+            Condition::Difference { slot, minus, .. } => {
+                out.push(slot);
+                out.push(minus);
+            }
             Condition::All(cs) | Condition::Any(cs) => cs.iter().for_each(|c| c.slots(out)),
             Condition::Not(c) => c.slots(out),
         }
@@ -182,6 +196,26 @@ impl Condition {
                 }
                 Ok(())
             }
+            Condition::Difference {
+                slot,
+                minus,
+                low,
+                high,
+            } => {
+                if low.is_none() && high.is_none() {
+                    return Err(format!("the difference {slot} - {minus} has no bound"));
+                }
+                low.map_or(Ok(()), |v| finite("low", v))?;
+                high.map_or(Ok(()), |v| finite("high", v))?;
+                if let (Some(low), Some(high)) = (low, high) {
+                    if low > high {
+                        return Err(format!(
+                            "the band on {slot} - {minus} is empty: {low} > {high}"
+                        ));
+                    }
+                }
+                Ok(())
+            }
             Condition::All(cs) | Condition::Any(cs) => cs.iter().try_for_each(Condition::check),
             Condition::Not(c) => c.check(),
         }
@@ -198,6 +232,15 @@ impl Condition {
                 value,
                 tolerance,
             } => (at(slot) - value).abs() <= *tolerance,
+            Condition::Difference {
+                slot,
+                minus,
+                low,
+                high,
+            } => {
+                let d = at(slot) - at(minus);
+                !d.is_nan() && low.is_none_or(|l| d >= l) && high.is_none_or(|h| d <= h)
+            }
             Condition::All(cs) => cs.iter().all(|c| c.holds(bus, v)),
             Condition::Any(cs) => cs.iter().any(|c| c.holds(bus, v)),
             Condition::Not(c) => !c.holds(bus, v),
@@ -344,6 +387,11 @@ pub struct PlayOptions {
     pub phase: u8,
     /// Where the result is written as JSON when the run ends, if anywhere.
     pub result: Option<PathBuf>,
+    /// Slots written, in order, on the player's last turn, after its last
+    /// step: `sim/run` = 0 holds the clock on the tick the sequence ended,
+    /// so a run that ends with its sequence ends on the same tick every
+    /// time. Checked against the bus with the steps.
+    pub at_end: Vec<(String, f64)>,
 }
 
 impl Default for PlayOptions {
@@ -352,6 +400,7 @@ impl Default for PlayOptions {
             name: "sequence".to_owned(),
             phase: 0,
             result: None,
+            at_end: Vec::new(),
         }
     }
 }
@@ -606,6 +655,21 @@ pub fn play(
 ) -> Result<SequenceResult> {
     let bus = Bus::open(bus_path)?;
     check(&bus, sequence)?;
+    let mut at_end = Vec::new();
+    for (i, (slot, value)) in options.at_end.iter().enumerate() {
+        let id = bus.slot(slot).ok_or_else(|| Error::Sequence {
+            part: "at_end",
+            step: i,
+            kind: "set",
+            message: format!("the bus has no slot {slot:?}"),
+        })?;
+        at_end.push((id, *value));
+    }
+    let write_at_end = |me: &Participant| {
+        for (id, value) in &at_end {
+            me.write(*id, *value);
+        }
+    };
     let me = bus.join(
         &options.name,
         Role::Lockstep {
@@ -666,6 +730,7 @@ pub fn play(
                 p.next = 0;
                 continue;
             }
+            write_at_end(&me);
             break;
         }
         let turn = match me.wait_turn(POLL) {
@@ -699,6 +764,9 @@ pub fn play(
             p.part = Part::Finally;
             p.next = 0;
             done = p.turn(now);
+        }
+        if done {
+            write_at_end(&me);
         }
         me.done(turn)?;
         if done {

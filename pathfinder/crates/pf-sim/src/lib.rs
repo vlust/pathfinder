@@ -8,6 +8,13 @@
 //! Modelica library ([`library`]); [`rumoca::Session`] drives a compiled
 //! plant as a child process.
 //!
+//! Running it is three more pieces. [`plant::run_plant`] is the compiled
+//! plant as the clock of a bus. An [`experiment`] is a Starlark file beside
+//! the plant that says what one run is: the depth, the starting state and a
+//! predefined sequence, checked against the compiled plant before anything
+//! runs. [`run::run`] starts the plant and the operations of `pf-ops` around
+//! it, each a process of its own, and ends them all.
+//!
 //! # What is simulated
 //!
 //! The fluidic domain always is. The electrical domain is chosen per run
@@ -46,9 +53,12 @@
 mod compile;
 
 pub mod binding;
+pub mod experiment;
 pub mod graph;
 pub mod library;
+pub mod plant;
 pub mod rumoca;
+pub mod run;
 pub mod tables;
 pub mod trace;
 pub mod units;
