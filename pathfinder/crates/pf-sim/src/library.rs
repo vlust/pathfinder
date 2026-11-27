@@ -69,6 +69,10 @@ pub struct Class {
     /// The unit of each parameter and variable whose description states
     /// one, in brackets at its end: `"liquid mass [kg]"` is `kg`.
     pub units: BTreeMap<String, String>,
+    /// The pressures it states relative to ambient: those whose description
+    /// begins with `gauge`, as `"gauge pressure [Pa]"` does. Every other
+    /// pressure in the library is absolute.
+    pub gauge: BTreeSet<String>,
     /// The variables it integrates, `der(x)` in its equations: the only ones
     /// a start value holds for. Any other variable is computed from these,
     /// and a start value on it is at most a guess for the solver.
@@ -189,6 +193,13 @@ fn declare(class: &mut Class, line: &str) {
         .filter(|u| !u.is_empty());
     if let Some(unit) = unit {
         class.units.insert(name.clone(), unit);
+    }
+    let gauge = line
+        .rsplit_once('"')
+        .and_then(|(before, _)| before.rsplit_once('"'))
+        .is_some_and(|(_, description)| description.starts_with("gauge "));
+    if gauge {
+        class.gauge.insert(name.clone());
     }
     match prefix {
         "parameter" => {

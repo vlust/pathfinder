@@ -82,6 +82,28 @@ pub struct View {
     pub ports: BTreeMap<String, ViewPort>,
     /// Per electrical or fluidic node id, a slot holding its potential.
     pub nodes: BTreeMap<String, String>,
+    /// What each slot named above is a reading of, beyond the unit the bus
+    /// states: a pressure's reference and a transmitter's range, which a
+    /// screen cannot tell from `bar` or `Pa` alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slots: BTreeMap<String, ViewSlot>,
+}
+
+/// What a slot on the screen is a reading of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewSlot {
+    /// `pressure`, `temperature`, `mass flow`, `heat flow`, `voltage`,
+    /// `current`, `resistance`, `level` (0 empty to 1 full), `position` (0
+    /// shut to 1 open) or `state` (0 or 1).
+    pub quantity: String,
+    /// For a pressure: `absolute`, or `gauge` when it is read against
+    /// ambient, as a transmitter's signal is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The span a reading is scaled over, in the slot's unit: a
+    /// transmitter's calibrated range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 2]>,
 }
 
 /// One instance on the screen.

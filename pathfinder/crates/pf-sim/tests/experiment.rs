@@ -64,7 +64,49 @@ fn every_example_reads_and_resolves() {
         let seq = p.sequence.as_ref().unwrap();
         assert!(!seq.steps.is_empty() && !seq.finally.is_empty(), "{name}");
         assert_eq!(p.record.steps.len(), seq.steps.len());
+        // Its player shows the step it is on, on the bus.
+        assert!(p
+            .layout(1.0)
+            .slots
+            .iter()
+            .any(|s| s.name == pf_ops::STEP_SLOT));
     }
+}
+
+#[test]
+fn the_plant_to_operate_by_hand_has_no_sequence() {
+    let e = evaluate(&sim_dir().join("operate.star")).unwrap();
+    let p = e.prepare_with(built(), &Overrides::default()).unwrap();
+    assert!(p.sequence.is_none());
+    assert!(!p
+        .layout(1.0)
+        .slots
+        .iter()
+        .any(|s| s.name == pf_ops::STEP_SLOT));
+}
+
+#[test]
+fn a_screen_is_told_what_each_reading_is_of() {
+    let e = evaluate(&sim_dir().join("operate.star")).unwrap();
+    let p = e.prepare_with(built(), &Overrides::default()).unwrap();
+    let slots = &p.compiled.view.slots;
+    // A transmitter reads gauge over its calibrated range, in its own unit;
+    // the model's pressures are absolute.
+    let pt = &slots["sig/PT-101.actual"];
+    assert_eq!(
+        (pt.quantity.as_str(), pt.reference.as_deref()),
+        ("pressure", Some("gauge"))
+    );
+    assert_eq!(pt.range, Some([0.0, 16.0]));
+    let tank = &slots["model/plant/VEHICLE/TK-101.p"];
+    assert_eq!(tank.reference.as_deref(), Some("absolute"));
+    assert_eq!(slots["model/plant/VEHICLE/TK-101.level"].quantity, "level");
+    assert_eq!(slots["model/plant/VEHICLE/FV-101.pos"].quantity, "position");
+    assert_eq!(
+        slots["model/plant/VEHICLE/FV-101:a.m"].quantity,
+        "mass flow"
+    );
+    assert_eq!(slots["sig/FV-101.set"].quantity, "state");
 }
 
 #[test]
