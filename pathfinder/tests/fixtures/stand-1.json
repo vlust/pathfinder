@@ -644,6 +644,61 @@
         "tag": "FV-201"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "coil": {
+              "kind": "drive",
+              "variable": "drive"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.Coil",
+            "inputs": [],
+            "outputs": [
+              "drive"
+            ],
+            "params": {
+              "R": {
+                "unit": "ohm",
+                "value": 60
+              },
+              "drop_out": {
+                "unit": "A",
+                "value": 0.05
+              },
+              "pull_in": {
+                "unit": "A",
+                "value": 0.3
+              }
+            },
+            "ports": {
+              "n": "A2",
+              "p": "A1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.SolenoidValve",
+            "inputs": [
+              "drive"
+            ],
+            "outputs": [],
+            "params": {
+              "Kv": 2,
+              "rho": {
+                "medium": "rho"
+              }
+            },
+            "ports": {
+              "a": "a",
+              "b": "b"
+            },
+            "show": {
+              "flow": "m",
+              "position": "pos"
+            }
+          }
+        },
         "part": {
           "kind": "solenoid-valve",
           "normally": "closed"
@@ -1134,6 +1189,58 @@
         "tag": "PT-101"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "loop": {
+              "hi": {
+                "unit": "bar",
+                "value": 16
+              },
+              "kind": "measure",
+              "lo": {
+                "unit": "bar",
+                "value": 0
+              },
+              "variable": "pv"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.LoopTransmitter",
+            "inputs": [
+              "pv"
+            ],
+            "outputs": [],
+            "params": {
+              "hi": {
+                "unit": "bar",
+                "value": 16
+              },
+              "lo": {
+                "unit": "bar",
+                "value": 0
+              }
+            },
+            "ports": {
+              "n": "2",
+              "p": "1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.PressureTransmitter",
+            "inputs": [],
+            "outputs": [
+              "pv"
+            ],
+            "params": {},
+            "ports": {
+              "process": "process"
+            },
+            "show": {
+              "pressure": "process.p"
+            }
+          }
+        },
         "part": {
           "kind": "pressure-transmitter"
         },
@@ -1162,6 +1269,42 @@
         "volume_l": 50
       },
       "aspects": {
+        "model": {
+          "fluidic": {
+            "class": "PF.Fluid.Tank",
+            "inputs": [],
+            "outputs": [],
+            "params": {
+              "R_gas": {
+                "medium": "R_gas"
+              },
+              "T_boil": {
+                "medium": "T_boil"
+              },
+              "V": {
+                "attribute": "volume_l",
+                "scale": 0.001
+              },
+              "h_vap": {
+                "medium": "h_vap"
+              },
+              "rho": {
+                "medium": "rho"
+              }
+            },
+            "ports": {
+              "n1": "N1",
+              "n2": "N2",
+              "n4": "N4",
+              "well": "well1"
+            },
+            "show": {
+              "level": "level",
+              "pressure": "p",
+              "temperature": "T"
+            }
+          }
+        },
         "part": {
           "kind": "tank",
           "pn": {
@@ -1188,6 +1331,41 @@
         "tag": "TT-101"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "rtd": {
+              "kind": "pt100",
+              "variable": "T"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.Pt100",
+            "inputs": [
+              "T"
+            ],
+            "outputs": [],
+            "params": {},
+            "ports": {
+              "n": "2",
+              "p": "1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.Pt100Probe",
+            "inputs": [],
+            "outputs": [
+              "T"
+            ],
+            "params": {},
+            "ports": {
+              "well": "well"
+            },
+            "show": {
+              "temperature": "T"
+            }
+          }
+        },
         "part": {
           "kind": "Pt100-probe"
         },
@@ -1209,6 +1387,18 @@
       "kind": "component",
       "type": "hardware.VentBoundary",
       "aspects": {
+        "model": {
+          "fluidic": {
+            "class": "PF.Fluid.Vent",
+            "inputs": [],
+            "outputs": [],
+            "params": {},
+            "ports": {
+              "port": "port"
+            },
+            "show": {}
+          }
+        },
         "presentation": {
           "symbol": {
             "default": {
@@ -1227,6 +1417,61 @@
         "tag": "VV-202"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "coil": {
+              "kind": "drive",
+              "variable": "drive"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.Coil",
+            "inputs": [],
+            "outputs": [
+              "drive"
+            ],
+            "params": {
+              "R": {
+                "unit": "ohm",
+                "value": 60
+              },
+              "drop_out": {
+                "unit": "A",
+                "value": 0.05
+              },
+              "pull_in": {
+                "unit": "A",
+                "value": 0.3
+              }
+            },
+            "ports": {
+              "n": "A2",
+              "p": "A1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.SolenoidValve",
+            "inputs": [
+              "drive"
+            ],
+            "outputs": [],
+            "params": {
+              "Kv": 2,
+              "rho": {
+                "medium": "rho"
+              }
+            },
+            "ports": {
+              "a": "a",
+              "b": "b"
+            },
+            "show": {
+              "flow": "m",
+              "position": "pos"
+            }
+          }
+        },
         "part": {
           "kind": "solenoid-valve",
           "normally": "closed"

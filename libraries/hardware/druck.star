@@ -18,6 +18,21 @@ load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
 load("@hardware/d38999.star", "A_9_35", "CLASS_Y", "EYELET_PINS", "HERMETIC", "KEY_N", "device_face")
 load("@hardware/m12.star", "m12_face")
+load("@pf/sim.star", "Behaviour", "Measure", "Model")
+
+# What a simulation puts in a transmitter's place. The examples choose no
+# pressure range, so 0 to 16 bar gauge is assumed: the range is the model
+# number's, and the datasheet offers it among others.
+_LO = bar(0)
+_HI = bar(16)
+def _model(p, n):
+    return Model(
+        fluidic = Behaviour("PF.Fluid.PressureTransmitter", ports = {"process": "process"},
+            outputs = ["pv"], show = {"pressure": "process.p"}),
+        electrical = Behaviour("PF.Electrical.LoopTransmitter", ports = {"p": p, "n": n},
+            # The datasheet's supply is 7 to 32 V; below that the loop current falls.
+            params = {"lo": _LO, "hi": _HI, "v_min": 7}, inputs = ["pv"]),
+        circuits = {"loop": Measure("pv", lo = _LO, hi = _HI)})
 
 _DATASHEET = "https://www.instrumart.com/assets/druck-unik5000f-oxygen-pressure-sensor-datasheet.pdf"
 _FACE_L = device_face(HERMETIC, A_9_35, EYELET_PINS, KEY_N, cls = CLASS_Y)
@@ -34,6 +49,7 @@ UNIK5000F_PTX_L = ComponentType("druck.UNIK5000F-PTX-L-2",
         variant = "PTX", connector = _FACE_L["connector"], electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),
     datasheet = _DATASHEET,
+    model = _model("face.1", "face.2"),
     doc = """Pressure transmitter, 4 to 20 mA two-wire, supply 7 to 32 V, with a D38999 receptacle.
 
     Pins 3 to 6 of the receptacle are unused. The datasheet's widest
@@ -53,6 +69,7 @@ UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2",
         variant = "PTX", connector = "M12 x 1 4-pin male", electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),
     datasheet = _DATASHEET,
+    model = _model("face.1", "face.3"),
     doc = """Pressure transmitter, 4 to 20 mA two-wire, supply 7 to 32 V, with an M12 connector.
 
     Pin 2 is unused and pin 4 is the case. The mating connector is not

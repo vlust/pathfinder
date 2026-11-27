@@ -59,6 +59,35 @@ struct Watch {
     no_serve: bool,
 }
 
+#[derive(Args)]
+struct SimBuild {
+    #[command(flatten)]
+    source: Source,
+    /// Output directory
+    #[arg(short, long, default_value = "out/sim")]
+    output: PathBuf,
+    /// How deep the electrical domain is simulated
+    #[arg(long, value_enum, default_value = "off")]
+    electrical: ElectricalArg,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ElectricalArg {
+    /// Not at all: the channels reach the fluid model through their circuits' scaling
+    Off,
+    /// As wired, every conductor an ideal join
+    Ideal,
+    /// As wired, every conductor its copper resistance
+    Resistive,
+}
+
+/// What `pf sim` does with a design.
+#[derive(Subcommand)]
+enum Sim {
+    /// Compile the design into a Modelica plant and the tables beside it
+    Build(SimBuild),
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum DomainArg {
     Electrical,
@@ -107,6 +136,9 @@ enum Command {
     },
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
+    /// Simulate a design: compile it into a plant Rumoca steps
+    #[command(subcommand)]
+    Sim(Sim),
     /// Compare two designs record by record and print every difference, by
     /// record and field; exit with 1 when they differ
     Diff {
@@ -246,6 +278,23 @@ fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn sim_build(args: &SimBuild) -> Result<(), Box<dyn Error>> {
+    let built = load(&args.source)?;
+    let options = pf_sim::Options {
+        electrical: match args.electrical {
+            ElectricalArg::Off => pf_sim::Electrical::Off,
+            ElectricalArg::Ideal => pf_sim::Electrical::Ideal,
+            ElectricalArg::Resistive => pf_sim::Electrical::Resistive,
+        },
+        ..Default::default()
+    };
+    let compiled = pf_sim::compile(&built, &options)?;
+    compiled.write(&args.output)?;
+    eprint!("{}", compiled.summary());
+    eprintln!("plant: {}", args.output.join("Plant.mo").display());
+    Ok(())
+}
+
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
@@ -293,6 +342,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Watch(args) => watch::watch(&args)?,
         Command::Library { project } => print!("{}", pf_build::library(&project)?),
         Command::Lsp => pf_cli::lsp::serve()?,
+        Command::Sim(Sim::Build(args)) => sim_build(&args)?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);
             for difference in &found {

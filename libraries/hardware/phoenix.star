@@ -18,7 +18,9 @@ is across their run, as the catalogue gives it.
   cabinet layout names: the NS 35 rail, the CD wiring duct, the CLIPFIX end
   bracket and the D-ST end cover. Sourced 2026-11-14.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "ComponentType", "Pin", "Pins")
+load("@pf/sim.star", "Behaviour", "Contact", "Drive", "Model", "V", "ohm")
+load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V")
 load("@pf/representations.star", "connector_faces", "terminal_face")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 load("@pf/terminations.star", "Bare", "Crimp")
@@ -196,6 +198,9 @@ PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
     landing = {"p1": _HESI_POINT, "p2": _HESI_POINT},
+    # Intact, as shipped with a fuse fitted; its resistance is assumed.
+    model = Model(electrical = Behaviour("PF.Electrical.Fuse", ports = {"p": "1", "n": "2"},
+        params = {"R": ohm(0.05)})),
     # Its front: a push-in point at each end and the hinged fuse carrier
     # between them, the 5 x 20 cartridge lengthways in it. Drawn inside the
     # page's outline; the page states no positions.
@@ -303,6 +308,9 @@ QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
         designation = "QUINT4-PS/1AC/24DC/5", series = "QUINT POWER",
         output = "24 V DC / 5 A", width = mm(36), height = mm(130), depth = mm(125)),
     datasheet = _QUINT,
+    # Its output only: the mains side is not simulated.
+    model = Model(electrical = Behaviour("PF.Electrical.Supply24", ports = {"p": "+", "n": "-"},
+        params = {"U": V(24)})),
     landing = {"L": _QUINT_POWER, "N": _QUINT_POWER, "PE": _QUINT_POWER,
                "p": _QUINT_POWER, "n": _QUINT_POWER, "ok13": _QUINT_SIGNAL, "ok14": _QUINT_SIGNAL},
     doc = """Primary-switched power supply, 1-phase input, 24 V DC / 5 A output, 120 W.
@@ -415,7 +423,11 @@ def _pht22_point(url, twin):
 
 _BUTTON = _page("button-pht22-fr-gn-pt10-1108217")
 PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
-    pins = {"a": "13", "b": "14"},
+    pins = {"a": "13", "b": "14",
+            "contact": Pins(DigitalIn24V, feed = "13", sig = "14", doc = "the N/O contact a digital input reads")},
+    # Pressed by hand: `closed` is set from outside.
+    model = Model(electrical = Behaviour("PF.Electrical.Contact", ports = {"a": "13", "b": "14"},
+        inputs = ["closed"]), circuits = {"contact": Contact("closed")}),
     part = Part(kind = "push-button", manufacturer = "Phoenix Contact", mpn = "1108217",
         designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO",
         width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
@@ -431,7 +443,10 @@ PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
 
 _LAMP = _page("led-light-pht22-pl-gn-1109037")
 PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
-    pins = {"a": "X1", "b": "X2"},
+    pins = {"a": "X1", "b": "X2",
+            "lamp": Pins(DigitalOut24V, out = "X1", ret = "X2", doc = "the LED, driven by a 24 V output")},
+    model = Model(electrical = Behaviour("PF.Electrical.Lamp", ports = {"p": "X1", "n": "X2"},
+        outputs = ["on"], show = {"on": "on"}), circuits = {"lamp": Drive("on")}),
     part = Part(kind = "indicator-light", manufacturer = "Phoenix Contact", mpn = "1109037",
         designation = "PHT22-PL-GN", colour = "green", current = "25 mA max.",
         width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _LAMP),

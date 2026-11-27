@@ -13,6 +13,7 @@ order is this library's, not the sheet's, and says so in its part.
 load("@pf/components.star", "ComponentType", "Pins")
 load("@pf/symbols.star", "Rtd", "Well")
 load("@hardware/interfaces.star", "Rtd2Wire")
+load("@pf/sim.star", "Behaviour", "Model", "Pt100")
 load("@hardware/d38999.star", "A_9_35", "CLASS_F", "KEY_A", "PINS", "WALL_MOUNT", "device_face")
 
 _SHEET = "https://www.cpi-nj.com/wp-content/uploads/2026/01/TS1000-spec-sheet-draft.pdf"
@@ -31,6 +32,12 @@ TS1000_PT100 = ComponentType("cpi.TS1000-PT100B",
         ordered = "connector, arrangement and pinout chosen by this library; the sheet states none",
         datasheet = _SHEET),
     datasheet = _SHEET,
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.Pt100Probe", ports = {"well": "well"},
+            outputs = ["T"], show = {"temperature": "T"}),
+        electrical = Behaviour("PF.Electrical.Pt100", ports = {"p": "face.1", "n": "face.2"},
+            inputs = ["T"]),
+        circuits = {"rtd": Pt100("T")}),
     doc = """Aerospace RTD probe, PT100 class B, -40 to 150 °C, IP67, stainless steel.
 
     The sheet states a D38999 connector and nothing of its shell,

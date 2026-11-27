@@ -2261,3 +2261,43 @@ fn a_contact_the_housing_brings_is_on_its_bill_once_per_wired_cavity() {
         ]
     );
 }
+
+#[test]
+fn sim_build_writes_a_plant_and_its_tables() {
+    let out = Output::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .args(["sim", "build"])
+        .arg(example("methalox/plant.star"))
+        .arg("-o")
+        .arg(&out.0)
+        .args(["--electrical", "ideal"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("electrical ideal:") && stderr.contains("island grounded at"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("not simulated: plant/VEHICLE/BAT-1/K1"),
+        "the contactor is named: {stderr}"
+    );
+    for file in [
+        "Plant.mo",
+        "PF.mo",
+        "bus.json",
+        "plant.json",
+        "io.json",
+        "signals.json",
+        "view.json",
+        "report.json",
+    ] {
+        assert!(out.0.join(file).is_file(), "{file} is written");
+    }
+    let plant = read(&out.0.join("plant.json"));
+    assert_eq!(plant["electrical"], "ideal");
+    assert!(fs::read_to_string(out.0.join("Plant.mo"))
+        .unwrap()
+        .contains("model Plant"));
+}

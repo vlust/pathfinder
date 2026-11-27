@@ -2,6 +2,7 @@
 load("@pf/components.star", "ComponentType", "ConductorType", "Attribute", "Pins")
 load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("@pf/specs.star", "Landing")
+load("@pf/sim.star", "A", "Behaviour", "Drive", "Measure", "Model", "Pt100", "attribute", "from_medium", "ohm")
 
 # The field devices here are generic, with no datasheet behind them: a
 # conductor lands on their terminals, and nothing says how it ends there, so
@@ -31,6 +32,14 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     part = Part(kind = "solenoid-valve", normally = "closed"),
     symbol = {"fluidic": SolenoidValve, "electrical": Coil},
     landing = {"A1": _GENERIC, "A2": _GENERIC},
+    # Generic: every value is assumed.
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.SolenoidValve", ports = {"a": "a", "b": "b"},
+            params = {"Kv": 2, "rho": from_medium("rho")}, inputs = ["drive"],
+            show = {"position": "pos", "flow": "m"}),
+        electrical = Behaviour("PF.Electrical.Coil", ports = {"p": "A1", "n": "A2"},
+            params = {"R": ohm(60), "pull_in": A(0.3), "drop_out": A(0.05)}, outputs = ["drive"]),
+        circuits = {"coil": Drive("drive")}),
     doc = """Normally closed solenoid valve, energize to open.
 
     Ports a and b are the process line; A1 and A2 are the 24 V coil. The
@@ -38,7 +47,8 @@ NormallyClosedSolenoid = ComponentType("hardware.NormallyClosedSolenoid",
     part of the process path. The seat joins nothing in the design, so a
     trace along the line stops at it; that it opens is a state.
     """)
-VentBoundary = ComponentType("hardware.VentBoundary", ports = ["port"], symbol = Vent)
+VentBoundary = ComponentType("hardware.VentBoundary", ports = ["port"], symbol = Vent,
+    model = Model(fluidic = Behaviour("PF.Fluid.Vent", ports = {"port": "port"})))
 LimitSwitch = ComponentType("hardware.LimitSwitch",
     pins = {"a": "1", "b": "2", "contact": Pins(DigitalIn24V, feed = "1", sig = "2")},
     part = Part(kind = "limit-switch"), landing = {"1": _GENERIC, "2": _GENERIC},
@@ -51,11 +61,23 @@ LimitSwitch = ComponentType("hardware.LimitSwitch",
 PressureTransmitter = ComponentType("hardware.PressureTransmitter",
     pins = {"p": "1", "n": "2", "loop": Pins(Loop420, p = "1", n = "2")}, ports = ["process"],
     part = Part(kind = "pressure-transmitter"), symbol = {"fluidic": Transmitter, "electrical": LoopSource},
-    landing = {"1": _GENERIC, "2": _GENERIC})
+    landing = {"1": _GENERIC, "2": _GENERIC},
+    # Generic: a 0 to 16 bar gauge range is assumed.
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.PressureTransmitter", ports = {"process": "process"},
+            outputs = ["pv"], show = {"pressure": "process.p"}),
+        electrical = Behaviour("PF.Electrical.LoopTransmitter", ports = {"p": "1", "n": "2"},
+            params = {"lo": bar(0), "hi": bar(16)}, inputs = ["pv"]),
+        circuits = {"loop": Measure("pv", lo = bar(0), hi = bar(16))}))
 Pt100Probe = ComponentType("hardware.Pt100Probe",
     pins = {"p": "1", "n": "2", "rtd": Pins(Rtd2Wire, p = "1", n = "2")}, ports = ["well"],
     part = Part(kind = "Pt100-probe"), symbol = {"electrical": Rtd, "fluidic": Well},
     landing = {"1": _GENERIC, "2": _GENERIC},
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.Pt100Probe", ports = {"well": "well"}, outputs = ["T"],
+            show = {"temperature": "T"}),
+        electrical = Behaviour("PF.Electrical.Pt100", ports = {"p": "1", "n": "2"}, inputs = ["T"]),
+        circuits = {"rtd": Pt100("T")}),
     doc = "Temperature measurement at the tank well.")
 def tank_type(wells):
     if wells < 1 or wells > 8:
@@ -67,6 +89,15 @@ def tank_type(wells):
         # The vessel is one volume with several nozzles on it. A thermowell
         # is a closed pocket in the wall, so it is not part of that volume.
         nets = [{"name": "volume", "ports": ["N1", "N2", "N4"]}],
+        # The model tells the nozzles apart, which the volume's net does not:
+        # liquid at N1, gas at N2 and N4. Its first well carries the
+        # temperature; flash and boil-off are assumed.
+        model = Model(fluidic = Behaviour("PF.Fluid.Tank",
+            ports = {"n1": "N1", "n2": "N2", "n4": "N4", "well": "well1"},
+            params = {"V": attribute("volume_l", scale = 0.001), "rho": from_medium("rho"),
+                      "R_gas": from_medium("R_gas"), "T_boil": from_medium("T_boil"),
+                      "h_vap": from_medium("h_vap")},
+            show = {"level": "level", "pressure": "p", "temperature": "T"})),
         doc = """A pressure vessel: one volume reached through nozzles N1, N2 and N4.
 
         What is on one nozzle sees the pressure at the others, so an
