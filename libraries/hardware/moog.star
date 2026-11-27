@@ -13,6 +13,7 @@ load("@pf/components.star", "ComponentType", "Pins")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/d38999.star", "A_9_98", "CLASS_F", "KEY_B", "PINS", "WALL_MOUNT", "device_face")
 load("@pf/symbols.star", "SolenoidValve", "Coil")
+load("@pf/sim.star", "A", "Behaviour", "Drive", "Model", "from_medium", "ohm")
 
 _DATASHEET = "https://www.moog.com/content/dam/moog/literature/sdg/space/propulsion/moog-cryogenic-poppet-valves-datasheet.pdf"
 _FACE = device_face(WALL_MOUNT, A_9_98, PINS, KEY_B, cls = CLASS_F)
@@ -30,6 +31,17 @@ MOOG_54X135 = ComponentType("moog.54X135",
         ordered = "connector, arrangement and pinout chosen by this library; the datasheet states none",
         datasheet = _DATASHEET),
     datasheet = _DATASHEET,
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.SolenoidValve", ports = {"a": "a", "b": "b"},
+            # Assumed: the datasheet states no flow coefficient.
+            params = {"Kv": 1.5, "rho": from_medium("rho")},
+            inputs = ["drive"], show = {"position": "pos", "flow": "m"}),
+        electrical = Behaviour("PF.Electrical.Coil", ports = {"p": "face.A", "n": "face.B"},
+            # Pull-in and drop-out are the datasheet's; the resistance is
+            # assumed, so that the 28 V pilot draws 0.47 A.
+            params = {"R": ohm(60), "pull_in": A(0.4), "drop_out": A(0.04)},
+            outputs = ["drive"]),
+        circuits = {"coil": Drive("drive")}),
     doc = """Cryogenic poppet isolation valve for liquid oxygen, pneumatically operated, 28 VDC pilot.
 
     Its seat joins nothing in the design: a trace along the line stops at

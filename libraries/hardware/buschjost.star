@@ -9,6 +9,7 @@ load("@pf/components.star", "ComponentType", "Pins")
 load("@pf/specs.star", "Landing")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@pf/symbols.star", "SolenoidValve", "Coil")
+load("@pf/sim.star", "A", "Behaviour", "Drive", "Model", "from_medium", "ohm")
 
 _A9128 = "https://www.buschjostventile.de/en/products/A-91-0804-CRYO/details/A9128-0804-4242-F"
 
@@ -34,6 +35,17 @@ A9128_0804_4242_F = ComponentType("buschjost.A9128_0804_4242_F",
         medium = "-196 to 80 °C", coil = "DC, 46 W, 100 % ED", protection = "IP65",
         option = "F: normally closed, free of oil and grease, dry", datasheet = _A9128),
     datasheet = _A9128,
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.SolenoidValve", ports = {"a": "a", "b": "b"},
+            # Assumed: the page states no flow coefficient for the G2 body.
+            params = {"Kv": 6, "rho": from_medium("rho")},
+            inputs = ["drive"], show = {"position": "pos", "flow": "m"}),
+        electrical = Behaviour("PF.Electrical.Coil", ports = {"p": "1", "n": "2"},
+            # The resistance is the page's 46 W at 24 V; the thresholds are
+            # assumed, as the page states none.
+            params = {"R": ohm(12.5), "pull_in": A(1.2), "drop_out": A(0.3)},
+            outputs = ["drive"]),
+        circuits = {"coil": Drive("drive")}),
     doc = """Cryogenic solenoid seat valve, normally closed, 46 W DC solenoid in a terminal box.
 
     At 24 V the solenoid draws 1.9 A. The page states no terminal markings;

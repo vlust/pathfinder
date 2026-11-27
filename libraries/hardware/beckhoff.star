@@ -22,6 +22,8 @@ load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
 load("@pf/representations.star", "terminal_face")
+load("@pf/sim.star", "Behaviour", "Channel", "Device", "Model")
+load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420")
 
 # The connection level of a 12 mm terminal, read as it is printed: point 1 at
 # the top left, 5 at the top right. The housing is the datasheet's
@@ -61,7 +63,7 @@ _POINT = Landing(
     source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 
 def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
-              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}):
+              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, device = None, model = None):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a parameter to the terminal point it lands on, which is
@@ -76,7 +78,7 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
         # the rail.
         part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn,
             width = mm(housing[0]), height = mm(housing[1]), depth = mm(_DEPTH)),
-        datasheet = datasheet, nets = nets, doc = doc,
+        datasheet = datasheet, nets = nets, doc = doc, device = device, model = model,
         construction = _POWER_CONTACTS if contacts else [],
         landing = {parameter: _POINT for parameter in points},
         # The front: status LEDs at the top, the eight spring-loaded points
@@ -132,6 +134,11 @@ EL1008 = _terminal("EL1008", "digital-input-terminal",
     {"in1": "1", "in2": "5", "in3": "2", "in4": "6",
      "in5": "3", "in6": "7", "in7": "4", "in8": "8"},
     does = {"in%d" % n: "input %d, 24 V DC" % n for n in range(1, 9)},
+    # Each input reads a contact fed from the +24 V power contact.
+    device = Device(channels = {"in%d" % n: Channel(DigitalIn24V, feed = "+24 V", sig = point)
+                                for n, point in [(1, "1"), (2, "5"), (3, "2"), (4, "6"), (5, "3"), (6, "7"), (7, "4"), (8, "8")]}),
+    model = Model(electrical = Behaviour("PF.Devices.EL1008", ports = {
+        "in1": "1", "in2": "5", "in3": "2", "in4": "6", "in5": "3", "in6": "7", "in7": "4", "in8": "8", "zero": "0 V"})),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el1xxx-digital-input/el1008.html",
     doc = """8-channel digital input, 24 V DC, 3 ms filter, in a 12 mm housing.
 
@@ -152,6 +159,12 @@ EL2008 = _terminal("EL2008", "digital-output-terminal",
     {"out1": "1", "out2": "5", "out3": "2", "out4": "6",
      "out5": "3", "out6": "7", "out7": "4", "out8": "8"},
     does = {"out%d" % n: "output %d, 24 V DC, 0.5 A" % n for n in range(1, 9)},
+    # Each load returns to the 0 V power contact.
+    device = Device(channels = {"out%d" % n: Channel(DigitalOut24V, out = point, ret = "0 V")
+                                for n, point in [(1, "1"), (2, "5"), (3, "2"), (4, "6"), (5, "3"), (6, "7"), (7, "4"), (8, "8")]}),
+    model = Model(electrical = Behaviour("PF.Devices.EL2008", ports = {
+        "out1": "1", "out2": "5", "out3": "2", "out4": "6", "out5": "3", "out6": "7", "out7": "4", "out8": "8",
+        "sup": "+24 V", "zero": "0 V"})),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el2xxx-digital-output/el2008.html",
     doc = """8-channel digital output, 24 V DC, 0.5 A per channel, in a 12 mm housing.
 
@@ -173,6 +186,12 @@ EL3054 = _terminal("EL3054", "analog-input-terminal",
      "supply1": "2", "supply2": "4", "supply3": "6", "supply4": "8"},
     does = {"in%d" % n: "input %d, 4 to 20 mA, at most 40 mA" % n for n in range(1, 5)} |
            {"supply%d" % n: "+24 V supply beside input %d, at most 1 A" % n for n in range(1, 5)},
+    # Each loop is supplied from the point beside its input, by the
+    # convention the documentation states.
+    device = Device(channels = {"in%d" % n: Channel(Loop420, p = supply, n = point)
+                                for n, point, supply in [(1, "1", "2"), (2, "5", "4"), (3, "3", "6"), (4, "7", "8")]}),
+    model = Model(electrical = Behaviour("PF.Devices.EL3054", ports = {
+        "in1": "1", "in2": "5", "in3": "3", "in4": "7", "zero": "0 V"})),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3054.html",
     # One net, five points: the +24 V power contact and the four supply points.
     nets = [{"name": "supply", "ports": ["+24 V", "2", "4", "6", "8"]}],
@@ -280,7 +299,6 @@ load("@pf/drawing.star", "representation", "symbol")
 load("@pf/representations.star", "circular_contacts")
 load("@pf/specs.star", "Mating", "face_id")
 load("@pf/symbols.star", "face_glyph")
-load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/m12.star", "m12_contacts", "m12_face", "m12_key")
 
 _EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
@@ -477,6 +495,11 @@ def _ep2028_0032():
     return ComponentType("beckhoff.EP2028-0032",
         pins = pins | channels,
         nets = nets,
+        # Its channels are its circuit parameters; UP is internal to its
+        # model, since the skid does not draw the box's feed.
+        device = Device(channels = {name: Channel(circuit) for name, circuit in channels.items()}),
+        model = Model(electrical = Behaviour("PF.Devices.EP2028",
+            ports = {"out%d" % (n + 1): s + ".4" for n, s in enumerate(sockets)} | {"gndp": sockets[0] + ".3"})),
         mating = {"faces": [{"ports": f["face"]} | {k: v for k, v in f.items() if k != "face"} for f in faces]},
         representations = [_front(sockets, ethercat, power)],
         symbol = _symbol(sockets, ethercat, power),

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pf-ir", "crates/pf-aspects", "crates/pf-eval", "crates/pf-harness", "crates/pf-cabinet", "crates/pf-system", "crates/pf-checks", "crates/pf-wiring", "crates/pf-build", "crates/pf-cli"]
+members = ["crates/pf-ir", "crates/pf-aspects", "crates/pf-eval", "crates/pf-harness", "crates/pf-cabinet", "crates/pf-system", "crates/pf-checks", "crates/pf-wiring", "crates/pf-build", "crates/pf-bus", "crates/pf-sim", "crates/pf-ops", "crates/pf-cli"]
 resolver = "2"
 
 [workspace.package]
@@ -16,6 +16,9 @@ pf-system = { path = "crates/pf-system" }
 pf-checks = { path = "crates/pf-checks" }
 pf-wiring = { path = "crates/pf-wiring" }
 pf-build = { path = "crates/pf-build" }
+pf-bus = { path = "crates/pf-bus" }
+pf-sim = { path = "crates/pf-sim" }
+pf-ops = { path = "crates/pf-ops" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -24,3 +27,4 @@ starlark = "0.14.2"
 starlark_lsp = "0.14.2"
 allocative = "0.3"
 anyhow = "1"
+memmap2 = "0.9"

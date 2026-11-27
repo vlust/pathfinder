@@ -2,8 +2,12 @@
 //!
 //! The kernel uses nothing. The aspects use the kernel. Every crate that
 //! derives something, an assembly crate or a check crate or the evaluator,
-//! uses those two and none of its neighbours. The build uses all of them, and
-//! the command uses the build and the evaluator. A crate's `Cargo.toml` that
+//! uses those two and none of its neighbours. The build uses all of them. The
+//! bus uses nothing; the simulation uses the build, the bus and the lower
+//! two, and reads a sheet through the evaluator in its tests only. Operations
+//! use the bus and nothing else: what runs there runs the same against
+//! hardware, so it may not know the simulation. The command uses the build,
+//! the evaluator, the simulation, operations and the bus. A crate's `Cargo.toml` that
 //! names a workspace crate outside its row, in any dependency section, fails
 //! here, and so does a crate with no row.
 use std::path::{Path, PathBuf};
@@ -25,7 +29,10 @@ fn allowed(name: &str) -> Option<Vec<&'static str>> {
         "pf-aspects" => Some(vec!["pf-ir"]),
         name if DERIVING.contains(&name) => Some(LOWER.to_vec()),
         "pf-build" => Some(LOWER.iter().chain(DERIVING).copied().collect()),
-        "pf-cli" => Some(vec!["pf-build", "pf-eval"]),
+        "pf-bus" => Some(vec![]),
+        "pf-sim" => Some(vec!["pf-ir", "pf-aspects", "pf-build", "pf-bus", "pf-eval"]),
+        "pf-ops" => Some(vec!["pf-bus"]),
+        "pf-cli" => Some(vec!["pf-build", "pf-eval", "pf-sim", "pf-ops", "pf-bus"]),
         _ => None,
     }
 }
