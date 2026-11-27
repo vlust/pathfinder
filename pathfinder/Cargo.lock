@@ -1243,7 +1243,9 @@ dependencies = [
  "anyhow",
  "clap",
  "pf-build",
+ "pf-bus",
  "pf-eval",
+ "pf-ops",
  "pf-sim",
  "serde",
  "serde_json",
@@ -1298,12 +1300,14 @@ dependencies = [
 name = "pf-sim"
 version = "0.1.0"
 dependencies = [
+ "allocative",
  "anyhow",
  "pf-aspects",
  "pf-build",
  "pf-bus",
  "pf-eval",
  "pf-ir",
+ "pf-ops",
  "serde",
  "serde_json",
  "starlark",

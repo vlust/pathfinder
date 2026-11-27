@@ -144,7 +144,10 @@ pub fn record(bus_path: &Path, options: &RecordOptions, stop: &Stop) -> Result<R
             .map_err(io(&commands_path))?;
     }
 
-    let _me = bus.join(&options.name, Role::Observer)?;
+    // Where to start is read before joining: a clock that waits for the
+    // recorder to join before its first commit then has every frame
+    // recorded, where a position read after joining could already be past
+    // the first one.
     let ring = bus.layout().ring as u64;
     let mut next = if options.backfill {
         // The oldest frame may be the one the next commit is overwriting.
@@ -152,6 +155,7 @@ pub fn record(bus_path: &Path, options: &RecordOptions, stop: &Stop) -> Result<R
     } else {
         bus.tick() + 1
     };
+    let _me = bus.join(&options.name, Role::Observer)?;
 
     let n = bus.slot_count();
     let (mut values, mut sources) = (vec![0.0; n], vec![0u64; n]);

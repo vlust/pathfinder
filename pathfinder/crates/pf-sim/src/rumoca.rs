@@ -4,7 +4,8 @@
 //!
 //! [`find`] locates the binary: `PF_RUMOCA`, else `rumoca` on the `PATH`.
 //! [`Session`] is one running simulation; it is closed, and its child
-//! reaped, when it is dropped. Whatever Rumoca writes on stderr is kept and
+//! reaped, when it is dropped, and killed by the kernel when the thread
+//! that started it ends. Whatever Rumoca writes on stderr is kept and
 //! returned with the error it explains.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -123,7 +124,11 @@ impl Session {
 
     /// Start `rumoca` with `args` in `dir` and read its hello.
     pub fn spawn(binary: &Path, dir: &Path, args: &[String]) -> Result<Session, SessionError> {
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        // Rumoca ends with the process that started it, however that one
+        // ends: a plant killed outright leaves no solver behind.
+        pf_ops::supervise::die_with_parent(&mut command, 9);
+        let mut child = command
             .args(args)
             .current_dir(dir)
             .stdin(Stdio::piped())

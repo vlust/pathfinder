@@ -10,7 +10,8 @@
 //! predefined [`Sequence`] of commands, waits and expectations and returns
 //! its [`SequenceResult`]. [`record`] writes every frame and every command to
 //! files without holding the clock up. [`serve`] is the HTTP gateway an
-//! operator's browser screen talks to.
+//! operator's browser screen talks to. [`supervise`] runs each of them as a
+//! process of its own and ends them all in order, however the run ends.
 //!
 //! Nothing here knows what drives the clock. A plant model and a fieldbus
 //! cycle both commit frames, and the only slots read by name are the `sim/`
@@ -31,6 +32,7 @@ mod record;
 mod sequence;
 mod serve;
 mod stop;
+pub mod supervise;
 
 use std::path::PathBuf;
 use std::time::Duration;
