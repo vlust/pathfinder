@@ -74,6 +74,11 @@ async function enter(page, path) {
   await rendered(page, path);
   await page.locator('#fit').click();
 }
+// A part selected from the tree, whatever sheet is shown.
+async function pickTree(page, path) {
+  await page.locator(`#instances button[data-instance="${path}"]`).click();
+  await page.waitForFunction(path => document.getElementById('canvas').dataset.selected === path, path);
+}
 const part = (page, path) => page.locator(`#canvas g[data-instance="${path}"] > rect.box`);
 const busTime = page => page.evaluate(() => {
   const text = document.getElementById('live-time').textContent.match(/(\d+):(\d+\.\d)/);
@@ -224,6 +229,111 @@ test('a control loop is listed, given a setpoint and enabled from the screen', {
     assert.deepEqual(errors, []);
   } catch (error) {
     if (screen && shots) await screen.screenshot({path: join(shots, 'failed-loops.png')});
+    throw new Error(`${error.message}\npage errors: ${errors.join('\n')}`);
+  } finally {
+    await screen?.close();
+    run.child.kill('SIGINT');
+    await run.ended;
+  }
+});
+
+test('the hydraulic arm is driven, moved by hand and by its loops, and measured, from its screen', {skip: noRumoca, timeout: 400000}, async () => {
+  const run = await startRun(join(root, 'pathfinder/crates/pf-sim/tests/hydraulic/sim/attended.star'), 'arm');
+  let screen, errors = [];
+  try {
+    ({page: screen, errors} = await page(run.url));
+    await screen.waitForFunction(() => document.documentElement.dataset.live === 'on');
+    const slot = (name, scope = '#tab-panel') => screen.locator(`${scope} [data-live-slot="${name}"]`).first().textContent();
+    const number = text => parseFloat(String(text).replace(/^◇ /, '').replace('+', ''));
+    // The mechanism is the scope's Layout, drawn where the solve put it.
+    await screen.locator('[data-view-choice="layout"]').click();
+    await rendered(screen);
+    assert.equal(await screen.locator('#canvas').getAttribute('data-provider'), 'mechanism');
+    const rod = () => screen.locator('#canvas g[data-mech="plant/C-1"] line.mech-rod').evaluate(line => [line.getAttribute('x2'), line.getAttribute('y2')].join(','));
+    const boom = () => screen.locator('#canvas g[data-mech="plant/BOOM"] polygon.mech-body-line').getAttribute('points');
+    const still = {rod: await rod(), boom: await boom()};
+    assert.ok(still.boom.split(' ').length >= 3, 'the boom is its frames joined in outline');
+    const drawn = await screen.locator('#canvas g[data-mech="plant/BOOM"]').elementHandle();
+    await shoot(screen, 'arm-01-mechanism.png');
+
+    // The drive, from its live card: run on, and its reference a number in its range.
+    await pickTree(screen, 'plant/U1');
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    await screen.locator('#tab-panel button[data-live-write="sig/U1.run.set"][data-live-value="1"]').click();
+    const reference = screen.locator('#tab-panel input[data-live-entry="sig/U1.reference.set"]');
+    assert.equal(await reference.getAttribute('min'), '0');
+    assert.equal(await reference.getAttribute('max'), '1');
+    assert.equal(await screen.locator('#tab-panel input.live-slider[data-live-follow="sig/U1.reference.set"]').count(), 1, 'a command over a range has a slider');
+    // Nothing outside the range is sent.
+    await reference.fill('3');
+    await screen.locator('#tab-panel button[data-live-set="sig/U1.reference.set"]').click();
+    await screen.waitForFunction(() => document.querySelector('#tab-panel [data-live-slot="sig/U1.reference.set"]')?.textContent === '1.00');
+    await screen.waitForTimeout(4000);
+
+    // Operate: a click on the boom's valve offers its command, not a toggle.
+    await screen.locator('[data-view-choice="schematic"]').click(); await rendered(screen);
+    await screen.locator('button[data-domain-choice="fluidic"]').click(); await rendered(screen);
+    await screen.locator('button[data-tool="operate"]').click();
+    await screen.locator('#canvas g[data-instance="plant/YV-1"] > rect.box').click();
+    await screen.locator('#live-offer').waitFor();
+    assert.equal(await screen.locator('#live-offer input[data-live-entry="sig/YV-1.set"]').getAttribute('min'), '-1');
+    await screen.locator('#live-offer input[data-live-entry="sig/YV-1.set"]').fill('0.5');
+    await screen.locator('#live-offer button[data-live-set="sig/YV-1.set"]').click();
+    await screen.waitForFunction(() => document.querySelector('#live-offer [data-live-slot="sig/YV-1.set"]')?.textContent === '+0.50');
+    // The spool's envelopes shift under its ports as it opens.
+    await screen.waitForFunction(() => /translate\((1\d|2\d)/.test(document.querySelector('#canvas g[data-instance="plant/YV-1"] [data-symbol-part="spool"]')?.getAttribute('transform') || ''));
+    await shoot(screen, 'arm-02-valve-commanded.png');
+    await screen.keyboard.press('Escape');
+    await screen.locator('button[data-tool="select"]').click();
+
+    // The mechanism moves, the same drawing: the boom rises with the rod.
+    await screen.locator('[data-view-choice="layout"]').click(); await rendered(screen);
+    await screen.waitForFunction(still => document.querySelector('#canvas g[data-mech="plant/C-1"] line.mech-rod')?.getAttribute('x2') !== still.rod.split(',')[0], still, {timeout: 30000});
+    assert.notEqual(await boom(), still.boom, 'the boom has moved');
+    const before = number(await slot('model/plant/C-1.s', '#canvas'));
+    await screen.waitForTimeout(1500);
+    assert.ok(number(await slot('model/plant/C-1.s', '#canvas')) > before, 'and goes on moving while the valve is open');
+    assert.equal(await screen.locator('#canvas g[data-mech="plant/BOOM"]').evaluate((node, kept) => node === kept, drawn), false,
+      'a sheet drawn again for another view is new');
+    await screen.evaluate(() => fetch('live/write', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({slot: 'sig/YV-1.set', value: 0})}));
+
+    // A loop's setpoint moves the arm, and the loop owns the valve.
+    await screen.locator('#components').click({position: {x: 5, y: 5}});
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    await screen.locator('#live-loops').waitFor();
+    assert.equal(await screen.locator('#live-loops input[data-loop-entry="boom"]').getAttribute('max'), '400', 'a setpoint is bounded by what it measures');
+    await screen.locator('#live-loops input[data-loop-entry="boom"]').fill('200');
+    await screen.locator('#live-loops button[data-loop-set="boom"]').click();
+    await screen.locator('#live-loops button[data-live-write="ctl/boom.enable"][data-live-value="1"]').click();
+    await screen.waitForFunction(() => Math.abs(parseFloat(document.querySelector('#live-loops [data-live-slot="ctl/boom.measure"]').textContent) - 200) < 10, null, {timeout: 60000});
+    assert.match(await screen.locator('#live-loops [data-live-reason="boom"]').textContent(), /in control/);
+    assert.ok(await screen.locator('#live-loops svg[data-live-trend="boom"] path[data-trend="measure"]').getAttribute('d'), 'its trend is drawn');
+    await shoot(screen, 'arm-03-loop.png');
+    await pickTree(screen, 'plant/YV-1');
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    await screen.waitForFunction(() => document.querySelector('#tab-panel .live-owner[data-live-owner="sig/YV-1.set"]')?.textContent === 'Owned by loop boom');
+    assert.equal(await screen.locator('#tab-panel button[data-live-set="sig/YV-1.set"]').isDisabled(), true, 'its manual command is shut');
+
+    // A probe on a mount: where it is and what holds it.
+    await screen.locator('[data-view-choice="layout"]').click(); await rendered(screen);
+    await screen.locator('button[data-tool="measure"]').click();
+    await screen.locator('#canvas g[data-mech="plant/BOOM"] circle[data-port-id="plant/BOOM:c1"]').dispatchEvent('click');
+    await screen.waitForFunction(() => document.getElementById('probes').open);
+    const reads = await screen.locator('#probes .probes-table tbody tr td:nth-child(2)').allTextContents();
+    assert.deepEqual(reads, ['x', 'y', 'phi', 'fx in', 'fy in', 'tau in']);
+    await screen.waitForFunction(() => /mm\|°\|kN\|N·m/.test(document.querySelector('#probes .probes-plot')?.dataset.units || ''));
+    assert.ok(await screen.locator('#canvas .live-probe-mark[data-probe="1"]').count(), 'the probe is marked on the mount');
+    await screen.locator('#probes .probes-close').click();
+    await screen.locator('button[data-tool="select"]').click();
+
+    // What the run leaves out, from the bar.
+    await screen.locator('.live-depth-value').click();
+    await screen.locator('#live-report').waitFor();
+    assert.match(await screen.locator('#live-report').textContent(), /traced, not simulated/);
+    assert.match(await screen.locator('#live-report').textContent(), /J1 angle 30\.00° · as the sheet draws it/);
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    if (screen && shots) await screen.screenshot({path: join(shots, 'failed-arm.png')});
     throw new Error(`${error.message}\npage errors: ${errors.join('\n')}`);
   } finally {
     await screen?.close();

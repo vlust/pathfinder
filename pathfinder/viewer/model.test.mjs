@@ -243,7 +243,7 @@ test('domains filter ports and connections without changing identity or connecti
 test('each domain is a sheet of its own: its parts, its lines, and nothing written back',()=>{
   const before=PF.stable(design);
   const full=PF.project(idx,'plant');
-  for(const domain of PF.DOMAINS) {
+  for(const domain of PF.designDomains(idx)) {
     const one=PF.projectSchematic(idx,'plant',domain);
     assert(one.edges.length && one.edges.every(edge=>edge.domain===domain));
     assert(one.boxes.every(box=>box.sockets.length || PF.instanceDomains(idx,box.instance.path).includes(domain)),
@@ -528,7 +528,7 @@ test('every connected component in the stand is drawn as a schematic symbol',()=
   // way: one component, a signal drawing on the electrical sheet and a
   // process drawing on the P&ID.
   for(const [id,parts] of [['plant/TT-101',['pf.rtd','pf.well']],['plant/PT-101',['pf.loop.2wire','pf.transmitter']]]) {
-    const names=PF.DOMAINS.map(domain=>PF.projectSchematic(idx,'plant',domain).boxes.find(box=>box.id===id));
+    const names=PF.designDomains(idx).map(domain=>PF.projectSchematic(idx,'plant',domain).boxes.find(box=>box.id===id));
     assert(names.every(box=>box.instance.kind==='component'),`${id} is one component, not a wrapper around one`);
     assert.deepEqual(names.map(box=>box.symbol.name),parts);
   }
@@ -560,7 +560,7 @@ test('missing or incomplete symbols retain every port with independent domain fa
   const plain=structuredClone(design);
   for(const type of Object.values(plain.types)) delete type.symbols;
   for(const instance of plain.instances) delete instance.aspects.presentation?.symbol;
-  for(const domain of PF.DOMAINS) {
+  for(const domain of PF.designDomains(PF.index(plain))) {
     const plainView=PF.projectSchematic(PF.index(plain),'plant',domain);
     assert(plainView.boxes.every(b=>!b.symbol));
     assert.equal(plainView.boxes.find(b=>b.id==='plant/FV-201').sockets.length,2);
@@ -1282,4 +1282,102 @@ test('each domain names its things from the one table, and a domain it does not 
   // the general words.
   assert.deepEqual(PF.words('thermal'),{name:'Thermal',port:'port',net:'net',built:null});
   assert.equal(PF.words('__proto__').port,'port','no inherited property is a word');
+});
+
+// A design with mechanics: a pedestal, a link on a pin, a cylinder between
+// them, each mount on a fixing nothing builds.
+function machine() {
+  const mount=(instance,name,net)=>({id:`${instance}:${name}`,instance,name,net,domain:'mechanical'});
+  const port=(instance,name,net)=>({id:`${instance}:${name}`,instance,name,net,domain:'fluidic'});
+  const fixing=id=>({id,owner:'p',name:id.split(':').at(-1),domain:'mechanical'});
+  return written({
+    instances:[{path:'p',kind:'module',type:'demo.Plant'},
+      ...['BASE','BOOM','J1','C-1'].map(name=>({path:`p/${name}`,parent:'p',kind:'component',type:`demo.${name}`}))],
+    ports:[mount('p/BASE','j1','p/net:base_j1'),mount('p/BASE','c1','p/net:base_c1'),
+      mount('p/BOOM','j1','p/net:boom_j1'),mount('p/BOOM','c1','p/net:boom_c1'),
+      mount('p/J1','a','p/net:base_j1'),mount('p/J1','b','p/net:boom_j1'),
+      mount('p/C-1','cap','p/net:base_c1'),mount('p/C-1','rod','p/net:boom_c1'),
+      port('p/C-1','A','p/net:a'),port('p/C-1','B','p/net:b')],
+    nets:[...['base_j1','base_c1','boom_j1','boom_c1'].map(name=>fixing(`p/net:${name}`)),
+      {id:'p/net:a',owner:'p',name:'a',domain:'fluidic'},{id:'p/net:b',owner:'p',name:'b',domain:'fluidic'}],
+  });
+}
+
+test('mechanics is a third lens, from the table, drawn as the others are',()=>{
+  // The domains are the table's rows: nothing in the viewer names a pair.
+  assert.deepEqual(PF.DOMAINS,['electrical','fluidic','mechanical']);
+  assert.deepEqual(PF.words('mechanical'),{name:'Mechanical',port:'mount',net:'fixing',built:null});
+  const idx=PF.index(machine());
+  // A design offers the domains it has anything in, and no other.
+  assert.deepEqual(PF.designDomains(idx),['fluidic','mechanical']);
+  assert.deepEqual(PF.instanceDomains(idx,'p/C-1'),['fluidic','mechanical']);
+  assert.deepEqual(PF.instanceDomains(idx,'p/J1'),['mechanical']);
+  assert.deepEqual(PF.designDomains(idx_stand()),['electrical','fluidic'],'the stand has no mechanics, and offers none');
+  // Its sheet: the four parts, and one line per fixing nothing builds, each
+  // a net of the mechanical domain joining the mounts on it.
+  const sheet=PF.projectSchematic(idx,'p','mechanical');
+  assert.deepEqual(sheet.boxes.map(box=>box.id).sort(),['p/BASE','p/BOOM','p/C-1','p/J1']);
+  assert.equal(sheet.edges.length,4);
+  assert(sheet.edges.every(edge=>edge.domain==='mechanical' && !edge.connections.length));
+  assert.deepEqual(sheet.edges.map(edge=>edge.label).sort(),['base_c1','base_j1','boom_c1','boom_j1']);
+  // The cylinder is on both sheets, with that sheet's ports only.
+  const fluid=PF.projectSchematic(idx,'p','fluidic');
+  assert.deepEqual(fluid.boxes.map(box=>box.id),['p/C-1']);
+  assert.deepEqual(fluid.boxes[0].sockets.map(socket=>socket.name).sort(),['A','B']);
+  assert.deepEqual(sheet.boxes.find(box=>box.id==='p/C-1').sockets.map(socket=>socket.name).sort(),['cap','rod']);
+  // A lens an authored graph names is read as its domain.
+  assert.deepEqual([...PF.domainSet(['mechanical','__proto__'])],['mechanical']);
+});
+const idx_stand=()=>idx;
+
+const PFMechanism=require('./mechanism.js');
+// A view as `pf sim build` writes its mechanism: a pedestal, a boom on a
+// pin, a cylinder between them, each frame where the solve put it.
+const arm={
+  mechanism:{
+    'p/BASE':{kind:'ground',class:'PF.Mechanical.Fixed',frames:{a:{port:'p/BASE:j1',at:[0,1.2],start:[0,1.2,0]},b:{port:'p/BASE:c1',at:[.35,.4],start:[.35,.4,0]}}},
+    'p/BOOM':{kind:'body',class:'PF.Mechanical.Link',frames:{a:{port:'p/BOOM:j1',at:[0,0],start:[0,1.2,.5236]},b:{port:'p/BOOM:j2',at:[2,0],start:[1.732,2.2,.5236]},
+      c:{port:'p/BOOM:c1',at:[.8,-.2],start:[.7928,1.4268,.5236]}},pose:{x:'model/p/BOOM.x',y:'model/p/BOOM.y',phi:'model/p/BOOM.phi'}},
+    'p/J1':{kind:'pivot',class:'PF.Mechanical.Pivot',frames:{a:{port:'p/J1:a',start:[0,1.2,0]},b:{port:'p/J1:b',start:[0,1.2,.5236]}}},
+    'p/C-1':{kind:'actuator',class:'PF.Mechanical.LinearActuator',frames:{a:{port:'p/C-1:cap',start:[.35,.4,0]},b:{port:'p/C-1:rod',start:[.7928,1.4268,.5236]}}},
+    'p/M-1':{kind:'shaft',class:'PF.Mechanical.InductionMotor'},
+  },
+  ports:Object.fromEntries(['p/BOOM:j2','p/C-1:rod','p/BOOM:c1'].map(port=>[port,{potential:`model/${port}.x`,
+    values:{x:`model/${port}.x`,y:`model/${port}.y`,phi:`model/${port}.phi`}}])),
+  instances:{'p/C-1':{show:{stroke:'model/p/C-1.s'}}},
+};
+
+test('the mechanism is drawn from where the solve put it, and moves with what the bus reads',()=>{
+  assert(PFMechanism.has(arm,'p'));
+  assert(PFMechanism.grounded(arm,'p'),'its ground stands directly in the scope');
+  assert(!PFMechanism.has(arm,'q'));
+  // Nothing read yet: every frame where it starts, a shaft not drawn.
+  const still=PFMechanism.geometry(arm,'p');
+  assert.deepEqual(still.grounds.map(one=>one.path),['p/BASE']);
+  assert.deepEqual(still.bodies[0].frames.map(frame=>[frame.x,frame.y]),[[0,1.2],[1.732,2.2],[.7928,1.4268]]);
+  assert.equal(still.pivots[0].x,0); assert.equal(still.pivots[0].y,1.2);
+  assert.equal(still.actuators.length,1);
+  assert.equal(still.sensors.length,0);
+  // A body is its frames joined in outline.
+  assert.equal(still.bodies[0].outline.length,3);
+  // Read: the rod eye has moved, and the stroke with it; the frames the bus
+  // says nothing of stay where they started.
+  const values={'model/p/C-1:rod.x':.9,'model/p/C-1:rod.y':1.5,'model/p/C-1.s':.4};
+  const moved=PFMechanism.geometry(arm,'p',slot=>values[slot] ?? NaN);
+  const c1=moved.actuators[0];
+  assert.deepEqual([c1.b.x,c1.b.y],[.9,1.5]);
+  assert.deepEqual([c1.a.x,c1.a.y],[.35,.4]);
+  // A cylinder is drawn as built: retracted it is its length less its
+  // stroke, the piston inside the barrel, the rod out to its eye.
+  assert(Math.abs(c1.L0-(c1.L-.4))<1e-9);
+  const along=p=>Math.hypot(p.x-c1.a.x,p.y-c1.a.y);
+  assert(along(c1.piston)>0 && along(c1.piston)<along(c1.barrelEnd)+1e-9,'the piston is inside the barrel');
+  assert(along(c1.barrelEnd)<=c1.L+1e-9,'the barrel does not reach past the rod eye');
+  // At full stroke the piston is still in the barrel.
+  const out=PFMechanism.cylinder({x:0,y:0},{x:1.35,y:0},.55);
+  assert(out.piston.x<=out.barrelEnd.x+1e-9);
+  // The box it is drawn in reaches past where it starts, so it stays on the sheet.
+  const box=PFMechanism.bounds(still);
+  assert(box.minX<0 && box.maxX>1.732 && box.maxY>2.2 && box.floor===0);
+  assert.deepEqual(PFMechanism.hull([[0,0],[1,0],[0,1],[.2,.2]]).length,3,'a point inside the outline is not on it');
 });

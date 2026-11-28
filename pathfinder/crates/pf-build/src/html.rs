@@ -17,6 +17,7 @@ const LIBRARY: &str = include_str!("../../../viewer/library.js");
 const PRINT: &str = include_str!("../../../viewer/print.js");
 const PROBE: &str = include_str!("../../../viewer/probe.js");
 const LIVE: &str = include_str!("../../../viewer/live.js");
+const MECHANISM: &str = include_str!("../../../viewer/mechanism.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
@@ -111,6 +112,7 @@ pub fn render_html_against(
         ("__PF_PRINT_JS__", PRINT),
         ("__PF_PROBE_JS__", PROBE),
         ("__PF_LIVE_JS__", LIVE),
+        ("__PF_MECHANISM_JS__", MECHANISM),
         ("__PF_APP_JS__", APP),
     ];
     Ok(TEMPLATE

@@ -38,7 +38,7 @@
       --run:#d8f24a; --run-bg:#2b3110; --active-bg:#1d2210;
       --warn:#ffb020; --warn-bg:#3b2900; --fault:#ff6459; --fault-bg:#3f0e0a; --ok:#5ff2c0; --ok-bg:#0b3528;
       --run-fill:#d8f24a; --warn-fill:#ffb020; --fault-fill:#ff4438; --ok-fill:#5ff2c0; --on-fill:#000000;
-      --electrical:#74b1f2; --fluidic:#f39a52; --harness:#9a9ea5; --faded:.2;
+      --electrical:#74b1f2; --fluidic:#f39a52; --mechanical:#b59cf0; --harness:#9a9ea5; --faded:.2;
       --added:var(--ok); --removed:var(--fault); --changed:var(--warn);
       --shadow:none;
       --radius:0; --head:44px;
@@ -68,7 +68,7 @@
       --accent:#000000; --accent-hover:#2c3126; --on-accent:#ffffff;
       --run:#4f6400; --run-bg:#eef7b4; --active-bg:#f3f8c9;
       --warn:#8a5200; --warn-bg:#ffe9b8; --fault:#c8160b; --fault-bg:#ffdedb; --ok:#006b4a; --ok-bg:#c9f7e6;
-      --electrical:#1a5fb4; --fluidic:#c25a0e; --harness:#23271f;
+      --electrical:#1a5fb4; --fluidic:#c25a0e; --mechanical:#6a3fc4; --harness:#23271f;
     }
     * { box-sizing:border-box; }
     /* No curves, anywhere in the interface. */
@@ -322,6 +322,7 @@
     #domain-choices .toolbar-choice::after { display:none; }
     #domain-choices .toolbar-choice::before { content:""; width:8px; height:8px; flex:none; background:var(--electrical); }
     #domain-choices .toolbar-choice[data-domain-choice=fluidic]::before { background:var(--fluidic); }
+    #domain-choices .toolbar-choice[data-domain-choice=mechanical]::before { background:var(--mechanical); }
     #domain-choices .toolbar-choice:hover { background:var(--selection); }
     #domain-choices .toolbar-choice:disabled,#domain-choices .toolbar-choice:disabled:hover { color:var(--muted); background:var(--paper); cursor:default; opacity:.55; }
     #domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover {
@@ -870,6 +871,79 @@
     :root[data-live-stream=lost] :is(.live-readout,.live-chip,.live-value,.probe-now),
     :root[data-live-stream=stale] :is(.live-readout,.live-chip,.live-value,.probe-now) { fill:var(--muted); color:var(--muted); text-decoration:line-through; }
     :root[data-live-stream=lost] .live-flow,:root[data-live-stream=stale] .live-flow { animation:none; opacity:.4; }
+    /* A machine that turns, a valve that passes, a switch in alarm, a spool off its centre. */
+    #canvas .symbol [data-live-state=running] { fill:var(--run-fill); }
+    #canvas .symbol [data-live-state=stopped],#canvas .symbol [data-live-state=closed] { fill:var(--paper); }
+    #canvas .symbol [data-live-state=passing] { fill:var(--fluidic); }
+    #canvas .symbol [data-live-state=alarm] { fill:var(--fault-fill); }
+    #canvas .symbol [data-live-role=spool][data-live-state=a],#canvas .symbol [data-live-role=spool][data-live-state=b] { stroke:var(--fluidic); }
+    .live-readout:is(.spool,.stroke,.speed,.flow,.frequency,.angle,.force) { font-size:9.5px; }
+    /* The mechanism, from the side. */
+    .mech { cursor:pointer; outline:none; }
+    .mech-floor-line { stroke:var(--ink); stroke-width:1.5; }
+    .mech-hatch { stroke:var(--muted); stroke-width:1; opacity:.6; }
+    .mech-ground { fill:var(--surface); stroke:var(--ink); stroke-width:1.5; stroke-linejoin:round; }
+    .mech-body-fill { fill:color-mix(in srgb,var(--mechanical) 22%,var(--paper)); stroke:color-mix(in srgb,var(--mechanical) 22%,var(--paper)); stroke-width:22; stroke-linejoin:round; }
+    .mech-body-line { fill:none; stroke:var(--mechanical); stroke-width:1.5; stroke-linejoin:round; }
+    .mech-payload { fill:var(--surface); stroke:var(--ink); stroke-width:1.5; }
+    .mech-sling { stroke:var(--ink); stroke-width:1.5; }
+    .mech-frame { fill:var(--paper); stroke:var(--ink-2); stroke-width:1; }
+    .mech-barrel { stroke:var(--ink); stroke-width:15; stroke-linecap:butt; }
+    .mech-rod { stroke:var(--muted); stroke-width:6; stroke-linecap:butt; }
+    .mech-piston { stroke:var(--fluidic); stroke-width:3; }
+    .mech-eye { fill:var(--paper); stroke:var(--ink); stroke-width:2; }
+    .mech-pin { fill:var(--paper); stroke:var(--ink); stroke-width:2.5; }
+    .mech-pin-dot { fill:var(--ink); }
+    .mech-sensor { fill:var(--paper); stroke:var(--electrical); stroke-width:1.5; }
+    .mech-needle { stroke:var(--electrical); stroke-width:2; }
+    .mech-force { fill:none; stroke:var(--warn); stroke-width:2.5; stroke-linecap:round; }
+    .mech-force-label { fill:var(--warn); font:600 10px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3px; }
+    .mech-name { fill:var(--ink-strong); font:600 11px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:3.5px; pointer-events:none; }
+    .mech.selected :is(.mech-body-line,.mech-ground,.mech-eye,.mech-pin,.mech-payload) { stroke:var(--run); stroke-width:3; }
+    .mech.actuator.selected .mech-barrel { stroke:var(--run); }
+    .mech-card { fill:var(--paper); stroke:var(--line); }
+    .mech-card-head { fill:var(--ink); font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+    .mech-key { fill:var(--ink); font:11px var(--mono); }
+    .mech-value { fill:var(--ink-strong); font:600 11px var(--mono); }
+    .mech-reading { cursor:pointer; }
+    .mech-reading.selected .mech-key { fill:var(--run); font-weight:600; }
+    :root[data-live-tool=measure] #canvas .mech-frame,:root[data-live-tool=measure] #canvas .mech-eye { cursor:crosshair; }
+    /* Commands over a range, and what a loop owns. */
+    .live-offer .live-table thead th:first-child { width:30%; }
+    #live-loops td:first-child,.live-offer td:first-child { white-space:nowrap; }
+    #live-loops .live-entry { width:6.5em; }
+    .live-controls.wide { text-align:left; padding-top:0; }
+    .live-row-entry td { border-bottom:none; }
+    .live-controls.wide .live-slider { width:12em; }
+    .live-slider { width:7em; vertical-align:middle; margin-right:4px; accent-color:var(--run-fill); }
+    .live-owner { display:block; margin-top:3px; color:var(--warn); font:600 10.5px var(--mono); text-align:right; }
+    .live-owned .live-slider,.live-owned .live-entry { opacity:.45; }
+    .live-reason { display:block; color:var(--muted); font:11px var(--mono); white-space:normal; }
+    .live-loop-head td { border-bottom:none; padding-bottom:0; }
+    .live-reason-row td { padding-top:2px; }
+    tr[data-loop-state^=measure] .live-reason { color:var(--fault); }
+    tr[data-loop-state=limited] .live-reason { color:var(--warn); }
+    .live-trend-row td { padding-top:2px; padding-bottom:10px; }
+    .live-trend { display:block; }
+    .live-trend-frame { fill:none; stroke:var(--line); }
+    .live-trend-set { fill:none; stroke:var(--ink); stroke-width:1.2; stroke-dasharray:4 3; }
+    .live-trend-measure { fill:none; stroke:var(--fluidic); stroke-width:1.6; }
+    .live-trend-label { fill:var(--muted); font:9.5px var(--mono); }
+    /* A part's commands offered where it was clicked. */
+    .live-offer { position:fixed; z-index:30; width:560px; padding:0 0 10px; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); box-shadow:0 6px 24px rgba(0,0,0,.25); }
+    .live-offer-head { display:flex; justify-content:space-between; align-items:center; height:36px; padding:0 8px 0 14px; border-bottom:1px solid var(--line); font:600 12.5px var(--mono); color:var(--ink-strong); }
+    /* What the run leaves out, on the screen. */
+    #live-sheet-note .live-report-link { pointer-events:auto; margin-left:12px; height:22px; padding:0 8px; font:inherit; text-transform:none; letter-spacing:0; }
+    .live-depth-value { height:22px; padding:0 8px; }
+    .live-report-open { margin:12px 20px 0; }
+    .live-report { position:fixed; right:24px; left:auto; top:96px; bottom:auto; margin:0; width:620px; max-height:calc(100vh - 200px); overflow:auto; padding:0 0 12px;
+      color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:22; }
+    .live-report-head { display:flex; gap:8px; align-items:center; }
+    .live-report-head .probes-title { flex:1; }
+    .live-report-list { margin:0; padding:0 20px 0 36px; font:12px/1.45 var(--sans, inherit); }
+    .live-report-list li { margin:3px 0; }
+    .live-outcome { font:600 10.5px var(--mono); text-transform:uppercase; }
+    .live-outcome.fail { color:var(--fault); } .live-outcome.insufficient { color:var(--warn); }
     #canvas[data-live-stream=lost] .symbol [data-live-state] { fill-opacity:.35; }
     .live-probe-mark { cursor:pointer; }
     .live-probe-mark rect { stroke:var(--sheet); stroke-width:1; }
@@ -1055,6 +1129,7 @@ __PF_ELK_LICENSE__
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_PRINT_JS__</script>
   <script>__PF_PROBE_JS__</script>
+  <script>__PF_MECHANISM_JS__</script>
   <script>__PF_LIVE_JS__</script>
   <script>__PF_APP_JS__</script>
 </body>

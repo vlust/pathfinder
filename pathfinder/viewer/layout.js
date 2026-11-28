@@ -67,11 +67,21 @@ const PFLayout = (() => {
     if (instance.aspects?.assembly?.kind === "harness")
       return {provider: "none", availability: "unavailable", label: "No formboard recorded",
         reason: `No formboard is authored for ${localName(scope)}.`};
+    // A mechanism, seen from the side: where its bodies are, moving with a
+    // running plant. Its pose is the simulation compile's, so only a page a
+    // run serves has one to draw (mechanism.js says why). Where the
+    // mechanism's ground stands directly in the scope, it is what the scope
+    // physically is; deeper inside a system, the system's drawing answers
+    // first and the mechanism is a level down.
+    const mechanism = typeof PFLive !== "undefined" && PFLive.on && PFLive.view?.mechanism ? PFLive.view : null;
+    const machine = {provider: "mechanism", availability: "ready", label: "Mechanism · side view, to scale"};
+    if (mechanism && PFMechanism.grounded(mechanism, scope)) return machine;
     // A system's top level, as pf-system derived it: what stands here and
     // what runs between it.
     const system = ctx.merged.systems.get(scope);
     if (system) return {provider: "interconnections", availability: "ready",
       label: "Interconnect drawing", system};
+    if (mechanism && PFMechanism.has(mechanism, scope)) return machine;
     // With nothing to draw, words are the only channel left. They say what is
     // missing and stop there.
     return {provider: "none", availability: "unavailable", label: "No layout recorded",
@@ -83,6 +93,7 @@ const PFLayout = (() => {
     if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
     if (["loom", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
     if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
+    if (chosen.provider === "mechanism") return PFMechanism.render(ctx, ticket);
     // A scope with no layout is not offered Layout; a rebuild can still
     // leave one here, and then the sheet is empty.
     PFUI.$("canvas").replaceChildren();
@@ -124,14 +135,16 @@ const PFLayout = (() => {
   // an end on every leg pf-system folded.
   function planOf(idx, system) {
     const symbols = new Map();
-    for (const domain of ["electrical", "fluidic"]) {
+    for (const domain of PF.DOMAINS) {
       for (const box of PF.projectSchematic(idx, system.assembly, domain).boxes) {
         if (!box.instance || box.boundary || !box.symbol?.drawn || !system.parts.includes(box.id)) continue;
         const anchors = new Map();
         for (const socket of box.sockets) for (const port of socket.ports)
           anchors.set(port, box.symbol.def.anchors[box.symbol.anchors.get(socket.id)]);
-        // The P&ID's drawing wins: it is the picture of the hardware.
-        if (domain === "fluidic" || !symbols.has(box.id))
+        // A picture of the hardware wins over a circuit: the P&ID's drawing,
+        // else any other domain's, over an electrical one.
+        const kept = symbols.get(box.id);
+        if (!kept || (kept.domain === "electrical" && domain !== "electrical"))
           symbols.set(box.id, {def: box.symbol.def, name: box.symbol.name, anchors, domain});
       }
     }
