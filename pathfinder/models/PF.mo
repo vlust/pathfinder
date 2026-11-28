@@ -210,8 +210,7 @@ package PF
 
     model Accumulator "a gas-charged accumulator: oil against a precharged gas behind a diaphragm"
 
-      // Leaves out: the gas's heat exchange (one polytropic exponent), the
-      // diaphragm's stiffness, and the oil's inertia in the port.
+      // Leaves out: the gas's heat exchange (one polytropic exponent), the diaphragm's stiffness, and the oil's inertia in the port.
       // Below its precharge the accumulator is empty: what is left is the
       // oil in its port, at the oil's bulk modulus. Above it the gas
       // compresses as p V^n = p0 V0^n, so its compliance is V / (n p). The
@@ -228,10 +227,12 @@ package PF
       Real p(start = p_start) "pressure of the oil [Pa]";
       Real charged "0 empty, 1 the gas carries the oil";
       Real V_oil "oil in it above the precharge [m3]";
+      Real level "the oil's share of its nominal volume, 0 to 1";
       Real C "compliance [m3/Pa]";
     equation
       charged = min(max((p - p0) / dp_knee, 0), 1);
       V_oil = V0 * (1 - (p0 / max(p, p0)) ^ (1 / n));
+      level = V_oil / V0;
       C = V_port / K + charged * V0 * (p0 / max(p, p0)) ^ (1 / n) / (n * max(p, p0));
       C * der(p) = port.m / rho;
       port.p = p;
@@ -388,7 +389,7 @@ package PF
 
     model Cylinder "a double-acting cylinder's fluid side: two chambers of compressible oil"
 
-      // Leaves out: the oil's temperature, and seal leakage unless stated.
+      // Leaves out: gas release and vapour cavitation (a chamber drawn on stays just above vacuum on its entrained air), the oil's temperature, and seal leakage unless stated.
       // Chamber A is the cap side, B the rod side. Each chamber's pressure
       // integrates its inflow less the volume the piston sweeps, at the
       // oil's bulk modulus (hose and barrel elasticity are not in it). The
