@@ -58,7 +58,7 @@ fn refused(body: &str) -> (usize, String) {
 
 #[test]
 fn every_example_reads_and_resolves() {
-    for name in ["lox-fill", "both-tanks", "wired"] {
+    for name in ["lox-fill", "both-tanks", "wired", "overfill"] {
         let e = evaluate(&sim_dir().join(format!("{name}.star"))).unwrap();
         let p = e.prepare_with(built(), &Overrides::default()).unwrap();
         let seq = p.sequence.as_ref().unwrap();

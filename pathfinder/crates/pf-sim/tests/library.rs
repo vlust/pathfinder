@@ -126,6 +126,47 @@ fn shutting_the_vent_of_a_wet_tank_raises_its_pressure() {
 }
 
 #[test]
+fn an_overfilled_tank_spills_through_its_vent() {
+    let Some(rumoca) = rumoca() else { return };
+    let mut session = start(&rumoca, "tank-overfill", TANK, &["open_fill", "open_vent"]);
+    set(&mut session, &[("open_fill", 1.0), ("open_vent", 1.0)]);
+    // At about 0.8 kg/s the 68 kg tank is full after some 90 s.
+    run(&mut session, 150.0);
+    let full = value(&mut session, "tank.level");
+    run(&mut session, 50.0);
+    let later = value(&mut session, "tank.level");
+    let fill = value(&mut session, "tank.fill");
+    let spill = value(&mut session, "tank.spill");
+    let p = value(&mut session, "tank.p");
+    assert!(
+        full > 0.95 && full <= 1.0,
+        "the tank fills to its vent and no further: level {full}"
+    );
+    assert!(
+        (later - full).abs() < 1e-3,
+        "the level holds at the vent: {full} -> {later}"
+    );
+    assert!(
+        spill > 0.5 * fill && fill > 0.1,
+        "the vent carries the liquid away: {spill} of {fill} kg/s"
+    );
+    // Liquid through two equal valves in series: the tank sits about midway
+    // between supply and ambient.
+    assert!(
+        p > 2.5e5 && p < 5.5e5,
+        "the fill and the vent path share the supply pressure: {p} Pa"
+    );
+    // Shut the vent of a full tank: the fill stops on the ullage left.
+    set(&mut session, &[("open_vent", 0.0)]);
+    run(&mut session, 20.0);
+    let shut = value(&mut session, "tank.level");
+    assert!(
+        shut <= 1.0,
+        "vent shut, the full tank takes no more: level {shut}"
+    );
+}
+
+#[test]
 fn a_tube_between_two_closed_valves_holds_its_pressure() {
     let Some(rumoca) = rumoca() else { return };
     let source = r#"

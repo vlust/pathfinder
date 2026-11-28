@@ -74,9 +74,20 @@ package PF
       // vent is shut. The ullage is an ideal gas at the medium's boiling
       // point; the temperature is the saturation temperature at the tank
       // pressure while there is liquid, and ambient otherwise.
+      //
+      // A full tank overflows: over the last w_top of the volume the liquid
+      // rises over the mouths of the top nozzles, and what leaves through
+      // them turns from gas to liquid. That is what a real tank does with
+      // its vent open, and it bounds the level by geometry alone: with the
+      // nozzles flooded no gas leaves, so the ullage left holds the level
+      // below 1, and the fill is limited by what the vent path carries away.
+      // With the vent shut nothing leaves, the ullage compresses and the
+      // fill stops on the pressure, as before. A tank that only compressed
+      // its ullage would be full at ambient pressure while its vent bled the
+      // gas away, and fill on without bound.
       PF.Interfaces.Fluid n1 "bottom nozzle: liquid";
-      PF.Interfaces.Fluid n2 "pressure tap: gas";
-      PF.Interfaces.Fluid n4 "vent nozzle: gas";
+      PF.Interfaces.Fluid n2 "pressure tap: gas, liquid when full";
+      PF.Interfaces.Fluid n4 "vent nozzle: gas, liquid when full";
       PF.Interfaces.Heat well "a thermowell: carries the tank temperature";
       parameter Real V = 0.05 "volume [m3]";
       parameter Real rho = 1141 "liquid density [kg/m3]";
@@ -88,6 +99,7 @@ package PF
       parameter Real flash = 0.2 "fraction of inflowing liquid that flashes to gas (assumed)";
       parameter Real boil = 5e-5 "boil-off, kg gas per kg liquid per s (assumed: watchable, not a real heat leak)";
       parameter Real m_eps = 1e-3 "liquid mass below which the tank counts as empty [kg]";
+      parameter Real w_top = 0.02 "fraction of the volume over which the liquid floods the top nozzles (assumed)";
       parameter Real RT = R_gas * T_boil;
       Real m_liq(start = 0) "liquid mass [kg]";
       Real m_gas(start = V * p_amb / (R_gas * T_boil)) "ullage gas mass [kg]";
@@ -100,13 +112,17 @@ package PF
       Real fill_out "outflowing part of fill [kg/s]";
       Real wet "1 with liquid in the tank, 0 empty";
       Real T_sat "saturation temperature at p [K]";
+      Real flooded "liquid share of what leaves at the top nozzles, 0 to 1";
+      Real spill "liquid leaving through the top nozzles [kg/s]";
     equation
       fill = n1.m;
       fill_in = max(fill, 0);
       fill_out = fill_in - fill;
       wet = max(m_liq, 0) / (max(m_liq, 0) + m_eps);
-      der(m_liq) = (1 - flash) * fill_in - wet * fill_out - boil * m_liq;
-      der(m_gas) = flash * fill_in - (1 - wet) * fill_out + n2.m + n4.m + boil * m_liq;
+      flooded = min(max((level - (1 - w_top)) / w_top, 0), 1);
+      spill = flooded * (max(-n2.m, 0) + max(-n4.m, 0));
+      der(m_liq) = (1 - flash) * fill_in - wet * fill_out - boil * m_liq - spill;
+      der(m_gas) = flash * fill_in - (1 - wet) * fill_out + n2.m + n4.m + boil * m_liq + spill;
       V_gas = 0.5 * (V - m_liq / rho + sqrt((V - m_liq / rho) ^ 2 + (1e-3 * V) ^ 2));
       p = m_gas * RT / V_gas;
       n1.p = p;
