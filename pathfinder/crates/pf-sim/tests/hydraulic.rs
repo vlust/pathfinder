@@ -375,6 +375,19 @@ fn the_view_draws_the_mechanism_and_the_report_says_what_is_traced_and_left_out(
     assert_eq!(view.slots["sig/YV-1.set"].quantity, "command");
     assert_eq!(view.slots["sig/YV-1.set"].range, Some([-1.0, 1.0]));
     assert_eq!(view.slots["model/plant/C-1.F"].quantity, "force");
+    // What a screen needs to draw it before the first frame and to say it
+    // as an operator reads it: where each frame starts, how far a stroke
+    // goes, the oil's density for l/min, every mount value's quantity.
+    let start = boom.frames["b"].start.expect("the boom's tip has a start");
+    assert!((start[0] - 2.0 * 30f64.to_radians().cos()).abs() < 1e-6);
+    assert!((start[1] - (1.2 + 2.0 * 30f64.to_radians().sin())).abs() < 1e-6);
+    assert!((start[2] - 30f64.to_radians()).abs() < 1e-9);
+    let cap = c1.frames["a"].start.expect("the cap eye has a start");
+    assert!((cap[0] - 0.35).abs() < 1e-12 && (cap[1] - 0.4).abs() < 1e-12 && cap[2] == 0.0);
+    assert_eq!(view.slots["model/plant/C-1.s"].range, Some([0.0, 0.4]));
+    assert_eq!(view.slots["model/plant/C-1:A.m"].density, Some(870.0));
+    assert_eq!(view.slots["model/plant/C-1:rod.phi"].quantity, "angle");
+    assert_eq!(view.slots["model/plant/C-1:rod.tau"].quantity, "torque");
     assert_eq!(
         view.instances["plant/U1"].signals["run.set"],
         "sig/U1.run.set"
@@ -391,4 +404,27 @@ fn the_view_draws_the_mechanism_and_the_report_says_what_is_traced_and_left_out(
     ));
     // Four coordinates, and the two chambers whose pressure holds the pose.
     assert_eq!(report.pose.len(), 6);
+}
+
+/// The fixture's loops resolve against its bus: a gain into a valve's
+/// spool or a drive's reference, which have no unit, is written in per
+/// cent of their span.
+#[test]
+fn the_arms_loops_take_a_gain_in_per_cent_of_a_command() {
+    use pf_sim::experiment::{evaluate_source, Overrides};
+    let file = sheet().parent().unwrap().join("sim/t.star");
+    let prepared = evaluate_source(
+        &file,
+        "experiment(plant = \"../plant.star\", control = \"../control.star\")",
+    )
+    .unwrap()
+    .prepare(&Overrides::default())
+    .unwrap();
+    let control = prepared.control.as_ref().unwrap();
+    let boom = control.loops.iter().find(|l| l.name == "boom").unwrap();
+    assert_eq!(boom.drive, "sig/YV-1.set");
+    assert!((boom.pid.kp - 0.025).abs() < 1e-12, "{}", boom.pid.kp);
+    let pressure = control.loops.iter().find(|l| l.name == "pressure").unwrap();
+    assert_eq!(pressure.drive, "sig/U1.reference.set");
+    assert!((pressure.pid.kp - 0.025).abs() < 1e-12);
 }
