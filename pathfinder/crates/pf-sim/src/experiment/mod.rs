@@ -910,7 +910,13 @@ impl Experiment {
                     c.parameters.contains(&s.variable)
                 }
             };
-            let Some(class) = behaviours.iter().find(|c| has(c)) else {
+            // Of a part's behaviours, the one that solves a coordinate, else
+            // the first that has the variable: a cylinder's stroke is its
+            // mechanical side's, which its fluid side only reads.
+            let found = (behaviours.iter())
+                .find(|c| start && crate::mechanism::coordinate(&c.name, &s.variable))
+                .or_else(|| behaviours.iter().find(|c| has(c)));
+            let Some(class) = found else {
                 let offered: BTreeSet<&String> = behaviours
                     .iter()
                     .flat_map(|c| if start { &c.variables } else { &c.parameters })
@@ -923,7 +929,10 @@ impl Experiment {
                     offered.into_iter().cloned().collect::<Vec<_>>().join(", ")
                 )));
             };
-            if start && !class.states.contains(&s.variable) {
+            // A pivot's angle or a cylinder's stroke is no state but a
+            // coordinate the compile solves the mechanism's pose from.
+            let coordinate = start && crate::mechanism::coordinate(&class.name, &s.variable);
+            if start && !coordinate && !class.states.contains(&s.variable) {
                 return Err(fail(format!(
                     "{} computes {} from what it integrates, so a start value would not hold; start one of {}",
                     s.name,

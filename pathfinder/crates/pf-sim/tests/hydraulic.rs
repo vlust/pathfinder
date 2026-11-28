@@ -313,3 +313,37 @@ fn a_run_states_the_pose_by_a_joint_angle_or_a_stroke() {
     .to_string();
     assert!(both.contains("cannot take the pose"), "{both}");
 }
+
+/// An experiment states the pose by a joint angle or a stroke, in degrees
+/// and millimetres, and a coordinate it cannot hold is refused at its line.
+#[test]
+fn an_experiment_starts_the_arm_at_a_joint_angle_or_a_stroke() {
+    use pf_sim::experiment::{evaluate_source, Overrides};
+    let file = sheet().parent().unwrap().join("sim/t.star");
+    let prepare = |start: &str| {
+        evaluate_source(
+            &file,
+            &format!("experiment(plant = \"../plant.star\", start = {{{start}}})"),
+        )
+        .unwrap()
+        .prepare(&Overrides::default())
+    };
+    let at40 = prepare("truth(\"J1\").angle: deg(40)").unwrap();
+    assert!(
+        (modifier(&at40.compiled.model, "BOOM_mech", "phi0") - 40f64.to_radians()).abs() < 1e-9
+    );
+    let out = prepare("truth(\"C-1\").s: mm(200)").unwrap();
+    let phi = modifier(&out.compiled.model, "BOOM_mech", "phi0");
+    assert!((phi - boom_angle(1.0)).abs() < 1e-6);
+    let pose = &out.compiled.report.pose;
+    assert!(pose
+        .iter()
+        .any(|c| c.instance == "plant/C-1" && c.stated == "run"));
+    assert!(pose
+        .iter()
+        .any(|c| c.instance == "plant/J2" && c.stated == "drawn"));
+    let far = prepare("truth(\"C-1\").s: mm(2000)").unwrap_err();
+    assert!(far.to_string().contains("cannot take the pose"), "{far}");
+    let state = prepare("truth(\"J1\").w: 1").unwrap_err();
+    assert!(state.to_string().contains("computes w"), "{state}");
+}

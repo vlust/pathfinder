@@ -46,6 +46,16 @@ pub(crate) fn dimension(unit: &str) -> Option<(&'static str, f64)> {
         "rad" => ("an angle", 1.0),
         "deg" => ("an angle", std::f64::consts::PI / 180.0),
         "%" => ("a fraction", 1e-2),
+        "m/s" => ("a speed", 1.0),
+        "rad/s" => ("a speed of rotation", 1.0),
+        "rpm" => ("a speed of rotation", 2.0 * std::f64::consts::PI / 60.0),
+        "Hz" => ("a frequency", 1.0),
+        "m3/s" => ("a volume flow", 1.0),
+        "l/min" => ("a volume flow", 1e-3 / 60.0),
+        "N" => ("a force", 1.0),
+        "kN" => ("a force", 1e3),
+        "N.m" => ("a torque", 1.0),
+        "kW" => ("a power", 1e3),
         _ => return None,
     })
 }
@@ -1352,5 +1362,33 @@ pub(crate) fn units(builder: &mut GlobalsBuilder) {
     /// A fraction in percent: a duty, `percent(30)` is 0.3 of the time.
     fn percent<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "%", heap)
+    }
+    /// A speed of rotation in revolutions per minute: a motor's.
+    fn rpm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "rpm", heap)
+    }
+    /// A frequency in hertz: a drive's output.
+    fn Hz<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "Hz", heap)
+    }
+    /// A volume flow in litres per minute: a pump's delivery.
+    fn lpm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "l/min", heap)
+    }
+    /// A force in newtons: a cylinder's.
+    fn N<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "N", heap)
+    }
+    /// A force in kilonewtons.
+    fn kN<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "kN", heap)
+    }
+    /// A torque in newton metres.
+    fn Nm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "N.m", heap)
+    }
+    /// A power in kilowatts.
+    fn kW<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "kW", heap)
     }
 }
