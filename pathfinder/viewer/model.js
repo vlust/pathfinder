@@ -118,9 +118,23 @@ const PF = (() => {
   }
   // Each box takes the drawing of the one domain its sheet shows: a part in
   // both domains is drawn with that domain's art and never the other's.
-  function attachSymbols(idx, boxes, domain) {
-    for (const box of boxes) box.symbol = box.boundary || box.junction || box.cable ? null
-      : placeSymbol(symbolFor(idx, box.instance, domain), box.sockets);
+  //
+  // A port nothing reaches on this sheet, a connector's spare contact or a
+  // transmitter's unused pin, hides no connection: where every port that is
+  // joined reaches an anchor, the symbol is drawn and the free ports are
+  // left off it, named in `free`. Given no `joined`, every port counts.
+  function attachSymbols(idx, boxes, domain, joined = null) {
+    for (const box of boxes) {
+      if (box.boundary || box.junction || box.cable) { box.symbol = null; continue; }
+      const symbol = symbolFor(idx, box.instance, domain);
+      box.symbol = placeSymbol(symbol, box.sockets);
+      if (box.symbol?.drawn || box.symbol?.missing || !joined) continue;
+      const used = box.sockets.filter(socket => joined.has(socket.id));
+      const placed = placeSymbol(symbol, used);
+      if (!placed?.drawn) continue;
+      box.symbol = {...placed, free: box.sockets.filter(socket => !joined.has(socket.id)).map(socket => socket.name)};
+      box.sockets = used;
+    }
     return boxes;
   }
   const anchorSide = (def,x,y) =>
@@ -648,7 +662,8 @@ const PF = (() => {
     for (const port of idx.instancePorts.get(path) || []) {
       if (idx.mounted(port) && alone(port)) continue;
       const key = inside.has(port.id) ? `${inside.get(port.id)}|${port.net}` : port.id;
-      if (!leads.has(key)) leads.set(key, {box: path, name: port.name, field: port.name, net: port.net, ports: []});
+      if (!leads.has(key)) leads.set(key, {box: path, name: port.name, field: port.name, net: port.net, ports: [],
+        ...(inside.has(port.id) ? {gallery: inside.get(port.id)} : {})});
       leads.get(key).ports.push(port.id);
     }
     return [...leads.values()];
@@ -721,6 +736,20 @@ const PF = (() => {
         leads.push({box: box.id, name, field: name, net: port.net});
         exposed.add(port.net);
       }
+    }
+    // A part drawn as a connection with galleries of its own, a manifold
+    // block, is the lines meeting once per gallery: one point per net, never
+    // one point that would draw its galleries joined.
+    for (const box of boxes.filter(one => one.junction && one.instance?.kind === "component")) {
+      const mine = leads.filter(lead => lead.box === box.id);
+      const galleries = [...new Set(mine.map(lead => lead.gallery ?? lead.net))];
+      if (galleries.length < 2) continue;
+      boxes.splice(boxes.indexOf(box), 1); byId.delete(box.id);
+      for (const gallery of galleries) {
+        const one = {...box, id: `${box.id}#${gallery}`, gallery, sockets: []};
+        boxes.push(one); byId.set(one.id, one);
+      }
+      for (const lead of mine) lead.box = `${box.id}#${lead.gallery ?? lead.net}`;
     }
     const byNet = new Map();
     for (const lead of leads) { if (!byNet.has(lead.net)) byNet.set(lead.net, []); byNet.get(lead.net).push(lead); }
@@ -1045,7 +1074,7 @@ const PF = (() => {
       .filter(box=>box.sockets.length ||
         (!box.boundary && !box.junction && !box.cable && instanceDomains(idx,box.instance.path).includes(domain)));
     const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
-    attachSymbols(idx,boxes,domain);
+    attachSymbols(idx,boxes,domain,new Set(edges.flatMap(edge=>[edge.a,edge.b])));
     // A frame is drawn where something inside it is.
     const inside = new Set();
     for (const box of boxes) for (let at = box.frame; at; at = full.frames.find(one => one.id === at)?.frame) inside.add(at);
