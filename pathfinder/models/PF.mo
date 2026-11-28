@@ -242,7 +242,12 @@ package PF
 
       // Leaves out: its dynamics and hysteresis: it opens with the pressure at once.
       // Flow rises linearly above cracking to the rated flow at the
-      // cracking pressure plus the override, with a smoothed knee.
+      // cracking pressure plus the override, with a smoothed knee: the
+      // softplus max(x, 0) + knee log(1 + exp(-|x|/knee)), whose tail below
+      // cracking vanishes exponentially. (The knee was the hyperbola
+      // (x + sqrt(x^2 + knee^2))/2, whose tail falls only as knee^2/4|x|:
+      // a check valve shut against 13 bar still passed 0.01 l/min forward,
+      // enough to pull the trapped volume before it below vacuum.)
       PF.Interfaces.Fluid P "inlet";
       PF.Interfaces.Fluid T "to tank";
       parameter Real p_crack = 180e5 "cracking pressure, difference P to T [Pa]";
@@ -255,7 +260,7 @@ package PF
       Real Q "flow P to T [m3/s]";
     equation
       dp = P.p - T.p;
-      Q = Q_rated / dp_override * 0.5 * (dp - p_crack + sqrt((dp - p_crack) ^ 2 + dp_knee * dp_knee)) + G_leak * dp;
+      Q = Q_rated / dp_override * (max(dp - p_crack, 0) + dp_knee * log(1 + exp(-abs(dp - p_crack) / dp_knee))) + G_leak * dp;
       P.m = rho * Q;
       T.m = -rho * Q;
     end ReliefValve;
@@ -273,7 +278,8 @@ package PF
       Real Q "flow a to b [m3/s]";
     equation
       dp = a.p - b.p;
-      Q = Q_rated / dp_rated * 0.5 * (dp - p_crack + sqrt((dp - p_crack) ^ 2 + dp_knee * dp_knee)) + G_leak * dp;
+      // The knee as the relief valve's, a softplus whose tail vanishes.
+      Q = Q_rated / dp_rated * (max(dp - p_crack, 0) + dp_knee * log(1 + exp(-abs(dp - p_crack) / dp_knee))) + G_leak * dp;
       a.m = rho * Q;
       b.m = -rho * Q;
     end CheckValve;
