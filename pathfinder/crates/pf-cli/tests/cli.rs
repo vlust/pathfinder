@@ -2065,7 +2065,9 @@ fn pf_library_prints_each_library_as_a_tree_and_shows_what_has_no_doc() {
             .unwrap_or_else(|| panic!("{name}"))
     };
     assert!(at("@pf") < at("@hardware") && at("@hardware") < at("//lib"));
-    assert!(text.contains("├── beckhoff.star") && text.contains("└── wago.star"));
+    // The files as branches, the last one closing the tree.
+    assert!(text.contains("├── beckhoff.star") && text.contains("├── wago.star"));
+    assert!(text.lines().any(|l| l.starts_with("└── ")));
     // Each type with its kind and the first line of its doc.
     let line = |name: &str| {
         text.lines()

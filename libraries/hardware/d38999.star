@@ -165,6 +165,27 @@ M85049_69_09N = Backshell("M85049/69-09N", shell = 9, screen = True,
         finish = "electroless nickel", length = mm(18.03)),
     datasheet = "https://uk.rs-online.com/web/p/circular-connector-backshells/2067552")
 
+_M85049_69 = "https://www.amphenolpcd.com/wp-content/uploads/2024/11/M85049-69-Shrink-Boot-Adapter.pdf"
+
+"""SAE-AS85049/69 straight shrink boot adapter for shell size 13, spin
+coupling, electroless nickel (finish N), 18.03 mm long at most, as
+Amphenol PCD's sheet states it; Glenair's sheet for the same part gives
+its thread as M18 x 1-6H. Neither page says it terminates a screen: they
+call it a shrink boot adapter, and the boot is ordered separately. So it
+gives the connector no screen port."""
+M85049_69_13N = Backshell("M85049/69-13N", shell = 13, screen = False,
+    part = Part(kind = "backshell", standard = "SAE-AS85049/69", shell_size = 13,
+        finish = "electroless nickel", length = mm(18.03), thread = "M18 x 1-6H"),
+    datasheet = _M85049_69)
+
+"""SAE-AS85049/69 straight shrink boot adapter for shell size 15, spin
+coupling, electroless nickel, 18.03 mm long at most, thread M22 x 1-6H
+(Glenair). As for size 13, no page says it terminates a screen."""
+M85049_69_15N = Backshell("M85049/69-15N", shell = 15, screen = False,
+    part = Part(kind = "backshell", standard = "SAE-AS85049/69", shell_size = 15,
+        finish = "electroless nickel", length = mm(18.03), thread = "M22 x 1-6H"),
+    datasheet = _M85049_69)
+
 def _value(value, kind, what, examples):
     if type(value) != "dict" or value.get("pf") != kind:
         fail("%s is %s; got %s" % (what, examples, type(value)))
@@ -303,6 +324,98 @@ A_15_97 = Arrangement("15-97", shell = 15, source = _figure(4), cavities = [
     Cavity("K", size = "20", x = mm(-1.65), y = mm(5.94)),
     Cavity("L", size = "16", x = mm(-1.19), y = mm(2.06)),
     Cavity("M", size = "16", x = mm(1.19), y = mm(-2.06)),
+])
+
+# Read 28 Nov 2026 from the same figures: 15-19 (service rating I, 19 x
+# size 20), 15-35 (M, 37 x 22D; cavity 37 sits 0.10 mm below the centre,
+# as printed), 17-26 (I, 26 x size 20, designated A to Z and a to c).
+A_15_19 = Arrangement("15-19", shell = 15, source = _figure(4), cavities = [
+    Cavity("A", size = "20", x = mm(0.0), y = mm(5.72)),
+    Cavity("B", size = "20", x = mm(3.3), y = mm(5.72)),
+    Cavity("C", size = "20", x = mm(4.95), y = mm(2.87)),
+    Cavity("D", size = "20", x = mm(6.6), y = mm(0.0)),
+    Cavity("E", size = "20", x = mm(4.95), y = mm(-2.87)),
+    Cavity("F", size = "20", x = mm(3.3), y = mm(-5.72)),
+    Cavity("G", size = "20", x = mm(0.0), y = mm(-5.72)),
+    Cavity("H", size = "20", x = mm(-3.3), y = mm(-5.72)),
+    Cavity("J", size = "20", x = mm(-4.95), y = mm(-2.87)),
+    Cavity("K", size = "20", x = mm(-6.6), y = mm(0.0)),
+    Cavity("L", size = "20", x = mm(-4.95), y = mm(2.87)),
+    Cavity("M", size = "20", x = mm(-3.3), y = mm(5.72)),
+    Cavity("N", size = "20", x = mm(-1.65), y = mm(2.87)),
+    Cavity("P", size = "20", x = mm(1.65), y = mm(2.87)),
+    Cavity("R", size = "20", x = mm(3.3), y = mm(0.0)),
+    Cavity("S", size = "20", x = mm(1.65), y = mm(-2.87)),
+    Cavity("T", size = "20", x = mm(-1.65), y = mm(-2.87)),
+    Cavity("U", size = "20", x = mm(-3.3), y = mm(0.0)),
+    Cavity("V", size = "20", x = mm(0.0), y = mm(0.0)),
+])
+A_15_35 = Arrangement("15-35", shell = 15, source = _figure(4), cavities = [
+    Cavity("1", size = "22D", x = mm(1.14), y = mm(6.65)),
+    Cavity("2", size = "22D", x = mm(3.12), y = mm(5.51)),
+    Cavity("3", size = "22D", x = mm(5.36), y = mm(4.06)),
+    Cavity("4", size = "22D", x = mm(6.45), y = mm(2.03)),
+    Cavity("5", size = "22D", x = mm(6.76), y = mm(-0.25)),
+    Cavity("6", size = "22D", x = mm(6.27), y = mm(-2.49)),
+    Cavity("7", size = "22D", x = mm(5.08), y = mm(-4.45)),
+    Cavity("8", size = "22D", x = mm(3.3), y = mm(-5.89)),
+    Cavity("9", size = "22D", x = mm(1.14), y = mm(-6.65)),
+    Cavity("10", size = "22D", x = mm(-1.14), y = mm(-6.65)),
+    Cavity("11", size = "22D", x = mm(-3.3), y = mm(-5.89)),
+    Cavity("12", size = "22D", x = mm(-5.08), y = mm(-4.45)),
+    Cavity("13", size = "22D", x = mm(-6.27), y = mm(-2.49)),
+    Cavity("14", size = "22D", x = mm(-6.76), y = mm(-0.25)),
+    Cavity("15", size = "22D", x = mm(-6.45), y = mm(2.03)),
+    Cavity("16", size = "22D", x = mm(-5.36), y = mm(4.06)),
+    Cavity("17", size = "22D", x = mm(-3.12), y = mm(5.51)),
+    Cavity("18", size = "22D", x = mm(-1.14), y = mm(6.65)),
+    Cavity("19", size = "22D", x = mm(1.14), y = mm(4.37)),
+    Cavity("20", size = "22D", x = mm(3.12), y = mm(3.02)),
+    Cavity("21", size = "22D", x = mm(4.32), y = mm(1.02)),
+    Cavity("22", size = "22D", x = mm(4.32), y = mm(-1.27)),
+    Cavity("23", size = "22D", x = mm(3.12), y = mm(-3.23)),
+    Cavity("24", size = "22D", x = mm(1.14), y = mm(-4.37)),
+    Cavity("25", size = "22D", x = mm(-1.14), y = mm(-4.37)),
+    Cavity("26", size = "22D", x = mm(-3.12), y = mm(-3.23)),
+    Cavity("27", size = "22D", x = mm(-4.32), y = mm(-1.27)),
+    Cavity("28", size = "22D", x = mm(-4.32), y = mm(1.02)),
+    Cavity("29", size = "22D", x = mm(-3.12), y = mm(3.02)),
+    Cavity("30", size = "22D", x = mm(-1.14), y = mm(4.37)),
+    Cavity("31", size = "22D", x = mm(1.14), y = mm(1.88)),
+    Cavity("32", size = "22D", x = mm(2.29), y = mm(-0.1)),
+    Cavity("33", size = "22D", x = mm(1.14), y = mm(-2.08)),
+    Cavity("34", size = "22D", x = mm(-1.14), y = mm(-2.08)),
+    Cavity("35", size = "22D", x = mm(-2.29), y = mm(-0.1)),
+    Cavity("36", size = "22D", x = mm(-1.14), y = mm(1.88)),
+    Cavity("37", size = "22D", x = mm(0.0), y = mm(-0.1)),
+])
+A_17_26 = Arrangement("17-26", shell = 17, source = _figure(5), cavities = [
+    Cavity("A", size = "20", x = mm(0.0), y = mm(8.15)),
+    Cavity("B", size = "20", x = mm(3.33), y = mm(7.44)),
+    Cavity("C", size = "20", x = mm(6.07), y = mm(5.44)),
+    Cavity("D", size = "20", x = mm(7.75), y = mm(2.51)),
+    Cavity("E", size = "20", x = mm(8.1), y = mm(-0.86)),
+    Cavity("F", size = "20", x = mm(7.06), y = mm(-4.09)),
+    Cavity("G", size = "20", x = mm(4.8), y = mm(-6.6)),
+    Cavity("H", size = "20", x = mm(1.7), y = mm(-7.98)),
+    Cavity("J", size = "20", x = mm(-1.7), y = mm(-7.98)),
+    Cavity("K", size = "20", x = mm(-4.8), y = mm(-6.6)),
+    Cavity("L", size = "20", x = mm(-7.06), y = mm(-4.09)),
+    Cavity("M", size = "20", x = mm(-8.1), y = mm(-0.86)),
+    Cavity("N", size = "20", x = mm(-7.75), y = mm(2.51)),
+    Cavity("P", size = "20", x = mm(-6.07), y = mm(5.44)),
+    Cavity("R", size = "20", x = mm(-3.33), y = mm(7.44)),
+    Cavity("S", size = "20", x = mm(-1.78), y = mm(4.5)),
+    Cavity("T", size = "20", x = mm(1.78), y = mm(4.5)),
+    Cavity("U", size = "20", x = mm(4.45), y = mm(2.39)),
+    Cavity("V", size = "20", x = mm(4.52), y = mm(-0.91)),
+    Cavity("W", size = "20", x = mm(3.02), y = mm(-3.84)),
+    Cavity("X", size = "20", x = mm(0.0), y = mm(-5.16)),
+    Cavity("Y", size = "20", x = mm(-3.02), y = mm(-3.84)),
+    Cavity("Z", size = "20", x = mm(-4.52), y = mm(-0.91)),
+    Cavity("a", size = "20", x = mm(-4.45), y = mm(2.39)),
+    Cavity("b", size = "20", x = mm(0.0), y = mm(1.65)),
+    Cavity("c", size = "20", x = mm(0.0), y = mm(-1.65)),
 ])
 
 def device_face(style, arrangement, contacts, key, cls = CLASS_F):
