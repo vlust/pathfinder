@@ -20,6 +20,7 @@ library does not have, so an example states them and says where from.
 """
 load("@pf/components.star", "Attribute", "ComponentType", "Mount")
 load("@pf/sim.star", "Behaviour", "Model", "attribute")
+load("@pf/symbols.star", "Payload", "Pivot")
 
 _FRAMES = ["a", "b", "c", "d", "e"]
 
@@ -120,6 +121,8 @@ turns against a. `angle` is the angle the sheet draws it at, b's frame from
 a's, counter-clockwise: the pose the mechanism starts in unless a run says
 otherwise. Its friction is viscous, `damping` in N m s/rad, assumed unless
 the instance says where it is from."""
+_Pivot = Pivot
+_Payload = Payload
 Pivot = ComponentType("mechanics.Pivot",
     mounts = {"a": Mount("a", doc = "the first body's side"), "b": Mount("b", doc = "the second body's side, turned by angle")},
     attributes = {
@@ -127,6 +130,7 @@ Pivot = ComponentType("mechanics.Pivot",
         "damping": Attribute(float, default = 20.0, doc = "viscous friction, N m s/rad (assumed by default)"),
     },
     part = {"kind": "pivot"},
+    symbol = {"mechanical": _Pivot},
     model = Model(mechanical = Behaviour("PF.Mechanical.Pivot", ports = {"a": "a", "b": "b"},
         params = {"d": attribute("damping")}, start = {"angle": attribute("angle")},
         show = {"angle": "angle", "speed": "w"})),
@@ -145,6 +149,7 @@ Payload = ComponentType("mechanics.Payload",
         "inertia": Attribute(float, default = 1.0, doc = "moment of inertia about its point, kg m² (assumed by default)"),
     },
     part = {"kind": "payload"},
+    symbol = {"mechanical": _Payload},
     model = Model(mechanical = Behaviour("PF.Mechanical.Payload", ports = {"frame": "eye"},
         params = {"m": attribute("mass"), "J": attribute("inertia")})),
     doc = "A load: a point mass hung on a mount, with a small inertia of its own.")

@@ -13,7 +13,7 @@ typed here.
 """
 load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins")
 load("@pf/sim.star", "Behaviour", "Measure", "Model", "attribute")
-load("@pf/symbols.star", "LoopSource3")
+load("@pf/symbols.star", "AngleSensor", "LoopSource3")
 load("@hardware/interfaces.star", "Sensor420")
 load("@hardware/m12.star", "m12_face")
 
@@ -53,7 +53,7 @@ RI360P0_QR24M0_ELIU5X2_H1151 = ComponentType("turck.RI360P0-QR24M0-ELIU5X2-H1151
             params = {"lo": deg(0), "hi": deg(360), "R_own": 1200}, inputs = {"pv": "angle"}),
         circuits = {"sensor": Measure("angle", lo = deg(0), hi = deg(360))}),
     mating = _FACE["mating"],
-    symbol = {"electrical": LoopSource3(supply = "face.1", zero = "face.3", signal = "face.2")},
+    symbol = {"electrical": LoopSource3(supply = "face.1", zero = "face.3", signal = "face.2"), "mechanical": AngleSensor},
     part = Part(kind = "angle-sensor", manufacturer = "Turck", mpn = "1590908",
         designation = "RI360P0-QR24M0-ELIU5X2-H1151", principle = "inductive, contactless",
         range = "0 to 360°, teachable", output = "4-20 mA and 0-10 V", connector = "M12 x 1, 5-pin male",

@@ -9,9 +9,10 @@ get wrong in a sheet: a size, a fill, an anchor outside its own drawing.
 load("@pf/text.star", "clean")
 
 """The lenses a part or a module may have a symbol for: `default`, then
-`overview`, `electrical` and `fluidic`.
+`overview` and one per domain of `domains.json`: `electrical`, `fluidic`
+and `mechanical`.
 """
-VIEWS = ["default", "overview", "electrical", "fluidic"]
+VIEWS = ["default", "overview", "electrical", "fluidic", "mechanical"]
 _FILLS = ["none", "surface", "ink"]
 _KINDS = {"schematic": "Schematic", "mating-face": "Mating face",
           "wire-entry": "Wire entry", "footprint": "Footprint"}
@@ -68,6 +69,14 @@ SHOWS = {
     "pressure": "a pressure, written at its point",
     "temperature": "a temperature, written at its point",
     "reading": "the signal an instrument reports, with its unit, written at its point",
+    "spool": "a directional valve's spool, -1 to 1: its part shifted `travel` along x at full travel, the next envelope under the ports, its value at its point",
+    "stroke": "a cylinder's stroke over its full stroke: its part moved `travel` along x fully out, the part `stretch` names kept joined to it from its far end, the length at its point",
+    "speed": "a rotating machine's speed: its part painted running while it turns, the speed written at its point",
+    "flow": "a valve's flow: its part painted passing while it passes, the flow written at its point",
+    "alarm": "a switch that reports a fault, a clogged element: its part painted in alarm while it is",
+    "frequency": "a drive's output frequency, written at its point",
+    "angle": "an angle, a joint's or a sensor's, written at its point",
+    "force": "a force, written at its point",
 }
 _ANCHORS = ["start", "middle", "end"]
 
@@ -78,8 +87,8 @@ def _shows(shows, parts, width, height):
     for role, spec in shows.items():
         if role not in SHOWS:
             fail("unknown role %r; a symbol shows %s" % (role, ", ".join(sorted(SHOWS))))
-        if type(spec) != "dict" or not spec or any([key not in ["part", "at", "anchor", "fill"] for key in spec]):
-            fail("shows[%r] is a dictionary of part, at, anchor and fill" % role)
+        if type(spec) != "dict" or not spec or any([key not in ["part", "at", "anchor", "fill", "travel", "stretch"] for key in spec]):
+            fail("shows[%r] is a dictionary of part, at, anchor, fill, travel and stretch" % role)
         one = {}
         if "part" in spec:
             if spec["part"] not in parts:
@@ -109,9 +118,25 @@ def _shows(shows, parts, width, height):
             one["fill"] = [x, y, w, h]
         elif role == "level":
             fail("a level needs a fill rectangle to rise in")
-        if role in ["position", "command", "on"] and "part" not in one:
+        if "travel" in spec:
+            if role not in ["spool", "stroke"] or "part" not in spec:
+                fail("only a spool or a stroke has a travel, for the part it moves")
+            if not _number(spec["travel"]) or spec["travel"] == 0 or abs(spec["travel"]) > width:
+                fail("shows[%r] travel is a distance along x, not zero, within the symbol's width" % role)
+            one["travel"] = spec["travel"]
+        elif role in ["spool", "stroke"]:
+            fail("a %s needs the travel its part moves" % role)
+        if "stretch" in spec:
+            if role != "stroke":
+                fail("only a stroke stretches a part")
+            if spec["stretch"] not in parts:
+                fail("shows[%r] stretches part %r, which no path of the drawing is" % (role, spec["stretch"]))
+            one["stretch"] = spec["stretch"]
+        if role in ["position", "command", "on", "alarm", "spool", "stroke"] and "part" not in one:
             fail("shows[%r] needs the part it paints" % role)
-        if role in ["pressure", "temperature", "reading"] and "at" not in one:
+        if role in ["speed", "flow"] and "part" not in one and "at" not in one:
+            fail("shows[%r] needs the part it paints or the point it is written at" % role)
+        if role in ["pressure", "temperature", "reading", "frequency", "angle", "force"] and "at" not in one:
             fail("shows[%r] needs the point it is written at" % role)
         out[role] = one
     return out

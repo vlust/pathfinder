@@ -27,7 +27,7 @@ load("@pf/sim.star", "Behaviour", "Command", "Contact", "Drive", "Feed", "Fed", 
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
-load("@pf/symbols.star", "ContactNC", "Motor3", "drive")
+load("@pf/symbols.star", "ContactNC", "Motor", "Motor3", "drive")
 load("@hardware/interfaces.star", "AnalogOut10V", "DigitalIn24V", "DigitalOut24V", "ThreePhase")
 
 _D81 = "https://cache.industry.siemens.com/dl/files/197/109749197/att_955119/v1/simotics-gp-sd-xp-dp-catalogue-d-81-1-en-2018.pdf"
@@ -87,7 +87,7 @@ SIMOTICS_1LE1003_1BB22_2AA4 = ComponentType("siemens.1LE1003-1BB22-2AA4",
             inputs = ["f"], show = {"speed": "n", "power": "P_el"}),
         circuits = {"winding": Fed("f")}),
     landing = {p: _MOTOR_TERMINAL for p in ["U1", "V1", "W1", "PE"]},
-    symbol = {"electrical": Motor3},
+    symbol = {"electrical": Motor3, "mechanical": Motor},
     part = Part(kind = "motor", manufacturer = "Siemens", mpn = "1LE1003-1BB22-2AA4", series = "SIMOTICS GP",
         rating = "4 kW, 1460 rpm, 7.9 A at 400 V", frame = "112 M", efficiency_class = "IE3",
         connection = "star at 400 V (230 VΔ / 400 VY)", mounting = "IM B3", protection = "IP55",

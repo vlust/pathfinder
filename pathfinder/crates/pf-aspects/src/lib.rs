@@ -129,8 +129,9 @@ words! {
     }
 }
 
-/// The drawing lenses a presentation may open on or attach a symbol to.
-pub const LENSES: [&str; 3] = ["overview", "electrical", "fluidic"];
+/// The drawing lenses a presentation may open on or attach a symbol to:
+/// the overview, and one per domain.
+pub const LENSES: [&str; 4] = ["overview", "electrical", "fluidic", "mechanical"];
 
 fn parse<T: serde::de::DeserializeOwned>(aspect: &str, value: &Value) -> Result<T, AspectError> {
     T::deserialize(value).map_err(|error| AspectError::new(aspect, error))

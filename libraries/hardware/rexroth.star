@@ -253,7 +253,7 @@ def _check(size, mpn, thread, flow):
             max_pressure = bar(450), max_flow = flow, port_thread = thread, datasheet = _S),
         # Its inlet thread may be screwed straight into a block's port.
         construction = ["in"],
-        symbol = CheckValve,
+        symbol = CheckValve(inlet = "in", outlet = "out"),
         # Cracking 0.5 bar and the maximum flow are stated; the drop over
         # cracking at that flow is a graph only, assumed 3 bar. "Leak-free"
         # is the class's default leakage, which is next to none.
@@ -375,7 +375,7 @@ def _cylinder(series, bore, rod):
     else:
         code = "%sMP5/%d/%d/<stroke>A3X/B11CGDMW" % (series, bore, rod)
     pins = {}
-    extra = {"symbol": {"fluidic": Cylinder}}
+    extra = {"symbol": {"fluidic": Cylinder, "mechanical": Cylinder}}
     if sensed:
         pins = {
             "position": Pin("face.1", doc = "1: position, 4 to 20 mA, load 0 to 500 Ohm"),
@@ -388,7 +388,8 @@ def _cylinder(series, bore, rod):
                 doc = "the measuring system: supplied on 5 and 6, its 4-20 mA on 1, returned on 2"),
         }
         extra = {"mating": _m16_face("receptacle", "male"),
-                 "symbol": {"fluidic": Cylinder, "electrical": LoopSource3(supply = "face.5", zero = "face.6", signal = "face.1")}}
+                 "symbol": {"fluidic": Cylinder, "mechanical": Cylinder,
+                            "electrical": LoopSource3(supply = "face.5", zero = "face.6", signal = "face.1")}}
     # The fluid side is the bore and rod and the instance's stroke; the oil
     # the line's medium. The mechanical side is the force between the eyes,
     # its eye-to-eye length retracted XO (clevis bolt to the rod's thread

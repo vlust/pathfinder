@@ -15,7 +15,10 @@ An instance whose ports do not all reach an anchor keeps its labelled box.
 The parts a running plant's state is drawn on are named, and each symbol's
 `shows` says which role is drawn where: a valve's body is painted open or
 shut, a vessel fills inside its outline, an instrument's reading is written
-under its head. The drawing itself still states no state.
+under its head, a 4/3 valve's envelopes shift under its ports as ISO 1219
+draws a spool in another position, a cylinder's piston runs along its
+barrel, a pump or a motor is painted while it turns. The drawing itself
+still states no state.
 """
 load("@pf/drawing.star", "symbol")
 
@@ -287,6 +290,9 @@ Pump = symbol(
             "M 76 53 L 112 53 M 76 59 L 112 59",
             "M 88 40 A 16 16 0 0 1 88 72", "M 88 72 L 82 67 M 88 72 L 90 64"],
     anchors = {"inlet": (48, 112), "outlet": (48, 0), "shaft": (112, 56)},
+    # Painted while it turns; its speed below the shaft, its flow above.
+    shows = {"speed": {"part": "body", "at": (110, 100), "anchor": "end"},
+             "flow": {"at": (110, 22), "anchor": "end"}},
     doc = """Hydraulic pump, fixed displacement, one direction of flow and of rotation.
 
     The solid triangle on the circle points the way the oil leaves, at the
@@ -304,6 +310,7 @@ Motor = symbol(
             "M 64 68 L 64 44 L 76 58 L 88 44 L 88 68",
             "M 0 53 L 48 53 M 0 59 L 48 59"],
     anchors = {"shaft": (0, 56)},
+    shows = {"speed": {"part": "body", "at": (76, 100)}},
     doc = """An electric motor in a fluid power diagram: the circle marked M, its shaft to the left.
 
     It is the prime mover of a pump drawn beside it. How it is fed is its
@@ -312,12 +319,12 @@ Motor = symbol(
 )
 
 """A vented reservoir; anchors `suction` and `return` at the top, the
-lines reaching below the oil."""
+lines reaching below the oil, and `drain` at its foot."""
 Reservoir = symbol(
-    "pf.reservoir", size = (160, 120),
+    "pf.reservoir", size = (160, 128),
     draw = [{"d": "M 20 28 L 20 112 L 140 112 L 140 28", "fill": "surface", "part": "vessel"},
-            "M 50 0 L 50 100", "M 110 0 L 110 100"],
-    anchors = {"suction": (50, 0), "return": (110, 0)},
+            "M 50 0 L 50 100", "M 110 0 L 110 100", "M 80 112 L 80 128"],
+    anchors = {"suction": (50, 0), "return": (110, 0), "drain": (80, 128)},
     shows = {"level": {"part": "vessel", "fill": (20, 28, 120, 84)}},
     doc = """A reservoir open to atmosphere: the open-topped vessel of ISO 1219.
 
@@ -332,13 +339,17 @@ Reservoir = symbol(
 `B` (rod side) for the oil, `cap` and `rod` for the eyes it is mounted by."""
 Cylinder = symbol(
     "pf.cylinder.double", size = (200, 64),
+    # Drawn retracted, the piston against the cap; a running plant moves it
+    # along the barrel by its stroke, the rod kept from it to the eye.
     draw = [{"d": "M 14 8 L 134 8 L 134 48 L 14 48 Z", "fill": "surface", "part": "barrel"},
-            {"d": "M 54 8 L 60 8 L 60 48 L 54 48 Z", "fill": "ink", "part": "piston"},
-            {"d": "M 60 24 L 186 24 L 186 32 L 60 32 Z", "fill": "surface", "part": "rod"},
+            {"d": "M 24 24 L 186 24 L 186 32 L 24 32 Z", "fill": "surface", "part": "rod"},
+            {"d": "M 18 8 L 24 8 L 24 48 L 18 48 Z", "fill": "ink", "part": "piston"},
             "M 2 28 A 6 6 0 1 0 14 28 A 6 6 0 1 0 2 28", "M 0 28 L 2 28",
             "M 186 28 A 6 6 0 1 0 198 28 A 6 6 0 1 0 186 28", "M 198 28 L 200 28",
             "M 26 48 L 26 64", "M 122 48 L 122 64"],
     anchors = {"A": (26, 64), "B": (122, 64), "cap": (0, 28), "rod": (200, 28)},
+    shows = {"stroke": {"part": "piston", "travel": 104, "stretch": "rod", "at": (164, 14)},
+             "force": {"at": (74, 60)}},
     doc = """Double-acting cylinder, single rod: the barrel, the piston across it, the rod out to the right.
 
     Oil at A, on the cap side, pushes the rod out; oil at B, on the rod
@@ -351,34 +362,41 @@ Cylinder = symbol(
 """A 4/3 proportional directional valve with on-board electronics; anchors
 `P`, `T`, `A` and `B`, and a cable anchor `command` on the electronics."""
 ProportionalValve43 = symbol(
-    "pf.valve.4-3.proportional", size = (208, 96),
+    "pf.valve.4-3.proportional", size = (304, 96),
+    # The envelopes, the solenoids and the electronics are the spool: a
+    # running plant shifts them under the ports, which stay, one envelope
+    # (48) either way at full command, as ISO 1219 draws a valve in another
+    # of its positions. The width leaves room for that shift.
     draw = [
         # The three positions, each a square envelope: crossed, closed, parallel.
-        {"d": "M 40 24 L 184 24 L 184 72 L 40 72 Z M 88 24 L 88 72 M 136 24 L 136 72",
+        {"d": "M 88 24 L 232 24 L 232 72 L 88 72 Z M 136 24 L 136 72 M 184 24 L 184 72",
          "fill": "surface", "part": "spool"},
         # Left position: P to A, B to T, the lines parallel.
-        "M 52 72 L 52 24 M 52 24 L 48 32 M 52 24 L 56 32",
-        "M 76 24 L 76 72 M 76 72 L 72 64 M 76 72 L 80 64",
+        {"d": "M 100 72 L 100 24 M 100 24 L 96 32 M 100 24 L 104 32", "part": "spool"},
+        {"d": "M 124 24 L 124 72 M 124 72 L 120 64 M 124 72 L 128 64", "part": "spool"},
         # Centre: every port closed.
-        "M 100 72 L 100 62 M 95 62 L 105 62 M 124 72 L 124 62 M 119 62 L 129 62",
-        "M 100 24 L 100 34 M 95 34 L 105 34 M 124 24 L 124 34 M 119 34 L 129 34",
+        {"d": "M 148 72 L 148 62 M 143 62 L 153 62 M 172 72 L 172 62 M 167 62 L 177 62", "part": "spool"},
+        {"d": "M 148 24 L 148 34 M 143 34 L 153 34 M 172 24 L 172 34 M 167 34 L 177 34", "part": "spool"},
         # Right position: P to B, A to T, the lines crossed.
-        "M 148 72 L 172 24 M 172 24 L 164 29 M 172 24 L 172 33",
-        "M 148 24 L 172 72 M 172 72 L 164 67 M 172 72 L 172 63",
+        {"d": "M 196 72 L 220 24 M 220 24 L 212 29 M 220 24 L 220 33", "part": "spool"},
+        {"d": "M 196 24 L 220 72 M 220 72 L 212 67 M 220 72 L 220 63", "part": "spool"},
         # The ports, on the centre position, where the valve rests.
-        "M 100 0 L 100 24 M 124 0 L 124 24 M 100 72 L 100 96 M 124 72 L 124 96",
+        "M 148 0 L 148 24 M 172 0 L 172 24 M 148 72 L 148 96 M 172 72 L 172 96",
         # Continuously variable: the two lines along the envelope.
-        "M 40 18 L 184 18 M 40 78 L 184 78",
+        {"d": "M 88 18 L 232 18 M 88 78 L 232 78", "part": "spool"},
         # A proportional solenoid at each end, its arrow inclined across it.
-        {"d": "M 16 36 L 40 36 L 40 60 L 16 60 Z M 184 36 L 208 36 L 208 60 L 184 60 Z", "fill": "surface",
-         "part": "solenoids"},
-        "M 18 58 L 38 38 M 38 38 L 31 40 M 38 38 L 36 45",
-        "M 186 58 L 206 38 M 206 38 L 199 40 M 206 38 L 204 45",
+        {"d": "M 64 36 L 88 36 L 88 60 L 64 60 Z M 232 36 L 256 36 L 256 60 L 232 60 Z", "fill": "surface",
+         "part": "spool"},
+        {"d": "M 66 58 L 86 38 M 86 38 L 79 40 M 86 38 L 84 45", "part": "spool"},
+        {"d": "M 234 58 L 254 38 M 254 38 L 247 40 M 254 38 L 252 45", "part": "spool"},
         # The on-board electronics, against the left solenoid, where the cable plugs in.
-        {"d": "M 0 30 L 16 30 L 16 66 L 0 66 Z", "fill": "ink", "part": "electronics"},
+        {"d": "M 48 30 L 64 30 L 64 66 L 48 66 Z", "fill": "ink", "part": "spool"},
+        # The command's lead from the border to the electronics.
+        "M 0 48 L 48 48",
     ],
-    anchors = {"P": (100, 96), "T": (124, 96), "A": (100, 0), "B": (124, 0)},
+    anchors = {"P": (148, 96), "T": (172, 96), "A": (148, 0), "B": (172, 0)},
     cables = {"command": (0, 48)},
+    shows = {"spool": {"part": "spool", "travel": 48, "at": (100, 92)}},
     doc = """4/3 proportional directional valve, closed centre, with on-board electronics.
 
     Three positions in three envelopes, the ports drawn on the centre one,
@@ -402,6 +420,8 @@ ReliefValve = symbol(
             "M 62 70 L 86 42 M 86 42 L 79 44 M 86 42 L 84 49",
             _dashed(40, 96, 6, 96), _dashed(6, 96, 6, 56), _dashed(6, 56, 16, 56)],
     anchors = {"P": (40, 112), "T": (40, 0)},
+    # Painted while it passes: the pump's flow going over to tank.
+    shows = {"flow": {"part": "body", "at": (46, 22), "anchor": "start"}},
     doc = """Pressure relief valve, direct operated, adjustable, normally closed.
 
     The arrow stands off the line through the envelope: closed until the
@@ -419,6 +439,7 @@ CheckValve = symbol(
             "M 56 6 L 40 20 L 56 34",
             {"d": "M 46 20 A 8 8 0 1 0 62 20 A 8 8 0 1 0 46 20", "fill": "surface", "part": "ball"}],
     anchors = {"inlet": (0, 20), "outlet": (96, 20)},
+    shows = {"flow": {"part": "ball", "at": (48, 40)}},
     doc = """Check valve: a ball against a seat, without a spring drawn.
 
     Oil from the inlet lifts the ball off the seat and flows; oil from the
@@ -449,12 +470,55 @@ FilterWithIndicator = symbol(
             "M 38 32 L 48 22 L 58 32", "M 48 0 L 48 14"],
     anchors = {"inlet": (0, 72), "outlet": (96, 72)},
     cables = {"switch": (48, 0)},
+    # The indicator in alarm while its switch reports the element clogged.
+    shows = {"alarm": {"part": "indicator"}, "flow": {"at": (48, 104)}},
     doc = """A filter with a clogging indicator: the box above reads the pressure across the element.
 
     The two dashed lines take the pressure before and after the element to
     the indicator, which switches a contact when the difference reaches its
     setting; its cable leaves at the top.
     """,
+)
+
+# --- Mechanics -----------------------------------------------------------------
+#
+# The mechanical Schematic says which part is fixed to which: a fixing is
+# rigid, and these are the parts that are not, a joint and what is on it.
+
+"""A pin joint between two bodies; anchors `a` and `b`, the two sides it
+turns between."""
+Pivot = symbol(
+    "pf.pivot", size = (96, 48),
+    draw = ["M 0 24 L 40 24", "M 56 24 L 96 24",
+            {"d": "M 40 24 A 8 8 0 1 0 56 24 A 8 8 0 1 0 40 24", "fill": "surface", "part": "pin"},
+            "M 34 12 A 16 16 0 0 1 62 12", "M 62 12 L 55 11 M 62 12 L 60 5"],
+    anchors = {"a": (0, 24), "b": (96, 24)},
+    shows = {"angle": {"at": (48, 48)}},
+    doc = """A pin joint: two sides meeting at a pin, free to turn, the arc its rotation.
+
+    Each side is fixed to a body by a fixing; the pin is the only place the
+    two bodies are joined, and the angle between them is the joint's.
+    """,
+)
+
+"""A rotary sensor between a housing and a shaft; anchors `housing` and
+`shaft`."""
+AngleSensor = symbol(
+    "pf.sensor.angle", size = (104, 56),
+    draw = ["M 0 28 L 32 28", "M 72 28 L 104 28",
+            {"d": "M 32 28 A 20 20 0 1 0 72 28 A 20 20 0 1 0 32 28", "fill": "surface"},
+            "M 52 28 L 63 15", "M 40 36 A 14 14 0 0 1 40 20"],
+    anchors = {"housing": (0, 28), "shaft": (104, 28)},
+    shows = {"reading": {"at": (52, 56)}},
+    doc = """An angle sensor: its housing fixed to one body, its shaft to the other, the needle the angle between.""",
+)
+
+"""A mass hung on one mount; anchor `eye`."""
+Payload = symbol(
+    "pf.payload", size = (64, 72),
+    draw = ["M 32 0 L 32 20", {"d": "M 14 20 L 50 20 L 58 64 L 6 64 Z", "fill": "surface", "part": "mass"}],
+    anchors = {"eye": (32, 0)},
+    doc = "A payload: a mass on the eye it hangs from.",
 )
 
 # --- Electrical ----------------------------------------------------------------
@@ -469,6 +533,7 @@ Motor3 = symbol(
             "M 64 82 C 67 76 70 76 72 82 C 74 88 77 88 80 82",
             "M 96 64 L 128 64", "M 110 58 L 110 70 M 114 60 L 114 68 M 118 62 L 118 66"],
     anchors = {"U1": (44, 0), "V1": (64, 0), "W1": (84, 0), "PE": (128, 64)},
+    shows = {"speed": {"part": "body", "at": (64, 108)}},
     doc = """A three-phase AC motor: the circle marked M and 3~, a lead for each phase above, earth to the right.
 
     The leads land on the terminal board's U1, V1 and W1; whether the
@@ -522,6 +587,8 @@ def drive(name, inputs, outputs, control, earth = "PE"):
                ["M %d 112 L %d %d" % (x, x, height) for _, x in bottom],
         anchors = {name: (x, 0) for name, x in top + right} |
                   {name: (x, height) for name, x in bottom} | {earth: (0, 68)},
+        # Its output frequency, under the motor ~.
+        shows = {"frequency": {"at": (width - 48, 108)}},
         doc = """A frequency converter: mains in at the top left, the motor out at the top right, its control terminals below.
 
         The diagonal divides what it takes from what it gives: the mains ~
