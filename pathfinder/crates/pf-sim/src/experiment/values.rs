@@ -41,6 +41,11 @@ pub(crate) fn dimension(unit: &str) -> Option<(&'static str, f64)> {
         "W" => ("a power", 1.0),
         "m3" => ("a volume", 1.0),
         "kg/s" => ("a mass flow", 1.0),
+        "m" => ("a length", 1.0),
+        "mm" => ("a length", 1e-3),
+        "rad" => ("an angle", 1.0),
+        "deg" => ("an angle", std::f64::consts::PI / 180.0),
+        "%" => ("a fraction", 1e-2),
         _ => return None,
     })
 }
@@ -75,6 +80,72 @@ impl<'v> StarlarkValue<'v> for Quantity {
         Some(Ok(heap.alloc(Quantity {
             value: self.value * k,
             unit: self.unit,
+        })))
+    }
+    fn rmul(&self, other: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
+        self.mul(other, heap)
+    }
+    /// `V(10) / mm(200)` is a ratio, a gain; `mm(10) / 2` a quantity.
+    fn div(&self, other: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        if let Some(q) = other.downcast_ref::<Quantity>() {
+            if q.value == 0.0 {
+                return Err(starlark::Error::new_other(anyhow!(
+                    "{self} / {q} divides by nothing"
+                )));
+            }
+            return Ok(heap.alloc(Ratio {
+                value: self.value / q.value,
+                per: self.unit,
+                of: q.unit,
+            }));
+        }
+        match plain(other) {
+            Some(k) if k != 0.0 && k.is_finite() => Ok(heap.alloc(Quantity {
+                value: self.value / k,
+                unit: self.unit,
+            })),
+            _ => Err(starlark::Error::new_other(anyhow!(
+                "{self} is divided by a quantity, making a ratio such as V(10) / mm(200), or by a number; got {} {other}",
+                other.get_type()
+            ))),
+        }
+    }
+}
+
+/// One quantity per another, as written: `V(10) / mm(200)` is 0.05 volt per
+/// millimetre, a gain; `mm(100) / s(1)` a rate.
+#[derive(Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative)]
+pub(crate) struct Ratio {
+    pub value: f64,
+    /// The numerator's unit.
+    pub per: &'static str,
+    /// The denominator's unit.
+    pub of: &'static str,
+}
+starlark_simple_value!(Ratio);
+
+impl fmt::Display for Ratio {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}({}) / {}(1)", self.per, number(self.value), self.of)
+    }
+}
+
+#[starlark_value(type = "ratio")]
+impl<'v> StarlarkValue<'v> for Ratio {
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other.downcast_ref::<Self>() == Some(self))
+    }
+    fn minus(&self, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        Ok(heap.alloc(Ratio {
+            value: -self.value,
+            ..self.clone()
+        }))
+    }
+    fn mul(&self, other: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
+        let k = plain(other)?;
+        Some(Ok(heap.alloc(Ratio {
+            value: self.value * k,
+            ..self.clone()
         })))
     }
     fn rmul(&self, other: Value<'v>, heap: Heap<'v>) -> Option<starlark::Result<Value<'v>>> {
@@ -144,6 +215,8 @@ pub enum Target {
     Truth(String, String),
     /// What is done to an instance by hand, by variable.
     World(String, String),
+    /// A control loop's slot, by loop and field.
+    Loop(String, String),
 }
 
 impl fmt::Display for Target {
@@ -152,6 +225,7 @@ impl fmt::Display for Target {
             Target::Signal(tag) => f.write_str(tag),
             Target::Truth(name, var) => write!(f, "{name}.{var}"),
             Target::World(name, var) => write!(f, "{name}.{var} by hand"),
+            Target::Loop(name, field) => write!(f, "loop {name}'s {field}"),
         }
     }
 }
@@ -185,6 +259,25 @@ impl<'v> StarlarkValue<'v> for Thing {
     }
 }
 
+/// `loop("boom")`: a control loop, whose slots are its attributes:
+/// `loop("boom").setpoint`.
+#[derive(Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative)]
+pub(crate) struct LoopRef(pub String);
+starlark_simple_value!(LoopRef);
+
+impl fmt::Display for LoopRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "loop({:?})", self.0)
+    }
+}
+
+#[starlark_value(type = "loop")]
+impl<'v> StarlarkValue<'v> for LoopRef {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        Some(heap.alloc(Handle(Target::Loop(self.0.clone(), attribute.to_owned()))))
+    }
+}
+
 /// One thing on the plant, as a value: `signal("PT-101")`,
 /// `truth("TK-101").level`, `world("S1").closed`.
 #[derive(Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative)]
@@ -197,6 +290,7 @@ impl fmt::Display for Handle {
             Target::Signal(tag) => write!(f, "signal({tag:?})"),
             Target::Truth(name, var) => write!(f, "truth({name:?}).{var}"),
             Target::World(name, var) => write!(f, "world({name:?}).{var}"),
+            Target::Loop(name, field) => write!(f, "loop({name:?}).{field}"),
         }
     }
 }
@@ -259,6 +353,9 @@ pub enum Val {
     Number(f64),
     Bool(bool),
     Quantity(f64, &'static str),
+    /// A state by its label, for a slot that is one of several:
+    /// `"limited"`.
+    Text(String),
 }
 
 impl fmt::Display for Val {
@@ -267,6 +364,7 @@ impl fmt::Display for Val {
             Val::Number(v) => f.write_str(&number(*v)),
             Val::Bool(b) => f.write_str(if *b { "True" } else { "False" }),
             Val::Quantity(v, u) => write!(f, "{} {u}", number(*v)),
+            Val::Text(t) => write!(f, "{t:?}"),
         }
     }
 }
@@ -451,6 +549,8 @@ pub(crate) struct Settings {
     pub pace: f64,
     pub record: Record,
     pub has_sequence: bool,
+    /// The control file, relative to the experiment, as written.
+    pub control: Option<String>,
 }
 
 /// What a run records.
@@ -498,7 +598,7 @@ pub(crate) fn line(span: &starlark::codemap::FileSpan) -> String {
 
 /// Where the native being called was called from, and the lines that
 /// called the functions around it, innermost first.
-fn place(eval: &Evaluator) -> (String, Vec<String>) {
+pub(crate) fn place(eval: &Evaluator) -> (String, Vec<String>) {
     let at = eval
         .call_stack_top_location()
         .map(|s| line(&s))
@@ -532,7 +632,7 @@ fn push(eval: &Evaluator, kind: &str, step: Draft) -> anyhow::Result<NoneType> {
 }
 
 /// A target as an argument: a tag, or a handle.
-fn target(v: Value) -> anyhow::Result<Target> {
+pub(crate) fn target(v: Value) -> anyhow::Result<Target> {
     if let Some(tag) = v.unpack_str() {
         return Ok(Target::Signal(tag.to_owned()));
     }
@@ -541,6 +641,12 @@ fn target(v: Value) -> anyhow::Result<Target> {
     }
     if let Some(t) = v.downcast_ref::<Thing>() {
         bail!("{t} is an instance, not one of its values: name the variable, as in {t}.level");
+    }
+    if let Some(l) = v.downcast_ref::<LoopRef>() {
+        bail!(
+            "{l} is a loop, not one of its values: name the slot, as in {l}.setpoint ({})",
+            pf_ops::control::FIELDS.join(", ")
+        );
     }
     bail!(
         "expected a signal's tag such as \"FV-101\", or truth(...).variable, or world(...).variable; got {} {v}",
@@ -555,7 +661,10 @@ fn operand(v: Value) -> anyhow::Result<Operand> {
     target(v).map(Operand::One)
 }
 
-fn val(v: Value) -> anyhow::Result<Val> {
+pub(crate) fn val(v: Value) -> anyhow::Result<Val> {
+    if let Some(t) = v.unpack_str() {
+        return Ok(Val::Text(t.to_owned()));
+    }
     if let Some(b) = v.unpack_bool() {
         return Ok(Val::Bool(b));
     }
@@ -572,7 +681,7 @@ fn val(v: Value) -> anyhow::Result<Val> {
 }
 
 /// A duration in seconds: a time quantity, and nothing else.
-fn seconds(v: Value, what: &str) -> anyhow::Result<f64> {
+pub(crate) fn seconds(v: Value, what: &str) -> anyhow::Result<f64> {
     if let Some(q) = v.downcast_ref::<Quantity>() {
         if let Some(("a time", k)) = dimension(q.unit) {
             ensure!(q.value >= 0.0, "{what} {q} is negative");
@@ -698,6 +807,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// * `always`: a function the same way, whose steps are taken after the
     ///   sequence however it ended: where the plant is put back in a safe
     ///   state.
+    /// * `control`: the plant's control loops, a `control.star` relative to
+    ///   this file; its loops run beside the plant, and a sequence commands
+    ///   them through `loop("name").setpoint` and `.enable`.
     ///
     /// Examples:
     ///
@@ -721,6 +833,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] record: Option<Value<'v>>,
         #[starlark(require = named)] sequence: Option<Value<'v>>,
         #[starlark(require = named)] always: Option<Value<'v>>,
+        #[starlark(require = named)] control: Option<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<NoneType> {
         let (at, _) = place(eval);
@@ -812,6 +925,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             pace,
             record,
             has_sequence: !sequence.is_none(),
+            control: control.map(str::to_owned),
         };
         eval.module()
             .set_extra_value(eval.heap().alloc((sequence, always)));
@@ -865,6 +979,32 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             world: false,
             name: name.to_owned(),
         }))
+    }
+
+    /// A control loop of the experiment's `control` file: its slots are its
+    /// attributes. `setpoint` and `enable` are commanded; `working` (the
+    /// rate-limited setpoint), `measure`, `error`, `output` and `state` are
+    /// what the loop computes. A state is compared by its label:
+    /// `equal(loop("boom").state, "on")`.
+    ///
+    /// A loop is a value with its slots as attributes, as `truth` and
+    /// `world` are, and not a bare name: a bare string is a signal's tag, so
+    /// a loop and a signal could never be told apart, and a bare loop would
+    /// leave open whether its setpoint or its measurement is meant.
+    ///
+    /// # Arguments
+    ///
+    /// * `name`: the loop's name in the control file.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// set(loop("boom").setpoint, mm(300))
+    /// set(loop("boom").enable, True)
+    /// until(within(loop("boom").error, mm(-1), mm(1)), timeout = s(10))
+    /// ```
+    fn r#loop<'v>(name: &str, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        Ok(heap.alloc(LoopRef(name.to_owned())))
     }
 
     /// What is done to an instance by hand: its variables are its
@@ -1128,7 +1268,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let tolerance = tolerance.unwrap_or_else(|| eval.heap().alloc(0));
         compare(what, Compare::Equal, value, Some(tolerance), eval)
     }
+}
 
+/// The units a value is written in, for an experiment and a control file
+/// alike.
+#[starlark_module]
+pub(crate) fn units(builder: &mut GlobalsBuilder) {
     /// A time in seconds.
     ///
     /// # Arguments
@@ -1187,5 +1332,25 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// A volume in cubic metres.
     fn m3<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "m3", heap)
+    }
+    /// A length in metres.
+    fn m<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "m", heap)
+    }
+    /// A length in millimetres: a cylinder's stroke, a position.
+    fn mm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "mm", heap)
+    }
+    /// An angle in radians.
+    fn rad<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "rad", heap)
+    }
+    /// An angle in degrees.
+    fn deg<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "deg", heap)
+    }
+    /// A fraction in percent: a duty, `percent(30)` is 0.3 of the time.
+    fn percent<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "%", heap)
     }
 }

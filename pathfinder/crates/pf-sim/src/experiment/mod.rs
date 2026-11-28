@@ -33,6 +33,13 @@
 //! refused. A bare number is right for a value with no unit, a bool for an
 //! on/off one.
 //!
+//! Control loops are no experiment's: an experiment names the plant's
+//! control file, `control = "../control.star"` ([`control`]), whose loops
+//! are resolved against the compiled bus with the steps and run beside the
+//! plant. A sequence commands a loop through its slots, as values:
+//! `set(loop("boom").setpoint, mm(300))`, `set(loop("boom").enable, True)`,
+//! and reads them, `equal(loop("boom").state, "on")`, a state by its label.
+//!
 //! An example, `examples/methalox/sim/lox-fill.star`:
 //!
 //! ```python
@@ -52,6 +59,7 @@
 //! experiment(plant = "../plant.star", electrical = OFF, sequence = fill, always = make_safe)
 //! ```
 
+pub mod control;
 pub mod values;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,7 +67,7 @@ use std::path::{Path, PathBuf};
 
 use pf_build::Built;
 use pf_bus::{Kind, Layout};
-use pf_ops::{Condition, OnFail, OnTimeout, Sequence, Step};
+use pf_ops::{Condition, Control, OnFail, OnTimeout, Sequence, Step};
 use serde::{Deserialize, Serialize};
 use starlark::{
     environment::{Globals, GlobalsBuilder, LibraryExtension, Module},
@@ -129,6 +137,8 @@ pub struct Experiment {
     pub has_sequence: bool,
     pub steps: Vec<Written>,
     pub always: Vec<Written>,
+    /// The control file, relative to the experiment, as written.
+    pub control: Option<String>,
 }
 
 /// The globals an experiment runs with: Starlark's standard ones, `struct`
@@ -136,6 +146,7 @@ pub struct Experiment {
 pub fn globals() -> Globals {
     GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Print])
         .with(values::definitions)
+        .with(values::units)
         .build()
 }
 
@@ -221,6 +232,7 @@ pub fn evaluate_source(path: &Path, source: &str) -> Result<Experiment, Experime
         has_sequence,
         steps: state.steps,
         always: state.always,
+        control: settings.control,
     })
 }
 
@@ -240,6 +252,9 @@ pub struct Prepared {
     pub compiled: Compiled,
     pub options: Options,
     pub sequence: Option<Sequence>,
+    /// The loops `pf bus control` runs, when the experiment names a control
+    /// file.
+    pub control: Option<Control>,
 }
 
 /// `experiment.json`: what a run was, beside its tables.
@@ -270,6 +285,12 @@ pub struct ExperimentRecord {
     pub steps: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finally: Vec<String>,
+    /// The control file, as the run read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    /// Where each loop of `control.json` was written, by position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loops: Vec<String>,
 }
 
 /// The instances of a design by the names an experiment may use.
@@ -342,6 +363,7 @@ impl Names {
 struct Plant<'a> {
     layout: BTreeMap<&'a str, &'a pf_bus::Slot>,
     names: &'a Names,
+    control: Option<&'a Control>,
 }
 
 /// What a slot is used for in a step.
@@ -426,6 +448,12 @@ impl Plant<'_> {
                     )),
                 }
             }
+            Target::Loop(name, field) => match self.control {
+                None => Err(format!(
+                    "there is no loop {name}: the experiment names no control file, experiment(..., control = \"../control.star\")"
+                )),
+                Some(c) => control::field_slot(c, name, field, usage == Use::Command),
+            },
             Target::World(name, var) => {
                 let path = self.names.path(name)?;
                 let slot = format!("world/{path}.{var}");
@@ -447,6 +475,25 @@ impl Plant<'_> {
         let s = self.layout[slot];
         (s.unit.as_str(), s.kind == Kind::Bool)
     }
+
+    /// `value` for `slot`: in its unit, or one of its labels.
+    fn value(&self, value: &Val, slot: &str, what: &str) -> Result<f64, String> {
+        if let Kind::Enum { labels } = &self.layout[slot].kind {
+            return match value {
+                Val::Text(t) => labels
+                    .iter()
+                    .position(|l| l == t)
+                    .map(|i| i as f64)
+                    .ok_or_else(|| format!("{what} is one of {}; not {t:?}", labels.join(", "))),
+                v => Err(format!(
+                    "{what} is one of {}, written as its label; got {v}",
+                    labels.join(", ")
+                )),
+            };
+        }
+        let (unit, boolean) = self.unit(slot);
+        convert(value, unit, boolean, what)
+    }
 }
 
 /// `value` in `unit`, for something called `what`. A value with no unit
@@ -454,6 +501,14 @@ impl Plant<'_> {
 /// bool only goes where there is no unit.
 fn convert(value: &Val, unit: &str, boolean: bool, what: &str) -> Result<f64, String> {
     match value {
+        Val::Text(t) => Err(format!(
+            "{what} is a value{}, not a label; got {t:?}",
+            if unit.is_empty() {
+                String::new()
+            } else {
+                format!(" in {unit}")
+            }
+        )),
         Val::Bool(b) => {
             if unit.is_empty() {
                 Ok(f64::from(*b))
@@ -530,9 +585,21 @@ fn condition(plant: &Plant, cond: &Cond) -> Result<Condition, ExperimentError> {
             };
             let (unit, boolean) = plant.unit(&slot);
             let boolean = boolean && minus.is_none();
-            let one = |v: &Val| convert(v, unit, boolean, &what.to_string()).map_err(fail);
+            let one = |v: &Val| {
+                if minus.is_none() {
+                    plant.value(v, &slot, &what.to_string()).map_err(fail)
+                } else {
+                    convert(v, unit, boolean, &what.to_string()).map_err(fail)
+                }
+            };
             let a = one(a)?;
-            let b = b.as_ref().map(one).transpose()?;
+            // A tolerance is a difference, never a label.
+            let b = match (how, b) {
+                (Compare::Equal, Some(t)) => Some(
+                    convert(t, unit, false, &format!("the tolerance on {what}")).map_err(fail)?,
+                ),
+                (_, b) => b.as_ref().map(one).transpose()?,
+            };
             match minus {
                 None => match how {
                     Compare::Above => Condition::Above { slot, level: a },
@@ -575,8 +642,9 @@ fn step(plant: &Plant, written: &Written) -> Result<Step, ExperimentError> {
     Ok(match &written.step {
         Draft::Set { target, value } => {
             let slot = plant.slot(target, Use::Command).map_err(fail)?;
-            let (unit, boolean) = plant.unit(&slot);
-            let value = convert(value, unit, boolean, &target.to_string()).map_err(fail)?;
+            let value = plant
+                .value(value, &slot, &target.to_string())
+                .map_err(fail)?;
             Step::Set { slot, value }
         }
         Draft::Wait { seconds } => Step::Wait { seconds: *seconds },
@@ -634,6 +702,13 @@ impl Experiment {
             .join(&self.plant)
     }
 
+    /// The control file: relative to the experiment's directory.
+    pub fn control_path(&self) -> Option<PathBuf> {
+        self.control
+            .as_ref()
+            .map(|c| self.file.parent().unwrap_or(Path::new(".")).join(c))
+    }
+
     /// Builds the plant, compiles it with this experiment's settings and
     /// resolves every step, refusing whatever does not fit at the line that
     /// wrote it.
@@ -669,6 +744,34 @@ impl Experiment {
         options.start = self.settings(&self.start, true, &probe, &names)?;
         options.params = self.settings(&self.params, false, &probe, &names)?;
         let compiled = compile(&built, &options).map_err(failed)?;
+        let control_path = self.control_path();
+        let control = match &control_path {
+            None => None,
+            Some(path) => {
+                let drafts = control::evaluate(path)?;
+                let plant = Plant {
+                    layout: compiled
+                        .bus
+                        .slots
+                        .iter()
+                        .map(|s| (s.name.as_str(), s))
+                        .collect(),
+                    names: &names,
+                    control: None,
+                };
+                let slot = |t: &Target, command: bool| {
+                    plant.slot(t, if command { Use::Command } else { Use::Read })
+                };
+                Some((
+                    control::resolve(&drafts, &plant.layout, &compiled.signals, &slot)?,
+                    drafts.iter().map(|d| d.at.clone()).collect::<Vec<_>>(),
+                ))
+            }
+        };
+        let ctl_slots: Vec<pf_bus::Slot> = control
+            .iter()
+            .flat_map(|(c, _)| c.loops.iter().flat_map(|l| l.slots()))
+            .collect();
         let sequence;
         let mut record_prefixes = Vec::new();
         {
@@ -677,9 +780,11 @@ impl Experiment {
                     .bus
                     .slots
                     .iter()
+                    .chain(&ctl_slots)
                     .map(|s| (s.name.as_str(), s))
                     .collect(),
                 names: &names,
+                control: control.as_ref().map(|(c, _)| c),
             };
             let steps = |list: &[Written]| -> Result<Vec<Step>, ExperimentError> {
                 list.iter().map(|w| step(&plant, w)).collect()
@@ -696,7 +801,12 @@ impl Experiment {
             };
             match &self.record {
                 Record::All => {}
-                Record::Signals => record_prefixes = vec!["sim/".into(), "sig/".into()],
+                Record::Signals => {
+                    record_prefixes = vec!["sim/".into(), "sig/".into()];
+                    if control.is_some() {
+                        record_prefixes.insert(1, "ctl/".into());
+                    }
+                }
                 Record::Only(targets) => {
                     record_prefixes.push("sim/".into());
                     for t in targets {
@@ -710,6 +820,14 @@ impl Experiment {
                                     ));
                                 }
                                 p
+                            }
+                            Target::Loop(name, _) if plant.control.is_some() => {
+                                plant
+                                    .slot(&Target::Loop(name.clone(), "state".into()), Use::Read)
+                                    .map_err(|m| {
+                                        ExperimentError::new(&self.at, format!("record: {m}"))
+                                    })?;
+                                format!("ctl/{name}.")
                             }
                             t => plant.slot(t, Use::Read).map_err(|m| {
                                 ExperimentError::new(&self.at, format!("record: {m}"))
@@ -734,6 +852,11 @@ impl Experiment {
             record: record_prefixes,
             steps: self.steps.iter().map(Written::place).collect(),
             finally: self.always.iter().map(Written::place).collect(),
+            control: control_path.map(|p| p.display().to_string()),
+            loops: control
+                .as_ref()
+                .map(|(_, at)| at.clone())
+                .unwrap_or_default(),
         };
         Ok(Prepared {
             record,
@@ -741,6 +864,7 @@ impl Experiment {
             compiled,
             options,
             sequence,
+            control: control.map(|(c, _)| c),
         })
     }
 
@@ -835,6 +959,16 @@ pub fn split_signals(rows: &[pf_bus::Row]) -> (Vec<pf_bus::Row>, Vec<pf_bus::Row
         .partition(|r| r.from.starts_with("sig/"))
 }
 
+/// The rows of `io.json` that carry a channel's command down to the model's
+/// inputs, and those that carry what the model and the world did up to the
+/// channels. Run apart, around the control loops, they let a loop read
+/// this tick's state and command the next step in the same tick.
+pub fn split_io(rows: &[pf_bus::Row]) -> (Vec<pf_bus::Row>, Vec<pf_bus::Row>) {
+    rows.iter()
+        .cloned()
+        .partition(|r| r.to.starts_with("model/"))
+}
+
 impl Prepared {
     /// Writes the run's tables into `dir`: the compiled plant, `index.html`
     /// and `design.json` for the viewer, `signals-down.json` and
@@ -847,9 +981,23 @@ impl Prepared {
             pf_build::render_html_against(&self.built, None).map_err(std::io::Error::other)?;
         std::fs::write(dir.join("index.html"), html)?;
         json("design.json", serde_json::to_string_pretty(&self.built)?)?;
+        // The bus as the run lays it out, with the loops' slots.
+        json(
+            "bus.json",
+            serde_json::to_string_pretty(&self.layout(self.record.pace))?,
+        )?;
         let (down, up) = split_signals(&self.compiled.signals);
         json("signals-down.json", serde_json::to_string_pretty(&down)?)?;
         json("signals-up.json", serde_json::to_string_pretty(&up)?)?;
+        let (down, up) = split_io(&self.compiled.io);
+        json("io-down.json", serde_json::to_string_pretty(&down)?)?;
+        json("io-up.json", serde_json::to_string_pretty(&up)?)?;
+        match &self.control {
+            Some(c) => json("control.json", serde_json::to_string_pretty(c)?)?,
+            None => {
+                let _ = std::fs::remove_file(dir.join("control.json"));
+            }
+        }
         // A result is the run's to write; one left from an earlier run in
         // this directory would be read as this run's.
         let _ = std::fs::remove_file(dir.join("result.json"));
@@ -866,15 +1014,26 @@ impl Prepared {
         Ok(())
     }
 
-    /// The bus layout with `sim/pace` starting at `pace`, and, where there
-    /// is a sequence, [`pf_ops::STEP_SLOT`] for its player to show the step
-    /// it is on.
+    /// The bus layout with `sim/pace` starting at `pace`, the slots of every
+    /// control loop ([`pf_ops::Loop::slots`]) between the `sim/` slots and
+    /// the signals, and, where there is a sequence, [`pf_ops::STEP_SLOT`]
+    /// for its player to show the step it is on.
     pub fn layout(&self, pace: f64) -> Layout {
         let mut layout = self.compiled.bus.clone();
         for s in &mut layout.slots {
             if s.name == "sim/pace" {
                 s.initial = pace;
             }
+        }
+        if let Some(c) = &self.control {
+            // Between the simulation's own slots and the signals.
+            let at = layout
+                .slots
+                .iter()
+                .position(|s| !s.name.starts_with("sim/"))
+                .unwrap_or(layout.slots.len());
+            let slots: Vec<pf_bus::Slot> = c.loops.iter().flat_map(|l| l.slots()).collect();
+            layout.slots.splice(at..at, slots);
         }
         if self.sequence.is_some() {
             let at = layout

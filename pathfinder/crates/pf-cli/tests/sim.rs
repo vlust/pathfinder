@@ -467,3 +467,101 @@ fn an_attended_run_takes_an_operator_command_to_the_model_and_ends_on_sigint() {
         "the recorder names the operator's command:\n{commands}"
     );
 }
+
+/// The methalox plant has digital outputs and 4-20 mA inputs only, so the
+/// one loop it can close is a pressure held by pulsing an on/off valve:
+/// TK-101's boil-off against its vent VV-102. The loop table goes through
+/// the real binary: written by the run, read back by `pf bus control`.
+const VENT_LOOP: &str = r#""""LOX tank pressure held by pulsing its vent."""
+
+loop(
+    "lox_vent",
+    measure = "PT-101",
+    drive = "VV-102",
+    # The vent opens as the pressure rises above its setpoint.
+    kp = -percent(10) / bar(0.1),
+    ti = s(5),
+    pulse = s(1),
+    # A setpoint step would open the vent for a whole cycle.
+    rate = bar(0.05) / s(1),
+    safe = True,
+    setpoint = bar(1),
+    doc = "LOX tank pressure, by pulsing VV-102",
+)
+"#;
+
+#[test]
+fn a_loop_holds_the_lox_tank_by_pulsing_its_vent_and_two_runs_record_the_same_bytes() {
+    if !rumoca() {
+        return;
+    }
+    let scratch = Scratch::new("vent-loop");
+    std::fs::write(scratch.join("control.star"), VENT_LOOP).unwrap();
+    let path = experiment(
+        &scratch,
+        "hold",
+        r#"
+def steps():
+    wait(s(2))
+    expect(equal(loop("lox_vent").state, "off"), "the loop starts off")
+    set("VV-102", True)
+    set("FV-301", True)
+    set("FV-101", True)
+    until(above(truth("TK-101").level, 0.6), timeout = s(90))
+    set("FV-101", False)
+    set("FV-301", False)
+    set("VV-102", False)
+    wait(s(1))
+    # Enabled with the vent shut, the loop starts from it shut.
+    set(loop("lox_vent").enable, True)
+    until(above("PT-101", bar(0.9)), timeout = s(120))
+    hold(within("PT-101", bar(0.85), bar(1.15)), s(30), "the loop holds the tank at 1 bar")
+    vent = loop("lox_vent")
+    expect(equal(vent.state, "on") | equal(vent.state, "limited"), "and runs")
+    set(loop("lox_vent").setpoint, bar(0.5))
+    until(below("PT-101", bar(0.6)), timeout = s(20))
+    hold(within("PT-101", bar(0.35), bar(0.65)), s(20), "and at a new setpoint")
+    set(loop("lox_vent").enable, False)
+    wait(s(0.1))
+    expect(equal("VV-102", True), "disabled, the vent is open")
+
+def safe():
+    set(loop("lox_vent").enable, False)
+    set("FV-101", False)
+    set("FV-301", False)
+    set("VV-102", True)
+
+experiment(plant = $PLANT, control = "control.star", start = {truth("TK-101").m_liq: kg(2)}, record = SIGNALS, sequence = steps, always = safe)
+"#,
+    );
+    let (ok, text) = headless(&path, &scratch.join("a"), &[]);
+    assert!(ok, "the loop does not hold:\n{text}");
+    assert!(text.contains("control       pid"), "{text}");
+    let (ok, text) = headless(&path, &scratch.join("b"), &[]);
+    assert!(ok, "the second run fails:\n{text}");
+    for file in ["frames.csv", "commands.csv", "result.json", "control.json"] {
+        let a = std::fs::read(scratch.join("a").join(file)).unwrap();
+        let b = std::fs::read(scratch.join("b").join(file)).unwrap();
+        assert!(a == b, "two runs wrote different {file}");
+    }
+    let log = std::fs::read_to_string(scratch.join("a/logs/control.log")).unwrap();
+    assert!(
+        log.contains("1 loops") && log.contains("0 skipped") && log.contains("0 contested"),
+        "{log}"
+    );
+    let commands = std::fs::read_to_string(scratch.join("a/commands.csv")).unwrap();
+    assert!(
+        commands
+            .lines()
+            .any(|l| l.ends_with("ctl/lox_vent.setpoint,0.5,sequence")),
+        "the recorder logs a loop's setpoint as a command:\n{commands}"
+    );
+    let frames = std::fs::read_to_string(scratch.join("a/frames.csv")).unwrap();
+    let header = frames.lines().next().unwrap();
+    for field in pf_ops::control::FIELDS {
+        assert!(
+            header.contains(&format!("ctl/lox_vent.{field}")),
+            "{header}"
+        );
+    }
+}

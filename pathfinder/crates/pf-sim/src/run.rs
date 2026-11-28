@@ -5,13 +5,28 @@
 //! creates the bus under `/dev/shm` with a name of its own. It then starts
 //! the plant and waits for it to commit the initial frame, and only then
 //! starts the rest, so every lockstep participant joins at the same tick and
-//! takes its first turn on the first step: the sequence player at phase 0,
-//! the signals that go down to the channels at 1, the simulated drivers at
-//! 2, the signals that come up from the channels at 3, then the recorder
-//! and, for an attended run, the operator gateway. The plant waits for all
-//! of them by name before it steps. A command given at phase 0 of a tick
-//! reaches the model in the step after that tick; a reading the model made
-//! is a signal again within the next tick.
+//! takes its first turn on the first step. In the order of their phases:
+//!
+//! | phase | participant    | carries                                       |
+//! |-------|----------------|-----------------------------------------------|
+//! | 0     | `sequence`     | the experiment's steps                        |
+//! | 1     | `io-up`        | what the model and the world did, to channels |
+//! | 2     | `signals-up`   | channels to the signals an operator reads     |
+//! | 3     | `control`      | the loops, signals to commands                |
+//! | 4     | `signals-down` | commanded signals to channels                 |
+//! | 5     | `io-down`      | channels to the model's inputs                |
+//!
+//! then the recorder and, for an attended run, the operator gateway, which
+//! hold no one up. The plant waits for all of them by name before it steps.
+//! The simulated drivers are two maps, up and down, so the loops sit between
+//! a tick's readings and its commands: what the model committed at tick `k`
+//! is a signal by phase 2 of tick `k`, the loops read it at phase 3, and
+//! their command is a model input by phase 5, for the step from `k` to
+//! `k + 1`. A command given at phase 0 of a tick reaches the model in the
+//! step after that tick, as a loop's does. The frame of tick `k` holds the
+//! signals of tick `k - 1`: they become signals after the commit, so a
+//! sequence, which reads the frame as the recorder writes it, sees a reading
+//! one tick after the model made it.
 //!
 //! A headless run goes as fast as the model steps, with no gateway. The
 //! player is told to set `sim/run` to 0 on its last turn, so the plant stops
@@ -69,6 +84,12 @@ pub enum Part {
         sequence: PathBuf,
         result: PathBuf,
         at_end: Vec<(String, f64)>,
+    },
+    /// The control loops of `table`, at phase 3.
+    Control {
+        bus: PathBuf,
+        table: PathBuf,
+        stats: PathBuf,
     },
     /// The recorder, from the first frame.
     Record {
@@ -139,11 +160,17 @@ impl RunOutcome {
     }
 }
 
-const LOCKSTEP: [(&str, u8, &str); 3] = [
-    ("signals-down", 1, "signals-down.json"),
-    ("io", 2, "io.json"),
-    ("signals-up", 3, "signals-up.json"),
+/// The maps, by name, phase and table.
+const LOCKSTEP: [(&str, u8, &str); 4] = [
+    ("io-up", 1, "io-up.json"),
+    ("signals-up", 2, "signals-up.json"),
+    ("signals-down", 4, "signals-down.json"),
+    ("io-down", 5, "io-down.json"),
 ];
+
+/// The control participant's phase: after the readings are signals, before
+/// the commands go down.
+pub const CONTROL_PHASE: u8 = 3;
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git")
@@ -355,9 +382,13 @@ fn supervise_run(
         interrupted: false,
     };
     let has_sequence = prepared.sequence.is_some();
+    let has_control = prepared.control.is_some();
     let mut expect: Vec<String> = LOCKSTEP.iter().map(|(n, _, _)| n.to_string()).collect();
     if has_sequence {
         expect.insert(0, "sequence".into());
+    }
+    if has_control {
+        expect.push("control".into());
     }
     expect.push("recorder".into());
     let plant = Part::Plant {
@@ -424,6 +455,20 @@ fn supervise_run(
             pid,
             &format!("lockstep {phase}"),
             &format!("logs/{name}.log"),
+        );
+    }
+    if has_control {
+        let part = Part::Control {
+            bus: bus_path.to_owned(),
+            table: dir.join("control.json"),
+            stats: dir.join("control-stats.json"),
+        };
+        let (pid, _) = sup.spawn("control", command(&part), &log("control"), false)?;
+        status(
+            "control",
+            pid,
+            &format!("lockstep {CONTROL_PHASE}"),
+            "logs/control.log",
         );
     }
     let part = Part::Record {
@@ -538,18 +583,23 @@ fn supervise_run(
         }
     }
     sup.stop(&["plant"], SIGTERM, Duration::from_secs(10));
-    // The maps and the recorder end on the clock leaving; the recorder
-    // only once it has written every frame.
-    for name in ["signals-down", "io", "signals-up", "recorder"] {
+    // The maps, the loops and the recorder end on the clock leaving; the
+    // recorder only once it has written every frame.
+    let rest = [
+        "io-up",
+        "signals-up",
+        "control",
+        "signals-down",
+        "io-down",
+        "recorder",
+    ];
+    for name in rest {
         if sup.wait(name, Duration::from_secs(30)).is_none() {
             sup.signal(name, SIGTERM);
         }
     }
-    sup.stop(
-        &["recorder", "signals-down", "io", "signals-up", "gateway"],
-        SIGTERM,
-        Duration::from_secs(10),
-    );
+    // The gateway last: `stop` ends whoever is not named after the rest.
+    sup.stop(&rest, SIGTERM, Duration::from_secs(10));
     Ok(outcome)
 }
 

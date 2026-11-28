@@ -75,6 +75,13 @@ fn command(part: &Part) -> Command {
                 c.arg("--at-end").arg(format!("{slot}={value}"));
             }
         }
+        Part::Control { bus, table, stats } => {
+            c.args(["bus", "control"]).arg(bus).arg(table);
+            c.arg("--phase")
+                .arg(pf_sim::run::CONTROL_PHASE.to_string())
+                .arg("--stats")
+                .arg(stats);
+        }
         Part::Record {
             bus,
             frames,

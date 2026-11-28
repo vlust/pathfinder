@@ -447,3 +447,227 @@ fn what_an_experiment_cannot_say_is_refused_while_it_is_read() {
     let (l, _) = at("def run(:\n    pass\n");
     assert_eq!(l, 1, "a syntax error is at its line");
 }
+
+/// A control file of `text` in a directory of its own, and an experiment
+/// naming it with `body` as its sequence.
+fn with_control(text: &str, body: &str) -> Result<Prepared, ExperimentError> {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("pf-sim-control-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("control.star");
+    std::fs::write(&path, text).unwrap();
+    let body: String = body.lines().map(|l| format!("    {l}\n")).collect();
+    let r = prepare(&format!(
+        "def run():\n{body}    pass\n\nexperiment(plant = \"../plant.star\", control = {:?}, record = SIGNALS, sequence = run)\n",
+        path.display().to_string()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    r
+}
+
+const VENT: &str = r#""""The LOX vent loop."""
+loop(
+    "vent",
+    measure = "PT-101",
+    drive = "VV-102",
+    kp = -percent(10) / bar(0.1),
+    ti = s(5),
+    rate = bar(0.05) / s(1),
+    pulse = s(1),
+    safe = True,
+    setpoint = bar(1),
+)
+"#;
+
+#[test]
+fn a_control_file_becomes_the_loop_table_and_the_loops_slots() {
+    let p = with_control(
+        VENT,
+        "set(loop(\"vent\").setpoint, bar(0.5))\nset(loop(\"vent\").enable, True)\nexpect(equal(loop(\"vent\").state, \"limited\"))\nexpect(below(loop(\"vent\").error, bar(0.1)))",
+    )
+    .unwrap();
+    let c = p.control.as_ref().unwrap();
+    let l = &c.loops[0];
+    assert_eq!(l.measure, "sig/PT-101.actual");
+    assert_eq!(l.drive, "sig/VV-102.set");
+    assert_eq!(l.unit, "bar");
+    // 10 % per 0.1 bar is a duty of 1 per bar, against the action.
+    assert!((l.pid.kp + 1.0).abs() < 1e-12, "{}", l.pid.kp);
+    assert_eq!(l.pid.ti, Some(5.0));
+    assert!((l.rate.unwrap() - 0.05).abs() < 1e-12);
+    assert_eq!((l.low, l.high, l.safe, l.pulse), (0.0, 1.0, 1.0, Some(1.0)));
+    // The transmitter is a 4-20 mA loop: guarded as NAMUR NE 43 has it.
+    let band = l.valid.as_ref().unwrap();
+    assert!(band.slot.starts_with("ch/") && band.slot.ends_with(".actual"));
+    assert_eq!((band.low, band.high), (3.6e-3, 21e-3));
+    assert!(
+        p.record.loops[0].ends_with("control.star:2"),
+        "{:?}",
+        p.record.loops
+    );
+    // The loop's slots lie between the simulation's and the signals.
+    let layout = p.layout(1.0);
+    let names: Vec<&str> = layout.slots.iter().map(|s| s.name.as_str()).collect();
+    let at = names
+        .iter()
+        .position(|n| *n == "ctl/vent.setpoint")
+        .unwrap();
+    assert!(
+        names[at - 1].starts_with("sim/") && names[at + 7].starts_with("sig/"),
+        "{names:?}"
+    );
+    assert!(
+        p.record.record.contains(&"ctl/".to_owned()),
+        "SIGNALS records the loops"
+    );
+    let steps = &p.sequence.as_ref().unwrap().steps;
+    assert_eq!(
+        steps[0],
+        Step::Set {
+            slot: "ctl/vent.setpoint".into(),
+            value: 0.5
+        }
+    );
+    assert_eq!(
+        steps[2],
+        Step::Expect {
+            name: "loop vent's state = \"limited\"".into(),
+            condition: Condition::Equal {
+                slot: "ctl/vent.state".into(),
+                value: 2.0,
+                tolerance: 0.0
+            },
+            on_fail: OnFail::Stop,
+        }
+    );
+}
+
+#[test]
+fn a_loop_that_does_not_fit_its_plant_is_refused_at_its_line() {
+    let base = |over: &str| {
+        let mut args = vec![
+            ("measure", "\"PT-101\""),
+            ("drive", "\"VV-102\""),
+            ("kp", "-percent(10) / bar(0.1)"),
+            ("pulse", "s(1)"),
+            ("safe", "True"),
+            ("setpoint", "bar(1)"),
+        ];
+        let (k, v) = over.split_once(" = ").unwrap();
+        match args.iter_mut().find(|(a, _)| *a == k) {
+            Some(a) => a.1 = v,
+            None => args.push((k, v)),
+        }
+        let args: String = args
+            .iter()
+            .map(|(k, v)| format!("    {k} = {v},\n"))
+            .collect();
+        format!("# a loop\n\nloop(\n    \"vent\",\n{args})\n")
+    };
+    let cases = [
+        (
+            "measure = \"PT-109\"",
+            "loop vent: measure: the plant has no signal PT-109",
+        ),
+        (
+            "measure = \"VV-102\"",
+            "loop vent: measure: VV-102 is on or off, not a measurement",
+        ),
+        (
+            "drive = \"PT-101\"",
+            "loop vent: drive: PT-101 is a reading: it has no set to command",
+        ),
+        (
+            "kp = V(1) / bar(1)",
+            "kp's numerator, the drive, is a fraction in %; V is a voltage",
+        ),
+        (
+            "kp = percent(1) / K(1)",
+            "kp's denominator, the measurement, is a pressure in bar; K is a temperature",
+        ),
+        (
+            "pulse = None",
+            "VV-102 is on or off: give the cycle to pulse it over",
+        ),
+        ("safe = percent(0)", "its safe state is True or False"),
+        (
+            "setpoint = K(90)",
+            "setpoint is a pressure in bar; K is a temperature",
+        ),
+        ("rate = bar(1) / K(1)", "rate is the measurement per time"),
+        (
+            "valid = (V(1), V(5))",
+            "valid's low is a current in A; V is a voltage",
+        ),
+        ("deadband = percent(2)", "a pulse drive has no deadband"),
+    ];
+    for (over, message) in cases {
+        let e = with_control(&base(over), "").expect_err(over);
+        assert!(e.at.ends_with("control.star:3"), "{over}: {e}");
+        assert!(e.message.contains(message), "{over}: {}", e.message);
+    }
+    let e = with_control(
+        &format!(
+            "{}{}",
+            base("ti = s(1)"),
+            base("ti = s(2)").replace("\"vent\"", "\"vent2\"")
+        ),
+        "",
+    )
+    .expect_err("two loops on one drive");
+    assert!(
+        e.message
+            .contains("loop vent drives sig/VV-102.set already"),
+        "{e}"
+    );
+    // A controller knows only its signals: the model's truth is not there.
+    let e = with_control(&base("measure = truth(\"TK-101\").p"), "").expect_err("truth");
+    assert!(e.message.contains("Variable `truth` not found"), "{e}");
+    let e = with_control("x = 1\n", "").expect_err("no loops");
+    assert!(e.message.contains("this one has none"), "{e}");
+}
+
+#[test]
+fn an_experiment_names_a_loop_by_value_and_its_slots_by_attribute() {
+    let cases = [
+        (
+            "set(loop(\"pump\").setpoint, bar(1))",
+            "there is no loop pump; the control file has vent",
+        ),
+        (
+            "set(loop(\"vent\").output, 1)",
+            "loop vent's output is what the loop computes",
+        ),
+        (
+            "expect(above(loop(\"vent\").speed, 1))",
+            "loop vent has no speed: it has setpoint, enable",
+        ),
+        (
+            "set(loop(\"vent\"), bar(1))",
+            "loop(\"vent\") is a loop, not one of its values",
+        ),
+        (
+            "set(loop(\"vent\").setpoint, K(1))",
+            "is a pressure in bar; 1 K is a temperature",
+        ),
+        (
+            "expect(equal(loop(\"vent\").state, \"tripped\"))",
+            "is one of off, on, limited",
+        ),
+        (
+            "expect(equal(\"PT-101\", \"on\"))",
+            "PT-101 is a value in bar, not a label",
+        ),
+    ];
+    for (body, message) in cases {
+        let e = with_control(VENT, body).expect_err(body);
+        assert!(e.message.contains(message), "{body}: {e}");
+    }
+    let (line, said) = refused("set(loop(\"vent\").enable, True)");
+    assert_eq!(line, 1);
+    assert!(
+        said.contains("the experiment names no control file"),
+        "{said}"
+    );
+}
