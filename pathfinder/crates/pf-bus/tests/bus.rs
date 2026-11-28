@@ -814,3 +814,52 @@ fn measure_commit_with_a_thousand_slots() {
         std::fs::metadata(&shm.0).unwrap().len() / 1024
     );
 }
+
+/// A lockstep participant that the clock sees join takes its turn on the
+/// next tick the clock commits: the clock waits for it there, so it must
+/// not have acknowledged that tick already. The clock here commits the
+/// moment the joiner shows in the table, the race a plant waiting for its
+/// participants by name runs every start.
+#[test]
+fn a_participant_the_clock_saw_join_takes_the_next_tick() {
+    let path = format!("/dev/shm/pf-bus-test-{}-join-race", std::process::id());
+    let layout = Layout {
+        slots: vec![Slot {
+            name: "done".into(),
+            kind: Kind::Real,
+            unit: String::new(),
+            initial: 0.0,
+            doc: String::new(),
+        }],
+        ring: 8,
+    };
+    for _ in 0..300 {
+        let bus = Bus::create(&path, &layout).unwrap();
+        let clock = bus.join("clock", Role::Clock).unwrap();
+        clock.commit(0.0).unwrap();
+        let joiner = std::thread::spawn({
+            let bus = bus.clone();
+            move || {
+                let me = bus.join("late", Role::Lockstep { phase: 0 }).unwrap();
+                let turn = me.wait_turn(Duration::from_secs(5)).unwrap();
+                me.write(bus.slot("done").unwrap(), turn.tick as f64);
+                let tick = turn.tick;
+                me.done(turn).unwrap();
+                tick
+            }
+        });
+        while !bus.participants().iter().any(|p| p.name == "late") {
+            std::hint::spin_loop();
+        }
+        let k = clock.commit(0.1).unwrap();
+        clock.wait_settled(Duration::from_secs(5)).unwrap();
+        let done = bus.read(bus.slot("done").unwrap()).value;
+        assert_eq!(
+            done, k as f64,
+            "the clock went on without the turn it waited for"
+        );
+        clock.commit(0.2).unwrap();
+        assert_eq!(joiner.join().unwrap(), k);
+    }
+    let _ = std::fs::remove_file(&path);
+}

@@ -183,9 +183,20 @@ fn run(
         finally: vec![],
     };
     let stop_plant = Stop::new();
+    // As a run starts them: once the plant has committed its initial
+    // frame, so every participant's first turn is the first step.
+    let first_frame = || {
+        while bus.tick() < 1 {
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
     let (result, ended) = thread::scope(|s| {
-        let control = s.spawn(|| run_control(&scratch.0, "control", 3, &table, &Stop::new()));
+        let control = s.spawn(|| {
+            first_frame();
+            run_control(&scratch.0, "control", 3, &table, &Stop::new())
+        });
         let player = s.spawn(|| {
+            first_frame();
             let r = play(&scratch.0, &seq, &PlayOptions::default(), &Stop::new()).unwrap();
             stop_plant.stop();
             r
@@ -193,7 +204,14 @@ fn run(
         plant(&bus, &["control", "sequence"], 3000, wire, &stop_plant);
         let result = player.join().unwrap();
         // The clock leaves when `plant` returns its participant.
-        (result, control.join().unwrap().unwrap().ended)
+        let stats = control.join().unwrap().unwrap();
+        assert_eq!(stats.skipped, 0, "the control loop had every turn");
+        assert_eq!(
+            result.start.unwrap().tick,
+            2,
+            "the player's first turn is the first step"
+        );
+        (result, stats.ended)
     });
     let mut v = vec![0.0; bus.slot_count()];
     let latest = bus.tick();
