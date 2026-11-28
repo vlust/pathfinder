@@ -819,7 +819,88 @@ package PF
       a.i + b.i = 0;
     end Contact;
 
+    model Load "a supply input of some electronics: the current it draws, as a resistance"
+      PF.Interfaces.Pin p "+";
+      PF.Interfaces.Pin n "-";
+      parameter Real R = 24 "resistance [ohm]: 1 A at 24 V (assumed)";
+      Real i "current p to n [A]";
+    equation
+      p.v - n.v = R * p.i;
+      p.i + n.i = 0;
+      i = p.i;
+    end Load;
+
+    model CommandInput "a differential voltage command input: its input resistance, and the variable it commands"
+      // The commanded variable is linear in the voltage across the input:
+      // lo at v_lo, hi at v_hi, unclamped, so whatever reads it clamps.
+      PF.Interfaces.Pin p "command +";
+      PF.Interfaces.Pin n "command -";
+      output Real command "the commanded variable";
+      parameter Real R_in = 100e3 "input resistance [ohm] (assumed)";
+      parameter Real v_lo = -10 "voltage of lo [V]";
+      parameter Real v_hi = 10 "voltage of hi [V]";
+      parameter Real lo = -1 "commanded value at v_lo";
+      parameter Real hi = 1 "commanded value at v_hi";
+      Real v "voltage across the input [V]";
+    equation
+      v = p.v - n.v;
+      p.v - n.v = R_in * p.i;
+      p.i + n.i = 0;
+      command = lo + (hi - lo) * (v - v_lo) / (v_hi - v_lo);
+    end CommandInput;
+
+    model CurrentOutputSensor "a 3-wire 4-20 mA sensor: supplied, it sources its signal current"
+      // The signal current is what the process value asks for, 3.8 to
+      // 20.5 mA, while the supply leaves it at least v_head across its
+      // output stage; below that it falls with the headroom. The
+      // electronics draw their own current from supply to 0 V.
+      PF.Interfaces.Pin sup "+24 V supply";
+      PF.Interfaces.Pin zero "0 V";
+      PF.Interfaces.Pin sig "signal out, 4-20 mA sourcing";
+      input Real pv "process value";
+      parameter Real lo = 0 "process value at 4 mA";
+      parameter Real hi = 1 "process value at 20 mA";
+      parameter Real v_head = 3 "least voltage from supply to signal at which it regulates [V] (assumed)";
+      parameter Real R_own = 1200 "its own consumption, supply to 0 V, as a resistance [ohm] (assumed)";
+      Real i_set "current the process value asks for [A]";
+      Real i_head "current the headroom allows [A]";
+      Real i "signal current [A]";
+    equation
+      i_set = 0.004 + 0.016 * min(max((pv - lo) / (hi - lo), -0.0125), 1.03125);
+      i_head = i_set * (sup.v - sig.v) / v_head;
+      i = 0.5 * (i_set + i_head - sqrt((i_set - i_head) ^ 2 + 1e-10));
+      sig.i = -i;
+      sup.i = i + (sup.v - zero.v) / R_own;
+      zero.i = -(sup.v - zero.v) / R_own;
+    end CurrentOutputSensor;
+
     package Parts "channel circuits a device is made of, each against its reference pin"
+      model AnalogOutput "a voltage output against its ground point: a source with output resistance and current limit"
+        // The output is set within v_lo to v_hi and drives through R_out;
+        // the current it can source or sink is limited to I_max, so a short
+        // circuit pulls the output down instead of drawing any current. The
+        // limit is a steep resistance beyond I_max, the voltage written as a
+        // function of the current: written the other way, a clamped current,
+        // an open output's initialisation found no slope and stopped.
+        PF.Interfaces.Pin out;
+        PF.Interfaces.Pin ret "the channel's ground point";
+        PF.Interfaces.Pin ref "the device's internal 0 V";
+        input Real set "set voltage [V]";
+        output Real actual "read-back: the output against the reference [V]";
+        parameter Real v_lo = -10 "lowest output [V]";
+        parameter Real v_hi = 10 "highest output [V]";
+        parameter Real R_out = 0.1 "output resistance [ohm] (assumed)";
+        parameter Real I_max = 0.005 "current limit [A] (assumed)";
+        parameter Real R_ret = 0.01 "ground point to the reference [ohm] (assumed)";
+        parameter Real R_limit = 1e6 "slope of the current limit beyond I_max [ohm] (assumed)";
+        Real i "current sourced at out [A]";
+      equation
+        out.v - ref.v = min(max(set, v_lo), v_hi) - R_out * i - R_limit * 0.5 * (i - I_max + sqrt((i - I_max) ^ 2 + 1e-12) - (-i - I_max + sqrt((i + I_max) ^ 2 + 1e-12)));
+        out.i = -i;
+        ret.v - ref.v = R_ret * ret.i;
+        out.i + ret.i + ref.i = 0;
+        actual = out.v - ref.v;
+      end AnalogOutput;
 
       model DigitalOutput "a high-side output from an internal supply, with its return"
         PF.Interfaces.Pin out;
@@ -1239,6 +1320,120 @@ package PF
       out8_actual = do8.actual;
     end EL2008;
 
+    model EL4034 "beckhoff.EL4034: four -10 to +10 V outputs with a common ground"
+      // Beckhoff's page states "a common ground potential" of the outputs,
+      // a load above 5 kOhm, short-circuit proof, and the supply via the
+      // 24 V power contacts (typ. 40 mA). That the ground is the 0 V power
+      // contact is assumed (R_gnd), as is the current limit: the
+      // documentation read states neither.
+      PF.Interfaces.Pin out1;
+      PF.Interfaces.Pin out2;
+      PF.Interfaces.Pin out3;
+      PF.Interfaces.Pin out4;
+      PF.Interfaces.Pin gnd "the outputs' ground points";
+      PF.Interfaces.Pin sup "the +24 V power contact";
+      PF.Interfaces.Pin zero "the 0 V power contact";
+      parameter Real I_max = 0.005 "current limit of an output [A] (assumed)";
+      parameter Real R_gnd = 0.01 "ground points to the 0 V power contact [ohm] (assumed)";
+      parameter Real R_supply = 600 "draw from the power contacts [ohm]: 40 mA at 24 V";
+      input Real out1_set;
+      input Real out2_set;
+      input Real out3_set;
+      input Real out4_set;
+      output Real out1_actual;
+      output Real out2_actual;
+      output Real out3_actual;
+      output Real out4_actual;
+      PF.Electrical.Parts.AnalogOutput ao1(I_max = I_max);
+      PF.Electrical.Parts.AnalogOutput ao2(I_max = I_max);
+      PF.Electrical.Parts.AnalogOutput ao3(I_max = I_max);
+      PF.Electrical.Parts.AnalogOutput ao4(I_max = I_max);
+      PF.Electrical.Load supply(R = R_supply);
+      PF.Electrical.Wire bond(R = R_gnd);
+    equation
+      connect(ao1.out, out1);
+      connect(ao2.out, out2);
+      connect(ao3.out, out3);
+      connect(ao4.out, out4);
+      connect(ao1.ret, gnd);
+      connect(ao2.ret, gnd);
+      connect(ao3.ret, gnd);
+      connect(ao4.ret, gnd);
+      connect(ao1.ref, gnd);
+      connect(ao2.ref, gnd);
+      connect(ao3.ref, gnd);
+      connect(ao4.ref, gnd);
+      connect(gnd, bond.a);
+      connect(bond.b, zero);
+      connect(supply.p, sup);
+      connect(supply.n, zero);
+      ao1.set = out1_set;
+      ao2.set = out2_set;
+      ao3.set = out3_set;
+      ao4.set = out4_set;
+      out1_actual = ao1.actual;
+      out2_actual = ao2.actual;
+      out3_actual = ao3.actual;
+      out4_actual = ao4.actual;
+    end EL4034;
   end Devices;
 
+  package Drives "variable frequency drives: what a drive does, and its control terminals"
+    model Vfd "a drive's function: a reference and a run command to an output frequency, on a ramp"
+      // In no physical network: its power output reaches the motor's `f` by
+      // a trace over the wiring, not by a simulated circuit. The ramp is
+      // the datasheet's acceleration and deceleration times from 0 to
+      // f_max; within it the output follows its target in about 1/k. A
+      // fault (set by hand) drops ready and ramps the output down; a real
+      // drive would let the motor coast.
+      input Real ref "speed reference, 0 to 1";
+      input Real run "1 to run";
+      input Real fault "1 in fault";
+      output Real f "output frequency [Hz]";
+      output Real ready "1 ready to run";
+      parameter Real f_min = 0 "frequency at reference 0 [Hz]";
+      parameter Real f_max = 50 "frequency at reference 1 [Hz]";
+      parameter Real t_acc = 2 "acceleration time, 0 to f_max [s]";
+      parameter Real t_dec = 2 "deceleration time, f_max to 0 [s]";
+      parameter Real k = 20 "how fast the output follows its target within the ramp [1/s] (assumed)";
+      Real f_target "frequency asked for [Hz]";
+    equation
+      ready = if fault > 0.5 then 0 else 1;
+      f_target = if run > 0.5 and fault < 0.5 then f_min + (f_max - f_min) * min(max(ref, 0), 1) else 0;
+      der(f) = max(min(k * (f_target - f), f_max / t_acc), -f_max / t_dec);
+    end Vfd;
+
+    model VfdTerminals "a drive's control terminals: analog reference in, run in, ready relay out"
+      // Coupled to the drive's function by its outputs ref and run and its
+      // input ready.
+      PF.Interfaces.Pin ai "analog input +";
+      PF.Interfaces.Pin agnd "analog input -, its ground";
+      PF.Interfaces.Pin di "run input";
+      PF.Interfaces.Pin dcom "digital inputs' common";
+      PF.Interfaces.Pin ro_com "ready relay, common";
+      PF.Interfaces.Pin ro_no "ready relay, normally open";
+      input Real ready "1 closes the ready relay";
+      output Real ref "speed reference, 0 to 1";
+      output Real run "1 to run";
+      parameter Real R_ai = 100e3 "analog input resistance [ohm] (assumed)";
+      parameter Real v_ref = 10 "analog input voltage of reference 1 [V]";
+      parameter Real R_di = 6000 "run input resistance [ohm] (assumed)";
+      parameter Real threshold = 11 "run input threshold [V]";
+      parameter Real R_on = 0.05 "relay contact closed [ohm] (assumed)";
+      parameter Real G_off = 1e-9 "relay contact open [S]";
+      Real v_ai "voltage on the analog input [V]";
+      Real v_di "voltage on the run input [V]";
+    equation
+      v_ai = ai.v - agnd.v;
+      ai.v - agnd.v = R_ai * ai.i;
+      ai.i + agnd.i = 0;
+      ref = min(max(v_ai / v_ref, 0), 1);
+      v_di = di.v - dcom.v;
+      di.v - dcom.v = R_di * di.i;
+      di.i + dcom.i = 0;
+      run = if v_di > threshold then 1 else 0;
+      ro_com.i = (ro_com.v - ro_no.v) * (if ready > 0.5 then 1 / R_on else G_off);
+      ro_com.i + ro_no.i = 0;
+    end VfdTerminals;
+  end Drives;
 end PF;
