@@ -31,8 +31,9 @@ pub struct Slot {
     /// none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unit: String,
-    /// The value the slot holds when the bus is created.
-    #[serde(default)]
+    /// The value the slot holds when the bus is created. NaN, "nothing yet",
+    /// is written as JSON's `null` and read back as NaN.
+    #[serde(default, deserialize_with = "nan_from_null")]
     pub initial: f64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub doc: String,
@@ -48,4 +49,32 @@ pub enum Kind {
     Bool,
     /// An index into `labels`.
     Enum { labels: Vec<String> },
+}
+
+/// A number, or `null` for NaN: what `serde_json` writes for a non-finite
+/// float, so a layout with a slot that starts as "nothing yet" reads back.
+fn nan_from_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slot_that_starts_as_nan_reads_back() {
+        let slot = Slot {
+            name: "ctl/boom.error".into(),
+            kind: Kind::Real,
+            unit: "mm".into(),
+            initial: f64::NAN,
+            doc: String::new(),
+        };
+        let text = serde_json::to_string(&slot).unwrap();
+        assert!(text.contains("\"initial\":null"), "{text}");
+        let back: Slot = serde_json::from_str(&text).unwrap();
+        assert!(back.initial.is_nan());
+        let none: Slot = serde_json::from_str(r#"{"name": "a"}"#).unwrap();
+        assert_eq!(none.initial, 0.0);
+    }
 }
