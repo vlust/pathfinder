@@ -983,3 +983,112 @@ fn a_field_device_takes_its_circuit_in_one_argument() {
         "pin A1 is given through both",
     );
 }
+
+/// Every catalogue part of the hydraulic arm, made once: each library file
+/// loads, each type takes its circuits, and what a check later relies on is
+/// as the data sheet states it.
+#[test]
+fn the_hydraulic_arms_catalogue_parts_are_typed_from_their_data_sheets() {
+    let graph = build(
+        r#"
+load("@hardware/beckhoff.star", "EL3054", "EL4034", "EL4134", "EL9184")
+load("@hardware/rexroth.star", "R4WREE6_E16", "R900021267", "DBDS6G1X_200", "DBDS6G1X_315", "S6A05", "S8A05",
+     "AZPF_008", "CSH1_63_36", "CSH1_50_28", "CDH1_63_36", "CDH1_50_28", "R900072231")
+load("@hardware/turck.star", "RI360P0_QR24M0_ELIU5X2_H1151")
+load("@hardware/wika.star", "A10_250BAR")
+load("@hardware/hydac.star", "RFM_ON_75_V_C_10_C1")
+load("@hardware/stauff.star", "HOS_2SN_08", "HOS_2SN_10", "HOS_2SN_12", "TUM_12X1_5")
+load("@hardware/siemens.star", "SIMOTICS_1LE1003_1BB22_2AA4", "G120C_6SL3210_1KE18_8UF1", "S3RV2011_4AA10",
+     "S3SU1100_1HB20_1CG0", "S5SY6102_7")
+load("@hardware/eaton.star", "P1_25_EA_SVB")
+load("@hardware/lapp.star", "OLFLEX_CLASSIC_110_CY_4G1_5")
+load("@hardware/phoenix.star", "QUINT4_PS_3AC_24DC_5", "PT_4", "PT_4_PE")
+load("@hardware/electrical.star", "MainsFeed3")
+load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "PINS", "SOCKETS", "KEY_N", "KEY_A",
+     "A_15_19", "A_15_35", "A_17_26", "M85049_69_13N", "M85049_69_15N")
+load("@hardware/milspec.star", "M27500_22SB3T23", "M27500_20SB2T23", "M27500_20SB3T23", "M27500_20SB4T23")
+load("@hardware/interfaces.star", "AnalogOut10V", "DigitalIn24V", "DigitalOut24V", "Loop420", "Sensor420")
+p24 = Net("p24")
+zero = Net("zero")
+boom = AnalogOut10V(out = Net("boom"), ret = zero)
+ao = EL4134("A4", out1 = boom.out, gnd1 = zero)
+yv1 = R4WREE6_E16("YV-1", command = boom, supply = p24, zero = zero)
+c1 = CSH1_63_36("C-1", stroke = mm(400), sensor = Sensor420(supply = p24, zero = zero, signal = Net("zt1")))
+zt3 = RI360P0_QR24M0_ELIU5X2_H1151("ZT-3", sensor = Sensor420(supply = p24, zero = zero, signal = Net("zt3")))
+pt1 = A10_250BAR("PT-1", loop = Loop420(p = p24, n = Net("pt1")))
+f1 = RFM_ON_75_V_C_10_C1("F-1", clogged = DigitalIn24V(feed = p24, sig = Net("clog")))
+u1 = G120C_6SL3210_1KE18_8UF1("U1", reference = AnalogOut10V(out = Net("speed"), ret = zero),
+    run = DigitalOut24V(out = Net("run"), ret = zero), ready = DigitalIn24V(feed = p24, sig = Net("ready")))
+s1 = S3SU1100_1HB20_1CG0("S1", contact = DigitalIn24V(feed = p24, sig = Net("estop")))
+EL3054("A2")
+EL4034("A3")
+EL9184("A5")
+R900021267("X-YV1")
+DBDS6G1X_200("RV-1", setting = bar(190))
+DBDS6G1X_315("RV-2", setting = bar(250))
+h8 = HOS_2SN_08("H-8", length = mm(500))
+h10 = HOS_2SN_10("H-10", length = mm(500))
+h12 = HOS_2SN_12("H-12", length = mm(500))
+t1 = TUM_12X1_5("T-1", length = mm(800))
+S6A05("CV-1", inlet = h8, outlet = h10)
+S8A05("CV-2", inlet = h12, outlet = t1)
+AZPF_008("P-1")
+CSH1_50_28("C-2", stroke = mm(300))
+CDH1_63_36("C-3", stroke = mm(400))
+CDH1_50_28("C-4", stroke = mm(300))
+R900072231("X-C1")
+SIMOTICS_1LE1003_1BB22_2AA4("M1")
+S3RV2011_4AA10("Q1", setting = 11.0)
+S5SY6102_7("F1")
+P1_25_EA_SVB("Q0")
+OLFLEX_CLASSIC_110_CY_4G1_5("W1", length = mm(5000))
+QUINT4_PS_3AC_24DC_5("G1")
+PT_4("X1.1")
+PT_4_PE("X1.PE")
+MainsFeed3("X0")
+D38999("J1", style = JAM_NUT, arrangement = A_15_19, contacts = PINS, key = KEY_A, backshell = M85049_69_15N)
+D38999("J2", style = JAM_NUT, arrangement = A_15_35, contacts = PINS, key = KEY_N, backshell = M85049_69_15N)
+D38999("P3", style = PLUG, arrangement = A_17_26, contacts = SOCKETS, key = KEY_N)
+M27500_22SB3T23("W2", length = mm(1000))
+M27500_20SB2T23("W3", length = mm(1000))
+M27500_20SB3T23("W4", length = mm(1000))
+M27500_20SB4T23("W5", length = mm(1000))
+"#,
+    );
+    let design = &graph.design;
+    // The analog output's channel speaks the interface a valve's command
+    // takes: output 1 against the ground below it.
+    let ao = design.instance("plant/A4").unwrap();
+    assert_eq!(
+        ao.aspects["device"]["channels"]["out1"],
+        json!({"interface": "AnalogOut10V", "fields": {"out": "1", "ret": "2"}})
+    );
+    // The valve's command is D against E, and lands on the output's net.
+    assert_eq!(
+        design.types["rexroth.4WREE6E16-2X_G24K31_A1V"]["circuits"]["command"]["fields"],
+        json!({"out": "face.D", "ret": "face.E"})
+    );
+    assert_eq!(
+        net_of(design, "plant/YV-1:face.D"),
+        net_of(design, "plant/A4:1")
+    );
+    // A three-wire sensor's 0 V is the supply's, its signal its own.
+    assert_eq!(
+        net_of(design, "plant/C-1:face.6"),
+        net_of(design, "plant/ZT-3:face.3")
+    );
+    assert_ne!(
+        net_of(design, "plant/C-1:face.1"),
+        net_of(design, "plant/ZT-3:face.2")
+    );
+    // The drive's GND terminals are one node inside it.
+    let gnd = node_of(design, "plant/U1:2");
+    assert!(gnd.contains(&"plant/U1:13".to_owned()) && gnd.contains(&"plant/U1:28".to_owned()));
+    // The EL9184's front points are the power contacts.
+    assert!(node_of(design, "plant/A5:9").contains(&"plant/A5:0 V".to_owned()));
+    // An arrangement is its figure's: 15-35 is 37 contacts of size 22D.
+    let j2 = (design.ports.iter())
+        .filter(|p| p.id.starts_with("plant/J2:face."))
+        .count();
+    assert_eq!(j2, 37);
+}
