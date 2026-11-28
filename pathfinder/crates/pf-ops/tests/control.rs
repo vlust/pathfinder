@@ -1,0 +1,367 @@
+//! The control participant on a bus, against a toy plant thread: a
+//! cylinder whose position follows its valve command through a first-order
+//! lag, read by a 4–20 mA position transducer. A sequence player commands
+//! the loop through its slots as an experiment would.
+
+use std::path::PathBuf;
+use std::thread;
+use std::time::Duration;
+
+use pf_bus::{Bus, Kind, Layout, Role, Slot};
+use pf_ops::control::{Band, Pid, STATES};
+use pf_ops::{
+    play, run_control, wait_for, Condition, Control, End, Loop, OnFail, PlayOptions, Sequence,
+    SequenceResult, Step, Stop,
+};
+
+const LONG: Duration = Duration::from_secs(20);
+const DT: f64 = 0.01;
+/// The position transducer's span, mm for 4 to 20 mA.
+const SPAN: f64 = 500.0;
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        Scratch(PathBuf::from(format!(
+            "/dev/shm/pf-ops-control-{}-{tag}",
+            std::process::id()
+        )))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn boom(enabled: bool) -> Loop {
+    Loop {
+        name: "boom".into(),
+        doc: "boom position from ZT-1 to YV-1".into(),
+        measure: "sig/ZT-1.actual".into(),
+        unit: "mm".into(),
+        drive: "sig/YV-1.set".into(),
+        output_unit: "V".into(),
+        valid: Some(Band {
+            slot: "ch/K1.in1.actual".into(),
+            low: 0.0036,
+            high: 0.021,
+        }),
+        pid: Pid {
+            kp: 0.05,
+            ti: Some(1.0),
+            td: 0.05,
+            tf: 0.01,
+        },
+        low: -10.0,
+        high: 10.0,
+        rate: Some(200.0),
+        deadband: 0.2,
+        safe: 0.0,
+        pulse: None,
+        setpoint: 300.0,
+        enabled,
+    }
+}
+
+fn real(name: &str, unit: &str, initial: f64) -> Slot {
+    Slot {
+        name: name.into(),
+        kind: Kind::Real,
+        unit: unit.into(),
+        initial,
+        doc: String::new(),
+    }
+}
+
+fn layout(l: &Loop) -> Layout {
+    let mut slots = vec![
+        real("sim/time", "s", 0.0),
+        real("sig/ZT-1.actual", "mm", 0.0),
+        real("ch/K1.in1.actual", "A", 0.004),
+        real("sig/YV-1.set", "V", 0.0),
+    ];
+    slots.extend(l.slots());
+    Layout { slots, ring: 4096 }
+}
+
+/// The plant as the clock: position `x` in mm follows `50 mm/V * u`, less
+/// the valve's 0.2 V deadband, with a lag of 0.3 s. `wire(t)` gives the raw
+/// current to read instead of the transducer's at bus time `t`, a broken
+/// wire. Runs until `stop` or `ticks`.
+fn plant(bus: &Bus, needs: &[&str], ticks: u64, wire: impl Fn(f64) -> Option<f64>, stop: &Stop) {
+    let clock = bus.join("plant", Role::Clock).unwrap();
+    let id = |n: &str| bus.slot(n).unwrap();
+    let (time, zt, raw, yv) = (
+        id("sim/time"),
+        id("sig/ZT-1.actual"),
+        id("ch/K1.in1.actual"),
+        id("sig/YV-1.set"),
+    );
+    let mut x = 50.0;
+    let publish = |k: u64, x: f64| {
+        let t = k as f64 * DT;
+        let ma = wire(t).unwrap_or(0.004 + 0.016 * x / SPAN);
+        clock.write(raw, ma);
+        // The signal is the channel scaled, as signals-up has it.
+        clock.write(zt, (ma - 0.004) / 0.016 * SPAN);
+        clock.write(time, t);
+        assert_eq!(clock.commit(t).unwrap(), k);
+    };
+    publish(1, x);
+    wait_for(bus, needs, LONG).unwrap();
+    let mut k = 1;
+    while k < ticks && !stop.is_stopped() {
+        clock.wait_settled(LONG).unwrap();
+        let u = bus.read(yv).value;
+        let flow = if u.abs() <= 0.2 {
+            0.0
+        } else {
+            u - 0.2 * u.signum()
+        };
+        x += DT / 0.3 * (x_target(flow) - x);
+        k += 1;
+        publish(k, x);
+    }
+}
+
+/// Where a held valve opening takes the cylinder: 50 mm per volt from its
+/// rest at 50 mm, within its stroke.
+fn x_target(flow: f64) -> f64 {
+    (50.0 + 50.0 * flow).clamp(0.0, SPAN)
+}
+
+fn set(slot: &str, value: f64) -> Step {
+    Step::Set {
+        slot: slot.into(),
+        value,
+    }
+}
+
+fn wait(seconds: f64) -> Step {
+    Step::Wait { seconds }
+}
+
+fn expect(name: &str, condition: Condition) -> Step {
+    Step::Expect {
+        name: name.into(),
+        condition,
+        on_fail: OnFail::Continue,
+    }
+}
+
+fn equal(slot: &str, value: f64, tolerance: f64) -> Condition {
+    Condition::Equal {
+        slot: slot.into(),
+        value,
+        tolerance,
+    }
+}
+
+fn state(s: &str) -> f64 {
+    STATES.iter().position(|x| *x == s).unwrap() as f64
+}
+
+/// Runs the loop and `steps` against the plant until the sequence ends;
+/// returns its result, the control's end and every frame.
+fn run(
+    tag: &str,
+    enabled: bool,
+    steps: Vec<Step>,
+    wire: impl Fn(f64) -> Option<f64> + Send + Sync,
+) -> (SequenceResult, End, Vec<Vec<f64>>) {
+    let scratch = Scratch::new(tag);
+    let l = boom(enabled);
+    let bus = Bus::create(&scratch.0, &layout(&l)).unwrap();
+    let table = Control { loops: vec![l] };
+    let seq = Sequence {
+        name: tag.into(),
+        doc: String::new(),
+        steps,
+        finally: vec![],
+    };
+    let stop_plant = Stop::new();
+    let (result, ended) = thread::scope(|s| {
+        let control = s.spawn(|| run_control(&scratch.0, "control", 3, &table, &Stop::new()));
+        let player = s.spawn(|| {
+            let r = play(&scratch.0, &seq, &PlayOptions::default(), &Stop::new()).unwrap();
+            stop_plant.stop();
+            r
+        });
+        plant(&bus, &["control", "sequence"], 3000, wire, &stop_plant);
+        let result = player.join().unwrap();
+        // The clock leaves when `plant` returns its participant.
+        (result, control.join().unwrap().unwrap().ended)
+    });
+    let mut v = vec![0.0; bus.slot_count()];
+    let latest = bus.tick();
+    let frames = (1..=latest)
+        .map(|t| {
+            bus.frame(t, &mut v).unwrap();
+            v.clone()
+        })
+        .collect();
+    (result, ended, frames)
+}
+
+fn closed_loop() -> Vec<Step> {
+    vec![
+        wait(0.5),
+        set("ctl/boom.enable", 1.0),
+        Step::Until {
+            condition: Condition::Within {
+                slot: "sig/ZT-1.actual".into(),
+                low: 299.0,
+                high: 301.0,
+            },
+            timeout: 10.0,
+            on_timeout: pf_ops::OnTimeout::Fail,
+        },
+        Step::Hold {
+            name: "the boom holds 300 mm".into(),
+            condition: Condition::Within {
+                slot: "sig/ZT-1.actual".into(),
+                low: 299.0,
+                high: 301.0,
+            },
+            seconds: 3.0,
+            on_fail: OnFail::Stop,
+        },
+        expect("it runs", equal("ctl/boom.state", state("on"), 0.0)),
+        set("ctl/boom.setpoint", 150.0),
+        wait(0.1),
+        expect(
+            "the working setpoint ramps at 200 mm/s",
+            Condition::Within {
+                slot: "ctl/boom.working".into(),
+                low: 300.0 - 200.0 * 0.1 - 2.5,
+                high: 300.0 - 200.0 * 0.1 + 2.5,
+            },
+        ),
+        Step::Until {
+            condition: Condition::Within {
+                slot: "sig/ZT-1.actual".into(),
+                low: 149.0,
+                high: 151.0,
+            },
+            timeout: 10.0,
+            on_timeout: pf_ops::OnTimeout::Fail,
+        },
+    ]
+}
+
+#[test]
+fn the_loop_closes_on_the_plant_and_two_runs_make_the_same_frames() {
+    let (a, ended, fa) = run("converge-a", false, closed_loop(), |_| None);
+    assert!(a.passed, "{a:#?}");
+    assert_eq!(ended, End::ClockLeft);
+    let (b, _, fb) = run("converge-b", false, closed_loop(), |_| None);
+    assert!(b.passed);
+    // The plant here stops at some tick after the sequence ended (a run
+    // holds it with `sim/run`); up to the sequence's end the runs agree.
+    let end = a.end.unwrap().tick;
+    assert_eq!(end, b.end.unwrap().tick);
+    let (fa, fb) = (&fa[..end as usize], &fb[..end as usize]);
+    // By bits: a slot not yet written is NaN, which equals nothing.
+    let bits = |f: &[Vec<f64>]| -> Vec<Vec<u64>> {
+        f.iter()
+            .map(|v| v.iter().map(|x| x.to_bits()).collect())
+            .collect()
+    };
+    assert!(bits(fa) == bits(fb), "two runs made different frames");
+}
+
+#[test]
+fn enabling_is_bumpless_and_disabling_writes_the_safe_output() {
+    let steps = vec![
+        // In manual, the operator holds the valve a little open.
+        set("sig/YV-1.set", 1.2),
+        wait(1.0),
+        expect(
+            "manual: it follows the drive",
+            equal("ctl/boom.output", 1.2, 0.0),
+        ),
+        expect("and is off", equal("ctl/boom.state", state("off"), 0.0)),
+        set("ctl/boom.setpoint", 0.0),
+        set("ctl/boom.enable", 1.0),
+        // The step after enabling: the output starts where the drive was.
+        wait(0.01),
+        expect("no bump", equal("sig/YV-1.set", 1.2, 1e-9)),
+        wait(3.0),
+        set("ctl/boom.enable", 0.0),
+        wait(0.02),
+        expect("the safe output", equal("sig/YV-1.set", 0.0, 0.0)),
+        expect("off again", equal("ctl/boom.state", state("off"), 0.0)),
+        // Manual again: the operator's command stays.
+        set("sig/YV-1.set", -0.5),
+        wait(0.5),
+        expect(
+            "the drive is the operator's",
+            equal("sig/YV-1.set", -0.5, 0.0),
+        ),
+    ];
+    let (r, _, _) = run("bumpless", false, steps, |_| None);
+    assert!(r.passed, "{r:#?}");
+}
+
+#[test]
+fn a_broken_wire_trips_the_loop_to_safe_until_it_is_enabled_again() {
+    let steps = vec![
+        wait(0.5),
+        set("ctl/boom.enable", 1.0),
+        wait(3.0),
+        expect("running", equal("ctl/boom.state", state("on"), 0.0)),
+        // The wire breaks from 4 s to 5 s.
+        wait(1.0),
+        expect(
+            "tripped low",
+            equal("ctl/boom.state", state("measure_low"), 0.0),
+        ),
+        expect("at the safe output", equal("sig/YV-1.set", 0.0, 0.0)),
+        wait(1.5),
+        expect(
+            "it stays tripped once the wire is mended",
+            equal("ctl/boom.state", state("measure_low"), 0.0),
+        ),
+        set("ctl/boom.enable", 1.0),
+        wait(0.1),
+        expect(
+            "enabled again, it runs",
+            equal("ctl/boom.state", state("on"), 0.0),
+        ),
+        Step::Until {
+            condition: Condition::Within {
+                slot: "sig/ZT-1.actual".into(),
+                low: 299.0,
+                high: 301.0,
+            },
+            timeout: 10.0,
+            on_timeout: pf_ops::OnTimeout::Fail,
+        },
+    ];
+    let wire = |t: f64| (t > 3.9 && t < 5.0).then_some(0.0);
+    let (r, _, _) = run("broken", false, steps, wire);
+    assert!(r.passed, "{r:#?}");
+}
+
+#[test]
+fn a_table_that_does_not_fit_the_bus_is_refused_before_it_joins() {
+    let scratch = Scratch::new("refused");
+    let mut l = boom(false);
+    let _bus = Bus::create(&scratch.0, &layout(&l)).unwrap();
+    l.measure = "sig/ZT-9.actual".into();
+    let e = run_control(
+        &scratch.0,
+        "control",
+        3,
+        &Control { loops: vec![l] },
+        &Stop::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "loop boom: the bus has no slot \"sig/ZT-9.actual\" (the measurement)"
+    );
+}

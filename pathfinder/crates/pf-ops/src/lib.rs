@@ -25,6 +25,7 @@
 //! its [`End`]. A process that wants Ctrl-C to end its loop cleanly takes its
 //! stop from [`Stop::on_signals`].
 
+pub mod control;
 mod map;
 mod pattern;
 mod ready;
@@ -39,6 +40,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+pub use control::{run_control, Control, ControlStats, Loop};
 pub use map::{run_map, MapStats};
 pub use pattern::Pattern;
 pub use ready::wait_for;
@@ -87,6 +89,9 @@ pub enum Error {
         kind: &'static str,
         message: String,
     },
+    /// A control table that cannot run on this bus as written.
+    #[error("loop {name}: {message}")]
+    Control { name: String, message: String },
     /// The participants that had not joined when the wait ran out.
     #[error("waited {waited:?} for {}, which had not joined", missing.join(", "))]
     NotJoined {

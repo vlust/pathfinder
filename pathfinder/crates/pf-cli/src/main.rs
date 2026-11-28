@@ -168,6 +168,19 @@ pub(crate) enum BusCommand {
         /// The rows, a JSON array as io.json and signals.json hold them
         rows: PathBuf,
     },
+    /// Run a table of control loops as one lockstep participant
+    Control {
+        bus: PathBuf,
+        /// The loops, as control.json holds them
+        table: PathBuf,
+        #[arg(long, default_value = "control")]
+        name: String,
+        #[arg(long, default_value = "3")]
+        phase: u8,
+        /// Write what the loops did here as JSON when it ends
+        #[arg(long, value_name = "FILE")]
+        stats: Option<PathBuf>,
+    },
     /// Play a sequence as a lockstep participant; exit 0 only when it passed
     Play {
         bus: PathBuf,

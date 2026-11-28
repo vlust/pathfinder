@@ -18,12 +18,20 @@ impl Pattern {
     }
 
     /// The commands an operator gives: every signal's `.set`, everything done
-    /// by hand under `world/`, and the simulation's run and pace.
+    /// by hand under `world/`, every control loop's setpoint and enable, and
+    /// the simulation's run and pace.
     pub fn commands() -> Vec<Pattern> {
-        ["sig/*.set", "world/*", "sim/run", "sim/pace"]
-            .into_iter()
-            .map(Pattern::new)
-            .collect()
+        [
+            "sig/*.set",
+            "world/*",
+            "ctl/*.setpoint",
+            "ctl/*.enable",
+            "sim/run",
+            "sim/pace",
+        ]
+        .into_iter()
+        .map(Pattern::new)
+        .collect()
     }
 
     pub fn matches(&self, name: &str) -> bool {

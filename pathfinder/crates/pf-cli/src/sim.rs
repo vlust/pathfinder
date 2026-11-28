@@ -9,7 +9,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use pf_bus::{Bus, Role, Row};
-use pf_ops::{PlayOptions, RecordOptions, Sequence, ServeOptions, Stop};
+use pf_ops::{Control, PlayOptions, RecordOptions, Sequence, ServeOptions, Stop};
 use pf_sim::plant::{run_plant, PlantOptions};
 use pf_sim::run::{Part, RunOptions};
 
@@ -182,6 +182,29 @@ pub(crate) fn bus(command: BusCommand) -> Result<ExitCode, Box<dyn Error>> {
                 "map {name}: {} turns, {} writes, {} skipped, {} contested, ended {:?}",
                 stats.turns, stats.writes, stats.skipped, stats.contested, stats.ended
             );
+        }
+        BusCommand::Control {
+            bus,
+            table,
+            name,
+            phase,
+            stats,
+        } => {
+            let table: Control = read(&table)?;
+            let stop = Stop::on_signals()?;
+            let s = pf_ops::run_control(&bus, &name, phase, &table, &stop)?;
+            eprintln!(
+                "control {name}: {} loops, {} turns, {} skipped, {} contested, {} trips, ended {:?}",
+                table.loops.len(),
+                s.turns,
+                s.skipped,
+                s.contested,
+                s.trips,
+                s.ended
+            );
+            if let Some(path) = stats {
+                write_json(&path, &s)?;
+            }
         }
         BusCommand::Play {
             bus,
