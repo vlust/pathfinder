@@ -448,6 +448,53 @@ CheckValve = symbol(
     """,
 )
 
+"""A gas-loaded accumulator; anchor `port`, its oil port below."""
+Accumulator = symbol(
+    "pf.accumulator", size = (96, 120),
+    draw = [{"d": "M 28 28 A 20 20 0 0 1 68 28 L 68 76 A 20 20 0 0 1 28 76 Z", "fill": "surface", "part": "vessel"},
+            "M 28 48 L 68 48",
+            "M 48 18 L 40 34 L 56 34 Z",
+            "M 48 96 L 48 120"],
+    anchors = {"port": (48, 120)},
+    # The oil below the diaphragm rises with the gas compressed; its
+    # pressure beside the port.
+    shows = {"level": {"part": "vessel", "fill": (32, 50, 32, 34)},
+             "pressure": {"at": (56, 112), "anchor": "start"}},
+    doc = """A gas-loaded accumulator, ISO 1219: the capsule, the diaphragm across it, the gas above with its triangle.
+
+    The oil is below the diaphragm, entering at the port; the precharged
+    gas above it is compressed as oil comes in, so the oil it holds rises
+    with the pressure. Volume and precharge are the instance's.
+    """,
+)
+
+"""An accumulator's safety and shut-off block; anchors `P` (the system,
+below), `A` (the accumulator, above) and `T` (the relief's return)."""
+AccumulatorSafetyBlock = symbol(
+    "pf.accumulator.safety-block", size = (128, 112),
+    draw = [_dashed(8, 8, 104, 8), _dashed(104, 8, 104, 104), _dashed(104, 104, 8, 104), _dashed(8, 104, 8, 8),
+            # The shut-off on the line from the system to the accumulator,
+            # worked by hand.
+            "M 40 112 L 40 72",
+            {"d": "M 32 56 L 48 56 L 40 64 Z M 32 72 L 48 72 L 40 64 Z", "fill": "surface", "part": "body"},
+            "M 40 64 L 22 64 M 22 58 L 22 70",
+            "M 40 56 L 40 0",
+            # The relief from the accumulator's side to the return.
+            "M 40 32 L 60 32",
+            {"d": "M 60 20 L 84 20 L 84 44 L 60 44 Z", "fill": "surface"},
+            "M 64 38 L 80 38 M 80 38 L 74 35 M 80 38 L 74 41",
+            "M 66 20 L 69 14 L 75 26 L 78 20",
+            "M 84 32 L 128 32"],
+    anchors = {"P": (40, 112), "A": (40, 0), "T": (128, 32)},
+    doc = """An accumulator's safety block: a shut-off worked by hand and a relief, in one body drawn dashed round.
+
+    The line from the system (P, below) to the accumulator (A, above) passes
+    the shut-off, open in operation; the relief on the accumulator's side
+    returns to tank at T when the pressure reaches its setting. The setting
+    is the instance's.
+    """,
+)
+
 """A filter; anchors `inlet` and `outlet`."""
 Filter = symbol(
     "pf.filter", size = (96, 64),
@@ -610,6 +657,49 @@ LoopSource3 = symbol(
 
     Unlike a two-wire loop, the sensor is powered on its own pair and sources
     its signal current into the input, which returns it to the 0 V.
+    """,
+)
+
+"""The four-wire signal side of a sensor that sources its own 4-20 mA and
+returns it on a signal ground of its own: anchors `supply`, `zero`,
+`signal` and `ground`."""
+LoopSource4 = symbol(
+    "pf.loop.4wire", size = (104, 72),
+    draw = ["M 0 16 L 36 16", "M 0 56 L 36 56", "M 68 24 L 104 24", "M 68 48 L 104 48",
+            {"d": "M 32 36 A 20 20 0 1 0 72 36 A 20 20 0 1 0 32 36", "fill": "surface"},
+            "M 42 44 L 62 28", "M 62 28 L 54 30", "M 62 28 L 58 35"],
+    anchors = {"supply": (0, 16), "zero": (0, 56), "signal": (104, 24), "ground": (104, 48)},
+    shows = {"reading": {"at": (52, 72)}},
+    doc = """A sensor's four-wire signal side: supply and 0 V in, a 4-20 mA current out and its own return.
+
+    As a three-wire sensor it is powered on its own pair; its signal current
+    comes back on a signal ground of its own, so the supply's current does
+    not flow in the measuring loop.
+    """,
+)
+
+"""The electronics on a proportional valve: anchors `supply`, `zero` and
+`pe` on the left, the command pair `command` and `reference` and the actual
+value pair `actual` and `actual_ref` on the right."""
+ValveElectronics = symbol(
+    "pf.valve.electronics", size = (168, 128),
+    draw = [{"d": "M 28 12 L 140 12 L 140 108 L 28 108 Z", "fill": "surface", "part": "body"},
+            "M 0 28 L 28 28", "M 0 52 L 28 52", "M 0 92 L 28 92",
+            "M 140 28 L 168 28", "M 140 52 L 168 52", "M 140 76 L 168 76", "M 140 100 L 168 100",
+            # A differential amplifier driving the solenoids, and the spool
+            # it positions under it.
+            "M 60 28 L 60 76 L 96 52 Z", "M 96 52 L 112 52", "M 112 40 L 124 40 L 124 64 L 112 64 Z",
+            "M 68 92 L 116 92",
+            {"d": "M 89 86 L 95 86 L 95 98 L 89 98 Z", "fill": "ink", "part": "spool"}],
+    anchors = {"supply": (0, 28), "zero": (0, 52), "pe": (0, 92),
+               "command": (168, 28), "reference": (168, 52), "actual": (168, 76), "actual_ref": (168, 100)},
+    shows = {"spool": {"part": "spool", "travel": 20, "at": (92, 124)}},
+    doc = """A proportional valve's on-board electronics: supplied on the left, commanded on the right.
+
+    The amplifier takes the difference of the command and its reference and
+    drives the solenoids, which position the spool drawn below it; the
+    actual value pair reports where the spool is. The supply and its 0 V,
+    and the housing's earth, enter on the left.
     """,
 )
 

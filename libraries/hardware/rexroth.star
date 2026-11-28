@@ -34,7 +34,8 @@ load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins"
 load("@pf/sim.star", "Behaviour", "Command", "Measure", "Model", "V", "attribute", "from_medium", "lpm", "s")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 load("@pf/terminations.star", "Bare")
-load("@pf/symbols.star", "CheckValve", "Cylinder", "LoopSource3", "ProportionalValve43", "Pump", "ReliefValve")
+load("@pf/symbols.star", "CheckValve", "Cylinder", "LoopSource4", "ProportionalValve43", "Pump", "ReliefValve",
+     "ValveElectronics")
 load("@hardware/interfaces.star", "AnalogOut10V", "Sensor420")
 
 def _media(uuid):
@@ -116,7 +117,9 @@ R4WREE6_E16 = ComponentType("rexroth.4WREE6E16-2X_G24K31_A1V",
     # Its four ports are the ISO 4401-03 face it is bolted on a subplate or a
     # manifold by: joined by mounting, with no pipe.
     construction = ["P", "T", "A", "B"],
-    symbol = {"fluidic": ProportionalValve43},
+    symbol = {"fluidic": ProportionalValve43,
+              "electrical": ValveElectronics(supply = "face.A", zero = "face.B", pe = "face.PE", command = "face.D",
+                                             reference = "face.E", actual = "face.F", actual_ref = "face.C")},
     # RE 29061's numbers, above; what it does not state is assumed here and
     # says so. The rated flow is per land at half the valve's 10 bar. The
     # time constant is a third of the 0 to 100 % step read off the curve.
@@ -389,7 +392,8 @@ def _cylinder(series, bore, rod):
         }
         extra = {"mating": _m16_face("receptacle", "male"),
                  "symbol": {"fluidic": Cylinder, "mechanical": Cylinder,
-                            "electrical": LoopSource3(supply = "face.5", zero = "face.6", signal = "face.1")}}
+                            "electrical": LoopSource4(supply = "face.5", zero = "face.6", signal = "face.1",
+                                                          ground = "face.2")}}
     # The fluid side is the bore and rod and the instance's stroke; the oil
     # the line's medium. The mechanical side is the force between the eyes,
     # its eye-to-eye length retracted XO (clevis bolt to the rod's thread
