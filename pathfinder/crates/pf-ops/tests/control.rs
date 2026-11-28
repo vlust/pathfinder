@@ -10,8 +10,8 @@ use std::time::Duration;
 use pf_bus::{Bus, Kind, Layout, Role, Slot};
 use pf_ops::control::{Band, Pid, STATES};
 use pf_ops::{
-    play, run_control, wait_for, Condition, Control, End, Loop, OnFail, PlayOptions, Sequence,
-    SequenceResult, Step, Stop,
+    play, run_control, serve, wait_for, Condition, Control, End, Loop, OnFail, PlayOptions,
+    Sequence, SequenceResult, ServeOptions, Step, Stop,
 };
 
 const LONG: Duration = Duration::from_secs(20);
@@ -364,4 +364,159 @@ fn a_table_that_does_not_fit_the_bus_is_refused_before_it_joins() {
         e.to_string(),
         "loop boom: the bus has no slot \"sig/ZT-9.actual\" (the measurement)"
     );
+}
+
+/// One HTTP exchange: the status and the body as JSON.
+fn http(addr: std::net::SocketAddr, request: &str) -> (u16, serde_json::Value) {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.write_all(request.as_bytes()).unwrap();
+    let mut text = String::new();
+    s.read_to_string(&mut text).unwrap();
+    let status = text.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let body = text.split_once("\r\n\r\n").unwrap().1;
+    (status, serde_json::from_str(body).unwrap())
+}
+
+fn post(
+    addr: std::net::SocketAddr,
+    path: &str,
+    body: &str,
+    extra: &str,
+) -> (u16, serde_json::Value) {
+    http(
+        addr,
+        &format!(
+            "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    )
+}
+
+#[test]
+fn the_gateway_lists_the_loops_and_commands_their_setpoint_and_enable() {
+    let scratch = Scratch::new("gateway");
+    let bus = Bus::create(&scratch.0, &layout(&boom(false))).unwrap();
+    let stop = Stop::new();
+    let options = ServeOptions {
+        address: "127.0.0.1:0".into(),
+        ..ServeOptions::default()
+    };
+    let server = serve(&scratch.0, &options, &stop).unwrap();
+    let addr = server.addr();
+
+    let (status, list) = http(addr, "GET /live/loops HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert_eq!(status, 200);
+    let loops = list["loops"].as_array().unwrap();
+    assert_eq!(loops.len(), 1);
+    let boom = &loops[0];
+    assert_eq!(boom["name"], "boom");
+    assert_eq!(boom["state"], "off");
+    assert_eq!(boom["fields"]["setpoint"]["value"], 300.0);
+    assert_eq!(boom["fields"]["setpoint"]["unit"], "mm");
+    assert_eq!(boom["fields"]["output"]["unit"], "V");
+    assert_eq!(
+        boom["fields"]["output"]["value"],
+        serde_json::Value::Null,
+        "nothing yet"
+    );
+    for field in pf_ops::control::FIELDS {
+        let f = &boom["fields"][field];
+        assert_eq!(f["slot"], format!("ctl/boom.{field}"));
+        let index = f["index"].as_u64().unwrap() as usize;
+        assert_eq!(bus.layout().slots[index].name, format!("ctl/boom.{field}"));
+    }
+
+    let (status, answer) = post(
+        addr,
+        "/live/loops/boom",
+        r#"{"setpoint": 120.5, "enable": true}"#,
+        "",
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["wrote"]["ctl/boom.setpoint"], 120.5);
+    assert_eq!(answer["wrote"]["ctl/boom.enable"], 1.0);
+    let read = |n: &str| bus.read(bus.slot(n).unwrap());
+    assert_eq!(read("ctl/boom.setpoint").value, 120.5);
+    assert_eq!(read("ctl/boom.enable").value, 1.0);
+    let operator = bus
+        .participants()
+        .into_iter()
+        .find(|p| p.name == "operator")
+        .unwrap();
+    assert_eq!(
+        read("ctl/boom.enable").source,
+        operator.id,
+        "written as the operator"
+    );
+
+    let (status, answer) = post(addr, "/live/loops/boom", r#"{"enable": false}"#, "");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(read("ctl/boom.enable").value, 0.0);
+    // The generic write takes a loop's commands too.
+    let (status, _) = post(
+        addr,
+        "/live/write",
+        r#"{"slot": "ctl/boom.setpoint", "value": 10}"#,
+        "",
+    );
+    assert_eq!(status, 200);
+    assert_eq!(read("ctl/boom.setpoint").value, 10.0);
+
+    let refused = [
+        (
+            "/live/loops/stick",
+            r#"{"setpoint": 1}"#,
+            "",
+            404,
+            "no loop \"stick\"; it has boom",
+        ),
+        (
+            "/live/loops/boom",
+            r#"{}"#,
+            "",
+            400,
+            "its setpoint, its enable or both",
+        ),
+        (
+            "/live/loops/boom",
+            r#"{"setpoint": "high"}"#,
+            "",
+            400,
+            "is a finite number",
+        ),
+        (
+            "/live/loops/boom",
+            r#"{"enable": 1}"#,
+            "",
+            400,
+            "is true or false",
+        ),
+        (
+            "/live/loops/boom",
+            r#"{"setpoint": 1}"#,
+            "Origin: http://evil.example\r\n",
+            403,
+            "is refused",
+        ),
+        (
+            "/live/write",
+            r#"{"slot": "ctl/boom.output", "value": 1}"#,
+            "",
+            403,
+            "not writable",
+        ),
+    ];
+    for (path, body, extra, want, says) in refused {
+        let (status, answer) = post(addr, path, body, extra);
+        assert_eq!(status, want, "{path} {body}: {answer}");
+        assert!(answer["error"].as_str().unwrap().contains(says), "{answer}");
+    }
+    assert_eq!(
+        read("ctl/boom.setpoint").value,
+        10.0,
+        "no refused command was written"
+    );
+    stop.stop();
+    server.join();
 }

@@ -45,6 +45,18 @@
 //!   loopback.
 //! - `GET /live/participants`: `[{"id", "name", "pid", "role", "phase"?,
 //!   "acked"}]`.
+//! - `GET /live/loops`: the control loops the bus has, found by their
+//!   `ctl/<name>.setpoint` slots: `{"tick", "loops": [{"name", "state",
+//!   "fields": {"setpoint": {"slot", "index", "unit", "value", "doc"},
+//!   ...}}]}`, every field of [`FIELDS`](crate::control::FIELDS) the bus has,
+//!   `state` as its label. It reads the bus alone, so it serves the loops of
+//!   a simulated run and of a real controller alike.
+//! - `POST /live/loops/<name>` with `{"setpoint": 300}`, `{"enable": true}`
+//!   or both: writes the loop's commanded slots as the operator, in that
+//!   order, and answers `{"loop", "wrote": {slot: value}, "tick"}`. An
+//!   unknown loop is 404, a body with neither or with a value that is not a
+//!   finite number (a bool for `enable`) 400, a slot no writable pattern
+//!   matches 403; the content type and origin are checked as for a write.
 //!
 //! Every other `GET` is a static file from the root directory, `/` being
 //! `index.html`; a path that leaves the directory, or names a hidden file, is
@@ -359,6 +371,10 @@ fn answer(mut stream: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
         ("/live/history", true) => history(&mut stream, ctx, &req),
         ("/live/stream", true) => stream_events(stream, ctx, &req),
         ("/live/write", false) if req.method == "POST" => write(&mut stream, ctx, &req),
+        ("/live/loops", true) => respond_json(&mut stream, 200, &loops(&ctx.live.get().bus)),
+        (p, false) if req.method == "POST" && p.starts_with("/live/loops/") => {
+            command_loop(&mut stream, ctx, &req, &p["/live/loops/".len()..])
+        }
         (p, _) if p.starts_with("/live/") => error(
             &mut stream,
             405,
@@ -519,29 +535,153 @@ fn history(stream: &mut TcpStream, ctx: &Ctx, req: &Request) -> std::io::Result<
     respond(stream, 200, "application/json", out.as_bytes(), false)
 }
 
-fn write(stream: &mut TcpStream, ctx: &Ctx, req: &Request) -> std::io::Result<()> {
+/// A command's JSON body, once its content type and origin are checked;
+/// `Err` holds the status and message to answer with.
+fn command_body(ctx: &Ctx, req: &Request) -> std::result::Result<Value, (u16, String)> {
     let ctype = req.headers.get("content-type").map(String::as_str);
     if !ctype.is_some_and(|c| c.starts_with("application/json")) {
-        return error(
-            stream,
+        return Err((
             415,
             "a write is a JSON body with Content-Type: application/json".into(),
-        );
+        ));
     }
     if let Some(origin) = req.headers.get("origin") {
         let host = req.headers.get("host").cloned().unwrap_or_default();
         let ours = [format!("http://{host}"), format!("http://{}", ctx.addr)];
         if !ours.contains(origin) {
+            return Err((403, format!("a write from origin {origin:?} is refused")));
+        }
+    }
+    serde_json::from_slice(&req.body).map_err(|e| (400, format!("the body is not JSON: {e}")))
+}
+
+/// The loops on `bus`, by their `ctl/<name>.setpoint` slots, in layout
+/// order.
+fn loop_names(bus: &Bus) -> Vec<String> {
+    bus.slots()
+        .filter_map(|(_, n)| n.strip_prefix("ctl/")?.strip_suffix(".setpoint"))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn loops(bus: &Bus) -> Value {
+    let layout = &bus.layout().slots;
+    let list: Vec<Value> = loop_names(bus)
+        .into_iter()
+        .map(|name| {
+            let mut fields = serde_json::Map::new();
+            let mut state = Value::Null;
+            for field in crate::control::FIELDS {
+                let slot = format!("ctl/{name}.{field}");
+                let Some(id) = bus.slot(&slot) else { continue };
+                let s = &layout[id.index()];
+                let v = bus.read(id).value;
+                if let pf_bus::Kind::Enum { labels } = &s.kind {
+                    state = labels.get(v as usize).map_or(Value::Null, |l| json!(l));
+                }
+                fields.insert(
+                    field.to_owned(),
+                    json!({
+                        "slot": slot,
+                        "index": id.index(),
+                        "unit": s.unit,
+                        "value": if v.is_finite() { json!(v) } else { Value::Null },
+                        "doc": s.doc,
+                    }),
+                );
+            }
+            json!({ "name": name, "state": state, "fields": fields })
+        })
+        .collect();
+    json!({ "tick": bus.tick(), "loops": list })
+}
+
+fn command_loop(
+    stream: &mut TcpStream,
+    ctx: &Ctx,
+    req: &Request,
+    name: &str,
+) -> std::io::Result<()> {
+    let body = match command_body(ctx, req) {
+        Ok(v) => v,
+        Err((status, message)) => return error(stream, status, message),
+    };
+    let joined = ctx.live.get();
+    let bus = &joined.bus;
+    if !loop_names(bus).iter().any(|n| n == name) {
+        return respond_json(
+            stream,
+            404,
+            &json!({
+                "error": format!("the bus has no loop {name:?}; it has {}", loop_names(bus).join(", ")),
+                "loop": name,
+            }),
+        );
+    }
+    let mut writes = Vec::new();
+    match body.get("setpoint") {
+        None => {}
+        Some(v) => match v.as_f64().filter(|v| v.is_finite()) {
+            Some(x) => writes.push((format!("ctl/{name}.setpoint"), x)),
+            None => {
+                return error(
+                    stream,
+                    400,
+                    format!("loop {name}'s setpoint is a finite number, not {v}"),
+                )
+            }
+        },
+    }
+    match body.get("enable") {
+        None => {}
+        Some(Value::Bool(b)) => {
+            writes.push((format!("ctl/{name}.enable"), f64::from(u8::from(*b))))
+        }
+        Some(v) => {
+            return error(
+                stream,
+                400,
+                format!("loop {name}'s enable is true or false, not {v}"),
+            )
+        }
+    }
+    if writes.is_empty() {
+        return error(
+            stream,
+            400,
+            format!("a command to loop {name} gives its setpoint, its enable or both"),
+        );
+    }
+    let mut ids = Vec::new();
+    for (slot, _) in &writes {
+        let Some(id) = bus.slot(slot) else {
+            return error(stream, 404, format!("the bus has no slot {slot:?}"));
+        };
+        if !Pattern::any(&ctx.writable, slot) {
             return error(
                 stream,
                 403,
-                format!("a write from origin {origin:?} is refused"),
+                format!("slot {slot:?} is not writable from the operator screen"),
             );
         }
+        ids.push(id);
     }
-    let body: Value = match serde_json::from_slice(&req.body) {
+    let mut wrote = serde_json::Map::new();
+    for ((slot, value), id) in writes.iter().zip(ids) {
+        joined.operator.write(id, *value);
+        wrote.insert(slot.clone(), json!(value));
+    }
+    respond_json(
+        stream,
+        200,
+        &json!({ "loop": name, "wrote": wrote, "tick": bus.tick() }),
+    )
+}
+
+fn write(stream: &mut TcpStream, ctx: &Ctx, req: &Request) -> std::io::Result<()> {
+    let body = match command_body(ctx, req) {
         Ok(v) => v,
-        Err(e) => return error(stream, 400, format!("the body is not JSON: {e}")),
+        Err((status, message)) => return error(stream, status, message),
     };
     let Some(slot) = body.get("slot").and_then(Value::as_str) else {
         return error(stream, 400, "the body needs \"slot\", a string".into());
