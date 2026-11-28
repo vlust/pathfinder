@@ -21,11 +21,12 @@ hosts, which the type says.
 - SIRIUS ACT 3SU1 emergency stop: system manual 06/2016, A5E03457306020A.
 - 5SY6102-7 miniature circuit breaker: Siemens data sheet of 27 Feb 2019.
 """
-load("@pf/components.star", "Attribute", "ComponentType", "Pin", "Pins")
+load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins")
+load("@pf/sim.star", "Behaviour", "Command", "Drive", "Feed", "Fed", "Model", "Status", "V", "attribute", "kW")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@pf/symbols.star", "ContactNC", "Motor3", "drive")
-load("@hardware/interfaces.star", "AnalogOut10V", "DigitalIn24V", "DigitalOut24V")
+load("@hardware/interfaces.star", "AnalogOut10V", "DigitalIn24V", "DigitalOut24V", "ThreePhase")
 
 _D81 = "https://cache.industry.siemens.com/dl/files/197/109749197/att_955119/v1/simotics-gp-sd-xp-dp-catalogue-d-81-1-en-2018.pdf"
 _G120C = "https://cache.industry.siemens.com/dl/files/317/109751317/att_931919/v1/G120C_op_instr_0917_en-US.pdf"
@@ -64,7 +65,20 @@ SIMOTICS_1LE1003_1BB22_2AA4 = ComponentType("siemens.1LE1003-1BB22-2AA4",
     pins = {"U1": Pin("U1", doc = "phase U, to L1 for clockwise rotation seen on the shaft end"),
             "V1": Pin("V1", doc = "phase V, to L2"),
             "W1": Pin("W1", doc = "phase W, to L3"),
-            "PE": Pin("PE", doc = "protective earth in the terminal box; the catalogue states no marking, PE is IEC 60445's")},
+            "PE": Pin("PE", doc = "protective earth in the terminal box; the catalogue states no marking, PE is IEC 60445's"),
+            "winding": Pins(ThreePhase, u = "U1", v = "V1", w = "W1",
+                doc = "the stator winding, linked in star at 400 V: what a drive's output feeds")},
+    mounts = {"shaft": Mount("shaft", doc = "the drive end shaft, coupled to what it turns")},
+    # D 81.1 page 2/14, the 4 kW 112 M row. The torque-speed curve is not
+    # stated as numbers: the class's quasi-steady curve through the rated
+    # point and the breakdown torque. Its winding is fed by a trace of the
+    # wiring from a drive (Feed and Fed), not simulated as three phases.
+    model = Model(
+        mechanical = Behaviour("PF.Mechanical.InductionMotor", ports = {"shaft": "shaft"},
+            params = {"P_n": kW(4), "U_n": V(400), "I_n": 7.9, "f_n": 50, "n_n": 1460, "cos_phi_n": 0.82,
+                      "eta_n": 0.886, "T_b_ratio": 3.7, "pole_pairs": 2, "J": 0.017},
+            inputs = ["f"], show = {"speed": "n", "power": "P_el"}),
+        circuits = {"winding": Fed("f")}),
     landing = {p: _MOTOR_TERMINAL for p in ["U1", "V1", "W1", "PE"]},
     symbol = {"electrical": Motor3},
     part = Part(kind = "motor", manufacturer = "Siemens", mpn = "1LE1003-1BB22-2AA4", series = "SIMOTICS GP",
@@ -154,7 +168,31 @@ G120C_6SL3210_1KE18_8UF1 = ComponentType("siemens.6SL3210-1KE18-8UF1",
             "run": Pins(DigitalOut24V, out = "5", ret = "69",
                 doc = "ON/OFF1 on DI 0, its reference DI COM1 on the controller's 0 V"),
             "ready": Pins(DigitalIn24V, feed = "20", sig = "19",
-                doc = "the DO 0 relay's normally open contact, COM 20 to NO 19; it reports what p0730 connects")},
+                doc = "the DO 0 relay's normally open contact, COM 20 to NO 19; it reports what p0730 connects"),
+            "motor": Pins(ThreePhase, u = "U2", v = "V2", w = "W2", doc = "the motor output, 0 V to 0.95 x line")},
+    attributes = {
+        "ramp_up": Attribute(float, default = 10.0, doc = "p1120, ramp-up time to the maximum speed, s (factory 10 s)"),
+        "ramp_down": Attribute(float, default = 10.0, doc = "p1121, ramp-down time from the maximum speed, s (factory 10 s)"),
+        "f_max": Attribute(float, default = 50.0,
+            doc = "the output frequency at full reference, Hz: p1082 is 1500 rpm, 50 Hz on a 4-pole motor"),
+    },
+    # What the drive does is its function: a ramp to the frequency its
+    # reference asks, ready unless in fault. Its control terminals are its
+    # electrical side, simulated at the depths that simulate wiring; its
+    # power output is traced to the motor (Feed), never simulated.
+    model = Model(
+        function = Behaviour("PF.Drives.Vfd",
+            params = {"f_max": attribute("f_max"), "t_acc": attribute("ramp_up"), "t_dec": attribute("ramp_down")},
+            inputs = ["ref", "run"], outputs = ["f", "ready"], show = {"frequency": "f"}),
+        electrical = Behaviour("PF.Drives.VfdTerminals",
+            ports = {"ai": "3", "agnd": "4", "di": "5", "dcom": "69", "ro_com": "20", "ro_no": "19"},
+            # AI 0's input resistance is our arithmetic from its 0.1 mA at
+            # 10 V; DI 0's from its 2.7 to 4.7 mA at 24 V, the middle; the
+            # relay's contact resistance is not stated, assumed.
+            params = {"R_ai": 100e3, "v_ref": V(10), "R_di": 6500, "threshold": V(11), "R_on": 0.05},
+            inputs = ["ready"], outputs = ["ref", "run"]),
+        circuits = {"reference": Command("ref", lo = 0, hi = 1, v_lo = V(0), v_hi = V(10)),
+                    "run": Drive("run"), "ready": Status("ready"), "motor": Feed("f")}),
     nets = [{"name": "GND", "ports": ["2", "13", "28"]}],
     landing = {m: _unstated(_G120C) for m in ["L1", "L2", "L3", "PE", "U2", "V2", "W2", "R1", "R2"] +
                [n for n, _, _ in _CONTROL]},

@@ -11,7 +11,8 @@ Read 28 Nov 2026. The analog version in the brief, RI360P0-QR24M0-ELIU5X2-
 H1181, is on no Turck page; the one Turck publishes is -H1151, ID 1590908,
 typed here.
 """
-load("@pf/components.star", "ComponentType", "Pin", "Pins")
+load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins")
+load("@pf/sim.star", "Behaviour", "Measure", "Model", "attribute")
 load("@pf/symbols.star", "LoopSource3")
 load("@hardware/interfaces.star", "Sensor420")
 load("@hardware/m12.star", "m12_face")
@@ -38,6 +39,19 @@ RI360P0_QR24M0_ELIU5X2_H1151 = ComponentType("turck.RI360P0-QR24M0-ELIU5X2-H1151
         "sensor": Pins(Sensor420, supply = "face.1", zero = "face.3", signal = "face.2",
             doc = "supplied on 1 and 3, its 4-20 mA sourced on 2 and returned through 3"),
     },
+    mounts = {"housing": Mount("housing", doc = "the sensor's body, on the joint's fixed side"),
+              "shaft": Mount("shaft", doc = "the positioning element, on the side that turns")},
+    attributes = {"taught_zero": Attribute(deg, default = deg(0),
+        doc = "the joint's angle, shaft from housing, at which it reads 0: where it was taught")},
+    # 0 to 360° over 4 to 20 mA, its factory range. Its own draw is under
+    # 50 mA (stated as a bound): 1200 Ohm, 20 mA, assumed.
+    model = Model(
+        mechanical = Behaviour("PF.Mechanical.AngleSensor", ports = {"a": "housing", "b": "shaft"},
+            params = {"offset": attribute("taught_zero")}, outputs = ["angle"], show = {"angle": "angle"}),
+        electrical = Behaviour("PF.Electrical.CurrentOutputSensor",
+            ports = {"sup": "face.1", "zero": "face.3", "sig": "face.2"},
+            params = {"lo": deg(0), "hi": deg(360), "R_own": 1200}, inputs = {"pv": "angle"}),
+        circuits = {"sensor": Measure("angle", lo = deg(0), hi = deg(360))}),
     mating = _FACE["mating"],
     symbol = {"electrical": LoopSource3(supply = "face.1", zero = "face.3", signal = "face.2")},
     part = Part(kind = "angle-sensor", manufacturer = "Turck", mpn = "1590908",

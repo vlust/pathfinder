@@ -10,6 +10,7 @@ mainstream industrial transmitter for it, with an M12 connector.
 Read 28 Nov 2026 from data sheet PE 81.60, 02/2026.
 """
 load("@pf/components.star", "ComponentType", "Pin", "Pins")
+load("@pf/sim.star", "Behaviour", "Measure", "Model")
 load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
 load("@hardware/m12.star", "m12_face")
@@ -32,6 +33,14 @@ A10_250BAR = ComponentType("wika.A-10-250bar",
         "loop": Pins(Loop420, p = "face.1", n = "face.3", doc = "the 4 to 20 mA loop: 1 U+, 3 U-"),
     },
     ports = ["process"],
+    # Gauge, 0 to 250 bar over 4 to 20 mA; settling under 1 ms, which the
+    # class's sensing volume (5 ms) is slower than: its default, assumed.
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.PressureTransmitter", ports = {"process": "process"},
+            outputs = ["pv"], show = {"pressure": "process.p"}),
+        electrical = Behaviour("PF.Electrical.LoopTransmitter", ports = {"p": "face.1", "n": "face.3"},
+            params = {"lo": bar(0), "hi": bar(250)}, inputs = ["pv"]),
+        circuits = {"loop": Measure("pv", lo = bar(0), hi = bar(250))}),
     mating = _FACE["mating"],
     symbol = {"fluidic": Transmitter, "electrical": LoopSource},
     part = Part(kind = "pressure-transmitter", manufacturer = "WIKA", series = "A-10", range = "0 to 250 bar gauge",

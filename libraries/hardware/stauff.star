@@ -5,6 +5,9 @@ Why these: a hydraulic line is built of steel tube where it is fixed and
 hose where it moves, across the arm's joints. A line's type has to carry
 what a hose is chosen and checked by: its bore, its working pressure and
 its bend radius. STAUFF publishes all three per size. Read 28 Nov 2026.
+The bore and the working pressure are attributes too, defaulting to the
+catalogue's, so a simulation reads a line's bore from it as it reads a
+tube's DN.
 
 - Hose to EN 853 2SN / SAE 100R2AT, two steel braids, -40 to +100 °C:
   STAUFF Hose brochure 01/2022, page 57; the same values in Semperit's
@@ -22,7 +25,9 @@ _TUBE = "https://html-assets.stauff.com/htmlcatalog/2.4/8/"
 
 def _hose(dn, code, item, bore, od, wp, burst, bend):
     return ConductorType("stauff." + code, domain = Line,
-        attributes = {"length": Attribute(mm, required = True, doc = "the hose's length between its fittings")},
+        attributes = {"length": Attribute(mm, required = True, doc = "the hose's length between its fittings"),
+                      "bore": Attribute(mm, default = mm(bore), doc = "inside diameter, the catalogue's"),
+                      "pn": Attribute(bar, default = bar(wp), doc = "working pressure, the catalogue's")},
         part = Part(kind = "hydraulic-hose", manufacturer = "STAUFF", mpn = item, designation = code,
             standard = "EN 853 2SN / SAE 100R2AT", dn = DN(dn), bore = mm(bore), outside = mm(od),
             working_pressure = bar(wp), burst_pressure = bar(burst), bend_radius = mm(bend),
@@ -45,7 +50,9 @@ HOS_2SN_12 = _hose(12, "HOS-2SN-12-A-STM", "2020000246", 13.0, 21.3, 275, 1100, 
 """Precision steel tube 12 x 1.5, EN 10305-4, E235+N, zinc plated: bore 9
 mm, 352 bar working."""
 TUM_12X1_5 = ConductorType("stauff.TUM-12x1.5", domain = Line,
-    attributes = {"length": Attribute(mm, required = True, doc = "the tube's cut length")},
+    attributes = {"length": Attribute(mm, required = True, doc = "the tube's cut length"),
+                  "bore": Attribute(mm, default = mm(9), doc = "inside diameter, 12 less two 1.5 mm walls"),
+                  "pn": Attribute(bar, default = bar(352), doc = "working pressure straight, the catalogue's")},
     part = Part(kind = "hydraulic-tube", manufacturer = "STAUFF", mpn = "2030033114",
         designation = "TUM-12x1.5-L6-W66/01-S01", standard = "EN 10305-4", material = "E235+N",
         outside = mm(12), wall = mm(1.5), bore = mm(9), working_pressure = bar(352), burst_pressure = bar(1120),

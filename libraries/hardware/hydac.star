@@ -5,6 +5,7 @@ the standard way a power unit tells its controller to change the element;
 the Hydac RFM is a mainstream one whose sheet gives the indicator's
 switching pressure and electrical data. Read 28 Nov 2026.
 """
+load("@pf/sim.star", "Behaviour", "Model", "Status", "from_medium", "lpm")
 load("@pf/components.star", "ComponentType", "Pin", "Pins", "Port")
 load("@pf/specs.star", "Mating", "face_id")
 load("@pf/symbols.star", "ContactNO", "FilterWithIndicator")
@@ -43,6 +44,19 @@ RFM_ON_75_V_C_10_C1 = ComponentType("hydac.RFM-ON-75-V-C-10-C1.X",
         cavities = _TERMINALS, mates_with = [face_id(EN175301_803, "plug")],
         correspondence = {t: t for t in _TERMINALS}, gender = "male", arrangement = "2+PE (3 terminals)",
         source = _VMF),
+    # The sheet's numbers above; the element's drop at 40 l/min is its
+    # gradient times that flow at 30 mm²/s (the class scales it linearly).
+    # The bypass once open is the class's default, assumed. The indicator
+    # is a Status: the model says when it switches, and its contact closes 1
+    # to 3, read off the symbol.
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.Filter", ports = {"a": "in", "b": "out"},
+            params = {"Q_rated": lpm(40), "dp_clean": bar(40 * 7.31e-3), "dp_switch": bar(2.0),
+                      "dp_bypass": bar(3.0), "rho": from_medium("rho")},
+            outputs = ["clogged"], show = {"flow": "Q"}),
+        electrical = Behaviour("PF.Electrical.Contact", ports = {"a": "face.1", "b": "face.3"},
+            inputs = {"closed": "clogged"}),
+        circuits = {"clogged": Status("clogged")}),
     symbol = {"fluidic": FilterWithIndicator(inlet = "in", outlet = "out"),
               "electrical": ContactNO(a = "face.1", b = "face.3")},
     part = Part(kind = "return-line-filter", manufacturer = "Hydac", designation = "RFM ON 75 V C 10 C 1.X",

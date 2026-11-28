@@ -274,6 +274,11 @@ EL4034 = _terminal("EL4034", "analog-output-terminal",
     device = Device(channels = {"out%d" % n: Channel(AnalogOut10V, out = o, ret = g)
                                 for n, o, g in [(1, "1", "2"), (2, "5", "6"), (3, "3", "4"), (4, "7", "8")]}),
     nets = [{"name": "gnd", "ports": ["2", "4", "6", "8"]}],
+    # PF.Devices.EL4034 bonds the grounds to the 0 V power contact through a
+    # small resistance: assumed, as above; the point assignment is
+    # infosys's table above, the bonding is not read from any page.
+    model = Model(electrical = Behaviour("PF.Devices.EL4034", ports = {
+        "out1": "1", "out2": "5", "out3": "3", "out4": "7", "gnd": "2", "sup": "+24 V", "zero": "0 V"})),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el-ed4xxx-analog-output/el4034.html",
     doc = """4-channel analog output, -10 to +10 V, 12 bit, single-ended, in a 12 mm housing.
 
@@ -309,6 +314,10 @@ EL4134 = _terminal("EL4134", "analog-output-terminal",
     device = Device(channels = {"out%d" % n: Channel(AnalogOut10V, out = o, ret = g)
                                 for n, o, g in [(1, "1", "2"), (2, "5", "6"), (3, "3", "4"), (4, "7", "8")]}),
     nets = [{"name": "gnd", "ports": ["2", "4", "6", "8"]}],
+    # E-bus powered and isolated from the field: PF.Devices.EL4134, whose
+    # ground is bonded to nothing; its current limit is assumed.
+    model = Model(electrical = Behaviour("PF.Devices.EL4134", ports = {
+        "out1": "1", "out2": "5", "out3": "3", "out4": "7", "gnd": "2"})),
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el-ed4xxx-analog-output/el4134.html",
     doc = """4-channel analog output, -10 to +10 V, 16 bit, single-ended, simultaneous, in a 12 mm housing.
 

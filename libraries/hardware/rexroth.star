@@ -30,7 +30,8 @@ The ports are the markings the sheets give, P, A, B and T on the
 directional valve; where a sheet's drawing names a port and its text does
 not, the type says so.
 """
-load("@pf/components.star", "Attribute", "ComponentType", "Pin", "Pins", "Port")
+load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins", "Port")
+load("@pf/sim.star", "Behaviour", "Command", "Measure", "Model", "V", "attribute", "from_medium", "lpm", "s")
 load("@pf/specs.star", "Landing", "Mating", "face_id")
 load("@pf/symbols.star", "CheckValve", "Cylinder", "LoopSource3", "ProportionalValve43", "Pump", "ReliefValve")
 load("@hardware/interfaces.star", "AnalogOut10V", "Sensor420")
@@ -112,6 +113,24 @@ R4WREE6_E16 = ComponentType("rexroth.4WREE6E16-2X_G24K31_A1V",
              "B": Port("B", doc = "consumer B, at most 315 bar"), "T": Port("T", doc = "tank, at most 210 bar")},
     mating = _VALVE_FACE["mating"],
     symbol = {"fluidic": ProportionalValve43},
+    # RE 29061's numbers, above; what it does not state is assumed here and
+    # says so. The rated flow is per land at half the valve's 10 bar. The
+    # time constant is a third of the 0 to 100 % step read off the curve.
+    # The electrical side is its command input only: the amplifier's 24 V
+    # draw is not stated as a number, so no load stands for it.
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.ProportionalValve43", ports = {"P": "P", "T": "T", "A": "A", "B": "B"},
+            params = {"Q_nom": lpm(16), "dp_nom": bar(5), "tau": s(0.01),
+                      # Not stated: the overlap of spool E ("sufficient
+                      # positive overlap") and its leakage. Assumed.
+                      "overlap": 0.05, "Q_leak": lpm(0.1), "p_leak": bar(100),
+                      "rho": from_medium("rho")},
+            inputs = ["command"], show = {"spool": "x"}),
+        electrical = Behaviour("PF.Electrical.CommandInput", ports = {"p": "face.D", "n": "face.E"},
+            # Re > 50 kOhm: the bound the sheet states, taken as the value.
+            params = {"R_in": 50e3, "v_lo": V(-10), "v_hi": V(10), "lo": -1, "hi": 1},
+            outputs = ["command"]),
+        circuits = {"command": Command("command", lo = -1, hi = 1)}),
     part = Part(kind = "proportional-directional-valve", manufacturer = "Bosch Rexroth",
         mpn = "R900920567", designation = "4WREE 6 E16-2X/G24K31/A1V", size = "NG6",
         porting = "ISO 4401-03-02-0-05", spool = "E", rated_flow = "16 l/min at 10 bar",
@@ -183,6 +202,12 @@ def _dbds(rating, mpn):
             rating = bar(rating), max_flow = "50 l/min", weight = "1.5 kg", datasheet = _DBDS),
         part_attributes = {"setting": "setting"},
         symbol = ReliefValve,
+        # The setting is the instance's; 50 l/min the product page's
+        # maximum flow. The pressure rise over it is a graph only: assumed.
+        model = Model(fluidic = Behaviour("PF.Fluid.ReliefValve", ports = {"P": "P", "T": "T"},
+            params = {"p_crack": attribute("setting"), "Q_rated": lpm(50), "dp_override": bar(15),
+                      "rho": from_medium("rho")},
+            show = {"flow": "Q"})),
         datasheet = _DBDS,
         doc = """Pressure relief valve, direct operated, size 6, threaded body G 1/4, set up to %d bar.
 
@@ -213,6 +238,13 @@ def _check(size, mpn, thread, flow):
             designation = "S%dA05-1X/450J3" % size, size = "NG%d" % size, cracking = bar(0.5),
             max_pressure = bar(450), max_flow = flow, port_thread = thread, datasheet = _S),
         symbol = CheckValve,
+        # Cracking 0.5 bar and the maximum flow are stated; the drop over
+        # cracking at that flow is a graph only, assumed 3 bar. "Leak-free"
+        # is the class's default leakage, which is next to none.
+        model = Model(fluidic = Behaviour("PF.Fluid.CheckValve", ports = {"a": "in", "b": "out"},
+            params = {"p_crack": bar(0.5), "Q_rated": lpm(18 if size == 6 else 36), "dp_rated": bar(3),
+                      "rho": from_medium("rho")},
+            show = {"flow": "Q"})),
         datasheet = _S,
         doc = """Check valve, inline, size %d, %s, cracking at 0.5 bar, at most 450 bar and %s.
 
@@ -249,6 +281,17 @@ tapered shaft 1:5, rectangular flange ⌀80 mm, square flange ports."""
 AZPF_008 = ComponentType("rexroth.AZPF-11-008RCB20MB",
     ports = {"S": Port("S", doc = "suction, square flange 20/40 mm, 0.7 to 3 bar absolute"),
              "P": Port("P", doc = "pressure, square flange 15/35 mm, M6, at most 250 bar continuous")},
+    mounts = {"shaft": Mount("shaft", doc = "the drive shaft, tapered 1:5, coupled to the motor's")},
+    # 8 cm³ is stated; the efficiencies are not (formulas and curves only):
+    # 0.93 and 0.88 are assumed, typical of a gear pump near its rated
+    # point. The rotating group's inertia is not stated either: assumed.
+    model = Model(
+        fluidic = Behaviour("PF.Fluid.Pump", ports = {"inlet": "S", "outlet": "P"},
+            params = {"displacement": 8e-6, "eta_v": 0.93, "eta_hm": 0.88, "p_rated": bar(180),
+                      "n_rated": 1450, "rho": from_medium("rho")},
+            inputs = ["w"], outputs = ["tau"], show = {"flow": "Q", "power": "P_hyd"}),
+        mechanical = Behaviour("PF.Mechanical.PumpShaft", ports = {"shaft": "shaft"},
+            params = {"J": 0.002}, inputs = ["tau"], outputs = ["w"], show = {"speed": "w"})),
     symbol = Pump(inlet = "S", outlet = "P"),
     part = Part(kind = "gear-pump", manufacturer = "Bosch Rexroth", mpn = "0510425009",
         designation = "AZPF-11-008RCB20MB", displacement = "8 cm3", rotation = "clockwise",
@@ -325,13 +368,43 @@ def _cylinder(series, bore, rod):
         }
         extra = {"mating": _m16_face("receptacle", "male"),
                  "symbol": {"fluidic": Cylinder, "electrical": LoopSource3(supply = "face.5", zero = "face.6", signal = "face.1")}}
+    # The fluid side is the bore and rod and the instance's stroke; the oil
+    # the line's medium. The mechanical side is the force between the eyes,
+    # its eye-to-eye length retracted the instance's: RE 17332 states it per
+    # mounting and rod end (XC plus the swivel head), which was not read.
+    # Friction is not stated as a number: the class's defaults, assumed.
+    # Dead volumes are not stated: the class's defaults, assumed.
+    behaviours = {
+        "fluidic": Behaviour("PF.Fluid.Cylinder", ports = {"A": "A", "B": "B"},
+            params = {"bore": bore * 1e-3, "rod": rod * 1e-3, "stroke": attribute("stroke"),
+                      "K": from_medium("K"), "rho": from_medium("rho")},
+            inputs = ["s", "v"], outputs = ["F"], show = {"force": "F", "pressure": "pA"}),
+        "mechanical": Behaviour("PF.Mechanical.LinearActuator", ports = {"a": "cap", "b": "rod"},
+            params = {"L_retracted": attribute("retracted"), "stroke": attribute("stroke")},
+            inputs = ["F"], outputs = ["s", "v"], show = {"stroke": "s", "speed": "v"}),
+    }
+    circuits = {}
+    if sensed:
+        # The measuring system: 4 to 20 mA over the stroke (RE 17332). Its
+        # own draw, under 3.25 W, is not stated in mA: assumed 1200 Ohm at
+        # 24 V, 20 mA; its headroom is assumed too.
+        behaviours["electrical"] = Behaviour("PF.Electrical.CurrentOutputSensor",
+            ports = {"sup": "face.5", "zero": "face.6", "sig": "face.1"},
+            params = {"lo": 0, "hi": attribute("stroke"), "R_own": 1200},
+            inputs = {"pv": "s"})
+        circuits = {"sensor": Measure("s", lo = 0, hi = attribute("stroke"))}
     return ComponentType("rexroth.%sMP5_%d_%d" % (series, bore, rod),
         pins = pins,
+        mounts = {"cap": Mount("cap", doc = "the base's self-aligning clevis, MP5, bolt %s mm" % d["bolt"].value),
+                  "rod": Mount("rod", doc = "the swivel head on the rod, CGAK, thread %s" % d["rod_thread"])},
+        model = Model(circuits = circuits, **behaviours),
         ports = {"A": Port("A", doc = "cap side, %s; oil here extends the rod over %s cm²" % (d["port"], d["A1"])),
                  "B": Port("B", doc = "rod side, %s; oil here retracts it over %s cm²" % (d["port"], d["A3"]))},
         attributes = {"stroke": Attribute(mm, required = True,
             doc = "the stroke ordered, up to 2000 mm%s" % (
-                (", %s mm with the measuring system" % d["sensor_stroke"].value) if sensed else ""))},
+                (", %s mm with the measuring system" % d["sensor_stroke"].value) if sensed else "")),
+            "retracted": Attribute(mm, doc = "eye-to-eye length retracted, clevis bolt to swivel head bolt: " +
+                "RE 17332 states it per mounting as XC plus the swivel head; not read here, so a simulation needs the instance's")},
         part = Part(kind = "hydraulic-cylinder", manufacturer = "Bosch Rexroth", series = series,
             designation = code, standard = "ISO 6022", nominal_pressure = bar(250), bore = mm(bore), rod = mm(rod),
             piston_area = "%s cm2" % d["A1"], annulus_area = "%s cm2" % d["A3"], port_thread = d["port"],

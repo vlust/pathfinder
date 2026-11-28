@@ -20,3 +20,8 @@ AnalogOut10V = interface(out = Net, ret = Net)
 """A three-wire 4-20 mA sensor: its +24 V supply, its 0 V, and the signal
 current it sources into an input, which returns through the 0 V."""
 Sensor420 = interface(supply = Net, zero = Net, signal = Net)
+"""Three-phase power: the three line conductors, U, V and W. A drive's motor
+terminals put it out (`Feed`) and a motor's winding takes it (`Fed`); the
+compile traces it phase by phase along the wiring and never simulates the
+waveform."""
+ThreePhase = interface(u = Net, v = Net, w = Net)
