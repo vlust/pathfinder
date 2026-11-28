@@ -23,17 +23,20 @@ use serde_json::Value;
 
 use crate::{policies, Lock, WiringError};
 
-/// Stranding as a landing's forms name it: a stranded conductor is finished
-/// as a fine-stranded one is.
+/// A conductor's stranding, as its type states it.
 fn stranding(conductor: &Conductor) -> Option<&str> {
-    match conductor
+    conductor
         .attributes
         .get("stranding")
-        .and_then(Value::as_str)?
-    {
-        "stranded" => Some("fine"),
-        other => Some(other),
-    }
+        .and_then(Value::as_str)
+}
+
+/// Whether a form for `form`'s stranding takes a conductor of `conductor`'s:
+/// its own, and a stranded conductor where a form is for fine-stranded ones
+/// only, since it is finished as one is. A form for stranded conductors
+/// (a screw terminal "for solid or stranded") does not take fine ones.
+fn strands_fit(form: &str, conductor: Option<&str>) -> bool {
+    conductor == Some(form) || (form == "fine" && conductor == Some("stranded"))
 }
 
 /// A form in words, as a finding names it: `ferrule, fine, 0.25–2.5 mm2`.
@@ -63,7 +66,8 @@ fn choose(landing: &Landing, group: &[&Conductor]) -> Result<(String, Vec<Value>
     let takes = |form: &pf_aspects::Form| {
         let count = form.conductors.unwrap_or(1) as usize;
         count == group.len()
-            && (form.stranding.as_deref()).is_none_or(|s| strands.iter().all(|t| *t == Some(s)))
+            && (form.stranding.as_deref())
+                .is_none_or(|s| strands.iter().all(|t| strands_fit(s, *t)))
             && (form.gauge.is_empty()
                 || size
                     .as_ref()

@@ -142,6 +142,7 @@ const BUILT_IN: [pf_aspects::AssemblyKind; 3] = [
 ];
 
 /// The open check: a net inside an assembly is built when its connections,
+/// in a domain where something builds them,
 /// together with ports that touch without a conductor, join all its ports;
 /// one that is not is a finding on the net, naming the parts not joined.
 /// Each assembly builds the part of a net inside it: the ports whose
@@ -176,6 +177,11 @@ pub fn open(
     };
     let mut on: BTreeMap<(&str, String), Vec<&str>> = BTreeMap::new();
     for port in &design.ports {
+        // A domain nothing builds a connection in, mechanics, has no net
+        // to be open: a fixing is the parts bolted on it.
+        if pf_aspects::words(&port.domain).built.is_none() {
+            continue;
+        }
         if let Some(assembly) = builds(&port.instance) {
             on.entry((port.net.as_str(), assembly))
                 .or_default()

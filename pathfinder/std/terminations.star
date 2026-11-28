@@ -113,3 +113,10 @@ def Lug(part, gauge = []):
 conductor goes into a push-in clamp. `Bare(w1.a1)`.
 """
 Bare = Termination("bare", doc = "Nothing on the end, on purpose: stripped and landed as it is.")
+
+"""Two conductors under one clamp, each stripped and landed as it is: what a
+terminal rated for two conductors takes, as a motor starter protector's
+line terminal takes the feed from the main switch and the next branch's,
+`L1 = TwoBare(w104, w107)`. The two ends are one net. A port takes it only
+where its landing states two conductors."""
+TwoBare = Termination("bare", takes = 2, doc = "Two conductors under one clamp, each stripped and landed as it is.")
