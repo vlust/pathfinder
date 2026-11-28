@@ -120,6 +120,55 @@ const CASES: &[Case] = &[
         inputs: &[("tau", 1.0)],
         alone: true,
     },
+    Case {
+        class: "PF.Fluid.Reservoir",
+        modifiers: "",
+        connectors: &[("suction", Fluid), ("ret", Fluid), ("drain", Fluid)],
+        inputs: &[],
+        alone: true,
+    },
+    Case {
+        class: "PF.Fluid.Pump",
+        modifiers: "",
+        connectors: &[("inlet", Fluid), ("outlet", Fluid)],
+        inputs: &[("w", 150.0)],
+        alone: false,
+    },
+    Case {
+        class: "PF.Fluid.ReliefValve",
+        modifiers: "",
+        connectors: &[("P", Fluid), ("T", Fluid)],
+        inputs: &[],
+        alone: false,
+    },
+    Case {
+        class: "PF.Fluid.CheckValve",
+        modifiers: "",
+        connectors: &[("a", Fluid), ("b", Fluid)],
+        inputs: &[],
+        alone: false,
+    },
+    Case {
+        class: "PF.Fluid.Filter",
+        modifiers: "",
+        connectors: &[("a", Fluid), ("b", Fluid)],
+        inputs: &[("fouling", 0.5)],
+        alone: false,
+    },
+    Case {
+        class: "PF.Fluid.ProportionalValve43",
+        modifiers: "",
+        connectors: &[("P", Fluid), ("T", Fluid), ("A", Fluid), ("B", Fluid)],
+        inputs: &[("command", 0.5)],
+        alone: false,
+    },
+    Case {
+        class: "PF.Fluid.Cylinder",
+        modifiers: "",
+        connectors: &[("A", Fluid), ("B", Fluid)],
+        inputs: &[("s", 0.2), ("v", 0.0)],
+        alone: false,
+    },
 ];
 
 /// `case`'s class with `open` left unconnected (`None`: all of them), the

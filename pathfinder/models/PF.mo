@@ -164,11 +164,14 @@ package PF
     model PressureTransmitter "a pressure transmitter's process side: gauge pressure out"
       // A sensing volume behind a small restriction, so the transmitter is
       // well posed with its process port open, and reads with a lag of a few
-      // milliseconds.
+      // milliseconds. Its compliance, G * tau, is that of a few cubic
+      // millimetres of oil: at 1e-6 kg/s/Pa it took 0.1 kg of oil at
+      // 200 bar, eight times a cylinder chamber's own compliance, and made
+      // the hydraulics soft.
       PF.Interfaces.Fluid process;
       output Real pv "gauge pressure [Pa]";
       parameter Real p_ref = 101325 "reference of a gauge reading [Pa]";
-      parameter Real G = 1e-6 "restriction to the sensing volume [kg/s/Pa]";
+      parameter Real G = 1e-9 "restriction to the sensing volume [kg/s/Pa]";
       parameter Real tau = 0.005 "time constant of the sensing volume [s]";
       Real p_s(start = p_ref) "pressure in the sensing volume [Pa]";
     equation
@@ -176,6 +179,204 @@ package PF
       G * tau * der(p_s) = process.m;
       pv = p_s - p_ref;
     end PressureTransmitter;
+
+    model Reservoir "an atmospheric oil tank: its oil volume, the head at its outlets"
+      PF.Interfaces.Fluid suction "the pump's suction line";
+      PF.Interfaces.Fluid ret "the return line";
+      PF.Interfaces.Fluid drain "a drain or leak line";
+      parameter Real V = 0.1 "tank volume [m3]";
+      parameter Real V0 = 0.07 "oil volume at the start [m3] (assumed)";
+      parameter Real area = 0.25 "footprint, the oil surface [m2]";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real p_amb = 101325 "ambient pressure [Pa]";
+      parameter Real g = 9.81 "gravity [m/s2]";
+      Real V_oil(start = V0) "oil volume [m3]";
+      Real level "oil volume over tank volume, 0 to 1";
+      Real p "pressure at the bottom [Pa]";
+    equation
+      rho * der(V_oil) = suction.m + ret.m + drain.m;
+      level = V_oil / V;
+      p = p_amb + rho * g * max(V_oil, 0) / area;
+      suction.p = p;
+      ret.p = p;
+      drain.p = p;
+    end Reservoir;
+
+    model Pump "a fixed displacement pump's fluid side: flow from its speed, torque from its pressure"
+      // The volumetric loss is a leak from outlet to inlet in proportion to
+      // the pressure rise, sized so the rated point loses 1 - eta_v; the
+      // torque is that of the displacement at the pressure rise over the
+      // hydromechanical efficiency. No flow ripple.
+      PF.Interfaces.Fluid inlet;
+      PF.Interfaces.Fluid outlet;
+      input Real w "shaft speed [rad/s]";
+      output Real tau "torque the pumping takes [N.m]";
+      parameter Real displacement = 16e-6 "geometric displacement per revolution [m3]";
+      parameter Real eta_v = 0.93 "volumetric efficiency at the rated point";
+      parameter Real eta_hm = 0.88 "hydromechanical efficiency";
+      parameter Real p_rated = 200e5 "pressure rise of the rated point [Pa]";
+      parameter Real n_rated = 1500 "speed of the rated point [rpm]";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real G_leak = (1 - eta_v) * displacement * n_rated / 60 / p_rated "internal leakage [m3/s/Pa]";
+      Real dp "pressure rise [Pa]";
+      Real Q "delivered flow [m3/s]";
+      Real P_hyd "hydraulic power delivered [W]";
+    equation
+      dp = outlet.p - inlet.p;
+      Q = displacement * w / (2 * 3.141592653589793) - G_leak * dp;
+      outlet.m = -rho * Q;
+      inlet.m = rho * Q;
+      tau = displacement * dp / (2 * 3.141592653589793 * eta_hm);
+      P_hyd = Q * dp;
+    end Pump;
+
+    model ReliefValve "a direct-acting relief valve: shut below its cracking pressure, opening above"
+      // Flow rises linearly above cracking to the rated flow at the
+      // cracking pressure plus the override, with a smoothed knee.
+      PF.Interfaces.Fluid P "inlet";
+      PF.Interfaces.Fluid T "to tank";
+      parameter Real p_crack = 180e5 "cracking pressure, difference P to T [Pa]";
+      parameter Real dp_override = 15e5 "pressure rise over cracking at the rated flow [Pa] (assumed)";
+      parameter Real Q_rated = 40 / 60000 "rated flow [m3/s]";
+      parameter Real G_leak = 1e-14 "leakage when shut [m3/s/Pa] (assumed)";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real dp_knee = 1e5 "width of the knee at cracking [Pa] (assumed)";
+      Real dp "pressure difference P to T [Pa]";
+      Real Q "flow P to T [m3/s]";
+    equation
+      dp = P.p - T.p;
+      Q = Q_rated / dp_override * 0.5 * (dp - p_crack + sqrt((dp - p_crack) ^ 2 + dp_knee * dp_knee)) + G_leak * dp;
+      P.m = rho * Q;
+      T.m = -rho * Q;
+    end ReliefValve;
+
+    model CheckValve "a check valve: flow a to b above its cracking pressure, none back"
+      PF.Interfaces.Fluid a "inlet";
+      PF.Interfaces.Fluid b "outlet";
+      parameter Real p_crack = 0.5e5 "cracking pressure [Pa]";
+      parameter Real Q_rated = 40 / 60000 "rated flow [m3/s]";
+      parameter Real dp_rated = 3e5 "pressure drop over cracking at the rated flow [Pa]";
+      parameter Real G_leak = 1e-14 "back leakage [m3/s/Pa] (assumed)";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real dp_knee = 0.2e5 "width of the knee at cracking [Pa] (assumed)";
+      Real dp "pressure difference a to b [Pa]";
+      Real Q "flow a to b [m3/s]";
+    equation
+      dp = a.p - b.p;
+      Q = Q_rated / dp_rated * 0.5 * (dp - p_crack + sqrt((dp - p_crack) ^ 2 + dp_knee * dp_knee)) + G_leak * dp;
+      a.m = rho * Q;
+      b.m = -rho * Q;
+    end CheckValve;
+
+    model Filter "a filter element with its bypass valve and a clogging indicator"
+      // The element's drop is linear in the flow, rated at Q_rated; fouling
+      // (0 clean, 1 blocked: ten times the drop, assumed) is set by hand.
+      // The bypass opens at dp_bypass; the indicator closes at dp_switch.
+      PF.Interfaces.Fluid a "inlet";
+      PF.Interfaces.Fluid b "outlet";
+      input Real fouling "0 clean, 1 blocked";
+      output Real clogged "1 while the drop is above the indicator's setting";
+      parameter Real Q_rated = 40 / 60000 "rated flow [m3/s]";
+      parameter Real dp_clean = 0.3e5 "clean element's drop at the rated flow [Pa] (assumed)";
+      parameter Real dp_switch = 2.2e5 "indicator setting [Pa]";
+      parameter Real dp_bypass = 3e5 "bypass opening pressure [Pa]";
+      parameter Real G_bypass = 40 / 60000 / 0.5e5 "bypass conductance once open [m3/s/Pa] (assumed)";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      Real dp "pressure difference a to b [Pa]";
+      Real Q "flow a to b [m3/s]";
+    equation
+      dp = a.p - b.p;
+      Q = Q_rated / dp_clean * dp / (1 + 9 * min(max(fouling, 0), 1)) + G_bypass * 0.5 * (dp - dp_bypass + sqrt((dp - dp_bypass) ^ 2 + 1e8));
+      a.m = rho * Q;
+      b.m = -rho * Q;
+      clogged = if dp > dp_switch then 1 else 0;
+    end Filter;
+
+    model ProportionalValve43 "a 4/3 proportional directional valve, closed centre: P, T, A, B and a spool"
+      // command +1 opens P to A and B to T, -1 P to B and A to T. The spool
+      // follows its command with a first-order lag; each land's flow is the
+      // orifice law from the rated flow at the rated drop per land, with the
+      // overlap as dead band, linear below dp_lin. Every land leaks.
+      PF.Interfaces.Fluid P;
+      PF.Interfaces.Fluid T;
+      PF.Interfaces.Fluid A;
+      PF.Interfaces.Fluid B;
+      input Real command "spool command, -1 to 1";
+      parameter Real Q_nom = 20 / 60000 "rated flow fully open, at dp_nom per land [m3/s]";
+      parameter Real dp_nom = 35e5 "pressure drop per land of the rated flow [Pa]";
+      parameter Real overlap = 0.05 "spool overlap, a fraction of its travel (assumed)";
+      parameter Real tau = 0.03 "spool time constant [s]";
+      parameter Real Q_leak = 0.1 / 60000 "leakage P to T at p_leak [m3/s]";
+      parameter Real p_leak = 100e5 "pressure of the stated leakage [Pa]";
+      parameter Real dp_lin = 1e4 "drop below which a land's flow is linear [Pa]";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real k = Q_nom / sqrt(dp_nom) "flow coefficient of a land fully open [m3/s/Pa^0.5]";
+      parameter Real G = Q_leak / p_leak "leakage of a land [m3/s/Pa]";
+      Real x(start = 0) "spool position, -1 to 1";
+      Real open_a "opening P to A and B to T, 0 to 1";
+      Real open_b "opening P to B and A to T, 0 to 1";
+      Real Q_pa "flow P to A [m3/s]";
+      Real Q_pb "flow P to B [m3/s]";
+      Real Q_at "flow A to T [m3/s]";
+      Real Q_bt "flow B to T [m3/s]";
+    equation
+      tau * der(x) = min(max(command, -1), 1) - x;
+      open_a = max(x - overlap, 0) / (1 - overlap);
+      open_b = max(-x - overlap, 0) / (1 - overlap);
+      Q_pa = (k * open_a / sqrt(sqrt((P.p - A.p) ^ 2 + dp_lin * dp_lin)) + G) * (P.p - A.p);
+      Q_pb = (k * open_b / sqrt(sqrt((P.p - B.p) ^ 2 + dp_lin * dp_lin)) + G) * (P.p - B.p);
+      Q_at = (k * open_b / sqrt(sqrt((A.p - T.p) ^ 2 + dp_lin * dp_lin)) + G) * (A.p - T.p);
+      Q_bt = (k * open_a / sqrt(sqrt((B.p - T.p) ^ 2 + dp_lin * dp_lin)) + G) * (B.p - T.p);
+      P.m = rho * (Q_pa + Q_pb);
+      T.m = -rho * (Q_at + Q_bt);
+      A.m = rho * (Q_at - Q_pa);
+      B.m = rho * (Q_bt - Q_pb);
+    end ProportionalValve43;
+
+    model Cylinder "a double-acting cylinder's fluid side: two chambers of compressible oil"
+      // Chamber A is the cap side, B the rod side. Each chamber's pressure
+      // integrates its inflow less the volume the piston sweeps, at the
+      // oil's bulk modulus (hose and barrel elasticity are not in it). The
+      // rod side's outer face is at ambient. Entrained air softens the oil
+      // at low pressure, so a chamber drawn on stays at a positive absolute
+      // pressure instead of going below vacuum: without it, a boom sinking
+      // with the pump off drew its rod side to -10 bar. Gas release and
+      // vapour cavitation are not modelled; no piston seal leakage unless
+      // stated.
+      PF.Interfaces.Fluid A "cap side port";
+      PF.Interfaces.Fluid B "rod side port";
+      input Real s "stroke [m]";
+      input Real v "stroke velocity, extending [m/s]";
+      output Real F "hydraulic force, extending [N]";
+      parameter Real bore = 0.08 "piston diameter [m]";
+      parameter Real rod = 0.045 "rod diameter [m]";
+      parameter Real stroke = 0.5 "stroke [m]";
+      parameter Real V_dead_A = 0.2e-3 "cap side volume at zero stroke, port and hose fitting [m3] (assumed)";
+      parameter Real V_dead_B = 0.2e-3 "rod side volume at full stroke [m3] (assumed)";
+      parameter Real K = 1.4e9 "bulk modulus of the oil [Pa]";
+      parameter Real p_air = 1e5 "pressure at which entrained air halves the bulk modulus [Pa] (assumed)";
+      parameter Real G_seal = 0 "piston seal leakage A to B [m3/s/Pa]";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real p_amb = 101325 "ambient pressure [Pa]";
+      parameter Real pA0 = 101325 "cap side pressure at the start [Pa]";
+      parameter Real pB0 = 101325 "rod side pressure at the start [Pa]";
+      parameter Real area_A = 3.141592653589793 / 4 * bore * bore "cap side area [m2]";
+      parameter Real area_B = 3.141592653589793 / 4 * (bore * bore - rod * rod) "rod side area [m2]";
+      Real pA(start = pA0) "cap side pressure [Pa]";
+      Real pB(start = pB0) "rod side pressure [Pa]";
+      Real K_A "effective bulk modulus, cap side [Pa]";
+      Real K_B "effective bulk modulus, rod side [Pa]";
+      Real Q_seal "leak A to B [m3/s]";
+    equation
+      Q_seal = G_seal * (pA - pB);
+      K_A = K * max(pA, 1e3) ^ 2 / (max(pA, 1e3) ^ 2 + p_air * p_air);
+      K_B = K * max(pB, 1e3) ^ 2 / (max(pB, 1e3) ^ 2 + p_air * p_air);
+      (V_dead_A + area_A * max(s, 0)) * der(pA) = K_A * (A.m / rho - Q_seal - area_A * v);
+      (V_dead_B + area_B * max(stroke - s, 0)) * der(pB) = K_B * (B.m / rho + Q_seal + area_B * v);
+      A.p = pA;
+      B.p = pB;
+      F = pA * area_A - pB * area_B - p_amb * (area_A - area_B);
+    end Cylinder;
 
     model Pt100Probe "an RTD probe's well side: the element's temperature out"
       // The element follows the well with a first-order lag, through a small
