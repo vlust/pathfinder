@@ -223,6 +223,7 @@ fn view_slots(
     view: &View,
     bus: &Bus,
     measured: &BTreeMap<String, (bool, [f64; 2])>,
+    densities: &BTreeMap<String, f64>,
 ) -> BTreeMap<String, ViewSlot> {
     let mut named: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for instance in view.instances.values() {
@@ -237,6 +238,9 @@ fn view_slots(
         named.entry(&port.potential).or_insert(None);
         if let Some(flow) = &port.flow {
             named.entry(flow).or_insert(None);
+        }
+        for slot in port.values.values() {
+            named.entry(slot).or_insert(None);
         }
     }
     for slot in view.nodes.values() {
@@ -288,6 +292,9 @@ fn view_slots(
                 quantity: quantity.to_owned(),
                 reference,
                 range,
+                density: (quantity == "mass flow")
+                    .then(|| densities.get(name).copied())
+                    .flatten(),
             },
         );
     }
@@ -1334,6 +1341,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
     let mut bus = Bus::default();
     let mut view = View::default();
     let mut report_lines: BTreeMap<usize, Line> = BTreeMap::new();
+    let mut stroke_ranges: BTreeMap<String, [f64; 2]> = BTreeMap::new();
     for (i, p) in placed.iter().enumerate() {
         if !p.simulated || (p.domain == Domain::Electrical && !electrical) {
             continue;
@@ -1403,6 +1411,13 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 slot: slot.clone(),
                 gain: 1.0,
             });
+            // A stroke is shown against the stroke its part has, so a
+            // drawing can say how far out the rod is.
+            if role == "stroke" {
+                if let Some(stroke) = values[i].get("stroke").filter(|s| **s > 0.0) {
+                    stroke_ranges.insert(slot.clone(), [0.0, *stroke]);
+                }
+            }
             view_instance.show.insert(role.clone(), slot);
         }
         // Every input is bound: by the other domain of the part, by a
@@ -1505,17 +1520,27 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
         let mut params = values[i].clone();
         params.extend(pose_modifiers.get(&i).cloned().unwrap_or_default());
-        let frames = p
+        let drawn: BTreeMap<String, ViewFrame> = p
             .behaviour
             .ports
             .iter()
             .filter(|(c, _)| p.class.connectors[*c] == Connector::Frame)
             .map(|(c, m)| {
+                let port = format!("{}:{m}", p.path);
+                // Where the solve put the fixing it is on, so a screen can
+                // draw the start pose before the first frame, and a sheet
+                // with no run at all.
+                let start = frames
+                    .cluster_of
+                    .get(&port)
+                    .and_then(|cluster| solution.poses.get(cluster))
+                    .map(|pose| [pose.x, pose.y, pose.phi]);
                 (
                     c.clone(),
                     ViewFrame {
-                        port: format!("{}:{m}", p.path),
+                        port,
                         at: mechanism::frame_at(p.class, &params, c),
+                        start,
                     },
                 )
             })
@@ -1546,7 +1571,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             ViewMechanical {
                 kind: mechanism::role(p.class).to_owned(),
                 class: p.behaviour.class.clone(),
-                frames,
+                frames: drawn,
                 pose,
             },
         );
@@ -1701,6 +1726,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     };
     let mut connects = 0;
+    let mut densities: BTreeMap<String, f64> = BTreeMap::new();
     for ((domain, cluster), terminals) in &on {
         let live: Vec<(String, Connector)> = terminals
             .iter()
@@ -1781,9 +1807,18 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 slots.insert((*variable).to_owned(), slot);
             }
             let mut first_flow = None;
+            // A liquid held at its bulk modulus has one density on its line.
+            let density = (*domain == Domain::Fluidic)
+                .then(|| media.get(&lines_set.find(*cluster)))
+                .flatten()
+                .filter(|m| m.1.K.is_some())
+                .map(|m| m.1.rho);
             if let Some(base) = &base {
                 for (variable, unit) in kind.flows() {
                     let slot = format!("model/{port}.{variable}");
+                    if let Some(rho) = density {
+                        densities.insert(slot.clone(), rho);
+                    }
                     bus.add(
                         &slot,
                         Kind::Real,
@@ -1880,7 +1915,10 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         });
     }
     // The signals a transmitter scales: whether each is gauge, and its range.
-    let mut measured: BTreeMap<String, (bool, [f64; 2])> = BTreeMap::new();
+    let mut measured: BTreeMap<String, (bool, [f64; 2])> = stroke_ranges
+        .into_iter()
+        .map(|(slot, range)| (slot, (false, range)))
+        .collect();
     for (link, circuit, signal, plain) in &carried {
         let tag = signal;
         let component = link.component.as_deref().expect("a carried link reaches");
@@ -2162,7 +2200,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     }
 
-    view.slots = view_slots(&view, &bus, &measured);
+    view.slots = view_slots(&view, &bus, &measured, &densities);
 
     // --- Report ------------------------------------------------------------------------------
     let live_cluster = |domain: Domain, cluster: usize| {

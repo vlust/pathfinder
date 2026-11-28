@@ -124,6 +124,10 @@ pub struct ViewFrame {
     /// Local coordinates, `[x, y]` in metres, on a body or the ground.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<[f64; 2]>,
+    /// Where the start pose puts it, `[x, y, phi]` in metres and radians in
+    /// the world: the pose the compile solved, which the plant starts from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<[f64; 3]>,
 }
 
 /// What a slot on the screen is a reading of.
@@ -144,6 +148,12 @@ pub struct ViewSlot {
     /// transmitter's calibrated range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<[f64; 2]>,
+    /// For a mass flow on a line whose medium is a liquid held at its bulk
+    /// modulus (it states `K`): the medium's density in kg/m³, so a screen
+    /// can say the flow in l/min as a hydraulic circuit is read. A gas, or a
+    /// liquid that boils, has no one density and gets none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub density: Option<f64>,
 }
 
 /// One instance on the screen.
