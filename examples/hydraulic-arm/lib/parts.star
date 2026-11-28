@@ -48,7 +48,8 @@ Reservoir = reservoir_type("hpu.Reservoir", HLP46,
 """The valve manifold: a block with two ISO 4401-03 valve stations on a P
 and a T gallery, and each station's A and B drilled to a port of its own.
 Its passages are short against the hoses on it, so it is the junction its
-nets state. Designed here."""
+nets state, and is drawn as one: each gallery the lines meeting. Designed
+here."""
 ValveManifold = ComponentType("hpu.ValveManifold",
     ports = {
         "P": Port("P", doc = "the pressure line in, from the check valve"),
@@ -56,6 +57,7 @@ ValveManifold = ComponentType("hpu.ValveManifold",
         "MP": Port("MP", doc = "the P gallery's gauge port, where PT-1 sits"),
         "MA": Port("MA", doc = "the P gallery's accumulator port"),
         "TR": Port("TR", doc = "the relief valve's return into the T gallery"),
+        "TA": Port("TA", doc = "the accumulator safety block's return into the T gallery"),
         "p1": Port("1P", doc = "station 1, P"), "t1": Port("1T", doc = "station 1, T"),
         "a1": Port("1A", doc = "station 1, A"), "b1": Port("1B", doc = "station 1, B"),
         "p2": Port("2P", doc = "station 2, P"), "t2": Port("2T", doc = "station 2, T"),
@@ -64,19 +66,20 @@ ValveManifold = ComponentType("hpu.ValveManifold",
         "A2": Port("A2", doc = "station 2's A to its hose"), "B2": Port("B2", doc = "station 2's B to its hose"),
     },
     nets = [{"name": "P", "ports": ["P", "MP", "MA", "1P", "2P"]},
-            {"name": "T", "ports": ["T", "TR", "1T", "2T"]},
+            {"name": "T", "ports": ["T", "TR", "TA", "1T", "2T"]},
             {"name": "1A", "ports": ["1A", "A1"]}, {"name": "1B", "ports": ["1B", "B1"]},
             {"name": "2A", "ports": ["2A", "A2"]}, {"name": "2B", "ports": ["2B", "B2"]}],
     # The stations are faces a valve is bolted on, MP a gauge port a
     # transmitter screws into: joined by mounting, with no pipe.
     construction = ["MP", "MA", "1P", "1T", "1A", "1B", "2P", "2T", "2A", "2B"],
     part = Part(kind = "manifold", designed = "hydraulic-arm", stations = "2 x ISO 4401-03", material = "steel"),
+    draw = CONNECTION,
     doc = """Valve manifold, two ISO 4401-03 stations on common P and T galleries. Designed here; no datasheet.
 
     Each valve is bolted on its station; the station's A and B are drilled
     to ports of their own, where the hoses to the cylinders start. PT-1
     reads the P gallery, the accumulator's safety block sits on it, and the
-    relief valve returns into the T gallery.
+    relief valve and the safety block return into the T gallery.
     """)
 
 """The pump block: the pump's pressure port, the relief valve and the check
@@ -88,6 +91,7 @@ PumpBlock = ComponentType("hpu.PumpBlock",
     # The relief and check valves screw into its ports.
     construction = ["RV", "CV"],
     part = Part(kind = "manifold", designed = "hydraulic-arm", material = "steel"),
+    draw = CONNECTION,
     doc = "Pump block: one gallery from the pump to the relief valve and the check valve. Designed here; no datasheet.")
 
 """The machine's bulkhead plate on the pedestal: where the trunk from the

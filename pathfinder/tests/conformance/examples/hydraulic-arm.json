@@ -4139,8 +4139,10 @@
       "plant/MACHINE/HPU-1/MF-1:1T",
       "plant/MACHINE/HPU-1/MF-1:2T",
       "plant/MACHINE/HPU-1/MF-1:T",
+      "plant/MACHINE/HPU-1/MF-1:TA",
       "plant/MACHINE/HPU-1/MF-1:TR",
       "plant/MACHINE/HPU-1/RV-1:T",
+      "plant/MACHINE/HPU-1/SAF-1:T",
       "plant/MACHINE/HPU-1/YV-1:T",
       "plant/MACHINE/HPU-1/YV-2:T"
     ],

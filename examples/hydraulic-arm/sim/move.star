@@ -21,7 +21,7 @@ the arm's sheet calculates by hand.
    simulated, so what it cuts by itself, the valves' supply and the
    outputs' segment, is `wired.star`'s to show.
 5. With the loops off and the pump at full speed, C-1 is driven into its
-   end stop: PT-1 rises to RV-1's 160 bar and the relief holds it there.
+   end stop: PT-1 rises to RV-1's 140 bar and the relief holds it there.
 
 What it cannot check: a sensor's broken wire. The experiment's world
 reaches a part's inputs, not a conductor, so a pulled wire and the loop's
@@ -95,9 +95,9 @@ def relief():
     set("U1.reference", 1)
     set("YV-1", 0.5)
     until(above("ZT-1", mm(398)), timeout = s(15))
-    until(above("PT-1", bar(155)), timeout = s(10))
-    hold(within("PT-1", bar(155), bar(175)), s(2), "RV-1 holds the pressure at its 160 bar")
-    expect(above("PT-11", bar(150)), "C-1's cap side is at the relief's pressure, on its stop")
+    until(above("PT-1", bar(135)), timeout = s(10))
+    hold(within("PT-1", bar(135), bar(150)), s(2), "RV-1 holds the pressure at its 140 bar, under SAF-1's 150")
+    expect(above("PT-11", bar(130)), "C-1's cap side is at the relief's pressure, on its stop")
     set("YV-1", 0)
     set("U1.reference", 0)
 

@@ -8,7 +8,7 @@ switching pressure and electrical data. Read 28 Nov 2026.
 load("@pf/sim.star", "Behaviour", "Model", "Status", "attribute", "from_medium", "lpm")
 load("@pf/components.star", "Attribute", "ComponentType", "Pin", "Pins", "Port")
 load("@pf/specs.star", "Mating", "face_id")
-load("@pf/symbols.star", "ContactNO", "FilterWithIndicator")
+load("@pf/symbols.star", "Accumulator", "AccumulatorSafetyBlock", "ContactNO", "FilterWithIndicator")
 load("@hardware/interfaces.star", "DigitalIn24V")
 
 _RFM = "https://www.hydac.com/download/rfm-return-line-filter-with-2-hole-mounting-1000443441-en.pdf"
@@ -102,7 +102,8 @@ SBO210_075E1 = ComponentType("hydac.SBO210-0.75E1_112U-210AK",
     model = Model(fluidic = Behaviour("PF.Fluid.Accumulator", ports = {"port": "port"},
         params = {"V0": 0.75e-3, "p0": attribute("precharge", plus = bar(1.01325)), "n": 1.4,
                   "K": from_medium("K"), "rho": from_medium("rho")},
-        show = {"pressure": "p", "level": "V_oil"})),
+        show = {"pressure": "p", "level": "level"})),
+    symbol = Accumulator,
     part = Part(kind = "accumulator", manufacturer = "HYDAC", mpn = "3041933",
         designation = "SBO210-0.75E1/112U-210AK", volume = "0.75 l", max_pressure = bar(210),
         pressure_ratio = "8 : 1", port_thread = "G 1/2", diameter = mm(121), weight = "2.8 kg",
@@ -125,9 +126,11 @@ SBO210_075E1 = ComponentType("hydac.SBO210-0.75E1_112U-210AK",
 """SAF10M12T150A, 2121345: safety and shut-off block for an accumulator,
 relief set to 150 bar."""
 SAF10M12T150A = ComponentType("hydac.SAF10M12T150A",
-    ports = {"P": Port("P", doc = "to the system"), "A": Port("A", doc = "the accumulator, on adapter S30 G 1/2 A")},
+    ports = {"P": Port("P", doc = "to the system"), "A": Port("A", doc = "the accumulator, on adapter S30 G 1/2 A"),
+             "T": Port("T", doc = "the relief's and the release valve's return to tank, piped there separately (EN 3551 section 1.2.2)")},
     nets = [["P", "A"]],
     construction = ["P", "A"],
+    symbol = AccumulatorSafetyBlock,
     part = Part(kind = "accumulator-safety-block", manufacturer = "HYDAC", mpn = "2121345",
         designation = "SAF10M12T150A", relief = bar(150), max_pressure = bar(400),
         adapter = "S30 G 1/2 A, 369485", weight = "4.2 kg", datasheet = _SAF),
@@ -137,4 +140,6 @@ SAF10M12T150A = ComponentType("hydac.SAF10M12T150A",
     Its shut-off is open in operation, and so the block is the passage its
     net states; its relief, set above the system's working pressure, and
     its release valve are not simulated: a run that needs them states them.
+    Both return to tank through T, which is piped there: a relief that
+    cannot vent protects nothing.
     """)

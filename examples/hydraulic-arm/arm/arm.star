@@ -36,7 +36,7 @@ and C-2 pulls 1410 N, 10.5 bar on its 13.47 cm² annulus. Over every pose
 the strokes reach, C-1 holds at most 32 bar (boom up, stick out) and C-2
 at most 76 bar (boom down, stick folded in, its lever shortest), on its
 cap side. Both are under the 100 bar the pressure loop holds and well
-under the relief's 160 bar; the cylinders are rated 250 bar.
+under the relief's 140 bar; the cylinders are rated 250 bar.
 
 The masses and inertias are the design's estimates for welded box
 sections, not weighed: the boom 2.2 m of 120 x 80 x 5 mm tube with its
