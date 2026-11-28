@@ -37,7 +37,7 @@
   const reportProviders = {bom:PFBom, validation:PFValidation, library:PFLibrary};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
-  let view = "schematic", lastDrawing = "schematic", domain = "electrical";
+  let view = "schematic", lastDrawing = "schematic", domain = PF.DOMAINS[0];
   // One viewport per drawing of one scope in one domain set. A table's scroll
   // and a sheet's pan answer to different gestures, so they never share a slot.
   const viewports = new Map();
@@ -66,7 +66,9 @@
   // one where it has both, else the one it has.
   const scopeDomains = (path = scope) => PF.instanceDomains(drawingIndex(), path);
   const shownDomain = () => { const has = scopeDomains(); return has.length === 1 ? has[0] : domain; };
-  const shownDomains = () => view === "schematic" ? new Set([shownDomain()]) : new Set(PF.DOMAINS);
+  // The domains this design has anything in: the lenses it offers.
+  const designDomains = () => PF.designDomains(drawingIndex());
+  const shownDomains = () => view === "schematic" ? new Set([shownDomain()]) : new Set(designDomains());
   const domainMask = () => PF.DOMAINS.filter(d => shownDomains().has(d)).join("+");
   // Each domain's Schematic is a sheet of its own, arranged on its own, so
   // each keeps its own place on the paper.
@@ -417,7 +419,7 @@
   // it into view.
   let reveal = null;
   function setDomain(next) {
-    if (!PF.DOMAINS.includes(next) || next === domain) return;
+    if (!designDomains().includes(next) || next === domain) return;
     const before = drawnSelection()?.getBoundingClientRect();
     rememberViewport(); settle();
     reveal = {zoom: shownZoom, at: before && before.width ? {x: before.left + before.width / 2, y: before.top + before.height / 2} : null};
@@ -585,7 +587,7 @@
     const has = scopeDomains();
     $("domain-choices").hidden = false;
     $("domain-choices").classList.toggle("idle", view !== "schematic");
-    $("domain-choices").replaceChildren(...PF.DOMAINS.map(one => {
+    $("domain-choices").replaceChildren(...designDomains().map(one => {
       const choice = button(domainLabel(one), () => setDomain(one), "toolbar-choice");
       choice.dataset.domainChoice = one; choice.dataset.label = domainLabel(one);
       choice.disabled = has.length > 0 && !has.includes(one);
@@ -805,7 +807,7 @@
   refreshIndex();
   // A design may declare the lens it was written for. That chooses the
   // schematic's domain once, at the door; from then on the switch says.
-  if (!PF.initialDomains(merged, design.root).has("electrical")) domain = "fluidic";
+  domain = designDomains().find(one => PF.initialDomains(merged, design.root).has(one)) || designDomains()[0];
   renderTree();renderViewChoice();renderDetail();renderCanvas();
   // Served by an operator gateway, the viewer is an operator screen too.
   PFLive.boot(ctx);

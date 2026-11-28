@@ -264,7 +264,7 @@ const PFInspector = (() => {
     // the other's, which cannot be.
     const own = !faces && record?.kind === "component"
       ? PF.DOMAINS.filter(domain => portsOf(idx, record).some(port => port.domain === domain)) : [];
-    if (own.length === 1) for (const domain of PF.DOMAINS) {
+    if (own.length === 1) for (const domain of PF.designDomains(idx)) {
       const choice = button(domainLabel(domain), null, "picture-tab");
       choice.setAttribute("role", "tab"); choice.dataset.face = domain;
       choice.setAttribute("aria-selected", String(domain === own[0]));

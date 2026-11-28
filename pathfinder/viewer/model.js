@@ -12,32 +12,39 @@ const PF = (() => {
   // the derived section rather than beside the four records.
   const records = (design, kind) => (kind === "nodes" ? design?.derived?.nodes : design?.[kind]) || [];
   const within = (path, parent) => path === parent || path.startsWith(parent + "/");
-  // The two connection domains a design can be read in. They are independent:
-  // a drawing shows both, one, or neither, and neither is a mode the other
-  // falls back to.
-  const DOMAINS = ["electrical", "fluidic"];
-  // Authored graphs still carry a lens, which was one choice where there are
-  // now two toggles. It is read as a domain set and never written back.
-  const lenses = {
-    overview: {label:"System overview", domain:null},
-    electrical: {label:"Electrical", domain:"electrical"},
-    fluidic: {label:"Fluidic system", domain:"fluidic"},
-  };
-  const domainSet = value => {
-    const active = value instanceof Set ? value : new Set(Array.isArray(value) ? value : []);
-    return new Set(DOMAINS.filter(domain => active.has(domain)));
-  };
-  const domainsForLens = lens => new Set(lenses[lens]?.domain ? [lenses[lens].domain] : DOMAINS);
   // What each domain calls a port, a net and what builds a connection: the
   // standard library's one table, which the build puts beside the design. A
   // domain it does not name says port and net.
   const TABLE = typeof document !== "undefined"
     ? JSON.parse(document.getElementById("domains")?.textContent || "{}") : require("../std/domains.json");
+  // The connection domains a design can be read in, in the table's order:
+  // electrical, fluidic, mechanical, and whatever row the table gains. They
+  // are independent: a drawing shows one, several, or none, and none is a
+  // mode another falls back to. Nothing in the viewer names a domain to
+  // decide what it does; it reads this list and the table's words.
+  const DOMAINS = Object.keys(TABLE).length ? Object.keys(TABLE) : ["electrical", "fluidic"];
+  // Authored graphs still carry a lens, which was one choice where there are
+  // now toggles. It is read as a domain set and never written back.
+  const lenses = {overview: {label:"System overview", domain:null},
+    ...Object.fromEntries(DOMAINS.map(domain => [domain, {label: words(domain).name, domain}]))};
+  const domainSet = value => {
+    const active = value instanceof Set ? value : new Set(Array.isArray(value) ? value : []);
+    return new Set(DOMAINS.filter(domain => active.has(domain)));
+  };
+  const domainsForLens = lens => new Set(lenses[lens]?.domain ? [lenses[lens].domain] : DOMAINS);
   function words(domain) {
     const row = Object.hasOwn(TABLE, domain) ? TABLE[domain] : {};
     const name = String(domain || "");
     return {name: row.name || name.charAt(0).toUpperCase() + name.slice(1), port: row.port || "port",
       net: row.net || "net", built: row.built || null};
+  }
+  // The domains a design has anything in: a port or a net. A drawing offers
+  // these and no other, so a design with no mechanics shows no mechanical
+  // lens, and one with nothing at all offers the table's first.
+  function designDomains(idx) {
+    const seen = new Set([...idx.design.ports.map(port => port.domain), ...idx.design.nets.map(net => net.domain)]);
+    const has = DOMAINS.filter(domain => seen.has(domain));
+    return has.length ? has : DOMAINS.slice(0, 1);
   }
   const textValue = value => typeof value === "string" ? value.trim() : "";
   function humanize(value) {
@@ -163,7 +170,7 @@ const PF = (() => {
   function instanceDomains(idx, path) {
     const nets = Object.values(idx.instances.get(path)?.io || {});
     const domains = new Set([...idx.design.ports.filter(p=>within(p.instance,path)).map(p=>p.domain), ...nets.map(n=>idx.nets.get(n)?.domain)]);
-    return ["electrical","fluidic"].filter(domain=>domains.has(domain));
+    return DOMAINS.filter(domain=>domains.has(domain));
   }
   const stable = value => JSON.stringify(value, function (_, item) {
     return item && !Array.isArray(item) && typeof item === "object"
@@ -232,8 +239,9 @@ const PF = (() => {
     const word = words(domain).built || "connection";
     return word.charAt(0).toUpperCase() + word.slice(1);
   }
-  // Where a build says nothing else, what builds a connection says its domain.
-  const DOMAIN_OF = {conductor: "electrical", pipe: "fluidic"};
+  // Where a build says nothing else, what builds a connection says its
+  // domain: the table's own word for it, read backwards.
+  const DOMAIN_OF = Object.fromEntries(DOMAINS.filter(domain => words(domain).built).map(domain => [words(domain).built, domain]));
   // Where a module's io is reached, as the drawings read it: one access per
   // io, with a port per field. The kernel derives the ports on each side
   // of a boundary; what kind of place that is follows from what the ports
@@ -1074,7 +1082,7 @@ const PF = (() => {
     return {colours:[],label:'Net — nothing built on it',logical:true};
   }
   return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
-    DOMAINS, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
+    DOMAINS, designDomains, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
     initialDomains, projectSchematic, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf,

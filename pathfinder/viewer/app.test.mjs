@@ -167,6 +167,8 @@ before(async()=>{
   // given clamp by clamp rather than by one argument over both.
   execFileSync(pf,['build',join(root,'examples/explicit-panel/plant.star'),'-o',join(temp,'panel')]);
   execFileSync(pf,['build',join(root,'examples/methalox/plant.star'),'-o',join(temp,'methalox')]);
+  // The compile's hydraulic arm: a mechanism, a closed circuit, a drive.
+  execFileSync(pf,['build',join(root,'pathfinder/crates/pf-sim/tests/hydraulic/plant.star'),'-o',join(temp,'arm')]);
   const clamps=join(temp,'panel-clamps-source');
   cpSync(join(root,'examples/explicit-panel'),clamps,{recursive:true});
   const sheet=readFileSync(join(clamps,'cabinet.star'),'utf8');
@@ -3706,5 +3708,60 @@ test('CAB-1 stands on its enclosure\'s plate with a duct down each side, and its
     const [w,h,rx]=await front.evaluate(node=>['width','height','rx'].map(name=>Number(node.getAttribute(name))));
     assert.equal(w,h,part);assert.equal(rx,w/2,`${part} is round`);
   }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the mechanical lens draws mounts on fixings, a pivot, a cylinder by its eyes and the motor on its pump',async()=>{
+  const {page,errors}=await open('arm');
+  const switcher=page.locator('#domain-choices');
+  assert.deepEqual(await switcher.locator('button').allTextContents(),['Electrical','Fluidic','Mechanical']);
+  await switcher.locator('[data-domain-choice="mechanical"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-domains'),'mechanical');
+  const symbol=path=>page.locator(`#canvas g[data-instance="${path}"]`).getAttribute('data-symbol');
+  assert.equal(await symbol('plant/J1'),'pf.pivot');
+  assert.equal(await symbol('plant/C-1'),'pf.cylinder.double');
+  assert.equal(await symbol('plant/ZT-3'),'pf.sensor.angle');
+  assert.equal(await symbol('plant/LOAD'),'pf.payload');
+  assert.equal(await symbol('plant/M-1'),'pf.motor');
+  assert.equal(await symbol('plant/P-1'),'pf.pump.fixed');
+  // A link is a card of its mounts.
+  assert.equal(await symbol('plant/BOOM'),'');
+  // Every line is a fixing: a net of the domain, nothing built on it.
+  const lines=await page.locator('#canvas g[data-edge-id] path.edge').evaluateAll(paths=>paths.map(one=>one.getAttribute('class')));
+  assert(lines.length>=10 && lines.every(one=>one.includes('mechanical')),lines.join('\n'));
+  assert.match(await page.locator('#canvas g[data-edge-id] title').first().textContent(),/Fixing/);
+  // The check valve and the reservoir are drawn, every port on an anchor.
+  await switcher.locator('[data-domain-choice="fluidic"]').click();await ready(page);
+  assert.equal(await symbol('plant/CV-1'),'pf.valve.check');
+  assert.equal(await symbol('plant/TK-1'),'pf.reservoir');
+  assert.equal(await symbol('plant/YV-1'),'pf.valve.4-3.proportional');
+  // With no run behind the page, Layout has no mechanism to draw.
+  assert.equal(await page.locator('[data-view-choice="layout"]').count(),0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a click that selects restyles the sheet in place: its parts and lines are the same elements',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/VEHICLE');
+  await page.locator('[data-domain-choice="fluidic"]').click();await ready(page);
+  // Mark what is drawn, as the live layer marks what it decorates.
+  await page.evaluate(()=>{
+    for (const node of document.querySelectorAll('#canvas g[data-instance], #canvas g[data-edge-id]')) node.dataset.liveMark='kept';
+    const tank=document.querySelector('#canvas g[data-instance="plant/VEHICLE/TK-101"]');
+    const added=document.createElementNS('http://www.w3.org/2000/svg','text');
+    added.setAttribute('data-live-added','');added.id='kept-readout';tank.appendChild(added);
+  });
+  const ticket=await page.locator('#canvas').getAttribute('data-render');
+  await page.locator('#canvas g[data-instance="plant/VEHICLE/FV-101"] > rect.box').click();
+  await page.waitForFunction(ticket=>document.getElementById('canvas').dataset.render && document.getElementById('canvas').dataset.render!==ticket,ticket);
+  assert.equal(await page.locator('#canvas').getAttribute('data-selected'),'plant/VEHICLE/FV-101');
+  // Nothing was replaced: every part and line is the element it was, and
+  // what was laid on a part is still on it.
+  assert.equal(await page.locator('#canvas g[data-instance]:not([data-live-mark]), #canvas g[data-edge-id]:not([data-live-mark])').count(),0);
+  assert.equal(await page.locator('#canvas g[data-instance="plant/VEHICLE/TK-101"] #kept-readout').count(),1);
+  assert.match(await page.locator('#canvas g[data-instance="plant/VEHICLE/FV-101"] > rect.box').getAttribute('class'),/selected/);
+  // Another domain is another sheet: drawn anew.
+  await page.locator('[data-domain-choice="electrical"]').click();await ready(page);
+  assert.equal(await page.locator('#kept-readout').count(),0);
   assert.deepEqual(errors,[]);await page.close();
 });

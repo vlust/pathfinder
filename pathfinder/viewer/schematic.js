@@ -553,7 +553,12 @@ const PFSchematic = (() => {
           return port && PF.within(port.instance,box.instance.path) && active.has(port.domain) && (!boundaryNets || boundaryNets.has(port.net));
         }).length : 0;
       }
-      const canvas=PFUI.$("canvas"); canvas.replaceChildren();
+      // The sheet is built apart and laid over the one shown: the same sheet
+      // redrawn (a selection, a node followed) keeps its elements and
+      // changes their attributes, so what is live on it runs on. Another
+      // sheet, scope or domain replaces it.
+      const shown=PFUI.$("canvas"), canvas=svg("svg");
+      const same=shown.dataset.view==="schematic" && shown.dataset.scope===ctx.scope && shown.dataset.domains===domain;
       // Frames first: a module drawn open stands behind its children.
       for (const frame of layout.frames || []) {
         const path=frame.frame, instance=merged.instances.get(path), identity=PF.identity(instance);
@@ -806,6 +811,7 @@ const PFSchematic = (() => {
           group.appendChild(hit);
         }
       }
+      if (same) PFUI.morph(shown, canvas); else shown.replaceChildren(...canvas.childNodes);
       ctx.finish(ticket, {view: "schematic"});
     } catch(error) { if(!ctx.stale(ticket)) console.error(error); }
   }

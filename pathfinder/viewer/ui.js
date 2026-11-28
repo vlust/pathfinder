@@ -82,6 +82,65 @@ const PFUI = (() => {
       return pending.then(layout => structuredClone(layout));
     };
   }
+  // A drawing redrawn in place. A sheet is built whole, as a detached copy,
+  // and laid over the one on the screen: an element that is the same thing
+  // in both (the same line, the same part, found by the attribute that
+  // names it, else by its place among its kind) is kept and only its
+  // attributes and text are changed; what is new is put in, what is gone
+  // taken out. So a click that changes what is selected restyles the sheet
+  // rather than replacing it: an animation on a line runs on, a moving
+  // mechanism is not reset, and what a running plant laid on the drawing
+  // stays where it was put.
+  //
+  // What the live layer owns is never touched: an element marked
+  // `data-live-added` stays where it is, an attribute named `data-live-*`
+  // is kept, and so is any attribute an element lists in `data-live-owns`.
+  const KEYS = ["data-edge-id", "data-instance", "data-frame", "data-part", "data-equipment", "data-mech",
+    "data-parent-net", "data-port-id", "data-join", "data-conductor", "data-symbol-part"];
+  const liveNode = node => node.nodeType === 1 && node.hasAttribute("data-live-added");
+  function keyOf(node) {
+    if (node.nodeType !== 1) return `#${node.nodeType}`;
+    for (const name of KEYS) {
+      const value = node.getAttribute(name);
+      if (value) return `${node.tagName}|${name}=${value}|${node.getAttribute("data-symbol") || ""}`;
+    }
+    return null;
+  }
+  const kindOf = node => node.nodeType === 1 ? `${node.tagName}|${node.getAttribute("data-symbol") || ""}` : `#${node.nodeType}`;
+  function patch(old, fresh) {
+    if (old.nodeType !== 1) { if (old.nodeValue !== fresh.nodeValue) old.nodeValue = fresh.nodeValue; return; }
+    const owned = new Set((old.getAttribute("data-live-owns") || "").split(" ").filter(Boolean));
+    for (const {name, value} of [...fresh.attributes]) if (!owned.has(name) && old.getAttribute(name) !== value) old.setAttribute(name, value);
+    for (const {name} of [...old.attributes])
+      if (!fresh.hasAttribute(name) && !name.startsWith("data-live") && !owned.has(name)) old.removeAttribute(name);
+    morph(old, fresh);
+  }
+  function morph(target, fresh) {
+    const keyed = new Map(), loose = new Map();
+    for (const child of target.childNodes) {
+      if (liveNode(child)) continue;
+      const key = keyOf(child);
+      if (key && !key.startsWith("#") && !keyed.has(key)) keyed.set(key, child);
+      else { const kind = kindOf(child); if (!loose.has(kind)) loose.set(kind, []); loose.get(kind).push(child); }
+    }
+    const next = [];
+    for (const child of [...fresh.childNodes]) {
+      const key = keyOf(child);
+      let match = key && !key.startsWith("#") ? keyed.get(key) : loose.get(kindOf(child))?.shift();
+      if (match && key && !key.startsWith("#")) keyed.delete(key);
+      if (match) { patch(match, child); next.push(match); } else next.push(child);
+    }
+    const kept = new Set(next);
+    for (const child of [...target.childNodes]) if (!liveNode(child) && !kept.has(child)) child.remove();
+    // Each in its order, moving only what is out of place; the live layer's
+    // own elements stay where they stand.
+    let at = target.firstChild;
+    for (const child of next) {
+      while (at && liveNode(at)) at = at.nextSibling;
+      if (at === child) { at = at.nextSibling; continue; }
+      target.insertBefore(child, at);
+    }
+  }
   // A region whose size is the reader's: dragging its edge sets a length on
   // the document, kept between selections and reloads under `key`. The new
   // length is `size()` plus the pointer's travel along the axis (times
@@ -124,7 +183,7 @@ const PFUI = (() => {
   const ticks = (width, height, size = 10) => [
     `M0,${size} V0 H${size}`, `M${width - size},0 H${width} V${size}`,
     `M${width},${height - size} V${height} H${width - size}`, `M${size},${height} H0 V${height - size}`].join(" ");
-  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, OUTCOMES, STATES,
+  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, morph, OUTCOMES, STATES,
     CHANGES, said, ticks};
 })();
 if (typeof module !== "undefined") module.exports = PFUI;
