@@ -131,3 +131,15 @@ MainsFeed = ComponentType("hardware.MainsFeed",
     board that feeds it is somewhere else. It is not a BOM item, and it states
     no voltage or protection, which belong to that board.
     """)
+MainsFeed3 = ComponentType("hardware.MainsFeed3",
+    pins = {"L1": Pin("L1", doc = "phase 1"), "L2": Pin("L2", doc = "phase 2"), "L3": Pin("L3", doc = "phase 3"),
+            "N": Pin("N", optional = True, doc = "neutral, where the board brings one"),
+            "PE": Pin("PE", doc = "protective earth")},
+    doc = """Where three-phase mains enters the drawing, as a boundary rather than a product.
+
+    Like `MainsFeed`, this is the edge of what is drawn: the board that feeds
+    it is somewhere else, with its protection. A drive and a motor need no
+    neutral, so N may be left open. It states no voltage: which network the
+    cabinet is built for is said by the parts it feeds, each of which states
+    its own input range.
+    """)

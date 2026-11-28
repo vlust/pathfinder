@@ -573,3 +573,110 @@ SAC_4P_186_075 = CableType("phoenix.SAC_4P_186_075",
     Cut from a 100 m reel, so a harness gives its length. The cores are
     brown, white, blue and black, numbered 1 to 4 in that order.
     """)
+
+# --- Three-phase cabinet parts, read 28 Nov 2026 --------------------------------------
+#
+# phoenixcontact.com answered 403 to automated readers on this date, so the
+# values below are from the data sheets Phoenix Contact's online catalogue
+# generates, each headed with the product's own page, as distributors host
+# them. The type's datasheet is the product page; the comment names the
+# copy read.
+
+# Source: Phoenix's catalogue PDF of 29 Jan 2019, headed
+# https://www.phoenixcontact.com/gb/products/2904620, read at
+# https://static.chipdip.ru/lib/699/DOC038699738.pdf. Input 3x 400 to 500 V
+# AC -20 % +10 %, 2x 400 to 500 V AC or ±300 V DC; 3x 0.53 A at 400 V;
+# "Choice of suitable circuit breakers: 3x 6 A (Characteristic B, C or
+# comparable)". Output 24 V DC, adjustable 24 to 29.5 V, 5 A, static boost
+# 6.25 A, dynamic boost 10 A for 5 s, SFB 30 A for 15 ms. Input on screw
+# terminals 0.2 to 6 mm² solid, output on screw terminals 0.2 to 2.5 mm²,
+# signals push-in. 36 x 130 x 125 mm, 0.6 kg. The block diagram marks L1,
+# L2, L3, PE; + + - -; 13, 14, Rem, SGnd, Out 1, Out 2. Not stated in the
+# copy read: the strip lengths, the 13/14 contact's rating.
+_QUINT3 = _page("power-supply-unit-quint4-ps-3ac-24dc-5-2904620")
+_QUINT3_COPY = "https://static.chipdip.ru/lib/699/DOC038699738.pdf"
+_QUINT3_IN = Landing(gauge = [(mm2(0.2), mm2(6))], insulation = UNLIMITED,
+    forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine"), Form(Bare, stranding = "fine")],
+    source = _QUINT3_COPY)
+_QUINT3_OUT = Landing(gauge = [(mm2(0.2), mm2(2.5))], insulation = UNLIMITED,
+    forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine"), Form(Bare, stranding = "fine")],
+    source = _QUINT3_COPY)
+QUINT4_PS_3AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_3AC_24DC_5",
+    pins = {"L1": Pin("L1", doc = "input, 3x 400 to 500 V AC"), "L2": Pin("L2", doc = "input"),
+            "L3": Pin("L3", doc = "input"), "PE": Pin("PE", doc = "protective earth"),
+            "p1": Pin("+1", doc = "output +, 24 V DC, adjustable 24 to 29.5 V"),
+            "p2": Pin("+2", optional = True, doc = "output +, the second terminal"),
+            "n1": Pin("-1", doc = "output -"), "n2": Pin("-2", optional = True, doc = "output -, the second terminal"),
+            "p": Pin(["+1", "+2"], doc = "output +, either terminal"),
+            "n": Pin(["-1", "-2"], doc = "output -, either terminal"),
+            "ok13": Pin("13", optional = True, doc = "floating signal relay, DC OK"),
+            "ok14": Pin("14", optional = True, doc = "floating signal relay, DC OK")},
+    nets = [{"name": "+", "ports": ["+1", "+2"]}, {"name": "-", "ports": ["-1", "-2"]}],
+    part = Part(kind = "power-supply", manufacturer = "Phoenix Contact", mpn = "2904620",
+        designation = "QUINT4-PS/3AC/24DC/5", series = "QUINT POWER", output = "24 V DC / 5 A",
+        upstream = "3x 6 A circuit breaker, characteristic B or C", width = mm(36), height = mm(130), depth = mm(125)),
+    datasheet = _QUINT3,
+    # Its output only: the mains side is not simulated, as for the 1AC one.
+    model = Model(electrical = Behaviour("PF.Electrical.Supply24", ports = {"p": "+1", "n": "-1"},
+        params = {"U": V(24)})),
+    landing = {"L1": _QUINT3_IN, "L2": _QUINT3_IN, "L3": _QUINT3_IN, "PE": _QUINT3_IN,
+               "p1": _QUINT3_OUT, "p2": _QUINT3_OUT, "n1": _QUINT3_OUT, "n2": _QUINT3_OUT},
+    doc = """Primary-switched power supply, 3-phase input 400 to 500 V AC, 24 V DC / 5 A output, 120 W.
+
+    It runs from two of its three phases too, and from ±300 V DC. Each
+    output pole has two terminals on one node. Static boost 6.25 A, dynamic
+    10 A for 5 s, and 30 A for 15 ms to trip a load's breaker. Protected
+    upstream by a 3 x 6 A breaker, characteristic B or C. The DC OK relay
+    13/14 may stay open; Rem, SGnd, Out 1 and Out 2 are not declared.
+    """)
+
+# Sources: PT 4, Phoenix's PDF of 18 Jan 2017 headed
+# https://www.phoenixcontact.com/gb/products/3211757, read at
+# https://www.farnell.com/datasheets/2198123.pdf: push-in, 4 mm², 32 A, 800
+# V; solid 0.2 to 6 mm², flexible 0.2 to 4 mm², AWG 24 to 10, stripped 10
+# to 12 mm; 6.2 mm wide, 56 mm long, 35.3 mm high (36.5 mm on NS 35/7,5);
+# end cover 2.2 mm. PT 4-PE, Phoenix's PDF of 6 Nov 2025 headed
+# https://www.phoenixcontact.com/us/products/3211766, read at
+# https://www.mouser.lt/datasheet/3/507/9/phoenix_contact_3211766_en.pdf:
+# rigid and flexible 0.2 to 6 mm², ferrule 0.25 to 4 mm², the same outline.
+# The PT 4 copy states no ferrule range and the PE copy no strip length;
+# neither was read for its function shaft or bridges, so these blocks
+# declare none.
+def _pt4_point(url, ferrule):
+    return Landing(gauge = [(mm2(0.2), mm2(6)), (awg(24), awg(10))], insulation = UNLIMITED,
+        strip = (mm(10), mm(12)),
+        forms = [Form(Bare, stranding = "solid")] +
+                ([Form(FERRULES, stranding = "fine", gauge = [ferrule])] if ferrule != None else []) +
+                [Form(Bare, stranding = "fine", gauge = [(mm2(0.2), mm2(4))])],
+        source = url)
+
+def _pt4(mpn, item, url, copy, kind, colour, ferrule, doc, rail_foot = False):
+    name = "phoenix." + mpn.replace(" ", "_").replace("-", "_")
+    return ComponentType(name,
+        pins = {"p1": "1", "p2": "2", "p": ["1", "2"]} | ({"rail": Pin("rail", optional = True)} if rail_foot else {}),
+        part = Part(kind = kind, manufacturer = "Phoenix Contact", mpn = item, designation = mpn, series = "PT",
+            colour = colour, width = mm(6.2), height = mm(56), depth = mm(36.5)),
+        datasheet = url,
+        nets = [["1", "2"] + (["rail"] if rail_foot else [])],
+        construction = ["rail"] if rail_foot else [],
+        landing = {"p1": _pt4_point(copy, ferrule), "p2": _pt4_point(copy, ferrule)},
+        representations = [terminal_face(name, ["1", "2"], (6.2, 56), columns = 1, label = "Front",
+            source = copy + "; the clamps are drawn at the ends inside the stated outline; the sheet states no positions")],
+        doc = doc)
+
+PT_4 = _pt4("PT 4", "3211757", "https://www.phoenixcontact.com/gb/products/3211757",
+    "https://www.farnell.com/datasheets/2198123.pdf", "feed-through-terminal-block", "gray", None,
+    doc = """Feed-through terminal block, push-in, 4 mm², 6.2 mm wide, gray.
+
+    Two points on one node, 32 A and 800 V; 38 A with 6 mm². For the
+    cabinet's three-phase distribution. The copy of its sheet read states
+    no ferrule range, so a fine-stranded end goes in bare unless the sheet
+    states a ferrule.
+    """)
+PT_4_PE = _pt4("PT 4-PE", "3211766", "https://www.phoenixcontact.com/us/products/3211766",
+    "https://www.mouser.lt/datasheet/3/507/9/phoenix_contact_3211766_en.pdf", "ground-terminal-block",
+    "green-yellow", (mm2(0.25), mm2(4)), rail_foot = True,
+    doc = """Protective conductor terminal block, push-in, 4 mm², 6.2 mm wide, green-yellow.
+
+    Its foot bonds it to the DIN rail, the `rail` pin, made by mounting.
+    """)
