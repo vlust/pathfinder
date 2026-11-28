@@ -297,6 +297,10 @@ EL4034 = _terminal("EL4034", "analog-output-terminal",
 #   point: 1=Output 1  2=GND  3=Output 3  4=GND
 #          5=Output 2  6=GND  7=Output 4  8=GND
 #   The four GND points are internally connected to each other, 40 mA each.
+#   The table's comments name point 4 "signal ground for Output 2" and 6
+#   "for Output 3", against the column each sits in; this type pairs each
+#   output with the ground below it in its column (out2 with 6, out3 with
+#   4). One node either way: the pairing is a wiring convention, not a pin.
 # Technical data, the same section and the product page: -10 to +10 V,
 # short-circuit proof, 16 bit including sign, load > 5 kOhm, accuracy
 # < ±0.1 % at 0 to 55 °C, simultaneous output, 4 kSps (2.5 kSps with
