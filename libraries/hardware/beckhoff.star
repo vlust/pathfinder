@@ -23,7 +23,7 @@ load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
 load("@pf/representations.star", "terminal_face")
 load("@pf/sim.star", "Behaviour", "Channel", "Device", "Model")
-load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420")
+load("@hardware/interfaces.star", "AnalogOut10V", "DigitalIn24V", "DigitalOut24V", "Loop420")
 
 # The connection level of a 12 mm terminal, read as it is printed: point 1 at
 # the top left, 5 at the top right. The housing is the datasheet's
@@ -63,7 +63,8 @@ _POINT = Landing(
     source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 
 def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
-              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, device = None, model = None):
+              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, device = None, model = None,
+              point = _POINT, columns = 2):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a parameter to the terminal point it lands on, which is
@@ -80,12 +81,12 @@ def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
             width = mm(housing[0]), height = mm(housing[1]), depth = mm(_DEPTH)),
         datasheet = datasheet, nets = nets, doc = doc, device = device, model = model,
         construction = _POWER_CONTACTS if contacts else [],
-        landing = {parameter: _POINT for parameter in points},
+        landing = {parameter: point for parameter in points},
         # The front: status LEDs at the top, the eight spring-loaded points
         # in two columns below them, each a conductor opening with its
         # release above. Where they sit inside the stated housing is drawn,
         # not measured: no page read states their positions.
-        representations = [terminal_face("beckhoff." + mpn, order, housing, span = (0.3, 0.97),
+        representations = [terminal_face("beckhoff." + mpn, order, housing, columns = columns, span = (0.3, 0.97),
             leds = len(points) if len(points) <= 8 else 8,
             source = "terminal point numbering from the Beckhoff documentation; " +
                      "the points are drawn in their columns below the LEDs inside the stated housing; " +
@@ -207,6 +208,17 @@ EL3054 = _terminal("EL3054", "analog-input-terminal",
     Each input takes at most 40 mA and each supply point carries at most 1 A.
     Single-ended means the four channels share their reference, so this
     terminal cannot separate two loops that must stay isolated.
+
+    It also serves a three-wire sensor, one that is supplied on its own pair
+    and sources its 4-20 mA: "The reference ground for the inputs is the 0 V
+    power contact" (the EL30xx introduction, infosys 11326472459), and the
+    I/O Analog Manual's "3-wire connection / Single Ended" figure takes the
+    sensor's 0 V to that contact (infosys ioanalogmanual 3311905675). The
+    EL3054 has no 0 V point of its own, so the sensor's 0 V lands on a
+    terminal that brings the 0 V contact to the front, an EL9184 or EL9187
+    on the same block; that routing is read from the two statements, not
+    from an EL3054 page. The sensor's supply is the point beside its input,
+    and its signal the input, which the channel reads as for a loop.
     """)
 
 # Source: https://infosys.beckhoff.com/content/1033/el32xx/10048789131.html
@@ -233,6 +245,118 @@ EL3204 = _terminal("EL3204", "rtd-input-terminal",
     terminal that has the sense points to accept one. Sensor types Pt100,
     Pt200, Pt500, Pt1000, Ni100, Ni120 and Ni1000 are supported, with a
     measuring current of typically under 0.5 mA. Power comes from the E-bus.
+    """)
+
+# --- Analog outputs and potential distribution, read 28 Nov 2026 ------------------
+
+# Source: https://infosys.beckhoff.com/content/1033/el40xx/12759816715.html
+#   point: 1=Output 1  2=Ground  3=Output 3  4=Ground
+#          5=Output 2  6=Ground  7=Output 4  8=Ground
+#   The four ground points are internally connected to each other, 500 mA each.
+# Technical data, the product page and
+# https://infosys.beckhoff.com/content/1033/el40xx/1712446731.html: -10 to
+# +10 V, 12 bit, load > 5 kOhm (short-circuit proof), error < 0.1 % of the
+# end value, conversion time about 250 µs, multiplexed, single ended; E-bus
+# typ. 140 mA, power contacts typ. 40 mA at full output; isolation 500 V.
+# The output stages are powered from the 24 V power contacts ("The output
+# stages are powered by the 24 V supply", infosys 1712445707). Whether the
+# ground points are joined to the 0 V power contact, the table does not say
+# (the EL4032's says so for its 0 V points; this one's does not), so no net
+# joins them here. Not stated: the short-circuit or maximum output current,
+# the output impedance, the settling time.
+EL4034 = _terminal("EL4034", "analog-output-terminal",
+    {"out1": "1", "out2": "5", "out3": "3", "out4": "7",
+     "gnd1": "2", "gnd2": "6", "gnd3": "4", "gnd4": "8"},
+    does = {"out%d" % n: "output %d, -10 to +10 V, load > 5 kOhm" % n for n in range(1, 5)} |
+           {"gnd%d" % n: "ground beside output %d, one node with the other three, at most 500 mA" % n for n in range(1, 5)},
+    # Each output is paired with the ground point below it in its column; the
+    # four grounds are one node, so the pairing is a wiring convention.
+    device = Device(channels = {"out%d" % n: Channel(AnalogOut10V, out = o, ret = g)
+                                for n, o, g in [(1, "1", "2"), (2, "5", "6"), (3, "3", "4"), (4, "7", "8")]}),
+    nets = [{"name": "gnd", "ports": ["2", "4", "6", "8"]}],
+    datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el-ed4xxx-analog-output/el4034.html",
+    doc = """4-channel analog output, -10 to +10 V, 12 bit, single-ended, in a 12 mm housing.
+
+    Outputs on points 1, 5, 3 and 7, each with a ground point below it;
+    the four grounds are one node inside. The outputs are single-ended
+    against that common ground, so a load with a differential input (a
+    proportional valve's D and E) takes its reference from a ground point.
+    The load must be over 5 kOhm. The output stages draw on the 24 V power
+    contact, typically 40 mA at full output; the page does not say whether
+    the grounds are the 0 V power contact, so this type does not join them.
+    Outputs are multiplexed, about 250 µs a conversion.
+    """)
+
+# Source: https://download.beckhoff.com/download/Document/io/ethercat-terminals/el41xxen.pdf
+# (version 4.9, section 2.8, pages 41 to 44):
+#   point: 1=Output 1  2=GND  3=Output 3  4=GND
+#          5=Output 2  6=GND  7=Output 4  8=GND
+#   The four GND points are internally connected to each other, 40 mA each.
+# Technical data, the same section and the product page: -10 to +10 V,
+# short-circuit proof, 16 bit including sign, load > 5 kOhm, accuracy
+# < ±0.1 % at 0 to 55 °C, simultaneous output, 4 kSps (2.5 kSps with
+# distributed clocks); outputs powered from the E-bus, typ. 190 mA; the page
+# lists no power contact consumption, so the type declares no power
+# contacts: they pass through it. Not stated: whether GND is the 0 V power
+# contact, the short-circuit or maximum output current.
+EL4134 = _terminal("EL4134", "analog-output-terminal",
+    {"out1": "1", "out2": "5", "out3": "3", "out4": "7",
+     "gnd1": "2", "gnd2": "6", "gnd3": "4", "gnd4": "8"},
+    does = {"out%d" % n: "output %d, -10 to +10 V, load > 5 kOhm" % n for n in range(1, 5)} |
+           {"gnd%d" % n: "signal ground beside output %d, one node with the other three, at most 40 mA" % n
+            for n in range(1, 5)},
+    contacts = False,
+    device = Device(channels = {"out%d" % n: Channel(AnalogOut10V, out = o, ret = g)
+                                for n, o, g in [(1, "1", "2"), (2, "5", "6"), (3, "3", "4"), (4, "7", "8")]}),
+    nets = [{"name": "gnd", "ports": ["2", "4", "6", "8"]}],
+    datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el-ed4xxx-analog-output/el4134.html",
+    doc = """4-channel analog output, -10 to +10 V, 16 bit, single-ended, simultaneous, in a 12 mm housing.
+
+    The same points as the EL4034, outputs on 1, 5, 3 and 7 and a common
+    ground on 2, 4, 6 and 8, at 16 bit, the four outputs updated together.
+    It is powered from the E-bus (typ. 190 mA) and takes nothing from the
+    power contacts, so the field supply can be switched without it. Load
+    over 5 kOhm. The machine uses this one: a valve's command and a drive's
+    reference want the resolution, and the outputs must not depend on the
+    field supply that an emergency stop switches.
+    """)
+
+# The HD housing's points: solid wire 0.08 to 1.5 mm² plugged in directly,
+# stranded 0.25 to 1.5 mm², a ferrule 0.14 to 0.75 mm². Source:
+# https://download.beckhoff.com/download/Document/io/ethercat-terminals/el9xxx_en.pdf
+# (version 5.0.0, EL9184, pages 46 to 48). It states no strip length.
+_HD_POINT = Landing(
+    gauge = [(mm2(0.08), mm2(1.5))],
+    insulation = UNLIMITED,
+    forms = [
+        Form(Bare, stranding = "solid"),
+        Form(FERRULES, stranding = "fine", gauge = [(mm2(0.14), mm2(0.75))]),
+        Form(Bare, stranding = "fine", gauge = [(mm2(0.25), mm2(1.5))]),
+    ],
+    source = "https://download.beckhoff.com/download/Document/io/ethercat-terminals/el9xxx_en.pdf")
+
+# Source: the el9xxx manual above, pages 46 to 48: "+24 V 1-8: +24 V output
+# (connected to positive power contact); 0V 9-16: 0 V output (connected to
+# negative power contact)", at most 60 V DC and 10 A, no E-bus current. The
+# housing is the HD 16-pin, 12 x 100 x 68 mm (product page). Which column
+# each point is in, the manual's text does not say: they are drawn 1 to 8
+# down the left and 9 to 16 down the right.
+EL9184 = _terminal("EL9184", "potential-distribution-terminal",
+    {"p%d" % n: str(n) for n in range(1, 9)} | {"z%d" % n: str(n + 8) for n in range(1, 9)},
+    does = {"p%d" % n: "+24 V, on the +24 V power contact" for n in range(1, 9)} |
+           {"z%d" % n: "0 V, on the 0 V power contact" for n in range(1, 9)},
+    point = _HD_POINT,
+    order = [str(n) for pair in [(r, r + 8) for r in range(1, 9)] for n in pair],
+    nets = [{"name": "24v", "ports": ["+24 V"] + [str(n) for n in range(1, 9)]},
+            {"name": "0v", "ports": ["0 V"] + [str(n) for n in range(9, 17)]}],
+    datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el-ed9xxx-system/el9184.html",
+    doc = """Potential distribution terminal: eight +24 V points and eight 0 V points from the power contacts.
+
+    Points 1 to 8 are on the +24 V power contact and points 9 to 16 on the
+    0 V power contact, at up to 10 A. It is where a block's three-wire
+    sensors take their supply and their 0 V: an EL3054 brings only the
+    +24 V to its front. HD housing, 16 points in 12 mm, which take thinner
+    wire than the 8-point terminals: a ferrule only up to 0.75 mm².
     """)
 
 # Source: https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el9xxx-system/el9187.html

@@ -13,3 +13,10 @@ Loop420 = interface(p = Net, n = Net)
 DigitalOut24V = interface(out = Net, ret = Net)
 """A 24 V DC input read through a contact: the feed and the signal back."""
 DigitalIn24V = interface(feed = Net, sig = Net)
+"""A ±10 V or 0-10 V analog signal driven into a load: the output and its
+reference. An analog output channel speaks it, and a command input takes it
+(a proportional valve's command, a drive's speed reference)."""
+AnalogOut10V = interface(out = Net, ret = Net)
+"""A three-wire 4-20 mA sensor: its +24 V supply, its 0 V, and the signal
+current it sources into an input, which returns through the 0 V."""
+Sensor420 = interface(supply = Net, zero = Net, signal = Net)
