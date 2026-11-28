@@ -268,6 +268,9 @@ fn view_slots(
             (_, Some("level")) => "level",
             (_, Some("position")) => "position",
             (_, Some("spool")) => "spool",
+            // A Command's signal with no unit, a spool's -1 to 1 or a
+            // drive's reference 0 to 1: its range says which.
+            ("", _) if name.starts_with("sig/") && measured.contains_key(name) => "command",
             _ if slot.kind == Kind::Bool => "state",
             (_, Some("on")) => "state",
             _ if name.starts_with("world/") => "state",

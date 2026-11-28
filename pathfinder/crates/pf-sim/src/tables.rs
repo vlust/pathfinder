@@ -132,8 +132,9 @@ pub struct ViewSlot {
     /// `pressure`, `temperature`, `mass flow`, `volume flow`, `heat flow`,
     /// `power`, `voltage`, `current`, `resistance`, `length`, `angle`,
     /// `speed`, `angular speed`, `force`, `torque`, `frequency`, `level` (0
-    /// empty to 1 full), `position` (0 shut to 1 open), `spool` (-1 to 1)
-    /// or `state` (0 or 1).
+    /// empty to 1 full), `position` (0 shut to 1 open), `spool` (-1 to 1),
+    /// `command` (a command's signal with no unit, over its range) or
+    /// `state` (0 or 1).
     pub quantity: String,
     /// For a pressure: `absolute`, or `gauge` when it is read against
     /// ambient, as a transmitter's signal is.

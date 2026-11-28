@@ -347,3 +347,47 @@ fn an_experiment_starts_the_arm_at_a_joint_angle_or_a_stroke() {
     let state = prepare("truth(\"J1\").w: 1").unwrap_err();
     assert!(state.to_string().contains("computes w"), "{state}");
 }
+
+/// What a screen and a reader of the report get: each body's frames and
+/// pose, each actuator's two frames, the power traced, the pose and what is
+/// left out.
+#[test]
+fn the_view_draws_the_mechanism_and_the_report_says_what_is_traced_and_left_out() {
+    let compiled = compiled(Electrical::Off);
+    let view = &compiled.view;
+    let boom = &view.mechanism["plant/BOOM"];
+    assert_eq!(boom.kind, "body");
+    assert_eq!(boom.frames["b"].port, "plant/BOOM:j2");
+    assert_eq!(boom.frames["b"].at, Some([2.0, 0.0]));
+    assert_eq!(boom.pose["phi"], "model/plant/BOOM.phi");
+    assert!(compiled
+        .bus
+        .slots
+        .iter()
+        .any(|s| s.name == "model/plant/BOOM.phi" && s.unit == "rad"));
+    let c1 = &view.mechanism["plant/C-1"];
+    assert_eq!(c1.kind, "actuator");
+    assert_eq!(c1.frames["b"].port, "plant/C-1:rod");
+    let rod = &view.ports["plant/C-1:rod"];
+    assert_eq!(rod.values["y"], "model/plant/C-1:rod.y");
+    assert_eq!(rod.values["fy"], "model/plant/C-1:rod.fy");
+    assert_eq!(view.slots["sig/ZT-3.actual"].quantity, "angle");
+    assert_eq!(view.slots["sig/YV-1.set"].quantity, "command");
+    assert_eq!(view.slots["sig/YV-1.set"].range, Some([-1.0, 1.0]));
+    assert_eq!(view.slots["model/plant/C-1.F"].quantity, "force");
+    assert_eq!(
+        view.instances["plant/U1"].signals["run.set"],
+        "sig/U1.run.set"
+    );
+    let report = &compiled.report;
+    assert_eq!(report.power.len(), 1);
+    assert!(report.power[0].fed);
+    assert!(report
+        .leaves_out
+        .iter()
+        .any(|l| l.what.contains("traced along the wiring, not simulated")));
+    assert!(report.leaves_out.iter().any(
+        |l| l.of == "PF.Mechanical.LinearActuator" && l.instances == ["plant/C-1", "plant/C-2"]
+    ));
+    assert_eq!(report.pose.len(), 4);
+}

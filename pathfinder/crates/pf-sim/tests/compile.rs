@@ -258,3 +258,50 @@ fn options_set_start_values_and_parameters_by_tag() {
         "{error}"
     );
 }
+
+/// A line's pressure level: a supply and a vent on one junction state it
+/// twice, two valves with nothing between them and no boundary state it not
+/// at all. Each is a finding, not a plant Rumoca refuses without a word.
+#[test]
+fn a_line_with_two_pressure_boundaries_or_none_is_a_finding() {
+    let report = |sheet: &str| {
+        compile(&built(sheet), &Options::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .report
+    };
+    let twice = report("line = Line()\nSupply(\"S\", port = line)\nVent(\"E\", port = line)\n");
+    let found: Vec<&str> = (twice.findings.iter())
+        .filter(|f| f.check == "sim.line-overdetermined")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", twice.findings);
+    assert!(
+        found[0].contains("plant/E (PF.Fluid.Vent).port and plant/S (PF.Fluid.Supply).port"),
+        "{}",
+        found[0]
+    );
+    let none = report(
+        "a = Line()\nb = Line()\nValve(\"V-1\", a = a, b = b)\nValve(\"V-2\", a = a, b = b)\n",
+    );
+    assert!(
+        none.findings
+            .iter()
+            .any(|f| f.check == "sim.line-no-level" && f.message.contains("plant/V-1, plant/V-2")),
+        "{:?}",
+        none.findings
+    );
+    // The test plant's line, a supply and a vent each behind a pipe, is
+    // neither; its two valves on no line at all have no level.
+    let fine = compiled(Electrical::Off).report;
+    let lines: Vec<&str> = (fine.findings.iter())
+        .filter(|f| f.check.starts_with("sim.line-"))
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .all(|l| l.contains("plant/V-3") || l.contains("plant/V_1")),
+        "{lines:?}"
+    );
+}
