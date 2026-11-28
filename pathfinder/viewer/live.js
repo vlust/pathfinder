@@ -23,6 +23,11 @@
  * written after the one mark ◇, and every state drawn from it (a vessel's
  * level) is hatched, so the screen never suggests an operator would know it.
  *
+ * The control loops a run has (`ctl/<name>.*`, from the experiment's
+ * control file) are listed in the live card when nothing is selected: each
+ * loop's state, its setpoint with an entry to command it, what it measures
+ * and outputs, and its enable.
+ *
  * Three tools, one effect per click. Select is the viewer's own. Operate
  * commands what a click lands on, where it can be commanded: a valve is
  * opened or shut, a button pressed while held. Measure puts a probe on what
@@ -194,6 +199,9 @@ const PFLive = (() => {
   function text(name, v = value(name), words = null) {
     const mark = isTruth(name) ? `${TRUTH} ` : "";
     if (!Number.isFinite(v)) return `${mark}—`;
+    // A slot that is one of several states reads as its label.
+    const labels = run.slots.get(name)?.kind?.enum?.labels;
+    if (labels) return `${mark}${labels[Math.round(v)] ?? "—"}`;
     const s = scaled(name, v);
     if (s.unit === "state") { const [yes, no] = words || wordsFor(name); return `${mark}${v >= .5 ? yes : no}`; }
     // A value that rounds to nothing is no value below it: never "-0.000".
@@ -538,8 +546,11 @@ const PFLive = (() => {
   // --- The bar --------------------------------------------------------------------
   const DEPTHS = {off: "Fluidics only", ideal: "Wired · ideal", resistive: "Wired · resistive"};
   const PACES = [0.25, 0.5, 1, 2, 5, 10, 0];
-  const PARTS = [["plant", "plant"], ["sequence", "sequence"], ["signals-down", "signals-down"], ["io", "io"],
-    ["signals-up", "signals-up"], ["recorder", "recorder"], ["gateway", "operator"]];
+  const PARTS = [["plant", "plant"], ["sequence", "sequence"], ["io-up", "io-up"], ["signals-up", "signals-up"],
+    ["control", "control"], ["signals-down", "signals-down"], ["io-down", "io-down"], ["recorder", "recorder"],
+    ["gateway", "operator"]];
+  const PLATES = {"signals-down": "sig↓", "signals-up": "sig↑", "io-up": "io↑", "io-down": "io↓", gateway: "gw",
+    sequence: "seq", recorder: "rec", control: "ctl"};
   function cell(className, ...children) {
     const node = el("span", undefined, `live-cell ${className}`);
     node.append(...children);
@@ -569,7 +580,7 @@ const PFLive = (() => {
     const who = expected.map(([name, joined]) => {
       const done = name === "sequence" && run.result;
       const there = run.state === "lost" ? "unknown" : present.has(joined) ? "present" : done ? "done" : "gone";
-      const plate = el("span", name === "signals-down" ? "sig↓" : name === "signals-up" ? "sig↑" : name === "gateway" ? "gw" : name === "sequence" ? "seq" : name === "recorder" ? "rec" : name, "live-who");
+      const plate = el("span", PLATES[name] || name, "live-who");
       plate.dataset.state = there; plate.dataset.participant = name;
       plate.title = `${name}: ${{present: "on the bus", done: "finished its sequence and left", gone: "not on the bus: it ended or died", unknown: "unknown while the stream is lost"}[there]}`;
       return plate;
@@ -654,7 +665,7 @@ const PFLive = (() => {
     const controls = el("td", undefined, "live-controls"); controls.append(...extra);
     tr.append(keyCell, valueCell, controls);
     tr.addEventListener("click", event => {
-      if (event.target.closest("button")) return;
+      if (event.target.closest("button, input")) return;
       PFProbe.add(probeOfSlot(slot, `${key}`));
     });
     return tr;
@@ -699,6 +710,33 @@ const PFLive = (() => {
     }
     return {signals, truth};
   }
+  // The control loops on the bus, by their setpoint slots.
+  const loopNames = () => (run.layout?.slots || []).map(slot => slot.name.match(/^ctl\/(.+)\.setpoint$/)?.[1]).filter(Boolean);
+  function setpointEntry(name) {
+    const slot = `ctl/${name}.setpoint`, unit = run.slots.get(slot)?.unit || "";
+    const input = el("input", undefined, "live-entry");
+    Object.assign(input, {type: "number", step: "any", placeholder: unit});
+    input.dataset.loopEntry = name;
+    input.setAttribute("aria-label", `${name} setpoint in ${unit || "its unit"}`);
+    const set = () => { const v = Number(input.value); if (input.value !== "" && Number.isFinite(v)) write(slot, v, "loops"); };
+    input.addEventListener("keydown", event => { if (event.key === "Enter") set(); });
+    const go = button("Set", set, "live-command");
+    go.dataset.loopSet = name;
+    return [input, go];
+  }
+  function loopRows(name) {
+    const at = field => `ctl/${name}.${field}`, has = field => known(at(field));
+    const rows = [];
+    const head = row(name, at("state"));
+    head.classList.add("live-loop-head"); head.dataset.loop = name;
+    rows.push(head);
+    if (has("setpoint")) rows.push(row("Setpoint", at("setpoint"), setpointEntry(name)));
+    for (const [field, key] of [["working", "Working"], ["measure", "Measure"], ["error", "Error"], ["output", "Output"]])
+      if (has(field)) rows.push(row(key, at(field)));
+    if (has("enable")) rows.push(row("Enable", at("enable"),
+      [writeButton("Enable", at("enable"), 1, "loops"), writeButton("Manual", at("enable"), 0, "loops")], ["ON", "MANUAL"]));
+    return rows;
+  }
   function card(context) {
     const selected = context.selected, node = el("section", undefined, "live-card");
     const path = selected.kind === "instances" ? selected.id : selected.kind === "none" ? context.scope : null;
@@ -741,7 +779,17 @@ const PFLive = (() => {
       node.appendChild(el("h3", `${TRUTH} Simulation · no real station has these`, "live-section truth"));
       node.appendChild(liveTable(["Variable", "Value", ""], truth));
     }
-    if (!signals.length && !truth.length && !(left || []).length)
+    const loops = selected.kind === "none" ? loopNames() : [];
+    if (loops.length) {
+      node.appendChild(el("h3", "Loops · the controller", "live-section"));
+      const t = liveTable(["Loop", "Value", ""], loops.flatMap(loopRows));
+      t.id = "live-loops";
+      node.appendChild(t);
+      const refusal = el("div", "", "live-refusal");
+      refusal.dataset.liveRefused = "loops";
+      node.appendChild(refusal);
+    }
+    if (!signals.length && !truth.length && !(left || []).length && !loops.length)
       node.appendChild(el("p", "Nothing of this is on the bus.", "live-empty"));
     node.appendChild(refusal);
     node.appendChild(el("p", "Click a value to put a probe on it.", "live-hint"));

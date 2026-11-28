@@ -6,7 +6,7 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {mkdtempSync, rmSync, existsSync} from 'node:fs';
+import {mkdtempSync, rmSync, existsSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, delimiter} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -30,7 +30,8 @@ after(async () => { await browser?.close(); if (temp) rmSync(temp, {recursive: t
 // A run of `experiment`, attended, its gateway on a free port: the address
 // is read from what `pf sim run` prints.
 async function startRun(experiment, dir) {
-  const child = spawn(pf, ['sim', 'run', join(root, 'examples/methalox/sim', experiment), '-o', join(temp, dir),
+  const path = experiment.startsWith('/') ? experiment : join(root, 'examples/methalox/sim', experiment);
+  const child = spawn(pf, ['sim', 'run', path, '-o', join(temp, dir),
     '--serve', '127.0.0.1:0'], {env: {...process.env, PF_RUMOCA: rumoca}, stdio: ['ignore', 'pipe', 'pipe']});
   let out = '';
   child.stdout.on('data', chunk => { out += chunk; });
@@ -185,6 +186,49 @@ test('the vehicle is operated, filled, measured, paused and lost, from its scree
     throw new Error(`${error.message}\npage errors: ${errors.join('\n')}`);
   } finally {
     run.child.kill('SIGINT');
+  }
+});
+
+test('a control loop is listed, given a setpoint and enabled from the screen', {skip: noRumoca, timeout: 300000}, async () => {
+  // The methalox plant's one loop with today's channels: its LOX vent
+  // pulsed on the tank's pressure.
+  writeFileSync(join(temp, 'control.star'), `loop("lox_vent", measure = "PT-101", drive = "VV-102",
+    kp = -percent(10) / bar(0.1), ti = s(5), pulse = s(1), safe = True, setpoint = bar(1))
+`);
+  writeFileSync(join(temp, 'loops.star'), `experiment(plant = ${JSON.stringify(join(root, 'examples/methalox/plant.star'))},
+    control = "control.star", pace = 2)
+`);
+  const run = await startRun(join(temp, 'loops.star'), 'loops');
+  let screen, errors = [];
+  try {
+    ({page: screen, errors} = await page(run.url));
+    await screen.waitForFunction(() => document.documentElement.dataset.live === 'on');
+    // With nothing selected, the live card lists the loops.
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    await screen.locator('#live-loops').waitFor();
+    const valueOf = slot => screen.locator(`#live-loops [data-live-slot="${slot}"]`).textContent();
+    await screen.waitForFunction(() => document.querySelector('#live-loops [data-live-slot="ctl/lox_vent.state"]').textContent === 'off');
+    assert.equal(await valueOf('ctl/lox_vent.setpoint'), '1.000 bar');
+    assert.equal(await valueOf('ctl/lox_vent.enable'), 'MANUAL');
+    assert.ok(await screen.locator('.live-who[data-participant="control"]').count(), 'the bar names the control participant');
+    await screen.locator('#live-loops input[data-loop-entry="lox_vent"]').fill('0.8');
+    await screen.locator('#live-loops button[data-loop-set="lox_vent"]').click();
+    await screen.waitForFunction(() => document.querySelector('#live-loops [data-live-slot="ctl/lox_vent.setpoint"]').textContent === '0.800 bar');
+    await screen.locator('#live-loops button[data-live-write="ctl/lox_vent.enable"][data-live-value="1"]').click();
+    await screen.waitForFunction(() => ['on', 'limited'].includes(
+      document.querySelector('#live-loops [data-live-slot="ctl/lox_vent.state"]').textContent));
+    const listed = await screen.evaluate(() => fetch('live/loops').then(r => r.json()));
+    assert.equal(listed.loops[0].fields.setpoint.value, 0.8);
+    assert.equal(listed.loops[0].fields.enable.value, 1);
+    await shoot(screen, '10-loops.png');
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    if (screen && shots) await screen.screenshot({path: join(shots, 'failed-loops.png')});
+    throw new Error(`${error.message}\npage errors: ${errors.join('\n')}`);
+  } finally {
+    await screen?.close();
+    run.child.kill('SIGINT');
+    await run.ended;
   }
 });
 
