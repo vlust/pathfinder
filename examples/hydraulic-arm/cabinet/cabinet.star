@@ -37,6 +37,17 @@ p1121 = 0.3 s, as `ramp_up` and `ramp_down` on U1 say, short enough for the pres
 drive is ready. In its factory setting DO 0 reports a fault (the manual's
 figure 4-26), and K2 would read the opposite of what this sheet says.
 
+And the direction. U2, V2 and W2 land on the motor's U1, V1 and W1, which
+turns M-1 clockwise seen on its shaft end at a positive setpoint (its
+catalogue). Coupled face to face, that turns P-1 counter-clockwise seen
+on the pump's own shaft end, and P-1 is a clockwise pump (the AZPF's
+"R"): turned that way it would not pump. So the drive's output phase
+sequence is reversed in its parameters (p1821, the SINAMICS G120 family's
+direction reversal, not read from the G120C's own manual here), not by
+swapping two leads, which the trace of the wiring would report as a phase
+order fault. No library here states a shaft's direction as a value, so
+no check catches this: the commissioning list is where it lives.
+
 The EL4134's outputs are isolated from the field supply: it is powered
 from the E-bus and has no power contacts. Beckhoff's analog manual says an
 isolated terminal's reference "must be accessible from outside of the
