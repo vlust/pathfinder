@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use pf_bus::{Row, Transform};
+use pf_sim::library::PF_MO;
 use pf_sim::rumoca::{self, Rumoca, Session};
 use pf_sim::Compiled;
 
@@ -195,4 +196,23 @@ impl Plant {
     pub fn ms_per_step(&self) -> f64 {
         self.stepping.as_secs_f64() * 1e3 / self.steps.max(1) as f64
     }
+}
+
+/// Start `source`, a model named `Test` written against PF, each of
+/// `inputs` at its value, as `pf sim run` starts a plant: the automatic
+/// solver.
+pub fn start_model(rumoca: &Rumoca, name: &str, source: &str, inputs: &[(&str, f64)]) -> Session {
+    let dir = scratch(name);
+    std::fs::write(dir.join("PF.mo"), PF_MO).unwrap();
+    std::fs::write(dir.join("Test.mo"), source).unwrap();
+    let mut args: Vec<String> = ["sim", "Test.mo", "--source-root", "PF.mo", "-m", "Test"]
+        .map(String::from)
+        .into();
+    args.extend(["--serve-stdio", "--solver", "auto", "--t-end", "10"].map(String::from));
+    for (input, value) in inputs {
+        args.push("--input".into());
+        args.push(format!("{input}={value}"));
+    }
+    Session::spawn(&rumoca.path, &dir, &args)
+        .unwrap_or_else(|e| panic!("{name} does not start: {e}"))
 }

@@ -8,16 +8,25 @@
 //
 // - A model is well posed with any of its connectors left unconnected: an
 //   unconnected flow is zero, and no model divides by it or leaves a
-//   potential undetermined by it.
+//   potential undetermined by it. One exception, by its physics: a part
+//   with no mass (a pivot, a cylinder's mechanical side, a sensor) cannot
+//   position a frame; a mechanical cluster that no body, Fixed or Anchor
+//   positions is anchored by the compiler, as an electrical island is
+//   grounded.
 // - No model fixes an absolute electrical potential. A device has an
 //   internal reference node and a current balance over its pins; the
 //   compiler puts one Ground on each electrical island.
 // - Coupling between domains is a plain input or output Real: a coil's
 //   `drive` opens a valve, a transmitter's process side outputs `pv` and its
-//   electrical side turns it into loop current.
+//   electrical side turns it into loop current. Two behaviours of one part
+//   couple by a variable of one name, an output of one and an input of the
+//   other: a cylinder's mechanical side outputs `s` and `v`, its fluid side
+//   takes them and outputs `F`.
 //
-// Units are SI: Pa, kg/s, K, V, A, ohm, m3, s. A parameter whose value no
-// datasheet gave says so as "assumed" in its description.
+// Units are SI: Pa, kg/s, m3/s, K, V, A, ohm, m, m3, kg, N, N.m, rad, rad/s,
+// W, s. A parameter whose value no datasheet gave says so as "assumed" in
+// its description. A drive's or a pump's speed in rpm and a frequency in Hz
+// are stated as such, as datasheets give them.
 package PF
   package Interfaces
     connector Fluid "a fluid port: pressure, and mass flow into the component"
@@ -34,6 +43,20 @@ package PF
       Real v "potential [V]";
       flow Real i "current into the component [A]";
     end Pin;
+
+    connector Frame "a planar mounting point: position and angle, and the force and torque on the component"
+      Real x "position, x [m]";
+      Real y "position, y: up [m]";
+      Real phi "angle, counter-clockwise from x [rad]";
+      flow Real fx "force on the component, x [N]";
+      flow Real fy "force on the component, y [N]";
+      flow Real tau "torque on the component [N.m]";
+    end Frame;
+
+    connector Shaft "a rotating shaft end: speed, and the torque on the component"
+      Real w "angular velocity [rad/s]";
+      flow Real tau "torque on the component [N.m]";
+    end Shaft;
   end Interfaces;
 
   package Fluid
@@ -167,6 +190,316 @@ package PF
     end Pt100Probe;
   end Fluid;
 
+  package Mechanical
+    // Planar mechanics: x right, y up, gravity along -y, angles
+    // counter-clockwise from +x. A frame's flows are the force and torque
+    // the connection exerts on the component through it.
+    //
+    // Bodies are free bodies, each integrating its own pose; a Pivot is a
+    // rigid constraint between two frames, and Rumoca's index reduction
+    // finds the joint angles as the states. That only works with
+    // `stateSelect`: Rumoca selects states once, statically, and left to
+    // itself it chose a link's position over its angle. A double pendulum
+    // then stopped where the boom passed -90 degrees, the projection onto
+    // the constraints failing ("algebraic projection did not establish
+    // coordinate convergence", target boom.y) with every solver and
+    // tolerance tried (auto, bdf, rk-like, velimplicit; 1e-6 to 1e-10); the
+    // whole arm did not even initialise (target stick.x). With positions
+    // avoided and angles preferred, the pendulum swings chaotically for
+    // 10 s holding its energy to 1e-4, and the arm runs end stop to end
+    // stop with the stick through vertical and its valves commanded at
+    // random every 20 ms against 1.4 GPa oil. No compliant joint, no
+    // softened oil and no solver flag was needed.
+    //
+    // What a step costs is not the stiffness but the inputs: a step after
+    // an input changed costs Rumoca as much as a restart of its
+    // integration (setting the same value again costs nothing), so the
+    // arm steps in
+    // under 0.1 ms holding still, about 1 ms moving on steady commands,
+    // and 5 to 20 ms when a controller changes its commands every step
+    // (softening the oil fifteenfold saved a sixth of that).
+    //
+    // A part that is only a force or a sensor between two frames (a
+    // cylinder, a sensor, a pivot) has no mass, so it cannot position a
+    // frame nothing else positions: such a cluster is held by an Anchor,
+    // which the compiler places and reports, as it grounds an electrical
+    // island.
+    model Fixed "the ground, or a pedestal bolted to it: frames at fixed coordinates"
+      PF.Interfaces.Frame a;
+      PF.Interfaces.Frame b;
+      PF.Interfaces.Frame c;
+      PF.Interfaces.Frame d;
+      PF.Interfaces.Frame e;
+      parameter Real a_x = 0 "frame a, x [m]";
+      parameter Real a_y = 0 "frame a, y [m]";
+      parameter Real b_x = 0 "frame b, x [m]";
+      parameter Real b_y = 0 "frame b, y [m]";
+      parameter Real c_x = 0 "frame c, x [m]";
+      parameter Real c_y = 0 "frame c, y [m]";
+      parameter Real d_x = 0 "frame d, x [m]";
+      parameter Real d_y = 0 "frame d, y [m]";
+      parameter Real e_x = 0 "frame e, x [m]";
+      parameter Real e_y = 0 "frame e, y [m]";
+      parameter Real phi = 0 "orientation of every frame [rad]";
+    equation
+      a.x = a_x;
+      a.y = a_y;
+      a.phi = phi;
+      b.x = b_x;
+      b.y = b_y;
+      b.phi = phi;
+      c.x = c_x;
+      c.y = c_y;
+      c.phi = phi;
+      d.x = d_x;
+      d.y = d_y;
+      d.phi = phi;
+      e.x = e_x;
+      e.y = e_y;
+      e.phi = phi;
+    end Fixed;
+
+    model Anchor "what holds a mechanical cluster nothing else positions: the compiler puts it there"
+      PF.Interfaces.Frame frame;
+      parameter Real x0 = 0 "x [m]";
+      parameter Real y0 = 0 "y [m]";
+      parameter Real phi0 = 0 "orientation [rad]";
+    equation
+      frame.x = x0;
+      frame.y = y0;
+      frame.phi = phi0;
+    end Anchor;
+
+    model Link "a rigid body: mass, centre of mass, inertia, gravity, and five frames on it"
+      // The body's pose is that of its local origin: x, y and phi. Each
+      // frame sits at local coordinates; one left open carries no force.
+      PF.Interfaces.Frame a;
+      PF.Interfaces.Frame b;
+      PF.Interfaces.Frame c;
+      PF.Interfaces.Frame d;
+      PF.Interfaces.Frame e;
+      parameter Real m = 50 "mass [kg] (assumed)";
+      parameter Real J = 15 "moment of inertia about the centre of mass [kg.m2] (assumed)";
+      parameter Real cm_x = 1 "centre of mass, local x [m] (assumed)";
+      parameter Real cm_y = 0 "centre of mass, local y [m] (assumed)";
+      parameter Real g = 9.81 "gravity [m/s2]";
+      parameter Real a_x = 0 "frame a, local x [m]";
+      parameter Real a_y = 0 "frame a, local y [m]";
+      parameter Real b_x = 2 "frame b, local x [m]";
+      parameter Real b_y = 0 "frame b, local y [m]";
+      parameter Real c_x = 0 "frame c, local x [m]";
+      parameter Real c_y = 0 "frame c, local y [m]";
+      parameter Real d_x = 0 "frame d, local x [m]";
+      parameter Real d_y = 0 "frame d, local y [m]";
+      parameter Real e_x = 0 "frame e, local x [m]";
+      parameter Real e_y = 0 "frame e, local y [m]";
+      parameter Real x0 = 0 "initial x of the local origin [m]";
+      parameter Real y0 = 0 "initial y of the local origin [m]";
+      parameter Real phi0 = 0 "initial orientation [rad]";
+      Real x(start = x0, stateSelect = StateSelect.avoid) "x of the local origin [m]";
+      Real y(start = y0, stateSelect = StateSelect.avoid) "y of the local origin [m]";
+      Real phi(start = phi0, stateSelect = StateSelect.prefer) "orientation [rad]";
+      Real w(start = 0, stateSelect = StateSelect.prefer) "angular velocity [rad/s]";
+      Real xc(start = x0 + cos(phi0) * cm_x - sin(phi0) * cm_y, stateSelect = StateSelect.avoid) "centre of mass, x [m]";
+      Real yc(start = y0 + sin(phi0) * cm_x + cos(phi0) * cm_y, stateSelect = StateSelect.avoid) "centre of mass, y [m]";
+      Real vx "centre of mass, x velocity [m/s]";
+      Real vy "centre of mass, y velocity [m/s]";
+    equation
+      xc = x + cos(phi) * cm_x - sin(phi) * cm_y;
+      yc = y + sin(phi) * cm_x + cos(phi) * cm_y;
+      vx = der(xc);
+      vy = der(yc);
+      w = der(phi);
+      m * der(vx) = a.fx + b.fx + c.fx + d.fx + e.fx;
+      m * der(vy) = a.fy + b.fy + c.fy + d.fy + e.fy - m * g;
+      J * der(w) = a.tau + b.tau + c.tau + d.tau + e.tau + (a.x - xc) * a.fy - (a.y - yc) * a.fx + (b.x - xc) * b.fy - (b.y - yc) * b.fx + (c.x - xc) * c.fy - (c.y - yc) * c.fx + (d.x - xc) * d.fy - (d.y - yc) * d.fx + (e.x - xc) * e.fy - (e.y - yc) * e.fx;
+      a.x = x + cos(phi) * a_x - sin(phi) * a_y;
+      a.y = y + sin(phi) * a_x + cos(phi) * a_y;
+      a.phi = phi;
+      b.x = x + cos(phi) * b_x - sin(phi) * b_y;
+      b.y = y + sin(phi) * b_x + cos(phi) * b_y;
+      b.phi = phi;
+      c.x = x + cos(phi) * c_x - sin(phi) * c_y;
+      c.y = y + sin(phi) * c_x + cos(phi) * c_y;
+      c.phi = phi;
+      d.x = x + cos(phi) * d_x - sin(phi) * d_y;
+      d.y = y + sin(phi) * d_x + cos(phi) * d_y;
+      d.phi = phi;
+      e.x = x + cos(phi) * e_x - sin(phi) * e_y;
+      e.y = y + sin(phi) * e_x + cos(phi) * e_y;
+      e.phi = phi;
+    end Link;
+
+    model Pivot "a pin joint: the two frames share a point and turn freely, against bearing friction"
+      PF.Interfaces.Frame a;
+      PF.Interfaces.Frame b;
+      parameter Real d = 20 "viscous friction [N.m.s/rad] (assumed)";
+      Real w "angular velocity of b relative to a [rad/s]";
+    equation
+      a.x = b.x;
+      a.y = b.y;
+      a.fx + b.fx = 0;
+      a.fy + b.fy = 0;
+      a.tau + b.tau = 0;
+      w = der(b.phi) - der(a.phi);
+      b.tau = d * w;
+    end Pivot;
+
+    model Payload "a point mass hung on a frame, with a small inertia of its own"
+      PF.Interfaces.Frame frame;
+      parameter Real m = 100 "mass [kg] (assumed)";
+      parameter Real J = 1 "moment of inertia about its point [kg.m2] (assumed)";
+      parameter Real g = 9.81 "gravity [m/s2]";
+      parameter Real x0 = 0 "initial x, where nothing else positions it [m]";
+      parameter Real y0 = 0 "initial y, where nothing else positions it [m]";
+      Real x(start = x0, stateSelect = StateSelect.avoid) "x [m]";
+      Real y(start = y0, stateSelect = StateSelect.avoid) "y [m]";
+      Real phi(start = 0, stateSelect = StateSelect.avoid) "orientation [rad]";
+      Real vx "x velocity [m/s]";
+      Real vy "y velocity [m/s]";
+      Real w "angular velocity [rad/s]";
+    equation
+      frame.x = x;
+      frame.y = y;
+      frame.phi = phi;
+      vx = der(x);
+      vy = der(y);
+      w = der(phi);
+      m * der(vx) = frame.fx;
+      m * der(vy) = frame.fy - m * g;
+      J * der(w) = frame.tau;
+    end Payload;
+
+    model LinearActuator "a cylinder's mechanical side: a force along the line between its two eyes"
+      // Eye a is the barrel's, b the rod's. F pushes them apart. The stroke
+      // is the eye-to-eye length less the retracted length; beyond either
+      // end a stiff, damped stop holds it. Seal friction is viscous plus a
+      // smoothed Coulomb force. Barrel and rod mass are neglected.
+      PF.Interfaces.Frame a "the barrel's eye";
+      PF.Interfaces.Frame b "the rod's eye";
+      input Real F "hydraulic force, extending [N]";
+      output Real s(stateSelect = StateSelect.avoid) "stroke [m]";
+      output Real v(stateSelect = StateSelect.avoid) "stroke velocity, extending [m/s]";
+      parameter Real L_retracted = 0.8 "eye-to-eye length retracted [m]";
+      parameter Real stroke = 0.5 "stroke [m]";
+      parameter Real k_stop = 1e8 "end stop stiffness [N/m] (assumed)";
+      parameter Real d_stop = 1e5 "end stop damping [N.s/m] (assumed)";
+      parameter Real F_c = 200 "seal friction, Coulomb [N] (assumed)";
+      parameter Real d = 2000 "seal friction, viscous [N.s/m] (assumed)";
+      parameter Real v_c = 1e-3 "velocity over which the Coulomb friction builds up [m/s] (assumed)";
+      Real L "eye-to-eye length [m]";
+      Real ux "unit vector from a to b, x";
+      Real uy "unit vector from a to b, y";
+      Real F_stop "end stop force, extending [N]";
+      Real F_friction "friction force, extending [N]";
+      Real F_total "force on the rod's eye along the line, extending [N]";
+    equation
+      L = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 + 1e-12);
+      ux = (b.x - a.x) / L;
+      uy = (b.y - a.y) / L;
+      s = L - L_retracted;
+      v = der(s);
+      F_stop = if s < 0 then max(-k_stop * s - d_stop * v, 0) elseif s > stroke then min(-k_stop * (s - stroke) - d_stop * v, 0) else 0;
+      F_friction = -d * v - F_c * v / sqrt(v * v + v_c * v_c);
+      F_total = F + F_stop + F_friction;
+      b.fx = -F_total * ux;
+      b.fy = -F_total * uy;
+      a.fx = F_total * ux;
+      a.fy = F_total * uy;
+      a.tau = 0;
+      b.tau = 0;
+    end LinearActuator;
+
+    model LinearSensor "a position transducer between two frames: their distance, no force"
+      PF.Interfaces.Frame a;
+      PF.Interfaces.Frame b;
+      output Real position "distance less the zero length [m]";
+      parameter Real L0 = 0 "distance at which it reads zero [m]";
+      Real L "distance between the frames [m]";
+    equation
+      L = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 + 1e-12);
+      position = L - L0;
+      a.fx = 0;
+      a.fy = 0;
+      a.tau = 0;
+      b.fx = 0;
+      b.fy = 0;
+      b.tau = 0;
+    end LinearSensor;
+
+    model AngleSensor "an angle sensor between two frames: b's angle relative to a, no torque"
+      PF.Interfaces.Frame a "the housing's";
+      PF.Interfaces.Frame b "the shaft's";
+      output Real angle "angle of b relative to a, less the offset [rad]";
+      parameter Real offset = 0 "relative angle at which it reads zero [rad]";
+    equation
+      angle = b.phi - a.phi - offset;
+      a.fx = 0;
+      a.fy = 0;
+      a.tau = 0;
+      b.fx = 0;
+      b.fy = 0;
+      b.tau = 0;
+    end AngleSensor;
+
+    model InductionMotor "a cage induction motor fed at frequency f: quasi-steady torque against slip"
+      // Fed by a drive at constant V/f, the torque is Kloss's curve in the
+      // slip speed, with the breakdown slip speed found from the rating
+      // plate's rated point and its breakdown torque ratio; above the rated
+      // frequency the field weakens and the torque with it as (f_n/f)^2.
+      // Electrical power and current are estimates from the rating plate:
+      // air-gap power plus stator copper and iron losses split half and
+      // half from the rated efficiency (assumed); the current from a
+      // magnetising part sin(phi_n) and a torque part cos(phi_n) of I_n.
+      PF.Interfaces.Shaft shaft;
+      input Real f "supply frequency [Hz]";
+      parameter Real P_n = 7500 "rated power [W]";
+      parameter Real U_n = 400 "rated voltage, line to line [V]";
+      parameter Real I_n = 14.5 "rated current [A]";
+      parameter Real f_n = 50 "rated frequency [Hz]";
+      parameter Real n_n = 1460 "rated speed [rpm]";
+      parameter Real cos_phi_n = 0.82 "rated power factor";
+      parameter Real eta_n = 0.9 "rated efficiency";
+      parameter Real T_b_ratio = 3 "breakdown torque over rated torque";
+      parameter Real pole_pairs = 2 "pole pairs";
+      parameter Real J = 0.03 "rotor inertia [kg.m2]";
+      parameter Real w_n = n_n * 2 * 3.141592653589793 / 60 "rated speed [rad/s]";
+      parameter Real T_n = P_n / w_n "rated torque [N.m]";
+      parameter Real T_b = T_b_ratio * T_n "breakdown torque [N.m]";
+      parameter Real slip_n = 2 * 3.141592653589793 * f_n / pole_pairs - w_n "rated slip speed [rad/s]";
+      parameter Real slip_b = slip_n * (T_b_ratio + sqrt(T_b_ratio * T_b_ratio - 1)) "breakdown slip speed [rad/s]";
+      parameter Real P_loss = P_n / eta_n - P_n - T_n * slip_n "rated stator copper and iron loss [W]";
+      Real w(start = 0) "speed [rad/s]";
+      Real n "speed [rpm]";
+      Real w_s "synchronous speed [rad/s]";
+      Real field "flux relative to rated, 1 up to f_n";
+      Real T "electromagnetic torque [N.m]";
+      Real P_mech "shaft power [W]";
+      Real P_el "electrical power drawn, estimated [W]";
+      Real I "line current, estimated [A]";
+    equation
+      w_s = 2 * 3.141592653589793 * f / pole_pairs;
+      field = min(1, (f_n / max(abs(f), 1e-3)) ^ 2);
+      T = field * 2 * T_b * (w_s - w) * slip_b / ((w_s - w) ^ 2 + slip_b * slip_b);
+      J * der(w) = T + shaft.tau;
+      shaft.w = w;
+      n = w * 60 / (2 * 3.141592653589793);
+      P_mech = -shaft.tau * w;
+      P_el = T * w_s + 0.5 * P_loss * (T / T_n) ^ 2 + 0.5 * P_loss * min(abs(f) / f_n, 1);
+      I = I_n * sqrt((1 - cos_phi_n ^ 2) * min(field, 1) + (cos_phi_n * T / T_n) ^ 2);
+    end InductionMotor;
+
+    model PumpShaft "a pump's shaft: its inertia, loaded by the torque its fluid side asks"
+      PF.Interfaces.Shaft shaft;
+      input Real tau "torque the pumping takes [N.m]";
+      output Real w "speed [rad/s]";
+      parameter Real J = 0.002 "inertia of the rotating group [kg.m2] (assumed)";
+    equation
+      J * der(w) = shaft.tau - tau;
+      shaft.w = w;
+    end PumpShaft;
+  end Mechanical;
+
   package Electrical
     model Ground "the island's reference: its potential is zero"
       PF.Interfaces.Pin p;
@@ -286,6 +619,7 @@ package PF
     end Contact;
 
     package Parts "channel circuits a device is made of, each against its reference pin"
+
       model DigitalOutput "a high-side output from an internal supply, with its return"
         PF.Interfaces.Pin out;
         PF.Interfaces.Pin ret;
@@ -703,5 +1037,7 @@ package PF
       out7_actual = do7.actual;
       out8_actual = do8.actual;
     end EL2008;
+
   end Devices;
+
 end PF;
