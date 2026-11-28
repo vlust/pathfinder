@@ -229,11 +229,13 @@ pub struct Anchored {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Coordinate {
     pub instance: String,
-    /// `angle` (rad) or `s` (m).
+    /// `angle` (rad) or `s` (m), or a cylinder chamber's start pressure
+    /// `pA` or `pB` (Pa, absolute).
     pub variable: String,
     pub value: f64,
-    /// `run` (an experiment's start), `drawn` (the sheet's), or `solved`
-    /// (what the others make it).
+    /// `run` (an experiment's start), `drawn` (the sheet's), `solved`
+    /// (what the others make it), or `statics` (a chamber's pressure that
+    /// holds the pose).
     pub stated: String,
 }
 

@@ -15,7 +15,10 @@
 //! - a module's net is not yet built: the ports on it that no connection
 //!   reaches are joined to the first port on it that one does, so a net
 //!   not yet built still conducts. A net with no connection at all joins
-//!   all its ports.
+//!   all its ports. Where the connections that reach a net end in more
+//!   than one place (the two ends of a pipe), which one an unreached port
+//!   is at is a guess: it is recorded in [`Network::ambiguous`], and the
+//!   compile says so.
 //!
 //! A module's net that names io fields is one net with the nets those
 //! fields name outside, as the kernel derives nodes. Every other connection
@@ -77,6 +80,11 @@ pub struct Network {
     pub clusters: Vec<Vec<String>>,
     pub cluster_of: BTreeMap<String, usize>,
     pub elements: Vec<Element>,
+    /// Ports a net's connections reach none of, where those connections end
+    /// in more than one cluster: each is joined to the first port reached,
+    /// which may be the wrong end of a pipe. Each with the clusters' first
+    /// ports it could have been at.
+    pub ambiguous: Vec<(String, Vec<String>)>,
 }
 
 /// The network of `domain`. `bound` gives, per component with a behaviour
@@ -189,6 +197,10 @@ pub fn network(
         }
         join(&mut joins, a, b);
     }
+    // Ports a net's connections reach none of are joined to the first port
+    // one does, once the rest is joined: where the connections end in more
+    // than one place, which one is a guess, and it is said.
+    let mut unreached: Vec<(&str, &str, Vec<&str>)> = vec![];
     for (group, members) in &on {
         let reach = reached.get(group);
         let first = reach
@@ -196,7 +208,10 @@ pub fn network(
             .unwrap_or(members[0]);
         for port in members {
             if reach.is_none_or(|r| !r.contains(port)) {
-                join(&mut joins, first, port);
+                let all: Vec<&str> = reach
+                    .map(|r| r.iter().copied().collect())
+                    .unwrap_or_default();
+                unreached.push((port, first, all));
             }
         }
     }
@@ -225,6 +240,37 @@ pub fn network(
         }
     }
 
+    let mut ambiguous = vec![];
+    for (port, first, reach) in unreached {
+        // Joined already to a port the connections reach, through a part's
+        // own net (a supply's second terminal, a bridged block's other
+        // clamp): it is where that one is, and no guess is made.
+        let own = at.get(port).map(|&i| joins.find(i));
+        if reach
+            .iter()
+            .filter_map(|p| at.get(p))
+            .any(|&i| Some(joins.find(i)) == own)
+        {
+            continue;
+        }
+        let mut ends: Vec<&str> = vec![];
+        let mut roots: BTreeSet<usize> = BTreeSet::new();
+        for p in &reach {
+            if let Some(&i) = at.get(p) {
+                if roots.insert(joins.find(i)) {
+                    ends.push(p);
+                }
+            }
+        }
+        if roots.len() > 1 {
+            ambiguous.push((
+                port.to_owned(),
+                ends.iter().map(|e| (*e).to_owned()).collect(),
+            ));
+        }
+        join(&mut joins, first, port);
+    }
+
     let mut clusters: Vec<Vec<String>> = vec![];
     let mut by_root: BTreeMap<usize, usize> = BTreeMap::new();
     let mut cluster_of = BTreeMap::new();
@@ -245,5 +291,6 @@ pub fn network(
         clusters,
         cluster_of,
         elements,
+        ambiguous,
     }
 }

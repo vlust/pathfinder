@@ -305,3 +305,36 @@ fn a_line_with_two_pressure_boundaries_or_none_is_a_finding() {
         "{lines:?}"
     );
 }
+
+/// A port on a pipe's net that the pipe reaches at neither end is joined to
+/// one of its ends, and which one is a guess: a finding says so, naming
+/// both ends. A tee on the pipe's end says where it is, and the finding
+/// goes.
+#[test]
+fn a_port_a_pipe_reaches_at_neither_end_is_a_finding() {
+    let report = |sheet: &str| {
+        compile(&built(sheet), &Options::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .report
+    };
+    let guessed = report(
+        "line = Line(\"L\")\np1 = Pipe(\"P1\", line, length = mm(500))\nSupply(\"S\", port = p1)\nVent(\"E\", port = p1)\nVent(\"E2\", port = line)\n",
+    );
+    let found: Vec<&str> = (guessed.findings.iter())
+        .filter(|f| f.check == "sim.ambiguous-join")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", guessed.findings);
+    assert!(
+        found[0].contains("plant/E2:port")
+            && found[0].contains("plant/E:port")
+            && found[0].contains("plant/S:port"),
+        "{}",
+        found[0]
+    );
+    let fine = compiled(Electrical::Off).report;
+    assert!(!fine
+        .findings
+        .iter()
+        .any(|f| f.check == "sim.ambiguous-join"));
+}

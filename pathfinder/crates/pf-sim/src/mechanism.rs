@@ -239,6 +239,11 @@ pub struct Solution {
     pub poses: BTreeMap<usize, Pose>,
     /// Each pivot's angle and each stroke's length, as solved, by part.
     pub coordinates: BTreeMap<usize, (String, f64)>,
+    /// By stroke part: the force along it, extending, that holds the
+    /// mechanism still against gravity at the solved pose. Present where
+    /// the cylinders' lengths fix every pivot (a structure while they are
+    /// shut in), so the statics have one answer.
+    pub holding: BTreeMap<usize, f64>,
 }
 
 /// Wrap an angle into (-π, π].
@@ -720,6 +725,7 @@ pub fn solve(
         }
         solution.poses.insert(j, place);
     }
+    solution.holding = holding(parts, junctions, &pivots, &q, anchored);
     for (i, part) in parts.iter().enumerate() {
         match kind(&part.class.name) {
             Some(Kind::Link) => {
@@ -756,4 +762,79 @@ pub fn solve(
         }
     }
     Ok(solution)
+}
+
+/// The force each stroke part holds at pivot angles `q`, by virtual work:
+/// with the strokes' lengths `L(q)` and gravity's potential `V(q)` (each
+/// link's mass at its centre, each payload's at its point), the forces
+/// `F` that hold still satisfy `Jᵀ F = ∇V`, `J = ∂L/∂q`. Solved where the
+/// strokes reached are as many as the pivots and `J` is regular: then the
+/// cylinders, shut in, make the mechanism a structure. Elsewhere it has no
+/// one answer (a free joint, or a cylinder more than the joints need) and
+/// nothing is returned.
+fn holding(
+    parts: &[Part],
+    junctions: usize,
+    pivots: &[usize],
+    q: &[f64],
+    anchored: &BTreeSet<usize>,
+) -> BTreeMap<usize, f64> {
+    let none = BTreeMap::new();
+    let strokes: Vec<usize> = (0..parts.len())
+        .filter(|&i| kind(&parts[i].class.name) == Some(Kind::Stroke))
+        .filter(|&i| {
+            let on = &parts[i].on;
+            match (on.get("a"), on.get("b")) {
+                (Some(a), Some(b)) => !anchored.contains(a) && !anchored.contains(b),
+                _ => false,
+            }
+        })
+        .collect();
+    let n = pivots.len();
+    if n == 0 || strokes.len() != n {
+        return BTreeMap::new();
+    }
+    let state = |q: &[f64]| -> Option<(Vec<f64>, f64)> {
+        let p = propagate(parts, junctions, pivots, q, &none);
+        let mut lengths = vec![];
+        for &i in &strokes {
+            let (pa, pb) = (p.poses[parts[i].on["a"]]?, p.poses[parts[i].on["b"]]?);
+            lengths.push((pb.x - pa.x).hypot(pb.y - pa.y));
+        }
+        let mut v = 0.0;
+        for (&i, body) in &p.bodies {
+            let part = &parts[i];
+            let g = part.param("g");
+            let y = match kind(&part.class.name) {
+                Some(Kind::Link) => body.at(part.param("cm_x"), part.param("cm_y")).1,
+                Some(Kind::Payload) => body.y,
+                _ => continue,
+            };
+            v += part.param("m") * g * y;
+        }
+        Some((lengths, v))
+    };
+    let h = 1e-6;
+    let mut jt = vec![vec![0.0; n]; n];
+    let mut grad = vec![0.0; n];
+    for k in 0..n {
+        let (mut up, mut down) = (q.to_vec(), q.to_vec());
+        up[k] += h;
+        down[k] -= h;
+        let (Some((lu, vu)), Some((ld, vd))) = (state(&up), state(&down)) else {
+            return BTreeMap::new();
+        };
+        for (row, (a, b)) in lu.iter().zip(&ld).enumerate() {
+            // Jᵀ: row k is pivot k, column the stroke.
+            jt[k][row] = (a - b) / (2.0 * h);
+        }
+        grad[k] = (vu - vd) / (2.0 * h);
+    }
+    if rank(&jt) < n {
+        return BTreeMap::new();
+    }
+    match solve_linear(jt, grad) {
+        Some(f) => strokes.into_iter().zip(f).collect(),
+        None => BTreeMap::new(),
+    }
 }

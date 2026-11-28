@@ -227,14 +227,18 @@ def rad(value):
     """
     return _quantity(value, "rad")
 
-def attribute(name, scale = 1.0):
+def attribute(name, scale = 1.0, plus = None):
     """A parameter value read from the instance: its attribute `name`, in SI,
-    times `scale`.
+    times `scale`, plus `plus`.
 
     Args:
       name: an attribute the type declares.
       scale: what the attribute's number is multiplied by: 0.001 for litres
         to cubic metres.
+      plus: a quantity added after scaling, in the attribute's dimension: a
+        cylinder's eye-to-eye length retracted is its data sheet's fixed
+        length plus the stroke the instance orders,
+        `attribute("stroke", plus = mm(550))`.
 
     Examples:
 
@@ -246,7 +250,11 @@ def attribute(name, scale = 1.0):
         fail("attribute names one of the type's attributes")
     if type(scale) not in ["int", "float"]:
         fail("attribute scale is a number")
-    return {"attribute": name, "scale": scale}
+    if plus == None:
+        return {"attribute": name, "scale": scale}
+    if not hasattr(plus, "unit") and type(plus) not in ["int", "float"]:
+        fail("attribute plus is a quantity, mm(550), or a number in SI")
+    return {"attribute": name, "scale": scale, "plus": plus}
 
 _PROPERTIES = ["rho", "R_gas", "T_boil", "h_vap", "K", "mu"]
 

@@ -208,6 +208,35 @@ package PF
       drain.p = p;
     end Reservoir;
 
+    model Accumulator "a gas-charged accumulator: oil against a precharged gas behind a diaphragm"
+
+      // Leaves out: the gas's heat exchange (one polytropic exponent), the
+      // diaphragm's stiffness, and the oil's inertia in the port.
+      // Below its precharge the accumulator is empty: what is left is the
+      // oil in its port, at the oil's bulk modulus. Above it the gas
+      // compresses as p V^n = p0 V0^n, so its compliance is V / (n p). The
+      // pressure is the state; the oil volume follows from it.
+      PF.Interfaces.Fluid port "the oil port";
+      parameter Real V0 = 0.75e-3 "gas volume at the precharge, the nominal volume [m3]";
+      parameter Real p0 = 60e5 "precharge pressure, absolute [Pa]";
+      parameter Real n = 1.4 "polytropic exponent: 1.4 adiabatic, for quick cycles (assumed)";
+      parameter Real V_port = 2e-5 "oil volume in the port when empty [m3] (assumed)";
+      parameter Real K = 1.4e9 "bulk modulus of the oil [Pa]";
+      parameter Real rho = 870 "oil density [kg/m3]";
+      parameter Real p_start = 101325 "pressure at the start [Pa]";
+      parameter Real dp_knee = 1e5 "width over which the gas takes over from the port's oil [Pa] (assumed)";
+      Real p(start = p_start) "pressure of the oil [Pa]";
+      Real charged "0 empty, 1 the gas carries the oil";
+      Real V_oil "oil in it above the precharge [m3]";
+      Real C "compliance [m3/Pa]";
+    equation
+      charged = min(max((p - p0) / dp_knee, 0), 1);
+      V_oil = V0 * (1 - (p0 / max(p, p0)) ^ (1 / n));
+      C = V_port / K + charged * V0 * (p0 / max(p, p0)) ^ (1 / n) / (n * max(p, p0));
+      C * der(p) = port.m / rho;
+      port.p = p;
+    end Accumulator;
+
     model Pump "a fixed displacement pump's fluid side: flow from its speed, torque from its pressure"
 
       // Leaves out: flow ripple and cavitation: the flow is its displacement less a leak in proportion to the pressure.
@@ -884,6 +913,41 @@ package PF
       p.i + n.i = 0;
       command = lo + (hi - lo) * (v - v_lo) / (v_hi - v_lo);
     end CommandInput;
+
+    model ValveAmplifier "a proportional valve's on-board amplifier: a differential command input that commands only while it is supplied"
+      // The command is linear in the voltage across D and E, as in
+      // CommandInput, times how far the supply is up: none below v_off,
+      // all from v_on, the data sheet's least supply voltage. A valve whose
+      // supply is cut centres its spool: that is what an emergency stop
+      // that switches the valves' 24 V relies on. The amplifier draws its
+      // own current from the supply as a resistance; the coil current that
+      // follows the spool is not in it.
+      PF.Interfaces.Pin p "command +";
+      PF.Interfaces.Pin n "command -";
+      PF.Interfaces.Pin sup "+24 V supply";
+      PF.Interfaces.Pin zero "0 V of the supply";
+      output Real command "the commanded variable";
+      parameter Real R_in = 100e3 "input resistance [ohm] (assumed)";
+      parameter Real v_lo = -10 "voltage of lo [V]";
+      parameter Real v_hi = 10 "voltage of hi [V]";
+      parameter Real lo = -1 "commanded value at v_lo";
+      parameter Real hi = 1 "commanded value at v_hi";
+      parameter Real v_on = 19.4 "least supply voltage at which it commands fully [V]";
+      parameter Real v_off = 17 "supply voltage below which it commands nothing [V] (assumed)";
+      parameter Real R_supply = 48 "its own draw from the supply [ohm]: 0.5 A at 24 V (assumed)";
+      Real v "voltage across the input [V]";
+      Real v_supply "supply voltage [V]";
+      Real supplied "0 unsupplied to 1 supplied";
+    equation
+      v = p.v - n.v;
+      p.v - n.v = R_in * p.i;
+      p.i + n.i = 0;
+      v_supply = sup.v - zero.v;
+      sup.v - zero.v = R_supply * sup.i;
+      sup.i + zero.i = 0;
+      supplied = min(max((v_supply - v_off) / (v_on - v_off), 0), 1);
+      command = supplied * (lo + (hi - lo) * (v - v_lo) / (v_hi - v_lo));
+    end ValveAmplifier;
 
     model CurrentOutputSensor "a 3-wire 4-20 mA sensor: supplied, it sources its signal current"
       // The signal current is what the process value asks for, 3.8 to

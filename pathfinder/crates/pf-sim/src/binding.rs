@@ -309,6 +309,10 @@ pub fn range(
             .and_then(Value::as_str)
             .ok_or_else(bad)?;
         let scale = value.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
+        let plus = value
+            .get("plus")
+            .and_then(units::quantity)
+            .map_or(0.0, |(n, _)| n);
         let attribute = instance
             .and_then(|i| i.attributes.get(name))
             .ok_or_else(|| {
@@ -317,7 +321,7 @@ pub fn range(
                 ))
             })?;
         let (n, unit) = units::quantity(attribute).ok_or_else(bad)?;
-        Ok((n * scale, unit))
+        Ok((n * scale + plus, unit))
     };
     let (lo, lo_unit) = read(lo)?;
     let (hi, hi_unit) = read(hi)?;
@@ -395,8 +399,8 @@ impl Medium {
 pub enum Param {
     /// A number in SI.
     Number(f64),
-    /// The instance's attribute, in SI, times a scale.
-    Attribute { name: String, scale: f64 },
+    /// The instance's attribute, in SI, times a scale, plus an offset in SI.
+    Attribute { name: String, scale: f64, plus: f64 },
     /// A property of the medium on the part's line.
     Medium(String),
 }
@@ -408,9 +412,18 @@ impl Param {
         }
         if let Some(name) = value.get("attribute").and_then(Value::as_str) {
             let scale = value.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
+            let plus = match value.get("plus") {
+                None => 0.0,
+                Some(plus) => units::quantity(plus).map(|(n, _)| n).ok_or_else(|| {
+                    Error::Binding(format!(
+                        "{at}: attribute {name}'s plus is a number or a quantity in a unit pf-sim knows; got {plus}"
+                    ))
+                })?,
+            };
             return Ok(Param::Attribute {
                 name: name.into(),
                 scale,
+                plus,
             });
         }
         if let Some(name) = value.get("medium").and_then(Value::as_str) {

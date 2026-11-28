@@ -615,6 +615,23 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         &bound(Domain::Mechanical),
         |_| false,
     );
+    for net in [&fluid, &wiring, &frames] {
+        for (port, ends) in &net.ambiguous {
+            let mut subjects = vec![port.clone()];
+            subjects.extend(ends.iter().cloned());
+            findings.push(finding(
+                &index,
+                "sim.ambiguous-join",
+                port,
+                subjects,
+                format!(
+                    "{port} is on a net whose connections end at {}, and none of them reaches it: it is simulated at {}. State the joint where it is, a manifold or a tee on the pipe's end, or a conductor to it",
+                    ends.join(" and "),
+                    ends[0]
+                ),
+            ));
+        }
+    }
     let nowhere = Network::default();
     let network = |domain: Domain| match domain {
         Domain::Fluidic => &fluid,
@@ -929,7 +946,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             let at = format!("{} {}", p.at(), parameter);
             let value = match Param::parse(value, &at)? {
                 Param::Number(n) => n,
-                Param::Attribute { name, scale } => {
+                Param::Attribute { name, scale, plus } => {
                     let attribute = instance.attributes.get(&name).ok_or_else(|| {
                         Error::Binding(format!(
                             "{}: {} reads its attribute {name}, which it does not have",
@@ -943,7 +960,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                             p.at()
                         ))
                     })?;
-                    n * scale
+                    n * scale + plus
                 }
                 Param::Medium(property) => {
                     let line = line_of(&mut lines_set, p);
@@ -971,7 +988,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             let at = format!("{} start {variable}", p.at());
             let value = match Param::parse(value, &at)? {
                 Param::Number(n) => n,
-                Param::Attribute { name, scale } => match instance.attributes.get(&name) {
+                Param::Attribute { name, scale, plus } => match instance.attributes.get(&name) {
                     // An attribute the instance leaves out states nothing.
                     None => continue,
                     Some(attribute) => {
@@ -984,6 +1001,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                             })?
                             .0
                             * scale
+                            + plus
                     }
                 },
                 Param::Medium(_) => {
@@ -1096,6 +1114,97 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     }
 
+    // --- Chambers that hold the start pose ---------------------------------------------------
+    // A cylinder shut in by its closed valve holds the arm where it starts
+    // only if its oil is already at the pressure that carries the load:
+    // from ambient it would sag while the oil compresses. Where the solve
+    // found the force each cylinder holds, its loaded chamber starts at the
+    // pressure that gives it and the other at ambient, and so does every
+    // tube and transmitter on the loaded chamber's side up to the valve.
+    let mut tube_p0: BTreeMap<usize, f64> = BTreeMap::new();
+    let mut holding_report: Vec<(String, String, f64)> = vec![];
+    for (&k, &force) in &solution.holding {
+        let i = mechanical[k];
+        let path = placed[i].path.clone();
+        let stroke_at = solution.coordinates.get(&k).map(|(_, s)| *s);
+        let Some(j) = (0..placed.len())
+            .find(|&j| placed[j].path == path && placed[j].behaviour.class == "PF.Fluid.Cylinder")
+        else {
+            continue;
+        };
+        let param = |name: &str| {
+            values[j]
+                .get(name)
+                .or_else(|| placed[j].class.defaults.get(name))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let (bore, rod, stroke, p_amb) =
+            (param("bore"), param("rod"), param("stroke"), param("p_amb"));
+        let area_a = std::f64::consts::PI / 4.0 * bore * bore;
+        let area_b = std::f64::consts::PI / 4.0 * (bore * bore - rod * rod);
+        // On an end stop the stop carries the load, not the oil.
+        let s = stroke_at.unwrap_or(stroke / 2.0);
+        if (s <= 1e-4 && force > 0.0) || (s >= stroke - 1e-4 && force < 0.0) || area_b <= 0.0 {
+            continue;
+        }
+        let (side, port, pressure) = if force >= 0.0 {
+            ("pA0", "A", p_amb + force / area_a)
+        } else {
+            ("pB0", "B", p_amb - force / area_b)
+        };
+        if overrides.get(&j).is_some_and(|o| o.contains_key(side)) || values[j].contains_key(side) {
+            continue;
+        }
+        pose_modifiers
+            .entry(j)
+            .or_default()
+            .push((side.to_owned(), pressure));
+        holding_report.push((
+            path.clone(),
+            side.trim_end_matches('0').to_owned(),
+            pressure,
+        ));
+        // The loaded side, out along its tubes to whatever is not a tube.
+        let Some(marking) = placed[j].behaviour.ports.get(port) else {
+            continue;
+        };
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        let mut todo = vec![fluid.cluster_of[&format!("{path}:{marking}")]];
+        while let Some(cluster) = todo.pop() {
+            if !seen.insert(cluster) {
+                continue;
+            }
+            for (e, element) in fluid.elements.iter().enumerate() {
+                let other = if element.a_cluster == cluster {
+                    element.b_cluster
+                } else if element.b_cluster == cluster {
+                    element.a_cluster
+                } else {
+                    continue;
+                };
+                tube_p0.insert(e, pressure);
+                todo.push(other);
+            }
+        }
+        for (t, other) in placed.iter().enumerate() {
+            if other.behaviour.class != "PF.Fluid.PressureTransmitter" {
+                continue;
+            }
+            let on = other
+                .behaviour
+                .ports
+                .values()
+                .any(|m| seen.contains(&fluid.cluster_of[&format!("{}:{m}", other.path)]));
+            if on {
+                pose_starts
+                    .entry(t)
+                    .or_default()
+                    .push(("p_s".into(), pressure));
+            }
+        }
+    }
+
     // --- Power, traced -------------------------------------------------------------------------
     // Each fed input to what feeds it: the feeding part's variable and a
     // sign, or nothing where the power does not arrive.
@@ -1202,6 +1311,20 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         fed_inputs.insert((traced.component.clone(), variable.clone()), source);
     }
 
+    // A start a binding states on an input is where the world holds that
+    // input when the run begins: an emergency stop's contact rests closed.
+    let input_starts: BTreeMap<(String, String), f64> = placed
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| {
+            starts[i]
+                .iter()
+                .filter(|(v, _)| p.class.inputs.contains(*v))
+                .map(|(v, n)| ((p.path.clone(), v.clone()), *n))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
     // --- Plant.mo ----------------------------------------------------------------------------
     let routes = routed(built);
     let mut declarations: Vec<String> = vec![];
@@ -1233,6 +1356,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         for (variable, value) in starts[i].clone().into_iter().chain(derived_starts) {
             if overridden.contains_key(&format!("{variable}(start)"))
                 || mechanism::coordinate(&p.behaviour.class, &variable)
+                || p.class.inputs.contains(&variable)
             {
                 continue;
             }
@@ -1326,20 +1450,24 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 view_instance.world.insert(input.clone(), slot.clone());
                 (slot, format!("{} {input}, set by hand", p.path))
             };
+            let initial = input_starts
+                .get(&(p.path.clone(), input.clone()))
+                .copied()
+                .unwrap_or(0.0);
             bus.add(
                 &slot,
                 Kind::Real,
                 &variable_unit(model, p.class, input),
-                0.0,
+                initial,
                 doc,
             );
             let name = names.unique(format!("{}__{input}", mangle(&p.path, root)));
-            declarations.push(format!("  input Real {name}(start = 0.0);"));
+            declarations.push(format!("  input Real {name}(start = {});", number(initial)));
             equations.push(format!("  {}.{input} = {name};", p.name));
             inputs.push(Input {
                 slot,
                 input: name,
-                initial: 0.0,
+                initial,
             });
         }
         for output in &p.class.outputs {
@@ -1468,8 +1596,12 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         let g = 2.0 * g_total;
         let volume = std::f64::consts::PI / 4.0 * d * d * l;
         let c = volume * rho / bulk;
+        let start = tube_p0
+            .get(&e)
+            .map(|p| format!(", p0 = {}", number(*p)))
+            .unwrap_or_default();
         declarations.push(format!(
-            "  PF.Fluid.Tube {modelica}(G = {}, C = {}) \"{}\";",
+            "  PF.Fluid.Tube {modelica}(G = {}, C = {}{start}) \"{}\";",
             number(g),
             number(c),
             element.id
@@ -2004,7 +2136,10 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                     &world,
                     Kind::Real,
                     "",
-                    0.0,
+                    input_starts
+                        .get(&(component.to_string(), variable.to_string()))
+                        .copied()
+                        .unwrap_or(0.0),
                     format!("{component} {variable}, set by hand"),
                 );
                 if abstracted && !device_simulated(&link.device) {
@@ -2158,6 +2293,14 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             variable: variable.clone(),
             value: *value,
             stated: stated.into(),
+        });
+    }
+    for (instance, variable, value) in holding_report {
+        pose.push(Coordinate {
+            instance,
+            variable,
+            value,
+            stated: "statics".into(),
         });
     }
     let report = Report {

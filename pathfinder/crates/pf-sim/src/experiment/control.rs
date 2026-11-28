@@ -289,6 +289,10 @@ fn factor(written: &str, slot: &str, what: &str) -> Result<f64, String> {
     let (dim, k) = dimension(written).expect("a written unit is known");
     match dimension(slot) {
         Some((d, to)) if d == dim => Ok(k / to),
+        // A slot with no unit is a fraction of its span, a valve's spool
+        // from -1 to 1 or a drive's reference from 0 to 1: a percent
+        // writes it, `kp = percent(2) / mm(1)`.
+        None if slot.is_empty() && written == "%" => Ok(k),
         Some((d, _)) => Err(format!("{what} is {d} in {slot}; {written} is {dim}")),
         None if slot.is_empty() => Err(format!("{what} has no unit, and {written} is {dim}")),
         None => Err(format!(
