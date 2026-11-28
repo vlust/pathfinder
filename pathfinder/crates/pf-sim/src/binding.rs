@@ -22,6 +22,13 @@ pub struct Model {
     pub fluidic: Option<Behaviour>,
     #[serde(default)]
     pub electrical: Option<Behaviour>,
+    #[serde(default)]
+    pub mechanical: Option<Behaviour>,
+    /// What the part does that is in no physical network: a drive's ramp
+    /// and its ready signal. It has no connectors, is always simulated, and
+    /// is coupled to the part's other behaviours by its variables' names.
+    #[serde(default)]
+    pub function: Option<Behaviour>,
     /// Each circuit parameter of the type to what it is to a simulation that
     /// leaves the electrical domain out.
     #[serde(default)]
@@ -36,26 +43,38 @@ impl Model {
         match domain {
             Domain::Fluidic => self.fluidic.as_ref(),
             Domain::Electrical => self.electrical.as_ref(),
+            Domain::Mechanical => self.mechanical.as_ref(),
+            Domain::Function => self.function.as_ref(),
         }
     }
 }
 
-/// The two domains a simulation knows.
+/// The domains a simulation knows: the design's three, whose behaviours sit
+/// on its ports, and a part's function, which sits on none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
     Fluidic,
     Electrical,
+    Mechanical,
+    Function,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 2] = [Domain::Fluidic, Domain::Electrical];
+    pub const ALL: [Domain; 4] = [
+        Domain::Fluidic,
+        Domain::Electrical,
+        Domain::Mechanical,
+        Domain::Function,
+    ];
 
     /// The word the design uses for it.
     pub fn as_str(self) -> &'static str {
         match self {
             Domain::Fluidic => "fluidic",
             Domain::Electrical => "electrical",
+            Domain::Mechanical => "mechanical",
+            Domain::Function => "function",
         }
     }
 
@@ -64,7 +83,15 @@ impl Domain {
         match self {
             Domain::Fluidic => "fluid",
             Domain::Electrical => "el",
+            Domain::Mechanical => "mech",
+            Domain::Function => "fn",
         }
+    }
+
+    /// Whether the plant simulates it at every depth: all but the
+    /// electrical domain, which [`crate::Electrical`] chooses.
+    pub fn always(self) -> bool {
+        self != Domain::Electrical
     }
 }
 
@@ -78,13 +105,23 @@ pub struct Behaviour {
     pub ports: BTreeMap<String, String>,
     #[serde(default)]
     pub params: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub inputs: Vec<String>,
+    /// The class's inputs another behaviour of the same part produces,
+    /// each to the variable it is: the same name, unless the part's model
+    /// says otherwise, as `{"closed": "clogged"}` makes a filter's
+    /// indicator close its contact.
+    #[serde(default, deserialize_with = "couplings")]
+    pub inputs: BTreeMap<String, String>,
     #[serde(default)]
     pub outputs: Vec<String>,
     /// A display role to the variable that shows it.
     #[serde(default)]
     pub show: BTreeMap<String, String>,
+    /// Start values of the class's variables, each a parameter value
+    /// (number, quantity, `attribute(...)`): a pivot's angle as the sheet
+    /// draws it. An attribute the instance does not give states nothing. A
+    /// run's own start values win.
+    #[serde(default)]
+    pub start: BTreeMap<String, Value>,
 }
 
 impl Behaviour {
@@ -108,7 +145,7 @@ impl Behaviour {
                 ));
             }
         }
-        for input in &self.inputs {
+        for input in self.inputs.keys() {
             if !class.inputs.contains(input) {
                 return fail(format!("has no input {input}"));
             }
@@ -116,6 +153,11 @@ impl Behaviour {
         for output in &self.outputs {
             if !class.outputs.contains(output) {
                 return fail(format!("has no output {output}"));
+            }
+        }
+        for variable in self.start.keys() {
+            if !class.variables.contains(variable) {
+                return fail(format!("starts {variable}, which it does not declare"));
             }
         }
         for (role, variable) in &self.show {
@@ -128,6 +170,21 @@ impl Behaviour {
         }
         Ok(())
     }
+}
+
+/// `inputs` as a list of names, each its own source, or a map of an input
+/// to the variable it is.
+fn couplings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Given {
+        Names(Vec<String>),
+        Map(BTreeMap<String, String>),
+    }
+    Ok(match Given::deserialize(d)? {
+        Given::Names(names) => names.into_iter().map(|n| (n.clone(), n)).collect(),
+        Given::Map(map) => map,
+    })
 }
 
 fn list<'a>(names: impl Iterator<Item = &'a String>) -> String {
@@ -156,6 +213,26 @@ pub enum Circuit {
     Pt100 { variable: String },
     /// A switch a digital input reads; `variable` is set by hand.
     Contact { variable: String },
+    /// A voltage input carrying `variable` linearly, `lo` at `v_lo` and
+    /// `hi` at `v_hi`: a valve's ±10 V command, a drive's 0–10 V reference.
+    /// The mirror of `Measure`.
+    Command {
+        variable: String,
+        lo: Value,
+        hi: Value,
+        v_lo: Value,
+        v_hi: Value,
+    },
+    /// A contact a digital input reads whose state the model computes, 1
+    /// closed: a drive's ready relay, a filter's clogging switch.
+    Status { variable: String },
+    /// The power a part puts out on a three-phase circuit, `variable` its
+    /// frequency: a drive's motor terminals. Traced along the wiring to the
+    /// `Fed` circuit it reaches, never simulated as a waveform.
+    Feed { variable: String },
+    /// The power a part takes on a three-phase circuit, `variable` the
+    /// input it is fed at: a motor's winding.
+    Fed { variable: String },
 }
 
 impl Circuit {
@@ -164,17 +241,38 @@ impl Circuit {
             Circuit::Drive { variable }
             | Circuit::Measure { variable, .. }
             | Circuit::Pt100 { variable }
-            | Circuit::Contact { variable } => variable,
+            | Circuit::Contact { variable }
+            | Circuit::Command { variable, .. }
+            | Circuit::Status { variable }
+            | Circuit::Feed { variable }
+            | Circuit::Fed { variable } => variable,
         }
     }
 
-    /// The channel kind that reads or drives it.
-    pub fn read_by(&self) -> ChannelKind {
-        match self {
+    /// The channel kind that reads or drives it; none for a power circuit,
+    /// which only another part's power circuit reaches.
+    pub fn read_by(&self) -> Option<ChannelKind> {
+        Some(match self {
             Circuit::Drive { .. } => ChannelKind::DigitalOut,
             Circuit::Measure { .. } => ChannelKind::Loop,
             Circuit::Pt100 { .. } => ChannelKind::Rtd,
-            Circuit::Contact { .. } => ChannelKind::DigitalIn,
+            Circuit::Contact { .. } | Circuit::Status { .. } => ChannelKind::DigitalIn,
+            Circuit::Command { .. } => ChannelKind::AnalogOut,
+            Circuit::Feed { .. } | Circuit::Fed { .. } => return None,
+        })
+    }
+
+    /// The word a sheet writes it with.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Circuit::Drive { .. } => "Drive",
+            Circuit::Measure { .. } => "Measure",
+            Circuit::Pt100 { .. } => "Pt100",
+            Circuit::Contact { .. } => "Contact",
+            Circuit::Command { .. } => "Command",
+            Circuit::Status { .. } => "Status",
+            Circuit::Feed { .. } => "Feed",
+            Circuit::Fed { .. } => "Fed",
         }
     }
 }
@@ -189,22 +287,53 @@ pub struct Range {
     pub factor: f64,
 }
 
-/// The range of a Measure circuit.
-pub fn range(lo: &Value, hi: &Value, at: &str) -> Result<Range, Error> {
+/// The range of a Measure or Command circuit: `lo` and `hi`, each a number,
+/// a quantity, or `attribute(...)` of `instance`, a cylinder's stroke.
+pub fn range(
+    lo: &Value,
+    hi: &Value,
+    instance: Option<&pf_ir::Instance>,
+    at: &str,
+) -> Result<Range, Error> {
     let bad = || {
         Error::Binding(format!(
-            "{at}: a Measure's lo and hi are numbers or quantities"
+            "{at}: a range's lo and hi are numbers, quantities in a unit pf-sim knows, or attribute(...)"
         ))
     };
-    let (lo, lo_unit) = units::quantity(lo).ok_or_else(bad)?;
-    let (hi, hi_unit) = units::quantity(hi).ok_or_else(bad)?;
+    let read = |value: &Value| -> Result<(f64, String), Error> {
+        if let Some(found) = units::quantity(value) {
+            return Ok(found);
+        }
+        let name = value
+            .get("attribute")
+            .and_then(Value::as_str)
+            .ok_or_else(bad)?;
+        let scale = value.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
+        let attribute = instance
+            .and_then(|i| i.attributes.get(name))
+            .ok_or_else(|| {
+                Error::Binding(format!(
+                    "{at}: its range reads the attribute {name}, which it does not have"
+                ))
+            })?;
+        let (n, unit) = units::quantity(attribute).ok_or_else(bad)?;
+        Ok((n * scale, unit))
+    };
+    let (lo, lo_unit) = read(lo)?;
+    let (hi, hi_unit) = read(hi)?;
+    let (lo_unit, hi_unit) = match (lo_unit.as_str(), hi_unit.as_str()) {
+        // A bare zero is zero in any unit: `Measure("s", 0, attribute("stroke"))`.
+        ("", u) if lo == 0.0 => (u.to_owned(), hi_unit.clone()),
+        (u, "") if hi == 0.0 => (lo_unit.clone(), u.to_owned()),
+        _ => (lo_unit, hi_unit),
+    };
     if lo_unit != hi_unit {
         return Err(Error::Binding(format!(
-            "{at}: a Measure's lo is in {lo_unit:?} and its hi in {hi_unit:?}; give both in one unit"
+            "{at}: a range's lo is in {lo_unit:?} and its hi in {hi_unit:?}; give both in one unit"
         )));
     }
     if hi == lo {
-        return Err(Error::Binding(format!("{at}: a Measure's range is empty")));
+        return Err(Error::Binding(format!("{at}: a range is empty")));
     }
     let factor = if lo_unit.is_empty() {
         1.0
@@ -219,28 +348,45 @@ pub fn range(lo: &Value, hi: &Value, at: &str) -> Result<Range, Error> {
     })
 }
 
-/// A fluid as the simulation needs it.
+/// A fluid as the simulation needs it: a liquid's density, and what else
+/// its source states. A cryogen states its boiling point, latent heat and
+/// vapour's gas constant; a hydraulic oil its bulk modulus and viscosity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(non_snake_case)]
 pub struct Medium {
     pub name: String,
     pub rho: f64,
-    pub R_gas: f64,
-    pub T_boil: f64,
-    pub h_vap: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub R_gas: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub T_boil: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h_vap: Option<f64>,
+    /// Bulk modulus, Pa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub K: Option<f64>,
+    /// Dynamic viscosity, Pa·s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mu: Option<f64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
 }
 
 impl Medium {
+    /// Every property a medium may state.
+    pub const PROPERTIES: [&'static str; 6] = ["rho", "R_gas", "T_boil", "h_vap", "K", "mu"];
+
+    /// A property, where this medium states it.
     pub fn property(&self, name: &str) -> Option<f64> {
-        Some(match name {
-            "rho" => self.rho,
+        match name {
+            "rho" => Some(self.rho),
             "R_gas" => self.R_gas,
             "T_boil" => self.T_boil,
             "h_vap" => self.h_vap,
-            _ => return None,
-        })
+            "K" => self.K,
+            "mu" => self.mu,
+            _ => None,
+        }
     }
 }
 
@@ -303,6 +449,8 @@ pub enum ChannelKind {
     Loop,
     /// `Rtd2Wire`: an `actual` in ohm.
     Rtd,
+    /// `AnalogOut10V`: a `set` in volt and its `actual` read-back.
+    AnalogOut,
 }
 
 impl ChannelKind {
@@ -313,13 +461,19 @@ impl ChannelKind {
             "DigitalIn24V" => ChannelKind::DigitalIn,
             "Loop420" => ChannelKind::Loop,
             "Rtd2Wire" => ChannelKind::Rtd,
+            "AnalogOut10V" => ChannelKind::AnalogOut,
             _ => return None,
         })
     }
 
     /// Whether the channel is driven, and so has a `set`.
     pub fn is_driven(self) -> bool {
-        self == ChannelKind::DigitalOut
+        matches!(self, ChannelKind::DigitalOut | ChannelKind::AnalogOut)
+    }
+
+    /// Whether its values are on or off.
+    pub fn is_binary(self) -> bool {
+        matches!(self, ChannelKind::DigitalOut | ChannelKind::DigitalIn)
     }
 
     /// The unit of its `actual`.
@@ -328,6 +482,7 @@ impl ChannelKind {
             ChannelKind::DigitalOut | ChannelKind::DigitalIn => "",
             ChannelKind::Loop => "A",
             ChannelKind::Rtd => "ohm",
+            ChannelKind::AnalogOut => "V",
         }
     }
 }

@@ -87,14 +87,53 @@ pub struct View {
     /// screen cannot tell from `bar` or `Pa` alone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub slots: BTreeMap<String, ViewSlot>,
+    /// Every mechanical behaviour, by instance path: what a screen needs to
+    /// draw the mechanism moving.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mechanism: BTreeMap<String, ViewMechanical>,
+}
+
+/// One mechanical part as a screen draws it. A body is drawn from its
+/// frames: each at its local coordinates, placed by the body's pose; or
+/// directly from each frame's port, whose `values` in [`View::ports`] are
+/// its `x`, `y` and `phi`. A pivot, an actuator or a sensor is drawn
+/// between its two frames' ports.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewMechanical {
+    /// `ground` (frames at fixed places), `body` (a link or a payload),
+    /// `pivot`, `actuator` (a force between two frames: a cylinder),
+    /// `sensor`, or `shaft` (a rotating part: a motor, a pump's shaft).
+    pub kind: String,
+    pub class: String,
+    /// Each frame by its connector: the mount it is on (a port id) and its
+    /// coordinates in metres, local to the body, or in the world for the
+    /// ground.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub frames: BTreeMap<String, ViewFrame>,
+    /// The slots of a body's pose: its local origin's `x`, `y` and its
+    /// orientation `phi`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pose: BTreeMap<String, String>,
+}
+
+/// One frame of a mechanical part.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewFrame {
+    /// The port it is on: its slots are `View::ports[port].values`.
+    pub port: String,
+    /// Local coordinates, `[x, y]` in metres, on a body or the ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 2]>,
 }
 
 /// What a slot on the screen is a reading of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViewSlot {
-    /// `pressure`, `temperature`, `mass flow`, `heat flow`, `voltage`,
-    /// `current`, `resistance`, `level` (0 empty to 1 full), `position` (0
-    /// shut to 1 open) or `state` (0 or 1).
+    /// `pressure`, `temperature`, `mass flow`, `volume flow`, `heat flow`,
+    /// `power`, `voltage`, `current`, `resistance`, `length`, `angle`,
+    /// `speed`, `angular speed`, `force`, `torque`, `frequency`, `level` (0
+    /// empty to 1 full), `position` (0 shut to 1 open), `spool` (-1 to 1)
+    /// or `state` (0 or 1).
     pub quantity: String,
     /// For a pressure: `absolute`, or `gauge` when it is read against
     /// ambient, as a transmitter's signal is.
@@ -125,9 +164,15 @@ pub struct ViewInstance {
 /// One simulated port: its potential's slot, and its flow's where known.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViewPort {
+    /// The slot of its first potential: a pin's voltage, a frame's `x`.
     pub potential: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow: Option<String>,
+    /// Every value's slot by variable, for a connector of several
+    /// potentials, a frame: `x`, `y`, `phi`, and `fx`, `fy`, `tau` where
+    /// its flows are known.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, String>,
 }
 
 /// What a compile simulated, and what it did not and why.
@@ -151,7 +196,56 @@ pub struct Report {
     /// Each fluid line: its medium and what is on it.
     pub lines: Vec<Line>,
     pub findings: Vec<Finding>,
+    /// Each power circuit traced part to part, never simulated: the
+    /// phases that arrive, and whether it is fed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub power: Vec<crate::trace::Power>,
+    /// Each mechanical junction nothing positions, and where it is held.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<Anchored>,
+    /// The mechanism's pose at the start: each pivot's angle and each
+    /// actuator's stroke, and who stated it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pose: Vec<Coordinate>,
+    /// What this depth leaves out, as a sentence each, then what each
+    /// simulated class leaves out, as its PF class states it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaves_out: Vec<LeftOut>,
     pub size: Size,
+}
+
+/// A mechanical junction the compile holds to the world.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Anchored {
+    /// The first port on it, where the anchor is said to be.
+    pub at: String,
+    pub ports: Vec<String>,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One coordinate of the start pose.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Coordinate {
+    pub instance: String,
+    /// `angle` (rad) or `s` (m).
+    pub variable: String,
+    pub value: f64,
+    /// `run` (an experiment's start), `drawn` (the sheet's), or `solved`
+    /// (what the others make it).
+    pub stated: String,
+}
+
+/// What a simulation leaves out: of the whole plant at this depth, or of
+/// one class.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftOut {
+    /// `depth`, or the PF class.
+    pub of: String,
+    /// The instances it is about, for a class.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instances: Vec<String>,
+    pub what: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

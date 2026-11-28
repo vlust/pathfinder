@@ -12,10 +12,15 @@ say: the ports they join are one, every other port is open. A terminal, a
 connector, a splice and a tee need no model.
 
 Parameter values are numbers in SI units, quantities (`bar(6)`, `mm(800)`,
-`ohm(60)`, `A(0.4)`), an instance's attribute (`attribute("volume_l",
-scale = 0.001)`), or a property of the medium on the part's line
-(`from_medium("rho")`). A value no datasheet gave is stated with a comment
-that says it is assumed.
+`ohm(60)`, `A(0.4)`, `deg(30)`, `lpm(16)`), an instance's attribute
+(`attribute("volume_l", scale = 0.001)`), or a property of the medium on
+the part's line (`from_medium("rho")`). A value no datasheet gave is stated
+with a comment that says it is assumed.
+
+Four domains: a part's `fluidic`, `electrical` and `mechanical` behaviours
+sit on its ports, pins and mounts; its `function` sits on none, and is what
+it does that no physical network carries, a drive's ramp. Behaviours of one
+part are coupled by their variables' names, or as `inputs` maps them.
 """
 
 def _quantity(value, unit):
@@ -93,6 +98,135 @@ def s(value):
     """
     return _quantity(value, "s")
 
+def kg(value):
+    """A mass in kilograms, a quantity like `mm`.
+
+    Args:
+      value: the number of kilograms.
+
+    Examples:
+
+    ```python
+    params = {"m": kg(60)}
+    ```
+    """
+    return _quantity(value, "kg")
+
+def N(value):
+    """A force in newtons, a quantity like `mm`.
+
+    Args:
+      value: the number of newtons.
+
+    Examples:
+
+    ```python
+    params = {"F_c": N(200)}
+    ```
+    """
+    return _quantity(value, "N")
+
+def kN(value):
+    """A force in kilonewtons, a quantity like `mm`.
+
+    Args:
+      value: the number of kilonewtons.
+
+    Examples:
+
+    ```python
+    params = {"F_max": kN(78)}
+    ```
+    """
+    return _quantity(value, "kN")
+
+def Nm(value):
+    """A torque in newton metres, a quantity like `mm`.
+
+    Args:
+      value: the number of newton metres.
+
+    Examples:
+
+    ```python
+    params = {"T_n": Nm(26)}
+    ```
+    """
+    return _quantity(value, "N.m")
+
+def Hz(value):
+    """A frequency in hertz, a quantity like `mm`.
+
+    Args:
+      value: the number of hertz.
+
+    Examples:
+
+    ```python
+    params = {"f_max": Hz(50)}
+    ```
+    """
+    return _quantity(value, "Hz")
+
+def rpm(value):
+    """A speed of rotation in revolutions per minute, a quantity like `mm`;
+    in SI it is radians per second.
+
+    Args:
+      value: the number of revolutions per minute.
+
+    Examples:
+
+    ```python
+    params = {"w_max": rpm(1500)}
+    ```
+    """
+    return _quantity(value, "rpm")
+
+def kW(value):
+    """A power in kilowatts, a quantity like `mm`.
+
+    Args:
+      value: the number of kilowatts.
+
+    Examples:
+
+    ```python
+    params = {"P_n": kW(4)}
+    ```
+    """
+    return _quantity(value, "kW")
+
+def lpm(value):
+    """A volume flow in litres per minute, a quantity like `mm`; in SI it is
+    cubic metres per second.
+
+    Args:
+      value: the number of litres per minute.
+
+    Examples:
+
+    ```python
+    params = {"Q_nom": lpm(16)}
+    ```
+    """
+    return _quantity(value, "l/min")
+
+def rad(value):
+    """An angle in radians, a quantity like `mm`; `deg` is the builtin in
+    degrees.
+
+    Args:
+      value: the number of radians.
+
+    Examples:
+
+    ```python
+    params = {"offset": rad(0.5)}
+    ```
+    """
+    return _quantity(value, "rad")
+
 def attribute(name, scale = 1.0):
     """A parameter value read from the instance: its attribute `name`, in SI,
     times `scale`.
@@ -114,7 +248,7 @@ def attribute(name, scale = 1.0):
         fail("attribute scale is a number")
     return {"attribute": name, "scale": scale}
 
-_PROPERTIES = ["rho", "R_gas", "T_boil", "h_vap"]
+_PROPERTIES = ["rho", "R_gas", "T_boil", "h_vap", "K", "mu"]
 
 def from_medium(property):
     """A parameter value read from the medium on the part's line: the medium
@@ -122,44 +256,58 @@ def from_medium(property):
 
     Args:
       property: `rho` (liquid density, kg/m3), `R_gas` (specific gas
-        constant of the vapour, J/kg/K), `T_boil` (normal boiling point, K)
-        or `h_vap` (latent heat, J/kg).
+        constant of the vapour, J/kg/K), `T_boil` (normal boiling point, K),
+        `h_vap` (latent heat, J/kg), `K` (bulk modulus, Pa) or `mu`
+        (dynamic viscosity, Pa.s). A medium that does not state the
+        property is an error at the part that reads it.
 
     Examples:
 
     ```python
-    params = {"rho": from_medium("rho")}
+    params = {"rho": from_medium("rho"), "K": from_medium("K")}
     ```
     """
     if property not in _PROPERTIES:
         fail("a medium has %s; got %r" % (", ".join(_PROPERTIES), property))
     return {"medium": property}
 
-def Medium(name, rho, R_gas, T_boil, h_vap, source = ""):
-    """A fluid as a simulation needs it: a liquid at its normal boiling point
-    and its vapour.
+def Medium(name, rho, R_gas = None, T_boil = None, h_vap = None, K = None, mu = None, source = ""):
+    """A fluid as a simulation needs it: a liquid's density, and what else
+    its source states. A cryogen states its boiling point, latent heat and
+    the vapour's gas constant; a hydraulic oil its bulk modulus and
+    viscosity. Every number is in SI, at the state the model holds it at
+    (a cryogen at its normal boiling point, an oil at its working
+    temperature), which `source` says.
 
     Args:
       name: what it is called.
-      rho: liquid density at the normal boiling point, kg/m3.
+      rho: liquid density, kg/m3.
       R_gas: specific gas constant of the vapour, J/kg/K.
       T_boil: normal boiling point, K.
       h_vap: latent heat of vaporisation, J/kg.
+      K: bulk modulus of the liquid, Pa: what a tube's and a chamber's
+        compliance are made of.
+      mu: dynamic viscosity, Pa.s: what a tube's resistance is made of.
       source: where the numbers come from.
 
     Examples:
 
     ```python
     LOX = Medium("liquid oxygen", rho = 1141, R_gas = 259.8, T_boil = 90.19, h_vap = 213e3)
+    OIL = Medium("ISO VG 46 at 40 °C", rho = 870, K = 1.4e9, mu = 0.040)
     ```
     """
-    for key, value in [("rho", rho), ("R_gas", R_gas), ("T_boil", T_boil), ("h_vap", h_vap)]:
+    record = {"name": name}
+    for key, value in [("rho", rho), ("R_gas", R_gas), ("T_boil", T_boil), ("h_vap", h_vap),
+                       ("K", K), ("mu", mu)]:
+        if value == None and key != "rho":
+            continue
         if type(value) not in ["int", "float"] or value <= 0:
             fail("Medium %s: %s is a positive number in SI" % (name, key))
-    return {"name": name, "rho": rho, "R_gas": R_gas, "T_boil": T_boil, "h_vap": h_vap} | (
-        {"source": source} if source else {})
+        record[key] = value
+    return record | ({"source": source} if source else {})
 
-def Behaviour(cls, ports = {}, params = {}, inputs = [], outputs = [], show = {}):
+def Behaviour(cls, ports = {}, params = {}, inputs = [], outputs = [], show = {}, start = {}):
     """One domain's behaviour of a type: a PF Modelica class in its place.
 
     Args:
@@ -167,11 +315,20 @@ def Behaviour(cls, ports = {}, params = {}, inputs = [], outputs = [], show = {}
       ports: each connector of the class to the type's marking it sits on.
       params: each parameter of the class to its value.
       inputs: the class's input variables another domain of the same part
-        produces, or a channel drives.
+        produces, or a channel drives: a list of names, each the same
+        variable of another behaviour, or a dictionary of an input to the
+        variable it is, `{"closed": "clogged"}`, where the two classes name
+        one quantity differently.
       outputs: the class's output variables another domain of the same part
         consumes.
       show: a display role to the variable that shows it: `position` (0 to
-        1), `level` (0 to 1), `pressure`, `temperature`, `flow`, `on`.
+        1), `level` (0 to 1), `pressure`, `temperature`, `flow`, `on`,
+        `speed`, `angle`, `stroke`, `force`, `spool` (-1 to 1), `frequency`,
+        `power`.
+      start: a variable's start value, as a parameter value is given: a
+        pivot's `angle` from the instance's `attribute("angle")`. An
+        attribute the instance leaves out states nothing, and a run's
+        `start` wins.
 
     Examples:
 
@@ -182,35 +339,48 @@ def Behaviour(cls, ports = {}, params = {}, inputs = [], outputs = [], show = {}
     """
     if type(cls) != "string" or not cls.startswith("PF."):
         fail("a behaviour names a class of the PF library, such as PF.Fluid.Tube; got %r" % cls)
-    for label, value in [("ports", ports), ("params", params), ("show", show)]:
+    for label, value in [("ports", ports), ("params", params), ("show", show), ("start", start)]:
         if type(value) != "dict":
             fail("%s: %s is a dictionary" % (cls, label))
-    for label, value in [("inputs", inputs), ("outputs", outputs)]:
-        if type(value) != "list" or not all([type(v) == "string" for v in value]):
-            fail("%s: %s is a list of variable names" % (cls, label))
+    if type(inputs) == "dict":
+        if not all([type(k) == "string" and type(v) == "string" for k, v in inputs.items()]):
+            fail("%s: inputs maps an input to the variable it is, both names" % cls)
+    elif type(inputs) != "list" or not all([type(v) == "string" for v in inputs]):
+        fail("%s: inputs is a list of variable names, or a dictionary of an input to a variable" % cls)
+    if type(outputs) != "list" or not all([type(v) == "string" for v in outputs]):
+        fail("%s: outputs is a list of variable names" % cls)
     for connector, marking in ports.items():
         if type(marking) != "string":
             fail("%s: connector %s sits on one marking, a string" % (cls, connector))
-    roles = ["position", "level", "pressure", "temperature", "flow", "on"]
+    roles = ["position", "level", "pressure", "temperature", "flow", "on", "speed", "angle",
+             "stroke", "force", "spool", "frequency", "power"]
     for role in show:
         if role not in roles:
             fail("%s: show takes the roles %s; got %r" % (cls, ", ".join(roles), role))
-    return {"class": cls, "ports": dict(ports), "params": dict(params), "inputs": list(inputs),
-            "outputs": list(outputs), "show": dict(show)}
+    return {"class": cls, "ports": dict(ports), "params": dict(params),
+            "inputs": dict(inputs) if type(inputs) == "dict" else list(inputs),
+            "outputs": list(outputs), "show": dict(show)} | ({"start": dict(start)} if start else {})
 
-def Model(fluidic = None, electrical = None, circuits = {}, medium = None):
+def Model(fluidic = None, electrical = None, mechanical = None, function = None, circuits = {}, medium = None):
     """A type's `model` aspect: its behaviour in each domain, what its
     circuits are to a simulation without the electrical domain, and the
     medium it puts on its line, where it is a supply.
 
     Within one part, an output of one domain's behaviour feeds the input of
-    the same name of the other's: a coil's `drive` opens the valve.
+    the same name of the other's: a coil's `drive` opens the valve, a
+    cylinder's stroke `s` is its chambers' volume.
 
     Args:
-      fluidic: the fluid behaviour, `Behaviour(...)`.
-      electrical: the electrical behaviour, `Behaviour(...)`.
+      fluidic: the fluid behaviour, `Behaviour(...)`, on the type's ports.
+      electrical: the electrical behaviour, on its pins: simulated only at
+        the depths that simulate the wiring.
+      mechanical: the mechanical behaviour, on its mounts: a body, a
+        pivot, a cylinder's force between its eyes, a motor's shaft.
+      function: what the part does that is in no network, a behaviour with
+        no connectors, always simulated: a drive's ramp and ready signal,
+        its output frequency.
       circuits: each circuit parameter of the type to `Drive`, `Measure`,
-        `Pt100` or `Contact`.
+        `Pt100`, `Contact`, `Command`, `Status`, `Feed` or `Fed`.
       medium: the `Medium(...)` a supply puts on its line.
 
     Examples:
@@ -221,13 +391,14 @@ def Model(fluidic = None, electrical = None, circuits = {}, medium = None):
     ```
     """
     record = {}
-    for key, value in [("fluidic", fluidic), ("electrical", electrical)]:
+    for key, value in [("fluidic", fluidic), ("electrical", electrical), ("mechanical", mechanical),
+                       ("function", function)]:
         if value != None:
             if type(value) != "dict" or "class" not in value:
                 fail("Model %s takes a Behaviour(...)" % key)
             record[key] = value
     if type(circuits) != "dict" or not all([type(c) == "dict" and "kind" in c for c in circuits.values()]):
-        fail("Model circuits maps a circuit parameter to Drive, Measure, Pt100 or Contact")
+        fail("Model circuits maps a circuit parameter to Drive, Measure, Pt100, Contact, Command, Status, Feed or Fed")
     if circuits:
         record["circuits"] = dict(circuits)
     if medium != None:
@@ -262,13 +433,16 @@ def Measure(variable, lo, hi):
 
     Args:
       variable: the coupling variable, in SI.
-      lo: the value at 4 mA, a quantity or a number in SI.
+      lo: the value at 4 mA, a quantity, a number in SI, or an attribute of
+        the instance, `attribute("stroke")`; a bare 0 takes the other end's
+        unit.
       hi: the value at 20 mA.
 
     Examples:
 
     ```python
     circuits = {"loop": Measure("pv", lo = bar(0), hi = bar(16))}
+    circuits = {"sensor": Measure("s", lo = 0, hi = attribute("stroke"))}
     ```
     """
     return _variable("measure", variable) | {"lo": lo, "hi": hi}
@@ -303,6 +477,80 @@ def Contact(variable):
     """
     return _variable("contact", variable)
 
+def Command(variable, lo, hi, v_lo = None, v_hi = None):
+    """A voltage input that carries `variable` linearly: `lo` at `v_lo`, `hi`
+    at `v_hi`. A proportional valve's ±10 V command, a drive's 0-10 V speed
+    reference. The mirror of `Measure`, read by an analog output channel.
+
+    Args:
+      variable: the coupling variable it commands, in SI.
+      lo: the value at `v_lo`, a quantity, a number in SI, or `attribute(...)`.
+      hi: the value at `v_hi`.
+      v_lo: the voltage of `lo`, `V(-10)` unless given.
+      v_hi: the voltage of `hi`, `V(10)` unless given.
+
+    Examples:
+
+    ```python
+    circuits = {"command": Command("command", lo = -1, hi = 1)}
+    circuits = {"reference": Command("ref", lo = 0, hi = 1, v_lo = V(0), v_hi = V(10))}
+    ```
+    """
+    return _variable("command", variable) | {"lo": lo, "hi": hi,
+        "v_lo": V(-10) if v_lo == None else v_lo, "v_hi": V(10) if v_hi == None else v_hi}
+
+def Status(variable):
+    """A contact a digital input reads whose state the model computes: 1
+    closed. A drive's ready relay, a filter's clogging switch. Unlike
+    `Contact`, nobody sets it by hand. Where the electrical behaviour's
+    input is named otherwise than the variable, its `inputs` maps them:
+    `inputs = {"closed": "clogged"}`.
+
+    Args:
+      variable: the coupling variable, 1 closed.
+
+    Examples:
+
+    ```python
+    circuits = {"clogged": Status("clogged")}
+    ```
+    """
+    return _variable("status", variable)
+
+def Feed(variable):
+    """The power a part puts out on a three-phase circuit, `variable` its
+    frequency: a drive's motor terminals. It is not simulated as a waveform:
+    the compile traces it along the design's wiring to the `Fed` circuit it
+    reaches, and where all three phases arrive, the fed part's input is this
+    part's variable.
+
+    Args:
+      variable: the variable the power carries, the output frequency.
+
+    Examples:
+
+    ```python
+    circuits = {"motor": Feed("f")}
+    ```
+    """
+    return _variable("feed", variable)
+
+def Fed(variable):
+    """The power a part takes on a three-phase circuit, `variable` the input
+    it is fed at: a motor's winding. Fed by the `Feed` all its phases reach;
+    a phase that does not arrive leaves it unfed, and a finding says which.
+
+    Args:
+      variable: the input of its behaviour the power sets.
+
+    Examples:
+
+    ```python
+    circuits = {"winding": Fed("f")}
+    ```
+    """
+    return _variable("fed", variable)
+
 def Channel(circuit, **fields):
     """One channel of a device: the interface it speaks and the marking each
     field is on. Pass an interface and its fields, or one of the type's own
@@ -310,7 +558,9 @@ def Channel(circuit, **fields):
 
     The interface says what the channel is: `DigitalOut24V` is set and read
     back, `DigitalIn24V` read as 0 or 1, `Loop420` read in ampere, `Rtd2Wire`
-    read in ohm.
+    read in ohm, `AnalogOut10V` set and read back in volt. A `Loop420`
+    channel also reads a three-wire `Sensor420`: its `n`, the input, on the
+    sensor's `signal`, and its `p` on the sensor's `supply`.
 
     Args:
       circuit: an interface, such as `Loop420`, or a `Pins(...)` record.

@@ -2,7 +2,10 @@
 //!
 //! A quantity is `{"value": v, "unit": u}`, as `mm(800)` and `ohm(60)` write
 //! it. Every number a simulation reads is in SI: metres, square metres,
-//! pascal, ohm, ampere, volt, kelvin, seconds.
+//! pascal, ohm, ampere, volt, kelvin, seconds, radians, newtons, watts,
+//! hertz, cubic metres per second. A unit a person reads in, `bar`, `mm`,
+//! `deg`, `rpm`, `l/min`, is one of the SI unit's display units: [`base`]
+//! names which.
 
 use serde_json::Value;
 
@@ -13,16 +16,56 @@ pub const COPPER: f64 = 1.7241e-8;
 /// A nominal size `DN` is its diameter in metres; an `AWG` gauge is its
 /// cross-section in square metres.
 pub fn si(value: f64, unit: &str) -> Option<f64> {
+    if unit == "AWG" {
+        return Some(awg_area(value));
+    }
+    let (_, factor) = scale(unit)?;
+    Some(value * factor)
+}
+
+/// The SI unit a unit is a multiple of, and the factor: `bar` is 1e5 `Pa`,
+/// `rpm` is 2π/60 `rad/s`. `DN` is a diameter in metres, `AWG` a
+/// cross-section ([`awg_area`]), not a multiple.
+pub fn scale(unit: &str) -> Option<(&'static str, f64)> {
+    use std::f64::consts::PI;
     Some(match unit {
-        "mm" => value * 1e-3,
-        "mm2" => value * 1e-6,
-        "bar" => value * 1e5,
-        "DN" => value * 1e-3,
-        "AWG" => awg_area(value),
-        "l" => value * 1e-3,
-        "ohm" | "A" | "V" | "K" | "s" | "Pa" | "m" | "m2" | "m3" | "kg" | "W" => value,
+        "m" | "mm" | "DN" => ("m", if unit == "m" { 1.0 } else { 1e-3 }),
+        "m2" => ("m2", 1.0),
+        "mm2" | "AWG" => ("m2", 1e-6),
+        "m3" => ("m3", 1.0),
+        "l" => ("m3", 1e-3),
+        "Pa" => ("Pa", 1.0),
+        "bar" => ("Pa", 1e5),
+        "ohm" => ("ohm", 1.0),
+        "A" => ("A", 1.0),
+        "mA" => ("A", 1e-3),
+        "V" => ("V", 1.0),
+        "K" => ("K", 1.0),
+        "s" => ("s", 1.0),
+        "ms" => ("s", 1e-3),
+        "kg" => ("kg", 1.0),
+        "kg/s" => ("kg/s", 1.0),
+        "W" => ("W", 1.0),
+        "kW" => ("W", 1e3),
+        "rad" => ("rad", 1.0),
+        "deg" => ("rad", PI / 180.0),
+        "rad/s" => ("rad/s", 1.0),
+        "rpm" => ("rad/s", 2.0 * PI / 60.0),
+        "Hz" => ("Hz", 1.0),
+        "N" => ("N", 1.0),
+        "kN" => ("N", 1e3),
+        "N.m" => ("N.m", 1.0),
+        "m/s" => ("m/s", 1.0),
+        "m3/s" => ("m3/s", 1.0),
+        "l/min" => ("m3/s", 1e-3 / 60.0),
         _ => return None,
     })
+}
+
+/// The SI unit a value read in `unit` is held in on the bus: `Pa` for a
+/// signal in `bar`. A unit pf-sim does not know is its own.
+pub fn base(unit: &str) -> &str {
+    scale(unit).map_or(unit, |(base, _)| base)
 }
 
 /// A JSON number or quantity in SI, with its unit as written (empty for a

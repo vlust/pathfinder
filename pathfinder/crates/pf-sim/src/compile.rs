@@ -11,9 +11,10 @@ use serde_json::Value;
 use crate::binding::{self, Behaviour, ChannelKind, Circuit, Device, Domain, Medium, Model, Param};
 use crate::graph::{self, Network, UnionFind};
 use crate::library::{self, Class, Connector};
+use crate::mechanism::{self, Pose};
 use crate::tables::{
-    Input, Island, Line, Open, Output, PlantFile, Report, Simulated, Size, Solver, View, ViewPort,
-    ViewSlot,
+    Anchored, Coordinate, Input, Island, LeftOut, Line, Open, Output, PlantFile, Report, Simulated,
+    Size, Solver, View, ViewFrame, ViewMechanical, ViewPort, ViewSlot,
 };
 use crate::trace::{self, Link};
 use crate::{units, Compiled, Electrical, Error, Options};
@@ -21,16 +22,20 @@ use crate::{units, Compiled, Electrical, Error, Options};
 /// How many frames the bus keeps.
 const RING: u32 = 4096;
 
-/// A tube's effective viscosity, in Pa·s: its turbulent loss linearised, so
-/// that an 8 m DN10 hose drops about half a bar at 0.6 kg/s of liquid
-/// oxygen. Assumed, not measured.
+/// A tube's effective viscosity, in Pa·s, where its medium states none: its
+/// turbulent loss linearised, so that an 8 m DN10 hose drops about half a
+/// bar at 0.6 kg/s of liquid oxygen. Assumed, not measured. A medium that
+/// states its viscosity (`mu`, a hydraulic oil's) is laminar Poiseuille
+/// flow at that viscosity instead, which an oil line at its flows is.
 const VISCOSITY: f64 = 2.5e-3;
-/// The effective bulk modulus of a tube's contents, in Pa: a liquid's
-/// (1 GPa and more) softened by hose wall elasticity. Assumed. A tube's
-/// compliance is its volume's mass per pascal at this modulus; it is what
-/// holds a trapped pressure. Rumoca's implicit solver steps the plant at
-/// the same cost whether this is 1 MPa or 1 GPa, so it needs no softening
-/// for integrability: the methalox tests ran with both.
+/// The effective bulk modulus of a tube's contents, in Pa, where its
+/// medium states none: a liquid's (1 GPa and more) softened by hose wall
+/// elasticity. Assumed. A tube's compliance is its volume's mass per pascal
+/// at this modulus; it is what holds a trapped pressure. Rumoca's implicit
+/// solver steps the plant at the same cost whether this is 1 MPa or 1 GPa,
+/// so it needs no softening for integrability: the methalox tests ran with
+/// both. A medium that states its bulk modulus (`K`) is held at it: the
+/// cryogens state none, so the methalox numbers stay these.
 const BULK: f64 = 1e8;
 /// The density a tube on a line with no medium is given, in kg/m³.
 const WATER: f64 = 1000.0;
@@ -73,6 +78,8 @@ enum Terminal {
         end: &'static str,
     },
     Ground(usize),
+    /// What holds a mechanical junction nothing positions.
+    Anchor(usize),
 }
 
 /// Modelica names, unique, in the order they are asked for.
@@ -189,6 +196,16 @@ fn unit_of(model: &Model, variable: &str) -> &'static str {
     ""
 }
 
+/// The slot unit of a model variable: the SI unit its class states, where
+/// pf-sim knows it, else what its circuit makes of it.
+fn variable_unit(model: &Model, class: &Class, variable: &str) -> String {
+    match class.units.get(variable) {
+        // The unit its value is in: a motor's speed `n` is in rpm.
+        Some(unit) if units::scale(unit).is_some() => unit.clone(),
+        _ => unit_of(model, variable).to_owned(),
+    }
+}
+
 fn role_unit(role: &str) -> &'static str {
     match role {
         "pressure" => "Pa",
@@ -230,16 +247,27 @@ fn view_slots(
         let Some(slot) = bus.0.get(name) else {
             continue;
         };
-        let quantity = match (slot.unit.as_str(), role) {
-            ("Pa" | "bar", _) => "pressure",
+        let quantity = match (units::base(&slot.unit), role) {
+            ("Pa", _) => "pressure",
             ("K", _) => "temperature",
             ("kg/s", _) => "mass flow",
-            ("W", _) => "heat flow",
+            ("m3/s", _) => "volume flow",
+            ("W", Some("power")) => "power",
+            ("W", _) if name.ends_with(".Q") => "heat flow",
+            ("W", _) => "power",
             ("V", _) => "voltage",
             ("A", _) => "current",
             ("ohm", _) => "resistance",
+            ("m", _) => "length",
+            ("rad", _) => "angle",
+            ("m/s", _) => "speed",
+            ("rad/s", _) => "angular speed",
+            ("N", _) => "force",
+            ("N.m", _) => "torque",
+            ("Hz", _) => "frequency",
             (_, Some("level")) => "level",
             (_, Some("position")) => "position",
+            (_, Some("spool")) => "spool",
             _ if slot.kind == Kind::Bool => "state",
             (_, Some("on")) => "state",
             _ if name.starts_with("world/") => "state",
@@ -351,6 +379,13 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 ))
             })?;
             behaviour.check(class, &at)?;
+            if domain == Domain::Function && !class.connectors.is_empty() {
+                return Err(Error::Binding(format!(
+                    "{at}: its function names {}, which has connectors ({}); a function sits in no network, and a behaviour with connectors is one of its domains'",
+                    behaviour.class,
+                    class.connectors.keys().cloned().collect::<Vec<_>>().join(", ")
+                )));
+            }
             for (connector, marking) in &behaviour.ports {
                 let kind = class.connectors[connector];
                 let id = format!("{path}:{marking}");
@@ -372,7 +407,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 behaviour,
                 class,
                 name: names.unique(format!("{}_{}", mangle(path, root), domain.suffix())),
-                simulated: domain == Domain::Fluidic,
+                simulated: domain.always(),
             });
         }
         let declared = trace::type_circuits(design, &ty);
@@ -435,10 +470,11 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                     .get(component)
                     .and_then(|m| m.circuits.get(parameter));
                 match record {
-                    Some(record) if record.read_by() != link.kind => {
+                    Some(record) if record.read_by() != Some(link.kind) => {
                         return Err(Error::Binding(format!(
-                            "{} ({}): channel {} is {:?} and reaches {component} ({}) circuit {parameter}, which its model makes a {:?} circuit",
-                            link.device, ty_of(&link.device), link.channel, link.kind, ty_of(component), record.read_by()
+                            "{} ({}): channel {} is {:?} and reaches {component} ({}) circuit {parameter}, which its model makes a {} circuit{}",
+                            link.device, ty_of(&link.device), link.channel, link.kind, ty_of(component), record.word(),
+                            record.read_by().map_or(", which no channel reads".to_owned(), |k| format!(", read by {k:?}"))
                         )))
                     }
                     Some(_) => reached
@@ -477,7 +513,10 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     }
     for (path, model) in &models {
-        for parameter in model.circuits.keys() {
+        for (parameter, circuit) in &model.circuits {
+            if circuit.read_by().is_none() {
+                continue;
+            }
             match reached.get(&(path.clone(), parameter.clone())) {
                 None => findings.push(finding(
                     &index,
@@ -504,8 +543,15 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     }
     // The links that carry a modelled circuit, with their component's tag.
+    // A component is one signal by its tag; one whose channels reach
+    // several of its circuits, a drive's reference, run and ready, is one
+    // signal per circuit, `<tag>.<circuit>`.
     let mut tags: BTreeMap<String, String> = BTreeMap::new();
-    let mut carried: Vec<(&Link, &Circuit, String)> = vec![];
+    let mut carried: Vec<(&Link, &Circuit, String, String)> = vec![];
+    let mut reached_of: BTreeMap<&str, usize> = BTreeMap::new();
+    for (component, _) in reached.keys() {
+        *reached_of.entry(component.as_str()).or_default() += 1;
+    }
     for ((component, parameter), at) in &reached {
         let instance = index
             .instance(component)
@@ -520,7 +566,12 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
         tags.insert(tag.clone(), component.clone());
         let record = &models[component].circuits[parameter];
-        carried.push((&links[at[0]], record, tag));
+        let signal = if reached_of[component.as_str()] > 1 {
+            format!("{tag}.{parameter}")
+        } else {
+            tag.clone()
+        };
+        carried.push((&links[at[0]], record, signal, tag));
     }
 
     // --- Networks ---------------------------------------------------------------------------
@@ -553,9 +604,20 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
     } else {
         Network::default()
     };
+    // A fixing is built by nothing: every mount on it is one junction.
+    let frames = graph::network(
+        design,
+        conductors,
+        "mechanical",
+        &bound(Domain::Mechanical),
+        |_| false,
+    );
+    let nowhere = Network::default();
     let network = |domain: Domain| match domain {
         Domain::Fluidic => &fluid,
         Domain::Electrical => &wiring,
+        Domain::Mechanical => &frames,
+        Domain::Function => &nowhere,
     };
     // Every connector on its cluster.
     let mut on: BTreeMap<(Domain, usize), Vec<Terminal>> = BTreeMap::new();
@@ -700,6 +762,80 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             .map(|m| sets.find(fluid.cluster_of[&format!("{}:{m}", p.path)]))
     };
 
+    // A line's pressure level: each junction where a connector states its
+    // pressure (a reservoir's, a supply's, a chamber's) or a tube's volume
+    // integrates it. A line with none has no level, and a junction where
+    // two connectors each state it is over-determined; Rumoca refuses both.
+    {
+        let mut levelled: BTreeSet<usize> = BTreeSet::new();
+        let mut lines_seen: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+        for ((domain, cluster), terminals) in &on {
+            if *domain != Domain::Fluidic {
+                continue;
+            }
+            let line = lines_set.find(*cluster);
+            let mut stating = vec![];
+            for t in terminals {
+                match t {
+                    Terminal::Connector {
+                        placed: i,
+                        connector,
+                        kind: Connector::Fluid,
+                        ..
+                    } => {
+                        let p = &placed[*i];
+                        lines_seen.entry(line).or_default().push(p.path.clone());
+                        if p.class
+                            .positions
+                            .get(connector)
+                            .is_some_and(|v| v.contains("p"))
+                        {
+                            stating.push(format!("{} ({}).{connector}", p.path, p.behaviour.class));
+                        }
+                    }
+                    Terminal::End { .. } => {
+                        levelled.insert(line);
+                    }
+                    _ => {}
+                }
+            }
+            if !stating.is_empty() {
+                levelled.insert(line);
+            }
+            if stating.len() > 1 {
+                let port = fluid.clusters[*cluster][0].clone();
+                findings.push(finding(
+                    &index,
+                    "sim.line-overdetermined",
+                    &port,
+                    fluid.clusters[*cluster].clone(),
+                    format!(
+                        "{} each state the pressure at one junction, {port}: the line is over-determined; put a tube between them or leave one out",
+                        stating.join(" and ")
+                    ),
+                ));
+            }
+        }
+        for (line, parts) in lines_seen {
+            if levelled.contains(&line) {
+                continue;
+            }
+            let mut parts = parts;
+            parts.sort();
+            parts.dedup();
+            findings.push(finding(
+                &index,
+                "sim.line-no-level",
+                &format!("line:{}", parts[0]),
+                parts.clone(),
+                format!(
+                    "the line of {} has no pressure level: no reservoir, supply or vent states it and no tube's volume holds it",
+                    parts.join(", ")
+                ),
+            ));
+        }
+    }
+
     // --- Options: start values and parameters by tag or path --------------------------------
     let resolve = |key: &str| -> Result<String, Error> {
         if index.instance(key).is_some() {
@@ -723,12 +859,28 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             ))),
         }
     };
-    // Per placed behaviour, each overridden variable to its modifier.
+    // Per placed behaviour, each overridden variable to its modifier; the
+    // coordinates a run states for the pose solve, and the parameters it
+    // overrides, by value.
     let mut overrides: BTreeMap<usize, BTreeMap<String, String>> = BTreeMap::new();
+    let mut stated: BTreeMap<usize, BTreeMap<String, f64>> = BTreeMap::new();
+    let mut overridden_params: BTreeMap<usize, BTreeMap<String, f64>> = BTreeMap::new();
     for (table, start) in [(&options.params, false), (&options.start, true)] {
         for (key, values) in table {
             let path = resolve(key)?;
             for (variable, value) in values {
+                let coordinate = start.then(|| {
+                    placed.iter().position(|p| {
+                        p.path == path && mechanism::coordinate(&p.behaviour.class, variable)
+                    })
+                });
+                if let Some(Some(i)) = coordinate {
+                    stated
+                        .entry(i)
+                        .or_default()
+                        .insert(variable.clone(), *value);
+                    continue;
+                }
                 let target = placed.iter().position(|p| {
                     p.path == path
                         && (if start {
@@ -744,6 +896,12 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                         if start { "variable" } else { "parameter" }
                     )));
                 };
+                if !start {
+                    overridden_params
+                        .entry(i)
+                        .or_default()
+                        .insert(variable.clone(), *value);
+                }
                 overrides.entry(i).or_default().insert(
                     format!("{variable}{}", if start { "(start)" } else { "" }),
                     if start {
@@ -756,26 +914,15 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     }
 
-    // --- Plant.mo ----------------------------------------------------------------------------
-    let routes = routed(built);
-    let mut declarations: Vec<String> = vec![];
-    let mut equations: Vec<String> = vec![];
-    let mut inputs: Vec<Input> = vec![];
-    let mut outputs: Vec<Output> = vec![];
-    let mut bus = Bus::default();
-    let mut view = View::default();
-    let mut report_lines: BTreeMap<usize, Line> = BTreeMap::new();
-    for (i, p) in placed.iter().enumerate() {
-        if !p.simulated || (p.domain == Domain::Electrical && !electrical) {
-            continue;
-        }
+    // --- Parameter values -------------------------------------------------------------------
+    // Each behaviour's parameters as its binding states them, in SI, and its
+    // start values; a run's overrides are applied where they are written.
+    let mut values: Vec<BTreeMap<String, f64>> = vec![];
+    let mut starts: Vec<BTreeMap<String, f64>> = vec![];
+    for p in &placed {
         let instance = index.instance(&p.path).expect("a placed instance exists");
-        let mut modifiers = vec![];
-        let overridden = overrides.get(&i).cloned().unwrap_or_default();
+        let mut own = BTreeMap::new();
         for (parameter, value) in &p.behaviour.params {
-            if overridden.contains_key(parameter) {
-                continue;
-            }
             let at = format!("{} {}", p.at(), parameter);
             let value = match Param::parse(value, &at)? {
                 Param::Number(n) => n,
@@ -804,11 +951,289 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                         ))
                     })?;
                     medium.1.property(&property).ok_or_else(|| {
-                        Error::Binding(format!("{}: a medium has no {property}", p.at()))
+                        Error::Binding(format!(
+                            "{}: {parameter} reads the medium's {property}, which {} ({}) does not state",
+                            p.at(),
+                            medium.1.name,
+                            medium.0
+                        ))
                     })?
                 }
             };
-            modifiers.push(format!("{parameter} = {}", number(value)));
+            own.insert(parameter.clone(), value);
+        }
+        values.push(own);
+        let mut start = BTreeMap::new();
+        for (variable, value) in &p.behaviour.start {
+            let at = format!("{} start {variable}", p.at());
+            let value = match Param::parse(value, &at)? {
+                Param::Number(n) => n,
+                Param::Attribute { name, scale } => match instance.attributes.get(&name) {
+                    // An attribute the instance leaves out states nothing.
+                    None => continue,
+                    Some(attribute) => {
+                        units::quantity(attribute)
+                            .ok_or_else(|| {
+                                Error::Binding(format!(
+                                    "{}: its attribute {name} is not a number or a quantity in a unit pf-sim knows",
+                                    p.at()
+                                ))
+                            })?
+                            .0
+                            * scale
+                    }
+                },
+                Param::Medium(_) => {
+                    return Err(Error::Binding(format!(
+                        "{at}: a start value is a number, a quantity or an attribute"
+                    )))
+                }
+            };
+            start.insert(variable.clone(), value);
+        }
+        starts.push(start);
+    }
+
+    // --- Mechanisms -----------------------------------------------------------------------------
+    // Which junctions nothing positions, and where every body starts.
+    let mechanical: Vec<usize> = (0..placed.len())
+        .filter(|&i| placed[i].domain == Domain::Mechanical)
+        .collect();
+    let parts: Vec<mechanism::Part> = mechanical
+        .iter()
+        .map(|&i| {
+            let p = &placed[i];
+            let mut params = values[i].clone();
+            params.extend(overridden_params.get(&i).cloned().unwrap_or_default());
+            let (drawn, _): (BTreeMap<String, f64>, BTreeMap<String, f64>) = starts[i]
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .partition(|(k, _)| mechanism::coordinate(&p.behaviour.class, k));
+            mechanism::Part {
+                at: p.at(),
+                class: p.class,
+                on: p
+                    .behaviour
+                    .ports
+                    .iter()
+                    .map(|(c, m)| (c.clone(), frames.cluster_of[&format!("{}:{m}", p.path)]))
+                    .collect(),
+                params,
+                stated: stated.get(&i).cloned().unwrap_or_default(),
+                drawn,
+            }
+        })
+        .collect();
+    let anchored = mechanism::unpositioned(&parts, frames.clusters.len());
+    for (cluster, ports) in frames.clusters.iter().enumerate() {
+        let shafts: Vec<String> = on
+            .get(&(Domain::Mechanical, cluster))
+            .into_iter()
+            .flatten()
+            .filter_map(|t| match t {
+                Terminal::Connector {
+                    placed: i,
+                    connector,
+                    kind: Connector::Shaft,
+                    ..
+                } => Some((
+                    placed[*i].class.positions.contains_key(connector),
+                    placed[*i].at(),
+                )),
+                _ => None,
+            })
+            .fold(None, |acc: Option<(bool, Vec<String>)>, (held, at)| {
+                let (any, mut list) = acc.unwrap_or((false, vec![]));
+                list.push(at);
+                Some((any || held, list))
+            })
+            .filter(|(held, _)| !held)
+            .map(|(_, list)| list)
+            .unwrap_or_default();
+        if !shafts.is_empty() {
+            return Err(Error::Network(format!(
+                "{} meet on a shaft at {} that nothing turns or holds: no inertia states its speed",
+                shafts.join(", "),
+                ports[0]
+            )));
+        }
+    }
+    let solution = mechanism::solve(&parts, frames.clusters.len(), &anchored)?;
+    let mut anchors: Vec<(usize, String, Pose)> = vec![];
+    for &cluster in &anchored {
+        let port = frames.clusters[cluster][0].clone();
+        let pose = solution.poses.get(&cluster).copied().unwrap_or_default();
+        let k = anchors.len();
+        on.entry((Domain::Mechanical, cluster))
+            .or_default()
+            .push(Terminal::Anchor(k));
+        let on_it: Vec<String> = frames.clusters[cluster].clone();
+        findings.push(finding(
+            &index,
+            "sim.anchored",
+            &format!("anchor:{port}"),
+            on_it.clone(),
+            format!(
+                "{} is fixed to nothing that positions it: a cylinder, a pivot or a sensor has no mass to place a frame. The plant holds it to the world at x {:.3} m, y {:.3} m, so it takes whatever force its parts put on it",
+                on_it.join(", "),
+                pose.x,
+                pose.y
+            ),
+        ));
+        anchors.push((cluster, port, pose));
+    }
+    let mut pose_modifiers: BTreeMap<usize, Vec<(String, f64)>> = BTreeMap::new();
+    let mut pose_starts: BTreeMap<usize, Vec<(String, f64)>> = BTreeMap::new();
+    for (k, &i) in mechanical.iter().enumerate() {
+        if let Some(m) = solution.modifiers.get(&k) {
+            pose_modifiers.insert(i, m.clone());
+        }
+        if let Some(m) = solution.starts.get(&k) {
+            pose_starts.insert(i, m.clone());
+        }
+    }
+
+    // --- Power, traced -------------------------------------------------------------------------
+    // Each fed input to what feeds it: the feeding part's variable and a
+    // sign, or nothing where the power does not arrive.
+    let power = trace::power(design, &built.derived.nodes, &models);
+    let mut fed_inputs: BTreeMap<(String, String), Option<(String, f64)>> = BTreeMap::new();
+    for traced in &power {
+        let Some(Circuit::Fed { variable }) =
+            models[&traced.component].circuits.get(&traced.circuit)
+        else {
+            continue;
+        };
+        let subject = format!("{}.{}", traced.component, traced.circuit);
+        let at = format!("{} ({})", traced.component, ty_of(&traced.component));
+        let source = match (&traced.from, &traced.feed) {
+            (Some(from), Some(feed)) if traced.fed => {
+                let Some(Circuit::Feed { variable: carried }) = models[from].circuits.get(feed)
+                else {
+                    unreachable!("a feed is a Feed circuit")
+                };
+                let producer = placed
+                    .iter()
+                    .find(|o| o.path == *from && o.simulated && o.class.outputs.contains(carried));
+                match producer {
+                    Some(o) => {
+                        if traced.reversed {
+                            findings.push(finding(
+                                &index,
+                                "sim.phase-order",
+                                &subject,
+                                vec![traced.component.clone(), from.clone()],
+                                format!(
+                                    "{at} circuit {} is fed by {from} with its phases swapped ({}): it turns the other way",
+                                    traced.circuit,
+                                    traced
+                                        .phases
+                                        .iter()
+                                        .map(|(p, f)| format!("{p} on {}", f.as_deref().unwrap_or("nothing")))
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                ),
+                            ));
+                        }
+                        Some((
+                            format!("{}.{carried}", o.name),
+                            if traced.reversed { -1.0 } else { 1.0 },
+                        ))
+                    }
+                    None => {
+                        findings.push(finding(
+                            &index,
+                            "sim.unmodelled-feed",
+                            &subject,
+                            vec![traced.component.clone(), from.clone()],
+                            format!(
+                                "{at} circuit {} is reached by {from} ({}) circuit {feed}, which no behaviour of it puts {carried} out on: it is not fed",
+                                traced.circuit,
+                                ty_of(from)
+                            ),
+                        ));
+                        None
+                    }
+                }
+            }
+            (Some(from), _) => {
+                let missing: Vec<String> = (traced.phases.iter())
+                    .filter(|(_, f)| f.is_none())
+                    .map(|(p, _)| p.clone())
+                    .collect();
+                let doubled = missing.is_empty();
+                findings.push(finding(
+                    &index,
+                    "sim.phase-missing",
+                    &subject,
+                    vec![traced.component.clone(), from.clone()],
+                    if doubled {
+                        format!(
+                            "{at} circuit {}: two of its phases land on one phase of {from}; it is not fed, and does not turn",
+                            traced.circuit
+                        )
+                    } else {
+                        format!(
+                            "{at} circuit {}: phase {} does not arrive from {from}; it is not fed, and does not turn",
+                            traced.circuit,
+                            missing.join(" and ")
+                        )
+                    },
+                ));
+                None
+            }
+            _ => {
+                findings.push(finding(
+                    &index,
+                    "sim.unfed",
+                    &subject,
+                    vec![traced.component.clone()],
+                    format!(
+                        "{at} circuit {} is reached by no part's power: it is not fed",
+                        traced.circuit
+                    ),
+                ));
+                None
+            }
+        };
+        fed_inputs.insert((traced.component.clone(), variable.clone()), source);
+    }
+
+    // --- Plant.mo ----------------------------------------------------------------------------
+    let routes = routed(built);
+    let mut declarations: Vec<String> = vec![];
+    let mut equations: Vec<String> = vec![];
+    let mut inputs: Vec<Input> = vec![];
+    let mut outputs: Vec<Output> = vec![];
+    let mut bus = Bus::default();
+    let mut view = View::default();
+    let mut report_lines: BTreeMap<usize, Line> = BTreeMap::new();
+    for (i, p) in placed.iter().enumerate() {
+        if !p.simulated || (p.domain == Domain::Electrical && !electrical) {
+            continue;
+        }
+        let mut modifiers = vec![];
+        let overridden = overrides.get(&i).cloned().unwrap_or_default();
+        for (parameter, value) in &values[i] {
+            if overridden.contains_key(parameter) {
+                continue;
+            }
+            modifiers.push(format!("{parameter} = {}", number(*value)));
+        }
+        for (parameter, value) in pose_modifiers.get(&i).into_iter().flatten() {
+            if overridden.contains_key(parameter) || values[i].contains_key(parameter) {
+                continue;
+            }
+            modifiers.push(format!("{parameter} = {}", number(*value)));
+        }
+        let derived_starts = pose_starts.get(&i).into_iter().flatten().cloned();
+        for (variable, value) in starts[i].clone().into_iter().chain(derived_starts) {
+            if overridden.contains_key(&format!("{variable}(start)"))
+                || mechanism::coordinate(&p.behaviour.class, &variable)
+            {
+                continue;
+            }
+            modifiers.push(format!("{variable}(start = {})", number(value)));
         }
         modifiers.extend(overridden.into_values());
         let modifiers = if modifiers.is_empty() {
@@ -835,10 +1260,14 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         let view_instance = view.instances.entry(p.path.clone()).or_default();
         for (role, variable) in &p.behaviour.show {
             let slot = format!("model/{}.{variable}", p.path);
+            let unit = match variable_unit(model, p.class, variable) {
+                u if u.is_empty() => role_unit(role).to_owned(),
+                u => u,
+            };
             bus.add(
                 &slot,
                 Kind::Real,
-                role_unit(role),
+                &unit,
                 0.0,
                 format!("{} {role}, as the model has it", p.path),
             );
@@ -853,23 +1282,37 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         // device's channel, by a circuit's channel, or by hand.
         let device = devices.get(&p.path);
         for input in &p.class.inputs {
+            let source = p.behaviour.inputs.get(input).unwrap_or(input);
             let producer = placed.iter().find(|o| {
                 o.path == p.path
                     && o.domain != p.domain
                     && o.simulated
                     && (o.domain != Domain::Electrical || electrical)
-                    && o.class.outputs.contains(input)
+                    && o.class.outputs.contains(source)
             });
             if let Some(producer) = producer {
-                equations.push(format!("  {}.{input} = {}.{input};", p.name, producer.name));
+                equations.push(format!(
+                    "  {}.{input} = {}.{source};",
+                    p.name, producer.name
+                ));
+                continue;
+            }
+            if let Some(feed) = fed_inputs.get(&(p.path.clone(), input.clone())) {
+                equations.push(match feed {
+                    Some((variable, sign)) if *sign < 0.0 => {
+                        format!("  {}.{input} = -{variable};", p.name)
+                    }
+                    Some((variable, _)) => format!("  {}.{input} = {variable};", p.name),
+                    None => format!("  {}.{input} = 0.0;", p.name),
+                });
                 continue;
             }
             let channel_set =
                 device.is_some_and(|d| d.channels.keys().any(|c| format!("{c}_set") == *input));
-            let driven = model
-                .circuits
-                .values()
-                .any(|c| matches!(c, Circuit::Drive { variable } if variable == input));
+            let driven = model.circuits.values().any(|c| {
+                matches!(c, Circuit::Drive { .. } | Circuit::Command { .. })
+                    && c.variable() == input
+            });
             let (slot, doc) = if channel_set || driven {
                 (
                     format!("model/{}.{input}", p.path),
@@ -880,7 +1323,13 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 view_instance.world.insert(input.clone(), slot.clone());
                 (slot, format!("{} {input}, set by hand", p.path))
             };
-            bus.add(&slot, Kind::Real, unit_of(model, input), 0.0, doc);
+            bus.add(
+                &slot,
+                Kind::Real,
+                &variable_unit(model, p.class, input),
+                0.0,
+                doc,
+            );
             let name = names.unique(format!("{}__{input}", mangle(&p.path, root)));
             declarations.push(format!("  input Real {name}(start = 0.0);"));
             equations.push(format!("  {}.{input} = {name};", p.name));
@@ -897,15 +1346,15 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 device
                     .and_then(|d| d.channels.get(channel))
                     .and_then(|c| ChannelKind::of(&c.interface))
-                    .map(|k| k.unit())
-                    .unwrap_or("")
+                    .map(|k| k.unit().to_owned())
+                    .unwrap_or_default()
             } else {
-                unit_of(model, output)
+                variable_unit(model, p.class, output)
             };
             bus.add(
                 &slot,
                 Kind::Real,
-                unit,
+                &unit,
                 0.0,
                 format!("{} {output}, as the model has it", p.path),
             );
@@ -917,6 +1366,61 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         }
     }
 
+    // The mechanism as a screen draws it: each part's frames, and each
+    // body's pose on the bus.
+    for (i, p) in placed.iter().enumerate() {
+        if p.domain != Domain::Mechanical {
+            continue;
+        }
+        let mut params = values[i].clone();
+        params.extend(pose_modifiers.get(&i).cloned().unwrap_or_default());
+        let frames = p
+            .behaviour
+            .ports
+            .iter()
+            .filter(|(c, _)| p.class.connectors[*c] == Connector::Frame)
+            .map(|(c, m)| {
+                (
+                    c.clone(),
+                    ViewFrame {
+                        port: format!("{}:{m}", p.path),
+                        at: mechanism::frame_at(p.class, &params, c),
+                    },
+                )
+            })
+            .collect();
+        let mut pose = BTreeMap::new();
+        for variable in mechanism::pose_variables(p.class) {
+            if !p.class.variables.contains(variable) {
+                continue;
+            }
+            let slot = format!("model/{}.{variable}", p.path);
+            let unit = if variable == "phi" { "rad" } else { "m" };
+            bus.add(
+                &slot,
+                Kind::Real,
+                unit,
+                0.0,
+                format!("{} {variable}, its pose", p.path),
+            );
+            outputs.push(Output {
+                variable: format!("{}.{variable}", p.name),
+                slot: slot.clone(),
+                gain: 1.0,
+            });
+            pose.insert(variable.to_owned(), slot);
+        }
+        view.mechanism.insert(
+            p.path.clone(),
+            ViewMechanical {
+                kind: mechanism::role(p.class).to_owned(),
+                class: p.behaviour.class.clone(),
+                frames,
+                pose,
+            },
+        );
+    }
+
     // Elements: tubes always, wires on simulated islands.
     let mut tubes = 0;
     let mut element_names: BTreeMap<(Domain, usize), String> = BTreeMap::new();
@@ -924,16 +1428,19 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         let (owner, name) = (element.id.rsplit_once("/connection:")).unwrap_or((root, &element.id));
         let modelica = names.unique(element_name(owner, name, root, "tube"));
         let line = lines_set.find(element.a_cluster);
-        let rho = media.get(&line).map_or(WATER, |m| m.1.rho);
+        let medium = media.get(&line).map(|m| m.1);
+        let rho = medium.map_or(WATER, |m| m.rho);
+        let viscosity = medium.and_then(|m| m.mu).unwrap_or(VISCOSITY);
+        let bulk = medium.and_then(|m| m.K).unwrap_or(BULK);
         let l = element
             .attributes
             .get("length")
             .and_then(units::quantity)
             .map(|(l, _)| l);
-        let d = element
-            .attributes
-            .get("dn")
-            .and_then(units::quantity)
+        // Its bore where its type states one, a hose's, else its DN.
+        let d = ["bore", "dn"]
+            .iter()
+            .find_map(|a| element.attributes.get(*a).and_then(units::quantity))
             .map(|(d, _)| d);
         let (l, d) = match (l, d) {
             (Some(l), Some(d)) if l > 0.0 && d > 0.0 => (l, d),
@@ -944,7 +1451,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                     &element.id,
                     vec![element.id.clone()],
                     format!(
-                        "pipe {} states no length or no DN; it is simulated as 100 mm of DN6",
+                        "pipe {} states no length or no bore or DN; it is simulated as 100 mm of DN6",
                         element.id
                     ),
                 ));
@@ -954,10 +1461,10 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 )
             }
         };
-        let g_total = std::f64::consts::PI * d.powi(4) * rho / (128.0 * VISCOSITY * l);
+        let g_total = std::f64::consts::PI * d.powi(4) * rho / (128.0 * viscosity * l);
         let g = 2.0 * g_total;
         let volume = std::f64::consts::PI / 4.0 * d * d * l;
-        let c = volume * rho / BULK;
+        let c = volume * rho / bulk;
         declarations.push(format!(
             "  PF.Fluid.Tube {modelica}(G = {}, C = {}) \"{}\";",
             number(g),
@@ -1019,6 +1526,19 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
     }
 
     // Connect sets, and every simulated port's values.
+    let anchor_names: Vec<String> = anchors
+        .iter()
+        .enumerate()
+        .map(|(k, _)| names.unique(format!("anchor_{}", k + 1)))
+        .collect();
+    for ((_, port, pose), name) in anchors.iter().zip(&anchor_names) {
+        declarations.push(format!(
+            "  PF.Mechanical.Anchor {name}(x0 = {}, y0 = {}, phi0 = {}) \"at {port}\";",
+            number(pose.x),
+            number(pose.y),
+            number(pose.phi)
+        ));
+    }
     let terminal_name = |t: &Terminal, domain: Domain| -> Option<(String, Connector)> {
         match t {
             Terminal::Connector {
@@ -1042,6 +1562,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             Terminal::Ground(g) => element_names
                 .get(&(Domain::Electrical, usize::MAX - g))
                 .map(|n| (format!("{n}.p"), Connector::Pin)),
+            Terminal::Anchor(k) => Some((format!("{}.frame", anchor_names[*k]), Connector::Frame)),
         }
     };
     let mut connects = 0;
@@ -1056,7 +1577,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         let kinds: BTreeSet<Connector> = live.iter().map(|(_, k)| *k).collect();
         if kinds.len() > 1 {
             return Err(Error::Network(format!(
-                "{} meet at one junction, {}, and are of different kinds ({}); a heat port joins only a heat port",
+                "{} meet at one junction, {}, and are of different kinds ({}); a connector joins only one of its own kind: a heat port a heat port, a frame a frame, a shaft a shaft",
                 live.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "),
                 network(*domain).clusters[*cluster][0],
                 kinds.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>().join(", ")
@@ -1067,11 +1588,10 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
             connects += 1;
         }
         // Each port of the cluster: its own connector's values where it has
-        // one, else the junction's potential, and the flow of a single
+        // one, else the junction's potentials, and the flows of a single
         // element end landing there.
         let net = network(*domain);
-        let (potential_var, flow_var) = live[0].1.variables();
-        let (potential_unit, flow_unit) = live[0].1.units();
+        let junction = live[0].1;
         for port in &net.clusters[*cluster] {
             let own = terminals.iter().find_map(|t| match t {
                 Terminal::Connector {
@@ -1106,47 +1626,52 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                         } else {
                             None
                         },
-                        live[0].1,
+                        junction,
                         -1.0,
                     )
                 }
             };
-            let (pv, fv) = kind.variables();
-            let potential_slot = format!("model/{port}.{pv}");
             let source = base.clone().unwrap_or_else(|| live[0].0.clone());
-            bus.add(
-                &potential_slot,
-                Kind::Real,
-                potential_unit,
-                0.0,
-                format!("{port} {potential_var}"),
-            );
-            outputs.push(Output {
-                variable: format!("{source}.{pv}"),
-                slot: potential_slot.clone(),
-                gain: 1.0,
-            });
-            let flow_slot = base.map(|base| {
-                let slot = format!("model/{port}.{fv}");
-                bus.add(
-                    &slot,
-                    Kind::Real,
-                    flow_unit,
-                    0.0,
-                    format!("{port} {flow_var} into the part"),
-                );
+            let mut slots: BTreeMap<String, String> = BTreeMap::new();
+            let mut first_potential = None;
+            for (variable, unit) in kind.potentials() {
+                let slot = format!("model/{port}.{variable}");
+                bus.add(&slot, Kind::Real, unit, 0.0, format!("{port} {variable}"));
                 outputs.push(Output {
-                    variable: format!("{base}.{fv}"),
+                    variable: format!("{source}.{variable}"),
                     slot: slot.clone(),
-                    gain,
+                    gain: 1.0,
                 });
-                slot
-            });
+                first_potential.get_or_insert_with(|| slot.clone());
+                slots.insert((*variable).to_owned(), slot);
+            }
+            let mut first_flow = None;
+            if let Some(base) = &base {
+                for (variable, unit) in kind.flows() {
+                    let slot = format!("model/{port}.{variable}");
+                    bus.add(
+                        &slot,
+                        Kind::Real,
+                        unit,
+                        0.0,
+                        format!("{port} {variable} into the part"),
+                    );
+                    outputs.push(Output {
+                        variable: format!("{base}.{variable}"),
+                        slot: slot.clone(),
+                        gain,
+                    });
+                    first_flow.get_or_insert_with(|| slot.clone());
+                    slots.insert((*variable).to_owned(), slot);
+                }
+            }
+            let several = kind.potentials().len() + kind.flows().len() > 2;
             view.ports.insert(
                 port.clone(),
                 ViewPort {
-                    potential: potential_slot,
-                    flow: flow_slot,
+                    potential: first_potential.expect("a connector has a potential"),
+                    flow: first_flow,
+                    values: if several { slots } else { BTreeMap::new() },
                 },
             );
         }
@@ -1171,7 +1696,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         "real-time factor; 0 as fast as possible".into(),
     );
     for link in &links {
-        let kind = if matches!(link.kind, ChannelKind::DigitalOut | ChannelKind::DigitalIn) {
+        let kind = if link.kind.is_binary() {
             Kind::Bool
         } else {
             Kind::Real
@@ -1179,8 +1704,8 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         if link.kind.is_driven() {
             bus.add(
                 &channel_slot(link, "set"),
-                Kind::Bool,
-                "",
+                kind.clone(),
+                link.kind.unit(),
                 0.0,
                 format!("{} channel {} set", link.device, link.channel),
             );
@@ -1221,7 +1746,8 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
     }
     // The signals a transmitter scales: whether each is gauge, and its range.
     let mut measured: BTreeMap<String, (bool, [f64; 2])> = BTreeMap::new();
-    for (link, circuit, tag) in &carried {
+    for (link, circuit, signal, plain) in &carried {
+        let tag = signal;
         let component = link.component.as_deref().expect("a carried link reaches");
         let variable = circuit.variable();
         let at = format!("{component} ({})", ty_of(component));
@@ -1230,7 +1756,16 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         });
         let model_slot = format!("model/{component}.{variable}");
         let view_instance = view.instances.entry(component.to_owned()).or_default();
-        view_instance.tag = Some(tag.clone());
+        view_instance.tag = Some(plain.clone());
+        // The fields a screen finds a signal by: `set` and `actual`, or
+        // `<circuit>.set` where the part is several signals.
+        let field = |f: &str| {
+            if signal == plain {
+                f.to_owned()
+            } else {
+                format!("{}.{f}", &signal[plain.len() + 1..])
+            }
+        };
         match circuit {
             Circuit::Drive { .. } => {
                 let set = format!("sig/{tag}.set");
@@ -1247,8 +1782,8 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                     to: actual.clone(),
                     via: Transform::Copy,
                 });
-                view_instance.signals.insert("set".into(), set);
-                view_instance.signals.insert("actual".into(), actual);
+                view_instance.signals.insert(field("set"), set);
+                view_instance.signals.insert(field("actual"), actual);
                 if abstracted {
                     bus.add(
                         &model_slot,
@@ -1272,7 +1807,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                 }
             }
             Circuit::Measure { lo, hi, .. } => {
-                let range = binding::range(lo, hi, &at)?;
+                let range = binding::range(lo, hi, index.instance(component), &at)?;
                 let actual = format!("sig/{tag}.actual");
                 // The reading is of the variable the part's model measures,
                 // against what that variable is measured against.
@@ -1301,7 +1836,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                         max: None,
                     },
                 });
-                view_instance.signals.insert("actual".into(), actual);
+                view_instance.signals.insert(field("actual"), actual);
                 if abstracted && !device_simulated(&link.device) {
                     let gain = 0.016 / (range.hi - range.lo);
                     io.push(Row {
@@ -1330,7 +1865,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                     to: actual.clone(),
                     via: Transform::Pt100ToKelvin,
                 });
-                view_instance.signals.insert("actual".into(), actual);
+                view_instance.signals.insert(field("actual"), actual);
                 if abstracted && !device_simulated(&link.device) {
                     io.push(Row {
                         from: model_slot,
@@ -1338,6 +1873,110 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                         via: Transform::KelvinToPt100,
                     });
                 }
+            }
+            Circuit::Command {
+                lo, hi, v_lo, v_hi, ..
+            } => {
+                let range = binding::range(lo, hi, index.instance(component), &at)?;
+                let volts = binding::range(v_lo, v_hi, None, &at)?;
+                if volts.unit != "V" {
+                    return Err(Error::Binding(format!(
+                        "{at}: a Command's v_lo and v_hi are voltages, V(...)"
+                    )));
+                }
+                let set = format!("sig/{tag}.set");
+                let actual = format!("sig/{tag}.actual");
+                for (slot, what) in [(&set, "commanded"), (&actual, "read back")] {
+                    bus.add(
+                        slot,
+                        Kind::Real,
+                        &range.unit,
+                        0.0,
+                        format!("{tag} {what}, as its command input reads"),
+                    );
+                }
+                // Signal to volts and back, each end in the signal's unit:
+                // the output stage clamps to its span.
+                let (s_lo, s_hi) = (range.lo / range.factor, range.hi / range.factor);
+                let gain = (volts.hi - volts.lo) / (s_hi - s_lo);
+                let (v_min, v_max) = (volts.lo.min(volts.hi), volts.lo.max(volts.hi));
+                signals.push(Row {
+                    from: set.clone(),
+                    to: channel_slot(link, "set"),
+                    via: Transform::Linear {
+                        gain,
+                        offset: volts.lo - s_lo * gain,
+                        min: Some(v_min),
+                        max: Some(v_max),
+                    },
+                });
+                signals.push(Row {
+                    from: channel_slot(link, "actual"),
+                    to: actual.clone(),
+                    via: Transform::Linear {
+                        gain: 1.0 / gain,
+                        offset: s_lo - volts.lo / gain,
+                        min: None,
+                        max: None,
+                    },
+                });
+                measured.insert(set.clone(), (false, [s_lo, s_hi]));
+                measured.insert(actual.clone(), (false, [s_lo, s_hi]));
+                view_instance.signals.insert(field("set"), set);
+                view_instance.signals.insert(field("actual"), actual);
+                if abstracted {
+                    // The model's variable from the channel's volts, in SI,
+                    // within what the output's span can command.
+                    let k = (range.hi - range.lo) / (volts.hi - volts.lo);
+                    io.push(Row {
+                        from: channel_slot(link, "set"),
+                        to: model_slot.clone(),
+                        via: Transform::Linear {
+                            gain: k,
+                            offset: range.lo - volts.lo * k,
+                            min: Some(range.lo.min(range.hi)),
+                            max: Some(range.lo.max(range.hi)),
+                        },
+                    });
+                    if !device_simulated(&link.device) {
+                        io.push(Row {
+                            from: channel_slot(link, "set"),
+                            to: channel_slot(link, "actual"),
+                            via: Transform::Linear {
+                                gain: 1.0,
+                                offset: 0.0,
+                                min: Some(v_min),
+                                max: Some(v_max),
+                            },
+                        });
+                    }
+                }
+            }
+            Circuit::Status { .. } => {
+                let actual = format!("sig/{tag}.actual");
+                bus.add(
+                    &actual,
+                    Kind::Bool,
+                    "",
+                    0.0,
+                    format!("{tag}, as its input reads"),
+                );
+                signals.push(Row {
+                    from: channel_slot(link, "actual"),
+                    to: actual.clone(),
+                    via: Transform::Copy,
+                });
+                view_instance.signals.insert(field("actual"), actual);
+                if abstracted && !device_simulated(&link.device) {
+                    io.push(Row {
+                        from: model_slot,
+                        to: channel_slot(link, "actual"),
+                        via: Transform::Above { level: 0.5 },
+                    });
+                }
+            }
+            Circuit::Feed { .. } | Circuit::Fed { .. } => {
+                unreachable!("no channel reads a power circuit: refused where it reaches one")
             }
             Circuit::Contact { .. } => {
                 let actual = format!("sig/{tag}.actual");
@@ -1353,7 +1992,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
                     to: actual.clone(),
                     via: Transform::Copy,
                 });
-                view_instance.signals.insert("actual".into(), actual);
+                view_instance.signals.insert(field("actual"), actual);
                 let world = format!("world/{component}.{variable}");
                 view_instance
                     .world
@@ -1452,7 +2091,7 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
     }
     let simulated_parts: Vec<Simulated> = placed
         .iter()
-        .filter(|p| p.simulated && (p.domain == Domain::Fluidic || electrical))
+        .filter(|p| p.simulated && (p.domain.always() || electrical))
         .map(simulated)
         .collect();
     let size = Size {
@@ -1463,6 +2102,61 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         inputs: inputs.len(),
         outputs: outputs.len(),
     };
+    let mut leaves_out: Vec<LeftOut> = depth_leaves_out(options.electrical)
+        .into_iter()
+        .map(|what| LeftOut {
+            of: "depth".into(),
+            instances: vec![],
+            what: what.into(),
+        })
+        .collect();
+    if !power.is_empty() {
+        leaves_out.push(LeftOut {
+            of: "depth".into(),
+            instances: vec![],
+            what: "The power circuit, mains to drive to motor, is traced along the wiring, not simulated, at every depth: no currents, no voltage drop, no harmonics, no protection tripping. A motor is fed its drive's frequency where all three phases arrive.".into(),
+        });
+    }
+    let mut by_class: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for p in &simulated_parts {
+        by_class
+            .entry(p.class.as_str())
+            .or_default()
+            .push(p.instance.clone());
+    }
+    for (class, instances) in by_class {
+        for what in &classes[class].leaves_out {
+            leaves_out.push(LeftOut {
+                of: class.to_owned(),
+                instances: instances.clone(),
+                what: what.clone(),
+            });
+        }
+    }
+    let mut pose = vec![];
+    for (k, &i) in mechanical.iter().enumerate() {
+        let Some((variable, value)) = solution.coordinates.get(&k) else {
+            continue;
+        };
+        let part = &parts[k];
+        let stated = if part.stated.contains_key(variable) {
+            "run"
+        } else if part
+            .drawn
+            .get(variable)
+            .is_some_and(|d| (d - value).abs() < 1e-9)
+        {
+            "drawn"
+        } else {
+            "solved"
+        };
+        pose.push(Coordinate {
+            instance: placed[i].path.clone(),
+            variable: variable.clone(),
+            value: *value,
+            stated: stated.into(),
+        });
+    }
     let report = Report {
         electrical: options.electrical,
         simulated: simulated_parts,
@@ -1472,6 +2166,18 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         islands,
         lines: report_lines.into_values().collect(),
         findings,
+        power: power.clone(),
+        anchors: anchors
+            .iter()
+            .map(|(cluster, port, pose)| Anchored {
+                at: port.clone(),
+                ports: frames.clusters[*cluster].clone(),
+                x: pose.x,
+                y: pose.y,
+            })
+            .collect(),
+        pose,
+        leaves_out,
         size,
     };
 
@@ -1515,6 +2221,21 @@ pub fn compile(built: &Built, options: &Options) -> Result<Compiled, Error> {
         view,
         report,
     })
+}
+
+/// What a depth leaves out, whatever the design.
+fn depth_leaves_out(electrical: Electrical) -> Vec<&'static str> {
+    match electrical {
+        Electrical::Off => vec![
+            "No electrical model: every channel reaches the model through its circuit's scaling (a 4-20 mA loop is a linear map of its variable, a command a linear map of its volts, a contact a threshold), so no wire, supply, fuse or input resistance is simulated.",
+        ],
+        Electrical::Ideal => vec![
+            "Every conductor is an ideal join: no voltage drop on a cable. Each electrical island is grounded at one point.",
+        ],
+        Electrical::Resistive => vec![
+            "Every conductor is its copper resistance at 20 °C, from its gauge and length: no inductance, capacitance or screen. Each electrical island is grounded at one point.",
+        ],
+    }
 }
 
 /// Clusters joined into islands (electrical) or lines (fluidic): through

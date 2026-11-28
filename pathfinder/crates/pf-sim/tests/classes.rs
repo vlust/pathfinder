@@ -665,8 +665,8 @@ end Test;
         "a fault opens the relay"
     );
     // A pump puts its rated 40 l/min through the filter: a clean element
-    // drops 0.3 bar, a fouled one ten times that, past the switch and onto
-    // the bypass.
+    // drops 0.3 bar, a blocked one passes nearly nothing, so the oil goes
+    // over the bypass, past the switch.
     assert_eq!(get(&mut s, "clog_in.actual"), 0.0);
     set(&mut s, &[("fouling", 1.0)]);
     step(&mut s, 0.1, "fouled");

@@ -75,6 +75,10 @@ package PF
     end Vent;
 
     model Tube "a pipe or hose: one volume, with a linear resistance at each end"
+
+      // Leaves out: the oil column's inertia: a line's flow follows its pressures at once.
+
+      // Leaves out: temperature: the medium's properties are constant.
       PF.Interfaces.Fluid a;
       PF.Interfaces.Fluid b;
       parameter Real G = 1e-5 "conductance of each end [kg/s/Pa]";
@@ -181,6 +185,8 @@ package PF
     end PressureTransmitter;
 
     model Reservoir "an atmospheric oil tank: its oil volume, the head at its outlets"
+
+      // Leaves out: the oil's temperature and its air: the level is the oil's volume over the footprint.
       PF.Interfaces.Fluid suction "the pump's suction line";
       PF.Interfaces.Fluid ret "the return line";
       PF.Interfaces.Fluid drain "a drain or leak line";
@@ -203,6 +209,8 @@ package PF
     end Reservoir;
 
     model Pump "a fixed displacement pump's fluid side: flow from its speed, torque from its pressure"
+
+      // Leaves out: flow ripple and cavitation: the flow is its displacement less a leak in proportion to the pressure.
       // The volumetric loss is a leak from outlet to inlet in proportion to
       // the pressure rise, sized so the rated point loses 1 - eta_v; the
       // torque is that of the displacement at the pressure rise over the
@@ -231,6 +239,8 @@ package PF
     end Pump;
 
     model ReliefValve "a direct-acting relief valve: shut below its cracking pressure, opening above"
+
+      // Leaves out: its dynamics and hysteresis: it opens with the pressure at once.
       // Flow rises linearly above cracking to the rated flow at the
       // cracking pressure plus the override, with a smoothed knee.
       PF.Interfaces.Fluid P "inlet";
@@ -269,9 +279,15 @@ package PF
     end CheckValve;
 
     model Filter "a filter element with its bypass valve and a clogging indicator"
+
+      // Leaves out: the element's dependence on viscosity: its drop is linear in the flow at one temperature.
       // The element's drop is linear in the flow, rated at Q_rated; fouling
-      // (0 clean, 1 blocked: ten times the drop, assumed) is set by hand.
-      // The bypass opens at dp_bypass; the indicator closes at dp_switch.
+      // (0 clean, 1 blocked) is set by hand and takes the element's
+      // conductance down to a thousandth of it, so a blocked element passes
+      // nearly nothing at any flow and the oil goes over the bypass. (It
+      // was ten times the drop, so at a quarter of the rated flow a
+      // blocked element never reached the indicator's setting.) The bypass
+      // opens at dp_bypass; the indicator closes at dp_switch.
       PF.Interfaces.Fluid a "inlet";
       PF.Interfaces.Fluid b "outlet";
       input Real fouling "0 clean, 1 blocked";
@@ -286,13 +302,15 @@ package PF
       Real Q "flow a to b [m3/s]";
     equation
       dp = a.p - b.p;
-      Q = Q_rated / dp_clean * dp / (1 + 9 * min(max(fouling, 0), 1)) + G_bypass * 0.5 * (dp - dp_bypass + sqrt((dp - dp_bypass) ^ 2 + 1e8));
+      Q = Q_rated / dp_clean * dp * (1.001 - min(max(fouling, 0), 1)) + G_bypass * 0.5 * (dp - dp_bypass + sqrt((dp - dp_bypass) ^ 2 + 1e8));
       a.m = rho * Q;
       b.m = -rho * Q;
       clogged = if dp > dp_switch then 1 else 0;
     end Filter;
 
     model ProportionalValve43 "a 4/3 proportional directional valve, closed centre: P, T, A, B and a spool"
+
+      // Leaves out: hysteresis and flow forces; the overlap and the leakage are assumed where a data sheet states none.
       // command +1 opens P to A and B to T, -1 P to B and A to T. The spool
       // follows its command with a first-order lag; each land's flow is the
       // orifice law from the rated flow at the rated drop per land, with the
@@ -334,6 +352,8 @@ package PF
     end ProportionalValve43;
 
     model Cylinder "a double-acting cylinder's fluid side: two chambers of compressible oil"
+
+      // Leaves out: the oil's temperature, and seal leakage unless stated.
       // Chamber A is the cap side, B the rod side. Each chamber's pressure
       // integrates its inflow less the volume the piston sweeps, at the
       // oil's bulk modulus (hose and barrel elasticity are not in it). The
@@ -472,6 +492,8 @@ package PF
     end Anchor;
 
     model Link "a rigid body: mass, centre of mass, inertia, gravity, and five frames on it"
+
+      // Leaves out: flexibility: a body is rigid.
       // The body's pose is that of its local origin: x, y and phi. Each
       // frame sits at local coordinates; one left open carries no force.
       PF.Interfaces.Frame a;
@@ -532,11 +554,15 @@ package PF
     end Link;
 
     model Pivot "a pin joint: the two frames share a point and turn freely, against bearing friction"
+
+      // Leaves out: play in the pin: a joint is exact.
       PF.Interfaces.Frame a;
       PF.Interfaces.Frame b;
       parameter Real d = 20 "viscous friction [N.m.s/rad] (assumed)";
+      Real angle "angle of b relative to a [rad]";
       Real w "angular velocity of b relative to a [rad/s]";
     equation
+      angle = b.phi - a.phi;
       a.x = b.x;
       a.y = b.y;
       a.fx + b.fx = 0;
@@ -572,6 +598,8 @@ package PF
     end Payload;
 
     model LinearActuator "a cylinder's mechanical side: a force along the line between its two eyes"
+
+      // Leaves out: the barrel's and the rod's mass: a cylinder is a force between its eyes.
       // Eye a is the barrel's, b the rod's. F pushes them apart. The stroke
       // is the eye-to-eye length less the retracted length; beyond either
       // end a stiff, damped stop holds it. Seal friction is viscous plus a
@@ -644,6 +672,8 @@ package PF
     end AngleSensor;
 
     model InductionMotor "a cage induction motor fed at frequency f: quasi-steady torque against slip"
+
+      // Leaves out: the electrical transients and the winding's temperature: the torque is quasi-steady in the slip.
       // Fed by a drive at constant V/f, the torque is Kloss's curve in the
       // slip speed, with the breakdown slip speed found from the rating
       // plate's rated point and its breakdown torque ratio; above the rated
@@ -1376,10 +1406,60 @@ package PF
       out3_actual = ao3.actual;
       out4_actual = ao4.actual;
     end EL4034;
+
+    model EL4134 "beckhoff.EL4134: four -10 to +10 V outputs powered from the E-bus, with a common ground"
+      // el41xxen.pdf v4.9, section 2.8: outputs powered from the E-bus
+      // (typ. 190 mA), no power contacts used, 500 V isolation from the
+      // E-bus, the four GND points one node, load over 5 kOhm,
+      // short-circuit proof. So unlike the EL4034 its ground is bonded to
+      // nothing on the field side: an island of its own unless the wiring
+      // bonds it. The current limit is assumed: the documentation read does
+      // not state it.
+      PF.Interfaces.Pin out1;
+      PF.Interfaces.Pin out2;
+      PF.Interfaces.Pin out3;
+      PF.Interfaces.Pin out4;
+      PF.Interfaces.Pin gnd "the outputs' GND points";
+      parameter Real I_max = 0.01 "current limit of an output [A] (assumed)";
+      input Real out1_set;
+      input Real out2_set;
+      input Real out3_set;
+      input Real out4_set;
+      output Real out1_actual;
+      output Real out2_actual;
+      output Real out3_actual;
+      output Real out4_actual;
+      PF.Electrical.Parts.AnalogOutput ao1(I_max = I_max);
+      PF.Electrical.Parts.AnalogOutput ao2(I_max = I_max);
+      PF.Electrical.Parts.AnalogOutput ao3(I_max = I_max);
+      PF.Electrical.Parts.AnalogOutput ao4(I_max = I_max);
+    equation
+      connect(ao1.out, out1);
+      connect(ao2.out, out2);
+      connect(ao3.out, out3);
+      connect(ao4.out, out4);
+      connect(ao1.ret, gnd);
+      connect(ao2.ret, gnd);
+      connect(ao3.ret, gnd);
+      connect(ao4.ret, gnd);
+      connect(ao1.ref, gnd);
+      connect(ao2.ref, gnd);
+      connect(ao3.ref, gnd);
+      connect(ao4.ref, gnd);
+      ao1.set = out1_set;
+      ao2.set = out2_set;
+      ao3.set = out3_set;
+      ao4.set = out4_set;
+      out1_actual = ao1.actual;
+      out2_actual = ao2.actual;
+      out3_actual = ao3.actual;
+      out4_actual = ao4.actual;
+    end EL4134;
   end Devices;
 
   package Drives "variable frequency drives: what a drive does, and its control terminals"
     model Vfd "a drive's function: a reference and a run command to an output frequency, on a ramp"
+      // Leaves out: current limit, slip compensation and the motor's flux: the output frequency follows the reference on a ramp.
       // In no physical network: its power output reaches the motor's `f` by
       // a trace over the wiring, not by a simulated circuit. The ramp is
       // the datasheet's acceleration and deceleration times from 0 to

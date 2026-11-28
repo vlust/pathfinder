@@ -17,8 +17,9 @@
 //!
 //! # What is simulated
 //!
-//! The fluidic domain always is. The electrical domain is chosen per run
-//! ([`Electrical`]):
+//! The fluidic and mechanical domains always are, and so is every part's
+//! function, what it does that is in no network (a drive's ramp). The
+//! electrical domain is chosen per run ([`Electrical`]):
 //!
 //! - `Off`: no electrical model at all. Each coupling variable the
 //!   electrical side would produce is an input of `Plant`, each it would
@@ -35,7 +36,11 @@
 //! The design's own continuity is the zero-order model: a part with no
 //! behaviour in a simulated domain is the junctions its own nets state, and
 //! open everywhere else ([`graph`]). Which circuit a channel reaches is
-//! derived from the wiring, never declared ([`trace`]).
+//! derived from the wiring, never declared, and so is which part's power
+//! reaches which: a drive's output is traced to its motor phase by phase
+//! and never simulated as a waveform ([`trace`]). A mechanism's start pose
+//! is derived from a few joint coordinates, and a junction nothing
+//! positions is anchored ([`mechanism`]).
 //!
 //! # Names
 //!
@@ -46,9 +51,10 @@
 //! wire adds `_tube` or `_wire` to its connection's owner and name. Two
 //! paths that make one name are told apart by `_2`, `_3`, in path order.
 //!
-//! A bus slot is named by whose value it is: `sig/<tag>.<field>`,
+//! A bus slot is named by whose value it is: `sig/<tag>.<field>` (a part
+//! whose channels reach several of its circuits is `sig/<tag>.<circuit>.<field>`),
 //! `ch/<device path>.<channel>.<set|actual>`, `model/<path>.<variable>`,
-//! `model/<port id>.<p|m|v|i|T|Q>`, `world/<path>.<variable>`, and
+//! `model/<port id>.<p|m|v|i|T|Q|x|y|phi|fx|fy|tau|w>`, `world/<path>.<variable>`, and
 //! `sim/time`, `sim/run`, `sim/pace`.
 mod compile;
 
@@ -56,6 +62,7 @@ pub mod binding;
 pub mod experiment;
 pub mod graph;
 pub mod library;
+pub mod mechanism;
 pub mod plant;
 pub mod rumoca;
 pub mod run;
@@ -208,6 +215,31 @@ impl Compiled {
             out += &format!(
                 "left out: {} {} ({}), on an island with no device channel and component circuit\n",
                 left.instance, left.domain, left.class
+            );
+        }
+        for traced in &report.power {
+            out += &format!(
+                "power traced, not simulated: {} {} {}\n",
+                traced.component,
+                traced.circuit,
+                match (&traced.from, traced.fed) {
+                    (Some(from), true) => format!("fed by {from}"),
+                    (Some(from), false) =>
+                        format!("NOT fed: reached by {from} on fewer than all phases"),
+                    (None, _) => "NOT fed: reached by no part".into(),
+                }
+            );
+        }
+        for anchor in &report.anchors {
+            out += &format!(
+                "anchored: {} at x {:.3} m, y {:.3} m\n",
+                anchor.at, anchor.x, anchor.y
+            );
+        }
+        for coordinate in &report.pose {
+            out += &format!(
+                "start pose: {} {} = {:.4} ({})\n",
+                coordinate.instance, coordinate.variable, coordinate.value, coordinate.stated
             );
         }
         for finding in &report.findings {
