@@ -256,7 +256,7 @@ impl TypeSpec {
             if value.ptr_eq(native.to_value()) {
                 return match name {
                     "str" | "int" | "float" | "bool" | "list" | "dict" | "mm" | "mm2" | "awg"
-                    | "bar" | "DN" | "Interface" => Ok(Self::Scalar(name.into())),
+                    | "bar" | "DN" | "deg" | "Interface" => Ok(Self::Scalar(name.into())),
                     _ => Err(anyhow!("{name} is not a supported declaration type")),
                 };
             }
@@ -336,6 +336,7 @@ impl TypeSpec {
             Self::Net(domain, _) => match domain.as_str() {
                 "electrical" => "Net".into(),
                 "fluidic" => "Line".into(),
+                "mechanical" => "Fixing".into(),
                 other => format!("net({other:?})"),
             },
             Self::Scalar(name) => name.clone(),

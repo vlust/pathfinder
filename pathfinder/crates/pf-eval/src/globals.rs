@@ -697,6 +697,21 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     fn DN<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "DN", heap)
     }
+    /// An angle in degrees, a quantity like `mm`: where a mechanism is drawn,
+    /// a pivot's angle, a sensor's span.
+    ///
+    /// # Arguments
+    ///
+    /// * `value`: the number of degrees.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// j1 = Pivot("J1", a = base_j1, b = boom_j1, angle = deg(30))
+    /// ```
+    fn deg<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
+        quantity(value, "deg", heap)
+    }
 
     /// One component: its ports and the net each sits on, its own nets, the
     /// library record it was made from, its attributes and its aspects.

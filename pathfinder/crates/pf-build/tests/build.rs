@@ -181,3 +181,71 @@ fn two_designs_differ_by_record_and_field_and_a_record_one_has_alone() {
     );
     assert!(differences(&old, &old).is_empty());
 }
+
+/// The mechanical domain is one more row of `std/domains.json`: a type's
+/// `mounts`, a `Fixing` between them, and nothing that builds one. A
+/// fixing joins its mounts into one node as a net joins pins; a bracket's
+/// own net joins its two faces; a pivot, which states no net, joins
+/// nothing, so the two sides of a joint are two nodes.
+#[test]
+fn mounts_on_a_fixing_are_one_node_and_a_pivot_joins_nothing() {
+    let source = r#"
+load("@pf/components.star", "Attribute", "ComponentType", "Mount")
+Pedestal = ComponentType("t.Pedestal", mounts = {"j1": "J1", "c1": "C1"})
+Pivot = ComponentType("t.Pivot", mounts = ["a", "b"], attributes = {"angle": Attribute(deg)})
+Bracket = ComponentType("t.Bracket", mounts = {"face": "face", "back": Mount("back", doc = "bolted on")},
+    nets = [["face", "back"]])
+Cylinder = ComponentType("t.Cylinder", mounts = {"cap": "cap", "rod": "rod"}, ports = ["A", "B"])
+j1 = Fixing()
+boom = Fixing()
+base = Pedestal("BASE", j1 = j1)
+Pivot("J1", a = j1, b = boom, angle = deg(30))
+bracket = Bracket("BR", back = base.c1)
+Cylinder("C-1", cap = bracket.face, rod = boom)
+"#;
+    let design = pf_eval::evaluate_source("plant.star", source)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    let built = pf_build::derive(design, vec![]).unwrap();
+    let ports: Vec<&pf_ir::Port> = (built.design.ports.iter())
+        .filter(|p| p.domain == "mechanical")
+        .collect();
+    assert_eq!(ports.len(), 8);
+    let node = |port: &str| {
+        (built.derived.nodes.iter())
+            .position(|n| n.ports.iter().any(|p| p == port))
+            .unwrap_or_else(|| panic!("{port} is on no node"))
+    };
+    assert_eq!(node("plant/BASE:J1"), node("plant/J1:a"));
+    assert_ne!(node("plant/J1:a"), node("plant/J1:b"));
+    assert_eq!(node("plant/J1:b"), node("plant/C-1:rod"));
+    assert_eq!(node("plant/BASE:C1"), node("plant/C-1:cap"));
+    assert!(built
+        .derived
+        .nodes
+        .iter()
+        .all(|n| n.domain == "mechanical" || !n.ports.iter().any(|p| p.starts_with("plant/J1"))));
+    let pivot = built.design.instance("plant/J1").unwrap();
+    assert_eq!(
+        pivot.attributes["angle"],
+        serde_json::json!({"value": 30, "unit": "deg"})
+    );
+    assert_eq!(pf_aspects::words("mechanical").port, "mount");
+    assert_eq!(pf_aspects::words("mechanical").net, "fixing");
+    assert_eq!(pf_aspects::words("mechanical").built, None);
+    // A mount takes a fixing, not a line.
+    let wrong = pf_eval::evaluate_source(
+        "plant.star",
+        r#"
+load("@pf/components.star", "ComponentType")
+Pivot = ComponentType("t.Pivot", mounts = ["a", "b"])
+oil = Line()
+Pivot("J1", a = oil)
+"#,
+    )
+    .unwrap_err();
+    assert!(
+        wrong.to_string().contains("in the mechanical domain"),
+        "{wrong}"
+    );
+}

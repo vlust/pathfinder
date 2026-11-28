@@ -11,7 +11,7 @@ load("@pf/domains.star", "GROUPS", "words")
 def _type_name(ty):
     for constructor, name in [(str, "string"), (int, "int"), (float, "float"),
                               (bool, "bool"), (list, "list"), (dict, "dict"),
-                              (mm, "mm"), (mm2, "mm2"), (awg, "AWG"), (bar, "bar"), (DN, "DN")]:
+                              (mm, "mm"), (mm2, "mm2"), (awg, "AWG"), (bar, "bar"), (DN, "DN"), (deg, "deg")]:
         if ty == constructor:
             return name
     fail("unsupported attribute type")
@@ -25,7 +25,7 @@ def _copy(value):
 
 def _matches(ty, value):
     name = _type_name(ty)
-    if name in ["mm", "mm2", "AWG", "bar", "DN"]:
+    if name in ["mm", "mm2", "AWG", "bar", "DN", "deg"]:
         return hasattr(value, "unit") and hasattr(value, "value") and value.unit == name and type(value.value) in ["int", "float"]
     return type(value) == name
 
@@ -40,7 +40,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 
     Args:
       ty: `str`, `int`, `float`, `bool`, `list`, `dict`, or a quantity
-        constructor (`mm`, `mm2`, `awg`, `bar`, `DN`).
+        constructor (`mm`, `mm2`, `awg`, `bar`, `DN`, `deg`).
       default: the value an instance has when it gives none.
       required: an instance has to give one; it cannot also have a default.
       allowed: the only values it may take.
@@ -64,7 +64,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
     return {"type": ty, "default": default, "required": required, "allowed": allowed, "doc": doc}
 
 # Python/Starlark keywords and constructor metadata cannot be port parameters.
-_RESERVED = ["name", "pins", "ports", "nets", "tag", "purpose", "datasheet", "part", "attributes",
+_RESERVED = ["name", "pins", "ports", "mounts", "nets", "tag", "purpose", "datasheet", "part", "attributes",
     "aspects", "symbol", "representations", "mating", "model", "device",
     "parameters", "type", "accessories", "fitted"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -140,6 +140,29 @@ def Port(physical, required = False, optional = False, doc = ""):
     ```
     """
     return _place("fluidic", physical, required, optional, doc)
+
+def Mount(physical, required = False, optional = False, doc = ""):
+    """A mechanical port of a type, in its `mounts` group, where a marking
+    alone does not say enough. It is `Pin` for the mechanical domain: a
+    place the part is fixed by, a bolt pattern, a clevis eye, a shaft end.
+
+    Mounts on one `Fixing` are one rigid body: a part bolted to a pedestal
+    moves with it. A part whose type states no mechanical behaviour joins
+    only what its own nets join, a bracket's two faces.
+
+    Args:
+      physical: the marking on the part, or a list of two or more markings.
+      required: an instance has to fix it when it is made.
+      optional: it may be left free without anyone having forgotten it.
+      doc: what the mount is.
+
+    Examples:
+
+    ```python
+    mounts = {"cap": Mount("cap eye", doc = "the barrel's clevis, MP5"), "rod": "rod eye"}
+    ```
+    """
+    return _place("mechanical", physical, required, optional, doc)
 
 def _circuit(domain, interface, fields, doc):
     """A parameter that takes one instance of `interface`, each field landing
@@ -294,7 +317,7 @@ def _resolve(type_name, attributes, values):
             resolved[key] = value
     return resolved
 
-def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
+def ComponentType(type_name, pins = {}, ports = {}, mounts = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
                   aspects = {}, construction = [],
@@ -304,8 +327,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
 
     A type states its ports in one group per domain, each named by the
     domain's word for a port (`@pf/domains.star`): `pins` holds the
-    electrical ones and `ports` the fluidic ones, and a part in both domains
-    has both. A group is a list of markings, each its own parameter, or a
+    electrical ones, `ports` the fluidic ones and `mounts` the mechanical
+    ones, and a part in several domains has a group for each. A group is a list of markings, each its own parameter, or a
     dictionary from a parameter to a marking, to a list of markings (one
     parameter that puts one net on all of them), or to `Pin(...)` or
     `Port(...)` where the place must or may be left open or has a doc.
@@ -322,6 +345,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       pins: the electrical ports, as a list of markings or parameter to a
         marking, a list of markings, or `Pin(...)`.
       ports: the fluidic ports, the same way, with `Port(...)`.
+      mounts: the mechanical ports, the same way, with `Mount(...)`.
       attributes: name to `Attribute(...)`.
       part: the `part` aspect every instance carries, as `Part(...)`.
       datasheet: an http(s) link to the manufacturer's page.
@@ -375,7 +399,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     # landing on a pin the type declares on its own.
     circuits = {}
     places = []
-    for keyword, group in [("pins", pins), ("ports", ports)]:
+    for keyword, group in [("pins", pins), ("ports", ports), ("mounts", mounts)]:
         places += _group(type_name, keyword, group, GROUPS[keyword])
     for parameter, field in places:
         if "circuit" in field:
@@ -516,7 +540,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
 
-    def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
+    def instantiate(name, pins = {}, ports = {}, mounts = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
@@ -525,7 +549,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
         by_marking = {}
-        for keyword, given in [("pins", pins), ("ports", ports)]:
+        for keyword, given in [("pins", pins), ("ports", ports), ("mounts", mounts)]:
             if type(given) != "dict":
                 fail(type_name + ": " + keyword + " must be a dictionary of markings")
             for marking, value in given.items():
@@ -544,7 +568,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             fail(type_name + ": unknown parameter " + unknown[0] + "; expected " +
                 ", ".join(sorted(list(parameters) + list(several) + list(circuits) + list(attributes))))
         supplied = dict(by_marking)
-        given_by = {marking: "pins" if marking in pins else "ports" for marking in by_marking}
+        given_by = {marking: "pins" if marking in pins else "ports" if marking in ports else "mounts"
+                    for marking in by_marking}
         for parameter, field in list(parameters.items()) + list(several.items()):
             if parameter not in values:
                 continue

@@ -24,6 +24,12 @@ Net = net("electrical")
 port, and `Line()` makes one.
 """
 Line = net("fluidic")
+"""The mechanical net type, `net("mechanical")`: a fixing. Every mount on
+one fixing moves as one, rigidly, as a bolted joint does; nothing builds a
+fixing, so there is no conductor or pipe of it, and articulation is a
+component, a pivot, between two fixings. `Fixing()` makes one.
+"""
+Fixing = net("mechanical")
 
 """This module is built as one printed circuit board; see `Board`."""
 Board = _Board

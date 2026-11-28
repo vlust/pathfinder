@@ -207,7 +207,9 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) if name == "Interface" => {
             value.downcast_ref::<InterfaceValue>().is_some()
         }
-        TypeSpec::Scalar(name) if matches!(name.as_str(), "mm" | "mm2" | "awg" | "bar" | "DN") => {
+        TypeSpec::Scalar(name)
+            if matches!(name.as_str(), "mm" | "mm2" | "awg" | "bar" | "DN" | "deg") =>
+        {
             let Ok(json) = globals::metadata(value, 0, false) else {
                 return false;
             };

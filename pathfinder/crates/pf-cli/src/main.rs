@@ -216,6 +216,7 @@ pub(crate) enum BusCommand {
 enum DomainArg {
     Electrical,
     Fluidic,
+    Mechanical,
 }
 
 #[derive(Subcommand)]
@@ -448,6 +449,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             let domain = match domain {
                 DomainArg::Electrical => Domain::Electrical,
                 DomainArg::Fluidic => Domain::Fluidic,
+                DomainArg::Mechanical => Domain::Mechanical,
             };
             println!(
                 "{}",

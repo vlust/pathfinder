@@ -1,4 +1,5 @@
 {
   "electrical": {"name": "Electrical", "port": "pin", "net": "net", "built": "conductor"},
-  "fluidic": {"name": "Fluidic", "port": "port", "net": "line", "built": "pipe"}
+  "fluidic": {"name": "Fluidic", "port": "port", "net": "line", "built": "pipe"},
+  "mechanical": {"name": "Mechanical", "port": "mount", "net": "fixing", "built": null}
 }

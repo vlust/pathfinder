@@ -125,7 +125,7 @@ words! {
 words! {
     /// What a port carries. The kernel only ever compares these for equality.
     Domain, "domain" {
-        Electrical => "electrical", Fluidic => "fluidic",
+        Electrical => "electrical", Fluidic => "fluidic", Mechanical => "mechanical",
     }
 }
 
