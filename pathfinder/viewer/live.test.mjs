@@ -342,6 +342,59 @@ test('the hydraulic arm is driven, moved by hand and by its loops, and measured,
   }
 });
 
+test('the hydraulic arm example reads well from its screen: its stop, its mechanism, its symbols and its terminals', {skip: noRumoca, timeout: 400000}, async () => {
+  const run = await startRun(join(root, 'examples/hydraulic-arm/sim/operate.star'), 'arm-example');
+  let screen, errors = [];
+  try {
+    ({page: screen, errors} = await page(run.url));
+    await screen.waitForFunction(() => document.documentElement.dataset.live === 'on');
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    // The emergency stop's NC contact rests closed: it reads released.
+    await screen.waitForFunction(() => document.querySelector('#tab-panel [data-live-slot="sig/S1.actual"]')?.textContent === 'RELEASED');
+    // The arm stands two levels down; the plant's card names it, and opens
+    // its side view.
+    await screen.locator('#tab-panel button[data-live-mechanism="plant/MACHINE/ARM-1"]').click();
+    await screen.waitForFunction(() => document.getElementById('canvas').dataset.provider === 'mechanism');
+    assert.equal(await screen.locator('#canvas').getAttribute('data-scope'), 'plant/MACHINE/ARM-1');
+    // The power unit's P&ID: every part a symbol, the manifold's galleries
+    // and the pump block the lines meeting.
+    await enter(screen, 'plant/MACHINE/HPU-1');
+    for (const tag of ['TK-1', 'P-1', 'RV-1', 'CV-1', 'AC-1', 'SAF-1', 'PT-1', 'YV-1', 'YV-2', 'F-1'])
+      assert.equal(await screen.locator(`#canvas g[data-instance="plant/MACHINE/HPU-1/${tag}"] > g.symbol`).count(), 1, `${tag} is drawn as its symbol`);
+    assert.equal(await screen.locator('#canvas g[data-instance="plant/MACHINE/HPU-1/MF-1"] > rect.box, #canvas g[data-instance="plant/MACHINE/HPU-1/MB-1"] > rect.box').count(), 0,
+      'the blocks are drawn as their galleries');
+    // The valves' electronics and the cylinders' measuring systems: a port
+    // nothing reaches does not keep a part from its symbol.
+    await screen.locator('button[data-domain-choice="electrical"]').click(); await rendered(screen);
+    assert.equal(await screen.locator('#canvas g[data-instance="plant/MACHINE/HPU-1/YV-1"] > g.symbol').count(), 1);
+    assert.equal(await screen.locator('#canvas g[data-instance="plant/MACHINE/HPU-1/PT-1"] > g.symbol').count(), 1);
+    // A terminal with no symbol shows its channels.
+    await screen.locator('#instances button[data-toggle="plant/CAB-1"]').click();
+    await pickTree(screen, 'plant/CAB-1/K6');
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    assert.equal(await screen.locator('#tab-panel [data-live-slot="ch/plant/CAB-1/K6.out3.set"]').count(), 1, 'its channels are listed');
+    // The stop pressed by hand, and released.
+    await pickTree(screen, 'plant/CAB-1/S1');
+    await screen.locator('#tab-bar .tab[data-tab="Live"]').click();
+    await screen.locator('#tab-panel button[data-live-write="world/plant/CAB-1/S1.closed"]', {hasText: 'Keep pressed'}).click();
+    await screen.waitForFunction(() => document.querySelector('#tab-panel [data-live-slot="sig/S1.actual"]')?.textContent === 'PRESSED');
+    await screen.locator('#tab-panel button[data-live-write="world/plant/CAB-1/S1.closed"]', {hasText: 'Release'}).click();
+    await screen.waitForFunction(() => document.querySelector('#tab-panel [data-live-slot="sig/S1.actual"]')?.textContent === 'RELEASED');
+    // The report says what holds the pose in bar, not as a stroke.
+    await screen.locator('.live-depth-value').click();
+    await screen.locator('#live-report').waitFor();
+    assert.match(await screen.locator('#live-report').textContent(), /C-1 \(ZT-1\) pA 23\.\d\d bar a · what holds the pose, by the statics/);
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    if (screen && shots) await screen.screenshot({path: join(shots, 'failed-arm-example.png')});
+    throw new Error(`${error.message}\npage errors: ${errors.join('\n')}`);
+  } finally {
+    await screen?.close();
+    run.child.kill('SIGINT');
+    await run.ended;
+  }
+});
+
 test('the page pf build writes, opened from a file, has nothing live and asks for nothing live', async () => {
   const out = join(temp, 'built');
   execFileSync(pf, ['build', join(root, 'examples/methalox/plant.star'), '-o', out], {encoding: 'utf8'});

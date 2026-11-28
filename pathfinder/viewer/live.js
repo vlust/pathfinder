@@ -197,7 +197,7 @@ const PFLive = (() => {
   // pressure whose reference is known, and keeps its own unit.
   const BY_UNIT = {Pa: "pressure", m: "length", mm: "length", rad: "angle", deg: "angle", "rad/s": "angular speed",
     rpm: "angular speed", "m/s": "speed", "m3/s": "volume flow", "l/min": "volume flow", "kg/s": "mass flow", N: "force",
-    kN: "force", "N.m": "torque", Hz: "frequency"};
+    kN: "force", "N.m": "torque", Hz: "frequency", A: "current"};
   // A rotating machine's speed is read in rpm; a joint's in degrees a second.
   const turning = name => run.view?.mechanism?.[String(name).replace(/^model\//, "").replace(/[.:][^/]*$/, "")]?.kind === "shaft";
   function scaled(name, v = value(name)) {
@@ -231,6 +231,12 @@ const PFLive = (() => {
     if (unit === "W") return {value: v, unit: "W", digits: 1};
     return {value: v, unit, digits: 3};
   }
+  // Where a contact a hand works rests, as the run starts it: closed for
+  // an emergency stop's NC contact, open for a push button's NO one.
+  const rests = slot => (run.slots?.get(slot)?.initial ?? 0) >= .5 ? 1 : 0;
+  // A hand presses a button away from where its contact rests, so an NC
+  // contact closed reads released, and an NO one closed reads pressed.
+  const contactWords = slot => rests(slot) ? ["RELEASED", "PRESSED"] : ["PRESSED", "RELEASED"];
   // The words a two-state value reads as, by what it belongs to: what the
   // world does by hand by its variable (a contact `closed` is pressed and
   // released, a fault or a fouling set and cleared), the signal of a part
@@ -238,11 +244,11 @@ const PFLive = (() => {
   function wordsFor(name) {
     for (const one of Object.values(run.view?.instances || {})) {
       const variable = Object.entries(one.world || {}).find(([, slot]) => slot === name)?.[0];
-      if (variable) return variable === "closed" ? ["PRESSED", "RELEASED"] : ["SET", "CLEAR"];
+      if (variable) return variable === "closed" ? contactWords(name) : ["SET", "CLEAR"];
     }
     const path = Object.values(run.view?.instances || {}).find(one =>
       Object.values(one.signals || {}).includes(name) || Object.values(one.show || {}).includes(name));
-    if (path?.world?.closed && Object.values(path.signals || {}).includes(name)) return ["PRESSED", "RELEASED"];
+    if (path?.world?.closed && Object.values(path.signals || {}).includes(name)) return contactWords(path.world.closed);
     if (path?.show?.position) return ["OPEN", "SHUT"];
     if (name === "sim/run") return ["RUNNING", "PAUSED"];
     return ["ON", "OFF"];
@@ -881,9 +887,10 @@ const PFLive = (() => {
       if (event.target.closest("button, input")) return;
       PFProbe.add(probeOfSlot(slot, `${key}`));
     });
-    // A command over a range takes the width of the card, on a line of its
-    // own under its value.
-    if (extra.some(node => node.classList?.contains("live-slider"))) {
+    // A command over a range, and three commands or more, take the width
+    // of the card, on a line of their own under the value, so the name and
+    // the value keep theirs.
+    if (extra.some(node => node.classList?.contains("live-slider")) || extra.filter(node => node.tagName === "BUTTON").length >= 3) {
       const below = el("tr", undefined, "live-entry-row"), cell = el("td", undefined, "live-controls wide");
       cell.colSpan = 3; cell.append(...extra);
       below.appendChild(cell);
@@ -909,12 +916,15 @@ const PFLive = (() => {
     control.dataset.liveWrite = slot; control.dataset.liveValue = String(v);
     return control;
   }
-  function holdButton(label, slot, about) {
+  // Pressed while held: away from where the contact rests, and back to it
+  // when let go.
+  function holdButton(label, slot, about, rest = 0) {
+    const pressed = 1 - rest;
     const control = button(label, () => {}, "live-command");
-    control.dataset.liveWrite = slot; control.dataset.liveValue = "1";
-    control.addEventListener("pointerdown", () => write(slot, 1, about));
+    control.dataset.liveWrite = slot; control.dataset.liveValue = String(pressed);
+    control.addEventListener("pointerdown", () => write(slot, pressed, about));
     for (const name of ["pointerup", "pointerleave", "pointercancel"]) control.addEventListener(name, () => {
-      if (pending.get(slot)?.value === 1 || value(slot) >= .5) write(slot, 0, about);
+      if (pending.get(slot)?.value === pressed || (value(slot) >= .5 ? 1 : 0) === pressed) write(slot, rest, about);
     });
     control.title = "Pressed while held";
     return control;
@@ -974,11 +984,17 @@ const PFLive = (() => {
         : [writeButton(words ? "Open" : "On", command.slot, 1, path), writeButton(words ? "Shut" : "Off", command.slot, 0, path)];
       rows.push(row(key, command.slot, [...controls, ownerNote(command.slot)], command.analog ? null : words));
     }
-    // A contact the world works: pressed while held, as a button is, or
-    // set and left, as a fouled element or a fault is.
-    for (const [variable, slot] of Object.entries(one.world || {}))
-      rows.push(row(`By hand · ${variable}`, slot, [holdButton("Press", slot, path), writeButton("Set", slot, 1, path), writeButton("Clear", slot, 0, path)],
-        variable === "closed" ? ["PRESSED", "RELEASED"] : ["SET", "CLEAR"]));
+    // A contact the world works: pressed while held, as a button is, kept
+    // pressed, as a latching emergency stop is, and released; a fouled
+    // element or a fault set and left, and cleared.
+    for (const [variable, slot] of Object.entries(one.world || {})) {
+      if (variable === "closed") {
+        const rest = rests(slot);
+        rows.push(row(`By hand · ${variable}`, slot, [holdButton("Press", slot, path, rest),
+          writeButton("Keep pressed", slot, 1 - rest, path), writeButton("Release", slot, rest, path)], contactWords(slot)));
+      } else rows.push(row(`By hand · ${variable}`, slot, [writeButton("Set", slot, 1, path), writeButton("Clear", slot, 0, path)],
+        ["SET", "CLEAR"]));
+    }
     return rows;
   }
   function instanceRows(path, one) {
@@ -1131,11 +1147,38 @@ const PFLive = (() => {
       const flow = selected.kind === "connections" ? lineFlow([selected.id]) : null;
       if (flow) truth.push(row(`${flowWord(flow.slot)} at ${localName(flow.b?.split(":")[0] || "")}`, flow.slot));
     }
+    // A device's channels as its terminal sets and reads them, from the
+    // bus alone: an I/O terminal draws no symbol and states no display
+    // role, and what it puts out and reads in is still on the bus.
+    if (path && record?.kind !== "module") for (const slot of run.layout?.slots || []) if (slot.name.startsWith(`ch/${path}.`))
+      signals.push(row(`Channel ${slot.name.slice(path.length + 4).replace(/\.(set|actual)$/, " · $1")}`, slot.name));
     const left = path && [...run.notSimulated.entries()].filter(([key]) => key.startsWith(`${path}|`));
     for (const [key, reason] of left || []) node.appendChild(el("p", `Not simulated in this run (${key.split("|")[1]}): ${reason}`, "live-left-out"));
     if (signals.length) {
       node.appendChild(el("h3", "Signals · what a station reads", "live-section"));
       node.appendChild(liveTable(["Signal", "Value", ""], signals));
+    }
+    // Where a mechanism stands in or under this scope: its side view is the
+    // Layout of the scope its ground is a part of, which an operator at the
+    // top of a plant would not find by the tree alone.
+    if (selected.kind === "none") {
+      const stands = [...new Set(Object.entries(run.view.mechanism || {})
+        .filter(([part, one]) => one.kind === "ground" && part.startsWith(`${context.scope}/`))
+        .map(([part]) => part.slice(0, part.lastIndexOf("/"))))].sort()
+        .filter(scope => scope !== context.scope || context.view !== "layout");
+      if (stands.length) {
+        node.appendChild(el("h3", "Mechanism · side view, moving", "live-section"));
+        const list = el("div", undefined, "live-mechanisms");
+        for (const scope of stands) {
+          const open = button(scope === context.scope ? "Show its side view" : `${localName(scope)} · side view`, () => {
+            if (scope !== context.scope) context.enter(scope);
+            context.setView("layout");
+          }, "live-command");
+          open.dataset.liveMechanism = scope; open.title = `The Layout of ${scope}: the mechanism drawn to scale, moving with the run`;
+          list.appendChild(open);
+        }
+        node.appendChild(list);
+      }
     }
     const loops = selected.kind === "none" ? loopNames() : path && run.view.instances[path] ? loopsOf(run.view.instances[path]) : [];
     if (loops.length) loopsSection(node, loops);
@@ -1194,8 +1237,13 @@ const PFLive = (() => {
       return `${tagOf(one.component)} ${one.circuit} from ${tagOf(one.from)} ${one.feed}: ${phases || "no phase"} · ${one.fed ? "fed" : "not fed"} · traced, not simulated`;
     });
     const anchors = (report.anchors || []).map(one => `${one.ports.join(", ")} held to the world at x ${(one.x * 1e3).toFixed(0)} mm, y ${(one.y * 1e3).toFixed(0)} mm`);
-    const pose = (report.pose || []).map(one => `${tagOf(one.instance)} ${one.variable === "angle" ? "angle" : "stroke"} ${one.variable === "angle"
-      ? `${(one.value * 180 / Math.PI).toFixed(2)}°` : `${(one.value * 1e3).toFixed(1)} mm`} · ${{run: "stated by the run", drawn: "as the sheet draws it", solved: "solved from the others"}[one.stated] || one.stated}`);
+    // A joint's angle, a stroke, and a shut-in chamber's pressure, which
+    // the statics give so the pose holds from the first step.
+    const posed = one => one.variable === "angle" ? `angle ${(one.value * 180 / Math.PI).toFixed(2)}°`
+      : one.variable === "s" ? `stroke ${(one.value * 1e3).toFixed(1)} mm`
+      : /^p[A-Z]?$/.test(one.variable) ? `${one.variable} ${(one.value / 1e5).toFixed(2)} bar a` : `${one.variable} ${one.value}`;
+    const pose = (report.pose || []).map(one => `${tagOf(one.instance)} ${posed(one)} · ${{run: "stated by the run", drawn: "as the sheet draws it",
+      solved: "solved from the others", statics: "what holds the pose, by the statics"}[one.stated] || one.stated}`);
     const open = [...(report.open || []), ...(report.left_out || [])].map(one => `${tagOf(one.instance)} (${one.domain}): ${one.reason || "left out of the plant"}`);
     const findings = (report.findings || []).map(one => [el("span", one.outcome, `live-outcome ${one.outcome}`), ` ${one.message}`]);
     const body = el("div", undefined, "live-report-body");
