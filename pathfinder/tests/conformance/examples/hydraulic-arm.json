@@ -1,0 +1,4576 @@
+{
+  "boundaries": [
+    {
+      "field": "mains.L1",
+      "inside": [
+        "plant/CAB-1/X0.L1:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MAINS:L1"
+      ]
+    },
+    {
+      "field": "mains.L2",
+      "inside": [
+        "plant/CAB-1/X0.L2:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MAINS:L2"
+      ]
+    },
+    {
+      "field": "mains.L3",
+      "inside": [
+        "plant/CAB-1/X0.L3:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MAINS:L3"
+      ]
+    },
+    {
+      "field": "mains.PE",
+      "inside": [
+        "plant/CAB-1/X0.PE:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MAINS:PE"
+      ]
+    },
+    {
+      "field": "motor.pe",
+      "inside": [
+        "plant/CAB-1/XM.PE:1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/M-1:PE"
+      ]
+    },
+    {
+      "field": "motor.u",
+      "inside": [
+        "plant/CAB-1/U1:U2"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/M-1:U1"
+      ]
+    },
+    {
+      "field": "motor.v",
+      "inside": [
+        "plant/CAB-1/U1:V2"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/M-1:V1"
+      ]
+    },
+    {
+      "field": "motor.w",
+      "inside": [
+        "plant/CAB-1/U1:W2"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/M-1:W1"
+      ]
+    },
+    {
+      "field": "sensors.f1_feed",
+      "inside": [
+        "plant/CAB-1/J11:face.26"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.26"
+      ]
+    },
+    {
+      "field": "sensors.f1_screen",
+      "inside": [
+        "plant/CAB-1/J11:face.28"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.28"
+      ]
+    },
+    {
+      "field": "sensors.f1_sig",
+      "inside": [
+        "plant/CAB-1/J11:face.27"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.27"
+      ]
+    },
+    {
+      "field": "sensors.pt11_n",
+      "inside": [
+        "plant/CAB-1/J11:face.21"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.21"
+      ]
+    },
+    {
+      "field": "sensors.pt11_p",
+      "inside": [
+        "plant/CAB-1/J11:face.20"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.20"
+      ]
+    },
+    {
+      "field": "sensors.pt11_screen",
+      "inside": [
+        "plant/CAB-1/J11:face.22"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.22"
+      ]
+    },
+    {
+      "field": "sensors.pt1_n",
+      "inside": [
+        "plant/CAB-1/J11:face.18"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.18"
+      ]
+    },
+    {
+      "field": "sensors.pt1_p",
+      "inside": [
+        "plant/CAB-1/J11:face.17"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.17"
+      ]
+    },
+    {
+      "field": "sensors.pt1_screen",
+      "inside": [
+        "plant/CAB-1/J11:face.19"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.19"
+      ]
+    },
+    {
+      "field": "sensors.pt21_n",
+      "inside": [
+        "plant/CAB-1/J11:face.24"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.24"
+      ]
+    },
+    {
+      "field": "sensors.pt21_p",
+      "inside": [
+        "plant/CAB-1/J11:face.23"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.23"
+      ]
+    },
+    {
+      "field": "sensors.pt21_screen",
+      "inside": [
+        "plant/CAB-1/J11:face.25"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.25"
+      ]
+    },
+    {
+      "field": "sensors.zt1_ground",
+      "inside": [
+        "plant/CAB-1/J11:face.4"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.4"
+      ]
+    },
+    {
+      "field": "sensors.zt1_screen_a",
+      "inside": [
+        "plant/CAB-1/J11:face.5"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.5"
+      ]
+    },
+    {
+      "field": "sensors.zt1_screen_b",
+      "inside": [
+        "plant/CAB-1/J11:face.6"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.6"
+      ]
+    },
+    {
+      "field": "sensors.zt1_signal",
+      "inside": [
+        "plant/CAB-1/J11:face.3"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.3"
+      ]
+    },
+    {
+      "field": "sensors.zt1_supply",
+      "inside": [
+        "plant/CAB-1/J11:face.1"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.1"
+      ]
+    },
+    {
+      "field": "sensors.zt1_zero",
+      "inside": [
+        "plant/CAB-1/J11:face.2"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.2"
+      ]
+    },
+    {
+      "field": "sensors.zt2_ground",
+      "inside": [
+        "plant/CAB-1/J11:face.10"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.10"
+      ]
+    },
+    {
+      "field": "sensors.zt2_screen_a",
+      "inside": [
+        "plant/CAB-1/J11:face.11"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.11"
+      ]
+    },
+    {
+      "field": "sensors.zt2_screen_b",
+      "inside": [
+        "plant/CAB-1/J11:face.12"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.12"
+      ]
+    },
+    {
+      "field": "sensors.zt2_signal",
+      "inside": [
+        "plant/CAB-1/J11:face.9"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.9"
+      ]
+    },
+    {
+      "field": "sensors.zt2_supply",
+      "inside": [
+        "plant/CAB-1/J11:face.7"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.7"
+      ]
+    },
+    {
+      "field": "sensors.zt2_zero",
+      "inside": [
+        "plant/CAB-1/J11:face.8"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.8"
+      ]
+    },
+    {
+      "field": "sensors.zt3_screen",
+      "inside": [
+        "plant/CAB-1/J11:face.16"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.16"
+      ]
+    },
+    {
+      "field": "sensors.zt3_signal",
+      "inside": [
+        "plant/CAB-1/J11:face.15"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.15"
+      ]
+    },
+    {
+      "field": "sensors.zt3_supply",
+      "inside": [
+        "plant/CAB-1/J11:face.13"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.13"
+      ]
+    },
+    {
+      "field": "sensors.zt3_zero",
+      "inside": [
+        "plant/CAB-1/J11:face.14"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P11:face.14"
+      ]
+    },
+    {
+      "field": "valves.yv1_cmd_n",
+      "inside": [
+        "plant/CAB-1/J10:face.D"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.D"
+      ]
+    },
+    {
+      "field": "valves.yv1_cmd_p",
+      "inside": [
+        "plant/CAB-1/J10:face.C"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.C"
+      ]
+    },
+    {
+      "field": "valves.yv1_pe",
+      "inside": [
+        "plant/CAB-1/J10:face.F"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.F"
+      ]
+    },
+    {
+      "field": "valves.yv1_screen",
+      "inside": [
+        "plant/CAB-1/J10:face.E"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.E"
+      ]
+    },
+    {
+      "field": "valves.yv1_supply",
+      "inside": [
+        "plant/CAB-1/J10:face.A"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.A"
+      ]
+    },
+    {
+      "field": "valves.yv1_zero",
+      "inside": [
+        "plant/CAB-1/J10:face.B"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.B"
+      ]
+    },
+    {
+      "field": "valves.yv2_cmd_n",
+      "inside": [
+        "plant/CAB-1/J10:face.K"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.K"
+      ]
+    },
+    {
+      "field": "valves.yv2_cmd_p",
+      "inside": [
+        "plant/CAB-1/J10:face.J"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.J"
+      ]
+    },
+    {
+      "field": "valves.yv2_pe",
+      "inside": [
+        "plant/CAB-1/J10:face.M"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.M"
+      ]
+    },
+    {
+      "field": "valves.yv2_screen",
+      "inside": [
+        "plant/CAB-1/J10:face.L"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.L"
+      ]
+    },
+    {
+      "field": "valves.yv2_supply",
+      "inside": [
+        "plant/CAB-1/J10:face.G"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.G"
+      ]
+    },
+    {
+      "field": "valves.yv2_zero",
+      "inside": [
+        "plant/CAB-1/J10:face.H"
+      ],
+      "module": "plant/CAB-1",
+      "outside": [
+        "plant/W-T1/P10:face.H"
+      ]
+    },
+    {
+      "field": "motor.pe",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:PE"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/CAB-1/XM.PE:1"
+      ]
+    },
+    {
+      "field": "motor.u",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:U1"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/CAB-1/U1:U2"
+      ]
+    },
+    {
+      "field": "motor.v",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:V1"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/CAB-1/U1:V2"
+      ]
+    },
+    {
+      "field": "motor.w",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:W1"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/CAB-1/U1:W2"
+      ]
+    },
+    {
+      "field": "sensors.f1_feed",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.26"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.26"
+      ]
+    },
+    {
+      "field": "sensors.f1_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.28"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.28"
+      ]
+    },
+    {
+      "field": "sensors.f1_sig",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.27"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.27"
+      ]
+    },
+    {
+      "field": "sensors.pt11_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.21"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.21"
+      ]
+    },
+    {
+      "field": "sensors.pt11_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.20"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.20"
+      ]
+    },
+    {
+      "field": "sensors.pt11_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.22"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.22"
+      ]
+    },
+    {
+      "field": "sensors.pt1_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.18"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.18"
+      ]
+    },
+    {
+      "field": "sensors.pt1_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.17"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.17"
+      ]
+    },
+    {
+      "field": "sensors.pt1_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.19"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.19"
+      ]
+    },
+    {
+      "field": "sensors.pt21_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.24"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.24"
+      ]
+    },
+    {
+      "field": "sensors.pt21_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.23"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.23"
+      ]
+    },
+    {
+      "field": "sensors.pt21_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.25"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.25"
+      ]
+    },
+    {
+      "field": "sensors.zt1_ground",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.4"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.4"
+      ]
+    },
+    {
+      "field": "sensors.zt1_screen_a",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.5"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.5"
+      ]
+    },
+    {
+      "field": "sensors.zt1_screen_b",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.6"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.6"
+      ]
+    },
+    {
+      "field": "sensors.zt1_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.3"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.3"
+      ]
+    },
+    {
+      "field": "sensors.zt1_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.1"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.1"
+      ]
+    },
+    {
+      "field": "sensors.zt1_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.2"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.2"
+      ]
+    },
+    {
+      "field": "sensors.zt2_ground",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.10"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.10"
+      ]
+    },
+    {
+      "field": "sensors.zt2_screen_a",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.11"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.11"
+      ]
+    },
+    {
+      "field": "sensors.zt2_screen_b",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.12"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.12"
+      ]
+    },
+    {
+      "field": "sensors.zt2_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.9"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.9"
+      ]
+    },
+    {
+      "field": "sensors.zt2_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.7"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.7"
+      ]
+    },
+    {
+      "field": "sensors.zt2_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.8"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.8"
+      ]
+    },
+    {
+      "field": "sensors.zt3_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.16"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.16"
+      ]
+    },
+    {
+      "field": "sensors.zt3_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.15"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.15"
+      ]
+    },
+    {
+      "field": "sensors.zt3_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.13"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.13"
+      ]
+    },
+    {
+      "field": "sensors.zt3_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.14"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P2:face.14"
+      ]
+    },
+    {
+      "field": "valves.yv1_cmd_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.D"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.D"
+      ]
+    },
+    {
+      "field": "valves.yv1_cmd_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.C"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.C"
+      ]
+    },
+    {
+      "field": "valves.yv1_pe",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.F"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.F"
+      ]
+    },
+    {
+      "field": "valves.yv1_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.E"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.E"
+      ]
+    },
+    {
+      "field": "valves.yv1_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.A"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.A"
+      ]
+    },
+    {
+      "field": "valves.yv1_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.B"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.B"
+      ]
+    },
+    {
+      "field": "valves.yv2_cmd_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.K"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.K"
+      ]
+    },
+    {
+      "field": "valves.yv2_cmd_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.J"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.J"
+      ]
+    },
+    {
+      "field": "valves.yv2_pe",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.M"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.M"
+      ]
+    },
+    {
+      "field": "valves.yv2_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.L"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.L"
+      ]
+    },
+    {
+      "field": "valves.yv2_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.G"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.G"
+      ]
+    },
+    {
+      "field": "valves.yv2_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.H"
+      ],
+      "module": "plant/MACHINE",
+      "outside": [
+        "plant/W-T1/P1:face.H"
+      ]
+    },
+    {
+      "field": "lines.c1_a",
+      "inside": [
+        "plant/MACHINE/ARM-1/T-11:1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/MF-1:A1"
+      ]
+    },
+    {
+      "field": "lines.c1_b",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-1:B"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/MF-1:B1"
+      ]
+    },
+    {
+      "field": "lines.c2_a",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-2:A"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/MF-1:A2"
+      ]
+    },
+    {
+      "field": "lines.c2_b",
+      "inside": [
+        "plant/MACHINE/ARM-1/T-21:1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/HPU-1/MF-1:B2"
+      ]
+    },
+    {
+      "field": "pt11.n",
+      "inside": [
+        "plant/MACHINE/ARM-1/PT-11:face.3"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-PT11:face.3"
+      ]
+    },
+    {
+      "field": "pt11.p",
+      "inside": [
+        "plant/MACHINE/ARM-1/PT-11:face.1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-PT11:face.1"
+      ]
+    },
+    {
+      "field": "pt21.n",
+      "inside": [
+        "plant/MACHINE/ARM-1/PT-21:face.3"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-BH1/P-PT21:face.3"
+      ]
+    },
+    {
+      "field": "pt21.p",
+      "inside": [
+        "plant/MACHINE/ARM-1/PT-21:face.1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-BH1/P-PT21:face.1"
+      ]
+    },
+    {
+      "field": "zt1.ground",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-1:face.2"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.2"
+      ]
+    },
+    {
+      "field": "zt1.signal",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-1:face.1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.1"
+      ]
+    },
+    {
+      "field": "zt1.supply",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-1:face.5"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.5"
+      ]
+    },
+    {
+      "field": "zt1.zero",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-1:face.6"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.6"
+      ]
+    },
+    {
+      "field": "zt2.ground",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-2:face.2"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.2"
+      ]
+    },
+    {
+      "field": "zt2.signal",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-2:face.1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.1"
+      ]
+    },
+    {
+      "field": "zt2.supply",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-2:face.5"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.5"
+      ]
+    },
+    {
+      "field": "zt2.zero",
+      "inside": [
+        "plant/MACHINE/ARM-1/C-2:face.6"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.6"
+      ]
+    },
+    {
+      "field": "zt3.signal",
+      "inside": [
+        "plant/MACHINE/ARM-1/ZT-3:face.2"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT3:face.2"
+      ]
+    },
+    {
+      "field": "zt3.supply",
+      "inside": [
+        "plant/MACHINE/ARM-1/ZT-3:face.1"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT3:face.1"
+      ]
+    },
+    {
+      "field": "zt3.zero",
+      "inside": [
+        "plant/MACHINE/ARM-1/ZT-3:face.3"
+      ],
+      "module": "plant/MACHINE/ARM-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-ZT3:face.3"
+      ]
+    },
+    {
+      "field": "arm.c1_a",
+      "inside": [
+        "plant/MACHINE/HPU-1/MF-1:A1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/ARM-1/T-11:1"
+      ]
+    },
+    {
+      "field": "arm.c1_b",
+      "inside": [
+        "plant/MACHINE/HPU-1/MF-1:B1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-1:B"
+      ]
+    },
+    {
+      "field": "arm.c2_a",
+      "inside": [
+        "plant/MACHINE/HPU-1/MF-1:A2"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-2:A"
+      ]
+    },
+    {
+      "field": "arm.c2_b",
+      "inside": [
+        "plant/MACHINE/HPU-1/MF-1:B2"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/ARM-1/T-21:1"
+      ]
+    },
+    {
+      "field": "f1.feed",
+      "inside": [
+        "plant/MACHINE/HPU-1/F-1:face.1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-F1:face.1"
+      ]
+    },
+    {
+      "field": "f1.sig",
+      "inside": [
+        "plant/MACHINE/HPU-1/F-1:face.3"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-F1:face.3"
+      ]
+    },
+    {
+      "field": "motor.pe",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:PE"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/CAB-1/XM.PE:1"
+      ]
+    },
+    {
+      "field": "motor.u",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:U1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/CAB-1/U1:U2"
+      ]
+    },
+    {
+      "field": "motor.v",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:V1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/CAB-1/U1:V2"
+      ]
+    },
+    {
+      "field": "motor.w",
+      "inside": [
+        "plant/MACHINE/HPU-1/M-1:W1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/CAB-1/U1:W2"
+      ]
+    },
+    {
+      "field": "pt1.n",
+      "inside": [
+        "plant/MACHINE/HPU-1/PT-1:face.3"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-PT1:face.3"
+      ]
+    },
+    {
+      "field": "pt1.p",
+      "inside": [
+        "plant/MACHINE/HPU-1/PT-1:face.1"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-PT1:face.1"
+      ]
+    },
+    {
+      "field": "yv1.cmd_n",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-1:face.E"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.E"
+      ]
+    },
+    {
+      "field": "yv1.cmd_p",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-1:face.D"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.D"
+      ]
+    },
+    {
+      "field": "yv1.pe",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-1:face.PE"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.PE"
+      ]
+    },
+    {
+      "field": "yv1.supply",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-1:face.A"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.A"
+      ]
+    },
+    {
+      "field": "yv1.zero",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-1:face.B"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.B"
+      ]
+    },
+    {
+      "field": "yv2.cmd_n",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-2:face.E"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.E"
+      ]
+    },
+    {
+      "field": "yv2.cmd_p",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-2:face.D"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.D"
+      ]
+    },
+    {
+      "field": "yv2.pe",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-2:face.PE"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.PE"
+      ]
+    },
+    {
+      "field": "yv2.supply",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-2:face.A"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.A"
+      ]
+    },
+    {
+      "field": "yv2.zero",
+      "inside": [
+        "plant/MACHINE/HPU-1/YV-2:face.B"
+      ],
+      "module": "plant/MACHINE/HPU-1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.B"
+      ]
+    },
+    {
+      "field": "boom.pt21_n",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.8"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.8"
+      ]
+    },
+    {
+      "field": "boom.pt21_p",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.7"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.7"
+      ]
+    },
+    {
+      "field": "boom.pt21_screen",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.9"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.9"
+      ]
+    },
+    {
+      "field": "boom.zt2_ground",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.4"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.4"
+      ]
+    },
+    {
+      "field": "boom.zt2_screen_a",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.5"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.5"
+      ]
+    },
+    {
+      "field": "boom.zt2_screen_b",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.6"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.6"
+      ]
+    },
+    {
+      "field": "boom.zt2_signal",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.3"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.3"
+      ]
+    },
+    {
+      "field": "boom.zt2_supply",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.1"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.1"
+      ]
+    },
+    {
+      "field": "boom.zt2_zero",
+      "inside": [
+        "plant/MACHINE/W-BH1/J3:face.2"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/W-MH1/P3:face.2"
+      ]
+    },
+    {
+      "field": "pt21.n",
+      "inside": [
+        "plant/MACHINE/W-BH1/P-PT21:face.3"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/PT-21:face.3"
+      ]
+    },
+    {
+      "field": "pt21.p",
+      "inside": [
+        "plant/MACHINE/W-BH1/P-PT21:face.1"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/PT-21:face.1"
+      ]
+    },
+    {
+      "field": "zt2.ground",
+      "inside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.2"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-2:face.2"
+      ]
+    },
+    {
+      "field": "zt2.signal",
+      "inside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.1"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-2:face.1"
+      ]
+    },
+    {
+      "field": "zt2.supply",
+      "inside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.5"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-2:face.5"
+      ]
+    },
+    {
+      "field": "zt2.zero",
+      "inside": [
+        "plant/MACHINE/W-BH1/P-ZT2:face.6"
+      ],
+      "module": "plant/MACHINE/W-BH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-2:face.6"
+      ]
+    },
+    {
+      "field": "boom.pt21_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.8"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.8"
+      ]
+    },
+    {
+      "field": "boom.pt21_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.7"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.7"
+      ]
+    },
+    {
+      "field": "boom.pt21_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.9"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.9"
+      ]
+    },
+    {
+      "field": "boom.zt2_ground",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.4"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.4"
+      ]
+    },
+    {
+      "field": "boom.zt2_screen_a",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.5"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.5"
+      ]
+    },
+    {
+      "field": "boom.zt2_screen_b",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.6"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.6"
+      ]
+    },
+    {
+      "field": "boom.zt2_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.3"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.3"
+      ]
+    },
+    {
+      "field": "boom.zt2_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.1"
+      ]
+    },
+    {
+      "field": "boom.zt2_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/P3:face.2"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/W-BH1/J3:face.2"
+      ]
+    },
+    {
+      "field": "f1.feed",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-F1:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/F-1:face.1"
+      ]
+    },
+    {
+      "field": "f1.sig",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-F1:face.3"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/F-1:face.3"
+      ]
+    },
+    {
+      "field": "pt1.n",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-PT1:face.3"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/PT-1:face.3"
+      ]
+    },
+    {
+      "field": "pt1.p",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-PT1:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/PT-1:face.1"
+      ]
+    },
+    {
+      "field": "pt11.n",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-PT11:face.3"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/PT-11:face.3"
+      ]
+    },
+    {
+      "field": "pt11.p",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-PT11:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/PT-11:face.1"
+      ]
+    },
+    {
+      "field": "sensors.f1_feed",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.26"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.26"
+      ]
+    },
+    {
+      "field": "sensors.f1_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.28"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.28"
+      ]
+    },
+    {
+      "field": "sensors.f1_sig",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.27"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.27"
+      ]
+    },
+    {
+      "field": "sensors.pt11_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.21"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.21"
+      ]
+    },
+    {
+      "field": "sensors.pt11_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.20"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.20"
+      ]
+    },
+    {
+      "field": "sensors.pt11_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.22"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.22"
+      ]
+    },
+    {
+      "field": "sensors.pt1_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.18"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.18"
+      ]
+    },
+    {
+      "field": "sensors.pt1_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.17"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.17"
+      ]
+    },
+    {
+      "field": "sensors.pt1_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.19"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.19"
+      ]
+    },
+    {
+      "field": "sensors.pt21_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.24"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.24"
+      ]
+    },
+    {
+      "field": "sensors.pt21_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.23"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.23"
+      ]
+    },
+    {
+      "field": "sensors.pt21_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.25"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.25"
+      ]
+    },
+    {
+      "field": "sensors.zt1_ground",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.4"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.4"
+      ]
+    },
+    {
+      "field": "sensors.zt1_screen_a",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.5"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.5"
+      ]
+    },
+    {
+      "field": "sensors.zt1_screen_b",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.6"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.6"
+      ]
+    },
+    {
+      "field": "sensors.zt1_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.3"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.3"
+      ]
+    },
+    {
+      "field": "sensors.zt1_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.1"
+      ]
+    },
+    {
+      "field": "sensors.zt1_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.2"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.2"
+      ]
+    },
+    {
+      "field": "sensors.zt2_ground",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.10"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.10"
+      ]
+    },
+    {
+      "field": "sensors.zt2_screen_a",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.11"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.11"
+      ]
+    },
+    {
+      "field": "sensors.zt2_screen_b",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.12"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.12"
+      ]
+    },
+    {
+      "field": "sensors.zt2_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.9"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.9"
+      ]
+    },
+    {
+      "field": "sensors.zt2_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.7"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.7"
+      ]
+    },
+    {
+      "field": "sensors.zt2_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.8"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.8"
+      ]
+    },
+    {
+      "field": "sensors.zt3_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.16"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.16"
+      ]
+    },
+    {
+      "field": "sensors.zt3_signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.15"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.15"
+      ]
+    },
+    {
+      "field": "sensors.zt3_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.13"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.13"
+      ]
+    },
+    {
+      "field": "sensors.zt3_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J2:face.14"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P2:face.14"
+      ]
+    },
+    {
+      "field": "valves.yv1_cmd_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.D"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.D"
+      ]
+    },
+    {
+      "field": "valves.yv1_cmd_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.C"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.C"
+      ]
+    },
+    {
+      "field": "valves.yv1_pe",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.F"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.F"
+      ]
+    },
+    {
+      "field": "valves.yv1_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.E"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.E"
+      ]
+    },
+    {
+      "field": "valves.yv1_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.A"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.A"
+      ]
+    },
+    {
+      "field": "valves.yv1_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.B"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.B"
+      ]
+    },
+    {
+      "field": "valves.yv2_cmd_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.K"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.K"
+      ]
+    },
+    {
+      "field": "valves.yv2_cmd_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.J"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.J"
+      ]
+    },
+    {
+      "field": "valves.yv2_pe",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.M"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.M"
+      ]
+    },
+    {
+      "field": "valves.yv2_screen",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.L"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.L"
+      ]
+    },
+    {
+      "field": "valves.yv2_supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.G"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.G"
+      ]
+    },
+    {
+      "field": "valves.yv2_zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/J1:face.H"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/W-T1/P1:face.H"
+      ]
+    },
+    {
+      "field": "yv1.cmd_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.E"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-1:face.E"
+      ]
+    },
+    {
+      "field": "yv1.cmd_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.D"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-1:face.D"
+      ]
+    },
+    {
+      "field": "yv1.pe",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.PE"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-1:face.PE"
+      ]
+    },
+    {
+      "field": "yv1.supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.A"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-1:face.A"
+      ]
+    },
+    {
+      "field": "yv1.zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV1:face.B"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-1:face.B"
+      ]
+    },
+    {
+      "field": "yv2.cmd_n",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.E"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-2:face.E"
+      ]
+    },
+    {
+      "field": "yv2.cmd_p",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.D"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-2:face.D"
+      ]
+    },
+    {
+      "field": "yv2.pe",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.PE"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-2:face.PE"
+      ]
+    },
+    {
+      "field": "yv2.supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.A"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-2:face.A"
+      ]
+    },
+    {
+      "field": "yv2.zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-YV2:face.B"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/HPU-1/YV-2:face.B"
+      ]
+    },
+    {
+      "field": "zt1.ground",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.2"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-1:face.2"
+      ]
+    },
+    {
+      "field": "zt1.signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-1:face.1"
+      ]
+    },
+    {
+      "field": "zt1.supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.5"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-1:face.5"
+      ]
+    },
+    {
+      "field": "zt1.zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT1:face.6"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/C-1:face.6"
+      ]
+    },
+    {
+      "field": "zt3.signal",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT3:face.2"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/ZT-3:face.2"
+      ]
+    },
+    {
+      "field": "zt3.supply",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT3:face.1"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/ZT-3:face.1"
+      ]
+    },
+    {
+      "field": "zt3.zero",
+      "inside": [
+        "plant/MACHINE/W-MH1/P-ZT3:face.3"
+      ],
+      "module": "plant/MACHINE/W-MH1",
+      "outside": [
+        "plant/MACHINE/ARM-1/ZT-3:face.3"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.f1_feed",
+      "inside": [
+        "plant/W-T1/P11:face.26"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.26"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.f1_screen",
+      "inside": [
+        "plant/W-T1/P11:face.28"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.28"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.f1_sig",
+      "inside": [
+        "plant/W-T1/P11:face.27"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.27"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt11_n",
+      "inside": [
+        "plant/W-T1/P11:face.21"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.21"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt11_p",
+      "inside": [
+        "plant/W-T1/P11:face.20"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.20"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt11_screen",
+      "inside": [
+        "plant/W-T1/P11:face.22"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.22"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt1_n",
+      "inside": [
+        "plant/W-T1/P11:face.18"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.18"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt1_p",
+      "inside": [
+        "plant/W-T1/P11:face.17"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.17"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt1_screen",
+      "inside": [
+        "plant/W-T1/P11:face.19"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.19"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt21_n",
+      "inside": [
+        "plant/W-T1/P11:face.24"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.24"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt21_p",
+      "inside": [
+        "plant/W-T1/P11:face.23"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.23"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.pt21_screen",
+      "inside": [
+        "plant/W-T1/P11:face.25"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.25"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt1_ground",
+      "inside": [
+        "plant/W-T1/P11:face.4"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.4"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt1_screen_a",
+      "inside": [
+        "plant/W-T1/P11:face.5"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.5"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt1_screen_b",
+      "inside": [
+        "plant/W-T1/P11:face.6"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.6"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt1_signal",
+      "inside": [
+        "plant/W-T1/P11:face.3"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.3"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt1_supply",
+      "inside": [
+        "plant/W-T1/P11:face.1"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.1"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt1_zero",
+      "inside": [
+        "plant/W-T1/P11:face.2"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.2"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt2_ground",
+      "inside": [
+        "plant/W-T1/P11:face.10"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.10"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt2_screen_a",
+      "inside": [
+        "plant/W-T1/P11:face.11"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.11"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt2_screen_b",
+      "inside": [
+        "plant/W-T1/P11:face.12"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.12"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt2_signal",
+      "inside": [
+        "plant/W-T1/P11:face.9"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.9"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt2_supply",
+      "inside": [
+        "plant/W-T1/P11:face.7"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.7"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt2_zero",
+      "inside": [
+        "plant/W-T1/P11:face.8"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.8"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt3_screen",
+      "inside": [
+        "plant/W-T1/P11:face.16"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.16"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt3_signal",
+      "inside": [
+        "plant/W-T1/P11:face.15"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.15"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt3_supply",
+      "inside": [
+        "plant/W-T1/P11:face.13"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.13"
+      ]
+    },
+    {
+      "field": "cabinet_sensors.zt3_zero",
+      "inside": [
+        "plant/W-T1/P11:face.14"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J11:face.14"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv1_cmd_n",
+      "inside": [
+        "plant/W-T1/P10:face.D"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.D"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv1_cmd_p",
+      "inside": [
+        "plant/W-T1/P10:face.C"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.C"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv1_pe",
+      "inside": [
+        "plant/W-T1/P10:face.F"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.F"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv1_screen",
+      "inside": [
+        "plant/W-T1/P10:face.E"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.E"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv1_supply",
+      "inside": [
+        "plant/W-T1/P10:face.A"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.A"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv1_zero",
+      "inside": [
+        "plant/W-T1/P10:face.B"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.B"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv2_cmd_n",
+      "inside": [
+        "plant/W-T1/P10:face.K"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.K"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv2_cmd_p",
+      "inside": [
+        "plant/W-T1/P10:face.J"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.J"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv2_pe",
+      "inside": [
+        "plant/W-T1/P10:face.M"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.M"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv2_screen",
+      "inside": [
+        "plant/W-T1/P10:face.L"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.L"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv2_supply",
+      "inside": [
+        "plant/W-T1/P10:face.G"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.G"
+      ]
+    },
+    {
+      "field": "cabinet_valves.yv2_zero",
+      "inside": [
+        "plant/W-T1/P10:face.H"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/CAB-1/J10:face.H"
+      ]
+    },
+    {
+      "field": "machine_sensors.f1_feed",
+      "inside": [
+        "plant/W-T1/P2:face.26"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.26"
+      ]
+    },
+    {
+      "field": "machine_sensors.f1_screen",
+      "inside": [
+        "plant/W-T1/P2:face.28"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.28"
+      ]
+    },
+    {
+      "field": "machine_sensors.f1_sig",
+      "inside": [
+        "plant/W-T1/P2:face.27"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.27"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt11_n",
+      "inside": [
+        "plant/W-T1/P2:face.21"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.21"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt11_p",
+      "inside": [
+        "plant/W-T1/P2:face.20"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.20"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt11_screen",
+      "inside": [
+        "plant/W-T1/P2:face.22"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.22"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt1_n",
+      "inside": [
+        "plant/W-T1/P2:face.18"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.18"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt1_p",
+      "inside": [
+        "plant/W-T1/P2:face.17"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.17"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt1_screen",
+      "inside": [
+        "plant/W-T1/P2:face.19"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.19"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt21_n",
+      "inside": [
+        "plant/W-T1/P2:face.24"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.24"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt21_p",
+      "inside": [
+        "plant/W-T1/P2:face.23"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.23"
+      ]
+    },
+    {
+      "field": "machine_sensors.pt21_screen",
+      "inside": [
+        "plant/W-T1/P2:face.25"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.25"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt1_ground",
+      "inside": [
+        "plant/W-T1/P2:face.4"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.4"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt1_screen_a",
+      "inside": [
+        "plant/W-T1/P2:face.5"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.5"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt1_screen_b",
+      "inside": [
+        "plant/W-T1/P2:face.6"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.6"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt1_signal",
+      "inside": [
+        "plant/W-T1/P2:face.3"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.3"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt1_supply",
+      "inside": [
+        "plant/W-T1/P2:face.1"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.1"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt1_zero",
+      "inside": [
+        "plant/W-T1/P2:face.2"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.2"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt2_ground",
+      "inside": [
+        "plant/W-T1/P2:face.10"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.10"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt2_screen_a",
+      "inside": [
+        "plant/W-T1/P2:face.11"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.11"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt2_screen_b",
+      "inside": [
+        "plant/W-T1/P2:face.12"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.12"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt2_signal",
+      "inside": [
+        "plant/W-T1/P2:face.9"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.9"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt2_supply",
+      "inside": [
+        "plant/W-T1/P2:face.7"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.7"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt2_zero",
+      "inside": [
+        "plant/W-T1/P2:face.8"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.8"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt3_screen",
+      "inside": [
+        "plant/W-T1/P2:face.16"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.16"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt3_signal",
+      "inside": [
+        "plant/W-T1/P2:face.15"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.15"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt3_supply",
+      "inside": [
+        "plant/W-T1/P2:face.13"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.13"
+      ]
+    },
+    {
+      "field": "machine_sensors.zt3_zero",
+      "inside": [
+        "plant/W-T1/P2:face.14"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J2:face.14"
+      ]
+    },
+    {
+      "field": "machine_valves.yv1_cmd_n",
+      "inside": [
+        "plant/W-T1/P1:face.D"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.D"
+      ]
+    },
+    {
+      "field": "machine_valves.yv1_cmd_p",
+      "inside": [
+        "plant/W-T1/P1:face.C"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.C"
+      ]
+    },
+    {
+      "field": "machine_valves.yv1_pe",
+      "inside": [
+        "plant/W-T1/P1:face.F"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.F"
+      ]
+    },
+    {
+      "field": "machine_valves.yv1_screen",
+      "inside": [
+        "plant/W-T1/P1:face.E"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.E"
+      ]
+    },
+    {
+      "field": "machine_valves.yv1_supply",
+      "inside": [
+        "plant/W-T1/P1:face.A"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.A"
+      ]
+    },
+    {
+      "field": "machine_valves.yv1_zero",
+      "inside": [
+        "plant/W-T1/P1:face.B"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.B"
+      ]
+    },
+    {
+      "field": "machine_valves.yv2_cmd_n",
+      "inside": [
+        "plant/W-T1/P1:face.K"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.K"
+      ]
+    },
+    {
+      "field": "machine_valves.yv2_cmd_p",
+      "inside": [
+        "plant/W-T1/P1:face.J"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.J"
+      ]
+    },
+    {
+      "field": "machine_valves.yv2_pe",
+      "inside": [
+        "plant/W-T1/P1:face.M"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.M"
+      ]
+    },
+    {
+      "field": "machine_valves.yv2_screen",
+      "inside": [
+        "plant/W-T1/P1:face.L"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.L"
+      ]
+    },
+    {
+      "field": "machine_valves.yv2_supply",
+      "inside": [
+        "plant/W-T1/P1:face.G"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.G"
+      ]
+    },
+    {
+      "field": "machine_valves.yv2_zero",
+      "inside": [
+        "plant/W-T1/P1:face.H"
+      ],
+      "module": "plant/W-T1",
+      "outside": [
+        "plant/MACHINE/W-MH1/J1:face.H"
+      ]
+    }
+  ],
+  "nodes": [
+    [
+      "plant/CAB-1/F1:1",
+      "plant/CAB-1/G1:+1",
+      "plant/CAB-1/G1:+2"
+    ],
+    [
+      "plant/CAB-1/F1:2",
+      "plant/CAB-1/J11:back.1",
+      "plant/CAB-1/J11:back.13",
+      "plant/CAB-1/J11:back.17",
+      "plant/CAB-1/J11:back.20",
+      "plant/CAB-1/J11:back.23",
+      "plant/CAB-1/J11:back.26",
+      "plant/CAB-1/J11:back.7",
+      "plant/CAB-1/J11:face.1",
+      "plant/CAB-1/J11:face.13",
+      "plant/CAB-1/J11:face.17",
+      "plant/CAB-1/J11:face.20",
+      "plant/CAB-1/J11:face.23",
+      "plant/CAB-1/J11:face.26",
+      "plant/CAB-1/J11:face.7",
+      "plant/CAB-1/K1:+24 V",
+      "plant/CAB-1/K1:Up +24 V",
+      "plant/CAB-1/K1:Us +24 V",
+      "plant/CAB-1/K2:+24 V",
+      "plant/CAB-1/K3:+24 V",
+      "plant/CAB-1/K3:2",
+      "plant/CAB-1/K3:4",
+      "plant/CAB-1/K3:6",
+      "plant/CAB-1/K3:8",
+      "plant/CAB-1/K4:+24 V",
+      "plant/CAB-1/K4:2",
+      "plant/CAB-1/K4:4",
+      "plant/CAB-1/K4:6",
+      "plant/CAB-1/K4:8",
+      "plant/CAB-1/K5:+24 V",
+      "plant/CAB-1/K5:1",
+      "plant/CAB-1/K5:2",
+      "plant/CAB-1/K5:3",
+      "plant/CAB-1/K5:4",
+      "plant/CAB-1/K5:5",
+      "plant/CAB-1/K5:6",
+      "plant/CAB-1/K5:7",
+      "plant/CAB-1/K5:8",
+      "plant/CAB-1/S1:11",
+      "plant/CAB-1/U1:20",
+      "plant/CAB-1/X1.BP:1",
+      "plant/CAB-1/X1.BP:2",
+      "plant/CAB-1/X1.P1:1",
+      "plant/CAB-1/X1.P1:2",
+      "plant/CAB-1/X1.P1:bridge",
+      "plant/CAB-1/X1.P2:1",
+      "plant/CAB-1/X1.P2:2",
+      "plant/CAB-1/X1.P2:bridge",
+      "plant/CAB-1/X3.13:1",
+      "plant/CAB-1/X3.13:2",
+      "plant/CAB-1/X3.13:bridge",
+      "plant/CAB-1/X3.17:1",
+      "plant/CAB-1/X3.17:2",
+      "plant/CAB-1/X3.17:bridge",
+      "plant/CAB-1/X3.1:1",
+      "plant/CAB-1/X3.1:2",
+      "plant/CAB-1/X3.1:bridge",
+      "plant/CAB-1/X3.20:1",
+      "plant/CAB-1/X3.20:2",
+      "plant/CAB-1/X3.20:bridge",
+      "plant/CAB-1/X3.23:1",
+      "plant/CAB-1/X3.23:2",
+      "plant/CAB-1/X3.23:bridge",
+      "plant/CAB-1/X3.26:1",
+      "plant/CAB-1/X3.26:2",
+      "plant/CAB-1/X3.26:bridge",
+      "plant/CAB-1/X3.7:1",
+      "plant/CAB-1/X3.7:2",
+      "plant/CAB-1/X3.7:bridge",
+      "plant/MACHINE/ARM-1/C-1:face.5",
+      "plant/MACHINE/ARM-1/C-2:face.5",
+      "plant/MACHINE/ARM-1/PT-11:face.1",
+      "plant/MACHINE/ARM-1/PT-21:face.1",
+      "plant/MACHINE/ARM-1/ZT-3:face.1",
+      "plant/MACHINE/HPU-1/F-1:face.1",
+      "plant/MACHINE/HPU-1/PT-1:face.1",
+      "plant/MACHINE/W-BH1/J3:back.1",
+      "plant/MACHINE/W-BH1/J3:back.7",
+      "plant/MACHINE/W-BH1/J3:face.1",
+      "plant/MACHINE/W-BH1/J3:face.7",
+      "plant/MACHINE/W-BH1/P-PT21:back.1",
+      "plant/MACHINE/W-BH1/P-PT21:face.1",
+      "plant/MACHINE/W-BH1/P-ZT2:back.5",
+      "plant/MACHINE/W-BH1/P-ZT2:face.5",
+      "plant/MACHINE/W-MH1/J2:back.1",
+      "plant/MACHINE/W-MH1/J2:back.13",
+      "plant/MACHINE/W-MH1/J2:back.17",
+      "plant/MACHINE/W-MH1/J2:back.20",
+      "plant/MACHINE/W-MH1/J2:back.23",
+      "plant/MACHINE/W-MH1/J2:back.26",
+      "plant/MACHINE/W-MH1/J2:back.7",
+      "plant/MACHINE/W-MH1/J2:face.1",
+      "plant/MACHINE/W-MH1/J2:face.13",
+      "plant/MACHINE/W-MH1/J2:face.17",
+      "plant/MACHINE/W-MH1/J2:face.20",
+      "plant/MACHINE/W-MH1/J2:face.23",
+      "plant/MACHINE/W-MH1/J2:face.26",
+      "plant/MACHINE/W-MH1/J2:face.7",
+      "plant/MACHINE/W-MH1/P-F1:back.1",
+      "plant/MACHINE/W-MH1/P-F1:face.1",
+      "plant/MACHINE/W-MH1/P-PT11:back.1",
+      "plant/MACHINE/W-MH1/P-PT11:face.1",
+      "plant/MACHINE/W-MH1/P-PT1:back.1",
+      "plant/MACHINE/W-MH1/P-PT1:face.1",
+      "plant/MACHINE/W-MH1/P-ZT1:back.5",
+      "plant/MACHINE/W-MH1/P-ZT1:face.5",
+      "plant/MACHINE/W-MH1/P-ZT3:back.1",
+      "plant/MACHINE/W-MH1/P-ZT3:face.1",
+      "plant/MACHINE/W-MH1/P3:back.1",
+      "plant/MACHINE/W-MH1/P3:back.7",
+      "plant/MACHINE/W-MH1/P3:face.1",
+      "plant/MACHINE/W-MH1/P3:face.7",
+      "plant/W-T1/P11:back.1",
+      "plant/W-T1/P11:back.13",
+      "plant/W-T1/P11:back.17",
+      "plant/W-T1/P11:back.20",
+      "plant/W-T1/P11:back.23",
+      "plant/W-T1/P11:back.26",
+      "plant/W-T1/P11:back.7",
+      "plant/W-T1/P11:face.1",
+      "plant/W-T1/P11:face.13",
+      "plant/W-T1/P11:face.17",
+      "plant/W-T1/P11:face.20",
+      "plant/W-T1/P11:face.23",
+      "plant/W-T1/P11:face.26",
+      "plant/W-T1/P11:face.7",
+      "plant/W-T1/P2:back.1",
+      "plant/W-T1/P2:back.13",
+      "plant/W-T1/P2:back.17",
+      "plant/W-T1/P2:back.20",
+      "plant/W-T1/P2:back.23",
+      "plant/W-T1/P2:back.26",
+      "plant/W-T1/P2:back.7",
+      "plant/W-T1/P2:face.1",
+      "plant/W-T1/P2:face.13",
+      "plant/W-T1/P2:face.17",
+      "plant/W-T1/P2:face.20",
+      "plant/W-T1/P2:face.23",
+      "plant/W-T1/P2:face.26",
+      "plant/W-T1/P2:face.7"
+    ],
+    [
+      "plant/CAB-1/F2:1",
+      "plant/CAB-1/Q0:2",
+      "plant/CAB-1/Q1:1"
+    ],
+    [
+      "plant/CAB-1/F2:2",
+      "plant/CAB-1/G1:L1"
+    ],
+    [
+      "plant/CAB-1/F2:3",
+      "plant/CAB-1/Q0:4",
+      "plant/CAB-1/Q1:3"
+    ],
+    [
+      "plant/CAB-1/F2:4",
+      "plant/CAB-1/G1:L2"
+    ],
+    [
+      "plant/CAB-1/F2:5",
+      "plant/CAB-1/Q0:6",
+      "plant/CAB-1/Q1:5"
+    ],
+    [
+      "plant/CAB-1/F2:6",
+      "plant/CAB-1/G1:L3"
+    ],
+    [
+      "plant/CAB-1/G1:-1",
+      "plant/CAB-1/G1:-2",
+      "plant/CAB-1/H1:X2",
+      "plant/CAB-1/J10:back.B",
+      "plant/CAB-1/J10:back.D",
+      "plant/CAB-1/J10:back.H",
+      "plant/CAB-1/J10:back.K",
+      "plant/CAB-1/J10:face.B",
+      "plant/CAB-1/J10:face.D",
+      "plant/CAB-1/J10:face.H",
+      "plant/CAB-1/J10:face.K",
+      "plant/CAB-1/J11:back.10",
+      "plant/CAB-1/J11:back.14",
+      "plant/CAB-1/J11:back.2",
+      "plant/CAB-1/J11:back.4",
+      "plant/CAB-1/J11:back.8",
+      "plant/CAB-1/J11:face.10",
+      "plant/CAB-1/J11:face.14",
+      "plant/CAB-1/J11:face.2",
+      "plant/CAB-1/J11:face.4",
+      "plant/CAB-1/J11:face.8",
+      "plant/CAB-1/K1:0 V",
+      "plant/CAB-1/K1:Up 0 V",
+      "plant/CAB-1/K1:Us 0 V",
+      "plant/CAB-1/K2:0 V",
+      "plant/CAB-1/K3:0 V",
+      "plant/CAB-1/K4:0 V",
+      "plant/CAB-1/K5:0 V",
+      "plant/CAB-1/K5:10",
+      "plant/CAB-1/K5:11",
+      "plant/CAB-1/K5:12",
+      "plant/CAB-1/K5:13",
+      "plant/CAB-1/K5:14",
+      "plant/CAB-1/K5:15",
+      "plant/CAB-1/K5:16",
+      "plant/CAB-1/K5:9",
+      "plant/CAB-1/K6:2",
+      "plant/CAB-1/K6:4",
+      "plant/CAB-1/K6:6",
+      "plant/CAB-1/K6:8",
+      "plant/CAB-1/K7:0 V",
+      "plant/CAB-1/K7:3",
+      "plant/CAB-1/K7:7",
+      "plant/CAB-1/K8:0 V",
+      "plant/CAB-1/U1:4",
+      "plant/CAB-1/U1:69",
+      "plant/CAB-1/X1.BM1:1",
+      "plant/CAB-1/X1.BM1:2",
+      "plant/CAB-1/X1.BM2:1",
+      "plant/CAB-1/X1.BM2:2",
+      "plant/CAB-1/X1.BM3:1",
+      "plant/CAB-1/X1.BM3:2",
+      "plant/CAB-1/X1.BM4:1",
+      "plant/CAB-1/X1.BM4:2",
+      "plant/CAB-1/X1.M1:1",
+      "plant/CAB-1/X1.M1:2",
+      "plant/CAB-1/X1.M1:bridge",
+      "plant/CAB-1/X1.M2:1",
+      "plant/CAB-1/X1.M2:2",
+      "plant/CAB-1/X1.M2:bridge",
+      "plant/CAB-1/X1.M3:1",
+      "plant/CAB-1/X1.M3:2",
+      "plant/CAB-1/X1.M3:bridge",
+      "plant/CAB-1/X1.M4:1",
+      "plant/CAB-1/X1.M4:2",
+      "plant/CAB-1/X1.M4:bridge",
+      "plant/CAB-1/X1.M5:1",
+      "plant/CAB-1/X1.M5:2",
+      "plant/CAB-1/X1.M5:bridge",
+      "plant/CAB-1/X2.10:1",
+      "plant/CAB-1/X2.10:2",
+      "plant/CAB-1/X2.10:bridge",
+      "plant/CAB-1/X2.2:1",
+      "plant/CAB-1/X2.2:2",
+      "plant/CAB-1/X2.2:bridge",
+      "plant/CAB-1/X2.4:1",
+      "plant/CAB-1/X2.4:2",
+      "plant/CAB-1/X2.4:bridge",
+      "plant/CAB-1/X2.8:1",
+      "plant/CAB-1/X2.8:2",
+      "plant/CAB-1/X2.8:bridge",
+      "plant/CAB-1/X3.10:1",
+      "plant/CAB-1/X3.10:2",
+      "plant/CAB-1/X3.10:bridge",
+      "plant/CAB-1/X3.14:1",
+      "plant/CAB-1/X3.14:2",
+      "plant/CAB-1/X3.14:bridge",
+      "plant/CAB-1/X3.2:1",
+      "plant/CAB-1/X3.2:2",
+      "plant/CAB-1/X3.2:bridge",
+      "plant/CAB-1/X3.4:1",
+      "plant/CAB-1/X3.4:2",
+      "plant/CAB-1/X3.4:bridge",
+      "plant/CAB-1/X3.8:1",
+      "plant/CAB-1/X3.8:2",
+      "plant/CAB-1/X3.8:bridge",
+      "plant/MACHINE/ARM-1/C-1:face.2",
+      "plant/MACHINE/ARM-1/C-1:face.6",
+      "plant/MACHINE/ARM-1/C-2:face.2",
+      "plant/MACHINE/ARM-1/C-2:face.6",
+      "plant/MACHINE/ARM-1/ZT-3:face.3",
+      "plant/MACHINE/HPU-1/YV-1:face.B",
+      "plant/MACHINE/HPU-1/YV-1:face.E",
+      "plant/MACHINE/HPU-1/YV-2:face.B",
+      "plant/MACHINE/HPU-1/YV-2:face.E",
+      "plant/MACHINE/W-BH1/J3:back.2",
+      "plant/MACHINE/W-BH1/J3:back.4",
+      "plant/MACHINE/W-BH1/J3:face.2",
+      "plant/MACHINE/W-BH1/J3:face.4",
+      "plant/MACHINE/W-BH1/P-ZT2:back.2",
+      "plant/MACHINE/W-BH1/P-ZT2:back.6",
+      "plant/MACHINE/W-BH1/P-ZT2:face.2",
+      "plant/MACHINE/W-BH1/P-ZT2:face.6",
+      "plant/MACHINE/W-MH1/J1:back.B",
+      "plant/MACHINE/W-MH1/J1:back.D",
+      "plant/MACHINE/W-MH1/J1:back.H",
+      "plant/MACHINE/W-MH1/J1:back.K",
+      "plant/MACHINE/W-MH1/J1:face.B",
+      "plant/MACHINE/W-MH1/J1:face.D",
+      "plant/MACHINE/W-MH1/J1:face.H",
+      "plant/MACHINE/W-MH1/J1:face.K",
+      "plant/MACHINE/W-MH1/J2:back.10",
+      "plant/MACHINE/W-MH1/J2:back.14",
+      "plant/MACHINE/W-MH1/J2:back.2",
+      "plant/MACHINE/W-MH1/J2:back.4",
+      "plant/MACHINE/W-MH1/J2:back.8",
+      "plant/MACHINE/W-MH1/J2:face.10",
+      "plant/MACHINE/W-MH1/J2:face.14",
+      "plant/MACHINE/W-MH1/J2:face.2",
+      "plant/MACHINE/W-MH1/J2:face.4",
+      "plant/MACHINE/W-MH1/J2:face.8",
+      "plant/MACHINE/W-MH1/P-YV1:back.B",
+      "plant/MACHINE/W-MH1/P-YV1:back.E",
+      "plant/MACHINE/W-MH1/P-YV1:face.B",
+      "plant/MACHINE/W-MH1/P-YV1:face.E",
+      "plant/MACHINE/W-MH1/P-YV2:back.B",
+      "plant/MACHINE/W-MH1/P-YV2:back.E",
+      "plant/MACHINE/W-MH1/P-YV2:face.B",
+      "plant/MACHINE/W-MH1/P-YV2:face.E",
+      "plant/MACHINE/W-MH1/P-ZT1:back.2",
+      "plant/MACHINE/W-MH1/P-ZT1:back.6",
+      "plant/MACHINE/W-MH1/P-ZT1:face.2",
+      "plant/MACHINE/W-MH1/P-ZT1:face.6",
+      "plant/MACHINE/W-MH1/P-ZT3:back.3",
+      "plant/MACHINE/W-MH1/P-ZT3:face.3",
+      "plant/MACHINE/W-MH1/P3:back.2",
+      "plant/MACHINE/W-MH1/P3:back.4",
+      "plant/MACHINE/W-MH1/P3:face.2",
+      "plant/MACHINE/W-MH1/P3:face.4",
+      "plant/W-T1/P10:back.B",
+      "plant/W-T1/P10:back.D",
+      "plant/W-T1/P10:back.H",
+      "plant/W-T1/P10:back.K",
+      "plant/W-T1/P10:face.B",
+      "plant/W-T1/P10:face.D",
+      "plant/W-T1/P10:face.H",
+      "plant/W-T1/P10:face.K",
+      "plant/W-T1/P11:back.10",
+      "plant/W-T1/P11:back.14",
+      "plant/W-T1/P11:back.2",
+      "plant/W-T1/P11:back.4",
+      "plant/W-T1/P11:back.8",
+      "plant/W-T1/P11:face.10",
+      "plant/W-T1/P11:face.14",
+      "plant/W-T1/P11:face.2",
+      "plant/W-T1/P11:face.4",
+      "plant/W-T1/P11:face.8",
+      "plant/W-T1/P1:back.B",
+      "plant/W-T1/P1:back.D",
+      "plant/W-T1/P1:back.H",
+      "plant/W-T1/P1:back.K",
+      "plant/W-T1/P1:face.B",
+      "plant/W-T1/P1:face.D",
+      "plant/W-T1/P1:face.H",
+      "plant/W-T1/P1:face.K",
+      "plant/W-T1/P2:back.10",
+      "plant/W-T1/P2:back.14",
+      "plant/W-T1/P2:back.2",
+      "plant/W-T1/P2:back.4",
+      "plant/W-T1/P2:back.8",
+      "plant/W-T1/P2:face.10",
+      "plant/W-T1/P2:face.14",
+      "plant/W-T1/P2:face.2",
+      "plant/W-T1/P2:face.4",
+      "plant/W-T1/P2:face.8"
+    ],
+    [
+      "plant/CAB-1/G1:13"
+    ],
+    [
+      "plant/CAB-1/G1:14"
+    ],
+    [
+      "plant/CAB-1/G1:PE",
+      "plant/CAB-1/J10:back.E",
+      "plant/CAB-1/J10:back.F",
+      "plant/CAB-1/J10:back.L",
+      "plant/CAB-1/J10:back.M",
+      "plant/CAB-1/J10:face.E",
+      "plant/CAB-1/J10:face.F",
+      "plant/CAB-1/J10:face.L",
+      "plant/CAB-1/J10:face.M",
+      "plant/CAB-1/J11:back.11",
+      "plant/CAB-1/J11:back.12",
+      "plant/CAB-1/J11:back.16",
+      "plant/CAB-1/J11:back.19",
+      "plant/CAB-1/J11:back.22",
+      "plant/CAB-1/J11:back.25",
+      "plant/CAB-1/J11:back.28",
+      "plant/CAB-1/J11:back.5",
+      "plant/CAB-1/J11:back.6",
+      "plant/CAB-1/J11:face.11",
+      "plant/CAB-1/J11:face.12",
+      "plant/CAB-1/J11:face.16",
+      "plant/CAB-1/J11:face.19",
+      "plant/CAB-1/J11:face.22",
+      "plant/CAB-1/J11:face.25",
+      "plant/CAB-1/J11:face.28",
+      "plant/CAB-1/J11:face.5",
+      "plant/CAB-1/J11:face.6",
+      "plant/CAB-1/K1:PE",
+      "plant/CAB-1/K2:PE",
+      "plant/CAB-1/K3:PE",
+      "plant/CAB-1/K4:PE",
+      "plant/CAB-1/K5:PE",
+      "plant/CAB-1/K7:4",
+      "plant/CAB-1/K7:8",
+      "plant/CAB-1/K7:PE",
+      "plant/CAB-1/K8:PE",
+      "plant/CAB-1/U1:PE",
+      "plant/CAB-1/X0.PE2:1",
+      "plant/CAB-1/X0.PE2:2",
+      "plant/CAB-1/X0.PE2:rail",
+      "plant/CAB-1/X0.PE:1",
+      "plant/CAB-1/X0.PE:2",
+      "plant/CAB-1/X0.PE:rail",
+      "plant/CAB-1/X2.11:1",
+      "plant/CAB-1/X2.11:2",
+      "plant/CAB-1/X2.11:bridge",
+      "plant/CAB-1/X2.11:rail",
+      "plant/CAB-1/X2.12:1",
+      "plant/CAB-1/X2.12:2",
+      "plant/CAB-1/X2.12:bridge",
+      "plant/CAB-1/X2.12:rail",
+      "plant/CAB-1/X2.5:1",
+      "plant/CAB-1/X2.5:2",
+      "plant/CAB-1/X2.5:bridge",
+      "plant/CAB-1/X2.5:rail",
+      "plant/CAB-1/X2.6:1",
+      "plant/CAB-1/X2.6:2",
+      "plant/CAB-1/X2.6:bridge",
+      "plant/CAB-1/X2.6:rail",
+      "plant/CAB-1/X3.11:1",
+      "plant/CAB-1/X3.11:2",
+      "plant/CAB-1/X3.11:bridge",
+      "plant/CAB-1/X3.11:rail",
+      "plant/CAB-1/X3.12:1",
+      "plant/CAB-1/X3.12:2",
+      "plant/CAB-1/X3.12:bridge",
+      "plant/CAB-1/X3.12:rail",
+      "plant/CAB-1/X3.16:1",
+      "plant/CAB-1/X3.16:2",
+      "plant/CAB-1/X3.16:bridge",
+      "plant/CAB-1/X3.16:rail",
+      "plant/CAB-1/X3.19:1",
+      "plant/CAB-1/X3.19:2",
+      "plant/CAB-1/X3.19:bridge",
+      "plant/CAB-1/X3.19:rail",
+      "plant/CAB-1/X3.22:1",
+      "plant/CAB-1/X3.22:2",
+      "plant/CAB-1/X3.22:bridge",
+      "plant/CAB-1/X3.22:rail",
+      "plant/CAB-1/X3.25:1",
+      "plant/CAB-1/X3.25:2",
+      "plant/CAB-1/X3.25:bridge",
+      "plant/CAB-1/X3.25:rail",
+      "plant/CAB-1/X3.28:1",
+      "plant/CAB-1/X3.28:2",
+      "plant/CAB-1/X3.28:bridge",
+      "plant/CAB-1/X3.28:rail",
+      "plant/CAB-1/X3.5:1",
+      "plant/CAB-1/X3.5:2",
+      "plant/CAB-1/X3.5:bridge",
+      "plant/CAB-1/X3.5:rail",
+      "plant/CAB-1/X3.6:1",
+      "plant/CAB-1/X3.6:2",
+      "plant/CAB-1/X3.6:bridge",
+      "plant/CAB-1/X3.6:rail",
+      "plant/CAB-1/XM.PE:1",
+      "plant/CAB-1/XM.PE:2",
+      "plant/CAB-1/XM.PE:rail",
+      "plant/MACHINE/HPU-1/M-1:PE",
+      "plant/MACHINE/HPU-1/YV-1:face.PE",
+      "plant/MACHINE/HPU-1/YV-2:face.PE",
+      "plant/MACHINE/W-BH1/J3:back.5",
+      "plant/MACHINE/W-BH1/J3:back.6",
+      "plant/MACHINE/W-BH1/J3:back.9",
+      "plant/MACHINE/W-BH1/J3:face.5",
+      "plant/MACHINE/W-BH1/J3:face.6",
+      "plant/MACHINE/W-BH1/J3:face.9",
+      "plant/MACHINE/W-MH1/J1:back.E",
+      "plant/MACHINE/W-MH1/J1:back.F",
+      "plant/MACHINE/W-MH1/J1:back.L",
+      "plant/MACHINE/W-MH1/J1:back.M",
+      "plant/MACHINE/W-MH1/J1:face.E",
+      "plant/MACHINE/W-MH1/J1:face.F",
+      "plant/MACHINE/W-MH1/J1:face.L",
+      "plant/MACHINE/W-MH1/J1:face.M",
+      "plant/MACHINE/W-MH1/J2:back.11",
+      "plant/MACHINE/W-MH1/J2:back.12",
+      "plant/MACHINE/W-MH1/J2:back.16",
+      "plant/MACHINE/W-MH1/J2:back.19",
+      "plant/MACHINE/W-MH1/J2:back.22",
+      "plant/MACHINE/W-MH1/J2:back.25",
+      "plant/MACHINE/W-MH1/J2:back.28",
+      "plant/MACHINE/W-MH1/J2:back.5",
+      "plant/MACHINE/W-MH1/J2:back.6",
+      "plant/MACHINE/W-MH1/J2:face.11",
+      "plant/MACHINE/W-MH1/J2:face.12",
+      "plant/MACHINE/W-MH1/J2:face.16",
+      "plant/MACHINE/W-MH1/J2:face.19",
+      "plant/MACHINE/W-MH1/J2:face.22",
+      "plant/MACHINE/W-MH1/J2:face.25",
+      "plant/MACHINE/W-MH1/J2:face.28",
+      "plant/MACHINE/W-MH1/J2:face.5",
+      "plant/MACHINE/W-MH1/J2:face.6",
+      "plant/MACHINE/W-MH1/P-YV1:back.PE",
+      "plant/MACHINE/W-MH1/P-YV1:face.PE",
+      "plant/MACHINE/W-MH1/P-YV2:back.PE",
+      "plant/MACHINE/W-MH1/P-YV2:face.PE",
+      "plant/MACHINE/W-MH1/P3:back.5",
+      "plant/MACHINE/W-MH1/P3:back.6",
+      "plant/MACHINE/W-MH1/P3:back.9",
+      "plant/MACHINE/W-MH1/P3:face.5",
+      "plant/MACHINE/W-MH1/P3:face.6",
+      "plant/MACHINE/W-MH1/P3:face.9",
+      "plant/MAINS:PE",
+      "plant/W-T1/P10:back.E",
+      "plant/W-T1/P10:back.F",
+      "plant/W-T1/P10:back.L",
+      "plant/W-T1/P10:back.M",
+      "plant/W-T1/P10:face.E",
+      "plant/W-T1/P10:face.F",
+      "plant/W-T1/P10:face.L",
+      "plant/W-T1/P10:face.M",
+      "plant/W-T1/P11:back.11",
+      "plant/W-T1/P11:back.12",
+      "plant/W-T1/P11:back.16",
+      "plant/W-T1/P11:back.19",
+      "plant/W-T1/P11:back.22",
+      "plant/W-T1/P11:back.25",
+      "plant/W-T1/P11:back.28",
+      "plant/W-T1/P11:back.5",
+      "plant/W-T1/P11:back.6",
+      "plant/W-T1/P11:face.11",
+      "plant/W-T1/P11:face.12",
+      "plant/W-T1/P11:face.16",
+      "plant/W-T1/P11:face.19",
+      "plant/W-T1/P11:face.22",
+      "plant/W-T1/P11:face.25",
+      "plant/W-T1/P11:face.28",
+      "plant/W-T1/P11:face.5",
+      "plant/W-T1/P11:face.6",
+      "plant/W-T1/P1:back.E",
+      "plant/W-T1/P1:back.F",
+      "plant/W-T1/P1:back.L",
+      "plant/W-T1/P1:back.M",
+      "plant/W-T1/P1:face.E",
+      "plant/W-T1/P1:face.F",
+      "plant/W-T1/P1:face.L",
+      "plant/W-T1/P1:face.M",
+      "plant/W-T1/P2:back.11",
+      "plant/W-T1/P2:back.12",
+      "plant/W-T1/P2:back.16",
+      "plant/W-T1/P2:back.19",
+      "plant/W-T1/P2:back.22",
+      "plant/W-T1/P2:back.25",
+      "plant/W-T1/P2:back.28",
+      "plant/W-T1/P2:back.5",
+      "plant/W-T1/P2:back.6",
+      "plant/W-T1/P2:face.11",
+      "plant/W-T1/P2:face.12",
+      "plant/W-T1/P2:face.16",
+      "plant/W-T1/P2:face.19",
+      "plant/W-T1/P2:face.22",
+      "plant/W-T1/P2:face.25",
+      "plant/W-T1/P2:face.28",
+      "plant/W-T1/P2:face.5",
+      "plant/W-T1/P2:face.6"
+    ],
+    [
+      "plant/CAB-1/H1:X1",
+      "plant/CAB-1/K8:5"
+    ],
+    [
+      "plant/CAB-1/J10:back.A",
+      "plant/CAB-1/J10:back.G",
+      "plant/CAB-1/J10:face.A",
+      "plant/CAB-1/J10:face.G",
+      "plant/CAB-1/K2:2",
+      "plant/CAB-1/K7:+24 V",
+      "plant/CAB-1/K7:2",
+      "plant/CAB-1/K7:6",
+      "plant/CAB-1/K8:+24 V",
+      "plant/CAB-1/S1:12",
+      "plant/CAB-1/X1.BS1:1",
+      "plant/CAB-1/X1.BS1:2",
+      "plant/CAB-1/X1.BS2:1",
+      "plant/CAB-1/X1.BS2:2",
+      "plant/CAB-1/X1.S1:1",
+      "plant/CAB-1/X1.S1:2",
+      "plant/CAB-1/X1.S1:bridge",
+      "plant/CAB-1/X1.S2:1",
+      "plant/CAB-1/X1.S2:2",
+      "plant/CAB-1/X1.S2:bridge",
+      "plant/CAB-1/X1.S3:1",
+      "plant/CAB-1/X1.S3:2",
+      "plant/CAB-1/X1.S3:bridge",
+      "plant/CAB-1/X2.1:1",
+      "plant/CAB-1/X2.1:2",
+      "plant/CAB-1/X2.1:bridge",
+      "plant/CAB-1/X2.7:1",
+      "plant/CAB-1/X2.7:2",
+      "plant/CAB-1/X2.7:bridge",
+      "plant/MACHINE/HPU-1/YV-1:face.A",
+      "plant/MACHINE/HPU-1/YV-2:face.A",
+      "plant/MACHINE/W-MH1/J1:back.A",
+      "plant/MACHINE/W-MH1/J1:back.G",
+      "plant/MACHINE/W-MH1/J1:face.A",
+      "plant/MACHINE/W-MH1/J1:face.G",
+      "plant/MACHINE/W-MH1/P-YV1:back.A",
+      "plant/MACHINE/W-MH1/P-YV1:face.A",
+      "plant/MACHINE/W-MH1/P-YV2:back.A",
+      "plant/MACHINE/W-MH1/P-YV2:face.A",
+      "plant/W-T1/P10:back.A",
+      "plant/W-T1/P10:back.G",
+      "plant/W-T1/P10:face.A",
+      "plant/W-T1/P10:face.G",
+      "plant/W-T1/P1:back.A",
+      "plant/W-T1/P1:back.G",
+      "plant/W-T1/P1:face.A",
+      "plant/W-T1/P1:face.G"
+    ],
+    [
+      "plant/CAB-1/J10:back.C",
+      "plant/CAB-1/J10:face.C",
+      "plant/CAB-1/K6:1",
+      "plant/CAB-1/X2.3:1",
+      "plant/CAB-1/X2.3:2",
+      "plant/CAB-1/X2.3:bridge",
+      "plant/MACHINE/HPU-1/YV-1:face.D",
+      "plant/MACHINE/W-MH1/J1:back.C",
+      "plant/MACHINE/W-MH1/J1:face.C",
+      "plant/MACHINE/W-MH1/P-YV1:back.D",
+      "plant/MACHINE/W-MH1/P-YV1:face.D",
+      "plant/W-T1/P10:back.C",
+      "plant/W-T1/P10:face.C",
+      "plant/W-T1/P1:back.C",
+      "plant/W-T1/P1:face.C"
+    ],
+    [
+      "plant/CAB-1/J10:back.J",
+      "plant/CAB-1/J10:face.J",
+      "plant/CAB-1/K6:5",
+      "plant/CAB-1/X2.9:1",
+      "plant/CAB-1/X2.9:2",
+      "plant/CAB-1/X2.9:bridge",
+      "plant/MACHINE/HPU-1/YV-2:face.D",
+      "plant/MACHINE/W-MH1/J1:back.J",
+      "plant/MACHINE/W-MH1/J1:face.J",
+      "plant/MACHINE/W-MH1/P-YV2:back.D",
+      "plant/MACHINE/W-MH1/P-YV2:face.D",
+      "plant/W-T1/P10:back.J",
+      "plant/W-T1/P10:face.J",
+      "plant/W-T1/P1:back.J",
+      "plant/W-T1/P1:face.J"
+    ],
+    [
+      "plant/CAB-1/J10:back.N",
+      "plant/CAB-1/J10:face.N"
+    ],
+    [
+      "plant/CAB-1/J10:back.P",
+      "plant/CAB-1/J10:face.P"
+    ],
+    [
+      "plant/CAB-1/J10:back.R",
+      "plant/CAB-1/J10:face.R"
+    ],
+    [
+      "plant/CAB-1/J10:back.S",
+      "plant/CAB-1/J10:face.S"
+    ],
+    [
+      "plant/CAB-1/J10:back.T",
+      "plant/CAB-1/J10:face.T"
+    ],
+    [
+      "plant/CAB-1/J10:back.U",
+      "plant/CAB-1/J10:face.U"
+    ],
+    [
+      "plant/CAB-1/J10:back.V",
+      "plant/CAB-1/J10:face.V"
+    ],
+    [
+      "plant/CAB-1/J10:shell"
+    ],
+    [
+      "plant/CAB-1/J11:back.15",
+      "plant/CAB-1/J11:face.15",
+      "plant/CAB-1/K3:3",
+      "plant/CAB-1/X3.15:1",
+      "plant/CAB-1/X3.15:2",
+      "plant/CAB-1/X3.15:bridge",
+      "plant/MACHINE/ARM-1/ZT-3:face.2",
+      "plant/MACHINE/W-MH1/J2:back.15",
+      "plant/MACHINE/W-MH1/J2:face.15",
+      "plant/MACHINE/W-MH1/P-ZT3:back.2",
+      "plant/MACHINE/W-MH1/P-ZT3:face.2",
+      "plant/W-T1/P11:back.15",
+      "plant/W-T1/P11:face.15",
+      "plant/W-T1/P2:back.15",
+      "plant/W-T1/P2:face.15"
+    ],
+    [
+      "plant/CAB-1/J11:back.18",
+      "plant/CAB-1/J11:face.18",
+      "plant/CAB-1/K3:7",
+      "plant/CAB-1/X3.18:1",
+      "plant/CAB-1/X3.18:2",
+      "plant/CAB-1/X3.18:bridge",
+      "plant/MACHINE/HPU-1/PT-1:face.3",
+      "plant/MACHINE/W-MH1/J2:back.18",
+      "plant/MACHINE/W-MH1/J2:face.18",
+      "plant/MACHINE/W-MH1/P-PT1:back.3",
+      "plant/MACHINE/W-MH1/P-PT1:face.3",
+      "plant/W-T1/P11:back.18",
+      "plant/W-T1/P11:face.18",
+      "plant/W-T1/P2:back.18",
+      "plant/W-T1/P2:face.18"
+    ],
+    [
+      "plant/CAB-1/J11:back.21",
+      "plant/CAB-1/J11:face.21",
+      "plant/CAB-1/K4:1",
+      "plant/CAB-1/X3.21:1",
+      "plant/CAB-1/X3.21:2",
+      "plant/CAB-1/X3.21:bridge",
+      "plant/MACHINE/ARM-1/PT-11:face.3",
+      "plant/MACHINE/W-MH1/J2:back.21",
+      "plant/MACHINE/W-MH1/J2:face.21",
+      "plant/MACHINE/W-MH1/P-PT11:back.3",
+      "plant/MACHINE/W-MH1/P-PT11:face.3",
+      "plant/W-T1/P11:back.21",
+      "plant/W-T1/P11:face.21",
+      "plant/W-T1/P2:back.21",
+      "plant/W-T1/P2:face.21"
+    ],
+    [
+      "plant/CAB-1/J11:back.24",
+      "plant/CAB-1/J11:face.24",
+      "plant/CAB-1/K4:5",
+      "plant/CAB-1/X3.24:1",
+      "plant/CAB-1/X3.24:2",
+      "plant/CAB-1/X3.24:bridge",
+      "plant/MACHINE/ARM-1/PT-21:face.3",
+      "plant/MACHINE/W-BH1/J3:back.8",
+      "plant/MACHINE/W-BH1/J3:face.8",
+      "plant/MACHINE/W-BH1/P-PT21:back.3",
+      "plant/MACHINE/W-BH1/P-PT21:face.3",
+      "plant/MACHINE/W-MH1/J2:back.24",
+      "plant/MACHINE/W-MH1/J2:face.24",
+      "plant/MACHINE/W-MH1/P3:back.8",
+      "plant/MACHINE/W-MH1/P3:face.8",
+      "plant/W-T1/P11:back.24",
+      "plant/W-T1/P11:face.24",
+      "plant/W-T1/P2:back.24",
+      "plant/W-T1/P2:face.24"
+    ],
+    [
+      "plant/CAB-1/J11:back.27",
+      "plant/CAB-1/J11:face.27",
+      "plant/CAB-1/K2:5",
+      "plant/CAB-1/X3.27:1",
+      "plant/CAB-1/X3.27:2",
+      "plant/CAB-1/X3.27:bridge",
+      "plant/MACHINE/HPU-1/F-1:face.3",
+      "plant/MACHINE/W-MH1/J2:back.27",
+      "plant/MACHINE/W-MH1/J2:face.27",
+      "plant/MACHINE/W-MH1/P-F1:back.3",
+      "plant/MACHINE/W-MH1/P-F1:face.3",
+      "plant/W-T1/P11:back.27",
+      "plant/W-T1/P11:face.27",
+      "plant/W-T1/P2:back.27",
+      "plant/W-T1/P2:face.27"
+    ],
+    [
+      "plant/CAB-1/J11:back.29",
+      "plant/CAB-1/J11:face.29"
+    ],
+    [
+      "plant/CAB-1/J11:back.3",
+      "plant/CAB-1/J11:face.3",
+      "plant/CAB-1/K3:1",
+      "plant/CAB-1/X3.3:1",
+      "plant/CAB-1/X3.3:2",
+      "plant/CAB-1/X3.3:bridge",
+      "plant/MACHINE/ARM-1/C-1:face.1",
+      "plant/MACHINE/W-MH1/J2:back.3",
+      "plant/MACHINE/W-MH1/J2:face.3",
+      "plant/MACHINE/W-MH1/P-ZT1:back.1",
+      "plant/MACHINE/W-MH1/P-ZT1:face.1",
+      "plant/W-T1/P11:back.3",
+      "plant/W-T1/P11:face.3",
+      "plant/W-T1/P2:back.3",
+      "plant/W-T1/P2:face.3"
+    ],
+    [
+      "plant/CAB-1/J11:back.30",
+      "plant/CAB-1/J11:face.30"
+    ],
+    [
+      "plant/CAB-1/J11:back.31",
+      "plant/CAB-1/J11:face.31"
+    ],
+    [
+      "plant/CAB-1/J11:back.32",
+      "plant/CAB-1/J11:face.32"
+    ],
+    [
+      "plant/CAB-1/J11:back.33",
+      "plant/CAB-1/J11:face.33"
+    ],
+    [
+      "plant/CAB-1/J11:back.34",
+      "plant/CAB-1/J11:face.34"
+    ],
+    [
+      "plant/CAB-1/J11:back.35",
+      "plant/CAB-1/J11:face.35"
+    ],
+    [
+      "plant/CAB-1/J11:back.36",
+      "plant/CAB-1/J11:face.36"
+    ],
+    [
+      "plant/CAB-1/J11:back.37",
+      "plant/CAB-1/J11:face.37"
+    ],
+    [
+      "plant/CAB-1/J11:back.9",
+      "plant/CAB-1/J11:face.9",
+      "plant/CAB-1/K3:5",
+      "plant/CAB-1/X3.9:1",
+      "plant/CAB-1/X3.9:2",
+      "plant/CAB-1/X3.9:bridge",
+      "plant/MACHINE/ARM-1/C-2:face.1",
+      "plant/MACHINE/W-BH1/J3:back.3",
+      "plant/MACHINE/W-BH1/J3:face.3",
+      "plant/MACHINE/W-BH1/P-ZT2:back.1",
+      "plant/MACHINE/W-BH1/P-ZT2:face.1",
+      "plant/MACHINE/W-MH1/J2:back.9",
+      "plant/MACHINE/W-MH1/J2:face.9",
+      "plant/MACHINE/W-MH1/P3:back.3",
+      "plant/MACHINE/W-MH1/P3:face.3",
+      "plant/W-T1/P11:back.9",
+      "plant/W-T1/P11:face.9",
+      "plant/W-T1/P2:back.9",
+      "plant/W-T1/P2:face.9"
+    ],
+    [
+      "plant/CAB-1/J11:shell"
+    ],
+    [
+      "plant/CAB-1/K2:1",
+      "plant/CAB-1/U1:19"
+    ],
+    [
+      "plant/CAB-1/K2:3"
+    ],
+    [
+      "plant/CAB-1/K2:4"
+    ],
+    [
+      "plant/CAB-1/K2:6"
+    ],
+    [
+      "plant/CAB-1/K2:7"
+    ],
+    [
+      "plant/CAB-1/K2:8"
+    ],
+    [
+      "plant/CAB-1/K4:3"
+    ],
+    [
+      "plant/CAB-1/K4:7"
+    ],
+    [
+      "plant/CAB-1/K6:3",
+      "plant/CAB-1/U1:3"
+    ],
+    [
+      "plant/CAB-1/K6:7"
+    ],
+    [
+      "plant/CAB-1/K8:1",
+      "plant/CAB-1/U1:5"
+    ],
+    [
+      "plant/CAB-1/K8:2"
+    ],
+    [
+      "plant/CAB-1/K8:3"
+    ],
+    [
+      "plant/CAB-1/K8:4"
+    ],
+    [
+      "plant/CAB-1/K8:6"
+    ],
+    [
+      "plant/CAB-1/K8:7"
+    ],
+    [
+      "plant/CAB-1/K8:8"
+    ],
+    [
+      "plant/CAB-1/Q0:1",
+      "plant/CAB-1/X0.L1:1",
+      "plant/CAB-1/X0.L1:2",
+      "plant/MAINS:L1"
+    ],
+    [
+      "plant/CAB-1/Q0:3",
+      "plant/CAB-1/X0.L2:1",
+      "plant/CAB-1/X0.L2:2",
+      "plant/MAINS:L2"
+    ],
+    [
+      "plant/CAB-1/Q0:5",
+      "plant/CAB-1/X0.L3:1",
+      "plant/CAB-1/X0.L3:2",
+      "plant/MAINS:L3"
+    ],
+    [
+      "plant/CAB-1/Q1:2",
+      "plant/CAB-1/U1:L1"
+    ],
+    [
+      "plant/CAB-1/Q1:4",
+      "plant/CAB-1/U1:L2"
+    ],
+    [
+      "plant/CAB-1/Q1:6",
+      "plant/CAB-1/U1:L3"
+    ],
+    [
+      "plant/CAB-1/U1:1"
+    ],
+    [
+      "plant/CAB-1/U1:12"
+    ],
+    [
+      "plant/CAB-1/U1:13",
+      "plant/CAB-1/U1:2",
+      "plant/CAB-1/U1:28"
+    ],
+    [
+      "plant/CAB-1/U1:14"
+    ],
+    [
+      "plant/CAB-1/U1:15"
+    ],
+    [
+      "plant/CAB-1/U1:16"
+    ],
+    [
+      "plant/CAB-1/U1:17"
+    ],
+    [
+      "plant/CAB-1/U1:18"
+    ],
+    [
+      "plant/CAB-1/U1:21"
+    ],
+    [
+      "plant/CAB-1/U1:22"
+    ],
+    [
+      "plant/CAB-1/U1:31"
+    ],
+    [
+      "plant/CAB-1/U1:32"
+    ],
+    [
+      "plant/CAB-1/U1:34"
+    ],
+    [
+      "plant/CAB-1/U1:6"
+    ],
+    [
+      "plant/CAB-1/U1:7"
+    ],
+    [
+      "plant/CAB-1/U1:8"
+    ],
+    [
+      "plant/CAB-1/U1:9"
+    ],
+    [
+      "plant/CAB-1/U1:R1"
+    ],
+    [
+      "plant/CAB-1/U1:R2"
+    ],
+    [
+      "plant/CAB-1/U1:U2",
+      "plant/MACHINE/HPU-1/M-1:U1"
+    ],
+    [
+      "plant/CAB-1/U1:V2",
+      "plant/MACHINE/HPU-1/M-1:V1"
+    ],
+    [
+      "plant/CAB-1/U1:W2",
+      "plant/MACHINE/HPU-1/M-1:W1"
+    ],
+    [
+      "plant/MACHINE/ARM-1/BASE:c1",
+      "plant/MACHINE/ARM-1/C-1:cap"
+    ],
+    [
+      "plant/MACHINE/ARM-1/BASE:j1",
+      "plant/MACHINE/ARM-1/J1:a",
+      "plant/MACHINE/ARM-1/ZT-3:housing"
+    ],
+    [
+      "plant/MACHINE/ARM-1/BOOM:c1",
+      "plant/MACHINE/ARM-1/C-1:rod"
+    ],
+    [
+      "plant/MACHINE/ARM-1/BOOM:c2",
+      "plant/MACHINE/ARM-1/C-2:cap"
+    ],
+    [
+      "plant/MACHINE/ARM-1/BOOM:j1",
+      "plant/MACHINE/ARM-1/J1:b",
+      "plant/MACHINE/ARM-1/ZT-3:shaft"
+    ],
+    [
+      "plant/MACHINE/ARM-1/BOOM:j2",
+      "plant/MACHINE/ARM-1/J2:a"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-1:A",
+      "plant/MACHINE/ARM-1/PT-11:process",
+      "plant/MACHINE/ARM-1/T-11:1",
+      "plant/MACHINE/ARM-1/T-11:2",
+      "plant/MACHINE/ARM-1/T-11:3",
+      "plant/MACHINE/HPU-1/MF-1:1A",
+      "plant/MACHINE/HPU-1/MF-1:A1",
+      "plant/MACHINE/HPU-1/YV-1:A"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-1:B",
+      "plant/MACHINE/HPU-1/MF-1:1B",
+      "plant/MACHINE/HPU-1/MF-1:B1",
+      "plant/MACHINE/HPU-1/YV-1:B"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-1:face.3"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-1:face.4"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-2:A",
+      "plant/MACHINE/HPU-1/MF-1:2A",
+      "plant/MACHINE/HPU-1/MF-1:A2",
+      "plant/MACHINE/HPU-1/YV-2:A"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-2:B",
+      "plant/MACHINE/ARM-1/PT-21:process",
+      "plant/MACHINE/ARM-1/T-21:1",
+      "plant/MACHINE/ARM-1/T-21:2",
+      "plant/MACHINE/ARM-1/T-21:3",
+      "plant/MACHINE/HPU-1/MF-1:2B",
+      "plant/MACHINE/HPU-1/MF-1:B2",
+      "plant/MACHINE/HPU-1/YV-2:B"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-2:face.3"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-2:face.4"
+    ],
+    [
+      "plant/MACHINE/ARM-1/C-2:rod",
+      "plant/MACHINE/ARM-1/STICK:c2"
+    ],
+    [
+      "plant/MACHINE/ARM-1/J2:b",
+      "plant/MACHINE/ARM-1/STICK:j2"
+    ],
+    [
+      "plant/MACHINE/ARM-1/LOAD:eye",
+      "plant/MACHINE/ARM-1/STICK:tip"
+    ],
+    [
+      "plant/MACHINE/ARM-1/PT-11:face.2"
+    ],
+    [
+      "plant/MACHINE/ARM-1/PT-11:face.4"
+    ],
+    [
+      "plant/MACHINE/ARM-1/PT-21:face.2"
+    ],
+    [
+      "plant/MACHINE/ARM-1/PT-21:face.4"
+    ],
+    [
+      "plant/MACHINE/ARM-1/ZT-3:face.4"
+    ],
+    [
+      "plant/MACHINE/ARM-1/ZT-3:face.5"
+    ],
+    [
+      "plant/MACHINE/HPU-1/AC-1:port",
+      "plant/MACHINE/HPU-1/CV-1:out",
+      "plant/MACHINE/HPU-1/MF-1:1P",
+      "plant/MACHINE/HPU-1/MF-1:2P",
+      "plant/MACHINE/HPU-1/MF-1:MA",
+      "plant/MACHINE/HPU-1/MF-1:MP",
+      "plant/MACHINE/HPU-1/MF-1:P",
+      "plant/MACHINE/HPU-1/PT-1:process",
+      "plant/MACHINE/HPU-1/SAF-1:A",
+      "plant/MACHINE/HPU-1/SAF-1:P",
+      "plant/MACHINE/HPU-1/YV-1:P",
+      "plant/MACHINE/HPU-1/YV-2:P"
+    ],
+    [
+      "plant/MACHINE/HPU-1/CV-1:in",
+      "plant/MACHINE/HPU-1/MB-1:CV",
+      "plant/MACHINE/HPU-1/MB-1:P",
+      "plant/MACHINE/HPU-1/MB-1:RV",
+      "plant/MACHINE/HPU-1/P-1:P",
+      "plant/MACHINE/HPU-1/RV-1:P"
+    ],
+    [
+      "plant/MACHINE/HPU-1/F-1:face.2"
+    ],
+    [
+      "plant/MACHINE/HPU-1/F-1:face.PE"
+    ],
+    [
+      "plant/MACHINE/HPU-1/F-1:in",
+      "plant/MACHINE/HPU-1/MF-1:1T",
+      "plant/MACHINE/HPU-1/MF-1:2T",
+      "plant/MACHINE/HPU-1/MF-1:T",
+      "plant/MACHINE/HPU-1/MF-1:TR",
+      "plant/MACHINE/HPU-1/RV-1:T",
+      "plant/MACHINE/HPU-1/YV-1:T",
+      "plant/MACHINE/HPU-1/YV-2:T"
+    ],
+    [
+      "plant/MACHINE/HPU-1/F-1:out",
+      "plant/MACHINE/HPU-1/TK-1:return"
+    ],
+    [
+      "plant/MACHINE/HPU-1/M-1:shaft",
+      "plant/MACHINE/HPU-1/P-1:shaft"
+    ],
+    [
+      "plant/MACHINE/HPU-1/P-1:S",
+      "plant/MACHINE/HPU-1/TK-1:suction"
+    ],
+    [
+      "plant/MACHINE/HPU-1/PT-1:face.2"
+    ],
+    [
+      "plant/MACHINE/HPU-1/PT-1:face.4"
+    ],
+    [
+      "plant/MACHINE/HPU-1/TK-1:drain"
+    ],
+    [
+      "plant/MACHINE/HPU-1/YV-1:face.C"
+    ],
+    [
+      "plant/MACHINE/HPU-1/YV-1:face.F"
+    ],
+    [
+      "plant/MACHINE/HPU-1/YV-2:face.C"
+    ],
+    [
+      "plant/MACHINE/HPU-1/YV-2:face.F"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.10",
+      "plant/MACHINE/W-BH1/J3:face.10"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.11",
+      "plant/MACHINE/W-BH1/J3:face.11"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.12",
+      "plant/MACHINE/W-BH1/J3:face.12"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.13",
+      "plant/MACHINE/W-BH1/J3:face.13"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.14",
+      "plant/MACHINE/W-BH1/J3:face.14"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.15",
+      "plant/MACHINE/W-BH1/J3:face.15"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.16",
+      "plant/MACHINE/W-BH1/J3:face.16"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.17",
+      "plant/MACHINE/W-BH1/J3:face.17"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.18",
+      "plant/MACHINE/W-BH1/J3:face.18"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.19",
+      "plant/MACHINE/W-BH1/J3:face.19"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.20",
+      "plant/MACHINE/W-BH1/J3:face.20"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.21",
+      "plant/MACHINE/W-BH1/J3:face.21"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:back.22",
+      "plant/MACHINE/W-BH1/J3:face.22"
+    ],
+    [
+      "plant/MACHINE/W-BH1/J3:shell"
+    ],
+    [
+      "plant/MACHINE/W-BH1/P-PT21:back.2",
+      "plant/MACHINE/W-BH1/P-PT21:face.2"
+    ],
+    [
+      "plant/MACHINE/W-BH1/P-PT21:back.4",
+      "plant/MACHINE/W-BH1/P-PT21:face.4"
+    ],
+    [
+      "plant/MACHINE/W-BH1/P-ZT2:back.3",
+      "plant/MACHINE/W-BH1/P-ZT2:face.3"
+    ],
+    [
+      "plant/MACHINE/W-BH1/P-ZT2:back.4",
+      "plant/MACHINE/W-BH1/P-ZT2:face.4"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.N",
+      "plant/MACHINE/W-MH1/J1:face.N"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.P",
+      "plant/MACHINE/W-MH1/J1:face.P"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.R",
+      "plant/MACHINE/W-MH1/J1:face.R"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.S",
+      "plant/MACHINE/W-MH1/J1:face.S"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.T",
+      "plant/MACHINE/W-MH1/J1:face.T"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.U",
+      "plant/MACHINE/W-MH1/J1:face.U"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:back.V",
+      "plant/MACHINE/W-MH1/J1:face.V"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J1:shell"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.29",
+      "plant/MACHINE/W-MH1/J2:face.29"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.30",
+      "plant/MACHINE/W-MH1/J2:face.30"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.31",
+      "plant/MACHINE/W-MH1/J2:face.31"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.32",
+      "plant/MACHINE/W-MH1/J2:face.32"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.33",
+      "plant/MACHINE/W-MH1/J2:face.33"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.34",
+      "plant/MACHINE/W-MH1/J2:face.34"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.35",
+      "plant/MACHINE/W-MH1/J2:face.35"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.36",
+      "plant/MACHINE/W-MH1/J2:face.36"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:back.37",
+      "plant/MACHINE/W-MH1/J2:face.37"
+    ],
+    [
+      "plant/MACHINE/W-MH1/J2:shell"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-F1:back.2",
+      "plant/MACHINE/W-MH1/P-F1:face.2"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-F1:back.PE",
+      "plant/MACHINE/W-MH1/P-F1:face.PE"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-PT11:back.2",
+      "plant/MACHINE/W-MH1/P-PT11:face.2"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-PT11:back.4",
+      "plant/MACHINE/W-MH1/P-PT11:face.4"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-PT1:back.2",
+      "plant/MACHINE/W-MH1/P-PT1:face.2"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-PT1:back.4",
+      "plant/MACHINE/W-MH1/P-PT1:face.4"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-YV1:back.C",
+      "plant/MACHINE/W-MH1/P-YV1:face.C"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-YV1:back.F",
+      "plant/MACHINE/W-MH1/P-YV1:face.F"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-YV2:back.C",
+      "plant/MACHINE/W-MH1/P-YV2:face.C"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-YV2:back.F",
+      "plant/MACHINE/W-MH1/P-YV2:face.F"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-ZT1:back.3",
+      "plant/MACHINE/W-MH1/P-ZT1:face.3"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-ZT1:back.4",
+      "plant/MACHINE/W-MH1/P-ZT1:face.4"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-ZT3:back.4",
+      "plant/MACHINE/W-MH1/P-ZT3:face.4"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P-ZT3:back.5",
+      "plant/MACHINE/W-MH1/P-ZT3:face.5"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.10",
+      "plant/MACHINE/W-MH1/P3:face.10"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.11",
+      "plant/MACHINE/W-MH1/P3:face.11"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.12",
+      "plant/MACHINE/W-MH1/P3:face.12"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.13",
+      "plant/MACHINE/W-MH1/P3:face.13"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.14",
+      "plant/MACHINE/W-MH1/P3:face.14"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.15",
+      "plant/MACHINE/W-MH1/P3:face.15"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.16",
+      "plant/MACHINE/W-MH1/P3:face.16"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.17",
+      "plant/MACHINE/W-MH1/P3:face.17"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.18",
+      "plant/MACHINE/W-MH1/P3:face.18"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.19",
+      "plant/MACHINE/W-MH1/P3:face.19"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.20",
+      "plant/MACHINE/W-MH1/P3:face.20"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.21",
+      "plant/MACHINE/W-MH1/P3:face.21"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:back.22",
+      "plant/MACHINE/W-MH1/P3:face.22"
+    ],
+    [
+      "plant/MACHINE/W-MH1/P3:shell"
+    ],
+    [
+      "plant/MAINS:N"
+    ],
+    [
+      "plant/W-T1/P10:back.N",
+      "plant/W-T1/P10:face.N"
+    ],
+    [
+      "plant/W-T1/P10:back.P",
+      "plant/W-T1/P10:face.P"
+    ],
+    [
+      "plant/W-T1/P10:back.R",
+      "plant/W-T1/P10:face.R"
+    ],
+    [
+      "plant/W-T1/P10:back.S",
+      "plant/W-T1/P10:face.S"
+    ],
+    [
+      "plant/W-T1/P10:back.T",
+      "plant/W-T1/P10:face.T"
+    ],
+    [
+      "plant/W-T1/P10:back.U",
+      "plant/W-T1/P10:face.U"
+    ],
+    [
+      "plant/W-T1/P10:back.V",
+      "plant/W-T1/P10:face.V"
+    ],
+    [
+      "plant/W-T1/P10:shell"
+    ],
+    [
+      "plant/W-T1/P11:back.29",
+      "plant/W-T1/P11:face.29"
+    ],
+    [
+      "plant/W-T1/P11:back.30",
+      "plant/W-T1/P11:face.30"
+    ],
+    [
+      "plant/W-T1/P11:back.31",
+      "plant/W-T1/P11:face.31"
+    ],
+    [
+      "plant/W-T1/P11:back.32",
+      "plant/W-T1/P11:face.32"
+    ],
+    [
+      "plant/W-T1/P11:back.33",
+      "plant/W-T1/P11:face.33"
+    ],
+    [
+      "plant/W-T1/P11:back.34",
+      "plant/W-T1/P11:face.34"
+    ],
+    [
+      "plant/W-T1/P11:back.35",
+      "plant/W-T1/P11:face.35"
+    ],
+    [
+      "plant/W-T1/P11:back.36",
+      "plant/W-T1/P11:face.36"
+    ],
+    [
+      "plant/W-T1/P11:back.37",
+      "plant/W-T1/P11:face.37"
+    ],
+    [
+      "plant/W-T1/P11:shell"
+    ],
+    [
+      "plant/W-T1/P1:back.N",
+      "plant/W-T1/P1:face.N"
+    ],
+    [
+      "plant/W-T1/P1:back.P",
+      "plant/W-T1/P1:face.P"
+    ],
+    [
+      "plant/W-T1/P1:back.R",
+      "plant/W-T1/P1:face.R"
+    ],
+    [
+      "plant/W-T1/P1:back.S",
+      "plant/W-T1/P1:face.S"
+    ],
+    [
+      "plant/W-T1/P1:back.T",
+      "plant/W-T1/P1:face.T"
+    ],
+    [
+      "plant/W-T1/P1:back.U",
+      "plant/W-T1/P1:face.U"
+    ],
+    [
+      "plant/W-T1/P1:back.V",
+      "plant/W-T1/P1:face.V"
+    ],
+    [
+      "plant/W-T1/P1:shell"
+    ],
+    [
+      "plant/W-T1/P2:back.29",
+      "plant/W-T1/P2:face.29"
+    ],
+    [
+      "plant/W-T1/P2:back.30",
+      "plant/W-T1/P2:face.30"
+    ],
+    [
+      "plant/W-T1/P2:back.31",
+      "plant/W-T1/P2:face.31"
+    ],
+    [
+      "plant/W-T1/P2:back.32",
+      "plant/W-T1/P2:face.32"
+    ],
+    [
+      "plant/W-T1/P2:back.33",
+      "plant/W-T1/P2:face.33"
+    ],
+    [
+      "plant/W-T1/P2:back.34",
+      "plant/W-T1/P2:face.34"
+    ],
+    [
+      "plant/W-T1/P2:back.35",
+      "plant/W-T1/P2:face.35"
+    ],
+    [
+      "plant/W-T1/P2:back.36",
+      "plant/W-T1/P2:face.36"
+    ],
+    [
+      "plant/W-T1/P2:back.37",
+      "plant/W-T1/P2:face.37"
+    ],
+    [
+      "plant/W-T1/P2:shell"
+    ]
+  ]
+}

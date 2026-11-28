@@ -1,0 +1,8 @@
+{
+  "fluidic": {
+    "direction": "right",
+    "chains": [
+      ["TK-1", "P-1", "MB-1", "CV-1", "MF-1", "F-1"]
+    ]
+  }
+}

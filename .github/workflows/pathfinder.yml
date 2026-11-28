@@ -48,5 +48,13 @@ jobs:
           for document in connections cutlist bom findings terminations labels; do
             cargo +stable run --locked -p pf-cli -- $document ../out/methalox/design.json > ../out/methalox/$document.json
           done
+      - name: Build the hydraulic arm and its documents
+        run: |
+          cargo +stable run --locked -p pf-cli -- check ../examples/hydraulic-arm/plant.star
+          cargo +stable run --locked -p pf-cli -- build ../examples/hydraulic-arm/plant.star -o ../out/hydraulic-arm
+          for document in connections cutlist bom findings terminations labels cables; do
+            cargo +stable run --locked -p pf-cli -- $document ../out/hydraulic-arm/design.json > ../out/hydraulic-arm/$document.json
+          done
+          cargo +stable run --locked -p pf-cli -- sim build ../examples/hydraulic-arm/plant.star -o ../out/hydraulic-arm/sim
       - name: Build explicit-panel
         run: cargo +stable run --locked -p pf-cli -- build ../examples/explicit-panel/cabinet.star -o ../out/explicit-panel

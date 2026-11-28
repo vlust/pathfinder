@@ -5,8 +5,9 @@ use std::path::Path;
 use pf_aspects::mates;
 use pf_ir::InstanceKind;
 
-const EXAMPLES: [&str; 11] = [
+const EXAMPLES: [&str; 12] = [
     "methalox/plant.star",
+    "hydraulic-arm/plant.star",
     "stand-1/plant.star",
     "stand-1-configurable/plant.star",
     "cabinet-io/plant.star",
@@ -131,7 +132,7 @@ fn a_fuse_joins_nothing_so_the_supply_and_the_fused_rail_are_two_nodes() {
 
 /// The projects whose sheets name nothing in a string: every string a call
 /// is given there is a name being given, a purpose or a tag.
-const NO_NAMES_IN_STRINGS: [&str; 2] = ["explicit-panel", "methalox"];
+const NO_NAMES_IN_STRINGS: [&str; 3] = ["explicit-panel", "methalox", "hydraulic-arm"];
 
 /// Where a string literal stands in a call: as the keyword argument it
 /// is, as the first positional argument, or elsewhere.
@@ -262,6 +263,11 @@ fn a_sheet_names_nothing_in_a_string() {
             // the plant's path, and its own evaluator resolves every one at
             // its line before anything runs.
             if source.contains("\nexperiment(") {
+                continue;
+            }
+            // Nor is a control file: its loops name signals by tag, and the
+            // same evaluator resolves each against the compiled bus.
+            if source.contains("\nloop(") {
                 continue;
             }
             for (line, text, stands) in strings(&source) {
