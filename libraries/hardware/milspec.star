@@ -10,10 +10,19 @@ the pages linked from each type state them.
 - M27500-22SB2T23: two M22759/32 22 AWG conductors, a tinned copper braid
   at 85 % coverage, an XL-ETFE jacket, 0.128 in max O.D. (Allied Wire &
   Cable; its conductors' 0.045 in max O.D. is that page's for M22759/32-22).
-  Its conductor colours are MIL-DTL-27500H 3.4.1 and table III B,
-  the preferred method: white with a red stripe, then white with a blue
-  stripe. It has no drain wire: its screen is terminated on a backshell, or
-  left free.
+  It has no drain wire: its screen is terminated on a backshell, or left
+  free.
+- The other M27500 cables: 2, 3 and 4 conductors of 20 AWG, 3 of 22 AWG,
+  each M22759/32, tinned copper braid at 85 %, white XL-ETFE jacket, 600
+  V, 150 °C (Allied Wire & Cable). Only the 2-conductor pages state a
+  maximum O.D.; the others' is not stated, so their diameter is left out.
+- The conductor colours of every M27500 here are MIL-DTL-27500H 1.2.1.1
+  and table III A: the "-" after M27500 is "the preferred identification
+  method using Table III A" (3.4.1: white insulation with coloured spiral
+  stripes), whose wires are 1 white, 2 blue, 3 orange, 4 green, each a
+  stripe on white but the first. Table III B (red, blue, yellow, green) is
+  the "F" code's. The scanned table is page 16 of
+  https://everyspec.com/MIL-SPECS/MIL-SPECS-MIL-DTL/MIL-DTL-27500H_6247/.
 - M81824/1 environment resistant in-line crimp splices: dash 1 for 26 to
   20 AWG, dash 2 for 20 to 16 AWG, as the SAE AS81824/1 cross references
   of Sumitomo and TE (D-436) state.
@@ -82,16 +91,16 @@ _M27500 = _AWC + "m27500-22sb2t23"
 
 """M27500-22SB2T23: a screened pair of 22 AWG XL-ETFE conductors, tinned
 copper braid, white XL-ETFE jacket, 3.25 mm max O.D. (0.128 in). Conductor 1
-is white with a red stripe and conductor 2 white with a blue stripe; aS
-and bS are the screen's two ends."""
+is white and conductor 2 white with a blue stripe (MIL-DTL-27500H table
+III A); aS and bS are the screen's two ends."""
 M27500_22SB2T23 = CableType("milspec.M27500_22SB2T23",
-    conductors = {"1": Conductor("WHRD", awg(22), insulation = mm(1.14), stranding = "stranded"),
+    conductors = {"1": Conductor("WH", awg(22), insulation = mm(1.14), stranding = "stranded"),
                   "2": Conductor("WHBU", awg(22), insulation = mm(1.14), stranding = "stranded")},
     pairs = {"P1": ["1", "2"]},
     screens = {"S": {"encloses": ["1", "2"], "layers": ["braid"]}},
     jacket = "XL-ETFE", diameter = mm(3.25),
     part = {"standard": "NEMA WC 27500", "mpn": "M27500-22SB2T23", "shield": "tinned copper braid, 85 %",
-            "colour_code": "MIL-DTL-27500H table III B"},
+            "colour_code": "MIL-DTL-27500H table III A"},
     datasheet = _M27500,
     doc = """A screened, jacketed pair of 22 AWG XL-ETFE conductors, 600 V, 150 °C.
 
@@ -99,6 +108,47 @@ M27500_22SB2T23 = CableType("milspec.M27500_22SB2T23",
     Wire & Cable's page for it); the cable's maximum O.D. is 0.128 in. It
     has no drain wire.
     """)
+
+# MIL-DTL-27500H table III A, the preferred method: wire 1 white, then
+# white with a blue, an orange, a green stripe.
+_TABLE_III_A = ["WH", "WHBU", "WHOG", "WHGN"]
+# The finished diameter of each M22759/32 conductor, Allied Wire & Cable's
+# pages for M22759/32-22 (0.045 in) and -20 (0.052 in) max O.D.
+_M22759_32 = {22: ("19/34", 1.14), 20: ("19/32", 1.32)}
+
+def _m27500(gauge, count, diameter):
+    stranding, od = _M22759_32[gauge]
+    mpn = "M27500-%dSB%dT23" % (gauge, count)
+    url = _AWC + mpn.lower()
+    ids = [str(n + 1) for n in range(count)]
+    return CableType("milspec.M27500_%dSB%dT23" % (gauge, count),
+        conductors = {i: Conductor(_TABLE_III_A[n], awg(gauge), insulation = mm(od), stranding = "stranded")
+                      for n, i in enumerate(ids)},
+        screens = {"S": {"encloses": ids, "layers": ["braid"]}},
+        jacket = "XL-ETFE", diameter = diameter,
+        part = {"standard": "NEMA WC 27500", "mpn": mpn, "shield": "tinned copper braid, 85 %",
+                "conductor": "M22759/32-%d, %s" % (gauge, stranding), "colour_code": "MIL-DTL-27500H table III A"} |
+               ({} if diameter != None else {"diameter": "not stated by the page"}),
+        datasheet = url,
+        doc = """%d screened %d AWG XL-ETFE conductors, tinned copper braid, white XL-ETFE jacket, 600 V, 150 °C.
+
+        Each conductor is M22759/32-%d, %s, %s mm max O.D. Coloured by
+        MIL-DTL-27500H table III A: %s. %s It has no drain wire.
+        """ % (count, gauge, gauge, stranding, od, ", ".join(["%s %s" % (i, _TABLE_III_A[n]) for n, i in enumerate(ids)]),
+               ("Max O.D. %s mm." % diameter.value) if diameter != None else "The page states no max O.D."))
+
+"""M27500-22SB3T23: three screened 22 AWG conductors, white, white-blue,
+white-orange; the page states no max O.D."""
+M27500_22SB3T23 = _m27500(22, 3, None)
+"""M27500-20SB2T23: a screened pair of 20 AWG conductors, white and
+white-blue, 3.61 mm max O.D. (0.142 in)."""
+M27500_20SB2T23 = _m27500(20, 2, mm(3.61))
+"""M27500-20SB3T23: three screened 20 AWG conductors; the page states no
+max O.D."""
+M27500_20SB3T23 = _m27500(20, 3, None)
+"""M27500-20SB4T23: four screened 20 AWG conductors; the page states no
+max O.D."""
+M27500_20SB4T23 = _m27500(20, 4, None)
 
 def _splice(dash, sides, gauge, url):
     names = {"a": "A", "b": "B1", "c": "B2"} if sides == 3 else {"a": "A", "b": "B"}

@@ -39,7 +39,7 @@ fn a_harness_prints_its_cut_list_its_termination_tables_its_labels_and_its_bill(
     let a = &p1["rows"][0];
     assert_eq!(
         (a["conductor"].as_str(), a["colour"].as_str()),
-        (Some("W1/1"), Some("WHRD"))
+        (Some("W1/1"), Some("WH"))
     );
     assert_eq!(a["gauge"]["value"], 22.0);
     assert_eq!(a["parts"][0]["mpn"], "M39029/56-351");
