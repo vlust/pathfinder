@@ -36,3 +36,15 @@ OLFLEX_CLASSIC_110_CY_4G1_5 = CableType("lapp.OLFLEX_CLASSIC_110_CY_4G1_5",
     converter cable; the drive's manual allows a screened motor cable up to
     150 m.
     """)
+
+_SKINTOP = "https://www.lapp.com/en/at/skintop-ms-sc-m/skintop-ms-sc-m/p/53112630"
+
+"""SKINTOP MS-SC-M 20x1.5, 53112630: EMC cable gland, M20, 7 to 13 mm, with
+a contact spring on the cable's braid."""
+SKINTOP_MS_SC_M20 = Part(kind = "cable-gland", manufacturer = "Lapp", mpn = "53112630",
+    designation = "SKINTOP MS-SC-M 20x1,5", thread = "M20 x 1.5", cable = (mm(7), mm(13)),
+    screen = "integrated contact spring on the copper braid", material = "nickel-plated brass",
+    protection = "IP68 (10 bar, 30 min), IP69", spanner = mm(24),
+    # The front is drawn as the spanner size across flats: the page states no
+    # size across corners.
+    front = (mm(24), mm(24)), datasheet = _SKINTOP)

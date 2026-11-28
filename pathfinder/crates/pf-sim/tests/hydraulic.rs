@@ -193,7 +193,7 @@ fn operate(depth: Electrical, name: &str) -> (f64, Vec<Vec<f64>>) {
         "{what}: ZT-1 reads {zt1} mm of {s2} m"
     );
     let zt3 = plant.get("sig/ZT-3.actual");
-    let geometry = boom_angle(s2 + 0.8).to_degrees();
+    let geometry = boom_angle(s2 + 0.95).to_degrees();
     assert!(
         (zt3 - geometry).abs() < 0.2,
         "{what}: ZT-3 reads {zt3} deg, the triangle says {geometry}"
@@ -293,9 +293,9 @@ fn a_run_states_the_pose_by_a_joint_angle_or_a_stroke() {
     let out = compiled_with(Electrical::Off, &[], &[("ZT-1", "s", 0.2)]).model;
     let phi = modifier(&out, "BOOM_mech", "phi0");
     assert!(
-        (phi - boom_angle(1.0)).abs() < 1e-6,
+        (phi - boom_angle(1.15)).abs() < 1e-6,
         "{phi} against {}",
-        boom_angle(1.0)
+        boom_angle(1.15)
     );
     // Both at once cannot hold.
     let both = compile(
@@ -334,7 +334,7 @@ fn an_experiment_starts_the_arm_at_a_joint_angle_or_a_stroke() {
     );
     let out = prepare("truth(\"C-1\").s: mm(200)").unwrap();
     let phi = modifier(&out.compiled.model, "BOOM_mech", "phi0");
-    assert!((phi - boom_angle(1.0)).abs() < 1e-6);
+    assert!((phi - boom_angle(1.15)).abs() < 1e-6);
     let pose = &out.compiled.report.pose;
     assert!(pose
         .iter()
@@ -389,5 +389,6 @@ fn the_view_draws_the_mechanism_and_the_report_says_what_is_traced_and_left_out(
     assert!(report.leaves_out.iter().any(
         |l| l.of == "PF.Mechanical.LinearActuator" && l.instances == ["plant/C-1", "plant/C-2"]
     ));
-    assert_eq!(report.pose.len(), 4);
+    // Four coordinates, and the two chambers whose pressure holds the pose.
+    assert_eq!(report.pose.len(), 6);
 }

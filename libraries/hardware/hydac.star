@@ -5,8 +5,8 @@ the standard way a power unit tells its controller to change the element;
 the Hydac RFM is a mainstream one whose sheet gives the indicator's
 switching pressure and electrical data. Read 28 Nov 2026.
 """
-load("@pf/sim.star", "Behaviour", "Model", "Status", "from_medium", "lpm")
-load("@pf/components.star", "ComponentType", "Pin", "Pins", "Port")
+load("@pf/sim.star", "Behaviour", "Model", "Status", "attribute", "from_medium", "lpm")
+load("@pf/components.star", "Attribute", "ComponentType", "Pin", "Pins", "Port")
 load("@pf/specs.star", "Mating", "face_id")
 load("@pf/symbols.star", "ContactNO", "FilterWithIndicator")
 load("@hardware/interfaces.star", "DigitalIn24V")
@@ -73,4 +73,68 @@ RFM_ON_75_V_C_10_C1 = ComponentType("hydac.RFM-ON-75-V-C-10-C1.X",
     open is read off the sheet's symbol, not stated in its text: 1 the
     common, 2 closed at rest, 3 closed when clogged. Filter rated 10 bar,
     7 bar with the indicator.
+    """)
+
+# --- Accumulators ---------------------------------------------------------------------
+
+_SBO = "https://www.hydac.com/shop/media/catalog/crossbase/PRD_DOC_PRO/PRD_DOC_PRO_3100-00001__SEN__AIN__V30.pdf"
+_SBO_MANUAL = "https://www.hydac.com/shop/media/catalog/crossbase/PRD_DOC_BUW/PRD_DOC_BUW_3100-BA-00001__SEUR15__AIN__V17.pdf"
+_SAF = "https://hydac.com/shop/media/catalog/crossbase/PRD_DOC_BPR/PRD_DOC_BPR_3551-00001__SEN__AIN__V26.pdf"
+
+# What a model needs, data sheet EN 3.100.30/05.24 and the operating
+# instructions INT 3.100.BA14/04.26: nominal volume 0.75 l, "the effective
+# gas volume corresponds to the nominal volume" (§4.1.4); 210 bar in carbon
+# steel; p2 : p0 at most 8 : 1; precharge p0 <= 0.9 p1, p1 the least
+# operating pressure, stated on order at 20 °C; nitrogen. Not stated: a
+# polytropic exponent (the sheets refer to catalogue 3.000, not read), so a
+# model's is assumed.
+"""SBO210-0.75E1/112U-210AK, 3041933: diaphragm accumulator, 0.75 l, 210
+bar, G 1/2, rechargeable, precharged to the order's p0."""
+SBO210_075E1 = ComponentType("hydac.SBO210-0.75E1_112U-210AK",
+    ports = {"port": Port("port", doc = "fluid port, G 1/2 female (form AK)")},
+    attributes = {"precharge": Attribute(bar, required = True,
+        doc = "nitrogen precharge p0 at 20 °C, gauge, stated on order: at most 0.9 times the least operating pressure")},
+    # Its port screws onto a safety block or a manifold.
+    construction = ["port"],
+    # The gas's exponent is not stated: 1.4, adiabatic, for the quick
+    # cycles a pressure loop runs, assumed. The precharge is gauge on the
+    # order and absolute in the model.
+    model = Model(fluidic = Behaviour("PF.Fluid.Accumulator", ports = {"port": "port"},
+        params = {"V0": 0.75e-3, "p0": attribute("precharge", plus = bar(1.01325)), "n": 1.4,
+                  "K": from_medium("K"), "rho": from_medium("rho")},
+        show = {"pressure": "p", "level": "V_oil"})),
+    part = Part(kind = "accumulator", manufacturer = "HYDAC", mpn = "3041933",
+        designation = "SBO210-0.75E1/112U-210AK", volume = "0.75 l", max_pressure = bar(210),
+        pressure_ratio = "8 : 1", port_thread = "G 1/2", diameter = mm(121), weight = "2.8 kg",
+        gas = "nitrogen, class 2.8", datasheet = _SBO),
+    part_attributes = {"precharge": "precharge"},
+    datasheet = _SBO,
+    doc = """Diaphragm accumulator, 0.75 l, 210 bar, NBR diaphragm, carbon steel, G 1/2, rechargeable.
+
+    Precharged with nitrogen to the p0 its order states, at most 0.9 times
+    the least operating pressure; it holds oil between that and 210 bar,
+    at most eight times p0. Its operating instructions ask for a shut-off,
+    a type-tested relief and a release valve between it and the system:
+    HYDAC's safety block SAF.
+    """)
+
+# The safety block, data sheet EN 3551.25/05.24 pages 1 to 7 and 19: a
+# block with a DB12 relief valve (TÜV-set), a main shut-off and a manual
+# release valve, up to 400 bar; SAF10M12T150A sets its relief at 150 bar;
+# the accumulator screws on with adapter S30, G 1/2 A, 369485. 4.2 kg.
+"""SAF10M12T150A, 2121345: safety and shut-off block for an accumulator,
+relief set to 150 bar."""
+SAF10M12T150A = ComponentType("hydac.SAF10M12T150A",
+    ports = {"P": Port("P", doc = "to the system"), "A": Port("A", doc = "the accumulator, on adapter S30 G 1/2 A")},
+    nets = [["P", "A"]],
+    construction = ["P", "A"],
+    part = Part(kind = "accumulator-safety-block", manufacturer = "HYDAC", mpn = "2121345",
+        designation = "SAF10M12T150A", relief = bar(150), max_pressure = bar(400),
+        adapter = "S30 G 1/2 A, 369485", weight = "4.2 kg", datasheet = _SAF),
+    datasheet = _SAF,
+    doc = """Safety and shut-off block for an accumulator: relief at 150 bar, a main shut-off, a manual release.
+
+    Its shut-off is open in operation, and so the block is the passage its
+    net states; its relief, set above the system's working pressure, and
+    its release valve are not simulated: a run that needs them states them.
     """)

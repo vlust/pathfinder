@@ -32,7 +32,8 @@ not, the type says so.
 """
 load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins", "Port")
 load("@pf/sim.star", "Behaviour", "Command", "Measure", "Model", "V", "attribute", "from_medium", "lpm", "s")
-load("@pf/specs.star", "Landing", "Mating", "face_id")
+load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
+load("@pf/terminations.star", "Bare")
 load("@pf/symbols.star", "CheckValve", "Cylinder", "LoopSource3", "ProportionalValve43", "Pump", "ReliefValve")
 load("@hardware/interfaces.star", "AnalogOut10V", "Sensor420")
 
@@ -112,12 +113,13 @@ R4WREE6_E16 = ComponentType("rexroth.4WREE6E16-2X_G24K31_A1V",
     ports = {"P": Port("P", doc = "pressure, at most 315 bar"), "A": Port("A", doc = "consumer A, at most 315 bar"),
              "B": Port("B", doc = "consumer B, at most 315 bar"), "T": Port("T", doc = "tank, at most 210 bar")},
     mating = _VALVE_FACE["mating"],
+    # Its four ports are the ISO 4401-03 face it is bolted on a subplate or a
+    # manifold by: joined by mounting, with no pipe.
+    construction = ["P", "T", "A", "B"],
     symbol = {"fluidic": ProportionalValve43},
     # RE 29061's numbers, above; what it does not state is assumed here and
     # says so. The rated flow is per land at half the valve's 10 bar. The
     # time constant is a third of the 0 to 100 % step read off the curve.
-    # The electrical side is its command input only: the amplifier's 24 V
-    # draw is not stated as a number, so no load stands for it.
     model = Model(
         fluidic = Behaviour("PF.Fluid.ProportionalValve43", ports = {"P": "P", "T": "T", "A": "A", "B": "B"},
             params = {"Q_nom": lpm(16), "dp_nom": bar(5), "tau": s(0.01),
@@ -126,9 +128,13 @@ R4WREE6_E16 = ComponentType("rexroth.4WREE6E16-2X_G24K31_A1V",
                       "overlap": 0.05, "Q_leak": lpm(0.1), "p_leak": bar(100),
                       "rho": from_medium("rho")},
             inputs = ["command"], show = {"spool": "x"}),
-        electrical = Behaviour("PF.Electrical.CommandInput", ports = {"p": "face.D", "n": "face.E"},
-            # Re > 50 kOhm: the bound the sheet states, taken as the value.
-            params = {"R_in": 50e3, "v_lo": V(-10), "v_hi": V(10), "lo": -1, "hi": 1},
+        # The amplifier: its command input, Re > 50 kOhm (the bound the sheet
+        # states, taken as the value), commanding only while its 24 V is
+        # up, from 19.4 V, the sheet's least supply voltage. Its own draw is
+        # not stated (Imax < 2 A is the coil's bound): assumed 0.5 A.
+        electrical = Behaviour("PF.Electrical.ValveAmplifier",
+            ports = {"p": "face.D", "n": "face.E", "sup": "face.A", "zero": "face.B"},
+            params = {"R_in": 50e3, "v_lo": V(-10), "v_hi": V(10), "lo": -1, "hi": 1, "v_on": V(19.4)},
             outputs = ["command"]),
         circuits = {"command": Command("command", lo = -1, hi = 1)}),
     part = Part(kind = "proportional-directional-valve", manufacturer = "Bosch Rexroth",
@@ -157,6 +163,7 @@ R4WREE6_E16 = ComponentType("rexroth.4WREE6E16-2X_G24K31_A1V",
     """)
 
 _PLUG = _product("plug-in-connector-r900021267")
+_RE08006 = "https://files.salhydro.fi/files/products/79590/Rexroth_7PZ31M_R900223890.pdf"
 """R900021267: the plastic mating connector of the 4WREE's 6+PE plug,
 DIN EN 175201-804, Pg11 cable gland."""
 R900021267 = ComponentType("rexroth.R900021267",
@@ -164,19 +171,24 @@ R900021267 = ComponentType("rexroth.R900021267",
            {"back" + c: "back." + c for c in _CONTACTS},
     nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _CONTACTS],
     mating = _en175201_face("plug", "female", _4WREE + " page 9")["mating"],
-    # No page read says how a conductor is terminated in it.
-    landing = {"back" + c: Landing(source = _4WREE + " page 9 names the part; no page read states its terminations")
-               for c in _CONTACTS},
+    # RE 08006 (04.12), page 16, as a distributor hosts it: soldered joints,
+    # 0.5 to 1.5 mm², a Pg11 gland for 6.5 to 11 mm cable.
+    # The AWG sizes within 0.5 to 1.5 mm², our arithmetic: 20 (0.52 mm²) to
+    # 16 (1.31 mm²).
+    landing = {"back" + c: Landing(gauge = [(mm2(0.5), mm2(1.5)), (awg(20), awg(16))], insulation = UNLIMITED,
+        forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "stranded"), Form(Bare, stranding = "fine")],
+        source = _RE08006 + " page 16: soldered joint, 0.5 to 1.5 mm²") for c in _CONTACTS},
     part = Part(kind = "connector", manufacturer = "Bosch Rexroth", mpn = "R900021267",
         designation = "PLUG-IN CONNECTOR 7P Z31 BF6-3PG11KSPEZ", family = EN175201_804, material = "plastic",
+        termination = "solder, 0.5 to 1.5 mm2", cable = (mm(6.5), mm(11)), rating = "24 V, 3 A, IP67",
         datasheet = _4WREE),
     datasheet = _4WREE,
     doc = """Mating connector for a valve's 6+PE plug to DIN EN 175201-804, plastic, Pg11 gland.
 
     RE 29061 names it as the plastic version (R900223890 is the metal one,
     R900217845 the angled one). Each contact passes straight through from
-    the face to the back. No page read states how a conductor ends in it, so
-    a sheet states the termination, or a finding says nothing does.
+    the face to the back, where a conductor of 0.5 to 1.5 mm² is soldered
+    (RE 08006, page 16); its Pg11 gland takes a cable of 6.5 to 11 mm.
     """)
 
 # --- Relief valve ------------------------------------------------------------------
@@ -201,6 +213,8 @@ def _dbds(rating, mpn):
             designation = "DBDS 6 G1X/%d" % rating, size = "NG6", port_thread = "G 1/4 ISO 228-1",
             rating = bar(rating), max_flow = "50 l/min", weight = "1.5 kg", datasheet = _DBDS),
         part_attributes = {"setting": "setting"},
+        # Its inlet thread may be screwed straight into a block's port.
+        construction = ["P"],
         symbol = ReliefValve,
         # The setting is the instance's; 50 l/min the product page's
         # maximum flow. The pressure rise over it is a graph only: assumed.
@@ -237,6 +251,8 @@ def _check(size, mpn, thread, flow):
         part = Part(kind = "check-valve", manufacturer = "Bosch Rexroth", mpn = mpn,
             designation = "S%dA05-1X/450J3" % size, size = "NG%d" % size, cracking = bar(0.5),
             max_pressure = bar(450), max_flow = flow, port_thread = thread, datasheet = _S),
+        # Its inlet thread may be screwed straight into a block's port.
+        construction = ["in"],
         symbol = CheckValve,
         # Cracking 0.5 bar and the maximum flow are stated; the drop over
         # cracking at that flow is a graph only, assumed 3 bar. "Leak-free"
@@ -319,9 +335,14 @@ _CDH1 = _media("7ebcaa34-0216-4393-8091-850530916e83")
 # the weight with and without the measuring system at zero stroke and per
 # 100 mm, and the measuring system's longest stroke.
 _BORES = {
-    (50, 28): {"A1": 19.63, "A3": 13.47, "port": "G 1/2", "v_max": "0.20 m/s", "rod_thread": "M22x1.5",
+    # XO of MP5 at zero stroke (CDH1 page 21, CSH1 page 33: longer by the
+    # measuring system) plus CH of the swivel head CGAK 22 or 28 (page 61):
+    # 265 + 60 and 430 + 60; 302 + 70 and 480 + 70.
+    (50, 28): {"xo_cdh1": mm(325), "xo_csh1": mm(490),
+               "A1": 19.63, "A3": 13.47, "port": "G 1/2", "v_max": "0.20 m/s", "rod_thread": "M22x1.5",
                "bolt": mm(30), "weight": ("10 kg", "16.5 kg", "1.2 kg"), "sensor_stroke": mm(1000)},
-    (63, 36): {"A1": 31.17, "A3": 20.99, "port": "G 3/4", "v_max": "0.28 m/s", "rod_thread": "M28x1.5",
+    (63, 36): {"xo_cdh1": mm(372), "xo_csh1": mm(550),
+               "A1": 31.17, "A3": 20.99, "port": "G 3/4", "v_max": "0.28 m/s", "rod_thread": "M28x1.5",
                "bolt": mm(35), "weight": ("16 kg", "25.5 kg", "2.1 kg"), "sensor_stroke": mm(2000)},
 }
 
@@ -370,8 +391,10 @@ def _cylinder(series, bore, rod):
                  "symbol": {"fluidic": Cylinder, "electrical": LoopSource3(supply = "face.5", zero = "face.6", signal = "face.1")}}
     # The fluid side is the bore and rod and the instance's stroke; the oil
     # the line's medium. The mechanical side is the force between the eyes,
-    # its eye-to-eye length retracted the instance's: RE 17332 states it per
-    # mounting and rod end (XC plus the swivel head), which was not read.
+    # its eye-to-eye length retracted XO (clevis bolt to the rod's thread
+    # shoulder, "including stroke length", MP5 table page 21 for CDH1, page
+    # 33 for CSH1) plus the swivel head's CH (bolt to its thread face, page
+    # 61): our sum, the sheet states the two apart.
     # Friction is not stated as a number: the class's defaults, assumed.
     # Dead volumes are not stated: the class's defaults, assumed.
     behaviours = {
@@ -380,7 +403,8 @@ def _cylinder(series, bore, rod):
                       "K": from_medium("K"), "rho": from_medium("rho")},
             inputs = ["s", "v"], outputs = ["F"], show = {"force": "F", "pressure": "pA"}),
         "mechanical": Behaviour("PF.Mechanical.LinearActuator", ports = {"a": "cap", "b": "rod"},
-            params = {"L_retracted": attribute("retracted"), "stroke": attribute("stroke")},
+            params = {"L_retracted": attribute("stroke", plus = d["xo_csh1" if sensed else "xo_cdh1"]),
+                      "stroke": attribute("stroke")},
             inputs = ["F"], outputs = ["s", "v"], show = {"stroke": "s", "speed": "v"}),
     }
     circuits = {}
@@ -402,9 +426,7 @@ def _cylinder(series, bore, rod):
                  "B": Port("B", doc = "rod side, %s; oil here retracts it over %s cm²" % (d["port"], d["A3"]))},
         attributes = {"stroke": Attribute(mm, required = True,
             doc = "the stroke ordered, up to 2000 mm%s" % (
-                (", %s mm with the measuring system" % d["sensor_stroke"].value) if sensed else "")),
-            "retracted": Attribute(mm, doc = "eye-to-eye length retracted, clevis bolt to swivel head bolt: " +
-                "RE 17332 states it per mounting as XC plus the swivel head; not read here, so a simulation needs the instance's")},
+                (", %s mm with the measuring system" % d["sensor_stroke"].value) if sensed else ""))},
         part = Part(kind = "hydraulic-cylinder", manufacturer = "Bosch Rexroth", series = series,
             designation = code, standard = "ISO 6022", nominal_pressure = bar(250), bore = mm(bore), rod = mm(rod),
             piston_area = "%s cm2" % d["A1"], annulus_area = "%s cm2" % d["A3"], port_thread = d["port"],
@@ -415,6 +437,9 @@ def _cylinder(series, bore, rod):
             measuring = "magnetostrictive, 4 to 20 mA, M16 6-pole" if sensed else "none",
             datasheet = _CDH1),
         part_attributes = {"stroke": "stroke"},
+        # A fitting screwed into a line port joins it by mounting; a hose
+        # with its fitting is a pipe.
+        construction = ["A", "B"],
         datasheet = _CDH1,
         doc = """%s mill-type cylinder %d/%d, ISO 6022, 250 bar, clevis at the base, swivel head on the rod%s.
 

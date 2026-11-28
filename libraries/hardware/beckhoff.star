@@ -383,6 +383,35 @@ EL9187 = _terminal("EL9187", "potential-distribution-terminal",
     front. Rated at up to 10 A.
     """)
 
+# Source: https://download.beckhoff.com/download/document/io/ethercat-terminals/el9xxx_en.pdf
+# (version 5.0.0, pages 23 to 25):
+#   point: 1 not used  2=+24 V  3=0 V  4=ground
+#          5 not used  6=+24 V  7=0 V  8=protective conductor
+#   2 and 6 are connected to each other and to the positive power contact,
+#   3 and 7 to the negative, 4 and 8 to the PE power contact (from hardware
+#   version 02). "Renewed infeed: yes": a power supply terminal's power
+#   contacts are disconnected from the terminal on its left, "marking the
+#   start of a new supply rail" (page 90). At most 10 A, 24 V DC; no E-bus
+#   current listed. 12 x 100 x 68 mm, the product page.
+EL9100 = _terminal("EL9100", "potential-supply-terminal",
+    {"p1": "2", "p2": "6", "z1": "3", "z2": "7", "pe1": "4", "pe2": "8"},
+    does = {"p1": "+24 V supply in, on the +24 V power contact", "p2": "+24 V supply in, on the +24 V power contact",
+            "z1": "0 V, on the 0 V power contact", "z2": "0 V, on the 0 V power contact",
+            "pe1": "ground, on the PE power contact", "pe2": "protective conductor, on the PE power contact"},
+    nets = [{"name": "24v", "ports": ["+24 V", "2", "6"]}, {"name": "0v", "ports": ["0 V", "3", "7"]},
+            {"name": "pe", "ports": ["PE", "4", "8"]}],
+    # Points 1 and 5 are not used and are no ports: the face draws the six
+    # that are, in their reading order.
+    order = ["2", "6", "3", "7", "4", "8"],
+    datasheet = "https://www.beckhoff.com/en-ca/products/i-o/ethercat-terminals/el-ed9xxx-system/el9100.html",
+    doc = """Potential supply terminal, 24 V DC: a new feed for the power contacts to its right.
+
+    Points 2 and 6 feed the +24 V power contact, 3 and 7 the 0 V, 4 and 8 the
+    PE; its power contacts are cut from the terminal on its left, so the
+    terminals to its right are a supply rail of their own, at up to 10 A.
+    Points 1 and 5 are not used. It draws nothing from the E-bus.
+    """)
+
 # Source: https://www.beckhoff.com/en-us/products/i-o/ethercat-terminals/el-ed9xxx-system/el9011.html
 # The page states a housing width of 5 mm. Height and depth are from
 # Beckhoff's technical drawing "EL9011 Endkappe / Bus end cover" (document

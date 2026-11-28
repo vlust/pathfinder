@@ -33,6 +33,8 @@ A10_250BAR = ComponentType("wika.A-10-250bar",
         "loop": Pins(Loop420, p = "face.1", n = "face.3", doc = "the 4 to 20 mA loop: 1 U+, 3 U-"),
     },
     ports = ["process"],
+    # Its G 1/4 A process thread is screwed into a gauge port: joined by mounting.
+    construction = ["process"],
     # Gauge, 0 to 250 bar over 4 to 20 mA; settling under 1 ms, which the
     # class's sensing volume (5 ms) is slower than: its default, assumed.
     model = Model(

@@ -1,7 +1,10 @@
 """The fixture arm's own parts: its pedestal and links, its reservoir, and
 the plain conductor and field terminal it is wired with. Geometry and
 masses are stage 1's hand-written arm (`tests/arm.rs`), so the two can be
-compared; they are a test's, not a design's.
+compared; they are a test's, not a design's. The cylinders' eye-to-eye
+lengths are not: they are RE 17332's for the parts typed (C-1 400 mm stroke,
+950 mm retracted), longer than `arm.rs` assumes, so this arm starts at a
+shorter stroke than that one.
 """
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
 load("@pf/specs.star", "Landing")

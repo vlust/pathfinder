@@ -12,7 +12,8 @@ _P1 = "https://www.eaton.com/ie/en-gb/skuPage.041097.html"
 
 # The page's terminals: M4, 1.6 Nm, "2 x (1.5 - 6) mm², solid or stranded".
 _TERMINAL = Landing(gauge = [(mm2(1.5), mm2(6))], conductors = 2, insulation = UNLIMITED,
-    forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "stranded")],
+    forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "stranded"),
+             Form(Bare, stranding = "solid", conductors = 2), Form(Bare, stranding = "stranded", conductors = 2)],
     source = _P1)
 
 # The page states no terminal markings; 1/2, 3/4 and 5/6 are the IEC

@@ -44,17 +44,28 @@ HookupWire = ConductorType("hardware.HookupWire",
     colour its convention gives the class and the policy's gauge.
     """)
 
-def hookup_wire(colour, gauge = mm2(0.5)):
+"""A conductor's stranding as a value a sheet loads, so a misspelt one is an
+unknown name at its line: solid, class 2 stranded, fine-stranded."""
+SOLID = "solid"
+STRANDED = "stranded"
+FINE = "fine"
+
+def hookup_wire(colour, gauge = mm2(0.5), stranding = FINE):
     """One generic hook-up wire in a stated colour, `hookup_wire(GNYE)`, for
     wiring inside an enclosure.
 
     A colour is a wiring convention, not a property of the product: what a
     drawing uses a colour for is the drawing's own claim. Product selection
-    remains an engineering step.
+    remains an engineering step. Fine-stranded by default, the control wire
+    that takes a ferrule; `stranding = STRANDED` is the class 2 power wire
+    a screw terminal rated for solid or stranded conductors takes bare.
     """
     code = _colour(colour)
-    return CableType("hardware.HookupWire%s%s" % (code, str(gauge.value).replace(".", "")),
-        conductors = {"1": Conductor(code, gauge, stranding = "fine")}, part = {"kind": "conductor"})
+    if stranding not in ["solid", "stranded", "fine"]:
+        fail("a hook-up wire is solid, stranded or fine")
+    suffix = "" if stranding == "fine" else stranding.capitalize()
+    return CableType("hardware.HookupWire%s%s%s" % (code, str(gauge.value).replace(".", ""), suffix),
+        conductors = {"1": Conductor(code, gauge, stranding = stranding)}, part = {"kind": "conductor"})
 
 # Three wires that differ only in what is known about them, for demonstrating
 # what a contact check can and cannot conclude. Their insulation diameters are

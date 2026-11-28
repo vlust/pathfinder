@@ -22,9 +22,11 @@ hosts, which the type says.
 - 5SY6102-7 miniature circuit breaker: Siemens data sheet of 27 Feb 2019.
 """
 load("@pf/components.star", "Attribute", "ComponentType", "Mount", "Pin", "Pins")
-load("@pf/sim.star", "Behaviour", "Command", "Drive", "Feed", "Fed", "Model", "Status", "V", "attribute", "kW")
+load("@pf/sim.star", "Behaviour", "Command", "Contact", "Drive", "Feed", "Fed", "Model", "Status", "V", "attribute", "kW",
+     "ohm")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
+load("@hardware/ferrules.star", "FERRULES")
 load("@pf/symbols.star", "ContactNC", "Motor3", "drive")
 load("@hardware/interfaces.star", "AnalogOut10V", "DigitalIn24V", "DigitalOut24V", "ThreePhase")
 
@@ -33,6 +35,11 @@ _G120C = "https://cache.industry.siemens.com/dl/files/317/109751317/att_931919/v
 _IC10 = "https://cache.industry.siemens.com/dl/files/999/109771999/att_1007826/v1/SIRIUS_IC10_chap07_English_2020_201912181335436457.pdf"
 _3SU1 = "https://cache.industry.siemens.com/dl/files/462/107542462/att_893544/v1/manual_SIRIUS_ACT_3SU1_en-US.pdf"
 _5SY = "https://www.elemon.com.ar/images/productos/hojas-de-datos/siemens/5sy6102-7.pdf"
+
+# Siemens' own data sheet generator (TED), which answers automated readers:
+# the technical data of one article number as a PDF. Read 28 Nov 2026.
+def _ted(mlfb):
+    return "https://apim.industry.siemens.cloud/ted/datasheet?format=pdf&mlfbs=%s&language=en&caller=SIOS" % mlfb
 
 def _unstated(url):
     """A terminal a conductor lands on whose connection data the page read
@@ -153,6 +160,22 @@ _USED = ["3", "4", "5", "69", "19", "20"]
 # Not stated: the input resistance of AI 0 in Ohm; the factory value of
 #   p0756; which fieldbus the article number's last letter but one selects,
 #   and so which default setting applies; minimum and maximum frequency in Hz.
+# The terminals' connection data. Control terminals, the operating
+# instructions table 4-9 page 102: solid or finely stranded 0.5 to 1.5 mm²,
+# with a non-insulated end sleeve 0.5 to 1.0 mm², two in a twin sleeve 2 x
+# 0.5 mm², stripped 8 mm; the kind of clamp is not stated. Line, motor and
+# braking resistor of FSAA and FSA, page 73: 1.0 to 2.5 mm², 0.5 Nm, on
+# plug-in screw terminals (the TED data sheets of the FSAA 6SL3210-1KE11-8UF2
+# and -1KE14-3UF2; the FSA's own sheet was not read); no strip length
+# stated. PE is an M4 screw on the housing.
+_G120C_CONTROL = Landing(gauge = [(mm2(0.5), mm2(1.5))], insulation = UNLIMITED, strip = (mm(8), mm(8)),
+    forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(1.0))]),
+             Form(Bare, stranding = "fine")],
+    source = _G120C + " table 4-9, page 102")
+_G120C_POWER = Landing(gauge = [(mm2(1.0), mm2(2.5))], insulation = UNLIMITED,
+    forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "stranded"), Form(Bare, stranding = "fine")],
+    source = _G120C + " page 73; plug-in screw terminals per " + _ted("6SL3210-1KE11-8UF2"))
+
 """6SL3210-1KE18-8UF1: SINAMICS G120C, 4 kW, 3 AC 380-480 V, frame FSA,
 without filter."""
 G120C_6SL3210_1KE18_8UF1 = ComponentType("siemens.6SL3210-1KE18-8UF1",
@@ -194,8 +217,9 @@ G120C_6SL3210_1KE18_8UF1 = ComponentType("siemens.6SL3210-1KE18-8UF1",
         circuits = {"reference": Command("ref", lo = 0, hi = 1, v_lo = V(0), v_hi = V(10)),
                     "run": Drive("run"), "ready": Status("ready"), "motor": Feed("f")}),
     nets = [{"name": "GND", "ports": ["2", "13", "28"]}],
-    landing = {m: _unstated(_G120C) for m in ["L1", "L2", "L3", "PE", "U2", "V2", "W2", "R1", "R2"] +
-               [n for n, _, _ in _CONTROL]},
+    landing = {m: _G120C_POWER for m in ["L1", "L2", "L3", "U2", "V2", "W2", "R1", "R2"]} |
+              {"PE": _unstated(_ted("6SL3210-1KE11-8UF2") + ": PE on the housing, an M4 screw; no lug is typed")} |
+              {n: _G120C_CONTROL for n, _, _ in _CONTROL},
     symbol = {"electrical": drive("g120c", ["L1", "L2", "L3"], ["U2", "V2", "W2"],
         ["R1", "R2"] + [n for n, _, _ in _CONTROL])},
     part = Part(kind = "frequency-converter", manufacturer = "Siemens", mpn = "6SL3210-1KE18-8UF1",
@@ -227,6 +251,18 @@ G120C_6SL3210_1KE18_8UF1 = ComponentType("siemens.6SL3210-1KE18-8UF1",
 # 60947-1 numbering of a three-pole main circuit, which the device carries.
 _POLES = {"L1": "1", "T1": "2", "L2": "3", "T2": "4", "L3": "5", "T3": "6"}
 
+# Its screw terminals, M3, the TED data sheet page 4 and IC 10 page 7/23: two
+# conductors each, solid or stranded 0.75 to 2.5 mm² (or two of 4 mm²),
+# finely stranded with end sleeves 0.5 to 1.5 or 0.75 to 2.5 mm²; 0.8 to 1.2
+# Nm. No strip length stated.
+_3RV2_TERMINAL = Landing(gauge = [(mm2(0.5), mm2(4))], conductors = 2, insulation = UNLIMITED,
+    forms = [Form(Bare, stranding = "solid", gauge = [(mm2(0.75), mm2(4))]),
+             Form(Bare, stranding = "stranded", gauge = [(mm2(0.75), mm2(4))]),
+             Form(Bare, stranding = "solid", conductors = 2, gauge = [(mm2(0.75), mm2(2.5))]),
+             Form(Bare, stranding = "stranded", conductors = 2, gauge = [(mm2(0.75), mm2(2.5))]),
+             Form(FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(2.5))])],
+    source = _ted("3RV2011-4AA10") + " page 4; " + _IC10 + " page 7/23")
+
 """3RV2011-4AA10: SIRIUS motor starter protector, size S00, class 10, 10 to
 16 A, screw terminals."""
 S3RV2011_4AA10 = ComponentType("siemens.3RV2011-4AA10",
@@ -236,9 +272,10 @@ S3RV2011_4AA10 = ComponentType("siemens.3RV2011-4AA10",
     part = Part(kind = "motor-starter-protector", manufacturer = "Siemens", mpn = "3RV2011-4AA10",
         series = "SIRIUS 3RV2", size = "S00", trip_class = "CLASS 10", rated_current = "16 A",
         setting_range = "10 to 16 A", instantaneous = "208 A", breaking_capacity = "55 kA at 400 V",
+        width = mm(45), height = mm(97), depth = mm(97),
         terminals = "1/2, 3/4, 5/6 by IEC 60947-1; not printed on the page read", datasheet = _IC10),
     part_attributes = {"setting": "setting"},
-    landing = {m: _unstated(_IC10) for m in _POLES.values()},
+    landing = {p: _3RV2_TERMINAL for p in _POLES.keys()},
     datasheet = _IC10,
     doc = """Motor starter protector, three poles, 16 A, overload set from 10 to 16 A, class 10.
 
@@ -247,6 +284,17 @@ S3RV2011_4AA10 = ComponentType("siemens.3RV2011-4AA10",
     state. The terminal markings are IEC 60947-1's, which the catalogue
     page does not print.
     """)
+
+# Its contact module 3SU1400-1AA10-1CA0, screw terminals, the TED data sheet
+# page 2 and the system manual page 368: two conductors each; solid 1.0 to
+# 1.5 mm² bare, 0.5 to 0.75 mm² with an end sleeve; finely stranded 0.5 to
+# 1.5 mm² with an end sleeve, 1.0 to 1.5 mm² without; stripped 7 mm.
+_3SU1_TERMINAL = Landing(gauge = [(mm2(0.5), mm2(1.5))], conductors = 2, insulation = UNLIMITED,
+    strip = (mm(7), mm(7)),
+    forms = [Form(Bare, stranding = "solid", gauge = [(mm2(1.0), mm2(1.5))]),
+             Form(FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(1.5))]),
+             Form(Bare, stranding = "fine", gauge = [(mm2(1.0), mm2(1.5))])],
+    source = _ted("3SU1400-1AA10-1CA0") + " page 2; " + _3SU1 + " page 368")
 
 """3SU1100-1HB20-1CG0: SIRIUS ACT emergency stop mushroom, 40 mm, red, plastic,
 rotate to unlatch, one NC contact, screw terminals, with its yellow backing
@@ -257,7 +305,11 @@ S3SU1100_1HB20_1CG0 = ComponentType("siemens.3SU1100-1HB20-1CG0",
             "contact": Pins(DigitalIn24V, feed = "11", sig = "12",
                 doc = "closed while the button is out; opened, and latched, when it is pressed")},
     symbol = {"electrical": ContactNC(a = "11", b = "12")},
-    landing = {m: _unstated(_3SU1) for m in ["11", "12"]},
+    landing = {p: _3SU1_TERMINAL for p in ["a", "b"]},
+    # Pressed by hand, and at rest it is closed: `closed` starts at 1, and a
+    # run presses it with `set(world("S1").closed, False)`.
+    model = Model(electrical = Behaviour("PF.Electrical.Contact", ports = {"a": "11", "b": "12"},
+        inputs = ["closed"], start = {"closed": 1}), circuits = {"contact": Contact("closed")}),
     part = Part(kind = "emergency-stop", manufacturer = "Siemens", mpn = "3SU1100-1HB20-1CG0",
         series = "SIRIUS ACT", contacts = "1 NC", rating = "Ui 500 V, Ith 10 A, DC-13 3 A at 24 V",
         hole = mm(22.3), ordered = "the article number is read from the manual's code letters", datasheet = _3SU1),
@@ -272,6 +324,16 @@ S3SU1100_1HB20_1CG0 = ComponentType("siemens.3SU1100-1HB20-1CG0",
     later design step, not in this library.
     """)
 
+# A 5SY's terminals, the TED data sheets of 5SY6102-7 and 5SY6306-7: solid
+# or stranded 0.75 to 35 mm², finely stranded with an end sleeve 0.75 to 25
+# mm², 2.5 to 3.5 Nm. No strip length stated.
+def _5sy_terminal(mlfb):
+    return Landing(gauge = [(mm2(0.75), mm2(35))], insulation = UNLIMITED,
+        forms = [Form(Bare, stranding = "solid"), Form(Bare, stranding = "stranded"),
+                 Form(FERRULES, stranding = "fine", gauge = [(mm2(0.75), mm2(25))])],
+        source = _ted(mlfb) + " page 2")
+_5SY_TERMINAL = _5sy_terminal("5SY6102-7")
+
 """5SY6102-7: miniature circuit breaker, one pole, C characteristic, 2 A."""
 S5SY6102_7 = ComponentType("siemens.5SY6102-7",
     pins = {"supply": Pin("1", doc = "line side"), "out": Pin("2", doc = "load side")},
@@ -279,7 +341,11 @@ S5SY6102_7 = ComponentType("siemens.5SY6102-7",
         characteristic = "C", rated_current = "2 A", breaking_capacity = "6 kA EN 60898, 15 kA DC IEC 60947-2",
         width = mm(18), height = mm(90), depth = mm(76),
         terminals = "1 and 2: not stated on the sheet read", datasheet = _5SY),
-    landing = {m: _unstated(_5SY) for m in ["1", "2"]},
+    landing = {p: _5SY_TERMINAL for p in ["supply", "out"]},
+    # Closed, as a simulation runs it: its resistance is not stated on the
+    # sheet read, 0.05 Ohm assumed. It does not trip.
+    model = Model(electrical = Behaviour("PF.Electrical.Fuse", ports = {"p": "1", "n": "2"},
+        params = {"R": ohm(0.05)})),
     datasheet = _5SY,
     doc = """Miniature circuit breaker, one pole, C 2 A, for AC and DC, 18 mm wide.
 
@@ -287,4 +353,27 @@ S5SY6102_7 = ComponentType("siemens.5SY6102-7",
     DC breaking capacity of 15 kA, and no rated DC voltage; the markings 1
     and 2 are not stated on it. It protects the 24 V control circuit. Its
     contact joins nothing in the design: whether it is on is a state.
+    """)
+
+_5SY3 = _ted("5SY6306-7")
+_5SY3_TERMINAL = _5sy_terminal("5SY6306-7")
+
+"""5SY6306-7: miniature circuit breaker, three poles, C characteristic, 6 A."""
+S5SY6306_7 = ComponentType("siemens.5SY6306-7",
+    pins = {"L1": Pin("1", doc = "line side, pole 1"), "T1": Pin("2", doc = "load side, pole 1"),
+            "L2": Pin("3", doc = "line side, pole 2"), "T2": Pin("4", doc = "load side, pole 2"),
+            "L3": Pin("5", doc = "line side, pole 3"), "T3": Pin("6", doc = "load side, pole 3")},
+    part = Part(kind = "circuit-breaker", manufacturer = "Siemens", mpn = "5SY6306-7", poles = 3,
+        characteristic = "C", rated_current = "6 A", breaking_capacity = "6 kA EN 60898",
+        width = mm(54), height = mm(90), depth = mm(76),
+        terminals = "1, 3, 5 line and 2, 4, 6 load, the data sheet's circuit diagram page 4", datasheet = _5SY3),
+
+    landing = {p: _5SY3_TERMINAL for p in ["L1", "T1", "L2", "T2", "L3", "T3"]},
+    datasheet = _5SY3,
+    doc = """Miniature circuit breaker, three poles, C 6 A, 6 kA, 54 mm wide.
+
+    What Phoenix's QUINT4-PS/3AC asks for upstream: "3x 6 A (Characteristic
+    B, C or comparable)". Terminals 1, 3 and 5 line, 2, 4 and 6 load, as
+    Siemens' data sheet draws them; 54 x 90 x 76 mm, its data sheet page 2. Its contacts
+    join nothing in the design: whether it is on is a state.
     """)

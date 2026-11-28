@@ -72,9 +72,9 @@ yv1 = R4WREE6_E16("YV-1", tag = "YV-1", P = p_gallery.p2, T = t_gallery.p2, A = 
 yv2 = R4WREE6_E16("YV-2", tag = "YV-2", P = p_gallery.p3, T = t_gallery.p3, A = h2a, B = h2b,
     supply = P24, zero = M0, command_n = M0)
 c1 = CSH1_63_36("C-1", tag = "ZT-1", A = h1a, B = h1b, cap = base_c1, rod = boom_c1,
-    supply = P24, zero = M0, dc_ground = M0, stroke = mm(550), retracted = mm(800))
+    supply = P24, zero = M0, dc_ground = M0, stroke = mm(400))
 c2 = CSH1_50_28("C-2", tag = "ZT-2", A = h2a, B = h2b, cap = boom_c2, rod = loose_eye if loose else stick_c2,
-    supply = P24, zero = M0, dc_ground = M0, stroke = mm(550), retracted = mm(1250))
+    supply = P24, zero = M0, dc_ground = M0, stroke = mm(550))
 pt11 = A10_250BAR("PT-11", tag = "PT-11", process = c1.A, p = P24)
 pt21 = A10_250BAR("PT-21", tag = "PT-21", process = c2.A, p = P24)
 
