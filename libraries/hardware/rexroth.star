@@ -15,6 +15,16 @@ wiring check need in one public PDF. Read 28 Nov 2026.
 - DBDS 6 G, RE 25402: a direct-operated relief valve in a threaded body.
 - S 6 A / S 8 A, RE 20378: inline check valves. The product pages link
   RE 20378, not RE 20375.
+- AZPF, RE 10089 (2021-11-24): external gear pumps, size 8 for the 4 kW
+  unit. The sheet was read from a copy on a third-party server,
+  cdn.dzwigi.net.pl; Rexroth's own media search needs a browser.
+- CDH1 and CSH1, RE 17332 (2021-07): mill-type cylinders to ISO 6022, 250
+  bar, CSH1 with a magnetostrictive position measuring system inside. Every
+  page of the sheet is stamped "Blocked for new application", and CDH2's
+  is too; CDT3, the tie-rod series that replaces them for light duty, is
+  rated 160 bar, under this machine's pressure, and its sheet was not
+  found. CSH1 is typed because its sheet states everything the machine
+  needs; a design for production asks Rexroth for the successor.
 
 The ports are the markings the sheets give, P, A, B and T on the
 directional valve; where a sheet's drawing names a port and its text does
@@ -22,8 +32,8 @@ not, the type says so.
 """
 load("@pf/components.star", "Attribute", "ComponentType", "Pin", "Pins", "Port")
 load("@pf/specs.star", "Landing", "Mating", "face_id")
-load("@pf/symbols.star", "CheckValve", "ProportionalValve43", "ReliefValve")
-load("@hardware/interfaces.star", "AnalogOut10V")
+load("@pf/symbols.star", "CheckValve", "Cylinder", "LoopSource3", "ProportionalValve43", "Pump", "ReliefValve")
+load("@hardware/interfaces.star", "AnalogOut10V", "Sensor420")
 
 def _media(uuid):
     return "https://www.boschrexroth.com/media/" + uuid
@@ -215,3 +225,170 @@ def _check(size, mpn, thread, flow):
 S6A05 = _check(6, "R901454046", "G 1/4", "18 l/min")
 """S8A05-1X/450J3, R901454052: check valve, size 8, G 3/8, 0.5 bar, 36 l/min."""
 S8A05 = _check(8, "R901454052", "G 3/8", "36 l/min")
+
+# --- Gear pump ---------------------------------------------------------------------
+
+_AZPF = "https://cdn.dzwigi.net.pl/b/v2/0510225006/Document/AZPF.pdf"
+
+# What a simulation of this pump needs, RE 10089 (series 1X, size 8):
+#   displacement Vg 8 cm³; continuous pressure p1 250 bar, intermittent p2
+#   280 bar, peaks p3 300 bar; speed 500 rpm minimum below 100 bar, 1000
+#   rpm at 100 to 180 bar, 1400 rpm from 180 bar to p2 (at 12 mm²/s);
+#   maximum 4000 rpm at p2 (the product page says 3500: the two sources
+#   disagree); suction 0.7 to 3 bar absolute at S.
+# Not stated: volumetric, hydro-mechanical or overall efficiency as a number.
+#   The sheet gives the formulas qv = Vg·n·ηv/1000, M = Vg·Δp/(20π·ηhm) and
+#   curves measured at 32 mm²/s and 50 °C, and no value: a model of it states
+#   its efficiencies as assumed.
+# Sizing, arithmetic of ours: 8 cm³ at 1450 rpm is 11.6 l/min before
+#   losses, 3.5 kW of hydraulic power at 180 bar; on a 4 kW motor that holds
+#   only if the overall efficiency is 0.87 or better, which the sheet does
+#   not state. Size 11 (16 l/min) would need 4.8 kW at 180 bar.
+"""AZPF-11-008RCB20MB, 0 510 425 009: external gear pump, 8 cm³, clockwise,
+tapered shaft 1:5, rectangular flange ⌀80 mm, square flange ports."""
+AZPF_008 = ComponentType("rexroth.AZPF-11-008RCB20MB",
+    ports = {"S": Port("S", doc = "suction, square flange 20/40 mm, 0.7 to 3 bar absolute"),
+             "P": Port("P", doc = "pressure, square flange 15/35 mm, M6, at most 250 bar continuous")},
+    symbol = Pump(inlet = "S", outlet = "P"),
+    part = Part(kind = "gear-pump", manufacturer = "Bosch Rexroth", mpn = "0510425009",
+        designation = "AZPF-11-008RCB20MB", displacement = "8 cm3", rotation = "clockwise",
+        shaft = "tapered 1:5", flange = "rectangular ⌀80 mm", ports = "square flange (code 20)",
+        continuous_pressure = bar(250), intermittent_pressure = bar(280), weight = "3.3 kg",
+        datasheet = _AZPF),
+    datasheet = _AZPF,
+    doc = """External gear pump, 8 cm³ a revolution, clockwise, up to 250 bar continuous.
+
+    At 1450 rpm it delivers about 11.6 l/min before volumetric losses. Its
+    minimum speed rises with pressure: 1400 rpm above 180 bar. The data sheet
+    states no efficiency as a number, only curves. S is the suction port as
+    the sheet names it; P, the pressure port, is this library's letter for
+    the port the sheet draws opposite it. The shaft is the motor's coupling,
+    which the mechanical domain will state.
+    """)
+
+# --- Cylinders -----------------------------------------------------------------------
+
+_CDH1 = _media("7ebcaa34-0216-4393-8091-850530916e83")
+
+# RE 17332, page 14, and the dimension and weight tables: per bore and rod,
+# the areas, the line port thread (version B, ISO 228-1), the maximum
+# stroke velocity, the rod thread and the self-aligning clevis bolt (MP5),
+# the weight with and without the measuring system at zero stroke and per
+# 100 mm, and the measuring system's longest stroke.
+_BORES = {
+    (50, 28): {"A1": 19.63, "A3": 13.47, "port": "G 1/2", "v_max": "0.20 m/s", "rod_thread": "M22x1.5",
+               "bolt": mm(30), "weight": ("10 kg", "16.5 kg", "1.2 kg"), "sensor_stroke": mm(1000)},
+    (63, 36): {"A1": 31.17, "A3": 20.99, "port": "G 3/4", "v_max": "0.28 m/s", "rod_thread": "M28x1.5",
+               "bolt": mm(35), "weight": ("16 kg", "25.5 kg", "2.1 kg"), "sensor_stroke": mm(2000)},
+}
+
+# The integrated measuring system's connector: an M16 6-pole male, its
+# mating connector R900072231 ordered separately. RE 17332's pin table:
+# 1 position (4-20 mA), 2 DC ground, 3 not used, 4 DC ground, 5 +12 to 30
+# V DC ±20 %, 6 DC ground (0 V). Temposonics' own sheet for the same D60
+# connector (Data_Sheet_R-SeriesV_RH5_Analog_552061_EN) calls 2 and 4
+# "Signal Ground", separate from 6, "DC Ground (0 V)".
+M16_6 = "M16 6-pole (Rexroth R900072231)"
+_M16 = ["1", "2", "3", "4", "5", "6"]
+
+def _m16_face(role, gender):
+    opposite = "plug" if role == "receptacle" else "receptacle"
+    return Mating(face = ["face." + c for c in _M16], family = M16_6, role = role, cavities = _M16,
+        mates_with = [face_id(M16_6, opposite)], correspondence = {c: c for c in _M16}, gender = gender,
+        arrangement = "6-pole", source = _CDH1 + " (analog measuring system, pin assignment)")
+
+def _cylinder(series, bore, rod):
+    """A CDH1 or CSH1 cylinder of one bore and rod, mounted MP5 (self-aligning
+    clevis at the base) with a swivel head on the rod: the stroke is the
+    instance's."""
+    d = _BORES[(bore, rod)]
+    sensed = series == "CSH1"
+    # The ordering code, with the stroke the instance gives; built from the
+    # sheet's fields: no cushioning (U) with the measuring system, which
+    # offers none below a 45 mm rod, self-adjusting (D) without it.
+    if sensed:
+        code = "%sMP5/%d/%d/<stroke>A3X/B11CGUMZTCWAWWWW" % (series, bore, rod)
+    else:
+        code = "%sMP5/%d/%d/<stroke>A3X/B11CGDMW" % (series, bore, rod)
+    pins = {}
+    extra = {"symbol": {"fluidic": Cylinder}}
+    if sensed:
+        pins = {
+            "position": Pin("face.1", doc = "1: position, 4 to 20 mA, load 0 to 500 Ohm"),
+            "dc_ground": Pin("face.2", doc = "2: DC ground; Temposonics: signal ground, the position current's return"),
+            "unused": Pin("face.3", optional = True, doc = "3: not used"),
+            "dc_ground2": Pin("face.4", optional = True, doc = "4: DC ground; Temposonics: signal ground"),
+            "supply": Pin("face.5", doc = "5: +12 to 30 V DC ±20 % (9.6 to 36 V)"),
+            "zero": Pin("face.6", doc = "6: DC ground (0 V)"),
+            "sensor": Pins(Sensor420, supply = "face.5", zero = "face.6", signal = "face.1",
+                doc = "the measuring system: supplied on 5 and 6, its 4-20 mA on 1, returned on 2"),
+        }
+        extra = {"mating": _m16_face("receptacle", "male"),
+                 "symbol": {"fluidic": Cylinder, "electrical": LoopSource3(supply = "face.5", zero = "face.6", signal = "face.1")}}
+    return ComponentType("rexroth.%sMP5_%d_%d" % (series, bore, rod),
+        pins = pins,
+        ports = {"A": Port("A", doc = "cap side, %s; oil here extends the rod over %s cm²" % (d["port"], d["A1"])),
+                 "B": Port("B", doc = "rod side, %s; oil here retracts it over %s cm²" % (d["port"], d["A3"]))},
+        attributes = {"stroke": Attribute(mm, required = True,
+            doc = "the stroke ordered, up to 2000 mm%s" % (
+                (", %s mm with the measuring system" % d["sensor_stroke"].value) if sensed else ""))},
+        part = Part(kind = "hydraulic-cylinder", manufacturer = "Bosch Rexroth", series = series,
+            designation = code, standard = "ISO 6022", nominal_pressure = bar(250), bore = mm(bore), rod = mm(rod),
+            piston_area = "%s cm2" % d["A1"], annulus_area = "%s cm2" % d["A3"], port_thread = d["port"],
+            mounting = "MP5, self-aligning clevis at base", rod_end = "thread %s for swivel head CGAK" % d["rod_thread"],
+            clevis_bolt = d["bolt"], max_velocity = d["v_max"],
+            weight = "%s at zero stroke, %s per 100 mm" % (d["weight"][1] if sensed else d["weight"][0], d["weight"][2]),
+            status = "blocked for new application",
+            measuring = "magnetostrictive, 4 to 20 mA, M16 6-pole" if sensed else "none",
+            datasheet = _CDH1),
+        part_attributes = {"stroke": "stroke"},
+        datasheet = _CDH1,
+        doc = """%s mill-type cylinder %d/%d, ISO 6022, 250 bar, clevis at the base, swivel head on the rod%s.
+
+        Piston area %s cm², annulus %s cm² (RE 17332, page 14); ports %s,
+        which RE 17332 calls the line connections at head and base: A and B
+        are this library's names for the base (cap) and head (rod) sides.
+        The stroke is ordered per instance.%s Every page of the data sheet is
+        stamped "Blocked for new application".
+        """ % (series, bore, rod, ", with a magnetostrictive position measuring system" if sensed else "",
+               d["A1"], d["A3"], d["port"],
+               """ The measuring system reports the
+        rod's position as 4 to 20 mA over the stroke on an M16 6-pole
+        connector: 12 to 30 V DC on 5 and 6, the current out on 1, returned
+        on 2, a ground separate from the 0 V on 6. A load of 0 to 500 Ohm.
+        Cushioning is not offered with it below a 45 mm rod.""" if sensed else ""),
+        **extra)
+
+# What a simulation of a cylinder needs, RE 17332: bore and rod (the areas
+# above), the stroke (the instance's), 250 bar nominal, the port thread,
+# the maximum stroke velocity. Not stated: friction as a number (only a
+# suitability table per seal), the mass of the moving parts apart from the
+# weights above, the dead volumes at the end positions.
+# The measuring system, RE 17332 and Temposonics 552061: 4 to 20 mA over the
+# stroke, 16 bit, linearity < ±0.01 % F.S. (at least ±50 µm), update time
+# 0.5 ms up to 1200 mm stroke, power < 3.25 W; its current consumption in
+# mA is not stated.
+"""CSH1 63/36 with the measuring system: the boom cylinder."""
+CSH1_63_36 = _cylinder("CSH1", 63, 36)
+"""CSH1 50/28 with the measuring system: the stick cylinder."""
+CSH1_50_28 = _cylinder("CSH1", 50, 28)
+"""CDH1 63/36 without a measuring system."""
+CDH1_63_36 = _cylinder("CDH1", 63, 36)
+"""CDH1 50/28 without a measuring system."""
+CDH1_50_28 = _cylinder("CDH1", 50, 28)
+
+"""R900072231: the 6-pole M16 mating connector of a CSH1's measuring system."""
+R900072231 = ComponentType("rexroth.R900072231",
+    pins = {"face" + c: "face." + c for c in _M16} | {"back" + c: "back." + c for c in _M16},
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in _M16],
+    mating = _m16_face("plug", "female"),
+    landing = {"back" + c: Landing(source = _CDH1 + " names the part; no page read states its terminations") for c in _M16},
+    part = Part(kind = "connector", manufacturer = "Bosch Rexroth", mpn = "R900072231", family = M16_6,
+        datasheet = _CDH1),
+    datasheet = _CDH1,
+    doc = """The 6-pole mating connector RE 17332 names for the measuring system's M16, ordered separately.
+
+    The sheet calls it an "amphenol mating connector" and states nothing
+    else of it: not its contacts' gender, nor how a conductor ends in it.
+    This library takes the cylinder's side as pins and this one as sockets.
+    """)
