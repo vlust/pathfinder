@@ -1,6 +1,6 @@
 # Pathfinder
 
-Code-first, connected engineering. Pathfinder evaluates a system written in
+Code-first, end-to-end engineering. Pathfinder evaluates a system written in
 Starlark sheets into one design of instances, ports and nets spanning
 electrical and fluidic connections, derives what a workshop needs to build it
 (wire lists, cut lists, panel layouts, bills of material), and writes a

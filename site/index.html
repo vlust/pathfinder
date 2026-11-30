@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pathfinder · Hardware, written as code</title>
-  <meta name="description" content="Pathfinder is one source for a whole system: electrical and fluidic, cabinets and harnesses. Everything a workshop needs is derived from it.">
+  <meta name="description" content="Code-first, end-to-end engineering. Pathfinder is one source for a whole system: electrical and fluidic, cabinets and harnesses. Everything a workshop needs is derived from it.">
   <script>
     /* The reader's theme, before first paint. */
     try { var t = localStorage.getItem("pf-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -23,8 +23,9 @@
     <a href="#s5">Modules</a>
     <a href="#s6">Git</a>
     <a href="#s7">Production</a>
-    <a href="#s8">Verification</a>
-    <a href="#s9">Agents</a>
+    <a href="#s8">Software</a>
+    <a href="#s9">Verification</a>
+    <a href="#s10">Agents</a>
   </nav>
   <button id="theme" type="button" aria-label="Switch between dark and light">Light</button>
 </header>
@@ -36,7 +37,7 @@
 
 <!-- ───────────────────────────── Hero ───────────────────────────── -->
 <section class="hero wrap">
-  <p class="kicker">Code-first, connected engineering</p>
+  <p class="kicker">ETEE · code-first, end-to-end engineering</p>
   <h1>Hardware,<br>written as code.</h1>
   <div class="hero-cols">
     <p class="lede">You write the design once, as code. Electrical and fluidic, in the same place. Wire lists, cut lists, panel layouts and bills of material are derived from it.</p>
@@ -172,6 +173,10 @@
       <label><span>n_probes</span><input type="range" id="k-probes" min="1" max="8" value="1"><output id="o-probes">1</output></label>
       <label><span>stand_length</span><input type="range" id="k-length" min="2" max="20" step="0.5" value="5.5"><output id="o-length">5.5 m</output></label>
     </div>
+    <div class="fig-body split">
+      <div class="file"><p class="file-name">site.star<span>the call</span></p><pre class="code" id="params-call"></pre></div>
+      <div class="file"><p class="file-name">stand/plant.star<span>the module</span></p><pre class="code" id="params-module"></pre></div>
+    </div>
     <div class="term" id="params-cmd"></div>
     <div class="fig-body grid scroll-x" id="params-draw"></div>
     <dl class="counts" id="params-counts"></dl>
@@ -205,7 +210,7 @@
     </div>
   </figure>
   <div class="step-head mid">
-    <p>Every state has a hash, and the hash can travel. Through production, test and operation. A test run knows exactly what the bench and the device looked like. Find a group of runs that look wrong, diff it against a normal group, and see which change did it.</p>
+    <p>Every state has a hash, and the hash can travel. Through production, test and operation. A test run knows exactly how the bench and the device were built. What an operator sets during a run belongs to the run. What was built is in the hash. Find a group of runs that look wrong, diff it against a normal group, and see which change did it.</p>
   </div>
   <figure class="fig" id="fig-runs">
     <div class="fig-bar"><span>TK-100 fill time, per test run</span><span class="grow"></span><span class="hint">Pick the group that looks wrong</span></div>
@@ -248,9 +253,34 @@
 </section>
 
 <!-- ───────────────────────────── 08 ───────────────────────────── -->
-<section class="step wrap" id="s8" data-name="Verification">
+<section class="step wrap" id="s8" data-name="Software">
   <header class="step-head">
-    <p class="kicker"><span class="num">08</span>Verification</p>
+    <p class="kicker"><span class="num">08</span>Software</p>
+    <h2>Add a card. Your software already knows.</h2>
+    <p>Firmware and drivers need to know what is connected to what. Usually that lives in another tool, and someone keeps track of which sensor sits on which input. If the hardware is code, the hardware abstraction layer and the telemetry schema are two more things derived from it.</p>
+    <p>Your code names a signal, never a bus address. So when a card goes into the chain, the addresses move and your code doesn't.</p>
+  </header>
+  <figure class="fig" id="fig-soft">
+    <div class="fig-bar"><span>CAB-1 · the EtherCAT chain, and what is generated from it</span><span class="grow"></span>
+      <div class="seg" id="soft" role="group" aria-label="The design">
+        <button type="button" data-soft="0" aria-pressed="true">As built</button>
+        <button type="button" data-soft="1">Add a load cell</button>
+      </div></div>
+    <div class="file"><p class="file-name">cabinet.star<span>the design</span></p><pre class="code" id="soft-sheet"></pre></div>
+    <div class="fig-body grid scroll-x" id="soft-chain"></div>
+    <div class="fig-body split">
+      <div class="file"><p class="file-name">hal.rs<span>generated</span></p><pre class="code" id="soft-hal"></pre></div>
+      <div class="file"><p class="file-name">telemetry<span>generated</span></p><div class="tbl-scroll pad"><table class="map" id="soft-map"></table></div></div>
+    </div>
+    <div class="file"><p class="file-name">fill.rs<span>yours</span><b id="soft-yours"></b></p><pre class="code" id="soft-code"></pre></div>
+  </figure>
+  <p class="after">Read the table the other way round and you have the fault finder: an address and a channel lead back to the signal, the cable, the pin and the sensor.</p>
+</section>
+
+<!-- ───────────────────────────── 09 ───────────────────────────── -->
+<section class="step wrap" id="s9" data-name="Verification">
+  <header class="step-head">
+    <p class="kicker"><span class="num">09</span>Verification</p>
     <h2>Test it before you build it.</h2>
     <p>If the design is code, the simulation model can just be an attribute of a component. The simulation uses the same connections as the design. There is no second model of the system that someone has to keep up with.</p>
     <p>Swap FV-201 for a valve with a different flow rate and test it right away. It runs in CI and flags the problem, even if you have never operated the system.</p>
@@ -264,6 +294,7 @@
       <div class="pad" id="sim-side"><div id="sim-plot"></div><ul class="checks" id="sim-checks"></ul></div>
     </div>
   </figure>
+  <p class="after"><a class="go" href="sim.html">Watch the real simulation</a> The methalox tanks filling on the operator screen, with a controller on the vent valve.</p>
   <div class="step-head mid">
     <p>And the loop closes. Generate the hardware for a test rig, measure, improve the model, put it back in the library. Being able to design any hardware and test it for real feeds back into the models.</p>
   </div>
@@ -275,17 +306,18 @@
   </ol>
 </section>
 
-<!-- ───────────────────────────── 09 ───────────────────────────── -->
-<section class="step wrap" id="s9" data-name="Agents">
+<!-- ───────────────────────────── 10 ───────────────────────────── -->
+<section class="step wrap" id="s10" data-name="Agents">
   <header class="step-head">
-    <p class="kicker"><span class="num">09</span>Agents</p>
-    <blockquote>Pathfinder is not good because it enables AI designs.<br>It enables AI designs <em>because it is good.</em></blockquote>
-    <p>Everything above helps an agent even more than it helps you. A design that is text can be written by an agent, so you try five designs before you choose one. Hardware that was never worth the time, like that one checkout PCB for a cabinet's outputs, is now worth making.</p>
+    <p class="kicker"><span class="num">10</span>Agents</p>
+    <blockquote>Pathfinder is not good because it is agent-native.<br><em>It is agent-native because it is good.</em></blockquote>
+    <p>Everything above helps an agent even more than it helps you. An agent writes a few hundred lines in an instant, and with a good library that is a whole cabinet. So you don't pick one design and hope. You get dozens in minutes, each one built, checked and simulated, and then you choose.</p>
+    <p>Hardware that was never worth an engineer's week is suddenly worth making. The rig for a single experiment. The adapter between two generations. The bench you need for one afternoon.</p>
     <p>And understanding is a grep away.</p>
   </header>
   <figure class="fig" id="fig-agent">
     <div class="fig-bar"><span>A data anomaly, start to pull request</span><span class="grow"></span><div class="seg"><button type="button" id="agent-replay">Replay</button></div></div>
-    <div class="term tall" id="agent-term"></div>
+    <div class="chat" id="agent-term"></div>
   </figure>
   <div class="step-head mid">
     <p>Your design ability grows the same way. See a pattern you want in your designs? Put it in a skill. Review your skills: can a rule be a check? Review your checks: can the crate just do it, so nobody has to write it at all?</p>
@@ -316,7 +348,7 @@
   <span class="followed"><i></i>FV-201</span>
   <span class="cell" id="st-section">Following</span>
   <span class="grow"></span>
-  <span class="cell" id="st-count">00 / 09</span>
+  <span class="cell" id="st-count">00 / 10</span>
 </footer>
 
 <script src="data.js"></script>

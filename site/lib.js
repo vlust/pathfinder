@@ -8,7 +8,7 @@
      A line is a string, or [string, {ref, cls, diag: [severity, text]}].
      Inside a line, [[e:…]] and [[f:…]] colour a span by its domain, [[x:…]]
      and [[w:…]] underline it as an error or a warning, [[h:…]] plates it. */
-  const TOKEN = /(#.*$)|("(?:[^"\\]|\\.)*")|\b([A-Za-z_][A-Za-z0-9_]*)(?=\()/g;
+  const TOKEN = /(#.*$|\/\/ .*$)|("(?:[^"\\]|\\.)*")|\b([A-Za-z_][A-Za-z0-9_]*)(?=\()/g;
   function tokens(s) {
     let out = "", i = 0, m;
     TOKEN.lastIndex = 0;

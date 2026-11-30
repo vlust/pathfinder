@@ -311,8 +311,15 @@
       const n = +$("#k-probes").value, len = +$("#k-length").value, g = gaugeFor(len), cond = 8 + 2 * n, cards = Math.ceil(n / 4);
       $("#o-probes").value = n;
       $("#o-length").value = `${len} m`;
-      const flags = (n !== base.n ? ` --config n_probes=${n}` : "") + (len !== base.len ? ` --config stand_length=${len * 1000}` : "");
-      $("#params-cmd").innerHTML = `<span class="prompt">$</span> pf build plant.star${flags}${flags ? " --against out/design.json" : ""}`;
+      const dn = n !== base.n, dl = len !== base.len, plate = (on, t) => (on ? `[[h:${t}]]` : t);
+      $("#params-cmd").innerHTML = `<span class="prompt">$</span> pf build site.star${dn || dl ? " --against out/design.json" : ""}`;
+      code($("#params-call"), [
+        'Stand = Module("stand/plant.star")',
+        "",
+        'Stand(name = "STAND-1",',
+        `    ${plate(dn, `n_probes = ${n}`)},`,
+        `    ${plate(dl, `stand_length = mm(${len * 1000})`)})`,
+      ]);
       const fresh = i => (i >= seen.n ? " new" : "");
       const cx = 400 + len * 13, hy = 150, th = Math.max(6, cond * 1.5);
       let probes = "";
@@ -345,6 +352,20 @@
         cell("RTD cards", cards, 1) + cell("Harness conductors", cond, 10) + cell("Gauge", g, 0.5, " mm²");
       seen = { n };
     }
+    code($("#params-module"), [
+      'n_probes = config("n_probes", int, default = 1)',
+      'stand_length = config("stand_length", mm,',
+      "    default = mm(5500))",
+      "",
+      "# One circuit, one probe, one field cable each.",
+      'rtds = [Rtd2Wire("rtd%d" % (i + 1))',
+      "        for i in range(n_probes)]",
+      "",
+      "# As long as the stand, as thick as the drop asks.",
+      'FieldHarness(name = "W-FIELD-1", length = stand_length,',
+      "    gauge = gauge_for(stand_length, amps(1),",
+      "        drop = 0.03))",
+    ]);
     $("#k-probes").addEventListener("input", draw);
     $("#k-length").addEventListener("input", draw);
     draw();
@@ -433,10 +454,18 @@
     diffPane.innerHTML = `<p class="wait">Ten runs fill slower than the rest. Nobody remembers changing anything.</p>`;
     $("#runs-plot .grp").addEventListener("click", () => {
       $("#runs-plot").dataset.picked = "";
-      diffPane.innerHTML = `<div class="reveal"><p><span style="color:var(--run)">$</span> pf diff run-228/design.json run-229/design.json</p>
-        <div class="row"><b>Device</b><span class="same">7be2d04 to 7be2d04<br>no difference</span></div>
-        <div class="row"><b>Bench</b><span class="diff">4c1d9aa to 9e07b3f<br>bench/PR-100 · outlet_pressure<br>30 bar to 24 bar</span></div>
-        <div class="row"><b>Cause</b><span class="cause">The regulator was set down for a leak test and never set back. The device is fine.</span></div></div>`;
+      diffPane.innerHTML = `<div class="reveal">
+        <div class="row"><b>Device</b><span class="same">7be2d04 in every run<br>no difference</span></div>
+        <div class="row"><b>Bench</b><span class="diff">4c1d9aa in the normal runs<br>9e07b3f in these ten</span></div>
+        <div><p><span style="color:var(--run)">$</span> git diff 4c1d9aa 9e07b3f -- bench/plant.star</p><pre class="code" id="runs-code"></pre></div>
+        <div class="row"><b>Cause</b><span class="cause">L-003 was rebuilt with a thinner tube, the one that was in stock. The change was reviewed and merged; nobody linked it to fill time. The device is fine.</span></div></div>`;
+code($("#runs-code"), [
+        'l002 = Tube("L-002", length = mm(400), pn = bar(250))',
+        ['l003 = Tube("L-003", length = mm(600), pn = bar(40))', { cls: "del" }],
+        ['l003 = Tube("L-003", length = mm(600), pn = bar(40),', { cls: "add" }],
+        ["    dn = DN(4))", { cls: "add" }],
+        'l004 = Tube("L-004", length = mm(800), pn = bar(40))',
+      ], 46);
     });
   }
 
@@ -483,7 +512,96 @@
     showExp("cut");
   }
 
-  /* ── 08 Verification ────────────────────────────────────────────── */
+  /* ── 08 Software ────────────────────────────────────────────────────
+     The cards of CAB-1 in bus order. A card's name is its identity; its
+     address is allocated from where it stands in the chain, so adding K8
+     moves three addresses and no signal. */
+  {
+    const cards = [
+      { id: "K1", type: "EK1100", what: "coupler" },
+      { id: "K2", type: "EL3204", what: "RTD in", sig: ["TT-101"] },
+      { id: "K8", type: "EL3356", what: "bridge in", sig: ["WT-101"], added: true },
+      { id: "K3", type: "EL3054", what: "4–20 mA in", sig: ["PT-101"] },
+      { id: "K4", type: "EL2008", what: "24 V out", sig: ["FV-201", "VV-202"] },
+      { id: "K5", type: "EL1008", what: "24 V in", sig: ["ZS-201"] },
+      { id: "K6", type: "EL9187", what: "0 V", passive: true },
+      { id: "K7", type: "EL9011", what: "end cap", passive: true },
+    ];
+    const signals = [
+      ["tk_100.temperature", "TT-101", "°C", "K2", 1],
+      ["tk_100.mass", "WT-101", "kg", "K8", 1],
+      ["tk_100.pressure", "PT-101", "bar", "K3", 2],
+      ["fv_201.command", "FV-201", "bool", "K4", 1],
+      ["vv_202.command", "VV-202", "bool", "K4", 5],
+      ["fv_201.is_open", "ZS-201", "bool", "K5", 1],
+    ];
+    const addresses = on => {
+      const m = {};
+      let a = 1001;
+      cards.forEach(c => { if (!c.passive && (on || !c.added)) m[c.id] = a++; });
+      return m;
+    };
+    function show(on) {
+      const now = addresses(on), was = addresses(false);
+      code($("#soft-sheet"), [
+        'k2 = EL3204("K2", purpose = "TT-101 and the spare RTD channel")',
+        ...(on ? [['k8 = EL3356("K8", bridge = weight, purpose = "WT-101, the load cell under TK-100")', { cls: "add" }]] : []),
+        'k3 = EL3054("K3", purpose = "PT-101 4–20 mA loop")',
+        ["", { cls: "gap" }],
+        on ? ["    Rail(Row(k1, k2, [[h:k8]], k3, k4, k5, k6, k7)),", { cls: "chg" }] : "    Rail(Row(k1, k2, k3, k4, k5, k6, k7)),",
+      ], 58);
+
+      let x = 40, blocks = "";
+      cards.filter(c => on || !c.added).forEach(c => {
+        const w = 104, moved = now[c.id] && was[c.id] && now[c.id] !== was[c.id];
+        const addr = c.passive ? "no address" : moved ? `<tspan class="was">${was[c.id]}</tspan> ${now[c.id]}` : now[c.id];
+        blocks += `<g class="card${c.added ? " new" : ""}" data-card="${c.id}"><rect class="sf" x="${x}" y="34" width="${w}" height="92"/>
+          <text class="t-b" x="${x + 10}" y="54">${c.id}</text><text class="t-s" x="${x + w - 10}" y="54" text-anchor="end">${c.type}</text>
+          <text class="t-s" x="${x + 10}" y="70">${c.what}</text>
+          ${(c.sig || []).map((t, i) => `<text x="${x + 10}" y="${96 + i * 15}">${t}</text>`).join("")}
+          <text class="${moved ? "moved" : c.passive ? "t-s" : ""}" x="${x + w / 2}" y="148" text-anchor="middle">${addr}</text></g>`;
+        x += w + 8;
+      });
+      $("#soft-chain").innerHTML = `<svg viewBox="0 0 1000 166" role="img" aria-label="The cards of CAB-1 in bus order, each with its bus address.">
+        <path class="el" d="M40 22H${x - 8}"/><text class="t-s t-el" x="${x + 2}" y="26">EtherCAT</text><text class="t-s" x="40" y="148" text-anchor="end" dx="-6"></text>${blocks}</svg>`;
+
+      code($("#soft-hal"), [
+        "// Generated by pf from plant.star. Do not edit.",
+        "pub struct Stand {",
+        "    pub tk_100: Tank,",
+        "    pub fv_201: Valve,             // FV-201, ZS-201",
+        "    pub vv_202: Valve,             // VV-202",
+        "}",
+        "pub struct Tank {",
+        "    pub pressure: Signal<Bar>,     // PT-101",
+        "    pub temperature: Signal<DegC>, // TT-101",
+        ...(on ? [["    pub mass: Signal<Kg>,          // WT-101", { cls: "add" }]] : []),
+        "}",
+      ]);
+      $("#soft-map").innerHTML = `<tr><th>Signal</th><th>Tag</th><th>Unit</th><th>Card, channel</th><th class="num">Bus address</th></tr>` +
+        signals.filter(g => on || g[3] !== "K8").map(g => {
+          const fresh = g[3] === "K8", moved = !fresh && now[g[3]] !== was[g[3]];
+          return `<tr data-card="${g[3]}"${fresh ? ' class="new"' : ""}><td>${g[0]}</td><td>${g[1]}</td><td>${g[2]}</td><td>${g[3]}, ${g[4]}</td>` +
+            `<td class="num${moved ? " moved" : ""}">${moved ? `<s>${was[g[3]]}</s>` : ""}${now[g[3]]}</td></tr>`;
+        }).join("");
+      code($("#soft-code"), [
+        "// Written once, against signals. It has never seen an address.",
+        "while stand.tk_100.pressure.read() < bar(28.0) {",
+        "    stand.fv_201.open();",
+        "}",
+        "stand.fv_201.close();",
+      ]);
+      $("#soft-yours").textContent = on ? "0 lines changed" : "";
+    }
+    group($("#soft"), d => show(d.soft === "1"));
+    /* A signal's row points at the card it is on, and a card at its rows. */
+    const fig = $("#fig-soft"), point = id => $$("[data-card]", fig).forEach(e => e.classList.toggle("hot", !!id && e.dataset.card === id));
+    fig.addEventListener("pointerover", e => { const t = e.target.closest("[data-card]"); point(t ? t.dataset.card : null); });
+    fig.addEventListener("pointerleave", () => point(null));
+    show(false);
+  }
+
+  /* ── 09 Verification ────────────────────────────────────────────── */
   {
     const simHost = $('[data-stand="sim"]');
     simHost.innerHTML = mkStand({ lens: "fluidic", flow: "" }, { viewBox: "0 52 1000 96", label: "The gas line. Gas moves through FV-201 into the tank." });
@@ -528,20 +646,18 @@
     run();
   }
 
-  /* ── 09 Agents ──────────────────────────────────────────────────── */
+  /* ── 10 Agents ──────────────────────────────────────────────────── */
   {
     const script = [
       ["you", "PT-101 reads 2 bar high since last week. Find out why."],
-      ["cmd", 'rg -n \'"PT-101"\' .'],
-      ["out", 'plant.star:71:  PressureTransmitter(<mark>"PT-101"</mark>, process = tank.N2, p = w102.a1, n = w102.a2,'],
-      ["cmd", "pf connections plant.star   # follow PT-101, pin 1"],
-      ["out", "PT-101:1  >  W102/1  >  JB-1/X2.3  >  W1/3  >  CAB-1/X1.3  >  <mark>K3:2</mark>"],
-      ["cmd", "git log --oneline -2 -- cabinet.star"],
-      ["out", "c41e2aa  K3: EL3054 swapped for EL3024, the one we had in stock\n0c75115  one way to connect"],
-      ["say", "K3 was swapped last week. The loop is 4 to 20 mA, the new card reads 0 to 20 mA. That is the offset."],
-      ["cmd", 'rg -l "EL3024"   # where else did we use this card like that?'],
-      ["out", "stand-2/cabinet.star\nstand-4/cabinet.star"],
-      ["say", "Opened a pull request: put the EL3054 back on three stands. CI wrote the change order for each cabinet."],
+      ["agent", "I'll look at how PT-101 is wired and what changed on that path."],
+      ["tool", 'rg -n \'"PT-101"\' .', 'plant.star:71:  PressureTransmitter(<mark>"PT-101"</mark>, process = tank.N2, p = w102.a1, n = w102.a2,'],
+      ["tool", "pf connections plant.star", "PT-101:1  >  W102/1  >  JB-1/X2.3  >  W1/3  >  CAB-1/X1.3  >  <mark>K3:2</mark>"],
+      ["tool", "git log --oneline -2 -- cabinet.star", "<mark>c41e2aa</mark>  K3: EL3054 swapped for EL3024, the one we had in stock\n0c75115  one way to connect"],
+      ["agent", "Found it. K3 was swapped last week. The loop is 4 to 20 mA, and the new card reads 0 to 20 mA. That is your offset."],
+      ["tool", 'rg -l "EL3024"', "stand-2/cabinet.star\nstand-4/cabinet.star"],
+      ["agent", "Two more stands use that card the same way. I put the EL3054 back on all three."],
+      ["made", "Pull request opened", "3 cabinets · checks pass · a change order for each"],
     ];
     const term = $("#agent-term");
     let runId = 0;
@@ -549,21 +665,27 @@
     async function play() {
       const id = ++runId;
       term.innerHTML = "";
-      for (const [kind, text] of script) {
+      for (const [kind, text, more] of script) {
         if (id !== runId) return;
         const row = document.createElement("div");
         term.append(row);
-        if (kind === "out") { row.className = "out"; row.innerHTML = text; await wait(calm ? 0 : 500); continue; }
-        const head = kind === "you" ? `<span class="you">you    </span>` : kind === "say" ? `<span class="say">agent  </span>` : `<span class="prompt">$</span>`;
-        const cls = kind === "say" ? "say" : kind === "you" ? "you" : "";
-        if (calm) { row.innerHTML = `${head}<span class="${cls}">${esc(text)}</span>`; continue; }
-        for (let i = 1; i <= text.length; i++) {
-          if (id !== runId) return;
-          row.innerHTML = `${head}<span class="${cls}">${esc(text.slice(0, i))}</span><i class="cur"></i>`;
-          await wait(kind === "cmd" ? 16 : 11);
+        if (kind === "tool") {
+          row.className = "tool";
+          row.innerHTML = `<div class="cmd">${esc(text)}</div><div>${more}</div>`;
+          await wait(calm ? 0 : 650);
+        } else if (kind === "made") {
+          row.className = "made";
+          row.innerHTML = `${esc(text)}<small>${esc(more)}</small>`;
+        } else {
+          row.className = `msg ${kind}`;
+          const who = `<span class="who">${kind === "you" ? "You" : "Agent"}</span>`;
+          for (let i = calm ? text.length : 1; i <= text.length; i++) {
+            if (id !== runId) return;
+            row.innerHTML = `${who}<span>${esc(text.slice(0, i))}${i < text.length ? '<i class="cur"></i>' : ""}</span>`;
+            if (i < text.length) await wait(kind === "you" ? 22 : 9);
+          }
+          await wait(calm ? 0 : 600);
         }
-        row.innerHTML = `${head}<span class="${cls}">${esc(text)}</span>`;
-        await wait(kind === "cmd" ? 350 : 700);
       }
     }
     onSeen(term, play, 0.5);
