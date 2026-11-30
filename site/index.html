@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pathfinder · Hardware, written as code</title>
+  <meta name="description" content="Pathfinder is one source for a whole system: electrical and fluidic, cabinets and harnesses. Everything a workshop needs is derived from it.">
+  <script>
+    /* The reader's theme, before first paint. */
+    try { var t = localStorage.getItem("pf-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="#top">Pathfinder</a>
+  <nav class="top-nav" aria-label="Sections">
+    <a href="#s1">One source</a>
+    <a href="#s2">Derived</a>
+    <a href="#s3">Control</a>
+    <a href="#s4">Interfaces</a>
+    <a href="#s5">Modules</a>
+    <a href="#s6">Git</a>
+    <a href="#s7">Production</a>
+    <a href="#s8">Verification</a>
+    <a href="#s9">Agents</a>
+  </nav>
+  <button id="theme" type="button" aria-label="Switch between dark and light">Light</button>
+</header>
+
+<!-- The thread: one node per section, filled as far as the reader has come. -->
+<nav class="thread" aria-hidden="true"><div class="thread-line"><i id="thread-fill"></i></div><ol id="thread-nodes"></ol></nav>
+
+<main id="top">
+
+<!-- ───────────────────────────── Hero ───────────────────────────── -->
+<section class="hero wrap">
+  <p class="kicker">Code-first, connected engineering</p>
+  <h1>Hardware,<br>written as code.</h1>
+  <div class="hero-cols">
+    <p class="lede">You write the design once, as code. Electrical and fluidic, in the same place. Wire lists, cut lists, panel layouts and bills of material are derived from it.</p>
+    <p class="lede dim">On this page we follow one valve through all of it. Its name is <b class="plate">FV-201</b> and it fills a tank.</p>
+  </div>
+  <figure class="fig" id="fig-hero">
+    <div class="fig-bar"><span>plant.star</span><span class="grow"></span>
+      <span class="key"><i class="sw fl"></i>Fluidic</span><span class="key"><i class="sw el"></i>Electrical</span><span class="key"><i class="sw run"></i>The net we follow</span></div>
+    <div class="fig-body grid scroll-x"><div data-stand="hero"></div></div>
+  </figure>
+</section>
+
+<!-- ───────────────────────────── 01 ───────────────────────────── -->
+<section class="step wrap" id="s1" data-name="One source">
+  <header class="step-head">
+    <p class="kicker"><span class="num">01</span>One source</p>
+    <h2>One part. Two domains. One line of code.</h2>
+    <p>This is FV-201, a solenoid valve. It sits in a gas line, so it has two ports. A coil switches it, so it has two pins. Usually that is two symbols in two programs, kept in sync by hand.</p>
+    <p>Here it is one part, and one call connects both sides.</p>
+  </header>
+  <figure class="fig" id="fig-part">
+    <div class="fig-bar"><span>plant.star</span><span class="grow"></span>
+      <div class="seg" id="lens" role="group" aria-label="Domain">
+        <button type="button" data-lens="all" aria-pressed="true">All</button>
+        <button type="button" data-lens="fluidic"><i class="sw fl"></i>Fluidic</button>
+        <button type="button" data-lens="electrical"><i class="sw el"></i>Electrical</button>
+      </div></div>
+    <div class="fig-body split">
+      <pre class="code" id="part-code"></pre>
+      <div class="grid pad" id="part-draw"></div>
+    </div>
+    <div class="term"><span class="prompt">$</span> pf build plant.star<br><span class="out">built 78 instances, 248 ports, 205 nets, 72 connections, 0 errors</span></div>
+  </figure>
+  <p class="after">Hover a line. Orange is fluidic, blue is electrical. Same part, same file, same library.</p>
+</section>
+
+<!-- ───────────────────────────── 02 ───────────────────────────── -->
+<section class="step wrap" id="s2" data-name="Derived">
+  <header class="step-head">
+    <p class="kicker"><span class="num">02</span>Derived</p>
+    <h2>The workshop gets documents. You never draw them.</h2>
+    <p>The signal that opens FV-201 starts at an output card in a cabinet, crosses a harness, lands in a junction box and ends on the coil. One net, three assemblies.</p>
+    <p>Each kind of assembly has a crate that turns the design into what a workshop needs. The sheet describes the layout in values. The crate derives every millimetre.</p>
+  </header>
+  <figure class="fig" id="fig-derive">
+    <div class="fig-bar"><span>One net, three assemblies</span><span class="grow"></span><span class="hint">Pick an assembly</span></div>
+    <div class="fig-body grid scroll-x"><div data-stand="derive"></div></div>
+    <ol class="chain" id="chain"></ol>
+    <div class="tabs" id="asm-tabs" role="tablist">
+      <button type="button" role="tab" data-asm="cab" aria-selected="true"><b>CAB-1</b><span>pf-cabinet</span></button>
+      <button type="button" role="tab" data-asm="harness"><b>W-FIELD-1</b><span>pf-harness</span></button>
+      <button type="button" role="tab" data-asm="bom"><b>The whole stand</b><span>bill of material</span></button>
+    </div>
+    <div class="fig-body split doc" id="asm-doc"></div>
+  </figure>
+  <p class="after">These are not mock-ups. The panel, the lengths and the counts are what <code>pf</code> derived for this stand.</p>
+</section>
+
+<!-- ───────────────────────────── 03 ───────────────────────────── -->
+<section class="step wrap" id="s3" data-name="Full control">
+  <header class="step-head">
+    <p class="kicker"><span class="num">03</span>Full control</p>
+    <h2>Say as much as you want. The crate does the rest.</h2>
+    <p>You connect things by passing a value into a port. How much that value says is up to you. Pass a net and the crate builds the wire. Pass a conductor and that wire is yours. Put a termination on it and the end is yours too.</p>
+  </header>
+  <figure class="fig" id="fig-control">
+    <div class="fig-bar"><span>cabinet.star · the wire from K4 to X1.5</span><span class="grow"></span>
+      <div class="seg" id="level" role="group" aria-label="How much the sheet states">
+        <button type="button" data-level="0" aria-pressed="true">A net</button>
+        <button type="button" data-level="1">A conductor</button>
+        <button type="button" data-level="2">A termination</button>
+      </div></div>
+    <div class="fig-body split">
+      <pre class="code" id="control-code"></pre>
+      <div class="pad" id="control-side">
+        <div class="grid" id="control-draw"></div>
+        <table class="decide" id="control-table"></table>
+      </div>
+    </div>
+  </figure>
+  <p class="after big">Define every wire if you want to. As the crates get better you don't need to anymore. But you always can. What the sheet states always wins.</p>
+</section>
+
+<!-- ───────────────────────────── 04 ───────────────────────────── -->
+<section class="step wrap" id="s4" data-name="Interfaces">
+  <header class="step-head">
+    <p class="kicker"><span class="num">04</span>Interfaces</p>
+    <h2>Goodbye, interface documents.</h2>
+    <p>Connecting an avionics box to a ground system means an interface document for the box, one for the vehicle harness, one for the ground cabinet, and a pin list that has to match all three. At least 4 documents and 3 engineers for a single connection.</p>
+  </header>
+  <figure class="fig" id="fig-icd">
+    <div class="fig-body icd">
+      <div class="icd-side before">
+        <p class="label">Before</p>
+        <div id="icd-before"></div>
+        <p class="count"><b>4</b> documents <b>3</b> engineers <b>1</b> connection</p>
+      </div>
+      <div class="icd-side now">
+        <p class="label">With Pathfinder</p>
+        <pre class="code" id="icd-code"></pre>
+        <p class="count"><b>0</b> documents. The interface is the design.</p>
+      </div>
+    </div>
+  </figure>
+  <div class="step-head mid">
+    <p>Import a module, connect to its port. If the port changes, the connection fails at compile time. Or the language server points at it while you type. Try it.</p>
+  </div>
+  <figure class="fig" id="fig-break">
+    <div class="fig-bar"><span>Change something</span><span class="grow"></span>
+      <div class="seg" id="break" role="group" aria-label="Scenario">
+        <button type="button" data-case="rename">Rename a port</button>
+        <button type="button" data-case="iface">Change an interface</button>
+        <button type="button" data-case="valve">Add a valve</button>
+        <button type="button" data-case="reset" aria-pressed="true">Reset</button>
+      </div></div>
+    <div class="files split" id="break-files"></div>
+    <div class="problems" id="break-problems"></div>
+    <div class="fig-body grid scroll-x"><div data-stand="break"></div></div>
+  </figure>
+  <p class="after">A valve lives in two domains. The fluidics engineer adds it, and right away there are two pins nothing reaches. The electrical engineer doesn't search for the datasheet and draw the part again. It is already there. One library for all components, modules and assemblies.</p>
+</section>
+
+<!-- ───────────────────────────── 05 ───────────────────────────── -->
+<section class="step wrap" id="s5" data-name="Modules">
+  <header class="step-head">
+    <p class="kicker"><span class="num">05</span>Reusable modules</p>
+    <h2>Build it once. Use it with other numbers.</h2>
+    <p>A cabinet, a harness, a whole stand: each is a module with parameters. Ask for more probes and the cabinet gets the terminals, the card channels and the wires that go with them. A harness can depend on a couple of numbers, like the size of the vehicle, and its lengths and gauges follow.</p>
+  </header>
+  <figure class="fig" id="fig-params">
+    <div class="fig-bar"><span>The same stand, other numbers</span></div>
+    <div class="knobs">
+      <label><span>n_probes</span><input type="range" id="k-probes" min="1" max="8" value="1"><output id="o-probes">1</output></label>
+      <label><span>stand_length</span><input type="range" id="k-length" min="2" max="20" step="0.5" value="5.5"><output id="o-length">5.5 m</output></label>
+    </div>
+    <div class="term" id="params-cmd"></div>
+    <div class="fig-body grid scroll-x" id="params-draw"></div>
+    <dl class="counts" id="params-counts"></dl>
+  </figure>
+  <p class="after">Probes that were there keep their names and their nets. So a diff against the smaller build shows only what was added.</p>
+</section>
+
+<!-- ───────────────────────────── 06 ───────────────────────────── -->
+<section class="step wrap" id="s6" data-name="Git">
+  <header class="step-head">
+    <p class="kicker"><span class="num">06</span>Traceability</p>
+    <h2>A change request is a pull request.</h2>
+    <p>The design is text, so git works. <code>main</code> is the hardware as it stands on the floor. <code>dev</code> is the newest approved design. A change to the real system is a pull request. CI builds it and writes down what the technician has to change. Discuss, review, approve, merge. Now <code>main</code> is the system again.</p>
+  </header>
+  <figure class="fig" id="fig-pr">
+    <div class="fig-body" id="pr-graph"></div>
+    <div class="pr">
+      <div class="pr-head">
+        <p class="pr-title">Add purge valve PV-203 <span class="pr-state" id="pr-state">Open</span></p>
+        <p class="pr-sub"><code>dev</code> into <code>main</code> · 2 files changed</p>
+        <div class="seg" id="pr-view" role="group" aria-label="View">
+          <button type="button" data-view="code" aria-pressed="true">Code diff</button>
+          <button type="button" data-view="tech">For the technician</button>
+        </div>
+      </div>
+      <div class="fig-body split" id="pr-body"></div>
+      <div class="pr-foot">
+        <ul class="checks" id="pr-checks"></ul>
+        <button type="button" class="go" id="pr-merge">Approve and merge</button>
+      </div>
+    </div>
+  </figure>
+  <div class="step-head mid">
+    <p>Every state has a hash, and the hash can travel. Through production, test and operation. A test run knows exactly what the bench and the device looked like. Find a group of runs that look wrong, diff it against a normal group, and see which change did it.</p>
+  </div>
+  <figure class="fig" id="fig-runs">
+    <div class="fig-bar"><span>TK-100 fill time, per test run</span><span class="grow"></span><span class="hint">Pick the group that looks wrong</span></div>
+    <ol class="travel" id="travel"></ol>
+    <div class="fig-body split">
+      <div class="grid pad" id="runs-plot"></div>
+      <div class="pad" id="runs-diff"></div>
+    </div>
+  </figure>
+</section>
+
+<!-- ───────────────────────────── 07 ───────────────────────────── -->
+<section class="step wrap" id="s7" data-name="Production">
+  <header class="step-head">
+    <p class="kicker"><span class="num">07</span>Production</p>
+    <h2>Documents that look the way your workshop needs.</h2>
+    <p>The cabinet builder doesn't need to understand the cabinet. They need to know which terminal goes where and how to connect the wires. When the software is your own, the documents look exactly like that.</p>
+  </header>
+  <figure class="fig" id="fig-build">
+    <div class="fig-bar"><span>CAB-1 · wiring, one wire at a time</span><span class="grow"></span>
+      <div class="seg"><button type="button" id="w-prev" aria-label="Previous wire">Back</button><button type="button" id="w-play">Play</button><button type="button" id="w-next" aria-label="Next wire">Next</button></div></div>
+    <div class="fig-body split">
+      <div class="grid pad" id="build-draw"></div>
+      <div class="pad card" id="build-card"></div>
+    </div>
+    <div class="progress"><i id="build-progress"></i></div>
+  </figure>
+  <div class="step-head mid">
+    <p>A cut file for your wire machine. An order for your ERP. Labels for your printer. A few lines of your own code over the same design, not a feature you wait for. Goodbye PDF, hello interactive HTML.</p>
+  </div>
+  <figure class="fig" id="fig-export">
+    <div class="tabs" id="exp-tabs" role="tablist">
+      <button type="button" role="tab" data-exp="cut" aria-selected="true"><b>Wire machine</b><span>cut file</span></button>
+      <button type="button" role="tab" data-exp="erp"><b>ERP</b><span>order</span></button>
+      <button type="button" role="tab" data-exp="label"><b>Printer</b><span>wire labels</span></button>
+    </div>
+    <pre class="code plain" id="exp-code"></pre>
+  </figure>
+  <p class="after"><a class="go" href="demo/index.html">Open a real build</a> A methalox vehicle, its fuelling station and the umbilical between them. One HTML file, written by <code>pf build</code>. No server, no licence.</p>
+</section>
+
+<!-- ───────────────────────────── 08 ───────────────────────────── -->
+<section class="step wrap" id="s8" data-name="Verification">
+  <header class="step-head">
+    <p class="kicker"><span class="num">08</span>Verification</p>
+    <h2>Test it before you build it.</h2>
+    <p>If the design is code, the simulation model can just be an attribute of a component. The simulation uses the same connections as the design. There is no second model of the system that someone has to keep up with.</p>
+    <p>Swap FV-201 for a valve with a different flow rate and test it right away. It runs in CI and flags the problem, even if you have never operated the system.</p>
+  </header>
+  <figure class="fig" id="fig-sim">
+    <div class="fig-bar"><span>Fill TK-100 through FV-201</span><span class="grow"></span><span class="hint">Illustrative model</span></div>
+    <div class="fig-body grid scroll-x strip"><div data-stand="sim"></div></div>
+    <div class="knobs"><label><span>FV-201 · kv</span><input type="range" id="k-kv" min="0.1" max="1" step="0.05" value="0.45"><output id="o-kv">0.45</output></label></div>
+    <div class="fig-body split">
+      <pre class="code" id="sim-code"></pre>
+      <div class="pad" id="sim-side"><div id="sim-plot"></div><ul class="checks" id="sim-checks"></ul></div>
+    </div>
+  </figure>
+  <div class="step-head mid">
+    <p>And the loop closes. Generate the hardware for a test rig, measure, improve the model, put it back in the library. Being able to design any hardware and test it for real feeds back into the models.</p>
+  </div>
+  <ol class="loop" id="loop">
+    <li><b>Design</b><span>a rig, from the same library</span></li>
+    <li><b>Build</b><span>documents derived, as above</span></li>
+    <li><b>Measure</b><span>runs tagged with the hash</span></li>
+    <li><b>Improve</b><span>the model, in the library</span></li>
+  </ol>
+</section>
+
+<!-- ───────────────────────────── 09 ───────────────────────────── -->
+<section class="step wrap" id="s9" data-name="Agents">
+  <header class="step-head">
+    <p class="kicker"><span class="num">09</span>Agents</p>
+    <blockquote>Pathfinder is not good because it enables AI designs.<br>It enables AI designs <em>because it is good.</em></blockquote>
+    <p>Everything above helps an agent even more than it helps you. A design that is text can be written by an agent, so you try five designs before you choose one. Hardware that was never worth the time, like that one checkout PCB for a cabinet's outputs, is now worth making.</p>
+    <p>And understanding is a grep away.</p>
+  </header>
+  <figure class="fig" id="fig-agent">
+    <div class="fig-bar"><span>A data anomaly, start to pull request</span><span class="grow"></span><div class="seg"><button type="button" id="agent-replay">Replay</button></div></div>
+    <div class="term tall" id="agent-term"></div>
+  </figure>
+  <div class="step-head mid">
+    <p>Your design ability grows the same way. See a pattern you want in your designs? Put it in a skill. Review your skills: can a rule be a check? Review your checks: can the crate just do it, so nobody has to write it at all?</p>
+  </div>
+  <figure class="fig" id="fig-ladder">
+    <div class="fig-bar"><span>One rule, moving down: a stranded wire end gets a ferrule</span><span class="grow"></span>
+      <div class="seg" id="rung" role="group" aria-label="Where the rule lives">
+        <button type="button" data-rung="0" aria-pressed="true">Skill</button>
+        <button type="button" data-rung="1">Check</button>
+        <button type="button" data-rung="2">Crate</button>
+      </div></div>
+    <div class="fig-body ladder" id="ladder"></div>
+  </figure>
+  <p class="after">Not every engineer will learn to write code. Agents make these workflows open to all of them. Hardware today is nowhere near as deep as even a simple website, if you walk down all its libraries and abstractions. Imagine hardware scaling the same way.</p>
+</section>
+
+<!-- ───────────────────────────── End ───────────────────────────── -->
+<section class="end wrap">
+  <h2>One source.<br>Everything else is derived.</h2>
+  <p>Pathfinder is exploratory. It is a place to work out how hardware could be designed, and it is shared as that: no promises, nothing stable, MIT licensed. Take the ideas and do whatever you want with them.</p>
+  <p><a class="go" href="demo/index.html">Open a real build</a> <a class="go ghost" href="#top">Back to the top</a></p>
+</section>
+
+</main>
+
+<!-- The status line, as in the viewer: what is being followed, and where. -->
+<footer class="status">
+  <span class="followed"><i></i>FV-201</span>
+  <span class="cell" id="st-section">Following</span>
+  <span class="grow"></span>
+  <span class="cell" id="st-count">00 / 09</span>
+</footer>
+
+<script src="data.js"></script>
+<script src="lib.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

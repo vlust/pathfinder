@@ -16,6 +16,9 @@ version-controlled source that every discipline edits and everything else is
 derived from. `docs/vision.md` describes that idea; this repository is the
 tool.
 
+A page that walks through the ideas, one valve at a time:
+<https://vlust.github.io/pathfinder/>.
+
 ## Status
 
 Exploratory. This repository is where one design for code-first hardware is
@@ -61,6 +64,7 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 | `pathfinder/viewer/` | the offline viewer and its tests |
 | `libraries/hardware/` | `@hardware`, the shared parts catalogue |
 | `examples/` | example projects; each `plant.star` says what it shows |
+| `site/` | the page above; CI builds its demo from `examples/methalox` and publishes it |
 
 ## Licence
 
