@@ -11,6 +11,13 @@ each crate's job, hover in the editor for everything a sheet can call, and
 `pf library` for the types a project can use. Open questions and planned
 work are GitHub issues.
 
+## Status
+
+Exploratory. This repository is where one design for code-first hardware is
+being worked out, and it is shared as that: thoughts and ideas, not a product.
+It makes no promises. Nothing is stable, nothing is supported, and any sheet,
+record or output can change or go without notice. Take from it what is useful.
+
 ## Development environment
 
 With Nix and flakes, `nix develop` at the repository root gives the pinned
@@ -49,3 +56,9 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 | `pathfinder/viewer/` | the offline viewer and its tests |
 | `libraries/hardware/` | `@hardware`, the shared parts catalogue |
 | `examples/` | example projects; each `plant.star` says what it shows |
+
+## Licence
+
+MIT, see `LICENSE`: do whatever you want with it. The viewer bundles ELK
+(`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
+(`pathfinder/viewer/fonts/`) under their own licences.
