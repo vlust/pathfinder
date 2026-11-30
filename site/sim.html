@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pathfinder · Filling a methalox vehicle</title>
+  <meta name="description" content="The operator screen Pathfinder serves while a simulation of the methalox example runs: both tanks fill, and a controller on the vent valve holds the pressure.">
+  <script>
+    try { var t = localStorage.getItem("pf-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="index.html">Pathfinder</a>
+  <nav class="top-nav" aria-label="Back"><a href="index.html#s9">Back to Verification</a></nav>
+  <button id="theme" type="button" aria-label="Switch between dark and light">Light</button>
+</header>
+
+<main class="wrap sub">
+  <p class="kicker"><span class="num">09</span>Verification, the real thing</p>
+  <h1>Filling a methalox vehicle.</h1>
+  <p class="lede">This is the screen <code>pf</code> serves while a simulation runs. Nothing in it was drawn for the video. The schematic is the design, each part's model comes from the library, and the sequence is one more sheet.</p>
+  <p class="lede dim" style="margin-top:-24px">Both tanks fill, one after the other. Then the liquid boils off, and a bang-bang controller on each vent valve holds the pressure in its band.</p>
+
+  <figure class="fig">
+    <div class="fig-bar"><span id="sim-cmd">pf sim run examples/methalox/sim/fill-controlled.star</span></div>
+    <video controls playsinline preload="metadata" poster="sim/methalox-fill.jpg">
+      <source src="sim/methalox-fill.webm" type="video/webm">
+      <source src="sim/methalox-fill.mp4" type="video/mp4">
+      Your browser does not play this video. <a href="sim/methalox-fill.mp4">Download it.</a>
+    </video>
+  </figure>
+
+  <h2>What happens when</h2>
+  <ol class="moments">
+    <li><b>0:02</b><span>The LOX fill starts. The vent VV-102, the skid valve FV-301 and the fill valve FV-101 open, and the level of TK-101 starts to climb.</span></li>
+    <li><b>0:28</b><span>TK-101 reaches 60 %. Its fill shuts and its vent goes to the controller. The methane fill starts while the LOX tank is already being held.</span></li>
+    <li><b>0:39</b><span>TK-201 reaches 50 %. Its fill shuts and VV-202 goes to its own controller. Both tanks are held from here.</span></li>
+    <li><b>0:41</b><span>First vent cycle on the LOX side. Boil-off raises PT-101 to 0.8 bar, the vent opens, the pressure drops, the vent shuts at 0.5 bar. Five cycles follow, about every 13 seconds.</span></li>
+    <li><b>0:50</b><span>First cycle on the methane side, in its own band of 0.35 to 0.55 bar. Four cycles follow. The two saw-teeth run on one plot, each at its own pace.</span></li>
+    <li><b>1:36</b><span>The controllers are released and both vents open to bring the tanks down.</span></li>
+    <li><b>1:39</b><span>The sequence reads passed: every expectation in the sheet held.</span></li>
+  </ol>
+  <p style="margin-top:20px">The run is paced at twice real time. The screen was laid out by a script before the clock started, and nothing was added on top of the recording.</p>
+
+  <h2>What you are looking at</h2>
+  <p>The plant is <code>examples/methalox</code>: a vehicle with a LOX and a methane tank, the station that fuels it, and the umbilical between them. The same sheets give the wire lists and the cabinet. For a simulation, <code>pf</code> compiles the built design into one plant model, with the connections the design already has.</p>
+  <p>The valves and transmitters on the screen are the ones in the design, by their tags. A transmitter reads what the model computes at its port. A valve opens because the sequence, or the operator, commands it.</p>
+
+  <h2>The sequence is a sheet too</h2>
+  <p>A run is described in Starlark, like the hardware. Every tag, variable and unit in it is checked against the compiled plant before anything starts, so a wrong tag is an error at its line.</p>
+  <p>The controller is one call. <code>latch</code> opens the vent while one condition holds and shuts it while another does, and the sequence goes on with the next step. The band is written as values with units.</p>
+  <figure class="fig"><div class="fig-bar"><span>examples/methalox/sim/fill-controlled.star</span></div>
+<pre class="code" id="sim-sheet" data-start="66">def control(side):
+    """Hand the side's vent to a bang-bang controller on its tank pressure;
+    the sequence goes on at once."""
+    mark(side.tank + " full, " + side.vent + " under control")
+    return latch(
+        side.vent,
+        on = above(side.tank_pt, side.band.high),
+        off = below(side.tank_pt, side.band.low),
+    )
+
+def sequence():
+    wait(s(2))
+    for side in SIDES:
+        expect(below(truth(side.tank).level, side.to - 0.2), side.tank + " starts low")
+        expect(below(side.line_pt, bar(0.1)), side.line_pt + " is shut off from the supply")
+
+    fill(LOX)
+    lox_vent = control(LOX)
+    # The LOX tank boils off and is held while the methane tank fills.
+    fill(LCH4)
+    ch4_vent = control(LCH4)
+
+    mark("both held: boil-off against the vent controllers")
+    until(above(LCH4.tank_pt, LCH4.band.low), timeout = s(60))
+    hold(held(LOX) &amp; held(LCH4), HOLD, "each controller holds its tank in its band")</pre>
+  </figure>
+  <p style="margin-top:20px">The simulation is on a branch of its own for now, not on <code>main</code>.</p>
+
+  <p style="margin-top:48px"><a class="go ghost" href="index.html#s9">Back to the page</a></p>
+</main>
+
+<script>
+  /* Theme, and the sheet set line by line as on the main page. */
+  (() => {
+    const root = document.documentElement, button = document.getElementById("theme");
+    const show = () => (button.textContent = root.dataset.theme === "dark" ? "Light" : "Dark");
+    button.addEventListener("click", () => {
+      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      try { localStorage.setItem("pf-theme", root.dataset.theme); } catch (e) {}
+      show();
+    });
+    show();
+    const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const sheet = document.getElementById("sim-sheet");
+    sheet.innerHTML = sheet.textContent.split("\n").map(l => {
+      const words = /^\s*(#|""")/.test(l) || /"""\s*$/.test(l);
+      const set = words ? `<span class="tk-c">${esc(l)}</span>` : esc(l).replace(/\b([A-Za-z_]\w*)(?=\()/g, '<span class="tk-f">$1</span>');
+      return `<span class="ln">${set || " "}</span>`;
+    }).join("");
+    sheet.style.counterReset = `ln ${sheet.dataset.start - 1}`;
+  })();
+</script>
+</body>
+</html>

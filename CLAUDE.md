@@ -1,4 +1,4 @@
-# ETEE / Pathfinder
+# Pathfinder
 
 ## What kind of project this is
 

@@ -1,5 +1,7 @@
 /pathfinder/target/
 /out/
+# The page's demo is a build of the methalox pilot, made where it is published.
+/site/demo/
 
 /pathfinder/viewer/node_modules/
 

@@ -1,6 +1,6 @@
-# ETEE / Pathfinder
+# Pathfinder
 
-Code-first, connected engineering. Pathfinder evaluates a system written in
+Code-first, end-to-end engineering. Pathfinder evaluates a system written in
 Starlark sheets into one design of instances, ports and nets spanning
 electrical and fluidic connections, derives what a workshop needs to build it
 (wire lists, cut lists, panel layouts, bills of material), and writes a
@@ -10,6 +10,21 @@ The code explains itself: `cargo doc` for the kernel contract (`pf-ir`) and
 each crate's job, hover in the editor for everything a sheet can call, and
 `pf library` for the types a project can use. Open questions and planned
 work are GitHub issues.
+
+Pathfinder is one attempt at end-to-end engineering (ETEE): one typed,
+version-controlled source that every discipline edits and everything else is
+derived from. `docs/vision.md` describes that idea; this repository is the
+tool.
+
+A page that walks through the ideas, one valve at a time:
+<https://vlust.github.io/pathfinder/>.
+
+## Status
+
+Exploratory. This repository is where one design for code-first hardware is
+being worked out, and it is shared as that: thoughts and ideas, not a product.
+It makes no promises. Nothing is stable, nothing is supported, and any sheet,
+record or output can change or go without notice. Take from it what is useful.
 
 ## Development environment
 
@@ -49,3 +64,10 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 | `pathfinder/viewer/` | the offline viewer and its tests |
 | `libraries/hardware/` | `@hardware`, the shared parts catalogue |
 | `examples/` | example projects; each `plant.star` says what it shows |
+| `site/` | the page above; CI builds its demo from `examples/methalox` and publishes it |
+
+## Licence
+
+MIT, see `LICENSE`: do whatever you want with it. The viewer bundles ELK
+(`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
+(`pathfinder/viewer/fonts/`) under their own licences.
