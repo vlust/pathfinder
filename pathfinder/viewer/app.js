@@ -127,7 +127,16 @@
   function toggleFrame(path) {
     opened.set(path, !PF.drawnOpen(drawingIndex(), path, opened));
     lastProjection = null;
-    renderCanvas();
+    renderDetail(); renderCanvas();
+  }
+  const drawnOpen = path => PF.drawnOpen(drawingIndex(), path, opened);
+  // Close all: every module below the sheet is closed, the ones inside a
+  // closed module too, so opening one again shows it with nothing open.
+  function closeAll() {
+    for (const path of drawingIndex().instances.keys())
+      if (path.startsWith(`${scope}/`) && drawnOpen(path)) opened.set(path, false);
+    lastProjection = null;
+    renderDetail(); renderCanvas();
   }
   // The shared context every panel reads. Nothing here is a copy: a getter
   // returns the one piece of state the shell owns, so a drawing and the
@@ -150,7 +159,7 @@
       instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, snapshotFor,
-    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, openLibrary,
+    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, drawnOpen, openLibrary,
     reportState, updateReport, selectFinding,
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -563,14 +572,18 @@
       choice.setAttribute("aria-pressed", String(view === name));
       return choice;
     }));
-    // Only where the scope has both domains: a choice of one is not a
-    // choice. Outside Schematic its place stays, empty, so no control in the
-    // toolbar moves when the view changes; zoom keeps its place the same way.
-    $("domain-choices").hidden = scopeDomains().length < 2;
+    // Always there in Schematic, so the reader sees which domain a sheet
+    // is in; a domain the scope has nothing of cannot be chosen. Outside
+    // Schematic its place stays, empty, so no control in the toolbar moves
+    // when the view changes; zoom keeps its place the same way.
+    const has = scopeDomains();
+    $("domain-choices").hidden = false;
     $("domain-choices").classList.toggle("idle", view !== "schematic");
     $("domain-choices").replaceChildren(...PF.DOMAINS.map(one => {
       const choice = button(domainLabel(one), () => setDomain(one), "toolbar-choice");
       choice.dataset.domainChoice = one; choice.dataset.label = domainLabel(one);
+      choice.disabled = has.length > 0 && !has.includes(one);
+      if (choice.disabled) choice.title = `Nothing here is ${domainLabel(one).toLowerCase()}`;
       choice.setAttribute("aria-pressed", String(shownDomain() === one));
       return choice;
     }));
@@ -579,6 +592,10 @@
     if (restore) document.querySelector(
       `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
     $("zoom").classList.toggle("idle", isReportView());
+    // Close all keeps its place beside zoom; it can be pressed while the
+    // sheet shows a module open.
+    $("frames").classList.toggle("idle", view !== "schematic");
+    $("close-all").disabled = view !== "schematic" || !viewProjection().frames?.length;
   }
   async function renderCanvas() {
     const ticket = ++generation;
@@ -627,6 +644,7 @@
   $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
   $("zoom-out").addEventListener("click",()=>zoomTo(shownZoom/1.25));
   $("fit").addEventListener("click",() => fitToView());
+  $("close-all").addEventListener("click", closeAll);
   // The drawing is browsed the way any graphical canvas is: the wheel zooms
   // about the pointer, and a right drag pans, so a large sheet never needs a
   // scrollbar and the left button stays free to select. Scrollbars stay
@@ -638,6 +656,74 @@
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
     zoomTo(shownZoom*Math.exp(-event.deltaY*unit*.0015),event.clientX,event.clientY,true);
   },{passive:false});
+  // Printing, the browser's own command, gives the assembly in scope as a
+  // bench builds it: whole A3 pages with a title block, its drawings first
+  // and its tables after. The
+  // drawings are its Layout, drawn for the page and cut to what each page
+  // shows: a harness's board; a cabinet's mounting plate and each face of
+  // its enclosure. Anything else prints as the screen shows it.
+  let printTheme = null;
+  function benchOf(path) {
+    for (let at = path; at; at = merged.instances.get(at)?.parent) {
+      const one = PFPrint.entry(at);
+      if (one) return one;
+    }
+    return null;
+  }
+  const FACE_NAMES = {door: "Door", back: "Back wall", left: "Left wall", right: "Right wall", top: "Top wall", bottom: "Bottom wall"};
+  function printDrawings(one) {
+    if (!offered("layout", one.assembly)) return [];
+    rememberViewport();
+    const kept = {scope, view, selected, hidden: $("components").hidden};
+    scope = one.assembly; view = "layout"; selected = NOTHING; $("components").hidden = false;
+    try {
+      PFLayout.render(ctx, ++generation);
+      const canvas = $("canvas");
+      const box = elements => {
+        const boxes = elements.map(element => element.getBBox()).filter(b => b.width || b.height);
+        if (!boxes.length) return null;
+        const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+        const w = Math.max(...boxes.map(b => b.x + b.width)) - x, h = Math.max(...boxes.map(b => b.y + b.height)) - y;
+        const pad = Math.max(w, h) * .03;
+        return [x - pad, y - pad, w + 2 * pad, h + 2 * pad];
+      };
+      // A page's copy holds only what it shows: a viewBox that does not
+      // match the page's shape would show what stands beside it.
+      const cut = (title, elements) => {
+        const at = box(elements);
+        if (!at) return null;
+        const copy = canvas.cloneNode(false);
+        for (const child of canvas.children)
+          if (child.tagName === "defs" || elements.includes(child)) copy.append(child.cloneNode(true));
+        for (const name of ["id", "style", "width", "height", "aria-label", "data-following"]) copy.removeAttribute(name);
+        copy.setAttribute("viewBox", at.join(" "));
+        copy.setAttribute("preserveAspectRatio", "xMidYMid meet");
+        copy.setAttribute("class", "print-drawing");
+        return {title, svg: copy};
+      };
+      const drawn = [...canvas.children].filter(child => child.tagName !== "defs");
+      if (one.kind !== "cabinet") return [cut("Board", drawn)].filter(Boolean);
+      const faces = drawn.filter(child => child.matches("[data-face]"));
+      return [cut("Mounting plate", drawn.filter(child => !faces.includes(child))),
+        ...faces.map(face => cut(FACE_NAMES[face.dataset.face] || face.dataset.face, [face]))].filter(Boolean);
+    } finally {
+      scope = kept.scope; view = kept.view; selected = kept.selected; $("components").hidden = kept.hidden;
+      renderCanvas();
+    }
+  }
+  window.addEventListener("beforeprint", () => {
+    $("print")?.remove();
+    const one = benchOf(scope);
+    if (!one) return;
+    printTheme = document.documentElement.dataset.theme;
+    document.documentElement.dataset.theme = "light";
+    const project = merged.instances.get(design.root)?.aspects?.assembly?.name || design.root;
+    document.body.append(PFPrint.render(one, printDrawings(one), project));
+  });
+  window.addEventListener("afterprint", () => {
+    $("print")?.remove();
+    if (printTheme) { document.documentElement.dataset.theme = printTheme; printTheme = null; renderTheme(); }
+  });
   // Esc stops the highlighting, as the bottom bar's Stop does.
   document.addEventListener("keydown", event => {
     // A key pressed between two clicks makes them two clicks.

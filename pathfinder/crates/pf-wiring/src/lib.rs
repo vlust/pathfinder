@@ -10,11 +10,21 @@
 //! sheet changes a net: the policy lands only on ports already on the net,
 //! and the net stays exactly as the sheet stated it.
 //!
-//! What is left alone: a net any connection already builds (the sheet
-//! states its conductors, and the unit it takes over is the whole net), a
-//! net with a mating face on it (a mate is physical by mating), a net some
-//! module's io names (where the outside conductor enters is not decided
-//! yet), and every net outside an assembly with a policy.
+//! A net that crosses an assembly's edge, one its `io` names, is wired as
+//! any other inside it: its ports inside the assembly are joined by derived
+//! conductors the assembly owns. The conductor from outside is not the
+//! policy's business. It lands where its own sheet passes it, which for a
+//! lead arriving through an io field is the port the assembly's sheet first
+//! passes that field into (`pf_aspects::ENTRIES`); the policy counts that
+//! point as taken and wires onward from it.
+//!
+//! What is left alone: a net a connection of the assembly already builds
+//! (the sheet states its conductors, and the unit it takes over is the
+//! whole net inside the assembly), a net with a mating face on it (a mate
+//! is physical by mating), and every port outside an assembly with a
+//! policy. A system's policy is the one its assemblies follow, so a net a
+//! system owns is wired inside each assembly it reaches and never between
+//! them: that is a harness's or a field cable's job.
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_aspects::{aspect, classes, groups, landings, AspectError, Finding, Mating, Outcome, Part};
@@ -353,12 +363,51 @@ pub fn realize_locked(
             }
         }
     }
-    let io_nets: BTreeSet<&str> = (design.instances.iter())
-        .flat_map(|i| i.io.values().map(String::as_str))
-        .collect();
-    let built: BTreeSet<&str> = (design.connections.iter())
-        .map(|c| c.net.as_str())
-        .collect();
+    // Which modules build connections on each net: an assembly that states
+    // a conductor on a net takes over the whole net inside it.
+    let mut builders: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for connection in &design.connections {
+        builders
+            .entry(connection.net.as_str())
+            .or_default()
+            .push(connection.owner.as_str());
+    }
+    // Where each assembly is: a module stating a kind other than system.
+    let assembly = |path: &str| {
+        (index.instance(path))
+            .and_then(|i| i.aspects.get("assembly"))
+            .and_then(|a| a.get("kind"))
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != "system")
+    };
+    let in_assembly = |path: &str| {
+        let mut at = Some(path);
+        while let Some(here) = at {
+            if assembly(here) {
+                return true;
+            }
+            at = index.instance(here).and_then(|i| i.parent.as_deref());
+        }
+        false
+    };
+    // The module that wires a port of a net its owner does not wire: the
+    // outermost assembly with a policy that holds the port, below the owner.
+    let wired_by = |port: &Port, owner: &str| -> Option<String> {
+        let mut found = None;
+        let mut at = index
+            .instance(&port.instance)
+            .and_then(|i| i.parent.as_deref());
+        while let Some(here) = at {
+            if here == owner {
+                break;
+            }
+            if assembly(here) && policies.contains_key(here) {
+                found = Some(here.to_owned());
+            }
+            at = index.instance(here).and_then(|i| i.parent.as_deref());
+        }
+        found
+    };
     let mut on: BTreeMap<&str, Vec<&Port>> = BTreeMap::new();
     for port in &design.ports {
         on.entry(port.net.as_str()).or_default().push(port);
@@ -395,6 +444,19 @@ pub fn realize_locked(
     let on_a_net = |port: &Port| {
         landed.contains(&port.id) || on.get(port.net.as_str()).is_some_and(|here| here.len() > 1)
     };
+    // The conductors that land on each port, by the module that owns each:
+    // a lead from outside an assembly takes the point it lands on.
+    let mut arriving: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for conductor in pf_aspects::conductors(design).unwrap_or_default() {
+        for end in conductor.ends() {
+            for port in &end.lands {
+                arriving
+                    .entry(port.clone())
+                    .or_default()
+                    .push(conductor.owner.clone());
+            }
+        }
+    }
     let mut landable: BTreeMap<&str, Vec<&Port>> = BTreeMap::new();
     for port in (design.ports.iter()).filter(|p| takes(p) > 0 && !open.contains(&p.id)) {
         landable
@@ -433,21 +495,35 @@ pub fn realize_locked(
     // Planned per net: the conductors, and the port each lands on.
     let mut plans: Vec<Plan> = vec![];
     let mut used: BTreeSet<String> = BTreeSet::new();
+    // Each net, in the assemblies that wire it: its owner, where the owner
+    // is in an assembly with a policy, or else each assembly with a policy
+    // below the owner that holds some of its ports, for the ports it holds.
+    let mut scopes: Vec<(&pf_ir::Net, String, Vec<&Port>)> = vec![];
     for net in &design.nets {
-        let Some(policy) = policies.get(&net.owner) else {
-            continue;
-        };
-        if net.domain != "electrical"
-            || net.origin.is_some()
-            || io_nets.contains(net.id.as_str())
-            || built.contains(net.id.as_str())
-        {
+        if net.domain != "electrical" || net.origin.is_some() {
             continue;
         }
         let ports = on.get(net.id.as_str()).cloned().unwrap_or_default();
-        if ports.iter().any(|p| faces.contains(&p.id)) {
+        if policies.contains_key(&net.owner) && in_assembly(&net.owner) {
+            scopes.push((net, net.owner.clone(), ports));
             continue;
         }
+        let mut by: BTreeMap<String, Vec<&Port>> = BTreeMap::new();
+        for port in ports {
+            if let Some(module) = wired_by(port, &net.owner) {
+                by.entry(module).or_default().push(port);
+            }
+        }
+        scopes.extend(by.into_iter().map(|(module, ports)| (net, module, ports)));
+    }
+    for (net, module, ports) in scopes {
+        let policy = &policies[&module];
+        let builds = (builders.get(net.id.as_str()).into_iter().flatten())
+            .any(|owner| pf_ir::within(owner, &module));
+        if builds || ports.iter().any(|p| faces.contains(&p.id)) {
+            continue;
+        }
+        let here: BTreeSet<&str> = ports.iter().map(|p| p.id.as_str()).collect();
         let mut order: Vec<usize> = vec![];
         for port in &ports {
             let g = group_of[port.id.as_str()];
@@ -462,15 +538,20 @@ pub fn realize_locked(
         // that take a conductor and have none yet. A port of the group on no
         // net is not one: only a sheet puts a port on a net.
         // A port stated to take a twin is two points.
+        // A conductor from outside the assembly takes the point it lands on.
         let free = |g: usize| -> Vec<String> {
             (groups[g].ports.iter())
-                .filter(|id| !used.contains(*id))
+                .filter(|id| !used.contains(*id) && here.contains(id.as_str()))
                 .filter(|id| {
                     let port = design.ports.iter().find(|p| p.id == **id).unwrap();
-                    port.net == net.id && takes(port) > 0
+                    takes(port) > 0
                 })
                 .flat_map(|id| {
-                    std::iter::repeat_n(id.clone(), stated.get(id).copied().unwrap_or(1))
+                    let outside = (arriving.get(id).into_iter().flatten())
+                        .filter(|owner| !pf_ir::within(owner, &module))
+                        .count();
+                    let points = stated.get(id).copied().unwrap_or(1);
+                    std::iter::repeat_n(id.clone(), points.saturating_sub(outside))
                 })
                 .collect()
         };
@@ -552,7 +633,7 @@ pub fn realize_locked(
         };
         // A wire the lock has between two of these points keeps them: a
         // built wire does not move because another one changed.
-        let locked: BTreeSet<(String, String)> = (locks.get(&net.owner))
+        let locked: BTreeSet<(String, String)> = (locks.get(&module))
             .map(|(_, lock)| {
                 lock.conductors
                     .iter()
@@ -565,7 +646,7 @@ pub fn realize_locked(
             let mut best: Option<(bool, f64, usize, usize, usize)> = None;
             for (i, pa) in left[a].iter().enumerate() {
                 for (j, pb) in left[b].iter().enumerate() {
-                    let fresh = !locked.contains(&ends(&net.owner, pa, pb));
+                    let fresh = !locked.contains(&ends(&module, pa, pb));
                     let key = (fresh, distance(pa, pb), i + j, i, j);
                     if best.is_none_or(|b| (key.0, key.1, key.2) < (b.0, b.1, b.2)) {
                         best = Some(key);
@@ -585,7 +666,7 @@ pub fn realize_locked(
             (Strategy::Star { .. }, Some(h)) => Some(groups[order[h]].ports[0].clone()),
             _ => None,
         };
-        plans.push(Plan(net.id.clone(), net.owner.clone(), wires, policy, rule));
+        plans.push(Plan(net.id.clone(), module.clone(), wires, policy, rule));
     }
     drop(index);
 

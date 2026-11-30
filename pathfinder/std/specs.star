@@ -182,7 +182,7 @@ def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms =
 
 def Mating(face, family = None, role = None, key = None, shell = None, cavities = [],
            mates_with = [], correspondence = {}, gender = None,
-           allocation = {}, source = None):
+           allocation = {}, arrangement = None, source = None):
     """One mating face of a connector, as the `mating` aspect records it.
 
     A check requires both housings to state the pairing, because a pairing only
@@ -201,6 +201,8 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
       correspondence: this housing's cavity to the cavity it meets there.
       gender: `male` or `female`.
       allocation: the port designations a generic housing was allocated.
+      arrangement: the cavity layout two faces must share to mate, as the
+        standard or the maker names it, `11-35`.
       source: where the statement came from.
 
     Examples:
@@ -234,7 +236,7 @@ def Mating(face, family = None, role = None, key = None, shell = None, cavities 
             fail("correspondence names cavity " + cavity + ", which this housing does not have")
     stated = {"face": face}
     for name, value in [("family", family), ("role", role), ("key", key), ("shell", shell),
-                        ("gender", gender), ("source", source)]:
+                        ("gender", gender), ("arrangement", arrangement), ("source", source)]:
         if value != None:
             stated[name] = value
     for name, value in [("cavities", cavities), ("mates_with", mates_with),

@@ -4292,6 +4292,16 @@
       "ports": {}
     },
     "hardware.NormallyClosedSolenoid": {
+      "circuits": {
+        "coil": {
+          "doc": "the 24 V coil, in one argument",
+          "fields": {
+            "out": "A1",
+            "ret": "A2"
+          },
+          "interface": "DigitalOut24V"
+        }
+      },
       "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins nothing in the design, so a\ntrace along the line stops at it; that it opens is a state.",
       "landing": {
         "A1": {
@@ -4469,6 +4479,15 @@
       }
     },
     "hardware.PressureTransmitter": {
+      "circuits": {
+        "loop": {
+          "fields": {
+            "n": "2",
+            "p": "1"
+          },
+          "interface": "Loop420"
+        }
+      },
       "landing": {
         "1": {
           "conductors": 1,
@@ -4571,6 +4590,15 @@
       }
     },
     "hardware.Pt100Probe": {
+      "circuits": {
+        "rtd": {
+          "fields": {
+            "n": "2",
+            "p": "1"
+          },
+          "interface": "Rtd2Wire"
+        }
+      },
       "doc": "Temperature measurement at the tank well.",
       "landing": {
         "1": {
@@ -6947,6 +6975,40 @@
             "plant/W-FIELD-1/X1:face.5",
             "plant/W-FIELD-1/X1:face.6",
             "plant/W-FIELD-1/X1:face.7",
+            "plant/W-FIELD-1/X1:face.8"
+          ]
+        ],
+        "pairs": [
+          [
+            "plant/CAB-1/X10:face.1",
+            "plant/W-FIELD-1/X1:face.1"
+          ],
+          [
+            "plant/CAB-1/X10:face.2",
+            "plant/W-FIELD-1/X1:face.2"
+          ],
+          [
+            "plant/CAB-1/X10:face.3",
+            "plant/W-FIELD-1/X1:face.3"
+          ],
+          [
+            "plant/CAB-1/X10:face.4",
+            "plant/W-FIELD-1/X1:face.4"
+          ],
+          [
+            "plant/CAB-1/X10:face.5",
+            "plant/W-FIELD-1/X1:face.5"
+          ],
+          [
+            "plant/CAB-1/X10:face.6",
+            "plant/W-FIELD-1/X1:face.6"
+          ],
+          [
+            "plant/CAB-1/X10:face.7",
+            "plant/W-FIELD-1/X1:face.7"
+          ],
+          [
+            "plant/CAB-1/X10:face.8",
             "plant/W-FIELD-1/X1:face.8"
           ]
         ]

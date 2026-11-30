@@ -198,8 +198,8 @@ Component("T", attributes = {"same": same, "domain": Signal.domain, "of": made.d
 fn a_typed_net_carries_its_class_into_every_net_it_fills() {
     let graph = build(
         r#"
-Dc24 = net("electrical", netclass = "dc24v")
-Dc0 = net("electrical", netclass = "dc0v")
+Dc24 = net(Net, netclass = "dc24v")
+Dc0 = net(Net, netclass = "dc0v")
 Supply = interface(p = Dc24, n = Dc0, sense = Net)
 fused = Dc24()
 plain = Net()
@@ -242,8 +242,8 @@ Component("T", attributes = {"class": Dc24.netclass, "none": Net.netclass == Non
 fn a_net_keeps_its_first_class_and_a_second_is_a_warning_on_its_line() {
     let graph = build(
         r#"
-Dc24 = net("electrical", netclass = "dc24v")
-Dc0 = net("electrical", netclass = "dc0v")
+Dc24 = net(Net, netclass = "dc24v")
+Dc0 = net(Net, netclass = "dc0v")
 Supply = interface(p = Dc24, n = Dc0)
 rail = Dc24()
 wrong = Supply(p = rail, n = rail)

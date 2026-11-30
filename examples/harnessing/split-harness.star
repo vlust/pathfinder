@@ -32,4 +32,4 @@ x2 = TestConnector4("X2", p1 = w2, p2 = w4, p3 = w6)
 x3 = TestConnector4("X3", p1 = w3, p2 = w5)
 
 Harness(name = "SPLIT-HARNESS")
-Presentation(lens = "electrical")
+Presentation(lens = ELECTRICAL)

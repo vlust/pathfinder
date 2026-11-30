@@ -119,7 +119,21 @@ def System(**attrs):
     """
     _assembly("system", attrs)
 
-_LENSES = ["overview", "electrical", "fluidic"]
+"""The drawing a module opens on: its overview, its electrical schematic
+or its fluidic one. `Presentation(lens = ELECTRICAL)`."""
+OVERVIEW = {"pf": "lens", "lens": "overview"}
+"""The electrical schematic, as a lens; see `OVERVIEW`."""
+ELECTRICAL = {"pf": "lens", "lens": "electrical"}
+"""The fluidic schematic, as a lens; see `OVERVIEW`."""
+FLUIDIC = {"pf": "lens", "lens": "fluidic"}
+
+"""How a parent draws a module: closed, as a box, which is what a module is
+unless it says otherwise. `Presentation(draw = BOX)`."""
+BOX = {"pf": "draw", "draw": "box"}
+"""Open, its children on the parent's sheet inside a frame; see `BOX`."""
+FRAME = {"pf": "draw", "draw": "frame"}
+"""As a connection; see `BOX`."""
+CONNECTION = {"pf": "draw", "draw": "connection"}
 
 def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol = None):
     """How a viewer names and draws this module. It creates no ports, nets or
@@ -129,30 +143,34 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
     Args:
       kind: what the module is called, as a reader would name it.
       purpose: what this one is for; it may be computed from config.
-      lens: the drawing it opens on: `overview`, `electrical` or `fluidic`.
-      draw: how a parent draws it: `box`, closed, which is what a module is
-        unless it says otherwise; `frame`, open, its children standing on the
+      lens: the drawing it opens on: `OVERVIEW`, `ELECTRICAL` or `FLUIDIC`.
+      draw: how a parent draws it: `BOX`, closed, which is what a module is
+        unless it says otherwise; `FRAME`, open, its children standing on the
         parent's sheet inside a frame, for a module that is not an assembly;
-        or `connection`. A set of crimped lead ends stays a place with
-        `draw = "box"`.
+        or `CONNECTION`. A set of crimped lead ends stays a place with
+        `draw = BOX`.
       symbol: the symbol the module is drawn as, its anchors on its io.
 
     Examples:
 
     ```python
-    Presentation(kind = "terminal strip", purpose = "field landing", lens = "electrical")
+    Presentation(kind = "terminal strip", purpose = "field landing", lens = ELECTRICAL)
     ```
     """
     stated = {}
-    for key, value in [("kind", kind), ("purpose", purpose), ("lens", lens), ("draw", draw)]:
+    for key, value in [("kind", kind), ("purpose", purpose)]:
         if value != None:
             if type(value) != "string" or not value.strip():
                 fail("Presentation %s must not be empty" % key)
             stated[key] = value.strip()
-    if "draw" in stated and stated["draw"] not in ["box", "frame", "connection"]:
-        fail("unknown Presentation draw %r; expected box, frame or connection" % draw)
-    if "lens" in stated and stated["lens"] not in _LENSES:
-        fail("unknown Presentation lens %r; expected %s" % (lens, ", ".join(_LENSES)))
+    if lens != None:
+        if type(lens) != "dict" or lens.get("pf") != "lens":
+            fail("Presentation lens is OVERVIEW, ELECTRICAL or FLUIDIC; got " + type(lens))
+        stated["lens"] = lens["lens"]
+    if draw != None:
+        if type(draw) != "dict" or draw.get("pf") != "draw":
+            fail("Presentation draw is BOX, FRAME or CONNECTION; got " + type(draw))
+        stated["draw"] = draw["draw"]
     if symbol != None:
         # A module's ports are its io, which the drawing resolves; an
         # anchor that reaches nothing falls back to a labelled box.

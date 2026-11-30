@@ -1,6 +1,6 @@
 """Central cable catalogue: a sourced product and simple generic wire specifications."""
 load("@pf/harness.star", "CableType", "Conductor")
-load("@pf/colours.star", "din47100")
+load("@pf/colours.star", "din47100", _colour = "colour")
 load("@pf/components.star", "Attribute", "ConductorType")
 
 # Source: https://catalog.belden.com/techdata/EN/9842_techdata.pdf
@@ -45,14 +45,16 @@ HookupWire = ConductorType("hardware.HookupWire",
     """)
 
 def hookup_wire(colour, gauge = mm2(0.5)):
-    """One generic hook-up wire in a stated colour, for wiring inside an enclosure.
+    """One generic hook-up wire in a stated colour, `hookup_wire(GNYE)`, for
+    wiring inside an enclosure.
 
     A colour is a wiring convention, not a property of the product: what a
     drawing uses a colour for is the drawing's own claim. Product selection
     remains an engineering step.
     """
-    return CableType("hardware.HookupWire%s%s" % (colour, str(gauge.value).replace(".", "")),
-        conductors = {"1": Conductor(colour, gauge, stranding = "fine")}, part = {"kind": "conductor"})
+    code = _colour(colour)
+    return CableType("hardware.HookupWire%s%s" % (code, str(gauge.value).replace(".", "")),
+        conductors = {"1": Conductor(code, gauge, stranding = "fine")}, part = {"kind": "conductor"})
 
 # Three wires that differ only in what is known about them, for demonstrating
 # what a contact check can and cannot conclude. Their insulation diameters are

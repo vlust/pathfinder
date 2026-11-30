@@ -28,7 +28,7 @@ temperature = io(Rtd2Wire)
 pressure = io(Loop420)
 valve = io(DigitalOut24V)
 position = io(DigitalIn24V)
-Presentation(kind = "control cabinet", lens = "electrical")
+Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
 # The three power contacts run the length of the block behind the terminals, so
 # every terminal that uses them sits on the same three nodes. The coupler is

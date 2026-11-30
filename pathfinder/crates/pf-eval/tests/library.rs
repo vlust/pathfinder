@@ -204,7 +204,7 @@ fn parameters_reject_typos_conflicts_missing_connections_and_wrong_domains() {
         ("ComponentType(\"D\", pins = {\"for\": \"1\"})", "conflicting parameter for"),
         ("ComponentType(\"D\", pins = {\"rating\": \"1\"}, attributes = {\"rating\": Attribute(int)})", "conflicting parameter rating"),
         ("ComponentType(\"D\", pins = {\"a\": Port(\"1\")})", "pins holds electrical places; \"a\" is declared for another domain"),
-        ("ComponentType(\"D\", pins = {\"a\": 1})", "pin \"a\" is a marking, a list of markings, or Pin(...)"),
+        ("ComponentType(\"D\", pins = {\"a\": 1})", "pin \"a\" is a marking, a list of markings, Pin(...) or a circuit"),
         ("ComponentType(\"D\", pins = \"1\")", "pins is a list of markings or a dictionary of parameters"),
         ("Pin(\"\")", "a pin needs a nonempty marking"),
         ("Port(\"\")", "a port needs a nonempty marking"),
@@ -545,8 +545,7 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
     assert_eq!(names, ["W1.1"]);
 
     for (call, expected) in [
-        ("Pair(\"W\")", "length must be positive mm"),
-        ("Pair(\"W\", length = mm(0))", "length must be positive mm"),
+        ("Pair(\"W\", length = mm(0))", "length must be positive mm, or left out for the harness to derive"),
         (
             "Open(\"Z\", ports = {\"1\": Pair(\"W\", length = mm(1)).aD})",
             "has no attribute `aD`",
@@ -927,4 +926,60 @@ fn a_connector_for_a_count_is_the_one_for_pins_one_to_n_written_out() {
         "X1: a 3-contact connector has no back4; it takes face1 to face3 and back1 to back3",
     );
     assert!(at.contains("plant.star:"), "{at}");
+}
+
+#[test]
+fn a_field_device_takes_its_circuit_in_one_argument() {
+    let head = "load(\"@hardware/process.star\", \"NormallyClosedSolenoid\", \"PressureTransmitter\")\n\
+                load(\"@hardware/interfaces.star\", \"DigitalOut24V\", \"Loop420\", \"DigitalIn24V\")\n\
+                load(\"@hardware/cables.star\", \"TwoCore05\")\n";
+    // The circuit itself: each field lands on its pin.
+    let design = build(&format!(
+        "{head}fill = DigitalOut24V(\"fill\")\nNormallyClosedSolenoid(\"FV-1\", coil = fill)\n\
+         Component(\"K\", ports = {{\"o\": fill.out, \"r\": fill.ret}})"
+    ))
+    .design;
+    assert_eq!(
+        net_of(&design, "plant/FV-1:A1"),
+        net_of(&design, "plant/K:o")
+    );
+    assert_eq!(
+        net_of(&design, "plant/FV-1:A2"),
+        net_of(&design, "plant/K:r")
+    );
+    // An instance whose fields are ends: each end lands on its pin.
+    let design = build(&format!(
+        "{head}w = TwoCore05(\"W103\", length = mm(2000))\n\
+         NormallyClosedSolenoid(\"FV-1\", coil = DigitalOut24V(out = w.a1, ret = w.a2))\n\
+         load(\"@hardware/electrical.star\", \"SpringTerminal\")\n\
+         SpringTerminal(\"X1\", a = w.b1)\nSpringTerminal(\"X2\", a = w.b2)"
+    ))
+    .design;
+    let w1 = connection(&design, "plant/connection:W103.1");
+    assert_eq!(w1.a.port(), Some("plant/FV-1:A1"));
+    let record = &design.types["hardware.NormallyClosedSolenoid"];
+    assert_eq!(
+        record["circuits"]["coil"]["fields"],
+        json!({"out": "A1", "ret": "A2"})
+    );
+    // Another interface, even one with the same fields, stops at the line.
+    let at = fails(
+        &format!(
+            "{head}loop = Loop420(\"pressure\")\n\
+             NormallyClosedSolenoid(\"FV-1\", coil = DigitalIn24V(\"position\"))"
+        ),
+        "coil takes one DigitalOut24V, fields out, ret; it is given an instance of another interface with fields feed, sig",
+    );
+    assert!(at.starts_with("plant.star:5:"), "{at}");
+    // A net is not a circuit; a pin given twice is refused.
+    fails(
+        &format!("{head}NormallyClosedSolenoid(\"FV-1\", coil = Net(\"x\"))"),
+        "coil takes one DigitalOut24V, fields out, ret; it is given a net",
+    );
+    fails(
+        &format!(
+            "{head}fill = DigitalOut24V(\"fill\")\nNormallyClosedSolenoid(\"FV-1\", coil = fill, A1 = Net(\"x\"))"
+        ),
+        "pin A1 is given through both",
+    );
 }

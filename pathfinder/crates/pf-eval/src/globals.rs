@@ -262,6 +262,11 @@ pub(crate) fn metadata(
         if let Some(cable) = value.downcast_ref::<CableValue>() {
             return Ok(cable.path.clone().into());
         }
+        // A cable's side, where a harness section ends: the cable and the
+        // side, `plant/H/W1#b`.
+        if let Some(side) = value.downcast_ref::<crate::values::CableSideValue>() {
+            return Ok(format!("{}#{}", side.path, if side.end == 0 { "a" } else { "b" }).into());
+        }
         if let Some(module) = value.downcast_ref::<ModuleValue>() {
             return Ok(module.path.clone().into());
         }
@@ -514,7 +519,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// # Arguments
     ///
-    /// * `domain`: `"electrical"` or `"fluidic"`.
+    /// * `domain`: a net type of the domain, `Net` or `Line`, as a sheet
+    ///   writes it; std's prelude, which defines those two, names the domain,
+    ///   `"electrical"` or `"fluidic"`.
     /// * `name`: makes one net with this name instead of returning the type.
     /// * `netclass`: what the type's nets carry, one word such as `"dc24v"`;
     ///   `class` is a Starlark keyword.
@@ -522,17 +529,25 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Examples:
     ///
     /// ```python
-    /// Dc24 = net("electrical", netclass = "dc24v")
+    /// Dc24 = net(Net, netclass = "dc24v")
     /// supply = Dc24()
-    /// pe = net("electrical", "PE")
+    /// pe = net(Net, "PE")
     /// ```
     fn net<'v>(
-        domain: &str,
+        domain: Value<'v>,
         name: Option<Value<'v>>,
         #[starlark(require = named)] netclass: Option<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        let domain = Domain::try_from(domain)
+        let domain = match (domain.downcast_ref::<NetType>(), domain.unpack_str()) {
+            (Some(ty), _) => ty.domain.clone(),
+            (None, Some(word)) => word.to_owned(),
+            _ => bail!(
+                "net takes the net type of its domain, Net or Line; got {}",
+                domain.get_type()
+            ),
+        };
+        let domain = Domain::try_from(domain.as_str())
             .map_err(|e| anyhow!("{}", e.message))?
             .as_str();
         // `class` is a Starlark keyword, so a sheet says `netclass`; the

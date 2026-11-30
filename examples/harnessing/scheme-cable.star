@@ -61,4 +61,4 @@ x2 = Connector12(
 )
 
 Harness(name = "SCHEME-CABLE")
-Presentation(lens = "electrical")
+Presentation(lens = ELECTRICAL)

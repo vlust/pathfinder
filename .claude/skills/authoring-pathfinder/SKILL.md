@@ -145,7 +145,11 @@ fill_out = io(FERRULE_05(w1.b1))
   `io` says what of it is on a net from outside: a type, `io(Four)`, a
   lead, `io(w2.b1)`, or an interface whose fields are leads,
   `jb = io(Field(rtd1_p = w1.b1, ...))`. A child's parameter takes
-  what a port takes; the end lands on the child's port on that net.
+  what a port takes; the end lands on the child's port on that net. Where
+  the child's sheet passes that field into several ports, a conductor from
+  outside lands on the first it passes it into, and the child's wiring
+  policy wires onward from there to the rest: write the strip a field
+  arrives on before the parts it feeds.
 - An end passed nowhere is free, and a finding says so. `NotConnected(w1.bS)`
   says it is free on purpose, a screen cut back, and the finding goes.
 - Nothing forces a level: a net with no conductor is left to the crate, and

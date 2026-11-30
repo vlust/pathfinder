@@ -1,0 +1,9 @@
+{
+  "fluidic": {
+    "direction": "right",
+    "chains": [
+      ["QD-101", "FV-101", "TK-101", "VV-102", "LOX-VENT"],
+      ["QD-201", "FV-201", "TK-201", "VV-202", "LCH4-VENT"]
+    ]
+  }
+}

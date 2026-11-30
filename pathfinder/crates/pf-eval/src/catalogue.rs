@@ -7,9 +7,11 @@
 //! (`describe = True`, as every `ComponentType` and `CableType` constructor
 //! can) is a component, a conductor or a cable; a `Module(...)` is a module;
 //! an `interface(...)` an interface; a `Termination(...)` type a
-//! termination; a record with a `kind` a part. A sheet
+//! termination; a record with a `kind` a part; any other public function
+//! with a doc is a function a sheet calls, such as a family that makes a type
+//! from values (`D38999(...)`, `din_cable(4)`). A sheet
 //! in a library, one that declares `config` or `io`, is itself a module.
-//! Anything else, a helper function or a table, is not a type.
+//! Anything else, a helper with no doc or a table, is not listed.
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -38,6 +40,7 @@ pub enum Kind {
     Interface,
     Part,
     Termination,
+    Function,
 }
 
 impl Kind {
@@ -50,6 +53,7 @@ impl Kind {
             Kind::Interface => "interface",
             Kind::Part => "part",
             Kind::Termination => "termination",
+            Kind::Function => "function",
         }
     }
 }
@@ -231,6 +235,9 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         };
         let written = above.get(name.as_str()).and_then(|doc| first_line(doc));
         if let Some((kind, doc)) = classify(&value) {
+            if kind == Kind::Function && doc.is_none() && written.is_none() {
+                continue;
+            }
             defines.push(Defined {
                 name: name.clone(),
                 kind,
@@ -340,9 +347,13 @@ fn classify(value: &OwnedFrozenValue) -> Option<(Kind, Option<String>)> {
         return Some((Kind::Termination, doc));
     }
     if let DocItem::Member(DocMember::Function(function)) = live.documentation() {
-        // A type constructor describes itself; any other function is no type.
-        function.find_param_with_name("describe")?;
-        return Some((Kind::Component, None));
+        // A type constructor describes itself; any other function with a
+        // doc is one a sheet calls, a helper without one is not listed.
+        if function.find_param_with_name("describe").is_some() {
+            return Some((Kind::Component, None));
+        }
+        let doc = function.docs.as_ref().and_then(|d| first_line(&d.summary));
+        return Some((Kind::Function, doc));
     }
     let record = live.to_json_value().ok()?;
     let object = record.as_object()?;

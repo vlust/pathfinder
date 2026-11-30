@@ -134,7 +134,9 @@ const PF = (() => {
           const [x,y] = box.symbol.def.anchors[box.symbol.anchors.get(socket.id)];
           sides.set(socket.id,anchorSide(box.symbol.def,x,y));
         }
-      } else if (box.instance && !box.boundary) {
+      } else if (box.instance && !box.boundary && aspects(box.instance).assembly?.kind !== "harness") {
+        // A harness's sides follow its connectors, which the drawing
+        // arranges; no side of it is fixed here.
         const ends = new Map();
         for (const [id, outer] of idx.joins) if (within(idx.nets.get(id).owner, box.instance.path))
           for (const [net,side] of outer.map((net,i)=>[net,i ? "EAST" : "WEST"])) {
@@ -650,17 +652,17 @@ const PF = (() => {
   // conductors are the lines.
   // Whether a module is drawn open on its parent's sheet: a frame with its
   // children inside, rather than a closed box to enter. Its sheet states the
-  // default, `Presentation(draw = "frame")`; the reader may open or close
+  // default, `Presentation(draw = FRAME)`; the reader may open or close
   // one box, which `opened` says, and nothing is written back. An assembly
-  // is a body of its own and is never drawn open.
+  // is a body of its own and is drawn closed unless the reader opens it.
   // A module from a library, whose sheet a named library or the standard
   // library defines (`@hardware/...`): the lowest building block. The tree
   // and the drawings keep it closed, and its inside is in the Library view.
   const fromLibrary = instance => instance?.kind === "module" && String(instance.type || "").startsWith("@");
   function drawnOpen(idx, path, opened) {
     const instance = idx.instances.get(path);
-    if (instance?.kind !== "module" || aspects(instance).assembly || fromLibrary(instance)) return false;
-    return opened?.has(path) ? opened.get(path) : shown(instance).draw === "frame";
+    if (instance?.kind !== "module" || fromLibrary(instance)) return false;
+    return opened?.has(path) ? opened.get(path) : !aspects(instance).assembly && shown(instance).draw === "frame";
   }
   function project(idx, scope, opened) {
     // What stands on this sheet: the scope's children, and the children of
@@ -688,7 +690,10 @@ const PF = (() => {
       .map(id => ({id, instance: scopeInstance, boundary: true, field: id.slice("@boundary:".length), sockets: []}));
     const owner = new Map();
     for (const child of children) for (const i of idx.design.instances) if (within(i.path, child.path)) owner.set(i.path, child.path);
-    const boxes = children.map(instance => ({id: instance.path, instance, sockets: [], frame: frameOf.get(instance.path)}));
+    // A part its type draws as a connection, a tee, is no box: its ports
+    // meet at one point, as lines do, and it carries no name.
+    const boxes = children.map(instance => ({id: instance.path, instance, sockets: [], frame: frameOf.get(instance.path),
+      ...(instance.kind === "component" && shown(instance).draw === "connection" ? {junction: true} : {})}));
     boxes.unshift(...boundaries);
     const byId = new Map(boxes.map(box => [box.id, box]));
     const leads = [];
@@ -851,8 +856,12 @@ const PF = (() => {
       const side = run.cable ? (run.b.box === `cable:${run.cable}` ? "#a" : "#b") : "";
       edges.push({id: one ? `edge:${one.id}${side}` : `edge:net:${run.nets[0]}#${n}`, a: a.id, b: b.id, nets: run.nets,
         connections: one ? [one.id] : [], owner: one?.owner || null, domain,
-        // The cable's box names the conductor: its line needs no label.
-        ...(run.cable ? {cable: run.cable, quiet: true} : {}),
+        // A line carries no words for what is built on it: its look says
+        // conductor, pipe or mate, a cable's box names its cores, and the
+        // name and a pipe's size are one hover or click away. Only a bare
+        // net keeps its name.
+        ...(run.cable ? {cable: run.cable} : {}),
+        ...(run.cable || one ? {quiet: true} : {}),
         label: one ? lineLabel(idx, one.id) : netName(idx, run.nets[0], scope)});
     });
     // A component keeps every port it has. A spare terminal on a strip is
@@ -913,6 +922,37 @@ const PF = (() => {
   // piece: a conductor of a cable is that cable on a run, the way it is on the
   // bench. A loose conductor is itself.
   const cableOf = (idx, id) => idx.conductors.get(id)?.cable || id;
+  const DRAWN = {per: 12, least: 80};
+  function drawnShort(points, sections) {
+    const next = new Map();
+    for (const section of sections) {
+      if (!section.from || !section.to) continue;
+      const real = section.length?.value ?? Math.hypot(section.to.at[0] - section.from.at[0], section.to.at[1] - section.from.at[1]);
+      for (const [a, b] of [[section.from, section.to], [section.to, section.from]]) {
+        if (!next.has(a)) next.set(a, []);
+        next.get(a).push({to: b, real});
+      }
+    }
+    const placed = new Map();
+    // Each part of the board from its first node, as the board has it.
+    for (const start of points.values()) {
+      if (placed.has(start)) continue;
+      placed.set(start, [...start.at]);
+      const queue = [start];
+      while (queue.length) {
+        const from = queue.shift();
+        for (const {to, real} of next.get(from) || []) {
+          if (placed.has(to)) continue;
+          const [dx, dy] = [to.at[0] - from.at[0], to.at[1] - from.at[1]], along = Math.hypot(dx, dy) || 1;
+          const drawn = Math.max(DRAWN.least, DRAWN.per * Math.sqrt(real));
+          const [x, y] = placed.get(from);
+          placed.set(to, [x + dx / along * drawn, y + dy / along * drawn]);
+          queue.push(to);
+        }
+      }
+    }
+    for (const [point, at] of placed) { point.mm = point.at; point.at = at; }
+  }
   function loom(idx, scope) {
     const harness = idx.harnesses.get(scope);
     if (!harness) return null;
@@ -920,10 +960,17 @@ const PF = (() => {
     // A formboard node is a placed instance or a point the bundle divides at.
     // A section names its ends by the instance where one is placed there.
     const end = id => harness.nodes?.[id]?.instance || id;
+    // The labels the harness puts at each node, by their text.
+    const labelled = new Map();
+    for (const label of harness.labels || []) if (label.at) {
+      if (!labelled.has(label.at)) labelled.set(label.at, []);
+      labelled.get(label.at).push(label.text);
+    }
     for (const [id, node] of Object.entries(harness.nodes || {}))
       points.set(end(id), node.instance
-        ? {id: node.instance, kind: "placement", at: node.at, rotation: 0, label: node.label || null, instance: node.instance}
-        : {id, kind: "branch", at: node.at, label: node.label || null});
+        ? {id: node.instance, kind: "placement", at: node.at, rotation: 0, label: node.label || null, instance: node.instance,
+          labels: labelled.get(id) || []}
+        : {id, kind: "branch", at: node.at, label: node.label || null, labels: labelled.get(id) || []});
     // Which conductors run along each segment: the routes the build derived,
     // each one conductor's way from one end to the other.
     const along = new Map();
@@ -955,6 +1002,11 @@ const PF = (() => {
     // fact about the design, not an absence in the drawing.
     const inside = [...idx.conductors.values()]
       .filter(one => one.by !== "mate" && within(one.owner, scope)).map(one => one.id).sort();
+    // The board is drawn out of scale, so a trunk of metres does not shrink
+    // a breakout of centimetres to nothing: each section keeps its direction
+    // and is drawn as long as the square root of its length, and says its
+    // length in mm. Where each node is in mm stays on it as `mm`.
+    drawnShort(points, sections);
     const at = axis => [...points.values()].map(point => point.at[axis]);
     const bounds = points.size
       ? {minX: Math.min(...at(0)), maxX: Math.max(...at(0)), minY: Math.min(...at(1)), maxY: Math.max(...at(1))}

@@ -9,6 +9,7 @@ const PARTS: &str = r#"
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
 load("@pf/specs.star", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Chain", "Star", "WiringPolicy")
+load("@pf/colours.star", "RD", "WH")
 
 point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
 Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2"},
@@ -18,13 +19,13 @@ Card = ComponentType("t.Card", pins = ["a", "b"],
     landing = {"a": point, "b": point})
 Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
     attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
-Dc24 = net("electrical", netclass = "dc24v")
+Dc24 = net(Net, netclass = "dc24v")
 "#;
 
 fn sheet(body: &str, strategy: &str) -> Design {
     let source = format!(
-        "{PARTS}\nPolicy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{\"dc24v\": \"RD\"}}, \
-         default_colour = \"WH\", strategy = {strategy})\n{body}"
+        "{PARTS}\nPolicy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{Dc24: RD}}, \
+         default_colour = WH, strategy = {strategy})\n{body}"
     );
     evaluate_source("plant.star", &source)
         .unwrap_or_else(|e| panic!("{e}"))

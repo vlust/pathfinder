@@ -29,7 +29,7 @@ the ducts, the end brackets, and each strip's end cover.
 load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "DigitalIn24V", "Pe", "Switched24V")
 load("//lib/wiring.star", "ControlWiring")
 load("//lib/layout.star", "ControlLayout")
-load("@pf/layout.star", "Gap", "Panel", "Rail", "Row")
+load("@pf/layout.star", "Gap", "Panel", "RIGHT", "Rail", "Row")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL9011")
 load("@hardware/phoenix.star", "FBS_2_5", "FBS_5_5", "PLC_RSC_24DC_21", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE",
      "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
@@ -43,7 +43,7 @@ out1 = io(Switched24V)
 out2 = io(Switched24V)
 out3 = io(Switched24V)
 out4 = io(Switched24V)
-Presentation(kind = "control cabinet", lens = "electrical")
+Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
 # The power contacts run along the EtherCAT block behind the terminals. PE
 # reaches them, and the earth block's foot, through the mounting rail.
@@ -121,7 +121,7 @@ valves = [valve(i, field, relays[i].c14) for i, field in enumerate([out1, out2, 
 # on its right, where it is not already held by the fuse's.
 Panel(
     Rail(Row(mains_strip), Gap(mm(10)), Row(supply, ends = None), Gap(mm(10)),
-         Row(fuse), Gap(mm(15)), Row(coupler, inputs, outputs, endcap, ends = "right")),
+         Row(fuse), Gap(mm(15)), Row(coupler, inputs, outputs, endcap, ends = RIGHT)),
     Rail(Row(relays), Gap(mm(15)), Row(plus, minus)),
     Rail(Row(switches), Gap(mm(20)), Row(valves)),
     plate = (mm(400), mm(520)))

@@ -23,8 +23,7 @@ whose two points are separate. X1.J, a jumper bar, is what makes X1.N1 to
 X1.N5 one 0 V rail, so it is in the drawing and on the bill.
 
 Not said here: the EtherCAT topology (an RJ45 port is not one node), and
-the strip's end plates and marking strips, which are not selected. The end
-cap states no height, so whether the panel is clear is not known.
+the strip's end plates and marking strips, which are not selected.
 """
 load("//lib/interfaces.star", "Dc24V", "DigitalIn24V")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")

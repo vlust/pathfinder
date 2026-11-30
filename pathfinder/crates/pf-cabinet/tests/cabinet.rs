@@ -656,18 +656,31 @@ fn a_panel_the_sheet_states_is_built_exactly_and_only_the_millimetres_are_derive
         Some(10.0 + 5.2 + 2.0 + 10.0 + 10.0)
     );
     // Along: the longest rail is 66 mm, and a fifth of every rail is spare.
+    // A duct runs down each side, and a rail starts the clearance beside it.
     assert_eq!(cab.rails["R1"].length, 82.5);
-    assert_eq!(cab.rails["R1"].at[0], 30.0);
+    assert_eq!(cab.rails["R1"].at[0], 40.0 + 10.0);
     // Down: a duct, each rail as close under it as its tallest part allows,
-    // the stated gap between rails, and a duct below the last.
+    // the stated gap between rails, and a duct below the last; the side
+    // ducts join the first to the last.
     assert_eq!(
         (cab.rails["R1"].at[1], cab.rails["R2"].at[1]),
         (80.0, 220.0)
     );
-    assert_eq!(cab.ducts.len(), 3);
+    assert_eq!(cab.ducts.len(), 5);
+    let sides: Vec<_> = (cab.ducts.values())
+        .filter(|d| d.from[0] == d.to[0])
+        .map(|d| (d.from, d.to))
+        .collect();
+    assert_eq!(
+        sides,
+        [
+            ([20.0, 20.0], [20.0, 280.0]),
+            ([162.5, 20.0], [162.5, 280.0])
+        ]
+    );
     assert_eq!(
         cab.panel.as_ref().map(|p| (p.width, p.height)),
-        Some((142.5, 300.0))
+        Some((182.5, 300.0))
     );
     assert!(
         cab.unplaced == ["plant/CAB/ENCLOSURE"],
@@ -686,16 +699,33 @@ fn a_panel_the_sheet_states_is_built_exactly_and_only_the_millimetres_are_derive
 
     // A plate the sheet fixes sets the rails' length and the plate's height.
     let fixed = with_panel(
-        rails,
+        rails.clone(),
         Some(json!({"width": {"value": 300, "unit": "mm"},
         "height": {"value": 400, "unit": "mm"}})),
     );
     let (cab, _, _) = solved(&fixed);
-    assert_eq!(cab.rails["R1"].length, 240.0);
+    assert_eq!(cab.rails["R1"].length, 200.0);
     assert_eq!(
         cab.panel.as_ref().map(|p| (p.width, p.height)),
         Some((300.0, 400.0))
     );
+
+    // With no plate stated, the enclosure's own mounting panel is the plate.
+    let mut boxed = with_panel(rails, None);
+    let cab = boxed.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let stated = cab.aspects.get_mut("requirements").unwrap();
+    stated.as_array_mut().unwrap().push(json!({
+        "check": "enclosure", "at": ["plant/CAB/K1"],
+        "params": {"part": {"kind": "enclosure", "width": mm(300.0), "height": mm(400.0), "depth": mm(200.0),
+            "mounting_panel": {"kind": "mounting-plate", "width": mm(250.0), "height": mm(350.0)}},
+            "faces": {}}}));
+    let (cab, _, _) = solved(&boxed);
+    assert_eq!(
+        cab.panel.as_ref().map(|p| (p.width, p.height)),
+        Some((250.0, 350.0))
+    );
+    assert_eq!(cab.rails["R1"].length, 150.0);
 }
 
 #[test]
@@ -726,4 +756,91 @@ fn a_panel_places_only_its_own_parts_and_a_sheet_without_one_has_none() {
         error.contains("K1 is on rail R2 and already named"),
         "{error}"
     );
+}
+
+/// The cabinet with its panel and an enclosure: K2 on the door, a gland on
+/// the bottom, in an enclosure of the size given.
+fn with_enclosure(width: f64) -> Design {
+    let rails = json!([
+        {"rail": [{"row": ["plant/CAB/K1"], "ends": "both"}]},
+        {"rail": [{"row": ["plant/CAB/X1.1", "plant/CAB/X1.2", "plant/CAB/X1.3"], "ends": "both"}]}]);
+    let mut design = with_panel(rails, None);
+    let mm = |v: f64| json!({"value": v, "unit": "mm"});
+    let k2 = design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/CAB/K2")
+        .unwrap();
+    k2.aspects.insert(
+        "part".into(),
+        json!({"kind": "button", "width": mm(30.0), "height": mm(46.0)}),
+    );
+    let gland = json!({"kind": "cable-gland", "mpn": "G20", "front": [mm(27.8), mm(27.8)]});
+    let enclosure = json!({"check": "enclosure", "at": ["plant/CAB/K2"], "params": {
+        "part": {"kind": "enclosure", "mpn": "E1", "width": mm(width), "height": mm(600.0), "depth": mm(210.0)},
+        "faces": {"door": [{"row": ["plant/CAB/K2"]}], "bottom": [{"row": [{"part": gland}, {"part": gland}]}]}}});
+    let cab = design.instances.iter_mut().find(|i| i.path == CAB).unwrap();
+    cab.aspects
+        .get_mut("requirements")
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(enclosure);
+    design
+}
+
+#[test]
+fn an_enclosure_places_what_is_on_its_faces_and_a_wire_to_one_has_a_length() {
+    let design = with_enclosure(600.0);
+    let (cab, findings, _) = solved(&design);
+    let enclosure = cab.enclosure.as_ref().unwrap();
+    // The door is the enclosure's width and height, the bottom its width
+    // and depth; each row starts at the policy's margin.
+    assert_eq!(enclosure.faces["door"].size, [600.0, 600.0]);
+    assert_eq!(enclosure.faces["bottom"].size, [600.0, 210.0]);
+    let k2 = &enclosure.faces["door"].items[0];
+    assert_eq!((k2.id.as_str(), k2.at), ("plant/CAB/K2", [45.0, 53.0]));
+    let glands = &enclosure.faces["bottom"].items;
+    assert!((glands[1].at[0] - glands[0].at[0] - (27.8 + 10.0)).abs() < 1e-9);
+    // On the door, so on no rail and not unplaced.
+    assert!(
+        !cab.unplaced.iter().any(|p| p == "plant/CAB/K2"),
+        "{:?}",
+        cab.unplaced
+    );
+    assert_eq!(
+        said(&findings, "enclosure:plant/CAB#enclosure").0,
+        Outcome::Pass
+    );
+    // A wire from the plate to the door has a length: across the plate, and
+    // the enclosure's depth.
+    let w3 = cab
+        .estimates
+        .iter()
+        .find(|e| e.conductor.ends_with("W3"))
+        .unwrap();
+    assert_eq!(w3.to, "plant/CAB/K2");
+    assert!(w3.length > 210.0, "{}", w3.length);
+    // The enclosure and the glands are on the bill, where each is.
+    let bill = mounted(&cab);
+    let gland = bill.iter().find(|line| line.part["mpn"] == "G20").unwrap();
+    assert_eq!(gland.at.len(), 2);
+    assert!(bill
+        .iter()
+        .any(|line| line.part["mpn"] == "E1" && line.at == ["enclosure"]));
+}
+
+#[test]
+fn a_face_its_parts_do_not_fit_is_a_finding_and_they_are_still_drawn() {
+    // 100 mm wide: the door's row takes 30 mm and two 30 mm margins, the
+    // bottom's two glands and their gap and margins 125.6 mm.
+    let design = with_enclosure(100.0);
+    let (cab, findings, _) = solved(&design);
+    let (outcome, message) = said(&findings, "enclosure:plant/CAB#enclosure");
+    assert_eq!(outcome, Outcome::Fail);
+    assert_eq!(
+        message,
+        "row 1 of the bottom takes 126 mm with its margins, and the bottom is 100 mm wide: bottom:1.1, bottom:1.2 do not fit"
+    );
+    assert_eq!(cab.enclosure.unwrap().faces["bottom"].items.len(), 2);
 }

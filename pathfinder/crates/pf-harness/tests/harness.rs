@@ -284,13 +284,13 @@ fn a_route_is_derived_from_where_a_conductors_ends_land() {
             "W5 is cut 900 mm and routed 1100 mm: 200 mm short".into()
         )
     );
-    // A wire nobody gave a length is routed all the same; only the cut is
-    // missing, and the board cannot supply it.
+    // A wire nobody gave a length is routed all the same, and cut to its
+    // route.
     assert_eq!(
         said(&findings, "route-length", "W6"),
         (
-            Outcome::Insufficient,
-            "W6 is routed 1000 mm and has no cut length".into()
+            Outcome::NotApplicable,
+            "W6 states no length and is cut to its route, 1000 mm".into()
         )
     );
     let finding = finding(&findings, "route-length", "W5");

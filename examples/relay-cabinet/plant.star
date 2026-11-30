@@ -19,10 +19,9 @@ on, in what order, with which gaps, on a 400 x 520 mm plate; `pf-cabinet`
 derives every millimetre from the datasheets, and `lib/layout.star` is the
 project's rail, duct and bracket.
 
-Not known: the EL9011 states no height, so the panel fit is insufficient.
-Phoenix lists no terminal markings for the relay or the supply; the types use
-A1/A2, 11/12/14 and L/N/PE, +/- as the devices are marked. No enclosure is
-selected.
+Not known: Phoenix lists no terminal markings for the relay or the supply;
+the types use A1/A2, 11/12/14 and L/N/PE, +/- as the devices are marked. No
+enclosure is selected.
 """
 load("//lib/interfaces.star", "Ac230", "DigitalIn24V", "Switched24V")
 load("@hardware/process.star", "LimitSwitch", "NormallyClosedSolenoid")

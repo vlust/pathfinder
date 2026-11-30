@@ -13,4 +13,4 @@ b = TestConnector4("X2", p1 = w1.b1, p2 = w1.b2, p3 = w1.b4, p4 = w1.b3)
 earth = EarthStud("PE1", PE = w1.aS)
 
 Harness(name = "DATA-LINK")
-Presentation(lens = "electrical")
+Presentation(lens = ELECTRICAL)

@@ -30,6 +30,43 @@ COLOUR_NAMES = {
     "SN": "tinned",
 }
 
+def _code(value):
+    """The code a colour value or a code string stands for."""
+    if type(value) == "dict" and value.get("pf") == "colour":
+        return value["code"]
+    return value
+
+def Colour(code):
+    """A conductor colour as a value, for a sheet: `RD`, `GNYE`. A sheet
+    loads the constants below rather than writing a code in a string, so a
+    colour nobody can paint is an unknown name at the sheet line.
+
+    Args:
+      code: the code, solid or striped, as `colour` accepts it.
+
+    Examples:
+
+    ```python
+    BNWH = Colour("BNWH")
+    ```
+    """
+    return {"pf": "colour", "code": colour(code)}
+
+def striped(base, *stripes):
+    """A striped colour: the base and up to two stripes printed over it.
+
+    Args:
+      base: the base colour, a value.
+      *stripes: the stripes, base first.
+
+    Examples:
+
+    ```python
+    WHBU = striped(WH, BU)
+    ```
+    """
+    return Colour("".join([_code(c) for c in [base] + list(stripes)]))
+
 def colour(code):
     """Check one solid or striped colour code and return it in canonical form.
 
@@ -47,8 +84,9 @@ def colour(code):
     Conductor(colour("WH/BU"), awg(24))
     ```
     """
+    code = _code(code)
     if type(code) != "string":
-        fail("a colour code must be a string, got " + type(code))
+        fail("a colour is a value such as RD or GNYE, or a code; got " + type(code))
     parts = [part for part in code.strip().upper().split("/") if part]
     if len(parts) == 1:
         parts = [parts[0][i:i + 2] for i in range(0, len(parts[0]), 2)]
@@ -138,3 +176,35 @@ def fixture_conductor_colours(n):
 pairs.
 """
 iec_pair_colours = fixture_conductor_colours
+
+# The colours as values, one per code, and the striped ones a sheet uses.
+"""Black, as a value."""
+BK = Colour("BK")
+"""Brown, as a value."""
+BN = Colour("BN")
+"""Red, as a value."""
+RD = Colour("RD")
+"""Orange, as a value."""
+OG = Colour("OG")
+"""Yellow, as a value."""
+YE = Colour("YE")
+"""Green, as a value."""
+GN = Colour("GN")
+"""Blue, as a value."""
+BU = Colour("BU")
+"""Violet, as a value."""
+VT = Colour("VT")
+"""Grey, as a value."""
+GY = Colour("GY")
+"""White, as a value."""
+WH = Colour("WH")
+"""Pink, as a value."""
+PK = Colour("PK")
+"""Turquoise, as a value."""
+TQ = Colour("TQ")
+"""Silver, as a value."""
+SR = Colour("SR")
+"""Tinned, the bare metal of a drain, as a value."""
+SN = Colour("SN")
+"""Green with a yellow stripe: the protective conductor's colour."""
+GNYE = striped(GN, YE)

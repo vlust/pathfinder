@@ -10,7 +10,9 @@ This file and what it loads are evaluated with the builtins alone.
 """
 load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Harness",
      _Skid = "Skid", _System = "System", _Presentation = "Presentation",
-     _require = "require", _Part = "Part")
+     _require = "require", _Part = "Part",
+     _OVERVIEW = "OVERVIEW", _ELECTRICAL = "ELECTRICAL", _FLUIDIC = "FLUIDIC",
+     _BOX = "BOX", _FRAME = "FRAME", _CONNECTION = "CONNECTION")
 
 # The two domains as net types: a type where one is declared (`io(Net)`, a
 # port, an interface field), a constructor where one is made (`pe = Net()`).
@@ -39,3 +41,17 @@ Presentation = _Presentation
 require = _require
 """Purchased-part identity; see `Part`."""
 Part = _Part
+
+# What `Presentation` takes for its lens and its draw, beside it.
+"""The overview lens; see `Presentation`."""
+OVERVIEW = _OVERVIEW
+"""The electrical lens; see `Presentation`."""
+ELECTRICAL = _ELECTRICAL
+"""The fluidic lens; see `Presentation`."""
+FLUIDIC = _FLUIDIC
+"""Drawn closed, as a box; see `Presentation`."""
+BOX = _BOX
+"""Drawn open, in a frame on the parent's sheet; see `Presentation`."""
+FRAME = _FRAME
+"""Drawn as a connection; see `Presentation`."""
+CONNECTION = _CONNECTION

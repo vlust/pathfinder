@@ -38,7 +38,10 @@ pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
 pub use html::{render_html, render_html_against};
-pub use reports::{bom, cables, connections, cutlist, library, netlist, summary, verdict};
+pub use reports::{
+    bench, bom, cables, connections, cutlist, label_lists, library, netlist, summary,
+    termination_tables, verdict,
+};
 
 // What a reader of a build names: its records, its words and its findings,
 // and how two builds differ.
@@ -101,6 +104,39 @@ pub struct Built {
     /// written into the page and not into `design.json`.
     #[serde(skip)]
     pub library: Vec<pf_eval::catalogue::Library>,
+    /// The commit the sheets were built from, for a printed page's title
+    /// block: like the library, it describes where the design came from,
+    /// so it is written into the page and not into `design.json`.
+    #[serde(skip)]
+    pub commit: Option<Commit>,
+}
+
+/// The commit of the repository a project's sheets are in, and whether
+/// they differ from it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Commit {
+    pub id: String,
+    /// The project's files differ from the commit: the build is of
+    /// uncommitted work.
+    pub modified: bool,
+}
+
+/// The commit `project` is checked out at, where it is in a git repository.
+pub fn commit(project: &Path) -> Option<Commit> {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let id = git(&["rev-parse", "--short=12", "HEAD"])?;
+    let modified = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.is_empty());
+    Some(Commit { id, modified })
 }
 
 #[derive(Debug)]
@@ -271,7 +307,9 @@ pub fn build(
     let (arrangements, measured) = measure_cabinets(&mut design, &layouts, &mut diagnostics)?;
     findings.extend(measured);
     let conductors = conductors(&design).map_err(BuildError::Aspect)?;
+    design.clear_derived(pf_harness::TOOL);
     let (harnesses, routed) = measure_harnesses(&design, &conductors, &layouts, &mut diagnostics)?;
+    pf_harness::annotate(&mut design, &harnesses);
 
     // What the sheets require comes first, in the order they stated it, and
     // then what each step above found.
@@ -284,6 +322,8 @@ pub fn build(
     let mates = mates(&design).map_err(BuildError::Aspect)?;
     checked.extend(pf_checks::mating(&design, &mates).map_err(BuildError::Aspect)?);
     checked.extend(pf_checks::fit(&design, &conductors).map_err(BuildError::Aspect)?);
+    // Every cavity of a connector is connected or spare, never left out.
+    checked.extend(pf_checks::pinout(&design, &conductors).map_err(BuildError::Aspect)?);
     // Every net inside an assembly is built, or the gap is a finding.
     checked.extend(pf_checks::open(&design, &conductors).map_err(BuildError::Aspect)?);
     checked.extend(routed);
@@ -315,6 +355,7 @@ pub fn build(
         layouts,
         derived,
         library: vec![],
+        commit: None,
     })
 }
 
@@ -431,6 +472,24 @@ fn measure_harnesses(
     for harness in taken(design, AssemblyCrate::Harness) {
         let sheet = harness.ty.as_deref().unwrap_or_default();
         let file = formboard_name(sheet);
+        // A sheet that states its sections makes its own board; the file
+        // beside it only pins nodes.
+        if let Some(derived) =
+            pf_harness::sections::solve(design, &harness.path, layouts.formboards.get(sheet))
+        {
+            let derived = derived.map_err(|error| BuildError::Formboard(file.clone(), error))?;
+            let (mut routed, found) =
+                pf_harness::route(design, conductors, &harness.path, &derived.board)
+                    .map_err(|error| BuildError::Formboard(file.clone(), error))?;
+            routed.covers = derived.covers;
+            findings.extend(found);
+            findings.extend(pf_harness::layout_findings(design, &routed));
+            let (labels, unfit) = pf_harness::labels(design, conductors, &routed);
+            routed.labels = labels;
+            findings.extend(unfit);
+            harnesses.push(routed);
+            continue;
+        }
         match layouts.formboards.get(sheet) {
             Some(board) => {
                 let (routed, found) =
@@ -529,6 +588,11 @@ pub fn load(
     // none to look at.
     if root.extension().is_some_and(|ext| ext == "star") {
         built.library = catalogue(root.parent().unwrap_or(Path::new(".")))?;
+        built.commit = commit(
+            root.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")),
+        );
     }
     Ok(built)
 }

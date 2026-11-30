@@ -28,11 +28,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
+pub mod faces;
 pub mod solve;
+pub mod tables;
 
 /// The requirements this crate verifies, for a cabinet: that its parts are
 /// on the panel its sheet states.
-pub const IMPLEMENTED: [&str; 1] = [solve::PANEL];
+pub const IMPLEMENTED: [&str; 2] = [solve::PANEL, faces::ENCLOSURE];
 
 use pf_aspects::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
 use pf_ir::{within, Design, Index, Instance, InstanceKind};
@@ -422,6 +424,9 @@ pub struct Arrangement {
     pub absent: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub estimates: Vec<Estimate>,
+    /// The enclosure its sheet states, with what is on each face.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enclosure: Option<faces::EnclosureUse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -475,6 +480,71 @@ fn nearest(duct: &DuctUse, p: [f64; 2]) -> [f64; 2] {
         0.0
     };
     [duct.from[0] + t * d[0], duct.from[1] + t * d[1]]
+}
+
+/// Where two ducts meet: the point on both centre lines, if each reaches it.
+fn joint(a: &DuctUse, b: &DuctUse) -> Option<[f64; 2]> {
+    let p = nearest(a, nearest(b, a.from));
+    let q = nearest(b, p);
+    (along(p, q) < 1e-6).then_some(p).or_else(|| {
+        // Two ducts at right angles meet where their lines cross.
+        let (h, v) = if a.from[1] == a.to[1] { (a, b) } else { (b, a) };
+        let cross = [v.from[0], h.from[1]];
+        (along(nearest(h, cross), cross) < 1e-6 && along(nearest(v, cross), cross) < 1e-6)
+            .then_some(cross)
+    })
+}
+
+/// The shortest way from `a` to `b` through the ducts: into the duct
+/// nearest to where it leaves, along ducts and across their joints, and out
+/// at the duct nearest to where it arrives. None without ducts.
+fn ducted(ducts: &BTreeMap<String, DuctUse>, a: [f64; 2], b: [f64; 2]) -> Option<f64> {
+    let ducts: Vec<&DuctUse> = ducts.values().collect();
+    if ducts.is_empty() {
+        return None;
+    }
+    // The points a route can turn at, each on the ducts it lies on: every
+    // joint, and each end's nearest point on every duct.
+    let mut points: Vec<([f64; 2], Vec<usize>)> = vec![];
+    for (i, x) in ducts.iter().enumerate() {
+        for (j, y) in ducts.iter().enumerate().skip(i + 1) {
+            if let Some(at) = joint(x, y) {
+                points.push((at, vec![i, j]));
+            }
+        }
+    }
+    let first = points.len();
+    for (i, duct) in ducts.iter().enumerate() {
+        points.push((nearest(duct, a), vec![i]));
+    }
+    let last = points.len();
+    for (i, duct) in ducts.iter().enumerate() {
+        points.push((nearest(duct, b), vec![i]));
+    }
+    // From every entry point, the least distance to every point, moving
+    // only along a duct both points are on.
+    let mut best = vec![f64::INFINITY; points.len()];
+    let mut done = vec![false; points.len()];
+    for k in first..last {
+        best[k] = along(a, points[k].0);
+    }
+    while let Some(k) = (0..points.len())
+        .filter(|&k| !done[k] && best[k].is_finite())
+        .min_by(|&x, &y| best[x].total_cmp(&best[y]))
+    {
+        done[k] = true;
+        for m in 0..points.len() {
+            if !done[m] && points[k].1.iter().any(|d| points[m].1.contains(d)) {
+                let through = best[k] + along(points[k].0, points[m].0);
+                if through < best[m] {
+                    best[m] = through;
+                }
+            }
+        }
+    }
+    (last..points.len())
+        .map(|k| best[k] + along(points[k].0, b))
+        .min_by(f64::total_cmp)
 }
 
 /// A rectangle on the panel, as left, top, right, bottom.
@@ -859,11 +929,49 @@ pub fn arrange(
     let cables: BTreeSet<&str> = (conductors.iter())
         .filter_map(|c| c.cable.as_deref())
         .collect();
+    // The enclosure's faces, as the sheet describes them: what is on them
+    // is placed there, and what does not fit is a finding.
+    let policy = solve::policy(design, path).cloned().unwrap_or(json!({}));
+    let policy_mm = |name: &str, default: f64| millimetres(policy.get(name)).unwrap_or(default);
+    let enclosure = faces::enclosure(
+        design,
+        path,
+        policy_mm("margin", 30.0),
+        policy_mm("gap", 10.0),
+    );
+    if let Some((_, problems)) = &enclosure {
+        let at = faces::stated(instance).map(|r| r.at).unwrap_or_default();
+        let outcome = if problems.is_empty() {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        };
+        let message = if problems.is_empty() {
+            format!(
+                "every part on the faces of {}'s enclosure fits where its sheet states",
+                instance.name()
+            )
+        } else {
+            problems.join("; ")
+        };
+        findings.push(Finding::new(
+            &index,
+            faces::ENCLOSURE,
+            format_args!("{path}#enclosure"),
+            outcome,
+            at,
+            message,
+        ));
+    }
+    let enclosure = enclosure.map(|(used, _)| used);
+    let on_face = |p: &str| enclosure.as_ref().and_then(|e| e.place(p)).is_some();
     let mut unplaced: Vec<String> = (design.instances.iter())
         .filter(|i| owner(&index, &i.path) == Some(path))
         .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
         .filter(|i| {
-            !cables.contains(i.path.as_str()) && !placed.keys().any(|at| within(&i.path, at))
+            !cables.contains(i.path.as_str())
+                && !placed.keys().any(|at| within(&i.path, at))
+                && !on_face(&i.path)
         })
         .map(|i| i.path.clone())
         .collect();
@@ -995,9 +1103,16 @@ pub fn arrange(
                 }
             }
         }
+        // Two ducts that join meet on purpose.
+        let joined = |a: &str, b: &str| {
+            let duct = |name: &str| name.strip_prefix("duct ").and_then(|id| ducts.get(id));
+            duct(a)
+                .zip(duct(b))
+                .is_some_and(|(x, y)| joint(x, y).is_some())
+        };
         for (i, (a, ra, _)) in fixed.iter().enumerate() {
             for (b, rb, _) in &fixed[i + 1..] {
-                if overlap(ra, rb) {
+                if overlap(ra, rb) && !joined(a, b) {
                     clashes.push(format!("{a} and {b}"));
                 }
             }
@@ -1071,13 +1186,41 @@ pub fn arrange(
         let instance_of: HashMap<&str, &str> = (design.ports.iter())
             .map(|port| (port.id.as_str(), port.instance.as_str()))
             .collect();
-        let end = |end: &pf_aspects::End| -> Vec<(&str, &Placed)> {
-            let mut at: Vec<_> = (end.lands.iter())
+        // Where a placed part is in the enclosure: on the plate, which is
+        // its back, centred in it; or on a face.
+        let plate = layout.panel.as_ref().map(|p| [p.width, p.height]);
+        let in_enclosure = |at: &str, placed: Option<&Placed>| -> Option<[f64; 3]> {
+            let enclosure = enclosure.as_ref()?;
+            if let Some(point) = enclosure.place(at) {
+                return Some(point);
+            }
+            let placed = placed?;
+            let [pw, ph] = plate.unwrap_or([enclosure.width, enclosure.height]);
+            Some([
+                (enclosure.width - pw) / 2.0 + placed.at[0],
+                (enclosure.height - ph) / 2.0 + placed.at[1],
+                0.0,
+            ])
+        };
+        let face_parts: Vec<String> = (enclosure.iter())
+            .flat_map(|e| {
+                e.faces
+                    .values()
+                    .flat_map(|f| f.items.iter().map(|i| i.id.clone()))
+            })
+            .collect();
+        let end = |end: &pf_aspects::End| -> Vec<(String, Option<&Placed>)> {
+            let mut at: Vec<(String, Option<&Placed>)> = (end.lands.iter())
                 .filter_map(|port| instance_of.get(port.as_str()))
-                .filter_map(|instance| place_of(instance))
+                .filter_map(|instance| {
+                    if face_parts.iter().any(|p| p == instance) {
+                        return Some(((*instance).to_owned(), None));
+                    }
+                    place_of(instance).map(|(p, placed)| (p.to_owned(), Some(placed)))
+                })
                 .collect();
-            at.sort_by_key(|(path, _)| *path);
-            at.dedup_by_key(|(path, _)| *path);
+            at.sort_by(|x, y| x.0.cmp(&y.0));
+            at.dedup_by(|x, y| x.0 == y.0);
             at
         };
         for conductor in conductors.iter().filter(|c| c.by == "conductor") {
@@ -1095,8 +1238,9 @@ pub fn arrange(
                     message,
                 ));
             };
-            let (a, b) = match (&end(&conductor.a)[..], &end(&conductor.b)[..]) {
-                ([a], [b]) => (*a, *b),
+            let (ends_a, ends_b) = (end(&conductor.a), end(&conductor.b));
+            let (a, b) = match (&ends_a[..], &ends_b[..]) {
+                ([a], [b]) => (a.clone(), b.clone()),
                 (a, b) => {
                     let (which, at) = if a.len() != 1 { ("a", a) } else { ("b", b) };
                     report(Outcome::Insufficient, match at.len() {
@@ -1107,19 +1251,24 @@ pub fn arrange(
                     continue;
                 }
             };
-            let direct = along(a.1.at, b.1.at);
-            let shared = a.1.rail.is_some() && a.1.rail == b.1.rail;
-            let ducted = (ducts.values())
-                .map(|duct| {
-                    let (enter, leave) = (nearest(duct, a.1.at), nearest(duct, b.1.at));
-                    along(a.1.at, enter) + along(enter, leave) + along(leave, b.1.at)
-                })
-                .min_by(f64::total_cmp);
-            let length = if shared {
-                direct
-            } else {
-                ducted.unwrap_or(direct)
+            let length = match (a.1, b.1) {
+                (Some(pa), Some(pb)) => {
+                    let direct = along(pa.at, pb.at);
+                    let shared = pa.rail.is_some() && pa.rail == pb.rail;
+                    if shared {
+                        direct
+                    } else {
+                        ducted(&ducts, pa.at, pb.at).unwrap_or(direct)
+                    }
+                }
+                // To a part on a face: along the enclosure's three axes.
+                _ => match (in_enclosure(&a.0, a.1), in_enclosure(&b.0, b.1)) {
+                    (Some(x), Some(y)) => (0..3).map(|k| (x[k] - y[k]).abs()).sum(),
+                    _ => continue,
+                },
             };
+            let a = (a.0.as_str(), ());
+            let b = (b.0.as_str(), ());
             let own = design.connections.iter().find(|c| c.id == conductor.id);
             // A length this tool wrote on an earlier build is not the sheet's.
             let authored = own
@@ -1154,6 +1303,7 @@ pub fn arrange(
         unplaced,
         absent,
         estimates,
+        enclosure,
         source: layout.source.clone(),
         doc: layout.doc.clone(),
     };
@@ -1228,6 +1378,26 @@ pub fn mounted(arrangement: &Arrangement) -> Vec<Mounted> {
             format!("{} on rail {} at {}", item.id, item.rail, mm(item.offset)),
             None,
         );
+    }
+    // The enclosure itself, and the hardware on its faces, a gland.
+    if let Some(enclosure) = &arrangement.enclosure {
+        add(&enclosure.part, "enclosure".to_owned(), None);
+        for (face, used) in &enclosure.faces {
+            for item in &used.items {
+                if let Some(part) = &item.part {
+                    add(
+                        part,
+                        format!(
+                            "{} on the {face} at {}, {}",
+                            item.id,
+                            mm(item.at[0]),
+                            mm(item.at[1])
+                        ),
+                        None,
+                    );
+                }
+            }
+        }
     }
     lines
 }

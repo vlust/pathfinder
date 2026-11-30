@@ -9,6 +9,7 @@ const PARTS: &str = r#"
 load("@pf/components.star", "Attribute", "ComponentType", "ConductorType", "Pin")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/wiring.star", "Star", "WiringPolicy")
+load("@pf/colours.star", "WH")
 load("@pf/terminations.star", "Bare", "Ferrule", "TwinFerrule")
 
 SINGLE = Ferrule(size = mm2(0.5), length = mm(8))
@@ -29,8 +30,8 @@ Wire = ConductorType("t.Wire", part = {"kind": "conductor"}, attributes = {
 SolidWire = ConductorType("t.SolidWire", part = {"kind": "conductor"}, attributes = {
     "colour": Attribute(str, default = "WH"), "gauge": Attribute(mm2, default = mm2(0.5)),
     "stranding": Attribute(str, default = "solid")})
-Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = "WH")
-Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = "WH")
+Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.5), default_colour = WH)
+Solid = WiringPolicy(conductor = SolidWire, gauge = mm2(0.5), default_colour = WH)
 "#;
 
 fn sheet(body: &str) -> Design {
@@ -456,4 +457,125 @@ fn a_port_that_takes_a_conductor_and_that_no_conductor_reaches_is_a_finding() {
         "{findings:?}"
     );
     assert_eq!(all.len(), 2);
+}
+
+/// A project of the parts above in its own folder: the files by name, and
+/// the root sheet.
+fn project(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("pf-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("parts.star"), PARTS).unwrap();
+    for (file, source) in files {
+        std::fs::write(root.join(file), source).unwrap();
+    }
+    root.join("plant.star")
+}
+
+#[test]
+fn a_net_the_cabinets_io_names_is_wired_inside_it_from_where_the_field_enters() {
+    // The cabinet's sheet passes its io into a block first and a card
+    // second: the policy joins the two with one conductor, owned by the
+    // cabinet, on the net the plant made.
+    let plant = project(
+        "io-net",
+        &[
+            (
+                "cabinet.star",
+                "load('parts.star', 'Block', 'Card', 'Policy')\nfeed = io(Net)\n\
+                 Block('X1', p1 = feed)\nCard('K1', a = feed)\nCabinet(name = 'CAB', wiring = Policy)\n",
+            ),
+            (
+                "plant.star",
+                "load('parts.star', 'Card')\nCab = Module('cabinet.star')\nfeed = Net('feed')\n\
+                 Card('S1', a = feed)\nCab('CAB', feed = feed)\nSystem(name = 'PLANT')\n",
+            ),
+        ],
+    );
+    let mut design = pf_eval::evaluate(&plant)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    let cab = design
+        .instances
+        .iter()
+        .find(|i| i.path == "plant/CAB")
+        .unwrap();
+    assert_eq!(
+        cab.aspects["pf.entries"],
+        serde_json::json!({"feed": "plant/CAB/X1:1"})
+    );
+    let (_, findings) = finish(&mut design);
+    assert!(
+        !findings.iter().any(|f| f.check == "wiring"),
+        "{findings:?}"
+    );
+    let derived: Vec<_> = (design.connections.iter())
+        .filter(|c| c.origin.is_some())
+        .map(|c| (c.owner.as_str(), c.net.as_str(), c.a.port(), c.b.port()))
+        .collect();
+    assert_eq!(
+        derived,
+        [(
+            "plant/CAB",
+            "plant/net:feed",
+            Some("plant/CAB/X1:1"),
+            Some("plant/CAB/K1:a")
+        )]
+    );
+}
+
+#[test]
+fn a_harness_lead_and_a_derived_cabinet_wire_at_one_port_share_its_twin_ferrule() {
+    // The lead belongs to the harness and lands where the cabinet's sheet
+    // has the field enter, X1's first point, which the sheet gives a twin
+    // ferrule: the policy wires onward from that point, and the twin over
+    // the lead and the wire is the cabinet's, which has both in hand.
+    let plant = project(
+        "twin-lead",
+        &[
+            (
+                "harness.star",
+                "load('parts.star', 'Wire', 'Card')\nl3 = Wire('L3')\nCard('K', a = l3)\nend = io(l3)\n\
+                 Harness(name = 'H1')\n",
+            ),
+            (
+                "cabinet.star",
+                "load('parts.star', 'Block', 'Card', 'TWIN', 'Policy')\nfeed = io(Net)\n\
+                 Block('X1', p1 = TWIN(feed))\nCard('P1', a = feed)\nCabinet(name = 'CAB', wiring = Policy)\n",
+            ),
+            (
+                "plant.star",
+                "H = Module('harness.star')\nCab = Module('cabinet.star')\npoint = Net('x3')\n\
+                 H('H1', end = point)\nCab('CAB', feed = point)\nSystem(name = 'PLANT')\n",
+            ),
+        ],
+    );
+    let mut design = pf_eval::evaluate(&plant)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    let (all, findings) = finish(&mut design);
+    let wire = (design.connections.iter())
+        .find(|c| c.origin.is_some())
+        .unwrap_or_else(|| panic!("no derived wire: {findings:?}"));
+    assert_eq!(wire.owner, "plant/CAB");
+    let lead = pf_aspects::conductors(&design)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.designator == "L3")
+        .unwrap();
+    assert_eq!(lead.b.lands, ["plant/CAB/X1:1"]);
+    let twin = all.iter().find(|t| t.form == "twin-ferrule").unwrap();
+    assert_eq!(
+        twin.ends,
+        [
+            "plant/CAB/connection:W1#a".to_owned(),
+            "plant/H1/connection:L3#b".to_owned()
+        ]
+    );
+    assert_eq!(twin.assembly, "plant/CAB");
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.check == "termination" && f.outcome == Outcome::Fail),
+        "{findings:?}"
+    );
 }

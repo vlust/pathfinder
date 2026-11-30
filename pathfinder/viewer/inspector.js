@@ -79,6 +79,15 @@ const PFInspector = (() => {
     const item = button(PF.connectionLabel(idx, id), event => { event.stopPropagation(); ctx.select("connections", id, net); },
       "link connection-link");
     item.dataset.connection = id; item.title = id;
+    // A conductor with a colour shows it, as the line in the drawing does.
+    const stated = idx.conductors.get(id)?.attributes?.colour, colour = stated && PF.wireColour(stated);
+    if (colour?.colours.length) {
+      const swatch = el("span", undefined, "wire-swatch");
+      swatch.dataset.wireColour = colour.label;
+      swatch.style.background = colour.inks.length > 1
+        ? `linear-gradient(135deg, ${colour.inks[0]} 0 55%, ${colour.inks[1]} 55% 100%)` : colour.inks[0];
+      item.prepend(swatch);
+    }
     return item;
   }
   // Where one end of a connection is: the ports it lands on, else the io it
@@ -140,7 +149,8 @@ const PFInspector = (() => {
     });
   }
   // The faces of a part: one per physical view where its type states more
-  // than one with the ports each shows (a mating face first, as it is made),
+  // than one with the ports each shows (a mating face first, as it is made;
+  // a port no view shows is on each),
   // else one per domain where its ports are in two. Each face is one picture
   // and one table. Null for a part with one face.
   function facesOf(idx, record) {
@@ -153,8 +163,10 @@ const PFInspector = (() => {
         return {id: view.id, label: view.label || view.id, mating: view.kind === "mating-face", view,
           ports: ports.filter(port => shows.has(port.name))};
       });
-      if (ports.every(port => faces.some(face => face.ports.includes(port))))
-        return [...faces.filter(face => face.mating), ...faces.filter(face => !face.mating)];
+      // A port no view draws, a connector's shell, is on every face's table.
+      const unshown = ports.filter(port => !faces.some(face => face.ports.includes(port)));
+      for (const face of faces) face.ports.push(...unshown);
+      return [...faces.filter(face => face.mating), ...faces.filter(face => !face.mating)];
     }
     const domains = PF.DOMAINS.filter(domain => ports.some(port => port.domain === domain));
     if (domains.length < 2) return null;
@@ -187,11 +199,22 @@ const PFInspector = (() => {
   // in the Library view with one click.
   function typeLink(ctx, record) {
     const key = record?.type;
-    if (!key || !PFLibrary.known(key)) return;
+    if (!key || !PFLibrary.known(key, ctx.merged)) return;
     const line = $("identity").querySelector('[data-line="type"]');
     const link = button(line.textContent || key, () => ctx.openLibrary(key), "link identity-type");
     link.dataset.libraryOpen = key; link.title = `${key} in the Library`;
     line.replaceChildren(link);
+  }
+  // A module drawn on this Schematic opens or closes in place from its
+  // name line too, as its box's toggle does.
+  function frameToggle(ctx, record) {
+    if (ctx.view !== "schematic" || PF.fromLibrary(record) || record.path === ctx.scope ||
+      !PF.within(record.path, ctx.scope)) return;
+    const open = ctx.drawnOpen(record.path);
+    const control = button(open ? "Close" : "Open", () => ctx.toggleFrame(record.path), "identity-frame");
+    control.dataset.frameToggle = record.path; control.dataset.frameOpen = String(open);
+    control.title = `${open ? "Close" : "Open"} ${localName(record.path)} in place on this sheet`;
+    $("identity").querySelector('[data-line="name"]').appendChild(control);
   }
   const facts = (...values) => values.filter(Boolean).join(" · ");
   // An instance's own attribute values, as values: a colour by its code, a
@@ -233,6 +256,18 @@ const PFInspector = (() => {
       const choice = button(one.label, () => { faceChoice.set(path, one.id); render(ctx); }, "picture-tab");
       choice.setAttribute("role", "tab"); choice.dataset.face = one.id;
       choice.setAttribute("aria-selected", String(one.id === face.id));
+      tabs.appendChild(choice);
+    }
+    // A part in one domain still says which: its domain's tab, chosen, and
+    // the other's, which cannot be.
+    const own = !faces && record?.kind === "component"
+      ? PF.DOMAINS.filter(domain => portsOf(idx, record).some(port => port.domain === domain)) : [];
+    if (own.length === 1) for (const domain of PF.DOMAINS) {
+      const choice = button(domainLabel(domain), null, "picture-tab");
+      choice.setAttribute("role", "tab"); choice.dataset.face = domain;
+      choice.setAttribute("aria-selected", String(domain === own[0]));
+      choice.disabled = domain !== own[0];
+      if (choice.disabled) choice.title = `${localName(path)} has no ${domainLabel(domain).toLowerCase()} ${PF.words(domain).port}`;
       tabs.appendChild(choice);
     }
     if (!chosen) { framing = {key: null, box: null, whole: null}; return; }
@@ -444,13 +479,20 @@ const PFInspector = (() => {
     const prefix = ports[0]?.name.includes(".") ? ports[0].name.slice(0, ports[0].name.indexOf(".") + 1) : "";
     return prefix && ports.every(port => port.name.startsWith(prefix)) ? name => name.slice(prefix.length) : name => name;
   }
-  function portRows(ctx, idx, ports, named = name => name) {
+  // What a pin does, as its type states it. It is the type's and stays
+  // with the part: no other table and no trace carries it.
+  const portDoc = (idx, port) => idx.design.types?.[idx.instances.get(port.instance)?.type]?.ports?.[port.name]?.doc || "";
+  function portRows(ctx, idx, ports, named = name => name, described = false) {
+    const head = port => described ? [named(port.name, port), portDoc(idx, port)] : [named(port.name, port)];
     return ports.flatMap(port => {
       const at = idx.atPort.get(port.id) || [];
-      if (!at.length) return [unbuilt(ctx, idx, named(port.name, port), port.net,
-        portsOnNet(idx, port.net).filter(id => id !== port.id), {portId: port.id})];
+      if (!at.length) {
+        const row = unbuilt(ctx, idx, named(port.name, port), port.net,
+          portsOnNet(idx, port.net).filter(id => id !== port.id), {portId: port.id});
+        return [{...row, cells: [...head(port), ...row.cells.slice(1)]}];
+      }
       return at.map(({id, other}) => ({attrs: {portId: port.id, connection: id}, net: port.net,
-        cells: [named(port.name, port), connectionLink(ctx, idx, id), endCell(ctx, idx, idx.conductors.get(id), other, port.net)]}));
+        cells: [...head(port), connectionLink(ctx, idx, id), endCell(ctx, idx, idx.conductors.get(id), other, port.net)]}));
     });
   }
   // The trace: every port on the followed node, in a port table like a
@@ -485,7 +527,11 @@ const PFInspector = (() => {
     const connections = !ports.length ? {} : {fill: panel => {
       // A face is in one domain, so a table never mixes them.
       const domain = face?.domain || ports[0].domain;
-      const node = table(portTable(domain), portRows(ctx, idx, ports, face?.view ? shortNames(ports) : undefined), "connections", ctx);
+      // A Description column where the type says what any of these pins do.
+      const described = ports.some(port => portDoc(idx, port));
+      const columns = portTable(domain);
+      const node = table(described ? [columns[0], "Description", ...columns.slice(1)] : columns,
+        portRows(ctx, idx, ports, face?.view ? shortNames(ports) : undefined, described), "connections", ctx);
       if (face) node.dataset.face = face.id;
       panel.appendChild(node);
     }};
@@ -511,6 +557,7 @@ const PFInspector = (() => {
     identity({name: localName(path), type: identityOf.type, parent: record.parent, purpose: identityOf.purpose,
       attributes: facts(contents(idx, path), attributeValues(record))});
     typeLink(ctx, record);
+    frameToggle(ctx, record);
     picture(ctx, null, false);
     const declared = Object.entries(record.aspects?.["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
     const fields = declared.flatMap(([name, io]) => io.fields || Object.keys(record.io || {}).filter(field =>

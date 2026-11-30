@@ -106,6 +106,87 @@ pub fn connections(built: &Built) -> serde_json::Value {
     pf_harness::connections(&built.design, &derived.conductors, &derived.harnesses)
 }
 
+/// Each harness's termination tables, one per connector, as `pf-harness`
+/// derives them.
+pub fn termination_tables(built: &Built) -> serde_json::Value {
+    let derived = &built.derived;
+    serde_json::Value::Array(
+        (derived.harnesses.iter())
+            .map(|harness| {
+                serde_json::json!({"harness": harness.assembly, "connectors":
+                    pf_harness::terminations(&built.design, &derived.conductors, &derived.terminations, harness)})
+            })
+            .collect(),
+    )
+}
+
+/// Each harness's label list.
+pub fn label_lists(built: &Built) -> serde_json::Value {
+    serde_json::Value::Array(
+        (built.derived.harnesses.iter())
+            .map(|harness| serde_json::json!({"harness": harness.assembly, "labels": pf_harness::label_list(harness)}))
+            .collect(),
+    )
+}
+
+/// What a bench builds each assembly from, in the order it prints: for a
+/// harness the cut list, a termination table per connector, the label list
+/// and the bill; for a cabinet the wire list, the terminal strip table and
+/// the bill. The drawings, the board and the faces, are the viewer's
+/// Layout. Each names the sheet it comes from.
+pub fn bench(built: &Built) -> serde_json::Value {
+    let design = &built.design;
+    let derived = &built.derived;
+    let index = design.index();
+    let bill = bom(built);
+    let bill_of = |path: &str| {
+        (bill.as_array().into_iter().flatten())
+            .find(|group| group["assembly"] == path)
+            .map(|group| group["items"].clone())
+            .unwrap_or_else(|| serde_json::json!([]))
+    };
+    let about = |path: &str| {
+        let instance = index.instance(path);
+        serde_json::json!({"assembly": path,
+            "name": instance.and_then(|i| i.aspects.get("assembly")).and_then(|a| a.get("name")),
+            "sheet": instance.and_then(|i| i.ty.as_deref())})
+    };
+    let cuts = cutlist(built);
+    let mut out = vec![];
+    for harness in &derived.harnesses {
+        let path = harness.assembly.as_str();
+        let mut entry = about(path);
+        entry["kind"] = "harness".into();
+        entry["cutlist"] = (cuts.as_array().into_iter().flatten())
+            .filter(|row| {
+                let at = row
+                    .get("instance")
+                    .or_else(|| row.get("connection"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                pf_ir::within(at, path)
+            })
+            .cloned()
+            .collect();
+        entry["terminations"] =
+            pf_harness::terminations(design, &derived.conductors, &derived.terminations, harness);
+        entry["labels"] = pf_harness::label_list(harness);
+        entry["bill"] = bill_of(path);
+        out.push(entry);
+    }
+    for arrangement in &derived.arrangements {
+        let path = arrangement.assembly.as_str();
+        let mut entry = about(path);
+        entry["kind"] = "cabinet".into();
+        entry["wires"] =
+            pf_cabinet::tables::wires(design, &derived.conductors, &derived.terminations, path);
+        entry["strips"] = pf_cabinet::tables::strips(design, &derived.conductors, arrangement);
+        entry["bill"] = bill_of(path);
+        out.push(entry);
+    }
+    serde_json::Value::Array(out)
+}
+
 /// The cable list of each system: one row per harness and per cable at its
 /// top level, as `pf-system` writes it.
 pub fn cables(built: &Built) -> serde_json::Value {
@@ -202,6 +283,7 @@ pub fn bom(built: &Built) -> serde_json::Value {
     // By assembly, then by part: each finished end's label and where it is.
     type Fitted = Vec<(String, serde_json::Value)>;
     let mut finished: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
+    let mut fitted_parts: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
     for termination in &built.derived.terminations {
         let label = match &termination.at {
             Some(at) => format!("{} at {at}", termination.ends.join(" + ")),
@@ -238,7 +320,45 @@ pub fn bom(built: &Built) -> serde_json::Value {
                 .push((label.clone(), fitted.clone()));
         }
     }
-    for assembly in finished.keys() {
+    // Parts bought with a component and fitted to it: a connector's housing
+    // and backshell, a spare cavity's contact and sealing plug. Each is on
+    // the bill of the component's assembly, with where it goes.
+    for instance in &design.instances {
+        let Some(serde_json::Value::Array(parts)) = instance.aspects.get("pf.parts") else {
+            continue;
+        };
+        let mut owner = instance;
+        while !assembly(owner) {
+            let Some(parent) = &owner.parent else {
+                break;
+            };
+            owner = instances[parent.as_str()];
+        }
+        for fitted in parts {
+            let Some(part) = fitted.get("part") else {
+                continue;
+            };
+            let role = fitted
+                .get("role")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("part");
+            let mut at = serde_json::json!({"component": instance.path, "role": role});
+            let label = match fitted.get("at").and_then(serde_json::Value::as_str) {
+                Some(port) => {
+                    at["at"] = serde_json::json!(format!("{}:{port}", instance.path));
+                    format!("{role} at {}:{port}", instance.path)
+                }
+                None => format!("{role} of {}", instance.path),
+            };
+            fitted_parts
+                .entry(owner.path.as_str())
+                .or_default()
+                .entry(serde_json::to_string(part).expect("JSON part metadata"))
+                .or_default()
+                .push((label, at));
+        }
+    }
+    for assembly in finished.keys().chain(fitted_parts.keys()) {
         groups.entry(assembly).or_default();
     }
     // Mounting hardware is on the bill of the assembly whose layout places
@@ -253,6 +373,46 @@ pub fn bom(built: &Built) -> serde_json::Value {
         .filter(|(_, lines)| !lines.is_empty())
         .collect();
     for assembly in mounted.keys() {
+        groups.entry(assembly).or_default();
+    }
+    // A harness's covers, each cut to its section's length.
+    let mut covers: BTreeMap<&str, Vec<pf_cabinet::Mounted>> = BTreeMap::new();
+    for harness in &built.derived.harnesses {
+        for (id, cover) in &harness.covers {
+            let length = harness.segments.get(id).and_then(|s| s.length);
+            let lines = covers.entry(harness.assembly.as_str()).or_default();
+            match lines.iter_mut().find(|line| &line.part == cover) {
+                Some(line) => {
+                    line.at.push(format!("section {id}"));
+                    line.lengths.extend(length);
+                }
+                None => lines.push(pf_cabinet::Mounted {
+                    part: cover.clone(),
+                    at: vec![format!("section {id}")],
+                    lengths: length.into_iter().collect(),
+                }),
+            }
+        }
+    }
+    for assembly in covers.keys() {
+        groups.entry(assembly).or_default();
+    }
+    // A harness's labels, by marker, each with its text and where it goes.
+    let mut marked: BTreeMap<&str, BTreeMap<String, Fitted>> = BTreeMap::new();
+    for harness in &built.derived.harnesses {
+        for label in &harness.labels {
+            marked
+                .entry(harness.assembly.as_str())
+                .or_default()
+                .entry(serde_json::to_string(&label.part).expect("JSON part metadata"))
+                .or_default()
+                .push((
+                    label.text.clone(),
+                    serde_json::json!({"on": label.on, "at": label.at}),
+                ));
+        }
+    }
+    for assembly in marked.keys() {
         groups.entry(assembly).or_default();
     }
     serde_json::Value::Array(
@@ -276,7 +436,15 @@ pub fn bom(built: &Built) -> serde_json::Value {
                     let (labels, fitted): (Vec<_>, Vec<_>) = ends.iter().cloned().unzip();
                     serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
                         "quantity": labels.len(), "terminations": labels, "fitted": fitted})
-                })).chain(mounted.get(assembly).into_iter().flatten().map(|line| {
+                })).chain(marked.get(assembly).into_iter().flatten().map(|(part, at)| {
+                    let (labels, fitted): (Vec<_>, Vec<_>) = at.iter().cloned().unzip();
+                    serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
+                        "quantity": labels.len(), "labels": labels, "fitted": fitted})
+                })).chain(fitted_parts.get(assembly).into_iter().flatten().map(|(part, at)| {
+                    let (labels, fitted): (Vec<_>, Vec<_>) = at.iter().cloned().unzip();
+                    serde_json::json!({"part": serde_json::from_str::<serde_json::Value>(part).unwrap(),
+                        "quantity": labels.len(), "parts": labels, "fitted": fitted})
+                })).chain(mounted.get(assembly).into_iter().flatten().chain(covers.get(assembly).into_iter().flatten()).map(|line| {
                     let mut item = serde_json::json!({"part": line.part, "quantity": line.at.len(), "mounted": line.at});
                     if !line.lengths.is_empty() {
                         item["lengths"] = serde_json::json!(line.lengths);

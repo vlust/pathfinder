@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 mod mating;
-pub use mating::{fit, mating};
+pub use mating::{fit, mating, pinout};
 
 use pf_aspects::{aspect, AspectError, Finding, Outcome, Requirement, Requirements};
 use pf_ir::{Design, Index, Node};

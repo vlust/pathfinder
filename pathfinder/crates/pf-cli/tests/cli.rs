@@ -1009,6 +1009,19 @@ fn harness_exports_keep_cable_cut_lengths_separate_from_core_and_drain_lengths()
         serde_json::from_slice::<Value>(&output.stdout).unwrap(),
         cuts
     );
+    // The termination tables and the label lists print as the cut list does.
+    for (command, expected) in [
+        ("terminations", pf_build::termination_tables(&graph)),
+        ("labels", pf_build::label_lists(&graph)),
+    ] {
+        let output = cli(&[command], &source);
+        assert!(output.status.success(), "{command}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            expected,
+            "{command}"
+        );
+    }
 }
 
 #[test]
@@ -1080,7 +1093,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("38 passed, 0 failed, 18 insufficient, 57 not applicable"),
+        text.contains("39 passed, 0 failed, 17 insufficient, 57 not applicable"),
         "{text}"
     );
     assert!(
@@ -1098,7 +1111,7 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
         "{text}"
     );
     assert!(
-        text.contains("demo-4/plug/B does not state that it mates with demo-4/receptacle/A"),
+        text.contains("the keying differs: plant/A/X is keyed B and plant/B/X A"),
         "{text}"
     );
 
@@ -1183,90 +1196,105 @@ fn source_and_saved_design_rebuild_the_same_findings() {
 }
 
 #[test]
-fn showcase_routes_field_circuits_and_earths_each_screen_its_own_way() {
-    let source = example("stand-showcase/plant.star");
+fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_own_way() {
+    let source = example("methalox/plant.star");
     let before = built(&source, &[]);
-    for (field, card) in [
-        ("plant/TT-101:1", "plant/CAB-1/K2:1"),
-        ("plant/TT-101:2", "plant/CAB-1/K2:2"),
-        ("plant/PT-101:1", "plant/CAB-1/K3:2"),
-        ("plant/PT-101:2", "plant/CAB-1/K3:1"),
-        ("plant/FV-201:A1", "plant/CAB-1/K4:1"),
-        ("plant/VV-202:A1", "plant/CAB-1/K4:5"),
-        ("plant/ZS-201:2", "plant/CAB-1/K5:1"),
+    // Each tank device reaches the flight computer through its own plug,
+    // the harness and the avionics box's receptacle.
+    for (device, card) in [
+        (
+            "plant/VEHICLE/PT-101:face.1",
+            "plant/VEHICLE/AV-1/A1:LOX.P+",
+        ),
+        (
+            "plant/VEHICLE/TT-101:face.1",
+            "plant/VEHICLE/AV-1/A1:LOX.T+",
+        ),
+        (
+            "plant/VEHICLE/FV-101:face.A",
+            "plant/VEHICLE/AV-1/A1:LOX.FILL",
+        ),
     ] {
-        assert!(connected(&before, field, card), "{field} must reach {card}");
+        assert!(
+            connected(&before, device, card),
+            "{device} must reach {card}"
+        );
     }
-    assert!(!connected(&before, "plant/FV-201:a", "plant/FV-201:b"));
-    assert!(!connected(&before, "plant/TT-101:1", "plant/TT-101:2"));
-    // The spare RTD circuit is wired through from JB-1 to K2.
-    assert!(connected(&before, "plant/JB-1/X2.9:2", "plant/CAB-1/K2:5"));
-    // A fuse joins nothing: the supply and what is behind the fuse are two
-    // nodes, and the supply reaches the fuse.
-    assert!(!connected(
-        &before,
-        "plant/CAB-1/X1.F1:1",
-        "plant/CAB-1/X1.F1:2"
-    ));
-    assert!(connected(&before, "plant/PS-1:+", "plant/CAB-1/X1.F1:1"));
+    // The charge current crosses four assemblies: from the station's charger,
+    // through the cabinet's strip and wall connector, the umbilical and the
+    // vehicle harness, to the battery box's receptacle.
     assert!(connected(
         &before,
-        "plant/CAB-1/X1.F1:2",
-        "plant/CAB-1/K1:Up +24 V"
+        "plant/STATION/CAB-1/G2:+",
+        "plant/VEHICLE/BAT-1/J1:face.L"
     ));
-    // The two Belden screens are earthed at the cabinet end in the two ways a
-    // screen can be: W1's drain straight on the cabinet's earth stud in a
-    // ring lug; W3's drain crimped to a lead in a splice, and the lead on a
-    // PE block of its own. W1 is cut back at JB-1; W3 is earthed there too,
-    // on JB-1's earth stud, to show a screen can be earthed at both ends.
+    // A valve joins nothing, and a fuse neither.
+    assert!(!connected(
+        &before,
+        "plant/VEHICLE/FV-101:a",
+        "plant/VEHICLE/FV-101:b"
+    ));
+    assert!(!connected(
+        &before,
+        "plant/STATION/CAB-1/F1:1",
+        "plant/STATION/CAB-1/F1:2"
+    ));
+    // The screens end each their own way: a sensor pair's in its plug's
+    // backshell, on the device's body, and cut back at the avionics; the
+    // RS-485 screen at the avionics through a cavity, and at the umbilical
+    // plate in a splice to a ground lead, which lands on the structure's stud
+    // in a ring lug.
     let conductor = |id: &str| {
         (before.derived.conductors.iter())
             .find(|c| c.id == id)
-            .unwrap()
+            .unwrap_or_else(|| panic!("no conductor {id}"))
     };
-    let w1 = conductor("plant/W-FIELD-1/connection:W1.S");
-    assert_eq!(w1.a.lands, ["plant/CAB-1/HOUSING/PE1:PE"]);
+    let w1 = conductor("plant/VEHICLE/W-VEH-1/connection:W1.S");
+    assert_eq!(w1.a.lands, ["plant/VEHICLE/W-VEH-1/P4:screen"]);
     assert!(w1.b.lands.is_empty());
-    let finished = (before.design.connections.iter())
-        .find(|c| c.id == w1.id)
-        .unwrap();
+    let w27 = conductor("plant/VEHICLE/W-VEH-1/connection:W27.S");
+    assert_eq!(w27.a.lands, ["plant/VEHICLE/W-VEH-1/SP3:A"]);
+    assert_eq!(w27.b.lands, ["plant/VEHICLE/W-VEH-1/P3:back.G"]);
+    let lead = conductor("plant/VEHICLE/W-VEH-1/connection:W29");
+    assert_eq!(lead.b.lands, ["plant/VEHICLE/GND-1:PE"]);
+    let finish = |end: &str| {
+        (before.derived.terminations.iter())
+            .find(|t| t.ends.iter().any(|e| e == end))
+            .map(|t| t.form.as_str())
+    };
     assert_eq!(
-        finished.aspects["terminations"]["a"]["form"], "lug",
-        "W1's drain goes onto the stud in a ring lug"
+        finish("plant/VEHICLE/W-VEH-1/connection:W29#b"),
+        Some("lug")
     );
-    let w3 = conductor("plant/W-FIELD-1/connection:W3.S");
-    assert_eq!(w3.a.lands, ["plant/W-FIELD-1/SP3:1"]);
-    assert_eq!(w3.b.lands, ["plant/JB-1/PE1:PE"]);
-    let finished = (before.design.connections.iter())
-        .find(|c| c.id == w3.id)
-        .unwrap();
-    assert_eq!(finished.aspects["terminations"]["b"]["form"], "lug");
-    let lead = conductor("plant/W-FIELD-1/connection:W-D3");
-    assert_eq!(lead.b.lands, ["plant/CAB-1/X1.S3:1"]);
     assert!(connected(
         &before,
-        "plant/W-FIELD-1/SP3:1",
-        "plant/CAB-1/X1.PE:1"
+        "plant/VEHICLE/W-VEH-1/SP3:A",
+        "plant/VEHICLE/GND-1:PE"
     ));
-    assert!(connected(
-        &before,
-        "plant/JB-1/PE1:PE",
-        "plant/CAB-1/X1.S3:1"
-    ));
-    // The two doors stay two nets: the harness's own screen net joins them.
-    let harness = before.design.instance("plant/W-FIELD-1").unwrap();
-    assert_ne!(harness.io["jb_earth"], harness.io["auxiliary_screen"]);
-    assert!(before.design.instance("plant/W-FIELD-1/SP1").is_none());
-    assert!(!(before.design.connections.iter()).any(|c| c.id.ends_with("connection:W-D1")));
-    assert_eq!(before.derived.mates.len(), 3);
     // Every port of a plug's mating face has a `mate` connection to the
-    // cabinet connector it plugs into.
-    for (plug, socket) in [("X1", "X10"), ("X2", "X11"), ("X3", "X12")] {
-        for n in 1..=4 {
-            let (from, to) = (
-                format!("plant/W-FIELD-1/{plug}:face.{n}"),
-                format!("plant/CAB-1/{socket}:face.{n}"),
-            );
+    // connector it plugs into.
+    assert_eq!(before.derived.mates.len(), 21);
+    for (plug, socket, cavities) in [
+        (
+            "plant/STATION/W-FLD-1/X1",
+            "plant/STATION/CAB-1/X10",
+            ["1", "2", "3", "4"],
+        ),
+        // A transmitter's cordset socket carries its loop on 1 and 3.
+        (
+            "plant/STATION/SKID-1/W311.S",
+            "plant/STATION/SKID-1/PT-301",
+            ["1", "3", "1", "3"],
+        ),
+        // P4's cavities 3 to 6 are spare, and carry no net to mate.
+        (
+            "plant/VEHICLE/W-VEH-1/P4",
+            "plant/VEHICLE/PT-101",
+            ["1", "2", "1", "2"],
+        ),
+    ] {
+        for n in cavities {
+            let (from, to) = (format!("{plug}:face.{n}"), format!("{socket}:face.{n}"));
             let mated = (before.design.connections.iter())
                 .filter(|c| c.by == "mate")
                 .any(|c| {
@@ -1276,6 +1304,7 @@ fn showcase_routes_field_circuits_and_earths_each_screen_its_own_way() {
             assert!(mated, "{from} mates {to}");
         }
     }
+    let harness = before.design.instance("plant/VEHICLE/W-VEH-1").unwrap();
     assert_eq!(harness.aspects["assembly"]["kind"], "harness");
 }
 
@@ -1495,7 +1524,7 @@ fn a_relay_contact_and_a_valve_seat_are_open_ends() {
             &format!("plant/CAB-RL/KA1:{port}")
         ));
     }
-    let stand = built(&example("stand-showcase/plant.star"), &[]);
+    let stand = built(&example("stand-1/plant.star"), &[]);
     assert!(!joined(&stand, "plant/FV-201:a", "plant/FV-201:b"));
     assert!(!joined(&stand, "plant/HV-001:a", "plant/HV-001:b"));
     // A regulator joins nothing either: two pressures, two nodes.
@@ -1591,24 +1620,24 @@ fn a_harness_is_routed_on_the_formboard_beside_its_sheet() {
 
     // A cable is one route for all its conductors, with its free end where
     // the board places the cable itself.
-    let showcase = built(&example("stand-showcase/plant.star"), &[]);
-    let field = &showcase.derived.harnesses[0];
-    let w1 = field
+    let pilot = built(&example("methalox/plant.star"), &[]);
+    let vehicle = (pilot.derived.harnesses.iter())
+        .find(|h| h.assembly == "plant/VEHICLE/W-VEH-1")
+        .unwrap();
+    let w1 = vehicle
         .routes
         .iter()
-        .find(|r| r.carrier == "plant/W-FIELD-1/W1")
+        .find(|r| r.carrier == "plant/VEHICLE/W-VEH-1/W1")
         .unwrap();
-    assert_eq!(
-        w1.conductors.len(),
-        5,
-        "four conductors and a screen, landed by its drain"
-    );
+    assert_eq!(w1.conductors.len(), 3, "a pair and its screen");
     assert_eq!(
         (w1.from.as_deref(), w1.to.as_deref()),
-        (Some("X1"), Some("W1"))
+        (Some("P4"), Some("P1"))
     );
-    assert_eq!((w1.length, w1.cut), (Some(5000.0), Some(5500.0)));
-    assert_eq!(field.segments["TRUNK"].carries.len(), 14);
+    // Its route runs S5, the trunk and S1: 300 + 1800 + 200 mm; it states
+    // 2600 mm, which is cut.
+    assert_eq!((w1.length, w1.cut), (Some(2300.0), Some(2600.0)));
+    assert_eq!(vehicle.segments["S4"].carries.len(), 18);
 
     // The board is input, kept in the build, so a saved build derives the
     // same routes without the file.
@@ -1717,13 +1746,10 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         stated.message,
         "W-K1 is 250 mm and has 203.6 mm to cover between X1.L and K1: 46.4 mm to spare"
     );
-    // The end cap states its width and no height: its rail's fill is
-    // known, and whether the panel is clear is not.
+    // Every part states its size, so the rail's fill and the panel's
+    // clearance are both known.
     assert_eq!(finding("rail-fill:plant/CAB-IO#R1").outcome, Outcome::Pass);
-    assert_eq!(
-        finding("panel-fit:plant/CAB-IO").message,
-        "K7 states no height, so whether everything fits the panel without overlapping is not known"
-    );
+    assert_eq!(finding("panel-fit:plant/CAB-IO").outcome, Outcome::Pass);
     // The layout's mounting hardware is on the assembly's bill.
     let bill = pf_build::bom(&graph);
     let cabinet = bill
@@ -2082,9 +2108,12 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // Only a sheet changes a net: after wiring, every net it stated is there
     // with the same id and the same ports, and the policy added none.
     assert_eq!(ports_of(&graph.design), ports_of(&sheet));
-    // The wires main had: eleven, the same far ends, colours and gauges. On
-    // a bridged rail each takes the nearest free clamp, since the sheet puts
-    // every block on its net.
+    // The eleven wires main had, the same far ends, colours and gauges, and
+    // the three where the mains enters: the sheet passes each mains field
+    // into its strip block first, so the outside conductor lands there and
+    // the policy wires onward to the supply. On a bridged rail each wire
+    // takes the nearest free clamp, since the sheet puts every block on its
+    // net.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
         .filter(|c| {
             c.origin
@@ -2108,6 +2137,9 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         ("W1", "F1:1", "G1:+", "RD"),
         ("W10", "X2.2:2", "K2:1", "WH"),
         ("W11", "X2.4:2", "K2:5", "WH"),
+        ("W12", "X0.L:1", "G1:L", "BK"),
+        ("W13", "X0.N:1", "G1:N", "BU"),
+        ("W14", "X0.PE:1", "G1:PE", "GNYE"),
         ("W2", "X1.P3:1", "F1:2", "RD"),
         ("W3", "X1.P3:2", "K1:Up +24 V", "RD"),
         ("W4", "X1.P2:1", "K1:Us +24 V", "RD"),
@@ -2120,23 +2152,13 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     .map(|(n, a, b, c)| (n.into(), a.into(), b.into(), c.into(), 0.75))
     .to_vec();
     assert_eq!(wires, expected);
-    // Where the mains enters, nothing is wired yet: the open check says so
-    // for each of its three nets, inside the cabinet.
-    for net in ["L", "N", "PE"] {
-        let finding = (graph.derived.findings.iter())
-            .find(|f| f.id == format!("open:plant/net:mains.{net}@plant/CAB-EX"))
-            .unwrap_or_else(|| panic!("mains.{net} is reported open"));
-        assert_eq!(finding.outcome, Outcome::Fail);
-        assert_eq!(
-            finding.message,
-            format!("mains.{net} is not built in CAB-EX: G1 and X0.{net} are not joined")
-        );
-    }
+    // Nothing in the cabinet is left open.
     assert_eq!(
         (graph.derived.findings.iter())
             .filter(|f| f.check == "open")
-            .count(),
-        3
+            .map(|f| f.message.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new()
     );
 }
 

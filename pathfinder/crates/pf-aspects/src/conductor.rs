@@ -77,20 +77,38 @@ fn end(
     name: &str,
     at: &pf_ir::End,
     on: &HashMap<&str, Vec<&Port>>,
+    entries: &[(String, String)],
     index: &pf_ir::Index<'_>,
 ) -> End {
     let lands = match at {
         pf_ir::End::Port(pin) => vec![pin.clone()],
         // The field's own net: the connection's, or the one outside that a
         // net of the owner joins at this field.
-        pf_ir::End::Io(field) => (index.instance(&connection.owner))
-            .and_then(|owner| owner.io.get(field))
-            .and_then(|net| on.get(net.as_str()))
-            .into_iter()
-            .flatten()
-            .filter(|port| !pf_ir::within(&port.instance, &connection.owner))
-            .map(|port| port.id.clone())
-            .collect(),
+        pf_ir::End::Io(field) => {
+            let outside: Vec<&Port> = (index.instance(&connection.owner))
+                .and_then(|owner| owner.io.get(field))
+                .and_then(|net| on.get(net.as_str()))
+                .into_iter()
+                .flatten()
+                .filter(|port| !pf_ir::within(&port.instance, &connection.owner))
+                .copied()
+                .collect();
+            // A module the lead reaches with several ports on the net is
+            // entered at one: the port its sheet first passes the field
+            // into. Its other ports are its own wiring's to reach.
+            let entered: Vec<(&str, &str)> = (entries.iter())
+                .filter(|(_, port)| outside.iter().any(|p| p.id == **port))
+                .map(|(module, port)| (module.as_str(), port.as_str()))
+                .collect();
+            (outside.iter())
+                .filter(|port| {
+                    entered.iter().all(|(module, entry)| {
+                        !pf_ir::within(&port.instance, module) || port.id == *entry
+                    })
+                })
+                .map(|port| port.id.clone())
+                .collect()
+        }
         pf_ir::End::Free => vec![],
     };
     End {
@@ -99,6 +117,22 @@ fn end(
         net: connection.net.clone(),
         lands,
     }
+}
+
+/// The aspect a module records, by io field, the port inside where the
+/// field enters it, when its sheet passes the field into several ports: the
+/// first one, in the sheet's order. The evaluator writes it.
+pub const ENTRIES: &str = "pf.entries";
+
+/// Every module's entry ports, as (module, port).
+pub fn entries(design: &Design) -> Vec<(String, String)> {
+    (design.instances.iter())
+        .filter_map(|i| Some((i, i.aspects.get(ENTRIES)?.as_object()?)))
+        .flat_map(|(i, entries)| {
+            (entries.values().filter_map(serde_json::Value::as_str))
+                .map(|port| (i.path.clone(), port.to_owned()))
+        })
+        .collect()
 }
 
 /// Every conductor and pipe of a design, in id order, with what each end
@@ -110,6 +144,7 @@ pub fn conductors(design: &Design) -> Result<Vec<Conductor>, AspectError> {
     for port in &design.ports {
         on.entry(port.net.as_str()).or_default().push(port);
     }
+    let entries = entries(design);
     let index = design.index();
     let mut found: Vec<Conductor> = (design.connections.iter())
         .filter(|c| BUILT.contains(&c.by.as_str()))
@@ -119,8 +154,8 @@ pub fn conductors(design: &Design) -> Result<Vec<Conductor>, AspectError> {
             designator: c.designator.clone().unwrap_or_else(|| c.name().to_owned()),
             by: c.by.clone(),
             cable: c.cable.clone(),
-            a: end(c, "a", &c.a, &on, &index),
-            b: end(c, "b", &c.b, &on, &index),
+            a: end(c, "a", &c.a, &on, &entries, &index),
+            b: end(c, "b", &c.b, &on, &entries, &index),
             attributes: c.attributes.clone(),
         })
         .collect();

@@ -14,6 +14,7 @@ const PANEL: &str = include_str!("../../../viewer/panel.js");
 const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
 const LIBRARY: &str = include_str!("../../../viewer/library.js");
+const PRINT: &str = include_str!("../../../viewer/print.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 // The viewer's two typefaces, vendored beside it under the SIL Open Font
@@ -81,11 +82,15 @@ pub fn render_html_against(
     let comparison = inline_json(&previous)?;
     // What the project can use, as `pf library` lists it.
     let library = inline_json(&design.library)?;
+    // What the bench prints, and the commit for its title blocks.
+    let bench =
+        inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
     let fonts = fonts_css();
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
         ("__PF_LIBRARY_JSON__", library.as_str()),
+        ("__PF_BENCH_JSON__", bench.as_str()),
         // What each domain calls its things, the standard library's table.
         ("__PF_DOMAINS_JSON__", pf_aspects::table_json()),
         ("__PF_ELK_JS__", ELK),
@@ -101,6 +106,7 @@ pub fn render_html_against(
         ("__PF_BOM_JS__", BOM),
         ("__PF_LIBRARY_JS__", LIBRARY),
         ("__PF_VALIDATION_JS__", VALIDATION),
+        ("__PF_PRINT_JS__", PRINT),
         ("__PF_APP_JS__", APP),
     ];
     Ok(TEMPLATE

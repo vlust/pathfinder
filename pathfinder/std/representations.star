@@ -24,6 +24,15 @@ def _rect(x, y, w, h):
     return "M %s %s L %s %s L %s %s L %s %s Z" % (
         _n(x), _n(y), _n(x + w), _n(y), _n(x + w), _n(y + h), _n(x), _n(y + h))
 
+def _rounded(x, y, w, h, r):
+    """A rectangle with its corners rounded by r."""
+    return ("M %s %s L %s %s A %s %s 0 0 1 %s %s L %s %s A %s %s 0 0 1 %s %s " +
+            "L %s %s A %s %s 0 0 1 %s %s L %s %s A %s %s 0 0 1 %s %s Z") % (
+        _n(x + r), _n(y), _n(x + w - r), _n(y), _n(r), _n(r), _n(x + w), _n(y + r),
+        _n(x + w), _n(y + h - r), _n(r), _n(r), _n(x + w - r), _n(y + h),
+        _n(x + r), _n(y + h), _n(r), _n(r), _n(x), _n(y + h - r),
+        _n(x), _n(y + r), _n(r), _n(r), _n(x + r), _n(y))
+
 def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
     """Cavity centres for a rectangular grid, filled left to right, top down.
 
@@ -55,8 +64,11 @@ def port_grid(ports, columns, pitch = 4.2, margin = 3.2):
     return (width, height, centres)
 
 def terminal_face(name, ports, size, columns = 2, label = "Connection level",
-                  radius = None, source = None, doc = None, prefix = ""):
-    """The one face of a terminal block: the points a wire lands on, as numbered.
+                  radius = None, source = None, doc = None, prefix = "", span = (0.0, 1.0),
+                  bridge = None, leds = 0, fuse = None):
+    """The one face of a terminal block or a terminal: the points a wire lands
+    on, as numbered, each drawn as its clamp: the round opening the
+    conductor enters and the rectangular release above it.
 
     A terminal has no mating face to mirror, so this is drawn as it is read.
     How a part numbers its points is the part's claim, not the grid's. `size`
@@ -69,17 +81,24 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
       size: the part's outline, `(width, height)` in mm.
       columns: how many points across.
       label: the view's title.
-      radius: each point's radius in mm; a share of the cell by default.
+      radius: each opening's half width in mm; a share of the cell by default.
       source: where the outline came from.
       doc: what the view shows.
       prefix: a prefix to the port each region reaches, when a point's name is
         not its port's.
+      span: the share of the height the points take, `(top, bottom)`, from
+        0 at the top to 1 at the bottom: a terminal's LEDs sit above them.
+      bridge: where a block's bridge or jumper slot is, as a share of the
+        height, drawn across the block.
+      leds: how many status LEDs the front shows above the points.
+      fuse: where a fuse terminal's carrier is, `(top, bottom)` as shares of
+        the height, drawn with the cartridge it holds.
 
     Examples:
 
     ```python
     face = terminal_face("beckhoff.el1008.face", [str(i) for i in range(1, 9)], (12, 100),
-        source = "Beckhoff documentation: terminal points 1 to 8")
+        span = (0.3, 0.95), leds = 8, source = "Beckhoff documentation: terminal points 1 to 8")
     ```
     """
     if type(ports) != "list" or not ports:
@@ -89,20 +108,48 @@ def terminal_face(name, ports, size, columns = 2, label = "Connection level",
     if type(size) not in ["list", "tuple"] or len(size) != 2:
         fail("a terminal face needs the part's (width, height) outline")
     width, height = size[0], size[1]
+    top, bottom = span[0] * height, span[1] * height
     rows = (len(ports) + columns - 1) // columns
-    r = radius if radius != None else min(width / columns, height / rows) * 0.3
-    placed = [(point, width * (i % columns + 0.5) / columns, height * (i // columns + 0.5) / rows)
-              for i, point in enumerate(ports)]
+    cell_w, cell_h = width / columns, (bottom - top) / rows
+    if fuse != None:
+        # A fuse terminal's two points stand at its ends, outside the carrier.
+        if len(ports) != 2 or columns != 1:
+            fail("a fuse terminal's face has two points, one above the carrier and one below")
+        placed = [(ports[0], width / 2, top + (fuse[0] * height - top) * 0.62),
+                  (ports[1], width / 2, fuse[1] * height + (bottom - fuse[1] * height) * 0.62)]
+        cell_h = min(fuse[0] * height - top, bottom - fuse[1] * height)
+    else:
+        placed = [(point, cell_w * (i % columns + 0.5), top + cell_h * (i // columns + 0.62))
+                  for i, point in enumerate(ports)]
+    r = radius if radius != None else min(cell_w * 0.3, cell_h * 0.16)
+    draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}]
+    # Each clamp: the round opening its conductor enters, and the release
+    # above it, which a screwdriver pushes.
+    for _, x, y in placed:
+        draw.append(_circle(x, y, r))
+        draw.append(_rect(x - r * 0.75, y - r - cell_h * 0.34, 1.5 * r, cell_h * 0.24))
+    if bridge != None:
+        draw.append(_rect(width * 0.18, bridge * height - 0.6, width * 0.64, 1.2))
+    if fuse != None:
+        # The carrier, and the 5 x 20 cartridge in it, lengthways.
+        f0, f1 = fuse[0] * height, fuse[1] * height
+        draw.append({"d": _rect(width * 0.06, f0, width * 0.88, f1 - f0), "fill": "surface"})
+        cartridge = min(20.0, (f1 - f0) * 0.8)
+        draw.append(_rounded(width / 2 - min(2.5, width * 0.4), (f0 + f1) / 2 - cartridge / 2,
+                             2 * min(2.5, width * 0.4), cartridge, min(1.0, width * 0.15)))
+    for n in range(leds):
+        column, row = n % 2, n // 2
+        draw.append(_circle(width * (0.3 + 0.4 * column), height * 0.05 + row * min(3.0, top / 6),
+                            min(0.9, width * 0.06)))
     return representation(
         "%s.connection" % name, kind = "wire-entry", label = label, units = "mm",
         size = (width, height),
-        draw = [{"d": _rect(0, 0, width, height), "fill": "surface"}] +
-               [_circle(x, y, r) for _, x, y in placed],
+        draw = draw,
         regions = {point: {"port": prefix + point, "label": point, "circle": (x, y, r)}
                    for point, x, y in placed},
         landmarks = {"first": {"label": "Terminal point %s" % ports[0],
                                "at": (placed[0][1], placed[0][2])}},
-        source = source or "points spread evenly inside the stated outline; not a manufacturer drawing",
+        source = source or "clamps spread evenly inside the stated outline; not a manufacturer drawing",
         **({"doc": doc} if doc != None else {})
     )
 
@@ -159,6 +206,81 @@ def connector_faces(name, ports, columns, pitch = 4.2, margin = 3.2, radius = 1.
                         {"first": {"label": "Cavity %s" % ports[0],
                                    "at": (placed[0][1], placed[0][2])}},
             source = source or ("authored %s mm pitch layout; not a manufacturer drawing" % _n(pitch)),
+            **({"doc": doc} if doc != None else {})
+        ))
+    return faces
+
+def _sqrt(value):
+    """A square root, to a hundredth of a micron: Starlark has none."""
+    if value <= 0:
+        return 0.0
+    root = value if value > 1 else 1.0
+    for _ in range(60):
+        root = (root + value / root) / 2
+    return root
+
+def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None, source = None, doc = None,
+                 outline = None):
+    """An insert drawn twice, as its mating face and as its wire entry, with
+    every cavity where its standard or its maker puts it.
+
+    The positions are from the insert's centre, x across and y up, looking at
+    the mating face; the wire entry is the same part from behind, so it is
+    mirrored. A circular insert's outline is a circle around the cavities with
+    a margin, not the shell's own dimension, which the drawing does not claim;
+    a rectangular insert states its outline.
+
+    Args:
+      name: the views' id prefix, `library.name`.
+      cavities: each cavity as `(designation, x, y)`, in mm.
+      mating_port: a prefix to the port the mating face reaches, `face.`.
+      wire_port: a prefix to the port the wire-entry face reaches, `back.`.
+      label: what the views call the shell, such as its size.
+      source: where the positions came from.
+      doc: what the views show.
+      outline: a rectangular insert's face, `(width, height)` in mm, centred
+        on the positions' zero.
+
+    Examples:
+
+    ```python
+    mating, entry = insert_faces("d38999.9-35", [("1", 1.14, 1.98), ("6", 0, 0)],
+        mating_port = "face.", wire_port = "back.", source = "MIL-STD-1560C")
+    ```
+    """
+    if type(cavities) != "list" or not cavities:
+        fail("an insert face needs its cavities, (designation, x, y)")
+    reach = _sqrt(max([(x * x + y * y) for _, x, y in cavities]))
+    radius = 0.6
+    if len(cavities) > 1:
+        nearest = _sqrt(min([(a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])
+                             for i, a in enumerate(cavities) for b in cavities[i + 1:]]))
+        radius = max(0.3, min(1.6, nearest * 0.38))
+    if outline != None:
+        width, height = outline[0], outline[1]
+        centre = (width / 2, height / 2)
+        corner = min(width, height) * 0.15
+        shape = _rounded(0, 0, width, height, corner)
+    else:
+        outer = reach + radius + 2.0
+        width, height = 2 * outer, 2 * outer
+        centre = (outer, outer)
+        shape = _circle(outer, outer, outer)
+    faces = []
+    for kind, title, prefix in [("mating-face", "Mating face", mating_port),
+                                ("wire-entry", "Wire entry", wire_port)]:
+        mirrored = kind == "wire-entry"
+        # Up is up on the page: y grows downward in a drawing.
+        placed = [(c, centre[0] + (-x if mirrored else x), centre[1] - y) for c, x, y in cavities]
+        faces.append(representation(
+            "%s.%s" % (name, kind), kind = kind,
+            label = title + (" · " + label if label else ""), units = "mm",
+            size = (width, height),
+            draw = [{"d": shape, "fill": "surface"}] +
+                   [_circle(x, y, radius) for _, x, y in placed],
+            regions = {c: {"port": prefix + c, "label": c, "circle": (x, y, radius)} for c, x, y in placed},
+            landmarks = {"first": {"label": "Cavity %s" % cavities[0][0], "at": (placed[0][1], placed[0][2])}},
+            source = source or "positions as stated; outline drawn around them",
             **({"doc": doc} if doc != None else {})
         ))
     return faces

@@ -304,8 +304,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         for (key, value) in DictRef::from_value(kwargs).unwrap().iter() {
             let name = key.unpack_str().unwrap();
             ensure!(
-                name != "fields",
-                "fields is reserved for the interface field list"
+                name != "fields" && name != "name",
+                "{name} is reserved: an interface's fields are its field list, and its name the one a sheet exports it as"
             );
             if let Ok(ty) = TypeSpec::from_value(value, &store.globals) {
                 ensure!(
@@ -335,6 +335,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 field_order,
                 attrs,
             },
+            name: Default::default(),
         })
     }
 

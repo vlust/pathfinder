@@ -19,10 +19,13 @@ is across their run, as the catalogue gives it.
   bracket and the D-ST end cover. Sourced 2026-11-14.
 """
 load("@pf/components.star", "ComponentType", "Pin")
-load("@pf/representations.star", "connector_faces")
+load("@pf/representations.star", "connector_faces", "terminal_face")
 load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
-load("@pf/terminations.star", "Bare")
+load("@pf/terminations.star", "Bare", "Crimp")
+load("@pf/harness.star", "CableType", "Conductor")
 load("@hardware/ferrules.star", "FERRULES", "TWIN_FERRULES")
+load("@hardware/m12.star", "m12_face")
+load("@pf/connector.star", "cordset")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
@@ -134,6 +137,14 @@ def _pt(mpn, item, slug, kind, colour, height, doc, rail_foot = False):
         nets = [["1", "2", "bridge"] + (["rail"] if rail_foot else [])],
         construction = ["bridge"] + (["rail"] if rail_foot else []),
         landing = {"p1": _pt_point(url), "p2": _pt_point(url)},
+        # Its front: the two push-in clamps one above the other, each a
+        # conductor opening with its release button, and the function shaft
+        # between them that an FBS bridge plugs into. Drawn inside the
+        # page's outline; the page states no positions.
+        representations = [terminal_face("phoenix." + mpn.replace(" ", "_").replace(",", "_").replace("-", "_"),
+            ["1", "2"], (5.2, height), columns = 1, label = "Front", bridge = 0.5,
+            source = url + "; the clamps are drawn above and below the function shaft inside the stated " +
+                     "outline; the page states no positions")],
         # The page lists the D-ST 2,5 among its accessories, 2.2 mm wide:
         # what closes the open side of the last block in a strip.
         accessories = {"end-cover": D_ST_2_5},
@@ -185,6 +196,13 @@ PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
     landing = {"p1": _HESI_POINT, "p2": _HESI_POINT},
+    # Its front: a push-in point at each end and the hinged fuse carrier
+    # between them, the 5 x 20 cartridge lengthways in it. Drawn inside the
+    # page's outline; the page states no positions.
+    representations = [terminal_face("phoenix.PT_4_HESI_5X20", ["1", "2"], (6.2, 55.9), columns = 1,
+        label = "Front", fuse = (0.3, 0.7),
+        source = _HESI + "; the points are drawn at the ends and the carrier between them inside the " +
+                 "stated outline; the page states no positions")],
     doc = """Fuse terminal block for a 5 x 20 mm glass or ceramic fuse, push-in, 4 mm², black.
 
     Its two points are joined through the fuse, as shipped with one fitted, so
@@ -234,8 +252,9 @@ _RSC_POINT = Landing(
     ],
     source = _RSC)
 PLC_RSC_24DC_21 = ComponentType("phoenix.PLC_RSC_24DC_21",
-    pins = {"A1": "A1", "A2": "A2",
-            "c11": "11", "c12": "12", "c14": "14"},
+    pins = {"A1": Pin("A1", doc = "coil, 24 V DC, polarised"), "A2": Pin("A2", doc = "coil, 24 V DC, polarised"),
+            "c11": Pin("11", doc = "changeover contact, common"), "c12": Pin("12", doc = "normally closed"),
+            "c14": Pin("14", doc = "normally open")},
     part = Part(kind = "relay-module", manufacturer = "Phoenix Contact", mpn = "2966171",
         designation = "PLC-RSC- 24DC/21", series = "PLC-INTERFACE", contacts = "1 CO",
         coil = "24 V DC", colour = "gray", width = mm(6.2), height = mm(80), depth = mm(94)),
@@ -275,9 +294,11 @@ _QUINT_SIGNAL = Landing(
     forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.2), mm2(1.5))])],
     source = _QUINT)
 QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
-    pins = {"L": "L", "N": "N", "PE": "PE",
-            "p": "+", "n": "-",
-            "ok13": Pin("13", optional = True), "ok14": Pin("14", optional = True)},
+    pins = {"L": Pin("L", doc = "input line, 100 to 240 V AC"), "N": Pin("N", doc = "input neutral"),
+            "PE": Pin("PE", doc = "protective earth"),
+            "p": Pin("+", doc = "output +, 24 V DC, adjustable 24 to 29.5 V"), "n": Pin("-", doc = "output -"),
+            "ok13": Pin("13", optional = True, doc = "floating signal relay, reports the output"),
+            "ok14": Pin("14", optional = True, doc = "floating signal relay, reports the output")},
     part = Part(kind = "power-supply", manufacturer = "Phoenix Contact", mpn = "2904600",
         designation = "QUINT4-PS/1AC/24DC/5", series = "QUINT POWER",
         output = "24 V DC / 5 A", width = mm(36), height = mm(130), depth = mm(125)),
@@ -319,3 +340,221 @@ CD_40X60_CUS = Part(kind = "wiring-duct", manufacturer = "Phoenix Contact", mpn 
 CLIPFIX_35 = Part(kind = "end-bracket", manufacturer = "Phoenix Contact", mpn = "3022218",
     designation = "CLIPFIX 35", colour = "gray", width = mm(9.5), height = mm(54.6),
     depth = mm(33.5), datasheet = _page("end-clamp-clipfix-35-3022218"))
+
+# --- Station parts, read 19 Nov 2026 -----------------------------------------------
+
+# Source: https://www.phoenixcontact.com/en-pc/products/battery-charger-quint4-charger-1ac-24dc-10-2907990
+# Input 100 to 240 V AC; output 24 V DC nominal, set 19.2 to 28.6 V DC, 10 A,
+# charging voltage max. 32 V DC, for VRLA, VRLA-WTR and LiFePO4 batteries of
+# 7 to 300 Ah, IU charge curve. Screw connection, 0.2 to 2.5 mm², stripped
+# 6.5 mm. 60 x 130 x 126 mm (read 20 Nov 2026; on 19 Nov the page answered
+# 403). The terminal markings are the data sheet's, DB EN
+# QUINT4-CHARGER/1AC/24DC/10 (107808_en_00), in the page's downloads, section
+# 9: input L, N and earth on points 1.1 to 1.3; output/battery +, - and LIN
+# on points 4.1 to 4.3. The signal block is not declared.
+_CHARGER = _page("battery-charger-quint4-charger-1ac-24dc-10-2907990")
+_CHARGER_POINT = Landing(gauge = [(mm2(0.2), mm2(2.5))], insulation = UNLIMITED, strip = (mm(6.5), mm(6.5)),
+    forms = [Form(Bare, stranding = "solid"), Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),
+             Form(Bare, stranding = "fine")],
+    source = _CHARGER)
+QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
+    pins = {"L": Pin("L", doc = "input line, point 1.1"), "N": Pin("N", doc = "input neutral, point 1.2"),
+            "PE": Pin("PE", doc = "protective earth, point 1.3"),
+            "bat_p": Pin("+", doc = "output/battery +, 19.2 to 28.6 V DC, 10 A, point 4.1"),
+            "bat_n": Pin("-", doc = "output/battery -, point 4.2"),
+            "lin": Pin("LIN", optional = True, doc = "battery communication (LIN), point 4.3")},
+    part = Part(kind = "battery-charger", manufacturer = "Phoenix Contact", mpn = "2907990",
+        designation = "QUINT4-CHARGER/1AC/24DC/10", output = "19.2 to 28.6 V DC, 10 A",
+        width = mm(60), height = mm(130), depth = mm(126), datasheet = _CHARGER),
+    datasheet = _CHARGER,
+    landing = {pin: _CHARGER_POINT for pin in ["L", "N", "PE", "bat_p", "bat_n", "lin"]},
+    doc = """Battery charger, 1-phase input, 24 V DC nominal, 10 A, IU curve, 7 to 300 Ah.
+
+    The output is set from 19.2 to 28.6 V DC; the page states a charging
+    voltage of at most 32 V DC. The markings are the data sheet's: L, N and
+    earth on the input block, +, - and LIN on the output/battery block.
+    """)
+
+# Source: https://www.phoenixcontact.com/en-pc/products/mounting-plate-ae-mp-sh-600x600-0161988
+# The mounting plate the 600 x 600 enclosures list: 544 x 544 mm, 2 mm thick,
+# fixed at four 8.5 mm holes 530 mm apart.
+AE_MP_SH_600X600 = Part(kind = "mounting-plate", manufacturer = "Phoenix Contact", mpn = "0161988",
+    designation = "AE MP SH 600X600", width = mm(544), height = mm(544), thickness = mm(2),
+    datasheet = _page("mounting-plate-ae-mp-sh-600x600-0161988"))
+
+# Source: https://www.phoenixcontact.com/en-pc/products/junction-box-c-s6-a-600x600x210-0899105
+# The enclosure's scope of supply includes its mounting panel, the plate above.
+# Stainless steel 316L, 600 x 600 x 210 mm, IP66, with a door (quarter turn
+# lock), a mounting panel and external M12 grounding bolts. The page states
+# no mounting panel size and no wall thickness beyond "max. material
+# thickness 2 mm".
+C_S6_A_600X600X210 = Part(kind = "enclosure", manufacturer = "Phoenix Contact", mpn = "0899105",
+    designation = "C S6 A 600X600X210", material = "stainless steel 316L", protection = "IP66",
+    width = mm(600), height = mm(600), depth = mm(210), door = "hinged, quarter turn lock",
+    mounting_panel = AE_MP_SH_600X600, datasheet = _page("junction-box-c-s6-a-600x600x210-0899105"))
+
+# Source: https://www.phoenixcontact.com/en-pc/products/cable-gland-g-ins-m20-s68n-pnes-bk-1411133
+# M20 x 1.5, hole 20.1 to 20.2 mm, cable 6 to 12 mm, IP66/IP68, PA, wrench 24 mm.
+G_INS_M20 = Part(kind = "cable-gland", manufacturer = "Phoenix Contact", mpn = "1411133",
+    designation = "G-INS-M20-S68N-PNES-BK", thread = "M20 x 1.5", hole = mm(20.2),
+    cable = (mm(6), mm(12)), across_corners = mm(27.8), length = mm(42), front = (mm(27.8), mm(27.8)),
+    datasheet = _page("cable-gland-g-ins-m20-s68n-pnes-bk-1411133"))
+
+# The PHT22 operators: push-in, 0.5 to 2.5 mm² rigid, 0.5 to 1.5 mm² flexible,
+# two of one size in a twin ferrule 0.5 to 1.5 mm² (the lamp) or 2.5 mm²
+# (the button), stripped 8 mm; panel mounting in a 22.3 mm hole. On the door
+# each is its round 30 mm front ring, as the product photo shows; the
+# button's 46 mm height is its contact block behind.
+def _pht22_point(url, twin):
+    return Landing(gauge = [(mm2(0.5), mm2(2.5))], insulation = UNLIMITED, strip = (mm(8), mm(8)),
+        forms = [Form(Bare, stranding = "solid"),
+                 Form(FERRULES, stranding = "fine", gauge = [(mm2(0.5), mm2(1.5))]),
+                 Form(Bare, stranding = "fine", gauge = [(mm2(0.5), mm2(1.5))]),
+                 Form(TWIN_FERRULES, stranding = "fine", gauge = [(mm2(0.5), twin)])],
+        source = url)
+
+_BUTTON = _page("button-pht22-fr-gn-pt10-1108217")
+PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
+    pins = {"a": "13", "b": "14"},
+    part = Part(kind = "push-button", manufacturer = "Phoenix Contact", mpn = "1108217",
+        designation = "PHT22-FR-GN/PT10", colour = "green", contacts = "1 NO",
+        width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
+    datasheet = _BUTTON,
+    landing = {"a": _pht22_point(_BUTTON, mm2(2.5)), "b": _pht22_point(_BUTTON, mm2(2.5))},
+    doc = """Flat push button, green, momentary, one normally open contact, push-in, IP66.
+
+    Rated 5 A at 24 V DC-13. The page states one N/O contact and not its
+    terminal markings; 13 and 14 are the EN 50005 numbering of a first N/O
+    contact. Its contact joins nothing in the design: that it closes is a
+    state.
+    """)
+
+_LAMP = _page("led-light-pht22-pl-gn-1109037")
+PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
+    pins = {"a": "X1", "b": "X2"},
+    part = Part(kind = "indicator-light", manufacturer = "Phoenix Contact", mpn = "1109037",
+        designation = "PHT22-PL-GN", colour = "green", current = "25 mA max.",
+        width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _LAMP),
+    datasheet = _LAMP,
+    landing = {"a": _pht22_point(_LAMP, mm2(1.5)), "b": _pht22_point(_LAMP, mm2(1.5))},
+    doc = """LED indicator light, green, two connections, push-in, IP66; 25 mA at most.
+
+    The page states two connections and not their markings; X1 and X2 are
+    the IEC 60445 marking of a lamp's two.
+    """)
+
+# --- Signal tower and cordsets --------------------------------------------------
+
+# Source: https://www.phoenixcontact.com/en-pc/products/connection-element-psd-s-50-ce-m12-5p-1018853
+# The PSD-S 50 connection element with an M12 5-pin connection, end cover
+# and seal, for up to 4 signal elements, 50 mm diameter, IP65, M22 mounting.
+# The page states no pin assignment. The data sheet, DB EN PSD-S 50
+# CE-M12-5P (109309_en_01), in the page's downloads, figure 1, numbers the
+# M12's connections 0 to 4 by their place on the face: 0 the reference (GND,
+# N), 1 to 4 the control of signal elements 1 to 4, 4 at the centre, 3 at the
+# top, 2 on the right, 1 at the bottom, 0 on the left. It does not give the
+# IEC 61076-2-101 pin number of each place, and no position layout of the
+# standard has been read, so the type joins no element to a pin.
+_TOWER_FACE = m12_face("A", 5, "male", "receptacle")
+PSD_S_50_CE_M12_5P = ComponentType("phoenix.PSD_S_50_CE_M12_5P",
+    pins = _TOWER_FACE["pins"],
+    mating = _TOWER_FACE["mating"],
+    part = Part(kind = "signal-tower-base", manufacturer = "Phoenix Contact", mpn = "1018853",
+        designation = "PSD-S 50 CE-M12-5P", height = mm(90), diameter = mm(50),
+        pinout = "by face position only, data sheet figure 1", datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853")),
+    datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853"),
+    doc = """Signal tower connection element with an M12 5-pin connection, for up to four elements.
+
+    Its data sheet numbers the connections 0 to 4 by their place on the
+    face, 0 the reference and 1 to 4 the four elements; which IEC pin number
+    each place is, it does not say, so no element is joined to a pin.
+    """)
+
+"""PSD-S OE LED GN, 2700119: a green LED signal element, 24 V AC/DC, 25 mA."""
+PSD_S_OE_LED_GN = Part(kind = "signal-element", manufacturer = "Phoenix Contact", mpn = "2700119",
+    designation = "PSD-S OE LED GN", colour = "green", voltage = "24 V AC/DC", current = "25 mA typ.",
+    datasheet = _page("optical-element-psd-s-oe-led-gn-2700119"))
+"""PSD-S OE LED RD, 2700107: a red LED signal element, 24 V AC/DC, 35 mA."""
+PSD_S_OE_LED_RD = Part(kind = "signal-element", manufacturer = "Phoenix Contact", mpn = "2700107",
+    designation = "PSD-S OE LED RD", colour = "red", voltage = "24 V AC/DC", current = "35 mA typ.",
+    datasheet = _page("optical-element-psd-s-oe-led-rd-2700107"))
+
+# Source: https://www.phoenixcontact.com/en-pc/products/sensor-actuator-cable-sac-5p-m12ms-15-pur-m12fs-1681606
+# M12 5-pin A-coded plug to an M12 5-pin A-coded socket, 1.5 m PUR, 5 x 0.34
+# mm2, 4 A. A straight cordset: pin n to pin n, which its two faces state.
+SAC_5P_M12MS_15_PUR_M12FS = cordset("phoenix.SAC_5P_M12MS_15_PUR_M12FS",
+    ends = [m12_face("A", 5, "male", "plug", prefix = "a."), m12_face("A", 5, "female", "plug", prefix = "b.")],
+    wires = {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5"},
+    length = mm(1500),
+    part = Part(kind = "cordset", manufacturer = "Phoenix Contact", mpn = "1681606",
+        designation = "SAC-5P-M12MS/1,5-PUR/M12FS", conductors = "5 x 0.34 mm2", rated = "60 V DC, 4 A",
+        datasheet = _page("sensor-actuator-cable-sac-5p-m12ms-15-pur-m12fs-1681606")),
+    doc = "A straight M12 5-pin cordset, plug to socket, 1.5 m: bought made, on no cut list.")
+
+# Source: https://www.phoenixcontact.com/en-pc/products/sensor-actuator-cable-sac-3p-m12ms-50-pur-1668030
+# An M12 3-pin A-coded plug moulded onto 5 m of PUR cable with a free end,
+# 3 x 0.34 mm2, cores brown, blue, black, 3.85 mm O.D., 4 A, 250 V AC. Its
+# plug has pins 1, 3 and 4; brown, blue and black are the IEC 60947-5-2
+# colours of those pins, which Beckhoff's table for this box confirms.
+SAC_3P_M12MS_50_PUR_PLUG = ComponentType("phoenix.SAC_3P_M12MS_50_PUR_PLUG",
+    pins = m12_face("A", 5, "male", "plug", only = ["1", "3", "4"])["pins"] |
+           {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in ["1", "3", "4"]],
+    mating = m12_face("A", 5, "male", "plug", only = ["1", "3", "4"])["mating"],
+    landing = {"back" + c: Landing(contact = Crimp(), source = "moulded onto its cordset's cable")
+               for c in ["1", "3", "4"]},
+    doc = """The moulded M12 plug of an SAC-3P-M12MS cordset: bought with its cable, never apart.""")
+SAC_3P_M12MS_50_PUR = CableType("phoenix.SAC_3P_M12MS_50_PUR",
+    conductors = {"1": Conductor("BN", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
+                  "3": Conductor("BU", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
+                  "4": Conductor("BK", mm2(0.34), insulation = mm(1.27), stranding = "fine")},
+    jacket = "PUR", diameter = mm(3.85), moulded = True,
+    part = {"manufacturer": "Phoenix Contact", "mpn": "1668030", "designation": "SAC-3P-M12MS/5,0-PUR",
+            "length": mm(5000)},
+    datasheet = _page("sensor-actuator-cable-sac-3p-m12ms-50-pur-1668030"),
+    doc = """An M12 3-pin plug moulded onto 5 m of cable with a free end: bought made, at its length.""")
+
+# Source: https://www.phoenixcontact.com/en-pc/products/sensor-actuator-cable-sac-3p-50-pur-m12fs-1683510
+# (read 21 Nov 2026; on 19 Nov the page answered 403). A straight M12 3-pin
+# A-coded socket moulded onto 5 m of PUR cable with a free end, 3 x 0.34 mm²,
+# 42 x 0.10 mm litz, 1.27 mm over the core, 3.85 mm O.D., 250 V, 4 A, IP67.
+# The page's circuit diagram: socket 1 brown, 4 black, 3 blue.
+SAC_3P_50_PUR_M12FS_SOCKET = ComponentType("phoenix.SAC_3P_50_PUR_M12FS_SOCKET",
+    pins = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])["pins"] |
+           {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
+    nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in ["1", "3", "4"]],
+    mating = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])["mating"],
+    landing = {"back" + c: Landing(contact = Crimp(), source = "moulded onto its cordset's cable")
+               for c in ["1", "3", "4"]},
+    doc = """The moulded M12 socket of an SAC-3P-.../M12FS cordset: bought with its cable, never apart.""")
+SAC_3P_50_PUR_M12FS = CableType("phoenix.SAC_3P_50_PUR_M12FS",
+    conductors = {"1": Conductor("BN", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
+                  "3": Conductor("BU", mm2(0.34), insulation = mm(1.27), stranding = "fine"),
+                  "4": Conductor("BK", mm2(0.34), insulation = mm(1.27), stranding = "fine")},
+    jacket = "PUR", diameter = mm(3.85), moulded = True,
+    part = {"manufacturer": "Phoenix Contact", "mpn": "1683510", "designation": "SAC-3P- 5,0-PUR/M12FS",
+            "length": mm(5000)},
+    datasheet = _page("sensor-actuator-cable-sac-3p-50-pur-m12fs-1683510"),
+    doc = """An M12 3-pin socket moulded onto 5 m of cable with a free end: bought made, at its length.""")
+
+# --- Cable by the meter ---------------------------------------------------------------
+
+# Source: https://www.phoenixcontact.com/en-pc/products/cable-reel-sac-4p-1000-186-075-1457461
+# (read 21 Nov 2026). Sold on a 100 m reel and cut to length. 4 x 0.75 mm²,
+# 42 x 0.15 mm bare copper litz, PVC insulation 1.75 mm over the core, the
+# four twisted together, unscreened; PUR sheath black-gray, 5.90 mm ±0.15 mm
+# outside; 300 V; -25 to 80 °C fixed. The page lists the cores brown, white,
+# blue, black; the conductor numbers are our own and follow that order.
+SAC_4P_186_075 = CableType("phoenix.SAC_4P_186_075",
+    conductors = {"1": Conductor("BN", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
+                  "2": Conductor("WH", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
+                  "3": Conductor("BU", mm2(0.75), insulation = mm(1.75), stranding = "fine"),
+                  "4": Conductor("BK", mm2(0.75), insulation = mm(1.75), stranding = "fine")},
+    jacket = "PUR", diameter = mm(5.9),
+    part = {"manufacturer": "Phoenix Contact", "mpn": "1457461", "designation": "SAC-4P-100,0-186/0,75"},
+    datasheet = _page("cable-reel-sac-4p-1000-186-075-1457461"),
+    doc = """Four-core PUR cable by the meter, 4 x 0.75 mm², unscreened, 5.9 mm.
+
+    Cut from a 100 m reel, so a harness gives its length. The cores are
+    brown, white, blue and black, numbered 1 to 4 in that order.
+    """)

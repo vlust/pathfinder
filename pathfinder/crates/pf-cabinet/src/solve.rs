@@ -4,9 +4,11 @@
 //! on which rail and in what order, never where. This builds exactly that and
 //! derives only the millimetres: positions along each rail come from the
 //! parts' widths as `arrange` already packs them, a rail's spacing from the
-//! tallest part on it, a duct above every rail and below the last, the
-//! policy's end brackets and each family's end cover, and the plate's size
-//! when the sheet does not fix it. Nothing is chosen. A part the panel leaves
+//! tallest part on it, a duct above every rail and below the last and one
+//! down each side joining them, the policy's end brackets and each family's
+//! end cover, and the plate's size: the one the sheet fixes, else the
+//! mounting panel its enclosure states, else what the rails need. Nothing
+//! is chosen. A part the panel leaves
 //! out is not placed anywhere; `arrange` lists it, and the `panel`
 //! requirement reports it.
 
@@ -198,6 +200,15 @@ fn solve_panel(
         Some((format!("{ty}:end-cover"), part.clone()))
     };
 
+    // The plate: the one the sheet fixes, else the enclosure's own panel.
+    let enclosure_plate = index
+        .instance(path)
+        .and_then(crate::faces::stated)
+        .and_then(|r| {
+            let panel = r.params.get("part")?.get("mounting_panel")?;
+            Some((dimension(panel, "width")?, dimension(panel, "height")?))
+        });
+
     let mut down = read(requirement)?;
     let mut rails = BTreeMap::new();
     let mut content = vec![];
@@ -257,18 +268,22 @@ fn solve_panel(
         rails.insert(id, holds);
     }
 
-    // Along: a rail runs from the margin to the margin. A plate the sheet
-    // fixes sets the length; otherwise the longest rail does, with its
-    // spare share kept free.
+    // Along: with ducts, a duct runs down each side of the plate and a rail
+    // from the clearance beside one to the clearance beside the other;
+    // without, a rail runs from the margin to the margin. A plate the sheet
+    // or its enclosure fixes sets the length; otherwise the longest rail
+    // does, with its spare share kept free.
     let plate = requirement.params.get("plate");
-    let fixed =
-        plate.and_then(|p| Some((millimetres(p.get("width"))?, millimetres(p.get("height"))?)));
+    let fixed = plate
+        .and_then(|p| Some((millimetres(p.get("width"))?, millimetres(p.get("height"))?)))
+        .or(enclosure_plate);
+    let inset = duct.map_or(margin, |w| w + clearance);
     let longest = content.iter().map(|(_, l, _)| *l).fold(0.0, f64::max);
     let rail_length = match fixed {
-        Some((width, _)) => width - 2.0 * margin,
+        Some((width, _)) => width - 2.0 * inset,
         None => (longest / (1.0 - spare) * 10.0).ceil() / 10.0,
     };
-    let width = rail_length + 2.0 * margin;
+    let width = rail_length + 2.0 * inset;
 
     // Down: a duct, then each rail as close under it as its tallest part
     // allows, then the next duct; a Gap between rails is kept as written.
@@ -302,13 +317,33 @@ fn solve_panel(
                     id.clone(),
                     Rail {
                         part: rail_part.as_ref().map(|_| RAIL.to_owned()),
-                        at: [margin, (y * 10.0).round() / 10.0],
+                        at: [inset, (y * 10.0).round() / 10.0],
                         length: rail_length,
                         holds: rails.remove(id).unwrap_or_default(),
                     },
                 );
                 y += tallest / 2.0 + clearance;
                 duct_at(&mut y, &mut ducts);
+            }
+        }
+    }
+    // The side ducts join the first duct to the last, so a wire from one
+    // rail to another runs down a side.
+    let centres: Vec<f64> = ducts.values().map(|d| d.from[1]).collect();
+    let top = centres.iter().copied().fold(f64::INFINITY, f64::min);
+    let bottom = centres.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if let Some(w) = duct {
+        if bottom > top {
+            for x in [w / 2.0, width - w / 2.0] {
+                ducts.insert(
+                    format!("D{}", ducts.len() + 1),
+                    Duct {
+                        part: Some(DUCT.to_owned()),
+                        from: [x, top],
+                        to: [x, bottom],
+                        width: None,
+                    },
+                );
             }
         }
     }
