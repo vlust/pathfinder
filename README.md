@@ -1,4 +1,4 @@
-# ETEE / Pathfinder
+# Pathfinder
 
 Code-first, connected engineering. Pathfinder evaluates a system written in
 Starlark sheets into one design of instances, ports and nets spanning
@@ -10,6 +10,11 @@ The code explains itself: `cargo doc` for the kernel contract (`pf-ir`) and
 each crate's job, hover in the editor for everything a sheet can call, and
 `pf library` for the types a project can use. Open questions and planned
 work are GitHub issues.
+
+Pathfinder is one attempt at end-to-end engineering (ETEE): one typed,
+version-controlled source that every discipline edits and everything else is
+derived from. `docs/vision.md` describes that idea; this repository is the
+tool.
 
 ## Status
 

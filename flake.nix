@@ -1,5 +1,5 @@
 {
-  description = "ETEE / Pathfinder development environment";
+  description = "Pathfinder development environment";
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
