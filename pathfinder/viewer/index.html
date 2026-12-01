@@ -183,6 +183,12 @@
     #tab-panel .pin-table :is(td,th) { overflow-wrap:anywhere; }
     /* A column's key is never broken: the values under it wrap instead. */
     #tab-panel .pin-table th { overflow-wrap:normal; white-space:nowrap; }
+    /* So the keys fit side by side in the narrowest sidebar whatever the
+       font's exact widths: four of them unbroken, with the gutters, take
+       about 270 of its 280 px at this spacing, and over 280 at 8 px. */
+    #tab-panel .pin-table :is(th,td) { padding-left:6px; padding-right:6px; }
+    #tab-panel .pin-table :is(th,td):first-child { padding-left:20px; }
+    #tab-panel .pin-table :is(th,td):last-child { padding-right:16px; }
     /* In the sidebar every column is as wide as what it holds: no column is
        given room it does not use. */
     #tab-panel .pin-table thead th:first-child { width:auto; }
