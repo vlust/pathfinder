@@ -144,6 +144,7 @@ fn stand_build_writes_matching_json_and_self_contained_html() {
     assert_eq!(inlined(&html, "design"), saved);
     assert!(!html.contains("__PF_"));
     assert!(!html.contains("<script src="));
+    assert!(html.contains("<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:"));
     assert!(html.contains("id=\"canvas\""));
 }
 

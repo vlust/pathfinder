@@ -21,6 +21,9 @@ const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
 // License 1.1 (viewer/fonts/LICENSE-*.txt), so the page needs no network.
 const RED_HAT_MONO: &[u8] = include_bytes!("../../../viewer/fonts/red-hat-mono.woff2");
 const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grotesk.woff2");
+// The mark a browser shows on the tab. The page under site/ serves its own
+// copy, since it is published without this crate.
+const ICON: &str = include_str!("../../../viewer/icon.svg");
 
 /// Standard base64 with padding, for inlining a font as a data URL.
 fn base64(bytes: &[u8]) -> String {
@@ -57,6 +60,11 @@ fn fonts_css() -> String {
     )
 }
 
+/// The mark as a data URL, so the tab has its icon with no file beside the page.
+fn icon_url() -> String {
+    format!("data:image/svg+xml;base64,{}", base64(ICON.as_bytes()))
+}
+
 /// Inline data as inert JSON, escaping HTML raw-text terminators. No network
 /// access or file fetches are needed when the generated page opens from disk.
 pub fn render_html(design: &Built) -> Result<String, serde_json::Error> {
@@ -86,6 +94,7 @@ pub fn render_html_against(
     let bench =
         inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
     let fonts = fonts_css();
+    let icon = icon_url();
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
@@ -95,6 +104,7 @@ pub fn render_html_against(
         ("__PF_DOMAINS_JSON__", pf_aspects::table_json()),
         ("__PF_ELK_JS__", ELK),
         ("__PF_ELK_LICENSE__", ELK_LICENSE),
+        ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
         ("__PF_MODEL_JS__", MODEL),
         ("__PF_UI_JS__", UI),
@@ -124,7 +134,12 @@ pub fn render_html_against(
 
 #[cfg(test)]
 mod tests {
-    use super::base64;
+    use super::{base64, ICON};
+
+    #[test]
+    fn the_site_serves_the_same_mark_as_the_viewer() {
+        assert_eq!(include_str!("../../../../site/icon.svg"), ICON);
+    }
 
     #[test]
     fn base64_matches_the_standard_alphabet_and_padding() {
