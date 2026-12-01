@@ -580,12 +580,16 @@ const PFSchematic = (() => {
     // Rows as wide as a page of this much drawing would be.
     const area = pieces.reduce((sum, piece) => sum + piece.width * piece.height, 0);
     const across = Math.max(...pieces.map(piece => piece.width), Math.sqrt(area * PAGE.ratio));
-    let x = PAGE.margin, y = PAGE.margin, row = 0, width = 0;
+    let x = PAGE.margin, y = PAGE.margin, row = 0, width = 0, line = [];
+    // A frame stands in the middle of its row's height, so a short one
+    // beside a tall one does not hang from the top. Whole units still.
+    const centre = () => { for (const one of line) one.y += Math.round((row - one.height) / 2); line = []; };
     for (const piece of pieces) {
-      if (x > PAGE.margin && x + piece.width > PAGE.margin + across) { x = PAGE.margin; y += row + PAGE.gap; row = 0; }
-      Object.assign(piece, {x, y});
+      if (x > PAGE.margin && x + piece.width > PAGE.margin + across) { centre(); x = PAGE.margin; y += row + PAGE.gap; row = 0; }
+      Object.assign(piece, {x, y}); line.push(piece);
       x += piece.width + PAGE.gap; row = Math.max(row, piece.height); width = Math.max(width, x - PAGE.gap);
     }
+    centre();
     const shift = (point, dx, dy) => point && {...point, x: point.x + dx, y: point.y + dy};
     const children = [], edges = [];
     for (const piece of pieces) {
