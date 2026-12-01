@@ -61,7 +61,7 @@ b { font-weight:650; }
 .grow { flex:1; }
 
 /* Labels and controls: uppercase mono. What the design names stays as written. */
-.kicker,.fig-bar,.top,.status,.label,.seg button,.tabs button span,.hint,.key,.count,.thread,.go,#theme,.knobs label,.counts dt,.decide th,.doc th,.map th,.card dt,.travel,.loop span {
+.kicker,.fig-bar,.top,.status,.source,.label,.seg button,.tabs button span,.hint,.key,.count,.thread,.go,#theme,.knobs label,.counts dt,.decide th,.doc th,.map th,.card dt,.travel,.loop span {
   font:500 11px/1 var(--mono); letter-spacing:.07em; text-transform:uppercase; }
 
 /* ── Top bar and status line ─────────────────────────────────────── */
@@ -73,6 +73,10 @@ b { font-weight:650; }
 .top-nav a { height:100%; display:inline-flex; align-items:center; padding:0 10px; text-decoration:none; white-space:nowrap; color:var(--muted); border-right:1px solid transparent; }
 .top-nav a:hover { color:var(--ink-strong); }
 .top-nav a.on { color:var(--paper); background:var(--ink); }
+/* Where the code is, for a reader who came by a link to this page alone. */
+.source { padding:0 18px; border-left:1px solid var(--line); text-decoration:none; color:var(--ink); white-space:nowrap; }
+.source::after { content:"↗"; margin-left:8px; }
+.source:hover { background:var(--ink); color:var(--paper); }
 #theme { border:0; border-left:1px solid var(--line); padding:0 18px; background:none; color:var(--ink); cursor:pointer; }
 #theme:hover { background:var(--ink); color:var(--paper); }
 @media (max-width:820px) { .top-nav { display:none; } .mark { flex:1; border-right:0; } }
@@ -125,6 +129,7 @@ blockquote em { font-style:normal; color:var(--run); }
 .go:hover { background:var(--ink-strong); border-color:var(--ink-strong); color:var(--paper); }
 .go.ghost { background:none; color:var(--ink); border-color:var(--control-line); }
 .go.ghost::after { content:"↑"; }
+.go.ghost.out::after { content:"↗"; }
 .go:disabled { background:none; color:var(--ok); border-color:var(--ok); cursor:default; }
 .go:disabled::after { content:"✓"; }
 .end { padding:clamp(120px,16vw,220px) 20px 120px; }
