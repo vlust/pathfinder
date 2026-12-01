@@ -616,3 +616,53 @@ fn a_relay_contact_joins_nothing_and_a_trace_stops_there() {
     assert!(!joined("plant/K12:11", "plant/K12:14"));
     check(&design).unwrap();
 }
+
+#[test]
+fn a_function_frames_its_modules_own_parts_each_in_one_frame() {
+    let mut design = Design::new("plant");
+    let mut cabinet = Instance::new("plant/CAB", Some("plant"), InstanceKind::Module);
+    let frame = |name: &str, parts: &[&str]| json!({"name": name, "parts": parts});
+    cabinet.aspects.insert(
+        "functions".into(),
+        json!([
+            frame("Supply", &["plant/CAB/G1", "plant/CAB/F1"]),
+            frame("Door", &["plant/CAB/S1"])
+        ]),
+    );
+    design.instances.push(cabinet);
+    for part in ["G1", "F1", "S1"] {
+        design.instances.push(Instance::new(
+            format!("plant/CAB/{part}"),
+            Some("plant/CAB"),
+            InstanceKind::Component,
+        ));
+    }
+    check(&design).unwrap();
+    let pf_aspects::Functions(list) = aspect(design.instance("plant/CAB").unwrap(), "functions")
+        .unwrap()
+        .unwrap();
+    assert_eq!(list[0].parts, ["plant/CAB/G1", "plant/CAB/F1"]);
+
+    // Each error names the one function, so the sheet line it came from.
+    for (functions, expected) in [
+        (
+            json!([frame("Supply", &["plant/CAB/G1"]), frame("Door", &["plant/CAB/G1"])]),
+            "plant/CAB: functions#1: plant/CAB/G1 is in function \"Supply\" already",
+        ),
+        (
+            json!([frame("Supply", &["plant/CAB/G1"]), frame("Supply", &["plant/CAB/S1"])]),
+            "plant/CAB: functions#1: two functions are called \"Supply\"",
+        ),
+        (
+            json!([frame("Supply", &["plant/CAB"])]),
+            "plant/CAB: functions#0: function \"Supply\" frames plant/CAB, which is not one of this module's parts",
+        ),
+        (json!([{"name": "Supply"}]), "missing field `parts`"),
+    ] {
+        let mut broken = design.clone();
+        let cabinet = broken.instances.iter_mut().find(|one| one.path == "plant/CAB").unwrap();
+        cabinet.aspects.insert("functions".into(), functions);
+        let error = check(&broken).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}

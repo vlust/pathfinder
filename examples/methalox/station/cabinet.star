@@ -108,9 +108,9 @@ x3_p2 = PT_2_5("X3.P2", p = fused, purpose = "+24 V distribution")
 x3_p3 = PT_2_5("X3.P3", p = fused, purpose = "+24 V distribution")
 x3_m1 = PT_2_5_BU("X3.M1", p = zero_v, purpose = "0 V distribution")
 x3_m2 = PT_2_5_BU("X3.M2", p = zero_v, purpose = "0 V distribution")
-FBS_2_5("X3.BP1", p1 = x3_p1.bridge, p2 = x3_p2.bridge)
-FBS_2_5("X3.BP2", p1 = x3_p2.bridge, p2 = x3_p3.bridge)
-FBS_2_5("X3.BM", p1 = x3_m1.bridge, p2 = x3_m2.bridge)
+x3_bp1 = FBS_2_5("X3.BP1", p1 = x3_p1.bridge, p2 = x3_p2.bridge)
+x3_bp2 = FBS_2_5("X3.BP2", p1 = x3_p2.bridge, p2 = x3_p3.bridge)
+x3_bm = FBS_2_5("X3.BM", p1 = x3_m1.bridge, p2 = x3_m2.bridge)
 
 # --- Door: start button and lamp --------------------------------------------------------
 s1 = PHT22_FR_GN_PT10("S1", a = fused, b = start, purpose = "start fuelling")
@@ -131,6 +131,34 @@ x11 = Heavycon("X11", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
     back5 = umb.present_feed, back6 = umb.present_sig,
     back7 = NotConnected(), back8 = NotConnected(), back9 = NotConnected(), back10 = NotConnected(),
     backPE = NotConnected(), purpose = "to the umbilical")
+
+# --- What the parts do together -------------------------------------------------
+# One frame per job on the schematic; a wire that leaves a frame is broken
+# there, and its two ends name each other.
+Function("Mains entry", x0_l, x0_n, x0_pe,
+    doc = """The mains cable enters by the gland on the bottom wall and lands
+    on X0. Both supplies take L, N and PE from X0; the PE block bonds the
+    rail.""")
+Function("24 V supply", g1, f1, x3_p1, x3_p2, x3_p3, x3_m1, x3_m2, x3_bp1, x3_bp2, x3_bm,
+    doc = """G1 makes 24 V DC from the mains. F1 fuses all of it for the
+    control circuit, and X3 hands out +24 V and 0 V on two bridged groups.""")
+Function("Vehicle charging", g2, x2_1, x2_2,
+    doc = """G2 charges the vehicle's battery through the umbilical. Its
+    current is larger than the control circuit's, so its four wires are
+    stated in the sheet, 2.5 mm², and not derived.""")
+Function("Umbilical", x11, x2_3, x2_4, x2_5, x2_6, k5,
+    doc = """X11 is the umbilical's wall connector. The RS-485 pair runs to
+    K5, the present loop is fed from +24 V and read back on K2.""")
+Function("Skid loops", x10, x1_1, x1_2, x1_3, x1_4, k4,
+    doc = """X10 brings the skid's two 4-20 mA loops, PT-301 and PT-302, in
+    from the junction box. X1 lands them, and K4 supplies and reads both.""")
+Function("Controller", k1, k2, k3, k6,
+    doc = """The EtherCAT block: K1 couples it and feeds its power contacts,
+    K2 reads the present loop and the start button, K3 drives the lamp, K6
+    closes the bus.""")
+Function("Operator door", s1, h1,
+    doc = """On the door: S1 starts fuelling, H1 shows the vehicle is
+    connected.""")
 
 # --- Where everything goes ------------------------------------------------------
 Panel(

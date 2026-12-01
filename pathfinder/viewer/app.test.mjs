@@ -946,8 +946,8 @@ test('a wire, a core, a terminal on one node and a net in a table highlight it i
   };
   await enter(page,'plant/STATION/CAB-1');
   // A conductor.
-  await clickRoute(page,'#canvas g[data-connections="plant/STATION/CAB-1/connection:W5"] .edge-hit');await ready(page);
-  assert.equal(await selectedPath(page),'connections:plant/STATION/CAB-1/connection:W5');
+  await clickRoute(page,'#canvas g[data-connections="plant/STATION/CAB-1/connection:W1"] .edge-hit');await ready(page);
+  assert.equal(await selectedPath(page),'connections:plant/STATION/CAB-1/connection:W1');
   await highlighted('a conductor','.panel-part.highlight');
   // A terminal on one node.
   await page.locator('#canvas g[data-instance="plant/STATION/CAB-1/X1.1"] rect.box').first().dispatchEvent('click');await ready(page);
@@ -1817,6 +1817,43 @@ test('an authored shared net paints filled dots where its routes branch',async()
 // four directions, the net branches, and a dot must be there and nowhere
 // else; and no line eases its corner at a dot, so a branch meets the dot
 // square instead of curving past it.
+test('a function frames its parts with its doc, and no line crosses a frame',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/STATION/CAB-1');
+  const drawn=await page.evaluate(()=>{
+    const frames=[...document.querySelectorAll('#canvas g.function')].map(group=>{
+      const rect=group.querySelector('.function-frame').getBBox(), at=group.transform.baseVal.consolidate().matrix;
+      return {name:group.dataset.function,x:at.e,y:at.f,width:rect.width,height:rect.height,
+        doc:[...group.querySelectorAll('.function-doc')].map(line=>line.textContent).join(' ')};
+    });
+    const inside=(frame,p)=>p.x>=frame.x-.5&&p.x<=frame.x+frame.width+.5&&p.y>=frame.y-.5&&p.y<=frame.y+frame.height+.5;
+    const lines=[...document.querySelectorAll('#canvas g[data-edge-id] .edge-hit')].map(path=>{
+      const length=path.getTotalLength(), points=[0,.25,.5,.75,1].map(t=>path.getPointAtLength(length*t));
+      return {id:path.closest('g[data-edge-id]').dataset.edgeId,
+        frames:frames.filter(frame=>points.every(p=>inside(frame,p))).map(frame=>frame.name)};
+    });
+    const flags=[...document.querySelectorAll('#canvas g.interruption')].map(point=>({
+      label:point.querySelector('.net-tag-label').textContent,title:point.querySelector('title').textContent,
+      lines:point.querySelectorAll('text').length}));
+    return {frames,lines,flags};
+  });
+  assert.deepEqual(drawn.frames.map(frame=>frame.name),
+    ['Mains entry','24 V supply','Vehicle charging','Umbilical','Skid loops','Controller','Operator door']);
+  assert.match(drawn.frames[1].doc,/^G1 makes 24 V DC from the mains/);
+  assert(drawn.lines.length);
+  assert.deepEqual(drawn.lines.filter(line=>line.frames.length!==1).map(line=>line.id),[],'every line stays in one frame');
+  // W5 runs from F1 in the supply to a block in the umbilical: two halves,
+  // each in its own frame, each ending at a flag that says where it goes on.
+  const halves=drawn.lines.filter(line=>line.id.startsWith('edge:plant/STATION/CAB-1/connection:W5@'));
+  assert.equal(halves.length,2);
+  assert.notDeepEqual(halves[0].frames,halves[1].frames);
+  const fused=drawn.flags.filter(flag=>flag.label==='+24V-F');
+  assert(fused.length>=2);
+  assert(fused.every(flag=>flag.lines===1 && /^\+24V-F\nContinues in /.test(flag.title)),JSON.stringify(fused));
+  assert(fused.some(flag=>/24 V supply/.test(flag.title)));
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a net\'s lines branch only at a dot, and meet it square',async()=>{
   const {page,errors}=await open('methalox');
   const read=()=>page.evaluate(()=>{

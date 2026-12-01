@@ -1366,3 +1366,29 @@ fn an_io_takes_an_interface_whose_fields_are_ends_each_a_lead_on_its_fields_net(
     assert_eq!(w2.aspects["terminations"]["b"]["form"], "bare");
     assert!(w2.aspects["terminations"]["b"].get("at").is_none());
 }
+
+#[test]
+fn a_function_frames_parts_by_value_and_a_second_frame_for_one_stops_at_its_line() {
+    let design = sheet(
+        "x1 = Open('X1', ports = {'1': supply})\n\
+         x2 = Open('X2', ports = {'1': supply})\n\
+         Function('Supply', x1, x2, doc = '''X1 and X2\n    land the supply.''')\n",
+    )
+    .design();
+    let functions = &design.instance("plant").unwrap().aspects["functions"];
+    assert_eq!(
+        functions,
+        &serde_json::json!([{"name": "Supply", "parts": ["plant/X1", "plant/X2"],
+                             "doc": "X1 and X2\nland the supply."}])
+    );
+
+    let error = sheet(
+        "x1 = Open('X1', ports = {'1': supply})\n\
+         Function('Supply', x1)\n\
+         Function('Door', x1)\n",
+    )
+    .fails("plant/X1 is in function \"Supply\" already");
+    assert!(error.diagnostic.at.contains("plant.star:7:"), "{error}");
+    sheet("Function('Supply', supply)\n")
+        .fails("Function Supply takes this module's components and modules");
+}

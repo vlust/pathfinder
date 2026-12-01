@@ -34,6 +34,27 @@ const PFSchematic = (() => {
   }
   const anchorSide = PF.anchorSide;
   const captionOf = box => `${box.identity.type}${box.identity.purpose?" · "+box.identity.purpose:""}`;
+  // An interruption point: a flag as long as the net's name in it.
+  const POINT = {height: 18, y: 9};
+  // Where a net goes on from an interruption point: the other functions it
+  // is in, an io of the sheet, a part that stands in no function.
+  const goesOn = box => box.to.map(one => one.kind === "io" ? `io ${one.name}` : one.name).join(" · ");
+  // A function's frame: its name at the top and its doc under it, wrapped to
+  // a measure the frame is made wide enough for, before its parts.
+  const FUNCTION = {measure: 64, line: 14, head: 40};
+  function functionNode(frame) {
+    const lines = [];
+    for (const paragraph of PF.paragraphs(frame.function.doc || "")) {
+      if (lines.length) lines.push("");
+      lines.push(...wrapText(paragraph, FUNCTION.measure));
+    }
+    frame.docLines = lines;
+    const top = FUNCTION.head + lines.length * FUNCTION.line + (lines.length ? 18 : 8);
+    const width = Math.max(textWidth(frame.function.name, "node-title"), ...lines.map(line => textWidth(line, "function-doc"))) + 48;
+    return {id:`frame:${frame.id}`, frame:frame.id, function:true, children:[], layoutOptions:{
+      "elk.padding":`[top=${top},left=24,bottom=24,right=24]`,
+      "elk.nodeSize.constraints":"MINIMUM_SIZE", "elk.nodeSize.minimum":`(${Math.ceil(width)},${top + 40})`}};
+  }
 
   function renderDomainState(ctx) {
     const label = ctx.domains.size === 1 ? `${domainLabel([...ctx.domains][0])} schematic` : "Schematic";
@@ -327,6 +348,19 @@ const PFSchematic = (() => {
       };
       for(const box of [...boxes.filter(one=>!one.boundary),...boxes.filter(one=>one.boundary)]) {
         if (box.boundary && box.sockets.every(socket=>attachedSockets.has(socket.id))) continue;
+        // An interruption point is a flag sized to the net's name in it;
+        // where the net goes on is its hover text. Its one port faces the line.
+        if (box.interruption) {
+          const socket=box.sockets[0], side=fixed(socket.id) || sides?.get(socket.id) || "WEST";
+          box.label=short(socket.name,32);
+          const width=Math.ceil(textWidth(box.label,"net-tag-label"))+24;
+          box.width=width; box.height=POINT.height;
+          pinY.set(socket.id,POINT.y);
+          graph.children.push({id:box.id,width,height:POINT.height,
+            layoutOptions:{"elk.portConstraints":sides ? "FIXED_POS" : "FREE"},
+            ports:[{id:socket.id,width:6,height:6,x:side==="EAST" ? width-3 : -3,y:POINT.y-3,layoutOptions:{"elk.port.side":side}}]});
+          continue;
+        }
         // A symbol places its own ports: the author fixed them, and the
         // drawing must not move a connection away from the shape it belongs to.
         const symbol=box.symbol?.drawn ? box.symbol.def : null;
@@ -444,7 +478,7 @@ const PFSchematic = (() => {
       const frames = projection.frames || [];
       if (frames.length) {
         graph.layoutOptions["elk.hierarchyHandling"] = "INCLUDE_CHILDREN";
-        const nodes = new Map(frames.map(frame => [frame.id, {id:`frame:${frame.id}`,frame:frame.id,children:[],
+        const nodes = new Map(frames.map(frame => [frame.id, frame.function ? functionNode(frame) : {id:`frame:${frame.id}`,frame:frame.id,children:[],
           layoutOptions:{"elk.padding":"[top=52,left=24,bottom=24,right=24]"}}]));
         const into = id => id ? nodes.get(id).children : null;
         const top = [];
@@ -458,7 +492,7 @@ const PFSchematic = (() => {
       return graph;
     }
     {
-      const probe=await layOut(build(null)).then(flatten).catch(()=>null);
+      const probe=await inPieces(build(null)).then(flatten).catch(()=>null);
       const centre=new Map((probe?.children || []).map(child=>[child.id,child.x+child.width/2]));
       const sides=new Map();
       for(const box of boxes) {
@@ -495,7 +529,7 @@ const PFSchematic = (() => {
         if (seen.size === 1) facing.set(socket.id, [...seen][0] === "WEST" ? "EAST" : "WEST");
       }
       const tops=new Map((probe?.children || []).map(child=>[child.id,child.y]));
-      const layout=flatten(await layOut(build(sides,tops)));
+      const layout=flatten(await inPieces(build(sides,tops)));
       for (const {edge,parent,pin,side,label,length} of attached.values()) {
         const node=layout.children.find(node=>node.id===pin.box), port=node.ports.find(port=>port.id===pin.id);
         const start={x:node.x+port.x+3,y:node.y+port.y+3};
@@ -510,6 +544,64 @@ const PFSchematic = (() => {
       }
       return {layout, boxes, edges, sockets};
     }
+  }
+  // No line crosses a function's frame, so each function is a drawing of
+  // its own: laid out alone, then the frames are set in rows in the sheet's
+  // order, to the proportions of a page, as a circuit diagram's pages are.
+  // What stands in no function is one more piece, first. A sheet with no
+  // function is laid out whole.
+  const PAGE = {gap: 60, margin: 35, ratio: 1.6};
+  async function inPieces(graph) {
+    const framed = graph.children.filter(child => child.function);
+    if (!framed.length) return layOut(graph);
+    const pieceOf = new Map();
+    const mark = (node, piece) => {
+      pieceOf.set(node.id, piece);
+      for (const port of node.ports || []) pieceOf.set(port.id, piece);
+      for (const child of node.children || []) mark(child, piece);
+    };
+    const loose = graph.children.filter(child => !child.function);
+    for (const child of loose) mark(child, "loose");
+    for (const frame of framed) for (const child of frame.children) mark(child, frame.id);
+    const edgesOf = piece => graph.edges.filter(edge => pieceOf.get(edge.sources[0]) === piece && pieceOf.get(edge.targets[0]) === piece);
+    const pieces = await Promise.all([
+      ...(loose.length ? [{id: "loose", children: loose, layoutOptions: {...graph.layoutOptions, "elk.padding": "[top=0,left=0,bottom=0,right=0]"}}] : []),
+      // A frame's least size is kept here, after its layout: given to the
+      // layouter, it would centre the drawing in the frame by a fraction.
+      ...framed.map(frame => ({id: frame.id, children: frame.children, frame,
+        layoutOptions: {...graph.layoutOptions, "elk.padding": frame.layoutOptions["elk.padding"]}}))
+    ].map(async piece => {
+      const done = await layOut({id: piece.id, layoutOptions: piece.layoutOptions, children: piece.children, edges: edgesOf(piece.id)});
+      const least = String(piece.frame?.layoutOptions["elk.nodeSize.minimum"] || "(0,0)").match(/[\d.]+/g).map(Number);
+      // Whole units, so a frame's offset adds nothing to the decimals of
+      // the points inside it.
+      return {...done, frame: piece.frame, width: Math.ceil(Math.max(done.width, least[0])), height: Math.ceil(Math.max(done.height, least[1]))};
+    }));
+    // Rows as wide as a page of this much drawing would be.
+    const area = pieces.reduce((sum, piece) => sum + piece.width * piece.height, 0);
+    const across = Math.max(...pieces.map(piece => piece.width), Math.sqrt(area * PAGE.ratio));
+    let x = PAGE.margin, y = PAGE.margin, row = 0, width = 0;
+    for (const piece of pieces) {
+      if (x > PAGE.margin && x + piece.width > PAGE.margin + across) { x = PAGE.margin; y += row + PAGE.gap; row = 0; }
+      Object.assign(piece, {x, y});
+      x += piece.width + PAGE.gap; row = Math.max(row, piece.height); width = Math.max(width, x - PAGE.gap);
+    }
+    const shift = (point, dx, dy) => point && {...point, x: point.x + dx, y: point.y + dy};
+    const children = [], edges = [];
+    for (const piece of pieces) {
+      if (piece.frame) {
+        children.push({...piece.frame, x: piece.x, y: piece.y, width: piece.width, height: piece.height, children: piece.children});
+        edges.push(...(piece.edges || []).map(edge => ({...edge, container: edge.container === piece.id || !edge.container ? piece.frame.id : edge.container})));
+        continue;
+      }
+      // What stands in no function keeps the sheet's own coordinates.
+      children.push(...piece.children.map(child => ({...child, x: child.x + piece.x, y: child.y + piece.y})));
+      edges.push(...(piece.edges || []).map(edge => edge.container && edge.container !== piece.id ? edge : {...edge, container: graph.id,
+        sections: (edge.sections || []).map(section => ({...section, startPoint: shift(section.startPoint, piece.x, piece.y),
+          endPoint: shift(section.endPoint, piece.x, piece.y), bendPoints: (section.bendPoints || []).map(point => shift(point, piece.x, piece.y))})),
+        labels: (edge.labels || []).map(label => shift(label, piece.x, piece.y))}));
+    }
+    return {id: graph.id, x: 0, y: 0, width: width + PAGE.margin, height: y + row + PAGE.margin, children, edges};
   }
   // What ELK answers for a sheet with frames, in the sheet's own
   // coordinates: every box with its place on the sheet, every frame with
@@ -557,8 +649,22 @@ const PFSchematic = (() => {
         }).length : 0;
       }
       const canvas=PFUI.$("canvas"); canvas.replaceChildren();
-      // Frames first: a module drawn open stands behind its children.
+      // Frames first: a module drawn open stands behind its children, and
+      // so does a function, its name and its doc at the top.
+      const framesById=new Map((projection.frames || []).map(frame=>[frame.id,frame]));
       for (const frame of layout.frames || []) {
+        const job=framesById.get(frame.frame);
+        if (job?.function) {
+          const group=svg("g",{transform:`translate(${frame.x},${frame.y})`,"data-function":job.function.name,class:"function"});
+          const head=FUNCTION.head+job.docLines.length*FUNCTION.line+(job.docLines.length?6:-4);
+          group.append(svg("rect",{width:frame.width,height:frame.height,class:"function-frame"}),
+            svg("path",{d:`M0,${head} H${frame.width}`,class:"function-rule"}),
+            svg("text",{x:16,y:25,class:"node-title function-title"},job.function.name));
+          job.docLines.forEach((line,i)=>group.appendChild(svg("text",{x:16,y:FUNCTION.head+8+i*FUNCTION.line,class:"function-doc"},line)));
+          group.appendChild(svg("title",{},said(job.function.name,"Function",job.function.doc,null)));
+          canvas.appendChild(group);
+          continue;
+        }
         const path=frame.frame, instance=merged.instances.get(path), identity=PF.identity(instance);
         const chosen=ctx.selected.kind==="instances"&&ctx.selected.id===path;
         const group=svg("g",{transform:`translate(${frame.x},${frame.y})`,"data-frame":path,"data-open":path});
@@ -651,6 +757,25 @@ const PFSchematic = (() => {
         const group=svg("g",{transform:`translate(${placed.x},${placed.y})`,"data-instance":box.id,
           "data-symbol":symbol?box.symbol.name:"",class:onFocus?"on-trace":"",
           ...(box.instance?.kind==="module"&&!box.boundary&&!PF.fromLibrary(box.instance)?{"data-open":path}:{})});
+        // An interruption point: the line ends at a flag that points on, the
+        // net's name in it; where it goes on is said on hover. It is the
+        // net: a click selects it, and it lights with it.
+        if (box.interruption) {
+          const p=(placed.ports || [])[0], socket=box.sockets[0];
+          if (p && shows(socket)) {
+            const y=p.y+3, east=p.x+3>placed.width/2, w=placed.width, tip=9;
+            const active=socket.nets.some(net=>ctx.highlight.nets.has(net));
+            const flag=east ? `M${w},${y-8} H${tip} L0,${y} L${tip},${y+8} H${w} Z` : `M0,${y-8} H${w-tip} L${w},${y} L${w-tip},${y+8} H0 Z`;
+            const point=svg("g",{class:`interruption ${socket.domain} ${stateOf("nets",socket.nets)} ${active?"highlight":""}`,
+              "data-interruption":box.net,"aria-label":`${socket.name} · continues in ${goesOn(box)}`});
+            point.append(svg("path",{d:flag,class:"interruption-flag"}),
+              svg("text",{x:east ? w-7 : 7,y:y+3.5,"text-anchor":east?"end":"start",class:"net-tag-label"},box.label),
+              svg("title",{},`${socket.name}\nContinues in ${goesOn(box)}\n${socket.nets.map(ctx.netLabel).join("\n")}`));
+            activate(point,()=>ctx.pick("nets",box.net));
+            group.appendChild(point);
+          }
+          canvas.appendChild(group); continue;
+        }
         if (box.boundary) {
           for (const p of placed.ports || []) {
             if (!shows(sockets.get(p.id))) continue;

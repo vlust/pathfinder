@@ -538,6 +538,20 @@
     .pin-rule { stroke:var(--line); }
     .edge { fill:none; stroke:var(--symbol); stroke-width:max(1.5px,var(--hairline)); stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
     .edge-hit { fill:none; stroke:transparent; stroke-width:13; cursor:pointer; }
+    /* A function: a job the sheet's parts do together. A plain frame its
+       parts stand in, its name and doc at the top, quieter than a card and
+       steadier than a module drawn open. */
+    .function-frame { fill:transparent; stroke:var(--frame); stroke-width:max(1px,var(--hairline)); pointer-events:none; }
+    .function-rule { stroke:var(--line); stroke-width:max(1px,var(--hairline)); }
+    .function-doc { fill:var(--muted); font:11px var(--sans); }
+    .function-title { pointer-events:none; }
+    /* An interruption point: where a line leaves its function. */
+    .interruption { cursor:pointer; }
+    .interruption-flag { fill:var(--paper); stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
+    .interruption .net-tag-label { fill:var(--ink); }
+    .interruption:hover .net-tag-label { text-decoration:underline; }
+    .interruption.highlight .interruption-flag { stroke:var(--ink-strong); }
+    .interruption.added .net-tag-label { fill:var(--added); } .interruption.removed .net-tag-label { fill:var(--removed); } .interruption.changed .net-tag-label { fill:var(--changed); }
     .parent-net { cursor:pointer; }
     .net-tag-tip { fill:none; stroke:var(--muted); stroke-width:max(1px,var(--hairline)); }
     .net-tag-label { fill:var(--muted); font:10px var(--mono); }

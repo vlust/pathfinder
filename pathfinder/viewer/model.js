@@ -112,7 +112,7 @@ const PF = (() => {
   // Each box takes the drawing of the one domain its sheet shows: a part in
   // both domains is drawn with that domain's art and never the other's.
   function attachSymbols(idx, boxes, domain) {
-    for (const box of boxes) box.symbol = box.boundary || box.junction || box.cable ? null
+    for (const box of boxes) box.symbol = box.boundary || box.junction || box.cable || box.interruption ? null
       : placeSymbol(symbolFor(idx, box.instance, domain), box.sockets);
     return boxes;
   }
@@ -678,6 +678,19 @@ const PF = (() => {
     };
     stand(scope, null);
     const framed = new Set(frames.map(frame => frame.id));
+    // A sheet's functions frame its parts wherever the sheet is drawn: on
+    // its own sheet, and inside its frame where it is drawn open. A part
+    // stands in its function's frame, and a module drawn open in one is
+    // framed by it.
+    const inFunction = new Map();
+    for (const host of [scope, ...framed]) (aspects(idx.instances.get(host)).functions || []).forEach((one, n) => {
+      const id = `function:${host}#${n}`;
+      frames.push({id, function: {name: one.name, doc: one.doc || null, host, parts: one.parts || []},
+        frame: host === scope ? null : host});
+      for (const part of one.parts || []) inFunction.set(part, id);
+    });
+    for (const frame of frames) if (inFunction.has(frame.id)) frame.frame = inFunction.get(frame.id);
+    for (const [part, id] of inFunction) if (frameOf.has(part)) frameOf.set(part, id);
     const scopeInstance = idx.instances.get(scope);
     // Opening a component shows that component, including its own ports and
     // continuity. An empty child list does not mean the hardware is absent.
@@ -1036,7 +1049,8 @@ const PF = (() => {
     const boxes = full.boxes.map(box=>({...box,sockets:box.sockets.map(s=>sockets.get(s.id)).filter(Boolean)}))
       .filter(box=>box.sockets.length ||
         (!box.boundary && !box.junction && !box.cable && instanceDomains(idx,box.instance.path).includes(domain)));
-    const edges = full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b));
+    const edges = interrupt(idx, scope, boxes, sockets,
+      full.edges.filter(edge=>edge.domain === domain && sockets.has(edge.a) && sockets.has(edge.b)), full.frames);
     attachSymbols(idx,boxes,domain);
     // A frame is drawn where something inside it is.
     const inside = new Set();
@@ -1044,6 +1058,61 @@ const PF = (() => {
     const frames = full.frames.filter(frame => inside.has(frame.id));
     return {boxes,sockets,edges,domain,frames,
       hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
+  }
+  // No line crosses a function's frame. Where one would, each end inside a
+  // function, or on the sheet outside every function, runs to an
+  // interruption point instead: one per net in each place, which names the
+  // net and where it goes on, as a circuit diagram breaks a wire between
+  // two pages. The line keeps its connection and its net, so selecting
+  // either half selects the wire. An io's tag on the sheet's edge says the
+  // same thing as the point inside the function, so an io whose every line
+  // ran into functions is not drawn again at the edge.
+  function interrupt(idx, scope, boxes, sockets, edges, frames) {
+    if (!frames.some(frame => frame.function)) return edges;
+    const frameById = new Map(frames.map(frame => [frame.id, frame]));
+    const functionOf = box => {
+      for (let at = box?.frame; at; at = frameById.get(at)?.frame) if (frameById.get(at)?.function) return at;
+      return null;
+    };
+    const byId = new Map(boxes.map(box => [box.id, box]));
+    const points = new Map(), kept = [], drawn = new Set(), cut = new Set();
+    const whereIs = (box, socket) => {
+      const at = functionOf(box);
+      if (at) return {kind: "function", name: frameById.get(at).function.name};
+      if (box.boundary) return {kind: "io", name: socket.name};
+      return {kind: "part", name: localName(box.instance?.path || box.id)};
+    };
+    for (const edge of edges) {
+      const ends = [edge.a, edge.b].map(id => ({socket: sockets.get(id), box: byId.get(sockets.get(id)?.box)}));
+      const [fa, fb] = ends.map(end => functionOf(end.box));
+      if (fa === fb) { kept.push(edge); continue; }
+      ends.forEach((end, i) => {
+        const other = ends[1 - i];
+        if (end.box.boundary) { cut.add(end.socket.id); return; }
+        const at = i ? fb : fa, net = edge.nets[0], key = `${at || ""}|${net}`;
+        if (!points.has(key)) {
+          const id = `point:${key}`;
+          const socket = {id: `socket:${id}`, box: id, name: netName(idx, net, scope), nets: [net], ports: [], domain: edge.domain};
+          const point = {id, interruption: true, frame: at, net, to: new Map(), sockets: [socket]};
+          points.set(key, point); boxes.push(point); sockets.set(socket.id, socket);
+        }
+        const point = points.get(key), there = whereIs(other.box, other.socket);
+        point.to.set(`${there.kind}:${there.name}`, there);
+        // Two pieces of one net that nothing is built on reach the point once.
+        const once = `${end.socket.id}|${point.id}|${edge.connections.join(" ")}`;
+        if (!edge.connections.length && drawn.has(once)) return;
+        drawn.add(once);
+        kept.push({...edge, id: `${edge.id}@${i ? "b" : "a"}`, a: end.socket.id, b: point.sockets[0].id,
+          quiet: true, interrupted: true});
+      });
+    }
+    // An io's place on the sheet's edge goes where none of its lines is left.
+    const still = new Set(kept.flatMap(edge => [edge.a, edge.b]));
+    for (const box of boxes) if (box.boundary)
+      box.sockets = box.sockets.filter(socket => !cut.has(socket.id) || still.has(socket.id));
+    for (let n = boxes.length - 1; n >= 0; n--) if (boxes[n].boundary && !boxes[n].sockets.length) boxes.splice(n, 1);
+    for (const point of points.values()) point.to = [...point.to.values()];
+    return kept;
   }
   // What a design opens on. Only an authored lens seeds the domains, and only
   // once: after that the toggles are the reader's, and entering a cabinet is

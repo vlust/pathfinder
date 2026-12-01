@@ -318,6 +318,54 @@ test('a module drawn open is a frame on its parent sheet, and lines end on its c
   assert.deepEqual(tray.boxes.map(box=>[box.id,box.frame]),[['p/RACK/A',null],['p/RACK/SHELF/TRAY','p/RACK/SHELF']]);
 });
 
+// A cabinet whose sheet names two functions: a supply of G and F, and a
+// door of S. W1 runs inside the supply, W2 from F to S across the two, and
+// the cabinet's io `feed` lands on G.
+function functioned() {
+  const port=(id,net)=>{const [instance,name]=id.split(':');return {id,instance,name,net,domain:'electrical'};};
+  return written({instances:[{path:'p',kind:'module'},
+      {path:'p/CAB',parent:'p',kind:'module',io:{feed:'p/net:feed'},aspects:{functions:[
+        {name:'Supply',parts:['p/CAB/G','p/CAB/F'],doc:'G makes it, F fuses it.'},{name:'Door',parts:['p/CAB/S']}]}},
+      {path:'p/CAB/G',parent:'p/CAB',kind:'component'},{path:'p/CAB/F',parent:'p/CAB',kind:'component'},
+      {path:'p/CAB/S',parent:'p/CAB',kind:'component'}],
+    ports:[port('p/CAB/G:in','p/net:feed'),port('p/CAB/G:out','p/CAB/net:raw'),port('p/CAB/F:1','p/CAB/net:raw'),
+      port('p/CAB/F:2','p/CAB/net:fused'),port('p/CAB/S:a','p/CAB/net:fused')],
+    nets:[{id:'p/net:feed',owner:'p',name:'feed',domain:'electrical'},
+      {id:'p/CAB/net:raw',owner:'p/CAB',name:'raw',domain:'electrical'},
+      {id:'p/CAB/net:fused',owner:'p/CAB',name:'+24V-F',domain:'electrical'}],
+    connections:[connection('W1','p/CAB/net:raw','p/CAB/G:out','p/CAB/F:1',{owner:'p/CAB'}),
+      connection('W2','p/CAB/net:fused','p/CAB/F:2','p/CAB/S:a',{owner:'p/CAB'})]});
+}
+
+test('a function frames its parts, and a wire leaving it ends at a point that names where it goes on',()=>{
+  const sheet=PF.projectSchematic(PF.index(functioned()),'p/CAB','electrical');
+  assert.deepEqual(sheet.frames.map(frame=>[frame.id,frame.function.name,frame.function.doc]),
+    [['function:p/CAB#0','Supply','G makes it, F fuses it.'],['function:p/CAB#1','Door',null]]);
+  const at=id=>sheet.boxes.find(box=>box.id===id)?.frame;
+  assert.deepEqual(['p/CAB/G','p/CAB/F','p/CAB/S'].map(at),['function:p/CAB#0','function:p/CAB#0','function:p/CAB#1']);
+  const ends=edge=>[edge.a,edge.b].map(id=>sheet.sockets.get(id).box).sort();
+  const lines=Object.fromEntries(sheet.edges.map(edge=>[edge.id,ends(edge)]));
+  // W1 stays whole inside the supply; W2 is two halves, each ending at its
+  // own frame's point, and both still select W2.
+  assert.deepEqual(lines['edge:p/CAB/connection:W1'],['p/CAB/F','p/CAB/G']);
+  assert.deepEqual(lines['edge:p/CAB/connection:W2@a'],['p/CAB/F','point:function:p/CAB#0|p/CAB/net:fused']);
+  assert.deepEqual(lines['edge:p/CAB/connection:W2@b'],['p/CAB/S','point:function:p/CAB#1|p/CAB/net:fused']);
+  assert(sheet.edges.filter(edge=>edge.interrupted).every(edge=>edge.connections[0]==='p/CAB/connection:W2' || edge.nets[0]==='p/net:feed'));
+  const point=id=>sheet.boxes.find(box=>box.id===`point:${id}`);
+  assert.equal(point('function:p/CAB#0|p/CAB/net:fused').frame,'function:p/CAB#0');
+  assert.deepEqual(point('function:p/CAB#0|p/CAB/net:fused').to,[{kind:'function',name:'Door'}]);
+  assert.deepEqual(point('function:p/CAB#1|p/CAB/net:fused').to,[{kind:'function',name:'Supply'}]);
+  assert.equal(point('function:p/CAB#1|p/CAB/net:fused').sockets[0].name,'+24V-F');
+  // The io lands inside the supply: its point says so, and it is not drawn
+  // again at the sheet's edge.
+  assert.deepEqual(point('function:p/CAB#0|p/net:feed').to,[{kind:'io',name:'feed'}]);
+  assert(!sheet.boxes.some(box=>box.boundary),'no io box is left with nothing on it');
+  // A sheet without functions is drawn as before.
+  const plain=functioned();plain.instances[1].aspects={};
+  const whole=PF.projectSchematic(PF.index(plain),'p/CAB','electrical');
+  assert(!whole.boxes.some(box=>box.interruption) && !whole.edges.some(edge=>edge.interrupted));
+});
+
 test('a module that states nothing is closed, and an assembly is drawn closed until the reader opens it',()=>{
   assert.equal(PF.drawnOpen(PF.index(racked({kind:'shelf'})),'p/RACK/SHELF'),false,'stating nothing is closed');
   const assembly=PF.index(racked({draw:'frame'},{kind:'cabinet'}));

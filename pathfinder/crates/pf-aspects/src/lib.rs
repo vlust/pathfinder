@@ -251,6 +251,69 @@ impl TryFrom<&Value> for Presentation {
     }
 }
 
+/// One job a module's parts do together, which a schematic frames: the
+/// `functions` aspect is a list of them, one per `Function(...)` in the
+/// sheet. It builds nothing; it is how the sheet is shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Function {
+    /// What the job is called: the frame's title.
+    pub name: String,
+    /// The module's own children that do it, by path.
+    pub parts: Vec<String>,
+    /// What the job is and how it is done, shown inside the frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
+}
+
+/// The `functions` aspect: every job the module's sheet names.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Functions(pub Vec<Function>);
+
+impl TryFrom<&Value> for Functions {
+    type Error = AspectError;
+    fn try_from(value: &Value) -> Result<Self, AspectError> {
+        parse("functions", value)
+    }
+}
+
+/// A module's functions frame its own children, each in one frame at most,
+/// under names that tell the frames apart. An error names the one function,
+/// `functions#n`, so it is reported on the line that stated it.
+fn functions(design: &Design) -> Result<(), AspectError> {
+    for instance in &design.instances {
+        let Some(Functions(list)) = aspect::<Functions>(instance, "functions")? else {
+            continue;
+        };
+        let mut framed: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut names: BTreeMap<&str, usize> = BTreeMap::new();
+        for (n, function) in list.iter().enumerate() {
+            let fail = |message: String| {
+                Err(AspectError::new(format!("functions#{n}"), message).on(&instance.path))
+            };
+            if names.insert(function.name.as_str(), n).is_some() {
+                return fail(format!("two functions are called {:?}", function.name));
+            }
+            for part in &function.parts {
+                let child = design.instances.iter().find(|one| one.path == *part);
+                if child.and_then(|one| one.parent.as_deref()) != Some(instance.path.as_str()) {
+                    return fail(format!(
+                        "function {:?} frames {part}, which is not one of this module's parts",
+                        function.name
+                    ));
+                }
+                if let Some(other) = framed.insert(part, function.name.as_str()) {
+                    return fail(format!(
+                        "{part} is in function {other:?} already; a part is in one function at most"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Read one aspect of an instance as its owner's type. Absent is `None`; a
 /// value its owner cannot read is an error that names the instance.
 pub fn aspect<'a, T>(instance: &'a Instance, name: &str) -> Result<Option<T>, AspectError>
@@ -288,6 +351,7 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
         }
         aspect::<Requirements>(instance, "requirements")?;
     }
+    functions(design)?;
     conductors(design)?;
     joining(design)?;
     landings(design)?;

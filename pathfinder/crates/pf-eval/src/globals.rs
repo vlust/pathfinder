@@ -1141,6 +1141,17 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map_or_else(|| location(eval), ToString::to_string);
         let mut state = store.state.borrow_mut();
         let path = state.build.current_mut().path.clone();
+        // An appended item keeps its own line too, `name#n`, so an error
+        // about one `Function(...)` among several points at that one.
+        if append {
+            let at = match state.build.current_mut().aspects.get(name) {
+                Some(serde_json::Value::Array(items)) => items.len(),
+                _ => 0,
+            };
+            state
+                .aspect_sites
+                .insert(format!("{path}: {name}#{at}"), site.clone());
+        }
         state.aspect_sites.insert(format!("{path}: {name}"), site);
         let instance = state.build.current_mut();
         match (instance.aspects.get_mut(name), append) {

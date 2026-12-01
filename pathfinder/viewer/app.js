@@ -595,7 +595,7 @@
     // Close all keeps its place beside zoom; it can be pressed while the
     // sheet shows a module open.
     $("frames").classList.toggle("idle", view !== "schematic");
-    $("close-all").disabled = view !== "schematic" || !viewProjection().frames?.length;
+    $("close-all").disabled = view !== "schematic" || !viewProjection().frames?.some(frame => !frame.function);
   }
   async function renderCanvas() {
     const ticket = ++generation;

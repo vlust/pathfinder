@@ -5,6 +5,7 @@ Each of these is an aspect of the module being evaluated. The kernel stores
 an aspect under its name and reads none of it; the crate that owns one does.
 """
 load("@pf/drawing.star", "symbol_uses")
+load("@pf/text.star", "clean")
 
 def _assembly(kind, attrs):
     # A wiring policy is the assembly's, and every assembly inside it that
@@ -178,6 +179,51 @@ def Presentation(kind = None, purpose = None, lens = None, draw = None, symbol =
     if not stated:
         fail("Presentation needs kind, purpose, lens, draw, or symbol")
     aspect("presentation", stated)
+
+def Function(name, *parts, doc = None):
+    """One job this module's parts do together, named and explained: the
+    24 V supply, a loop's landing, the operator's door. It creates no ports,
+    nets or parts, and changes nothing that is built; it is how a reader is
+    shown the sheet. Every part stays written out where it is made.
+
+    A schematic draws a function as a frame with its parts inside and its
+    doc at the top. No wire crosses the frame: one that leaves it ends at an
+    interruption point on the inside, which names the net and the functions
+    it continues in, as a circuit diagram breaks a wire between two pages.
+
+    A function is not a module. A module is a job you would fit again as a
+    whole, and it hides its parts behind its io; a function is a job on this
+    sheet, and only frames them. A part is in one function at most.
+
+    Args:
+      name: what the job is called, short: it is the frame's title and what
+        an interruption point elsewhere says.
+      *parts: this module's parts that do it, components or modules.
+      doc: what the job is and how it is done, for the reader of the frame.
+
+    Examples:
+
+    ```python
+    Function("24 V supply", g1, f1, x3_p1, x3_m1,
+        doc = "G1 makes 24 V DC from the mains; F1 fuses it, X3 distributes it.")
+    ```
+    """
+    if type(name) != "string" or not name.strip() or len(name) > 48:
+        fail("a Function needs a name of 1 to 48 characters")
+    found = []
+    for part in parts:
+        for one in (part if type(part) in ["list", "tuple"] else [part]):
+            if type(one) not in ["component", "module_instance"]:
+                fail("Function %s takes this module's components and modules; got %s" % (name, type(one)))
+            if one in found:
+                fail("Function %s names %s twice" % (name, one))
+            found.append(one)
+    if not found:
+        fail("Function %s needs at least one part" % name)
+    text = clean(doc)
+    if doc != None and text == None:
+        fail("Function %s: doc must not be empty" % name)
+    aspect("functions", {"name": name.strip(), "parts": found} | ({"doc": text} if text != None else {}), append = True)
 
 _SUBJECTS = ["component", "module_instance", "port", "net", "conductor", "cable"]
 
