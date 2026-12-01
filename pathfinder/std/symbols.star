@@ -231,3 +231,121 @@ Well = symbol(
     anchors = {"well": (0, 28)},
     doc = "A closed pocket in a vessel wall that an element reaches into.",
 )
+
+# --- Cabinet devices -----------------------------------------------------------
+# What a control cabinet's circuit diagram draws for each device, after the
+# IEC 60617 shapes a panel builder reads: a terminal is a clamp on the wire,
+# a fuse a cartridge with the wire through it, a supply a converter square.
+# Each is drawn left to right, the wire entering at the left.
+
+"""A terminal block on a wire: a clamp with a point on each side, `a` and
+`b`, and the shaft a plug-in bridge enters beneath it, `bridge`.
+"""
+TerminalBlock = symbol(
+    "pf.terminal-block", size = (64, 32),
+    draw = ["M 0 14 L 25 14", "M 39 14 L 64 14", "M 32 21 L 32 32",
+            {"d": "M 25 14 A 7 7 0 1 0 39 14 A 7 7 0 1 0 25 14", "fill": "surface"}],
+    anchors = {"a": (0, 14), "b": (64, 14), "bridge": (32, 32)},
+    doc = """A terminal block on a wire: one clamping point, a connection on each side.
+
+    The tick beneath the clamp is the function shaft a plug-in bridge enters;
+    a bridge is drawn from there, and nothing else lands on it.
+    """,
+)
+
+"""A protective conductor terminal block: the clamp marked with the
+protective earth sign, points `a` and `b`, its bridge shaft `bridge` and
+its foot on the rail, `rail`.
+"""
+EarthTerminalBlock = symbol(
+    "pf.terminal-block.pe", size = (64, 40),
+    draw = ["M 0 16 L 23 16", "M 41 16 L 64 16", "M 26 22 L 26 40", "M 38 22 L 38 40",
+            {"d": "M 23 16 A 9 9 0 1 0 41 16 A 9 9 0 1 0 23 16", "fill": "surface"},
+            "M 32 10 L 32 15 M 27 15 L 37 15 M 29 18 L 35 18 M 31 21 L 33 21"],
+    anchors = {"a": (0, 16), "b": (64, 16), "bridge": (26, 40), "rail": (38, 40)},
+    doc = """A protective conductor terminal block: a clamp marked with the earth sign.
+
+    Beneath it, the bridge shaft on the left and the foot that bonds it to
+    the rail on the right: the rail is a connection made by mounting.
+    """,
+)
+
+"""A fuse, or a fuse terminal block: a cartridge with the wire through it;
+anchors `a` and `b`.
+"""
+Fuse = symbol(
+    "pf.fuse", size = (88, 28),
+    draw = ["M 0 14 L 26 14", "M 62 14 L 88 14",
+            {"d": "M 26 6 L 62 6 L 62 22 L 26 22 Z", "fill": "surface"}, "M 26 14 L 62 14"],
+    anchors = {"a": (0, 14), "b": (88, 14)},
+    doc = "A fuse: the cartridge, with the conductor it protects running through it.",
+)
+
+def converter(inputs, outputs, output = "dc"):
+    """A power converter: the square split by its diagonal, alternating
+    current marked in one half and what it gives in the other.
+
+    Anchors are numbered, `in1`, `in2`, … down the left and `out1`, `out2`,
+    … down the right, so one drawing serves every supply of the same size.
+    Bind them to the real ports.
+
+    Args:
+      inputs: how many connections on the input side, from 1.
+      outputs: how many on the output side, from 1.
+      output: `dc`, a direct current supply, or `battery`, a charger.
+
+    Examples:
+
+    ```python
+    symbol = converter(3, 2)(in1 = "L", in2 = "N", in3 = "PE", out1 = "+", out2 = "-")
+    ```
+    """
+    if output not in ["dc", "battery"]:
+        fail("converter output is dc or battery; got %r" % output)
+    rows = max(inputs, outputs)
+    height = 24 * rows + 40
+    left, right, top, bottom = 28, 108, 8, height - 8
+    mark = (["M 84 %d L 100 %d M 84 %d L 100 %d" % (bottom - 22, bottom - 22, bottom - 16, bottom - 16)]
+            if output == "dc" else
+            ["M 88 %d L 88 %d M 94 %d L 94 %d" % (bottom - 28, bottom - 10, bottom - 24, bottom - 14),
+             "M 80 %d L 88 %d M 94 %d L 102 %d" % (bottom - 19, bottom - 19, bottom - 19, bottom - 19)])
+    return symbol(
+        "pf.converter.%s.%dx%d" % (output, inputs, outputs), size = (136, height),
+        draw = [{"d": "M %d %d L %d %d L %d %d L %d %d Z" % (left, top, right, top, right, bottom, left, bottom),
+                 "fill": "surface"},
+                "M %d %d L %d %d" % (left, bottom, right, top),
+                "M 36 26 Q 42 18 48 26 T 60 26"] + mark +
+               ["M 0 %d L %d %d" % (32 + 24 * i, left, 32 + 24 * i) for i in range(inputs)] +
+               ["M %d %d L 136 %d" % (right, 32 + 24 * i, 32 + 24 * i) for i in range(outputs)],
+        anchors = {"in%d" % (i + 1): (0, 32 + 24 * i) for i in range(inputs)} |
+                  {"out%d" % (i + 1): (136, 32 + 24 * i) for i in range(outputs)},
+        doc = """A power converter: alternating current in on the left, %s out on the right.
+
+        The square split by its diagonal is a converter; the marks say what
+        it converts, never which pin is which, which the anchors' labels say.
+        """ % ("direct current" if output == "dc" else "a battery's charge"),
+    )
+
+"""A push button with one normally open contact; anchors `a` and `b`.
+"""
+PushButton = symbol(
+    "pf.push-button.no", size = (88, 52),
+    draw = ["M 0 42 L 28 42", "M 60 42 L 88 42", "M 60 36 L 60 42", "M 28 42 L 58 30",
+            "M 43 34 L 43 30 M 43 26 L 43 22 M 43 18 L 43 14", "M 35 4 L 35 10 L 51 10 L 51 4"],
+    anchors = {"a": (0, 42), "b": (88, 42)},
+    doc = """A push button, momentary, with one normally open contact.
+
+    The contact is drawn open, as it rests: that it closes is a state, and
+    the drawing asserts no continuity. The dashed stem joins it to the button.
+    """,
+)
+
+"""An indicator light; anchors `a` and `b`."""
+Lamp = symbol(
+    "pf.lamp", size = (88, 36),
+    draw = ["M 0 18 L 30 18", "M 58 18 L 88 18",
+            {"d": "M 30 18 A 14 14 0 1 0 58 18 A 14 14 0 1 0 30 18", "fill": "surface"},
+            "M 34 8 L 54 28 M 54 8 L 34 28"],
+    anchors = {"a": (0, 18), "b": (88, 18)},
+    doc = "An indicator light: the circle crossed, which is a lamp whatever its colour.",
+)

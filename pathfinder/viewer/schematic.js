@@ -334,13 +334,16 @@ const PFSchematic = (() => {
           box.width=symbol.width; box.height=symbol.height;
           // The caption is a node label so the layouter reserves room for it
           // above the shape instead of letting it land on a neighbour.
-          const caption=[short(localName(box.instance.path),32),box.identity.type,...box.purposeLines];
+          // The shape says what the part is, as a symbol on any circuit
+          // diagram does: the caption is its designator and what it is for,
+          // and its type only where no purpose is stated.
+          const caption=[short(localName(box.instance.path),32),...(box.purposeLines.length ? box.purposeLines : [box.identity.type])];
           box.captionLines = caption;
           const north = box.sockets.some(socket=>fixedSides.get(socket.id) === "NORTH");
           const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
           graph.children.push({id:box.id,width:symbol.width,height:symbol.height,
             layoutOptions:{"elk.portConstraints":"FIXED_POS","elk.nodeLabels.placement":placement,"elk.spacing.labelNode":"12"},
-            labels:[{id:"caption",text:caption.join("\n"),width:Math.max(...caption.map((line,i)=>textWidth(line,i?"node-subtitle":"node-title")))+6,height:caption.length*CAPTION_LINE+4}],
+            labels:[{id:"caption",text:caption.join("\n"),width:Math.ceil(Math.max(...caption.map((line,i)=>textWidth(line,i?"node-subtitle":"node-title"))))+6,height:caption.length*CAPTION_LINE+4}],
             ports:box.sockets.map(socket=>{
               const [x,y]=symbol.anchors[box.symbol.anchors.get(socket.id)];
               pinY.set(socket.id,y);
@@ -766,7 +769,11 @@ const PFSchematic = (() => {
             const label={WEST:{x:x+8,y:y-5,"text-anchor":"start"},EAST:{x:x-8,y:y-5,"text-anchor":"end"},
               NORTH:{x:x+7,y:y+13,"text-anchor":"start"},SOUTH:{x:x+7,y:y-7,"text-anchor":"start"}}[side];
             const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : text;
-            group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(contactLabel,28)));
+            // A place made by mounting, a bridge shaft or a rail foot, is
+            // drawn by the shape itself and has no marking to print.
+            const built = merged.design.types?.[box.instance.type]?.construction || [];
+            if (!socket.ports.length || !socket.ports.every(port=>built.includes(merged.ports.get(port)?.name)))
+              group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(contactLabel,28)));
           } else if(!box.junction)
             group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+7,"text-anchor":east?"end":"start",class:`socket-label ${active?"highlight":""}`},labelOf(socket)));
         }

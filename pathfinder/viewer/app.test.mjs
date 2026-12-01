@@ -2829,8 +2829,8 @@ test('a card draws each place once, joins straight across one grid of rows, and 
   }));
   assert(joins.length && joins.every(Boolean),'joins inside the coupler run straight across');
   // A followed pin's plate lies under its label, from the card's edge, on
-  // every card alike.
-  await page.locator('#canvas rect.socket[data-port-id="plant/STATION/CAB-1/X0.L:1"]').dispatchEvent('click');await ready(page);
+  // every card alike: the EtherCAT block's power contacts, on four cards.
+  await page.locator('#canvas rect.socket[data-port-id="plant/STATION/CAB-1/K2:+24 V"]').dispatchEvent('click');await ready(page);
   const plates=await page.locator('#canvas g[data-instance] rect.socket-band.highlight').evaluateAll(bands=>bands.map(band=>{
     const card=band.closest('g[data-instance]').querySelector('rect.box');
     const [x,w,width]=[band.x.baseVal.value,band.width.baseVal.value,card.width.baseVal.value];

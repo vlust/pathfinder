@@ -26,6 +26,7 @@ load("@pf/harness.star", "CableType", "Conductor")
 load("@hardware/ferrules.star", "FERRULES", "TWIN_FERRULES")
 load("@hardware/m12.star", "m12_face")
 load("@pf/connector.star", "cordset")
+load("@pf/symbols.star", "EarthTerminalBlock", "Fuse", "Lamp", "PushButton", "TerminalBlock", "converter")
 
 _FAMILY = "phoenix.COMBICON-MSTB-2.5-5.08-4"
 _CAVITIES = ["1", "2", "3", "4"]
@@ -137,6 +138,8 @@ def _pt(mpn, item, slug, kind, colour, height, doc, rail_foot = False):
         nets = [["1", "2", "bridge"] + (["rail"] if rail_foot else [])],
         construction = ["bridge"] + (["rail"] if rail_foot else []),
         landing = {"p1": _pt_point(url), "p2": _pt_point(url)},
+        symbol = EarthTerminalBlock(a = "1", b = "2", bridge = "bridge", rail = "rail") if rail_foot
+                 else TerminalBlock(a = "1", b = "2", bridge = "bridge"),
         # Its front: the two push-in clamps one above the other, each a
         # conductor opening with its release button, and the function shaft
         # between them that an FBS bridge plugs into. Drawn inside the
@@ -196,6 +199,7 @@ PT_4_HESI = ComponentType("phoenix.PT_4_HESI_5X20",
         width = mm(6.2), height = mm(55.9), depth = mm(63.4)),
     datasheet = _HESI,
     landing = {"p1": _HESI_POINT, "p2": _HESI_POINT},
+    symbol = Fuse(a = "1", b = "2"),
     # Its front: a push-in point at each end and the hinged fuse carrier
     # between them, the 5 x 20 cartridge lengthways in it. Drawn inside the
     # page's outline; the page states no positions.
@@ -224,6 +228,9 @@ def _fbs(positions, item, slug, width):
         nets = [names],
         # Each leg is pushed into a block's function shaft: mounted, never wired.
         construction = names,
+        # On a circuit diagram a bridge is the joint between the shafts it
+        # joins, not a part drawn apart from them.
+        draw = CONNECTION,
         doc = """Plug-in bridge, %d positions at 5.2 mm, red, 24 A.
 
         Pushed into the function shafts of %d PT blocks standing side by side,
@@ -305,6 +312,7 @@ QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
     datasheet = _QUINT,
     landing = {"L": _QUINT_POWER, "N": _QUINT_POWER, "PE": _QUINT_POWER,
                "p": _QUINT_POWER, "n": _QUINT_POWER, "ok13": _QUINT_SIGNAL, "ok14": _QUINT_SIGNAL},
+    symbol = converter(3, 4)(in1 = "L", in2 = "N", in3 = "PE", out1 = "+", out2 = "-", out3 = "13", out4 = "14"),
     doc = """Primary-switched power supply, 1-phase input, 24 V DC / 5 A output, 120 W.
 
     Input 100 to 240 V AC, or 110 to 250 V DC. The output is adjustable from
@@ -368,6 +376,7 @@ QUINT4_CHARGER_1AC_24DC_10 = ComponentType("phoenix.QUINT4_CHARGER_1AC_24DC_10",
         width = mm(60), height = mm(130), depth = mm(126), datasheet = _CHARGER),
     datasheet = _CHARGER,
     landing = {pin: _CHARGER_POINT for pin in ["L", "N", "PE", "bat_p", "bat_n", "lin"]},
+    symbol = converter(3, 3, output = "battery")(in1 = "L", in2 = "N", in3 = "PE", out1 = "+", out2 = "-", out3 = "LIN"),
     doc = """Battery charger, 1-phase input, 24 V DC nominal, 10 A, IU curve, 7 to 300 Ah.
 
     The output is set from 19.2 to 28.6 V DC; the page states a charging
@@ -421,6 +430,7 @@ PHT22_FR_GN_PT10 = ComponentType("phoenix.PHT22_FR_GN_PT10",
         width = mm(30), height = mm(46), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _BUTTON),
     datasheet = _BUTTON,
     landing = {"a": _pht22_point(_BUTTON, mm2(2.5)), "b": _pht22_point(_BUTTON, mm2(2.5))},
+    symbol = PushButton(a = "13", b = "14"),
     doc = """Flat push button, green, momentary, one normally open contact, push-in, IP66.
 
     Rated 5 A at 24 V DC-13. The page states one N/O contact and not its
@@ -437,6 +447,7 @@ PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
         width = mm(30), height = mm(30), depth = mm(47.9), hole = mm(22.3), front = mm(30), datasheet = _LAMP),
     datasheet = _LAMP,
     landing = {"a": _pht22_point(_LAMP, mm2(1.5)), "b": _pht22_point(_LAMP, mm2(1.5))},
+    symbol = Lamp(a = "X1", b = "X2"),
     doc = """LED indicator light, green, two connections, push-in, IP66; 25 mA at most.
 
     The page states two connections and not their markings; X1 and X2 are
