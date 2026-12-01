@@ -390,7 +390,7 @@
   function enter(path) {
     // A module from a library is a leaf: it is opened in the Library view.
     if (PF.fromLibrary(merged.instances.get(path))) return;
-    rememberViewport();settle();drawingSnapshot=null;lastProjection=null;
+    rememberViewport();drawingSnapshot=null;lastProjection=null;
     scope = path; selected = NOTHING;
     if (view === "layout" && !offered("layout")) view = lastDrawing = "schematic";
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas();
@@ -399,7 +399,7 @@
   // selection and the followed node are the reader's place in the design.
   function setView(name) {
     if (!Object.hasOwn(VIEWS, name) || !offered(name) || name === view) return;
-    rememberViewport(); settle();
+    rememberViewport();
     view = name;
     if (!isReportView(name)) lastDrawing = name;
     renderViewChoice(); renderDetail(); renderCanvas();
@@ -413,14 +413,16 @@
   function setDomain(next) {
     if (!PF.DOMAINS.includes(next) || next === domain) return;
     const before = drawnSelection()?.getBoundingClientRect();
-    rememberViewport(); settle();
+    rememberViewport();
     reveal = {zoom: shownZoom, at: before && before.width ? {x: before.left + before.width / 2, y: before.top + before.height / 2} : null};
     domain = next;
     renderViewChoice(); renderCanvas();
   }
   // A sheet stands off its edge to keep a part in place across a domain
   // switch, or to stand in the middle of the view once fitted, until another
-  // sheet is shown or it is fitted again.
+  // sheet is shown or it is fitted again. The sheet being left keeps its
+  // margins until the next one is drawn, so it never jumps while that one
+  // is laid out.
   const settle = () => Object.assign($("canvas").style, {marginLeft: "", marginTop: "", marginRight: "", marginBottom: ""});
   // The selected part or line, where the sheet shown draws it.
   function drawnSelection() {
@@ -539,7 +541,7 @@
     const saved = viewports.get(key);
     if (!saved) { fitToView(OPEN_ZOOM); return; }
     zoom = saved.zoom; applyZoom();
-    Object.assign($("canvas").style, saved.margins);
+    settle(); Object.assign($("canvas").style, saved.margins);
     $("components").scrollTo(saved.left, saved.top);
   }
   function fitToView(floor = MIN_ZOOM) {
