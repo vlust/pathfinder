@@ -418,8 +418,9 @@
     domain = next;
     renderViewChoice(); renderCanvas();
   }
-  // A sheet stands off its edge only to keep a part in place across a
-  // domain switch, until another sheet is shown or it is fitted.
+  // A sheet stands off its edge to keep a part in place across a domain
+  // switch, or to stand in the middle of the view once fitted, until another
+  // sheet is shown or it is fitted again.
   const settle = () => Object.assign($("canvas").style, {marginLeft: "", marginTop: "", marginRight: "", marginBottom: ""});
   // The selected part or line, where the sheet shown draws it.
   function drawnSelection() {
@@ -432,6 +433,9 @@
     const stage = $("components"), target = drawnSelection();
     if (!target) return;
     if (kept?.at) {
+      // The part's place on the screen decides where the sheet stands, not
+      // where this sheet was left: whatever margins it came back with go.
+      settle();
       zoom = shownZoom = kept.zoom; applyZoom();
       const canvas = $("canvas"), shift = () => {
         const box = target.getBoundingClientRect();
@@ -524,8 +528,9 @@
       return;
     }
     if (!shownViewport || !lastLayout) return;
-    const stage = $("components");
-    viewports.set(shownViewport, {zoom: shownZoom, left: stage.scrollLeft, top: stage.scrollTop});
+    const stage = $("components"), {marginLeft, marginTop, marginRight, marginBottom} = $("canvas").style;
+    viewports.set(shownViewport, {zoom: shownZoom, left: stage.scrollLeft, top: stage.scrollTop,
+      margins: {marginLeft, marginTop, marginRight, marginBottom}});
   }
   function restoreViewport() {
     const key = viewportKey();
@@ -534,6 +539,7 @@
     const saved = viewports.get(key);
     if (!saved) { fitToView(OPEN_ZOOM); return; }
     zoom = saved.zoom; applyZoom();
+    Object.assign($("canvas").style, saved.margins);
     $("components").scrollTo(saved.left, saved.top);
   }
   function fitToView(floor = MIN_ZOOM) {
@@ -541,7 +547,15 @@
     settle();
     const stage = $("components");
     zoom = Math.max(floor, Math.min(1,(stage.clientWidth-20)/lastLayout.width,(stage.clientHeight-20)/lastLayout.height));
-    applyZoom(); stage.scrollTo(0,0);
+    applyZoom();
+    // A fitted sheet smaller than the view stands in its middle, on paper
+    // that stays where it is while the reader zooms and pans: zooming in
+    // from here only ever scrolls forward, so the point held stays held.
+    const across = Math.max(0, Math.floor((stage.clientWidth - lastLayout.width*zoom)/2));
+    const down = Math.max(0, Math.floor((stage.clientHeight - lastLayout.height*zoom)/2));
+    Object.assign($("canvas").style, {marginLeft: `${across}px`, marginRight: `${across}px`,
+      marginTop: `${down}px`, marginBottom: `${down}px`});
+    stage.scrollTo(0,0);
   }
   // The bottom bar is state, left to right: what is followed, the findings
   // in this scope, how fresh the build is, and the theme.
