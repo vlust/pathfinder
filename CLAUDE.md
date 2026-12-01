@@ -36,7 +36,7 @@ described layout always wins over a solver's choice.
 
 ## How we work
 
-- One GitHub issue and one pull request per step, one commit per feature.
+- One commit per feature.
 - No new markdown. A decision is an issue, then code; the code explains
   itself in doc comments and tests.
 - Stay in scope: anything noticed on the way becomes a new issue.
