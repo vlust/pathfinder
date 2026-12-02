@@ -112,6 +112,67 @@ const PFUI = (() => {
     // A length kept from a wider window is brought inside this one.
     if (stored(key)) apply(stored(key));
   }
+  // A drawing the reader frames inside a window of fixed size, as the
+  // sidebar's picture of a part and the trace's drawing are: the wheel
+  // zooms about the pointer, a drag with any button pans, and `fit` shows
+  // the whole drawing again. Zoomed all the way out the drawing is whole;
+  // zoomed in, a fortieth of it fills the window. `show` frames the drawing
+  // just put in the window: whole when it is a different drawing, as it was
+  // framed when `key` says it is the same one redrawn.
+  function framed(frame) {
+    let key = null, box = null, whole = null;
+    const canvas = () => frame.querySelector("svg");
+    const to = next => { box = next; canvas()?.setAttribute("viewBox", next.join(" ")); };
+    // The point of the drawing under a point of the screen.
+    const under = (svg, x, y) => {
+      const point = svg.createSVGPoint(); point.x = x; point.y = y;
+      return point.matrixTransform(svg.getScreenCTM().inverse());
+    };
+    // Zooming holds the point under the pointer still.
+    frame.addEventListener("wheel", event => {
+      const svg = canvas();
+      if (!svg || !box || !event.deltaY) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
+      const [x, y, w, h] = box, [, , W] = whole;
+      const width = Math.min(W, Math.max(W / 40, w * Math.exp(event.deltaY * unit * .0015)));
+      if (width >= W) return to([...whole]);
+      const scale = width / w, at = under(svg, event.clientX, event.clientY);
+      to([at.x - (at.x - x) * scale, at.y - (at.y - y) * scale, width, h * scale]);
+    }, {passive: false});
+    // A drag moves the drawing with the pointer, with any button, as on the
+    // sheet. It becomes a drag only once the pointer has moved, so a click
+    // on a port stays a click.
+    frame.addEventListener("contextmenu", event => event.preventDefault());
+    frame.addEventListener("pointerdown", event => {
+      const svg = canvas();
+      if (event.button > 2 || !svg || !box) return;
+      if (event.button === 1) event.preventDefault();
+      const start = {x: event.clientX, y: event.clientY, box: [...box], scale: svg.getScreenCTM().a};
+      let dragging = false;
+      const move = moved => {
+        if (!dragging) {
+          if (Math.hypot(moved.clientX - start.x, moved.clientY - start.y) < 4) return;
+          dragging = true; frame.setPointerCapture(event.pointerId); frame.classList.add("panning");
+        }
+        const [x, y, w, h] = start.box;
+        to([x - (moved.clientX - start.x) / start.scale, y - (moved.clientY - start.y) / start.scale, w, h]);
+      };
+      const end = () => { frame.removeEventListener("pointermove", move); frame.classList.remove("panning"); };
+      frame.addEventListener("pointermove", move);
+      frame.addEventListener("pointerup", end, {once: true});
+      frame.addEventListener("pointercancel", end, {once: true});
+    });
+    return {
+      show(next, size) {
+        const same = next === key && box;
+        key = next; whole = size;
+        to(same ? box : [...size]);
+      },
+      fit() { if (whole) to([...whole]); },
+      clear() { key = box = whole = null; },
+    };
+  }
   const OUTCOMES = {pass:"Pass", fail:"Fail", insufficient:"Insufficient information",
     "not-applicable":"Not applicable"};
   const STATES = {added:"+",removed:"−",changed:"~"};
@@ -124,7 +185,7 @@ const PFUI = (() => {
   const ticks = (width, height, size = 10) => [
     `M0,${size} V0 H${size}`, `M${width - size},0 H${width} V${size}`,
     `M${width},${height - size} V${height} H${width - size}`, `M${size},${height} H0 V${height - size}`].join(" ");
-  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, OUTCOMES, STATES,
+  return {$, el, button, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, framed, OUTCOMES, STATES,
     CHANGES, said, ticks};
 })();
 if (typeof module !== "undefined") module.exports = PFUI;
