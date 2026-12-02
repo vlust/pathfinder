@@ -340,6 +340,50 @@ PushButton = symbol(
     """,
 )
 
+"""A battery: one cell, its long plate the positive and its short, heavy
+plate the negative; anchors `p` and `n`.
+"""
+Battery = symbol(
+    "pf.battery", size = (88, 40),
+    draw = ["M 0 20 L 38 20", "M 50 20 L 88 20", "M 38 4 L 38 36",
+            {"d": "M 47 11 L 50 11 L 50 29 L 47 29 Z", "fill": "ink"}],
+    anchors = {"p": (0, 20), "n": (88, 20)},
+    doc = """A battery, drawn as one cell however many it holds: the long plate
+    is the positive terminal and the short heavy one the negative, so the
+    polarity reads without the labels.
+    """,
+)
+
+"""A contactor with one normally open main contact and its coil; anchors
+`a` and `b` on the main contact, `x1` and `x2` on the coil.
+"""
+Contactor = symbol(
+    "pf.contactor.no", size = (88, 76),
+    draw = ["M 0 20 L 28 20", "M 60 20 L 88 20", "M 60 14 L 60 20", "M 28 20 L 58 8",
+            "M 44 18 L 44 24 M 44 29 L 44 35 M 44 40 L 44 46",
+            {"d": "M 32 50 L 56 50 L 56 66 L 32 66 Z", "fill": "surface"},
+            "M 0 58 L 32 58", "M 56 58 L 88 58"],
+    anchors = {"a": (0, 20), "b": (88, 20), "x1": (0, 58), "x2": (88, 58)},
+    doc = """A contactor: its main contact above, drawn open as it rests, and
+    the coil that closes it below, joined to the contact by the dashed
+    linkage. The drawing asserts no continuity: that the contact closes is
+    a state.
+    """,
+)
+
+"""A bus bar: one heavy bar every connection lands on, all one node;
+anchor `a` on the left, `b` and `c` on the right.
+"""
+BusBar = symbol(
+    "pf.busbar.1x2", size = (64, 56),
+    draw = [{"d": "M 28 6 L 36 6 L 36 50 L 28 50 Z", "fill": "ink"},
+            "M 0 28 L 28 28", "M 36 16 L 64 16", "M 36 40 L 64 40"],
+    anchors = {"a": (0, 28), "b": (64, 16), "c": (64, 40)},
+    doc = """A bus bar, or a stud that lugs are stacked on: the one heavy bar
+    is the node, so where the conductors meet it says they are joined.
+    """,
+)
+
 """An indicator light; anchors `a` and `b`."""
 Lamp = symbol(
     "pf.lamp", size = (88, 36),

@@ -3,6 +3,7 @@ pages linked from each type state them.
 """
 load("@pf/components.star", "ComponentType", "Pin", "Pins")
 load("@pf/specs.star", "Landing")
+load("@pf/symbols.star", "Battery", "Contactor")
 load("@hardware/interfaces.star", "DigitalOut24V")
 
 # Source: an EnerSys datasheet copy for the ODYSSEY PC925 (ODS-AGM28L),
@@ -16,6 +17,7 @@ _M6 = Landing(source = _PC925 + "; an M6 terminal, no lug stated")
 PC925 = ComponentType("enersys.PC925",
     pins = {"p": "+", "n": "-"},
     landing = {"+": _M6, "-": _M6},
+    symbol = Battery(p = "+", n = "-"),
     part = Part(kind = "battery", manufacturer = "EnerSys", mpn = "PC925", designation = "ODYSSEY PC925",
         chemistry = "AGM", voltage = "12 V", capacity = "28 Ah (20 h)", terminals = "M6",
         width = mm(168.6), height = mm(148.1), depth = mm(179.0), datasheet = _PC925),
@@ -44,6 +46,7 @@ LEV200_24V = ComponentType("te.LEV200_24V",
             "x1": Pin("X1", doc = "coil, 24 V DC, 40 ohm"), "x2": Pin("X2", doc = "coil, 24 V DC, 40 ohm"),
             "coil": Pins(DigitalOut24V, out = "X1", ret = "X2", doc = "the 24 V DC coil")},
     landing = {"1": _STUD, "2": _STUD, "X1": _COIL, "X2": _COIL},
+    symbol = Contactor(a = "1", b = "2", x1 = "X1", x2 = "X2"),
     part = Part(kind = "contactor", manufacturer = "TE Connectivity", mpn = "7-1618387-1",
         designation = "KILOVAC LEV200, 24 V DC coil", contact = "1 NO, 500 A", coil = "24 V DC, 40 ohm",
         datasheet = _LEV200),

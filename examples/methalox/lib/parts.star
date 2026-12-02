@@ -8,6 +8,7 @@ feed is.
 """
 load("@pf/components.star", "ComponentType", "Pins")
 load("@pf/specs.star", "Landing")
+load("@pf/symbols.star", "BusBar")
 load("@hardware/process.star", "tank_type")
 load("//lib/interfaces.star", "PowerAtBox", "TankAtBox")
 
@@ -43,6 +44,7 @@ BusStud = ComponentType("methalox.BusStud",
     pins = {"p1": "1", "p2": "2", "p3": "3"},
     nets = [{"name": "stud", "ports": ["1", "2", "3"]}],
     part = Part(kind = "bus-stud", designed = "methalox", thread = "M6"),
+    symbol = BusBar(a = "1", b = "2", c = "3"),
     landing = {pin: Landing(source = "designed here: an M6 lug, which no page read states")
                for pin in ["1", "2", "3"]},
     doc = "A copper stud with three lug positions on one node, designed for the battery box.")
