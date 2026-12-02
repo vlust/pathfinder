@@ -112,6 +112,32 @@ const PFBom = (() => {
         ...summarize(row.items.sort((a,b) => order(a).localeCompare(order(b))))}))};
   }
   const title = part => [part.manufacturer, part.mpn, part.kind].filter(Boolean).join(" · ") || "Recorded part";
+  // What is ordered, named the way a buyer reads it: the maker and the part
+  // number, else what kind of part it is.
+  const named = part => [part.manufacturer, part.mpn].filter(Boolean).join(" ") || part.kind || "Recorded part";
+  // A part's record as fields, each value under its key: a quantity with its
+  // unit, a list joined, a record's own values under its key and theirs.
+  // What kind of part it is comes first, then its series and its size, then
+  // the rest by name. The maker and the part number are its heading, and its
+  // prose and datasheet describe it rather than specify it.
+  const FIRST = ["kind", "series", "width", "height", "depth", "length"];
+  function fields(part) {
+    const out = [];
+    const value = item => {
+      if (item && typeof item === "object" && "value" in item) return `${item.value} ${item.unit || ""}`.trim();
+      if (Array.isArray(item) && item.every(one => one === null || typeof one !== "object")) return item.join(", ");
+      return item === null || typeof item === "object" ? null : String(item);
+    };
+    const add = (key, item) => {
+      const text = value(item);
+      if (text !== null) { if (text !== "") out.push([key, text]); return; }
+      if (item && typeof item === "object") for (const [inner, one] of Object.entries(item)) add(`${key} ${inner}`, one);
+    };
+    const keys = Object.keys(part).filter(key => !["manufacturer", "mpn", "doc", "datasheet"].includes(key))
+      .sort((a, b) => ((FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+    for (const key of keys) add(key, part[key]);
+    return out;
+  }
   // A catalogue part carries its prose and its datasheet link with it. Both
   // describe the part and neither specifies it, so a row and its export state
   // what is ordered; the whole record stays in the selection panel.
@@ -222,7 +248,18 @@ const PFBom = (() => {
       for (const row of items) {
         const tr = el("tr"); tr.dataset.bomRow = row.id;
         const name = el("td");
-        name.append(el("div", title(row.part), "bom-title"), el("div", specification(row.part), "bom-spec"));
+        const facts = el("dl", undefined, "bom-fields");
+        for (const [key, text] of fields(row.part)) {
+          const field = el("div", undefined, "bom-field"); field.dataset.field = key;
+          field.append(el("dt", key), el("dd", text));
+          facts.appendChild(field);
+        }
+        if (typeof row.part.datasheet === "string" && /^https?:\/\//.test(row.part.datasheet)) {
+          const field = el("div", undefined, "bom-field"), anchor = el("a", "Datasheet", "datasheet-link");
+          anchor.href = row.part.datasheet; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
+          field.appendChild(anchor); facts.appendChild(field);
+        }
+        name.append(el("div", named(row.part), "bom-title"), facts);
         const sources = row.current.quantity ? row.current.items : row.previous.items;
         const where = el("div", undefined, "bom-sources");
         if (row.termination) where.textContent = sources.map(item => ends(item.termination, ctx.scope)).join(", ");
@@ -248,6 +285,6 @@ const PFBom = (() => {
     if (focused) host.querySelector(`[data-report-focus="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
     ctx.finish(ticket, {provider:"bom", availability:"ready", rows:String(rows.length)});
   }
-  return {inventory, snapshot, report, ordered, csv, render, title};
+  return {inventory, snapshot, report, ordered, csv, render, title, fields};
 })();
 if (typeof module !== "undefined") module.exports = PFBom;

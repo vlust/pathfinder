@@ -99,16 +99,25 @@ pub struct Built {
     #[serde(skip_serializing_if = "Layouts::is_empty")]
     pub layouts: Layouts,
     pub derived: Derived,
-    /// What the project can use, as `pf library` lists it: the page's
-    /// Library view. It describes the project, not the design, so it is
-    /// written into the page and not into `design.json`.
+    /// The text of each of the project's sheets, by the module type it
+    /// defines: the page's Source view. It is what the design was written
+    /// in, not the design, so it is written into the page and beside
+    /// `design.json`, never into it.
     #[serde(skip)]
-    pub library: Vec<pf_eval::catalogue::Library>,
+    pub sources: BTreeMap<String, Sheet>,
     /// The commit the sheets were built from, for a printed page's title
-    /// block: like the library, it describes where the design came from,
+    /// block: like the sources, it describes where the design came from,
     /// so it is written into the page and not into `design.json`.
     #[serde(skip)]
     pub commit: Option<Commit>,
+}
+
+/// One sheet as it was read: its file, from the project's folder, and its
+/// text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sheet {
+    pub file: String,
+    pub text: String,
 }
 
 /// The commit of the repository a project's sheets are in, and whether
@@ -354,7 +363,7 @@ pub fn build(
         design,
         layouts,
         derived,
-        library: vec![],
+        sources: BTreeMap::new(),
         commit: None,
     })
 }
@@ -555,6 +564,7 @@ pub fn load(
     config: BTreeMap<String, Value>,
     inputs: &[PathBuf],
 ) -> Result<Built, Box<dyn std::error::Error>> {
+    let mut sources = BTreeMap::new();
     let (design, diagnostics, mut layouts) = if root.extension().is_some_and(|ext| ext == "json") {
         if !config.is_empty() {
             return Err("--config requires a .star source".into());
@@ -575,6 +585,21 @@ pub fn load(
         };
         let evaluated = pf_eval::evaluate_with_options(root, &options)?;
         let layouts = layouts(&evaluated)?;
+        // The project's own sheets; a library's is a leaf nobody opens.
+        let project = root.parent().unwrap_or(Path::new("."));
+        let project = project
+            .canonicalize()
+            .unwrap_or_else(|_| project.to_owned());
+        for (ty, file) in evaluated
+            .sheets
+            .iter()
+            .filter(|(ty, _)| !ty.starts_with('@'))
+        {
+            let text = std::fs::read_to_string(file)?;
+            let shown = file.strip_prefix(&project).unwrap_or(file);
+            let file = shown.to_string_lossy().into_owned();
+            sources.insert(ty.clone(), Sheet { file, text });
+        }
         (evaluated.design, evaluated.diagnostics, layouts)
     };
     for file in inputs {
@@ -584,10 +609,9 @@ pub fn load(
         layouts.inputs.insert(name.into_owned(), input);
     }
     let mut built = build(design, diagnostics, layouts)?;
-    // A sheet's project is where its libraries are found. A saved build has
-    // none to look at.
+    built.sources = sources;
+    // A saved build has no repository to look at.
     if root.extension().is_some_and(|ext| ext == "star") {
-        built.library = catalogue(root.parent().unwrap_or(Path::new(".")))?;
         built.commit = commit(
             root.parent()
                 .filter(|p| !p.as_os_str().is_empty())
@@ -599,7 +623,7 @@ pub fn load(
 
 /// What a project can use: each library, its files, and per file the types
 /// it defines, with their kind, the first line of their doc, and what each
-/// constructor makes. The one source `pf library` and the page both read.
+/// constructor makes, as `pf library` lists it.
 pub fn catalogue(project: &Path) -> Result<Vec<pf_eval::catalogue::Library>, pf_eval::EvalError> {
     pf_eval::catalogue::libraries(project)
 }

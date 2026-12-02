@@ -193,6 +193,12 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn 
     // Rename complete files so HTTP polling never reads a partial JSON write.
     publish(&build.output.join("index.html"), &html)?;
     publish(&build.output.join("design.json"), &json)?;
+    // The sheets beside the design, so a page that is watching shows the
+    // source of the build it shows.
+    publish(
+        &build.output.join("sources.json"),
+        &serde_json::to_string(&built.sources)?,
+    )?;
     publish_status(&build.output, "ready", None)?;
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());

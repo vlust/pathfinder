@@ -12,6 +12,12 @@
  *
  * Mounting hardware with no connectivity of its own, a rail, a duct, an end
  * bracket, is no instance. It is drawn, and selecting it opens its part.
+ *
+ * Wires are not drawn at rest: a plate is read as its parts. A followed
+ * wire, or every wire on the followed node, is drawn where the build routed
+ * it, from the terminal it lands on through the ducts to its other end, so
+ * following a net on the plate shows the real wires that build it and the
+ * way each one runs, and picking one of them follows that wire alone.
  */
 const PFPanel = (() => {
   const {svg, activate, short, localName, CHANGES} = PFUI;
@@ -73,6 +79,11 @@ const PFPanel = (() => {
 
     const chosen = (kind, id) => ctx.selected.kind === kind && ctx.selected.id === id;
     const mounting = (id, what, record) => () => ctx.selectAspect({kind: "mounting", id, what, record, scope});
+    // The wires on the followed node, each the way the build routed it on
+    // the plate, and the ducts they run in, which stand forward with them.
+    const wires = sameSnapshot ? (arranged.estimates || [])
+      .filter(one => one.route?.length > 1 && ctx.highlight.connections.has(one.conductor)) : [];
+    const ductsOnTrace = new Set(wires.flatMap(one => one.ducts || []));
 
     // The plate, with its size written along its top edge.
     if (arranged.panel) {
@@ -89,7 +100,8 @@ const PFPanel = (() => {
       const [x0, x1] = [Math.min(duct.from[0], duct.to[0]), Math.max(duct.from[0], duct.to[0])];
       const [y0, y1] = [Math.min(duct.from[1], duct.to[1]), Math.max(duct.from[1], duct.to[1])];
       const box = horizontal ? [x0, y0 - half, x1 - x0, duct.width] : [x0 - half, y0, duct.width, y1 - y0];
-      const group = svg("g", {"data-duct": id, class: `panel-duct-group ${chosen("mounting", `duct:${id}`) ? "selected" : ""}`});
+      const group = svg("g", {"data-duct": id, class: `panel-duct-group ${chosen("mounting", `duct:${id}`) ? "selected" : ""} ` +
+        `${ductsOnTrace.has(id) ? "on-trace" : ""}`});
       const rect = svg("rect", {x: X(box[0]), y: Y(box[1]), width: box[2] * SCALE, height: box[3] * SCALE, class: "panel-duct"});
       group.appendChild(rect);
       // A slot every 12.5 mm along each wall, as a slotted duct is cut.
@@ -227,12 +239,54 @@ const PFPanel = (() => {
       canvas.appendChild(group);
     }
 
+    // A followed wire over the parts it joins: in its insulation colour,
+    // from the terminal it lands on, into the duct, along it and out to the
+    // other end, bending on the radius a wire takes. Its designator and the
+    // length it covers sit on its longest run.
+    const labelled = [];
+    for (const one of wires) {
+      const id = one.conductor, points = one.route.map(([x, y]) => ({x: X(x), y: Y(y)}));
+      const d = PFUI.roundedPath(points, 3 * SCALE);
+      const group = svg("g", {"data-wire": id, class: "panel-wire-group on-trace"});
+      group.appendChild(svg("path", {d, class: "panel-wire-casing"}));
+      PFSchematic.paintWire(group, d, `edge panel-wire highlight ${chosen("connections", id) ? "selected" : ""}`,
+        PF.edgeColour(merged, {connections: [id]}));
+      for (const end of [points[0], points.at(-1)])
+        group.appendChild(svg("circle", {cx: end.x, cy: end.y, r: 1.4 * SCALE, class: "panel-wire-end"}));
+      const longest = points.slice(1).map((p, n) => [points[n], p])
+        .sort(([a, b], [c, e]) => Math.hypot(e.x - c.x, e.y - c.y) - Math.hypot(b.x - a.x, b.y - a.y))[0];
+      // Wires running together share their longest run, so each label takes
+      // the first place along it that no other label has taken.
+      const along = t => ({x: longest[0].x + (longest[1].x - longest[0].x) * t, y: longest[0].y + (longest[1].y - longest[0].y) * t});
+      const mid = [.5, .3, .7, .2, .8, .4, .6].map(along)
+        .find(at => labelled.every(other => Math.hypot(other.x - at.x, other.y - at.y) > 80)) || along(.5);
+      labelled.push(mid);
+      const name = PF.connectionName(merged, id);
+      const upright = Math.abs(longest[1].y - longest[0].y) > Math.abs(longest[1].x - longest[0].x);
+      group.appendChild(svg("text", {x: mid.x, y: mid.y - 8, "text-anchor": "middle", class: "panel-wire-label",
+        ...(upright ? {transform: `rotate(-90 ${mid.x} ${mid.y})`} : {})}, `${name} · ${mmText(one.length)}`));
+      const hit = svg("path", {d, class: "edge-hit", "aria-label": `${name}, ${mmText(one.length)}`});
+      activate(hit, () => ctx.pick("connections", id));
+      group.appendChild(hit);
+      group.appendChild(svg("title", {}, `${name}\n${localName(one.from)} to ${localName(one.to)}, ${mmText(one.length)}` +
+        (one.ducts?.length ? `\nin duct ${one.ducts.join(", ")}` : "\nalong the rail")));
+      canvas.appendChild(group);
+    }
+
     // Each face: its outline and size, and what is on it, a part selectable
-    // as on the plate, a gland opening its part.
+    // as on the plate, a gland opening its part. A part on a face that is on
+    // the followed node or wire stands forward with the face it is on, and
+    // the rest of the face stands back: a wire to the door is not drawn on
+    // the plate, but where it goes is still shown.
+    const onTrace = path => sameSnapshot && [...ctx.highlight.ports].some(id => {
+      const port = traced?.ports.get(id);
+      return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
+    });
     const FACE_NAMES = {door: "Door", back: "Back wall", left: "Left wall", right: "Right wall", top: "Top", bottom: "Bottom"};
     for (const [name, face] of faces) {
       const [ox, oy] = faceAt.get(name);
-      const group = svg("g", {"data-face": name, class: "panel-face"});
+      const lit = new Set(face.items.filter(item => !item.part && merged.instances.has(item.id) && onTrace(item.id)).map(item => item.id));
+      const group = svg("g", {"data-face": name, class: `panel-face ${lit.size ? "on-trace" : ""}`});
       group.append(svg("rect", {x: X(ox), y: Y(oy), width: face.size[0] * SCALE, height: face.size[1] * SCALE,
         class: "panel-plate face-plate"}),
         svg("text", {x: X(ox + face.size[0] / 2), y: Y(oy) - 14, "text-anchor": "middle", class: "panel-dimension"},
@@ -245,19 +299,22 @@ const PFPanel = (() => {
         // A round front, a push button's ring, is drawn round.
         const rect = svg("rect", {...box, rx: item.round ? box.width / 2 : 0, "data-on-face": item.id,
           class: `box panel-part ${tint(item.part || instance?.aspects?.part)} ${item.nominal ? "unsized" : ""} ` +
-            (instance ? `${ctx.mark("instances", item.id)} ${chosen("instances", item.id) ? "selected" : ""}` : "")});
+            (instance ? `${ctx.mark("instances", item.id)} ${chosen("instances", item.id) ? "selected" : ""}` : "") +
+            (lit.has(item.id) ? " highlight" : "")});
         if (instance) activate(rect, () => ctx.pick("instances", item.id));
         else activate(rect, mounting(item.id, label, {kind: "item", id: item.id, part: item.part}));
         rect.setAttribute("aria-label", `${label} on the ${name}`);
-        group.append(rect, svg("title", {}, `${label}\non the ${name} at ${mmText(item.at[0])}, ${mmText(item.at[1])}` +
+        const held = svg("g", {class: lit.size && !lit.has(item.id) ? "off-trace" : ""});
+        group.appendChild(held);
+        held.append(rect, svg("title", {}, `${label}\non the ${name} at ${mmText(item.at[0])}, ${mmText(item.at[1])}` +
           `\n${mmText(item.width)} × ${mmText(item.height)}${item.nominal ? ", no outline stated" : ""}`));
-        caption(group, box, label, instance ? (instance.aspects?.part?.designation || instance.aspects?.part?.mpn || "") : "");
+        caption(held, box, label, instance ? (instance.aspects?.part?.designation || instance.aspects?.part?.mpn || "") : "");
       }
       canvas.appendChild(group);
     }
 
     ctx.finish(ticket, {view: "layout", provider: "panel", availability: capability.availability,
-      placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length),
+      placed: String(placed.length), rails: String(rails.length), ducts: String(ducts.length), wires: String(wires.length),
       faces: faces.map(([name]) => name).join(" ")});
     if (focusedPort) canvas.querySelector(`.pin-region[data-port-id="${CSS.escape(focusedPort)}"]`)?.focus({preventScroll: true});
   }

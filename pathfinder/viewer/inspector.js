@@ -1,9 +1,11 @@
 /* The sidebar: the selected thing, and only that.
  *
- * Three zones, always in this order and each at a fixed place and height:
- * Identity (who it is), Picture (what it looks like, where its type has a
- * physical view) and Tabs (Connections, Documentation, Findings, each drawn
- * only when it has something for this selection). Nothing sits between them.
+ * Three zones, always in this order: Identity (who it is), at a fixed height,
+ * so the zone under it starts at the same place for every selection; Tabs
+ * (Connections, Documentation, Findings, each drawn only when it has
+ * something for this selection); and at the foot Picture (what it looks
+ * like), only where its type has a physical view, as many have none.
+ * Nothing sits between them.
  *
  * Two tables, and no third, and which one a selection gets depends only on
  * what it is. A thing with ports, a component or a module, gets Port ·
@@ -101,6 +103,10 @@ const PFInspector = (() => {
   // A table whose rows may each be on one node. Clicking anywhere in such a
   // row highlights that node; the row, and every other row on the
   // highlighted node, is marked.
+  // Whether a row is on what is followed: on its node, or, where one wire
+  // is followed, that wire's row.
+  const onTrace = (ctx, net, connection) => ctx.highlight.kind === "connections"
+    ? !!connection && ctx.highlight.connections.has(connection) : ctx.highlight.nets.has(net);
   function table(columns, rows, className = "", ctx = null) {
     const node = el("table", undefined, `pin-table ${className}`), head = el("thead"), line = el("tr");
     for (const name of columns) { const cell = el("th", name); cell.scope = "col"; line.appendChild(cell); }
@@ -120,7 +126,7 @@ const PFInspector = (() => {
       if (ctx && row.net) {
         tr.dataset.net = row.net;
         tr.classList.add("net-row");
-        tr.classList.toggle("highlight", ctx.highlight.nets.has(row.net));
+        tr.classList.toggle("highlight", onTrace(ctx, row.net, row.attrs?.connection));
         PFUI.activate(tr, () => ctx.followNet(row.net));
         tr.removeAttribute("role");
       }
@@ -195,16 +201,6 @@ const PFInspector = (() => {
       return node;
     }));
   }
-  // A thing's type, where the project's libraries define it, opens that type
-  // in the Library view with one click.
-  function typeLink(ctx, record) {
-    const key = record?.type;
-    if (!key || !PFLibrary.known(key, ctx.merged)) return;
-    const line = $("identity").querySelector('[data-line="type"]');
-    const link = button(line.textContent || key, () => ctx.openLibrary(key), "link identity-type");
-    link.dataset.libraryOpen = key; link.title = `${key} in the Library`;
-    line.replaceChildren(link);
-  }
   // A module drawn on this Schematic opens or closes in place from its
   // name line too, as its box's toggle does.
   function frameToggle(ctx, record) {
@@ -245,13 +241,14 @@ const PFInspector = (() => {
     const faces = record ? facesOf(idx, record) : null, face = record ? faceOf(idx, record) : null;
     const available = path ? PF.views(idx, path).filter(view => !view.missing) : [];
     const chosen = face ? face.view : available[0] || null;
-    zone.hidden = !reserve;
-    // A type with no physical view keeps the zone's place and draws nothing.
+    // A type with no physical view draws no picture. Where its ports are in
+    // two domains it keeps the bar, whose tabs choose the table's face.
+    zone.hidden = !reserve || (!chosen && !faces);
     zone.classList.toggle("empty", !chosen);
     $("picture-fit").hidden = !chosen;
     const tabs = $("picture-tabs"), frame = $("picture-frame");
     tabs.replaceChildren(); frame.replaceChildren();
-    if (!reserve) { framing = {key: null, box: null, whole: null}; return; }
+    if (zone.hidden) { framing = {key: null, box: null, whole: null}; return; }
     for (const one of faces || []) {
       const choice = button(one.label, () => { faceChoice.set(path, one.id); render(ctx); }, "picture-tab");
       choice.setAttribute("role", "tab"); choice.dataset.face = one.id;
@@ -260,7 +257,7 @@ const PFInspector = (() => {
     }
     // A part in one domain still says which: its domain's tab, chosen, and
     // the other's, which cannot be.
-    const own = !faces && record?.kind === "component"
+    const own = chosen && !faces && record?.kind === "component"
       ? PF.DOMAINS.filter(domain => portsOf(idx, record).some(port => port.domain === domain)) : [];
     if (own.length === 1) for (const domain of PF.DOMAINS) {
       const choice = button(domainLabel(domain), null, "picture-tab");
@@ -303,11 +300,14 @@ const PFInspector = (() => {
       const scale = width / w, at = onFace(canvas, event.clientX, event.clientY);
       frameTo([at.x - (at.x - x) * scale, at.y - (at.y - y) * scale, width, h * scale]);
     }, {passive: false});
-    // A drag moves the face with the pointer. It becomes a drag only once
-    // the pointer has moved, so a click on a port stays a click.
+    // A drag moves the face with the pointer, with any button, as on the
+    // drawing. It becomes a drag only once the pointer has moved, so a
+    // click on a port stays a click.
+    frame.addEventListener("contextmenu", event => event.preventDefault());
     frame.addEventListener("pointerdown", event => {
       const canvas = frame.querySelector("svg");
-      if (event.button !== 0 || !canvas || !framing.box) return;
+      if (event.button > 2 || !canvas || !framing.box) return;
+      if (event.button === 1) event.preventDefault();
       const start = {x: event.clientX, y: event.clientY, box: [...framing.box], scale: canvas.getScreenCTM().a};
       let dragging = false;
       const move = moved => {
@@ -324,9 +324,9 @@ const PFInspector = (() => {
       frame.addEventListener("pointercancel", end, {once: true});
     });
     $("picture-fit").addEventListener("click", () => { if (framing.whole) frameTo([...framing.whole]); });
-    // The picture's height: its lower edge is dragged, and the height is kept
-    // for every selection after. The tabs keep room under it.
-    PFUI.sizeBy($("picture-edge"), {key: "pf-picture-height", property: "--picture-height", axis: "y",
+    // The picture's height: its upper edge is dragged, and the height is
+    // kept for every selection after. The tabs keep room over it.
+    PFUI.sizeBy($("picture-edge"), {key: "pf-picture-height", property: "--picture-height", axis: "y", sign: -1,
       size: () => $("picture").getBoundingClientRect().height,
       limits: () => [140, $("inspector").clientHeight - $("identity").offsetHeight - 160]});
   }
@@ -521,7 +521,6 @@ const PFInspector = (() => {
     const idx = ctx.merged, path = record.path, identityOf = PF.identity(record);
     identity({name: localName(path), type: identityOf.type, parent: record.parent, purpose: identityOf.purpose,
       attributes: attributeValues(record)});
-    typeLink(ctx, record);
     picture(ctx, record, true);
     const face = faceOf(idx, record), ports = face ? face.ports : portsOf(idx, record);
     const connections = !ports.length ? {} : {fill: panel => {
@@ -556,7 +555,14 @@ const PFInspector = (() => {
     const idx = ctx.merged, path = record.path, identityOf = PF.identity(record);
     identity({name: localName(path), type: identityOf.type, parent: record.parent, purpose: identityOf.purpose,
       attributes: facts(contents(idx, path), attributeValues(record))});
-    typeLink(ctx, record);
+    // An assembly says which kind it is, the kind its sheet's last call
+    // names (Cabinet, Harness, System): what the workshop builds it as.
+    const kind = record.aspects?.assembly?.kind;
+    if (kind) {
+      const tag = el("span", kind, "identity-kind");
+      tag.title = `An assembly of kind ${kind}`;
+      $("identity").querySelector('[data-line="name"]').appendChild(tag);
+    }
     frameToggle(ctx, record);
     picture(ctx, null, false);
     const declared = Object.entries(record.aspects?.["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
@@ -634,7 +640,6 @@ const PFInspector = (() => {
     const part = record.aspects?.part || {};
     identity({name: localName(path), type: facts("Cable", [part.manufacturer, part.mpn].filter(Boolean).join(" ")), parent: record.parent, purpose: PF.identity(record).purpose,
       attributes: attributeValues(record)});
-    typeLink(ctx, record);
     picture(ctx, null, false);
     const ids = [...(idx.cables.get(path) || [])].sort(byDesignator(idx));
     const connections = ids.length ? {fill: panel => panel.appendChild(table(CONNECTION_TABLE,
@@ -739,7 +744,7 @@ const PFInspector = (() => {
   // and which ports on the picture are.
   function refreshHighlight(ctx) {
     for (const row of document.querySelectorAll("#tab-panel tr[data-net]"))
-      row.classList.toggle("highlight", ctx.highlight.nets.has(row.dataset.net));
+      row.classList.toggle("highlight", onTrace(ctx, row.dataset.net, row.dataset.connection));
     const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
     for (const region of document.querySelectorAll("#picture .pin-region[data-port-id]"))
       region.classList.toggle("highlight", ctx.highlight.ports.has(region.dataset.portId) && !!traced);

@@ -486,7 +486,10 @@ const PFLayout = (() => {
       });
       group.append(...over);
       if (caption) {
-        const text = svg("text", {x: caption.x + caption.width / 2, y: caption.y + caption.height - 3,
+        // A harness is drawn as a jacket wider than a line: its name stands
+        // clear of it.
+        const clear = run.kind === "harness" ? 5 : 0;
+        const text = svg("text", {x: caption.x + caption.width / 2, y: caption.y + caption.height - 3 + clear,
           "text-anchor": "middle", class: "carrier-label"}, caption.text);
         text.addEventListener("click", () => pickRun(ctx, run));
         group.appendChild(text);

@@ -58,7 +58,7 @@ const PFSchematic = (() => {
 
   function renderDomainState(ctx) {
     const label = ctx.domains.size === 1 ? `${domainLabel([...ctx.domains][0])} schematic` : "Schematic";
-    PFUI.$("canvas").setAttribute("aria-label",`${label} of ${ctx.scope}`);
+    (ctx.canvas || PFUI.$("canvas")).setAttribute("aria-label",`${label} of ${ctx.scope}`);
   }
   // A conductor is one plain line in its insulation colour, striped where the
   // insulation is; one that states no colour is neutral grey and says so in
@@ -332,6 +332,10 @@ const PFSchematic = (() => {
       const length=Math.max(44,label?label.length*6+20:0);
       attached.set(edge.id,{edge,parent,pin,side,label,length}); attachedSockets.add(parent.id);
     }
+    // The side a tag stands on is the side its pin is drawn on, which a
+    // connector's face can turn after the tags were chosen: a tag always
+    // points out of its box, never across it.
+    const tagSide=item=>{ const now=fixed(item.pin.id); return now==='WEST' || now==='EAST' ? now : item.side; };
     const mates=new Map();
     for(const edge of edges) for(const [own,other] of [[edge.a,edge.b],[edge.b,edge.a]]) {
       if(!mates.has(own)) mates.set(own,[]);
@@ -446,7 +450,7 @@ const PFSchematic = (() => {
             layoutOptions:{"elk.port.side":side}}))});
       }
       for (const child of graph.children) for (const side of ['WEST','EAST']) {
-        const pins=[...attached.values()].filter(item=>item.pin.box===child.id && item.side===side);
+        const pins=[...attached.values()].filter(item=>item.pin.box===child.id && tagSide(item)===side);
         if (!pins.length) continue;
         const width=Math.max(...pins.map(item=>item.length+item.parent.name.length*6.5+18));
         // ELK ignores empty labels, even with explicit dimensions. This label
@@ -530,7 +534,8 @@ const PFSchematic = (() => {
       }
       const tops=new Map((probe?.children || []).map(child=>[child.id,child.y]));
       const layout=flatten(await inPieces(build(sides,tops)));
-      for (const {edge,parent,pin,side,label,length} of attached.values()) {
+      for (const item of attached.values()) {
+        const {edge,parent,pin,label,length}=item, side=tagSide(item);
         const node=layout.children.find(node=>node.id===pin.box), port=node.ports.find(port=>port.id===pin.id);
         const start={x:node.x+port.x+3,y:node.y+port.y+3};
         const end={x:start.x+(side==='WEST'?-length:length),y:start.y};
@@ -652,7 +657,9 @@ const PFSchematic = (() => {
           return port && PF.within(port.instance,box.instance.path) && active.has(port.domain) && (!boundaryNets || boundaryNets.has(port.net));
         }).length : 0;
       }
-      const canvas=PFUI.$("canvas"); canvas.replaceChildren();
+      // A sheet is drawn on the page's drawing, or on the canvas the
+      // caller hands it: a module's sheet shown beside the tree.
+      const canvas=ctx.canvas || PFUI.$("canvas"); canvas.replaceChildren();
       // Frames first: a module drawn open stands behind its children, and
       // so does a function, its name and its doc at the top.
       const framesById=new Map((projection.frames || []).map(frame=>[frame.id,frame]));
@@ -691,7 +698,7 @@ const PFSchematic = (() => {
       const carrying = edge => edge.connections.some(id=>ctx.highlight.connections.has(id)) ||
         edge.nets.some(id=>ctx.highlight.nets.has(id));
       // A line is one connection, or one net where nothing is built: a click
-      // selects that, and highlights its node.
+      // selects that, and follows the wire it is, else its node.
       const pickEdge = edge => edge.connections.length ? ctx.pick("connections", edge.connections[0]) : ctx.pick("nets", edge.nets[0]);
       const chosen = edge => (ctx.selected.kind==="connections" && edge.connections.includes(ctx.selected.id)) ||
         (ctx.selected.kind==="nets" && !edge.connections.length && edge.nets.includes(ctx.selected.id));
@@ -799,9 +806,10 @@ const PFSchematic = (() => {
         const rect=box.junction ? null : svg("rect",{width:placed.width,height:frameHeight,rx:0,class:`box ${symbol?"symbol-frame":box.instance?.aspects?.assembly?"assembly":""} ${box.boundary?"boundary":""} ${mark("instances",path)} ${count&&!symbol?"highlight":""} ${selected.kind==="instances"&&selected.id===path&&(box.boundary?selected.boundary===box.id:!selected.boundary)?"selected":""}`});
         if(rect && path){ activate(rect,()=>ctx.pick("instances",path)); rect.setAttribute("aria-label",`${path} · ${box.boundary?`${box.field} connections to parent`:box.identity.type}`); }
         if(rect) group.appendChild(rect);
-        // Any module but a library's leaf can be drawn open in place.
-        if (box.instance?.kind==="module" && !box.boundary && !PF.fromLibrary(box.instance))
-          group.appendChild(toggle(ctx,path,false,placed.width-26,8));
+        // Any module but a library's leaf can be drawn open in place. Its
+        // control goes on last, over the head band a highlight fills.
+        const opener = box.instance?.kind==="module" && !box.boundary && !PF.fromLibrary(box.instance)
+          ? toggle(ctx,path,false,placed.width-26,8) : null;
         // Pins of one node share their spine, so a followed or changed link
         // is drawn over the quiet ones rather than under them.
         // How far into the box a pin's label reaches, which is where its
@@ -868,7 +876,7 @@ const PFSchematic = (() => {
             dot.appendChild(svg("title",{},`${localName(path)}${box.identity?.type ? " · "+box.identity.type : ""}`)); }
           group.appendChild(dot);
         }
-        if (box.cable) { drawCable(box,placed,group); canvas.appendChild(group); continue; }
+        if (box.cable) { drawCable(box,placed,group); if (opener) group.appendChild(opener); canvas.appendChild(group); continue; }
         for(const p of placed.ports || []) {
           if (!shows(sockets.get(p.id))) continue;
           const socket=sockets.get(p.id), active=socket.nets.some(n=>ctx.highlight.nets.has(n));
@@ -906,6 +914,7 @@ const PFSchematic = (() => {
           } else if(!box.junction)
             group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+7,"text-anchor":east?"end":"start",class:`socket-label ${active?"highlight":""}`},labelOf(socket)));
         }
+        if (opener) group.appendChild(opener);
         canvas.appendChild(group);
       }
       // A cable's rows: each conductor runs straight through its row, in its

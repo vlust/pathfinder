@@ -26,15 +26,18 @@
   renderTheme();
   let design = JSON.parse($("design").textContent);
   const previous = JSON.parse($("previous").textContent);
+  // The sheets the design was written in, by module type, for Source.
+  let sources = JSON.parse($("sources").textContent) || {};
   let current, old, merged, changes, affected;
   let scope = design.root, selected = NOTHING;
   let drawingSnapshot = null;
   const drawingIndex = () => drawingSnapshot === "previous" && old ? old : merged;
   const expanded = new Set([design.root]);
   // The view is the question being asked. Schematic answers it in one domain
-  // at a time; Layout draws both, because there they share the space.
-  const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", validation:"Validation", library:"Library"};
-  const reportProviders = {bom:PFBom, validation:PFValidation, library:PFLibrary};
+  // at a time; Layout draws both, because there they share the space; Source
+  // is the sheet it was all written in.
+  const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", source: "Source", validation:"Validation"};
+  const reportProviders = {bom:PFBom, source:PFSource, validation:PFValidation};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
   let view = "schematic", lastDrawing = "schematic", domain = "electrical";
@@ -46,7 +49,7 @@
     const key=JSON.stringify([path,name]);
     if (!reports.has(key)) reports.set(key, name==="validation"
       ? {sort:"outcome",outcome:"all",descending:false,expanded:null,retained:null,top:0,left:0}
-      : name==="library" ? {selected:null,top:0,left:0}
+      : name==="source" ? {top:0,left:0}
       : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
     return reports.get(key);
   }
@@ -72,13 +75,15 @@
   // each keeps its own place on the paper.
   const viewportKey = () => `${scope}|${view}|${view === "schematic" ? shownDomain() : ""}|${drawingSnapshot || "current"}`;
   let shownViewport = null;
-  // Following a node is the viewer's one highlight: it marks the
-  // node on every sheet at once. Hardware is selected, which changes
-  // what the panel describes; a selection highlights only where it is on one
-  // node (a wire, a terminal), and a part on several leaves the
-  // highlight to the reader, so a drawing never lights up on its own.
+  // Following is the viewer's one highlight: it marks a node, or one wire
+  // on its own, on every sheet at once. Hardware is selected, which changes
+  // what the panel describes; picking a wire follows that wire, a terminal
+  // or a part on one node follows the node, and a part on several leaves
+  // the highlight to the reader, so a drawing never lights up on its own.
   let highlightNets = new Set(), highlightPorts = new Set(), highlightConnections = new Set();
-  let highlightInstances = new Set(), followed = null;
+  // What is followed is a node, named by one of its nets, or one conductor
+  // on its own, named by its id.
+  let highlightInstances = new Set(), followed = null, followedKind = "nets";
   let highlightSnapshot = "current", generation = 0, zoom = 1, shownZoom = 1, settleZoom, lastLayout, lastProjection;
   const MIN_ZOOM = .1, MAX_ZOOM = 4, PAN_THRESHOLD = 4, SIDEBAR_MIN = 280;
   // Opening a sheet fits it, but not below the size at which its lettering can
@@ -130,11 +135,15 @@
     renderDetail(); renderCanvas();
   }
   const drawnOpen = path => PF.drawnOpen(drawingIndex(), path, opened);
-  // Close all: every module below the sheet is closed, the ones inside a
-  // closed module too, so opening one again shows it with nothing open.
-  function closeAll() {
-    for (const path of drawingIndex().instances.keys())
-      if (path.startsWith(`${scope}/`) && drawnOpen(path)) opened.set(path, false);
+  // The modules standing on this sheet that can be drawn open in place:
+  // the scope's own, not those inside them.
+  const sheetModules = () => drawingIndex().design.instances.filter(one => one.parent === scope &&
+    one.kind === "module" && !PF.fromLibrary(one));
+  // Collapse all closes every module on the sheet, and expand all opens
+  // each; what is open inside one is left as the reader left it, so
+  // opening it again shows it as it was.
+  function drawAll(open) {
+    for (const one of sheetModules()) if (drawnOpen(one.path) !== open) opened.set(one.path, open);
     lastProjection = null;
     renderDetail(); renderCanvas();
   }
@@ -154,12 +163,13 @@
     get domain() { return shownDomain(); },
     get view() { return view; },
     get freshness() { return freshness; },
+    get sources() { return sources; },
     get lastDrawing() { return lastDrawing; },
     get highlight() { return {nets: highlightNets, ports: highlightPorts, connections: highlightConnections,
-      instances: highlightInstances, followed, snapshot: highlightSnapshot}; },
+      instances: highlightInstances, followed, kind: followedKind, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, snapshotFor,
-    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, drawnOpen, openLibrary,
+    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, drawnOpen,
     reportState, updateReport, selectFinding,
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
@@ -218,19 +228,61 @@
     return selected.kind === "instances" ? selected.id : record?.instance || record?.owner ||
       merged.ports.get(record?.ports?.[0])?.instance;
   }
+  // A module's sheet, shown beside the tree while its row is pointed at, as
+  // the drawing would draw it opened: what is inside is seen before going
+  // in. It is drawn after a short rest, so sweeping past rows draws nothing.
+  const PREVIEW_MS = 350;
+  let previewTimer = null, previewTicket = 0;
+  function showPreview(path, row) {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => drawPreview(path, row), PREVIEW_MS);
+  }
+  function hidePreview() {
+    clearTimeout(previewTimer); previewTicket++;
+    $("tree-preview").hidden = true;
+  }
+  async function drawPreview(path, row) {
+    const ticket = ++previewTicket, idx = drawingIndex(), card = $("tree-preview"), canvas = $("tree-preview-canvas");
+    const has = PF.instanceDomains(idx, path);
+    if (!has.length || !row.isConnected) return;
+    const shown = has.includes(shownDomain()) ? shownDomain() : has[0];
+    card.querySelector(".tree-preview-head").textContent = localName(path);
+    canvas.replaceChildren(); canvas.removeAttribute("viewBox");
+    const at = row.getBoundingClientRect(), tree = $("browser").getBoundingClientRect();
+    Object.assign(card.style, {left: `${tree.right + 8}px`, top: `${Math.max(8, Math.min(at.top - 8, innerHeight - 316))}px`});
+    card.hidden = false;
+    const quiet = {nets: new Set(), ports: new Set(), connections: new Set(), instances: new Set(), followed: null, kind: "nets", snapshot: "current"};
+    await PFSchematic.render({
+      merged: idx, current, old, changes, scope: path, domain: shown, domains: new Set([shown]), selected: NOTHING, highlight: quiet,
+      mark, stateOf, edgeState, netLabel: id => PF.netName(idx, id, path), canvas,
+      projection: () => PF.projectSchematic(idx, path, shown, opened),
+      pick() {}, select() {}, toggleFrame() {}, finish() {},
+      // Drawn small, a line keeps at least a pixel on screen.
+      setLayout(size) {
+        canvas.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
+        const scale = Math.min(canvas.clientWidth / size.width, canvas.clientHeight / size.height) || 1;
+        canvas.style.setProperty("--hairline", `${Math.max(1, 1 / scale)}px`);
+      },
+      stale: one => one !== previewTicket,
+    }, ticket);
+  }
+  // The browser: the design's modules as an outline, dropped from the
+  // breadcrumb. It holds modules and nothing else, a part is found in the
+  // drawing or by the search at its head, and choosing a module opens its
+  // sheet. A module that is an assembly says its kind at the row's end.
   function renderTree() {
+    hidePreview();
     const viewport = $("tree-scroll"), scroll = viewport.scrollTop;
     const focused = $("instances").contains(document.activeElement) ? document.activeElement : null;
     const focusPath = focused?.dataset.treePath, focusAction = focused?.dataset.treeAction;
     const children = new Map();
     for (const i of merged.design.instances) {
+      if (i.kind !== "module") continue;
       if (!children.has(i.parent)) children.set(i.parent, []);
       children.get(i.parent).push(i);
     }
     function branch(instance) {
       const item = el("li"), name = instance.path.split("/").at(-1);
-      // The tree is the design's instances and nothing about the selection,
-      // the trace or where the drawing is.
       const row = el("div", undefined, "tree-row");
       row.dataset.path = instance.path;
       function control(text, action, className, actionName, label) {
@@ -239,14 +291,22 @@
         node.setAttribute("aria-label", label); node.title = label;
         return node;
       }
-      const choose = control(undefined, () => pick("instances", instance.path),
-        `tree-select ${instance.aspects?.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select", `Select ${instance.path}`);
-      choose.dataset.instance = instance.path;
-      // A double click on a module enters it; one from a library is a leaf,
-      // with nothing under it in the tree.
+      // A module from a library is a leaf: it has no sheet of its own to
+      // open, and nothing under it in the browser.
       const leaf = PF.fromLibrary(instance);
-      if (instance.kind === "module" && !leaf) choose.addEventListener("dblclick", () => enter(instance.path));
-      choose.append(el("span", name, "tree-name"), badge("instances", instance.path));
+      const choose = control(undefined, () => { if (leaf) return; closeBrowser(); enter(instance.path); },
+        `tree-select ${instance.aspects?.assembly ? "assembly" : ""} ${mark("instances",instance.path)}`, "select",
+        leaf ? `${instance.path}, from a library` : `Open ${instance.path}`);
+      choose.dataset.instance = instance.path;
+      if (leaf) choose.disabled = true;
+      // The open sheet is the one row the browser marks: where the drawing is.
+      if (instance.path === scope) choose.setAttribute("aria-current", "location");
+      if (!leaf) {
+        row.addEventListener("pointerenter", () => showPreview(instance.path, row));
+        row.addEventListener("pointerleave", hidePreview);
+      }
+      const kind = instance.aspects?.assembly?.kind;
+      choose.append(el("span", name, "tree-name"), badge("instances", instance.path), ...(kind ? [el("span", kind, "tree-kind")] : []));
       const descendants = leaf ? [] : (children.get(instance.path) || []).map(branch).filter(Boolean);
       if (descendants.length) {
         const isExpanded = expanded.has(instance.path);
@@ -276,19 +336,68 @@
     }
     const crumb = []; let at = merged.instances.get(scope);
     while (at) { crumb.unshift(at); at = merged.instances.get(at.parent); }
-    $("breadcrumb").replaceChildren(...crumb.flatMap((i,n) => {
-      const part = button(i.path.split("/").at(-1), () => enter(i.path));
-      part.title = i.path;
+    $("crumbs").replaceChildren(...crumb.flatMap((i,n) => {
+      const part = el("span", i.path.split("/").at(-1), "crumb");
       if (i.path === scope) part.setAttribute("aria-current", "location");
-      return [ ...(n ? [el("span","/")] : []), part ];
+      return [ ...(n ? [el("span","›","crumb-gap")] : []), part ];
     }));
+    $("scope-button").title = `${scope}: browse the design's modules`;
+    keepCrumbEnd();
   }
+  // Opening the browser shows where the drawing is: the branches above the
+  // open sheet are expanded, and its row is in view. The search at its head
+  // takes the keys at once.
+  let hovered = false, leaving;
+  function openBrowser() {
+    if ($("search").value) { $("search").value = ""; renderSearch(); }
+    for (let at = merged.instances.get(scope)?.parent; at; at = merged.instances.get(at)?.parent) expanded.add(at);
+    renderTree();
+    const anchor = $("breadcrumb").getBoundingClientRect(), card = $("browser");
+    Object.assign(card.style, {left: `${Math.max(8, anchor.left)}px`, top: `${anchor.bottom + 6}px`});
+    card.hidden = false; $("scope-button").setAttribute("aria-expanded", "true");
+    $("instances").querySelector("[aria-current=location]")?.scrollIntoView({block: "nearest"});
+    $("search").focus({preventScroll: true});
+  }
+  function closeBrowser() {
+    hovered = false; clearTimeout(leaving);
+    if ($("browser").hidden) return;
+    hidePreview();
+    $("browser").hidden = true; $("scope-button").setAttribute("aria-expanded", "false");
+  }
+  // Pointing at the breadcrumb opens the browser, and it goes again when the
+  // pointer leaves both, unless a search is under way; a press keeps it open
+  // until a second press, Escape, or a press elsewhere.
+  $("scope-button").addEventListener("click", () => {
+    if (hovered) { hovered = false; return; }
+    $("browser").hidden ? openBrowser() : closeBrowser();
+  });
+  const stay = () => clearTimeout(leaving);
+  const leave = () => {
+    stay();
+    if (hovered) leaving = setTimeout(() => { if (hovered && !$("search").value.trim()) { hovered = false; closeBrowser(); } }, 250);
+  };
+  $("breadcrumb").addEventListener("pointerenter", event => {
+    stay();
+    if (event.pointerType === "mouse" && $("browser").hidden) { openBrowser(); hovered = true; }
+  });
+  for (const id of ["breadcrumb", "browser"]) $(id).addEventListener("pointerleave", leave);
+  $("browser").addEventListener("pointerenter", stay);
+  $("search").addEventListener("input", () => { hovered = false; });
+  // A press anywhere else puts it away.
+  document.addEventListener("pointerdown", event => {
+    if (!$("browser").hidden && !$("browser").contains(event.target) && !$("breadcrumb").contains(event.target)) closeBrowser();
+  }, true);
+  // Where the breadcrumb is too long for its room, its end, the sheet that
+  // is open, is what stays in view.
+  const keepCrumbEnd = () => { $("crumbs").scrollLeft = $("crumbs").scrollWidth; };
+  window.addEventListener("resize", () => { keepCrumbEnd(); closeBrowser(); });
   function renderSearch() {
     const matches = PF.search(merged, $("search").value);
+    $("tree-scroll").hidden = !!$("search").value.trim();
     $("results").replaceChildren(...matches.slice(0,100).map(({kind,id}) => {
       const item = el("li");
       const record = merged[kind].get(id);
-      const result = button(undefined, () => pick(kind,id), "search-result");
+      const result = button(undefined, () => { closeBrowser(); pick(kind,id); }, "search-result");
       result.dataset.resultId = id; result.dataset.resultKind = kind; result.title = id;
       const name = kind === "instances" ? id.split("/").at(-1) : kind === "connections" ? PF.connectionName(merged, id)
         : PF.netName(merged, id);
@@ -301,7 +410,7 @@
   // The drawing at rest: nothing followed, nothing standing back.
   function resetTrace() {
     highlightNets = new Set(); highlightPorts = new Set(); highlightConnections = new Set();
-    highlightInstances = new Set(); followed = null;
+    highlightInstances = new Set(); followed = null; followedKind = "nets";
   }
   // Following a node: everything it reaches, wherever it goes, and every
   // connection that builds one of its nets. Which hardware is on it is
@@ -320,15 +429,42 @@
     const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
     for (const id of highlightPorts) reach(idx.ports.get(id)?.instance);
     for (const id of highlightConnections) reach(idx.conductors.get(id)?.cable);
-    followed = highlightNets.size ? nets[0] || null : null;
+    followed = highlightNets.size ? nets[0] || null : null; followedKind = "nets";
   }
+  // Following one conductor: the wire alone, the ports it lands on and the
+  // hardware they are on, not everything else on its node. A wire is
+  // followed where the reader picks the wire itself; a port or a net
+  // follows the node.
+  const isWire = (idx, id) => idx.conductors.get(id)?.by === "conductor";
+  function conductorHighlight(idx, id) {
+    highlightSnapshot = idx === old ? "previous" : "current";
+    const one = idx.conductors.get(id);
+    highlightNets = new Set(); highlightConnections = new Set([id]); highlightInstances = new Set();
+    highlightPorts = new Set(["a", "b"].flatMap(end => one[end]?.lands || []));
+    const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
+    for (const port of highlightPorts) reach(idx.ports.get(port)?.instance);
+    reach(one.cable);
+    followed = id; followedKind = "connections";
+  }
+  // What a pick follows: the wire picked, else the one node the thing is on.
+  // Nothing is followed for a thing on several nodes, or on none.
+  function follow(idx, kind, id, net = null) {
+    if (kind === "connections" && isWire(idx, id)) { conductorHighlight(idx, id); return true; }
+    const nets = net ? [net] : nodeOf(idx, kind, id);
+    if (nets) nodeHighlight(idx, nets);
+    return !!nets;
+  }
+  // The followed thing by name: a node by its net, a wire by its designator
+  // and colour.
+  const followedLabel = () => followedKind === "connections" ? PF.connectionLabel(merged, followed) : netLabel(followed);
   // A selection names one thing, and changes what the sidebar shows and
   // which thing the drawing marks. It never moves the drawing: the scope,
   // the view and the domain stay as they are. A link in a table row selects
   // this way, and carries the row's node with it: that node is
   // highlighted, so its row is marked in the table the selection opens.
   function select(kind, id, net = null) {
-    if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
+    if (kind === "connections" && isWire(snapshotFor(kind, id), id)) { follow(snapshotFor(kind, id), kind, id); renderTrace(); }
+    else if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
     selected = {kind, id};
     renderDetail(); renderCanvas();
   }
@@ -347,10 +483,10 @@
   // its node when it is on exactly one. On several, the highlight is
   // left as it was: the reader picks one from the Connections table.
   function pick(kind, id) {
-    const idx = snapshotFor(kind, id), nets = nodeOf(idx, kind, id);
-    if (nets) { nodeHighlight(idx, nets); renderTrace(); }
+    const followsIt = follow(snapshotFor(kind, id), kind, id);
+    if (followsIt) renderTrace();
     selected = {kind, id};
-    renderDetail(); if (nets) PFInspector.refreshHighlight(ctx); renderCanvas();
+    renderDetail(); if (followsIt) PFInspector.refreshHighlight(ctx); renderCanvas();
   }
   // Mounting hardware: a part of the layout with no instance of its own.
   function selectAspect(selection) {
@@ -382,17 +518,12 @@
     nodeHighlight(snapshotFor("nets", id), [id]);
     PFInspector.refreshHighlight(ctx); renderTrace(); renderCanvas();
   }
-  // A type in the Library view, from a part that is one.
-  function openLibrary(key) {
-    reportState(scope, "library").selected = key;
-    if (view === "library") renderCanvas(); else setView("library");
-  }
   function enter(path) {
-    // A module from a library is a leaf: it is opened in the Library view.
+    // A module from a library is a leaf, with no sheet of its own to open.
     if (PF.fromLibrary(merged.instances.get(path))) return;
     rememberViewport();drawingSnapshot=null;lastProjection=null;
     scope = path; selected = NOTHING;
-    if (view === "layout" && !offered("layout")) view = lastDrawing = "schematic";
+    if (!offered(view)) view = lastDrawing = "schematic";
     renderTree(); renderViewChoice(); renderDetail(); renderCanvas();
   }
   // Changing the view changes the question, never the answer already found: the
@@ -563,35 +694,53 @@
   // in this scope, how fresh the build is, and the theme.
   function renderBottomBar() {
     $("followed").hidden = !followed;
-    if (followed) $("followed-name").textContent = netLabel(followed) +
+    if (followed) $("followed-name").textContent = followedLabel() +
       (highlightSnapshot === "previous" ? " (previous build)" : "");
     const verdict = PF.verdict(PF.findings(current, scope));
     $("count-fail").textContent = `${verdict.fail} failed`;
     $("count-insufficient").textContent = `${verdict.insufficient} insufficient`;
     // A count is coloured only when it needs attention.
     $("count-fail").dataset.count = verdict.fail; $("count-insufficient").dataset.count = verdict.insufficient;
-    $("freshness").textContent = {offline: "Offline", checking: "Live", ready: "Live", building: "Building",
-      failed: "Build failed", unavailable: "Live paused", unknown: "Live"}[freshness.state] || "Live";
+    // Whether what is shown is the latest build of the sheets, in words: a
+    // page opened from a file shows the build it was written with; one
+    // served by `pf watch` follows the sheets as they are saved.
+    const [said, meaning] = {
+      offline: ["Saved build", "Opened from a file: this is the build the page was written with, and it does not update"],
+      checking: ["Connecting", "Asking the build server for the latest build"],
+      ready: ["Up to date", "Watching the sheets: the drawing updates when they are saved and build"],
+      unknown: ["Up to date", "Watching the sheets: the drawing updates when they are saved and build"],
+      building: ["Building", "The sheets changed and are building; the drawing updates when they are built"],
+      failed: ["Build failed", `The last change did not build; this is the build before it${freshness.error ? `\n${freshness.error}` : ""}`],
+      unavailable: ["Not watching", "The build server is not answering: this is the last build the page read"],
+    }[freshness.state] || ["Up to date", ""];
+    $("freshness").textContent = said; $("freshness").title = meaning;
     $("freshness").dataset.state = freshness.state;
   }
   // A view is offered where clicking it shows something: Layout only where
-  // the scope has a layout to draw.
+  // the scope has a layout to draw, Source only where its sheet was kept.
   function offered(name, path = scope) {
+    if (name === "source") return PFSource.available(ctx, path);
     return name !== "layout" || PFLayout.capability(ctx, path).provider !== "none";
   }
   function renderViewChoice() {
     const focused = document.activeElement;
     const restore = focused?.dataset?.viewChoice || focused?.dataset?.domainChoice;
-    $("view-choices").replaceChildren(...Object.entries(VIEWS).filter(([name]) => offered(name)).map(([name,label]) => {
-      const choice = button(label, () => setView(name), "toolbar-choice");
+    // Every view is always there, in the same place: one this scope has
+    // nothing for, a part with no layout, is greyed out and says why.
+    const WHY = {layout: "Nothing here is laid out: no cabinet, harness or board", source: "This build kept no source for this sheet"};
+    $("view-choices").replaceChildren(...Object.entries(VIEWS).map(([name,label]) => {
+      const choice = button(label, () => setView(name), "view-tab");
       choice.dataset.viewChoice = name; choice.dataset.label = label;
+      choice.disabled = !offered(name);
+      if (choice.disabled) choice.title = WHY[name] || `${label} is not offered here`;
       choice.setAttribute("aria-pressed", String(view === name));
       return choice;
     }));
     // Always there in Schematic, so the reader sees which domain a sheet
     // is in; a domain the scope has nothing of cannot be chosen. Outside
     // Schematic its place stays, empty, so no control in the toolbar moves
-    // when the view changes; zoom keeps its place the same way.
+    // when the view changes; the frames and zoom keep their places the same
+    // way.
     const has = scopeDomains();
     $("domain-choices").hidden = false;
     $("domain-choices").classList.toggle("idle", view !== "schematic");
@@ -608,10 +757,13 @@
     if (restore) document.querySelector(
       `[data-view-choice="${restore}"],[data-domain-choice="${restore}"]`)?.focus({preventScroll:true});
     $("zoom").classList.toggle("idle", isReportView());
-    // Close all keeps its place beside zoom; it can be pressed while the
-    // sheet shows a module open.
+    // Collapse and expand all keep their places beside zoom; each can be
+    // pressed while it would change what the sheet draws.
     $("frames").classList.toggle("idle", view !== "schematic");
-    $("close-all").disabled = view !== "schematic" || !viewProjection().frames?.some(frame => !frame.function);
+    const modules = view === "schematic" ? sheetModules() : [];
+    $("collapse-all").disabled = !modules.some(one => drawnOpen(one.path));
+    $("expand-all").disabled = !modules.some(one => !drawnOpen(one.path));
+    keepCrumbEnd();
   }
   async function renderCanvas() {
     const ticket = ++generation;
@@ -632,6 +784,7 @@
     if (isReportView()) Object.assign(reportState(), {top:$("report").scrollTop,left:$("report").scrollLeft});
   });
   $("search").addEventListener("input",renderSearch);
+  $("tree-scroll").addEventListener("scroll", hidePreview, {passive: true});
   // Stopping following changes nothing else.
   function stopFollowing() {
     if (!followed) return;
@@ -644,7 +797,7 @@
   // The trace table: every port on the followed node, the only place
   // the trace is listed, as a port table. A port's name selects its part.
   function renderTrace() {
-    $("trace-name").textContent = followed ? netLabel(followed) : "";
+    $("trace-name").textContent = followed ? followedLabel() : "";
     $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...highlightPorts]));
   }
   // The sidebar's width: its left edge is dragged. At its narrowest a
@@ -652,7 +805,7 @@
   // drawing keeps the room the grid gives it.
   PFUI.sizeBy($("sidebar-edge"), {key: "pf-sidebar-width", property: "--sidebar-width", axis: "x", sign: -1,
     size: () => $("inspector").getBoundingClientRect().width,
-    limits: () => [SIDEBAR_MIN, window.innerWidth - $("instances").closest(".tree").getBoundingClientRect().width - 320]});
+    limits: () => [SIDEBAR_MIN, window.innerWidth - 320]});
   $("trace-open").addEventListener("click", () => { renderTrace(); $("trace").show(); });
   $("trace-close").addEventListener("click", () => $("trace").close());
   // A count opens Validation.
@@ -660,11 +813,13 @@
   $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
   $("zoom-out").addEventListener("click",()=>zoomTo(shownZoom/1.25));
   $("fit").addEventListener("click",() => fitToView());
-  $("close-all").addEventListener("click", closeAll);
-  // The drawing is browsed the way any graphical canvas is: the wheel zooms
-  // about the pointer, and a right drag pans, so a large sheet never needs a
-  // scrollbar and the left button stays free to select. Scrollbars stay
-  // available for anyone who prefers them.
+  $("collapse-all").addEventListener("click", () => drawAll(false));
+  $("expand-all").addEventListener("click", () => drawAll(true));
+  // The drawing is browsed the way any graphical canvas is, and the way the
+  // sidebar's picture is: the wheel zooms about the pointer, and a drag with
+  // any button pans, so a large sheet never needs a scrollbar. A press that
+  // does not move is a click, and selects. Scrollbars stay available for
+  // anyone who prefers them.
   const stage = $("components");
   stage.addEventListener("wheel",event=>{
     if (!lastLayout || !event.deltaY) return;
@@ -744,7 +899,13 @@
   document.addEventListener("keydown", event => {
     // A key pressed between two clicks makes them two clicks.
     lastRelease = null;
+    // Esc puts the browser away first, from its search too.
+    if (event.key === "Escape" && !$("browser").hidden) { closeBrowser(); $("scope-button").focus(); return; }
     if (event.key === "Escape" && !event.target.matches?.("input,select,textarea")) stopFollowing();
+    // A slash opens the browser on its search, as in most editors.
+    if (event.key === "/" && !event.target.matches?.("input,select,textarea") && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault(); openBrowser();
+    }
   });
   // A double click on a module or an assembly, anything drawn with
   // data-open, enters it. The pair of clicks is recognised here rather than
@@ -782,12 +943,15 @@
   stage.addEventListener("click", event => {
     if (event.button === 0 && (event.target === stage || event.target === $("canvas"))) clearSelection();
   });
-  // Panning starts past a small threshold, so a right click that never moves
-  // stays a click rather than a nudge of the sheet.
-  let pan = null;
+  // Panning starts past a small threshold, so a press that never moves
+  // stays a click rather than a nudge of the sheet; the click that ends a
+  // pan selects nothing.
+  let pan = null, panned = false;
   stage.addEventListener("contextmenu",event=>event.preventDefault());
   stage.addEventListener("pointerdown",event=>{
-    if (event.button !== 2 || event.pointerType === "touch") return;
+    panned = false;
+    if (event.button > 2 || event.pointerType === "touch") return;
+    if (event.button === 1) event.preventDefault();
     pan = {id:event.pointerId,x:event.clientX,y:event.clientY,left:stage.scrollLeft,top:stage.scrollTop,moving:false};
   });
   stage.addEventListener("pointermove",event=>{
@@ -795,16 +959,20 @@
     const dx = event.clientX-pan.x, dy = event.clientY-pan.y;
     if (!pan.moving) {
       if (Math.hypot(dx,dy) < PAN_THRESHOLD) return;
-      pan.moving = true; stage.classList.add("panning");
+      pan.moving = true; stage.classList.add("panning"); lastRelease = null;
       try { stage.setPointerCapture(pan.id); } catch (_) { /* The pointer may already be gone. */ }
     }
     stage.scrollLeft = pan.left-dx; stage.scrollTop = pan.top-dy;
   });
   function endPan(event) {
     if (!pan || (event && event.pointerId !== pan.id)) return;
-    if (pan.moving) stage.classList.remove("panning");
+    if (pan.moving) { stage.classList.remove("panning"); panned = true; }
     pan = null;
   }
+  stage.addEventListener("click", event => {
+    if (!panned) return;
+    panned = false; event.stopImmediatePropagation(); event.preventDefault();
+  }, true);
   stage.addEventListener("pointerup",endPan);
   stage.addEventListener("pointercancel",endPan);
   function setFreshness(next) {
@@ -843,6 +1011,10 @@
         }
         const fingerprint=PF.stable(next);
         if(fingerprint!==content && (!after || after.state==="ready")) {
+          try {
+            const read=await fetch(new URL("sources.json",location.href),{cache:"no-store"});
+            if(read.ok) sources=await read.json();
+          } catch(_) { /* The sheets shown stay those of the last build read. */ }
           design=next;content=fingerprint;rememberViewport();refreshIndex();renderTree();renderSearch();
           resetTrace();renderDetail();renderCanvas();
         }

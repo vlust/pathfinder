@@ -20,7 +20,7 @@
        an easing, so a line never reads as the edge of a card. */
     __PF_FONTS_CSS__
     :root {
-      font:var(--w-text) 13px/1.45 var(--sans);
+      font:var(--w-text) 11px/1.45 var(--sans);
       color-scheme:dark;
       /* Neutral greys, a hair cool. The pane ground and the recessed ground
          are one black; panes are told apart by their lines. */
@@ -78,7 +78,7 @@
     /* Labels and controls: uppercase mono. What the design names stays as
        written. A button is outlined, and fills white under the pointer. */
     button { color:var(--ink); background:transparent; border:1px solid var(--control-line); padding:0 10px; height:28px; cursor:pointer;
-      font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+      font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
     button:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
     :focus-visible { outline:2px solid var(--run); outline-offset:1px; }
     ::selection { background:var(--run-bg); }
@@ -86,28 +86,28 @@
     ::-webkit-scrollbar-thumb { background:var(--control-line); border:3px solid var(--paper); }
     ::-webkit-scrollbar-track { background:transparent; }
     h1,h2,h3 { font-family:var(--sans); letter-spacing:-.005em; }
-    h2 { font-size:13px; font-weight:600; margin:.3rem 0 1rem; }
-    h3 { font-size:13px; font-weight:600; }
+    h2 { font-size:11px; font-weight:600; margin:.3rem 0 1rem; }
+    h3 { font-size:11px; font-weight:600; }
     p { line-height:1.5; }
     /* A label: the small uppercase mono every key, heading and control wears. */
-    .doc-block h3,.pin-table th,.bom-table th { font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
-    /* Five regions, and nothing outside them: the tree, the toolbar over the
-       drawing, the drawing, the sidebar, and the bottom bar. They are tiled on
+    .doc-block h3,.pin-table th,.bom-table th { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    /* Four regions, and nothing outside them but cards lifted over them (the
+       browser, a preview): the toolbar over the drawing, the drawing, the
+       sidebar, and the bottom bar. They are tiled on
        one-pixel gaps over the line colour, so every border is the same
        hairline and none is drawn twice. */
     /* The sidebar's width is the reader's: its left edge is dragged, and the
        width is kept (--sidebar-width, set from storage before first paint). */
-    .workspace { display:grid; grid-template-columns:272px minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
+    .workspace { display:grid; grid-template-columns:minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
     .workspace > * { background:var(--paper); }
-    .tree { display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:0; }
     .drawing { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
     /* The bottom bar is the status line: a row of cells on one line, each
        ruled off from the next, the way tesco's header carries its facts. */
-    .bottom-bar { display:flex; align-items:stretch; gap:0; height:36px; flex:none; padding:0; margin-top:1px; background:var(--paper); font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
+    .bottom-bar { display:flex; align-items:stretch; gap:0; height:36px; flex:none; padding:0; margin-top:1px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
     .bottom-bar > * { display:inline-flex; align-items:center; border-right:1px solid var(--line); }
     /* The node being followed is the one active thing: a lime plate. */
     #followed:not([hidden]) { display:inline-flex; align-items:stretch; gap:0; padding:0; color:var(--on-fill); background:var(--run-fill); }
-    #followed-name { display:inline-flex; align-items:center; gap:9px; padding:0 14px 0 16px; font:600 12px var(--mono); letter-spacing:0; text-transform:none; }
+    #followed-name { display:inline-flex; align-items:center; gap:9px; padding:0 14px 0 16px; font:600 11px var(--mono); letter-spacing:0; text-transform:none; }
     #followed-name::before { content:""; width:9px; height:9px; background:currentColor; animation:pf-pulse 1.6s ease-in-out infinite; }
     @keyframes pf-pulse { 50% { opacity:.25; } }
     @media (prefers-reduced-motion:reduce) { #followed-name::before { animation:none; } }
@@ -140,7 +140,7 @@
     #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:48px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
       padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:20; }
     #trace::backdrop { background:transparent; }
-    .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 12.5px var(--mono); color:var(--ink-strong); }
+    .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 11.5px var(--mono); color:var(--ink-strong); }
     .trace-head button { margin-left:auto; height:26px; }
     #trace .pin-table { margin:0; }
     aside { overflow:auto; }
@@ -148,36 +148,40 @@
     /* A splitter: a grip on the seam, lit in lime on hover and drag. */
     .edge-handle { position:absolute; z-index:3; touch-action:none; }
     #sidebar-edge { left:0; top:0; bottom:0; width:5px; cursor:col-resize; }
-    #picture-edge { left:0; right:0; bottom:-3px; height:6px; cursor:row-resize; }
+    #picture-edge { left:0; right:0; top:-3px; height:6px; cursor:row-resize; }
     #sidebar-edge:hover,#sidebar-edge.dragging { background:linear-gradient(var(--run),var(--run)) left/2px 100% no-repeat; }
     #picture-edge:hover,#picture-edge.dragging { background:linear-gradient(var(--run),var(--run)) center/100% 2px no-repeat; }
-    /* The sidebar's three zones. Identity and Picture have fixed heights, so
-       the zones under them stand at the same place for every selection. */
+    /* The sidebar's three zones. Identity has a fixed height, so the tabs
+       under it stand at the same place for every selection; the picture,
+       which many parts have none of, is last, at the foot. */
     /* Identity: five lines, each one line high whether it has anything or
        not, so a line is found by where it is: name, type, parent, purpose,
        attributes. The name is the pane's head, a head high, so its rule runs
        on from the toolbar's and the tree's. */
     #identity { flex:none; height:calc(var(--head) + 98px); padding:0 0 9px; border-bottom:1px solid var(--line); overflow:hidden; }
     .identity-frame { float:right; height:24px; margin-top:calc((var(--head) - 24px) / 2); }
+    /* An assembly's kind, a small ruled tag beside its name. */
+    .identity-kind { display:inline-block; margin-left:12px; padding:0 7px; vertical-align:middle; line-height:20px; border:1px solid var(--line); font:500 9.5px/20px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
     .identity-name { height:var(--head); line-height:var(--head); padding:0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
-      font:600 15px/var(--head) var(--mono); color:var(--ink-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:13.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .identity-line[data-line=type] { font-size:15px; font-weight:600; color:var(--ink-strong); }
-    .identity-line[data-line=parent] { font:12px/20px var(--mono); color:var(--muted); }
-    .identity-line[data-line=attributes] { font:12.5px/20px var(--mono); color:var(--ink-strong); }
-    /* The picture's height is the reader's too: its lower edge is dragged.
+      font:600 13px/var(--head) var(--mono); color:var(--ink-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .identity-line[data-line=type] { font-size:13px; font-weight:600; color:var(--ink-strong); }
+    .identity-line[data-line=parent] { font:11px/20px var(--mono); color:var(--muted); }
+    .identity-line[data-line=attributes] { font:11.5px/20px var(--mono); color:var(--ink-strong); }
+    /* The picture's height is the reader's too: its upper edge is dragged.
        The face lies on the dot grid of a plot well, edge to edge. */
-    #picture { position:relative; flex:none; height:var(--picture-height,240px); display:flex; flex-direction:column; padding:0; border-bottom:1px solid var(--line); }
+    #picture { position:relative; flex:none; height:var(--picture-height,240px); display:flex; flex-direction:column; padding:0; border-top:1px solid var(--line); }
     #picture-bar { display:flex; align-items:stretch; height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
     #picture-tabs { display:flex; flex:1; }
-    #picture-fit { height:auto; border:0; border-left:1px solid var(--line); padding:0 14px; }
+    #picture-fit { height:auto; border-left:1px solid var(--line); }
     #picture-frame { flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
       background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/16px 16px,var(--paper); }
     #picture-frame.panning { cursor:grabbing; }
+    /* A part with no picture whose ports are in two domains keeps only the
+       bar, whose tabs choose which of them the table lists. */
+    #picture.empty { height:auto; }
+    #picture.empty :is(#picture-frame,#picture-edge) { display:none; }
     #picture-frame svg { display:block; width:100%; height:100%; }
-    #picture.empty #picture-frame { cursor:default; background:var(--paper); }
-    #picture.empty #picture-bar { border-bottom-color:transparent; }
-    #picture.empty #picture-fit { border-left-color:transparent; }
     /* A table in the sidebar is as wide as the sidebar, whatever its width:
        a value too long for its column wraps, and nothing is cut off. */
     #tab-panel .pin-table { table-layout:auto; width:100%; }
@@ -197,10 +201,10 @@
     /* Tabs are cells of one strip, ruled off from each other; the chosen
        one is solid white, as tesco's views and TestHub's sections are. */
     #tab-bar { display:flex; height:var(--head); flex:none; padding:0; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
-    .tab,.picture-tab { flex:none; height:100%; padding:0 14px; border:0; border-right:1px solid var(--line); color:var(--ink); background:transparent; font-size:11px; white-space:nowrap; }
+    .tab,.picture-tab { flex:none; height:100%; padding:0 14px; border:0; border-right:1px solid var(--line); color:var(--ink); background:transparent; font-size:10.5px; white-space:nowrap; }
     .tab:hover,.picture-tab:hover { color:var(--ink); background:var(--hover); border-color:var(--line); }
     .tab[aria-selected=true],.picture-tab[aria-selected=true] { color:var(--paper); background:var(--ink); }
-    .picture-tab { font-size:10.5px; }
+    .picture-tab { font-size:10px; }
     .picture-tab:disabled,.picture-tab:disabled:hover { color:var(--muted); background:transparent; opacity:.55; cursor:default; }
     #tab-panel { flex:1; min-height:0; overflow:auto; padding:0 0 20px; }
     /* A block of the Documentation tab opens with a key. */
@@ -209,21 +213,21 @@
     .doc-block h3 { margin:0 0 6px; }
     /* What a connection builds and how it is finished, key beside value. */
     .connection-facts { display:grid; grid-template-columns:max-content 1fr; gap:6px 14px; margin:0; padding:14px 20px 4px; }
-    .connection-facts dt { font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding-top:2px; }
+    .connection-facts dt { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding-top:2px; }
     .connection-facts dd { margin:0; }
     .doc-block .pin-table { margin:8px -20px 0; width:calc(100% + 40px) !important; }
     .facts thead { display:none; }
     /* A fact's key is the design's own word (pairs, jacket), so it stays as
        written; only the interface's labels are set in capitals. */
-    .facts td:first-child { font:12px var(--mono); color:var(--muted); }
-    .finding-check,.finding-source { display:block; font:11.5px var(--mono); color:var(--muted); }
-    .carries-count { margin:0; padding:12px 20px; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); border-bottom:1px solid var(--line); }
+    .facts td:first-child { font:11px var(--mono); color:var(--muted); }
+    .finding-check,.finding-source { display:block; font:11px var(--mono); color:var(--muted); }
+    .carries-count { margin:0; padding:12px 20px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); border-bottom:1px solid var(--line); }
     .member-row.core td:first-child { padding-left:34px; }
     tr.selectable { cursor:pointer; }
     tr.selectable:hover { background:var(--hover); }
     #preview:not([hidden]) { display:flex; flex-direction:column; gap:.5rem; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
     #preview-choices { display:flex; flex-wrap:wrap; gap:.35rem; }
-    .view-choice,.drawing-choice { background:transparent; border:1px solid var(--control-line); color:var(--ink); padding:.2rem .6rem; font:500 10.5px var(--mono); cursor:pointer; }
+    .view-choice,.drawing-choice { background:transparent; border:1px solid var(--control-line); color:var(--ink); padding:.2rem .6rem; font:500 10px var(--mono); cursor:pointer; }
     .view-choice[aria-pressed=true],.drawing-choice[aria-pressed=true] { color:var(--paper); background:var(--ink); border-color:var(--ink); }
     #preview-frame { resize:vertical; overflow:hidden; height:34vh; min-height:110px; max-height:70vh; background:var(--well); border:1px solid var(--line); }
     #preview-canvas { display:block; width:100%; height:100%; }
@@ -242,135 +246,164 @@
     .landmark-label { fill:var(--muted); text-anchor:middle; }
     #preview-empty { display:flex; align-items:center; justify-content:center; height:100%; color:var(--muted); font-size:.8rem; text-align:center; padding:1rem; }
     main { min-width:0; min-height:0; display:flex; flex-direction:column; }
-    input,select { width:100%; background:transparent; border:1px solid var(--control-line); color:inherit; padding:0 10px; height:30px; font:400 12px var(--mono); }
+    input,select { width:100%; background:transparent; border:1px solid var(--control-line); color:inherit; padding:0 10px; height:30px; font:400 11px var(--mono); }
     input:hover,select:hover { background:var(--hover); }
-    /* The search is the tree pane's head: a head high, its rule in line with
-       the toolbar's and the sidebar's. */
-    input[type=search] { flex:none; height:var(--head); padding:0 20px 0 42px; border:0; border-bottom:1px solid var(--line); font:12.5px var(--mono);
+    /* The search is the browser's head, ruled off from the tree under it. */
+    input[type=search] { flex:none; height:var(--head); padding:0 20px 0 42px; border:0; border-bottom:1px solid var(--line); font:11.5px var(--mono);
       background:transparent no-repeat 20px 50%/13px 13px;
       background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23c3c6cb' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E"); }
     input[type=search]:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
-    input::placeholder { color:var(--muted); opacity:1; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
-    label { font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
+    input::placeholder { color:var(--muted); opacity:1; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+    label { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; display:block; margin:.6rem 0 .35rem; color:var(--muted); }
     input[type=checkbox] { width:auto; height:auto; accent-color:var(--run); }
-    #tree-scroll { flex:1; min-height:0; overflow:auto; padding:6px 0 20px; }
+    /* The browser: the design's modules as a quiet outline, dropped from the
+       breadcrumb over the drawing, as a card lifted off the panes. Nesting is
+       said by indent alone, a row is a line of mono in the muted ink, and the
+       one row that stands out is the sheet that is open, with a bar at its
+       edge. Where a module is an assembly, its kind stands at the row's end. */
+    #browser { position:fixed; z-index:31; width:340px; max-height:min(70vh,620px); display:flex; flex-direction:column;
+      background:var(--paper); border:1px solid var(--line); box-shadow:0 10px 30px #0006; }
+    #browser[hidden] { display:none; }
+    #tree-scroll { flex:1; min-height:0; overflow:auto; padding:8px 8px 12px; }
+    #tree-scroll[hidden] { display:none; }
     #instances, #instances ul { list-style:none; margin:0; padding:0; }
-    /* Nesting is drawn as square elbows on the line colour. */
-    #instances > li { padding-left:8px; }
-    #instances ul { margin-left:10px; padding-left:12px; }
-    #instances li { position:relative; }
-    #instances ul > li::before { content:""; position:absolute; left:-12px; top:-2px; width:9px; height:17px; border:solid var(--line); border-width:0 0 1px 1px; }
-    #instances ul > li:not(:last-child)::after { content:""; position:absolute; left:-12px; top:0; bottom:0; border-left:1px solid var(--line); }
-    .tree-row { display:flex; align-items:center; min-height:28px; margin:0; }
+    #instances ul { padding-left:14px; }
+    .tree-row { display:flex; align-items:center; min-height:30px; margin:0; padding-right:6px; }
     .tree-row:hover { background:var(--hover); }
-    /* The open sheet is the tree's one white row: where the drawing is. */
-    .tree-row:has([aria-current=location]) { box-shadow:inset 4px 0 var(--ink); background:var(--selection); }
-    #instances button { height:auto; background:transparent; border:0; text-align:left; font:400 12.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--ink); }
+    .tree-row:has([aria-current=location]) { background:var(--hover); box-shadow:inset 2px 0 var(--ink-strong); }
+    .tree-row:has([aria-current=location]) .tree-select { color:var(--ink-strong); }
+    #instances button { height:auto; background:transparent; border:0; text-align:left; font:400 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--muted); }
     #instances button:hover { background:transparent; color:var(--ink-strong); }
-    #instances .tree-toggle, .tree-spacer { flex:0 0 22px; width:22px; padding:.2rem 0; text-align:center; color:var(--ink); font-size:.7rem; }
-    #instances .tree-toggle { font-size:0; position:relative; height:22px; }
-    #instances .tree-toggle::before { content:""; position:absolute; left:8px; top:7.5px; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); transition:transform .1s; }
-    #instances .tree-toggle[aria-expanded=true]::before { transform:translate(-1px,-1.5px) rotate(45deg); }
-    #instances .tree-select { flex:1; min-width:0; padding:.3rem .3rem; overflow-wrap:anywhere; }
+    #instances .tree-toggle, .tree-spacer { flex:0 0 20px; width:20px; padding:0; text-align:center; color:var(--muted); }
+    #instances .tree-toggle { font-size:0; position:relative; height:24px; opacity:.7; }
+    #instances .tree-toggle:hover { opacity:1; }
+    #instances .tree-toggle::before { content:""; position:absolute; left:7px; top:9px; width:4px; height:4px; border:solid currentColor; border-width:0 1.2px 1.2px 0; transform:rotate(-45deg); transition:transform .1s; }
+    #instances .tree-toggle[aria-expanded=true]::before { transform:translate(-1px,-1px) rotate(45deg); }
+    #instances .tree-select { flex:1; min-width:0; padding:5px 4px; overflow-wrap:anywhere; }
     #instances .tree-name { display:block; }
+    #instances .tree-select { display:flex; align-items:baseline; gap:10px; }
+    #instances .tree-name { flex:1; min-width:0; }
+    .tree-kind { flex:none; font:500 9px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); opacity:.75; }
     #instances .diff-mark:not(:empty) { display:block; margin:.15rem 0 0; font-size:.65rem; }
     .diff-mark:empty { display:none; }
-    #instances .assembly { font-weight:600; color:var(--ink-strong); }
+    #instances .assembly { color:var(--ink); }
+    /* A module's sheet, shown beside the tree while its row is pointed at:
+       a card lifted off the panes, its name over the sheet as drawn. */
+    #tree-preview { position:fixed; z-index:30; width:420px; padding:0; background:var(--paper); border:1px solid var(--line);
+      box-shadow:0 10px 30px #0006; pointer-events:none; }
+    .tree-preview-head { height:34px; line-height:34px; padding:0 14px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tree-preview-sheet { height:260px; padding:10px; background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/14px 14px,var(--sheet); }
+    #tree-preview-canvas { display:block; width:100%; height:100%; font-family:var(--mono); --hairline:1px; }
+    #tree-preview.empty .tree-preview-sheet { display:flex; align-items:center; justify-content:center; color:var(--muted); font:10.5px var(--mono); }
     summary { cursor:pointer; }
-    #results { padding:0; list-style:none; margin:0; max-height:240px; overflow:auto; flex-shrink:0; border-bottom:1px solid var(--line); }
+    #results { padding:0; list-style:none; margin:0; min-height:0; overflow:auto; flex:1; }
     #results:empty { border:0; }
-    #results button { display:block; height:auto; text-align:left; overflow-wrap:anywhere; width:100%; margin:0; font:400 12.5px var(--mono); letter-spacing:0; text-transform:none; padding:8px 20px; border:0; border-bottom:1px solid var(--line); color:var(--ink); background:transparent; }
+    #results button { display:block; height:auto; text-align:left; overflow-wrap:anywhere; width:100%; margin:0; font:400 11.5px var(--mono); letter-spacing:0; text-transform:none; padding:8px 20px; border:0; border-bottom:1px solid var(--line); color:var(--ink); background:transparent; }
     #results button:hover { color:var(--ink); background:var(--hover); }
     #results li:last-child button { border-bottom:0; }
     .result-name { display:block; color:var(--ink-strong); }
-    .result-context { display:block; font:12px var(--sans); color:var(--muted); margin-top:.15rem; }
-    /* The toolbar is the drawing pane's head: the breadcrumb, then cells for
-       the view, the domain and the zoom. */
+    .result-context { display:block; font:11px var(--sans); color:var(--muted); margin-top:.15rem; }
+    /* The toolbar is the drawing pane's head: the views as tabs on the left,
+       where the sheet is, then the domain, the frames and the zoom on the
+       right. */
     .toolbar { display:flex; flex-wrap:wrap; align-items:stretch; gap:0; min-height:var(--head); flex:none; padding:0; border-bottom:1px solid var(--line); }
     /* Too narrow for one row, the cells wrap onto a second row of the same
        height rather than leave a control off the end. */
     .toolbar > * { height:calc(var(--head) - 1px); }
-    /* A control with nothing to do in this view keeps its place, unseen. */
+    /* A control with nothing to do in this view keeps its place, unseen;
+       the domain and the frames, which only a schematic has, give theirs to
+       the views, and zoom stays at the right edge either way. */
     .toolbar .idle { visibility:hidden; }
-    #breadcrumb { display:flex; align-items:center; flex-wrap:nowrap; overflow:hidden; gap:0; flex:1; min-width:120px; padding:0 14px; font:400 12.5px var(--mono); color:var(--muted); }
-    #breadcrumb button { height:28px; border:0; color:var(--muted); padding:0 6px; font:inherit; letter-spacing:0; text-transform:none; text-decoration:none; }
-    #breadcrumb button:hover { background:var(--hover); color:var(--ink); }
-    #breadcrumb [aria-current=location] { font-weight:600; color:var(--ink-strong); }
+    .toolbar :is(#domain-choices,#frames).idle { display:none; }
+    /* The breadcrumb is where the drawing is, and the way to anywhere else:
+       a card floating over the sheet's corner, so going down the tree moves
+       nothing in the toolbar, and a press opens the browser under it. */
+    #breadcrumb { position:absolute; z-index:5; top:12px; left:12px; display:flex; align-items:center; max-width:calc(100% - 24px); padding:3px;
+      background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; }
+    #scope-button { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; height:30px; padding:0 10px; border:1px solid transparent;
+      background:transparent; font:400 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--muted); }
+    #scope-button:hover, #scope-button[aria-expanded=true] { background:var(--hover); color:var(--ink); }
+    #scope-button svg { flex:none; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.4; }
+    #crumbs { display:flex; align-items:center; min-width:0; overflow:hidden; white-space:nowrap; }
+    #crumbs > span { flex:none; }
+    #crumbs .crumb-gap { padding:0 6px; opacity:.6; }
+    #crumbs [aria-current=location] { font-weight:600; color:var(--ink-strong); }
+    #view-choices { margin-right:auto; }
     /* A choice from a set is a row of cells, ruled off from each other; the
        chosen one is solid white, and its label is set in weight as well, so
        which view you are in reads without telling two inks apart. */
-    .switch,.zoom { display:inline-flex; flex-wrap:nowrap; align-items:stretch; border:0; border-left:1px solid var(--line); background:transparent; }
-    .toolbar-choice,.zoom button { height:auto; border:0; color:var(--ink); background:transparent; padding:0 14px; font-size:11px; }
-    .toolbar-choice + .toolbar-choice,.zoom button + button { border-left:1px solid var(--line); }
-    .toolbar-choice:hover,.zoom button:hover { color:var(--ink); background:var(--hover); }
-    .toolbar-choice[aria-pressed=true],.toolbar-choice[aria-pressed=true]:hover { color:var(--paper); background:var(--ink); font-weight:600; }
-    .zoom button:disabled,.zoom button:disabled:hover { color:var(--muted); background:transparent; opacity:.55; cursor:default; }
-    .zoom button { min-width:44px; padding:0 12px; font-size:12px; }
-    /* A choice is as wide pressed as not: its bold label's room is kept by an
-       unseen copy, so pressing one moves no other control. */
-    .toolbar-choice[data-label] { display:inline-grid; align-content:center; justify-items:center; }
-    .toolbar-choice[data-label]::after { content:attr(data-label); font-weight:600; height:0; overflow:hidden; visibility:hidden; }
-    /* The domain is which sheet of the schematic is on screen, so its choice
-       is a pair of folder tabs on the sheet, as tesco's Alerts and Log are on
-       their pane: they hang from the toolbar's rule at the sheet's corner,
-       out of the toolbar's row, so nothing moves when they come and go. The
-       open tab is the sheet's own ground under a white rule; each carries
-       its domain's ink. */
+    /* The views are tabs: small capitals in the muted ink, the one shown in
+       the strong ink over a rule of its width. */
+    .view-tabs { display:inline-flex; align-items:stretch; padding:0 6px; }
+    .view-tab { position:relative; height:auto; border:0; padding:0 11px; color:var(--muted); background:transparent; font:500 10.5px var(--mono); letter-spacing:.06em; }
+    .view-tab:hover { color:var(--ink-strong); background:transparent; }
+    .view-tab[aria-pressed=true] { color:var(--ink-strong); }
+    .view-tab:disabled { color:var(--muted); opacity:.4; cursor:default; }
+    .view-tab:disabled:hover { color:var(--muted); }
+    .view-tab[aria-pressed=true]::before { content:""; position:absolute; left:12px; right:12px; bottom:-1px; height:2px; background:var(--ink-strong); }
+    .switch,.tools { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:2px; padding:0 8px; border:0; border-left:1px solid var(--line); background:transparent; }
+    /* A control that is a picture: an icon on no ground, raised under the
+       pointer. */
+    button.icon { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; color:var(--ink); background:transparent; }
+    button.icon:hover { color:var(--ink-strong); background:var(--hover); }
+    button.icon svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:square; }
+    button.icon:disabled,button.icon:disabled:hover { color:var(--muted); background:transparent; opacity:.4; cursor:default; }
+    /* The domain is which sheet of the schematic is on screen: two small
+       choices on the right, each with its domain's ink, the one shown on a
+       raised ground. */
     .toolbar { position:relative; z-index:5; }
-    #domain-choices { position:absolute; top:100%; left:0; margin-top:1px; height:31px; border:0; gap:0; background:transparent; }
-    #domain-choices .toolbar-choice { display:inline-flex; align-items:center; gap:8px; height:31px; padding:0 14px;
-      color:var(--ink); background:var(--hover); border:1px solid var(--control-line); border-top:0; font-weight:500; }
-    #domain-choices .toolbar-choice + .toolbar-choice { border-left:0; }
-    #domain-choices .toolbar-choice::after { display:none; }
-    #domain-choices .toolbar-choice::before { content:""; width:8px; height:8px; flex:none; background:var(--electrical); }
+    #domain-choices .toolbar-choice { display:inline-flex; align-items:center; gap:7px; height:28px; padding:0 10px; border:0;
+      color:var(--muted); background:transparent; font:500 10px var(--mono); letter-spacing:.06em; }
+    #domain-choices .toolbar-choice::before { content:""; width:7px; height:7px; flex:none; background:var(--electrical); }
     #domain-choices .toolbar-choice[data-domain-choice=fluidic]::before { background:var(--fluidic); }
-    #domain-choices .toolbar-choice:hover { background:var(--selection); }
-    #domain-choices .toolbar-choice:disabled,#domain-choices .toolbar-choice:disabled:hover { color:var(--muted); background:var(--paper); cursor:default; opacity:.55; }
-    #domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover {
-      color:var(--ink-strong); background:var(--sheet); font-weight:600; box-shadow:inset 0 -2px 0 var(--ink); }
-    #report { flex:1; min-height:0; overflow:auto; padding:0 0 20px; background:var(--paper); }
+    #domain-choices .toolbar-choice:hover { color:var(--ink-strong); background:var(--hover); }
+    #domain-choices .toolbar-choice:disabled,#domain-choices .toolbar-choice:disabled:hover { color:var(--muted); background:transparent; cursor:default; opacity:.4; }
+    #domain-choices .toolbar-choice[aria-pressed=true],#domain-choices .toolbar-choice[aria-pressed=true]:hover { color:var(--ink-strong); background:var(--selection); }
+    #report { flex:1; min-height:0; overflow:auto; margin-top:56px; padding:0 0 20px; background:var(--paper); }
     #report h2 { margin:0 0 .8rem; }
     .report-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:var(--head); padding:7px 20px; border-bottom:1px solid var(--line); }
     .report-controls label { margin:0; }
     .report-controls select { width:auto; display:block; }
     .report-controls .report-action { height:30px; }
     .report-summary { font-weight:700; }
-    /* The Library view: the list on the left, the type chosen on the right. */
-    .library { display:grid; grid-template-columns:minmax(280px,1fr) minmax(320px,1.2fr); height:100%; }
-    #report:has(.library) { overflow:hidden; padding:0; }
-    .library-list { padding:12px 20px; border-right:1px solid var(--line); overflow:auto; }
-    .library-search { width:100%; height:30px; padding:0 10px; margin:0 0 6px; border:1px solid var(--control-line); background:transparent; color:var(--ink); font:500 12px var(--mono); }
-    .library-list ul { list-style:none; margin:0 0 8px; padding:0; }
-    .library-name { margin:14px 0 4px; font:600 13px var(--mono); }
-    .library-file { margin:10px 0 2px; font:500 11px var(--mono); color:var(--muted); }
-    .library-type { display:grid; grid-template-columns:auto auto 1fr; gap:2px 10px; width:100%; height:auto; padding:5px 8px; text-align:left;
-      border:0; background:transparent; color:var(--ink); font:inherit; letter-spacing:0; text-transform:none; }
-    .library-type:hover { background:var(--hover); color:var(--ink); }
-    .library-type.selected { background:var(--selection); color:var(--ink); box-shadow:inset 3px 0 var(--ink); }
-    .library-type-name { font:500 12px var(--mono); }
-    .library-kind,.library-used { font:500 10.5px var(--mono); color:var(--muted); }
-    .library-doc { grid-column:1 / -1; font-size:12px; color:var(--muted); }
-    .library-detail { padding:16px 24px; overflow:auto; }
-    .library-detail h2 { margin:0 0 4px; font:600 18px var(--mono); }
-    .library-where,.library-used-line,.library-hint { color:var(--muted); font-size:12px; }
-    .library-table { margin:12px 0; width:100%; }
-    .identity-type { padding:0; border:0; background:transparent; color:inherit; font:inherit; text-decoration:underline; cursor:pointer; }
+    /* The Source view: the sheet as written, numbered by line. Its syntax
+       inks are its own and say nothing about state. */
+    :root { --code-keyword:#c792ea; --code-string:#a5d6a7; --code-number:#f2b36b; --code-call:#8fb8f0; --code-constant:#f2b36b; --code-comment:#8b9099; }
+    :root[data-theme=light] { --code-keyword:#7b2d9c; --code-string:#2c6b2f; --code-number:#9a4f00; --code-call:#1a5fb4; --code-constant:#9a4f00; --code-comment:#5b6157; }
+    .source-head { gap:14px; font:500 10.5px var(--mono); letter-spacing:.06em; }
+    .source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
+    .source-count { color:var(--muted); text-transform:uppercase; }
+    .source { padding:10px 0 20px; font:11.5px/1.6 var(--mono); color:var(--ink); }
+    .source-line { display:flex; min-height:20px; }
+    .source-line:hover { background:var(--hover); }
+    .source-number { flex:none; width:56px; padding-right:16px; text-align:right; color:var(--muted); opacity:.7; user-select:none; }
+    .source-line code { flex:1; min-width:0; padding-right:20px; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .tok-keyword { color:var(--code-keyword); } .tok-string { color:var(--code-string); } .tok-number { color:var(--code-number); }
+    .tok-call { color:var(--code-call); } .tok-constant { color:var(--code-constant); } .tok-comment { color:var(--code-comment); font-style:italic; }
+    .report-empty { padding:20px; color:var(--muted); }
     .bom-assembly { margin:0; }
     .bom-assembly > summary { padding:.6rem 20px; background:var(--surface); font-weight:600; }
-    .bom-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .bom-table { width:100%; border-collapse:collapse; font-size:11.5px; }
     .bom-table th,.bom-table td { padding:8px 12px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
     .bom-table :is(th,td):first-child { padding-left:20px; }
     .bom-table th { white-space:nowrap; height:36px; vertical-align:middle; background:var(--paper); position:sticky; top:0; z-index:1; }
     /* A sortable column's key is its own button, drawn as the key it is. */
     .bom-table th button { height:auto; padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; }
     .bom-table th button:hover { background:transparent; color:var(--ink-strong); }
-    .bom-table td:not(:first-child) { min-width:85px; font-family:var(--mono); font-size:12px; }
+    .bom-table td:not(:first-child) { min-width:85px; font-family:var(--mono); font-size:11px; }
     .bom-table td:first-child { min-width:230px; max-width:440px; overflow-wrap:anywhere; }
     .bom-table tbody tr:hover { background:var(--hover); }
     .bom-table tr.selected { background:var(--selection); box-shadow:inset 4px 0 var(--ink); }
-    .bom-table .link { height:auto; text-align:left; font:600 12.5px var(--mono); min-height:24px; color:var(--ink-strong); }
-    .bom-spec,.bom-sources { margin-top:.4rem; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
-    .bom-spec { font-family:var(--mono); font-size:11px; }
+    .bom-table .link { height:auto; text-align:left; font:600 11.5px var(--mono); min-height:24px; color:var(--ink-strong); }
+    .bom-title { font:600 11.5px var(--mono); color:var(--ink-strong); }
+    /* A part's record as its fields: each key a small label over its value,
+       side by side, wrapping. */
+    .bom-fields { display:flex; flex-wrap:wrap; gap:6px 18px; margin:6px 0 0; }
+    .bom-field { display:flex; flex-direction:column; gap:1px; }
+    .bom-field dt { font:500 9px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .bom-field dd { margin:0; font:11px var(--mono); color:var(--ink); }
+    .bom-field .datasheet-link { margin:auto 0 0; }
+    .bom-sources { margin-top:.5rem; color:var(--muted); font-size:10.5px; overflow-wrap:anywhere; }
     .bom-sources { max-height:4rem; overflow:auto; }
     /* A carrier is a connection you can open. It is drawn as the bundle it is —
        one heavy route rather than a wire per core — because what it contains is
@@ -414,7 +447,10 @@
     :is(#canvas,.print-drawing) .run.carrier.carrying .run-line { stroke-width:2.6; }
     .carrier.pipe .carrier-casing { stroke-width:6.4; }
     .carrier.pipe .carrier-fill { stroke-width:3.4; stroke:var(--sheet); }
-    .carrier.wiring .carrier-label,.carrier.harness .carrier-label,.carrier.pipe .carrier-label { fill:var(--kind); }
+    .carrier.wiring .carrier-label,.carrier.pipe .carrier-label { fill:var(--kind); }
+    /* A harness's colour is its jacket's edge, near black in the dark theme:
+       its name is in the ink instead. */
+    .carrier.harness .carrier-label { fill:var(--ink); }
     /* Hover brightens the core rather than repainting the casing, so what a
        carrier is made of survives being pointed at. */
     .carrier:hover .carrier-fill { stroke:var(--paper); }
@@ -627,7 +663,7 @@
     .route-conductor-casing { fill:none; stroke:var(--ink); stroke-width:3.4; stroke-linecap:butt; pointer-events:none; }
     .route-conductor { fill:none; stroke-width:2.2; stroke-linecap:butt; pointer-events:none; }
     .route-hit { fill:transparent; stroke:none; cursor:pointer; }
-    .route-label { font:11px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
+    .route-label { font:10.5px var(--sans); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; cursor:pointer; }
     .route-length { fill:var(--ink); font-weight:600; }
     .route-length.unset { fill:var(--muted); font-weight:400; font-style:italic; }
     .route-name { fill:var(--muted); font:10px var(--mono); }
@@ -681,6 +717,14 @@
     .box.panel-part.unsized { stroke-dasharray:4 3; fill:transparent; }
     .box.panel-part.bridge { fill-opacity:.85; }
     .box.panel-part.highlight { stroke:var(--ink); stroke-width:2.4; }
+    /* A followed wire on the plate: its insulation colour on a casing of the
+       sheet's ground, so it reads over the parts it crosses, ending on a
+       ring where it lands. */
+    .panel-wire-casing { fill:none; stroke:var(--sheet); stroke-width:9; stroke-linejoin:round; stroke-linecap:round; pointer-events:none; }
+    #canvas .wire-paint.panel-wire,#canvas .edge.panel-wire { stroke-width:5; }
+    #canvas .edge.panel-wire.selected { stroke-width:6.5; }
+    .panel-wire-end { fill:var(--sheet); stroke:var(--ink-strong); stroke-width:1.6; pointer-events:none; }
+    .panel-wire-label { fill:var(--ink-strong); font:600 11px var(--mono); paint-order:stroke; stroke:var(--sheet); stroke-width:4px; stroke-linejoin:round; pointer-events:none; }
     :root[data-theme=dark] { --part-gray:#5b5f66; --part-blue:#2f5f9e; --part-earth:#6f7f2a; --part-black:#2a2c30; --part-red:#9e3a33; --part-green:#2f6b3c; }
     /* FOLLOWING A NODE.
      *
@@ -746,7 +790,7 @@
        well as a colour: "insufficient" is not a warning shade of "pass". */
     .finding-list { list-style:none; padding:0; margin:0; }
     .finding { padding:12px 20px; margin:0; border-bottom:1px solid var(--line); }
-    .finding-outcome { display:inline-flex; align-items:center; height:18px; padding:0 7px; font:600 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
+    .finding-outcome { display:inline-flex; align-items:center; height:18px; padding:0 7px; font:600 9.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
     .finding.fail .finding-outcome { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
     .finding.insufficient .finding-outcome { color:var(--on-fill); background:var(--warn-fill); box-shadow:none; }
     .finding.pass .finding-outcome { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
@@ -757,7 +801,7 @@
     /* A table is full-bleed and ruled, like tesco's step list: small
        uppercase keys over mono rows, the first column on the pane's 20 px
        edge. Pins and nets are identifiers, so mono. */
-    .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; border-spacing:0; margin:0; font-size:12px; }
+    .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; border-spacing:0; margin:0; font-size:11px; }
     .pin-table caption { text-align:left; font-weight:650; margin-bottom:.5rem; font-size:.8rem; }
     .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
     .pin-table :is(th,td):first-child { padding-left:20px; }
@@ -783,18 +827,18 @@
     .net-select { display:block; width:100%; border:0; background:transparent; padding:.2rem 0; text-align:left; font:inherit; }
     .net-select[aria-pressed=true] { font-weight:650; }
     .pin-table .link { padding:0; }
-    .datasheet-link { display:inline-block; color:var(--ink); margin:2px 0 6px; font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; text-decoration-thickness:1px; text-underline-offset:3px; }
+    .datasheet-link { display:inline-block; color:var(--ink); margin:2px 0 6px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; text-decoration-thickness:1px; text-underline-offset:3px; }
     .attribute-table th { width:35%; }
     .conductor-name { font-weight:700; }
     .conductor-meta { color:var(--muted); margin-left:.5rem; }
     .conductor-nets { display:flex; flex-wrap:wrap; gap:.1rem .6rem; }
-    pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--mono); color:var(--ink-2); background:var(--well); padding:.7rem; border:1px solid var(--line); border-radius:var(--radius); }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.6 var(--mono); color:var(--ink-2); background:var(--well); padding:.7rem; border:1px solid var(--line); border-radius:var(--radius); }
     hr { border:0; border-top:1px solid var(--line); margin:1.3rem 0; }
     .muted { color:var(--muted); }
     #detail-title { overflow-wrap:anywhere; font:650 .95rem var(--mono); margin-bottom:.2rem; }
     .detail-identity { font-size:1.05rem; font-weight:650; margin:.2rem 0 .6rem; }
     .detail-purpose { margin:.4rem 0; }
-    .doc-text { margin:4px 0 10px; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); }
+    .doc-text { margin:4px 0 10px; font-size:11px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); }
     /* Everything the panel keeps but does not lead with wears one shape, so a
        reader learns once where the rest of a part's story is kept. */
     .panel-aside { border-top:1px solid var(--line); padding-top:.6rem; margin-top:.7rem; }
@@ -803,7 +847,7 @@
     .panel-aside .pin-table { margin:.6rem 0; }
     .hint { color:var(--muted); font-size:.8rem; }
     @media(max-width:1100px) {
-      .workspace { grid-template-columns:220px minmax(300px,1fr) var(--sidebar-width,280px); }
+      .workspace { grid-template-columns:minmax(300px,1fr) var(--sidebar-width,280px); }
     }
     .validation-summary { border:1px solid var(--line); border-left-width:4px; margin:12px 20px; padding:.85rem 1rem; }
     .validation-summary[data-verdict=fail] { border-left-color:var(--fault-fill); }
@@ -814,7 +858,7 @@
     .validation-counts { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; }
     /* Outcomes are annunciator plates: a status fill with black ink, or an
        outline where nothing needs a look. */
-    .validation-count,.validation-outcome { display:inline-flex; align-items:center; height:20px; padding:0 8px; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
+    .validation-count,.validation-outcome { display:inline-flex; align-items:center; height:20px; padding:0 8px; font:600 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; color:var(--ink); box-shadow:inset 0 0 0 1px var(--control-line); }
     :is(.validation-count,.validation-outcome).fail { color:var(--on-fill); background:var(--fault-fill); box-shadow:none; }
     :is(.validation-count,.validation-outcome).insufficient { color:var(--on-fill); background:var(--warn-fill); box-shadow:none; }
     :is(.validation-count,.validation-outcome).pass { color:var(--on-fill); background:var(--ok-fill); box-shadow:none; }
@@ -861,7 +905,7 @@
     @media(max-width:800px) {
       body { height:auto; min-height:100vh; }
       .workspace { flex:none; grid-template-columns:1fr; }
-      .tree { height:380px; } #results { max-height:120px; } main { min-height:600px; } #components { min-height:450px; }
+      main { min-height:600px; } #components { min-height:450px; }
     }
   </style>
   <script>
@@ -878,19 +922,15 @@
 </head>
 <body>
   <div class="workspace">
-    <aside class="tree" data-region="tree" aria-label="Tree">
-      <input id="search" type="search" placeholder="Search" aria-label="Search"><ul id="results"></ul>
-      <div id="tree-scroll"><ul id="instances"></ul></div>
-    </aside>
     <main>
       <div class="toolbar" data-region="toolbar">
-        <nav id="breadcrumb" aria-label="Scope"></nav>
-        <span id="view-choices" class="switch" role="group" aria-label="View"></span>
-        <span id="domain-choices" class="switch" role="group" aria-label="Domain" hidden></span>
-        <span id="frames" class="zoom"><button id="close-all" title="Close every module drawn open on this sheet">Close all</button></span>
-        <span id="zoom" class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></span>
+        <span id="view-choices" class="view-tabs" role="group" aria-label="View"></span>
+        <span id="domain-choices" class="switch" role="group" aria-label="Domain"></span>
+        <span id="frames" class="tools"><button id="collapse-all" class="icon" type="button" aria-label="Collapse all" title="Close every module drawn open on this sheet"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 8 6l4-3.5M4 13.5 8 10l4 3.5"/></svg></button><button id="expand-all" class="icon" type="button" aria-label="Expand all" title="Open every module on this sheet in place"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6 8 2.5 12 6M4 10l4 3.5 4-3.5"/></svg></button></span>
+        <span id="zoom" class="tools"><button id="zoom-out" class="icon" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button><button id="zoom-in" class="icon" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button><button id="fit" class="icon" type="button" aria-label="Fit" title="Fit the sheet to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></span>
       </div>
       <div class="drawing" data-region="drawing">
+        <nav id="breadcrumb" aria-label="Scope"><button id="scope-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="browser" title="Browse the design's modules"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h4M2.5 8h4M2.5 12.5h4M9.5 3.5h4M11 8h2.5M11 12.5h2.5M9.5 3.5v9"/></svg><span id="crumbs"></span></button></nav>
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
         <section id="report" aria-label="Report" tabindex="0" hidden></section>
       </div>
@@ -898,8 +938,8 @@
     <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Selection">
       <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
       <header id="identity" class="zone" data-zone="identity"></header>
-      <section id="picture" class="zone" data-zone="picture" hidden><div id="picture-bar"><div id="picture-tabs" role="tablist"></div><button id="picture-fit" type="button">Fit</button></div><div id="picture-frame"></div><div id="picture-edge" class="edge-handle" role="separator" aria-orientation="horizontal" aria-label="Picture height"></div></section>
       <section id="tabs" class="zone" data-zone="tabs" hidden><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
+      <section id="picture" class="zone" data-zone="picture" hidden><div id="picture-edge" class="edge-handle" role="separator" aria-orientation="horizontal" aria-label="Picture height"></div><div id="picture-bar"><div id="picture-tabs" role="tablist"></div><button id="picture-fit" class="icon" type="button" aria-label="Fit" title="Fit the face to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></div><div id="picture-frame"></div></section>
     </aside>
   </div>
   <footer class="bottom-bar" data-region="bottom" aria-label="State">
@@ -908,12 +948,17 @@
     <span id="freshness"></span>
     <button id="theme" type="button" class="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
   </footer>
+  <div id="browser" role="dialog" aria-label="Modules" hidden>
+    <input id="search" type="search" placeholder="Search parts, nets, wires" aria-label="Search"><ul id="results"></ul>
+    <div id="tree-scroll"><ul id="instances" aria-label="Modules"></ul></div>
+  </div>
+  <div id="tree-preview" aria-hidden="true" hidden><div class="tree-preview-head"></div><div class="tree-preview-sheet"><svg id="tree-preview-canvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg></div></div>
   <dialog id="trace" aria-labelledby="trace-name"><div class="trace-head"><span id="trace-name"></span><button id="trace-close" type="button">Close</button></div>
     <div id="trace-table"></div></dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="domains">__PF_DOMAINS_JSON__</script>
-  <script type="application/json" id="library">__PF_LIBRARY_JSON__</script>
+  <script type="application/json" id="sources">__PF_SOURCES_JSON__</script>
   <script type="application/json" id="bench">__PF_BENCH_JSON__</script>
   <!-- ELK.js 0.10.0, Eclipse Public License 2.0. Source: https://github.com/kieler/elkjs/tree/0.10.0
 __PF_ELK_LICENSE__
@@ -927,7 +972,7 @@ __PF_ELK_LICENSE__
   <script>__PF_PANEL_JS__</script>
   <script>__PF_LAYOUT_JS__</script>
   <script>__PF_BOM_JS__</script>
-  <script>__PF_LIBRARY_JS__</script>
+  <script>__PF_SOURCE_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_PRINT_JS__</script>
   <script>__PF_APP_JS__</script>

@@ -1723,14 +1723,19 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         let found = graph.derived.findings.iter().find(|f| f.id == id);
         found.unwrap_or_else(|| panic!("no finding {id}"))
     };
-    // A wire the policy derived has no stated length: it takes the layout's.
+    // A wire the policy derived has no stated length: it takes the layout's,
+    // from the terminal it lands on at X1.L, through duct D2, to K1.
     let w1 = (graph.design.connections.iter())
         .find(|c| c.id == "plant/CAB-IO/connection:W1")
         .unwrap();
     assert_eq!(
         w1.attributes["length"],
-        json!({"value": 203.6, "unit": "mm"})
+        json!({"value": 179.5, "unit": "mm"})
     );
+    let route = (cab.estimates.iter())
+        .find(|e| e.conductor == "plant/CAB-IO/connection:W1")
+        .unwrap();
+    assert_eq!(route.ducts, ["D2"]);
     assert_eq!(
         finding("conductor-length:plant/CAB-IO/connection:W1").outcome,
         Outcome::NotApplicable
@@ -1745,7 +1750,7 @@ fn a_cabinet_is_read_against_the_layout_beside_its_sheet() {
         .unwrap();
     assert_eq!(
         stated.message,
-        "W-K1 is 250 mm and has 203.6 mm to cover between X1.L and K1: 46.4 mm to spare"
+        "W-K1 is 250 mm and has 197 mm to cover between X1.L and K1: 53 mm to spare"
     );
     // Every part states its size, so the rail's fill and the panel's
     // clearance are both known.

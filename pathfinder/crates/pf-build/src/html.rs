@@ -13,7 +13,7 @@ const LAYOUT: &str = include_str!("../../../viewer/layout.js");
 const PANEL: &str = include_str!("../../../viewer/panel.js");
 const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
-const LIBRARY: &str = include_str!("../../../viewer/library.js");
+const SOURCE: &str = include_str!("../../../viewer/source.js");
 const PRINT: &str = include_str!("../../../viewer/print.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
@@ -88,8 +88,8 @@ pub fn render_html_against(
     // never be interpreted as a second template substitution.
     let json = inline_json(design)?;
     let comparison = inline_json(&previous)?;
-    // What the project can use, as `pf library` lists it.
-    let library = inline_json(&design.library)?;
+    // The sheets the design was written in, for the Source view.
+    let sources = inline_json(&design.sources)?;
     // What the bench prints, and the commit for its title blocks.
     let bench =
         inline_json(&serde_json::json!({"commit": design.commit, "bench": crate::bench(design)}))?;
@@ -98,7 +98,7 @@ pub fn render_html_against(
     let replacements = [
         ("__PF_DESIGN_JSON__", json.as_str()),
         ("__PF_PREVIOUS_JSON__", comparison.as_str()),
-        ("__PF_LIBRARY_JSON__", library.as_str()),
+        ("__PF_SOURCES_JSON__", sources.as_str()),
         ("__PF_BENCH_JSON__", bench.as_str()),
         // What each domain calls its things, the standard library's table.
         ("__PF_DOMAINS_JSON__", pf_aspects::table_json()),
@@ -114,7 +114,7 @@ pub fn render_html_against(
         ("__PF_PANEL_JS__", PANEL),
         ("__PF_LAYOUT_JS__", LAYOUT),
         ("__PF_BOM_JS__", BOM),
-        ("__PF_LIBRARY_JS__", LIBRARY),
+        ("__PF_SOURCE_JS__", SOURCE),
         ("__PF_VALIDATION_JS__", VALIDATION),
         ("__PF_PRINT_JS__", PRINT),
         ("__PF_APP_JS__", APP),
