@@ -16,7 +16,7 @@
 <header class="top">
   <a class="mark" href="index.html">Pathfinder</a>
   <nav class="top-nav" aria-label="Back"><a href="index.html#s9">Back to Verification</a></nav>
-  <button id="theme" type="button" aria-label="Switch between dark and light">Light</button>
+  <button id="theme" type="button" aria-label="Switch to light theme" title="Switch to light theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
 </header>
 
 <main class="wrap sub">
@@ -89,7 +89,11 @@ def sequence():
   /* Theme, and the sheet set line by line as on the main page. */
   (() => {
     const root = document.documentElement, button = document.getElementById("theme");
-    const show = () => (button.textContent = root.dataset.theme === "dark" ? "Light" : "Dark");
+    const show = () => {
+      const other = root.dataset.theme === "dark" ? "light" : "dark";
+      button.title = `Switch to ${other} theme`;
+      button.setAttribute("aria-label", button.title);
+    };
     button.addEventListener("click", () => {
       root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
       try { localStorage.setItem("pf-theme", root.dataset.theme); } catch (e) {}

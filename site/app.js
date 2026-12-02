@@ -25,7 +25,12 @@
 
   /* ── Chrome: theme, thread, status line ─────────────────────────── */
   const root = document.documentElement, themeBtn = $("#theme");
-  const showTheme = () => (themeBtn.textContent = root.dataset.theme === "dark" ? "Light" : "Dark");
+  // The button shows the theme it switches to, a sun or a moon, and says so.
+  const showTheme = () => {
+    const other = root.dataset.theme === "dark" ? "light" : "dark";
+    themeBtn.title = `Switch to ${other} theme`;
+    themeBtn.setAttribute("aria-label", themeBtn.title);
+  };
   themeBtn.addEventListener("click", () => {
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
     try { localStorage.setItem("pf-theme", root.dataset.theme); } catch (e) { /* private window */ }
