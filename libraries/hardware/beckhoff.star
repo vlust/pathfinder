@@ -276,9 +276,12 @@ EL6021 = _terminal("EL6021", "serial-interface-terminal",
 
 # --- EtherCAT Box ------------------------------------------------------------------
 load("@pf/components.star", "Pins")
+load("@pf/drawing.star", "representation", "symbol")
+load("@pf/representations.star", "circular_contacts")
 load("@pf/specs.star", "Mating", "face_id")
+load("@pf/symbols.star", "face_glyph")
 load("@hardware/interfaces.star", "DigitalOut24V")
-load("@hardware/m12.star", "m12_face")
+load("@hardware/m12.star", "m12_contacts", "m12_face", "m12_key")
 
 _EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
 _EP2028_PINS = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/1143596939.html"
@@ -287,69 +290,186 @@ _EP2028_PINS = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/11435969
 # supply voltages' pins with the statement that power IN and OUT are bridged.
 _EP_ETHERCAT = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/8287005963.html"
 _EP_SUPPLY = "https://infosys.beckhoff.com/content/1033/ep20xx_ep28xx/12125453067.html"
+# The product page's picture of the box, beside its connection diagram: the
+# front as it is marked, X40 and X41 at the top, X01 to X04 down the left
+# and X05 to X08 down the right, X60 and X61 at the bottom.
+_EP2028_PHOTO = "https://multimedia.beckhoff.com/media/ep2028-0032__web.jpg.webp"
 
 # A 7/8"-16UN 5-pin power connector, as Beckhoff names the EtherCAT Box's
 # supply connectors; the pins are numbered as its pin assignment numbers them.
 _SEVEN_EIGHTHS = "7/8\"-16UN 5-pin"
 
-def _seven_eighths_face(prefix, gender):
-    """A box's 7/8" power connector: pins 1 to 5 and its mating record.
-    Beckhoff calls the male one a plug and the female one a socket; on the
-    box both are receptacles, and a cordset end is the plug that meets them."""
+# Where the 7/8" contacts stand on the plug, looking at it with its key at
+# the top, in mm, x across and y up: the numbering is Beckhoff's drawing of
+# the feed-in plug (`_EP_SUPPLY`), 1 at the upper left, 5 upper right, 2
+# left, 4 right, 3 at the bottom; the positions are read off the photo of
+# the box (`_EP2028_PHOTO`) to about half a millimetre. The socket is the
+# plug's mirror image, as Beckhoff draws it.
+_SEVEN_EIGHTHS_PLUG = {"1": (-4.0, 2.4), "2": (-3.85, -2.2), "3": (0.0, -4.5), "4": (3.85, -2.2), "5": (4.0, 2.4)}
+
+def _seven_eighths_face(prefix, parameter, gender):
+    """A box's 7/8" power connector: pins 1 to 5, its mating record and
+    where its contacts stand. Beckhoff calls the male one a plug and the
+    female one a socket; on the box both are receptacles, and a cordset end
+    is the plug that meets them."""
     cavities = [str(n + 1) for n in range(5)]
     return {
-        "pins": {prefix.rstrip(".") + c: prefix + c for c in cavities},
+        "pins": {parameter + c: prefix + c for c in cavities},
         "mating": Mating(face = [prefix + c for c in cavities], family = _SEVEN_EIGHTHS,
             role = "receptacle", cavities = cavities,
             mates_with = [face_id(_SEVEN_EIGHTHS, "plug")],
             correspondence = {c: c for c in cavities}, gender = gender,
             arrangement = "7/8\" 5-pin", source = _EP_SUPPLY),
+        "contacts": [(c, -_SEVEN_EIGHTHS_PLUG[c][0] if gender == "female" else _SEVEN_EIGHTHS_PLUG[c][0],
+                      _SEVEN_EIGHTHS_PLUG[c][1]) for c in cavities],
     }
+
+# The front, in mm from its top left corner, read off the product picture
+# (`_EP2028_PHOTO`) against the stated 60 x 150 mm housing, to about a
+# millimetre: the two columns of connectors at 15 and 45 mm across, the M8
+# sockets 8.7 mm down, the M12 sockets every 21.8 mm from 32.1 mm, the 7/8"
+# connectors 127.5 mm down. Beckhoff's drawing of X01 and X02 on the box
+# (`_EP2028_PINS`) turns each M12 socket so its key is at the upper right:
+# pin 1 at the top, 2 right, 3 bottom, 4 left.
+_COLUMNS = [15.0, 45.0]
+_M12_ROWS = [32.1, 53.9, 75.7, 97.5]
+_M8_ROW = 8.7
+_POWER_ROW = 127.5
+_SOCKET_TURN = 45
+
+def _front(sockets, ethercat, power):
+    """The box's front: the housing, its fixing holes, and every connector
+    with its contacts where they stand, each a region on its own pin."""
+    draw = [{"d": "M 0 0 H 60 V 150 H 0 Z", "fill": "surface"},
+            # The EtherCAT strip at the top, the eight socket cells, the power strip.
+            "M 0 17.8 H 60 M 0 39.6 H 60 M 0 61.4 H 60 M 0 83.2 H 60 M 0 105 H 60 M 30 17.8 V 105"]
+    regions = {}
+    holes = [(29.4, 3.8, 2.25), (56.4, 3.1, 1.75), (29.1, 146.0, 2.25), (3.1, 146.8, 1.75)]
+    leds = [(5.5, 12.6), (29.6, 13.1), (53.9, 12.6), (21.7, 111.2), (37.7, 111.2)]
+    fields = [(24.7, 109.1, 9.8, 5.2)]
+    for n, socket in enumerate(sockets):
+        x, top = _COLUMNS[n // 4], 17.8 + 21.8 * (n % 4)
+        left = x - 15.0
+        leds = leds + [(left + 3.8, top + 8.4), (left + 25.9, top + 8.4)]
+        fields = fields + [(left + 1.0, top + 1.9, 9.8, 4.4), (left + 18.4, top + 1.9, 10.0, 4.4)]
+    draw.append(" ".join(["M %s %s a %s %s 0 1 0 %s 0 a %s %s 0 1 0 %s 0" % (x - r, y, r, r, 2 * r, r, r, -2 * r)
+                          for x, y, r in holes]))
+    draw.append({"d": " ".join(["M %s %s h %s v %s h %s Z" % (x, y, w, h, -w) for x, y, w, h in fields]),
+                 "fill": "surface"})
+    draw.append(" ".join(["M %s %s a 0.8 0.8 0 1 0 1.6 0 a 0.8 0.8 0 1 0 -1.6 0" % (x - 0.8, y) for x, y in leds]))
+    placed = [(s, (_COLUMNS[n // 4], _M12_ROWS[n % 4]), 14.0, 12.0, 1.05, 0.75,
+               m12_contacts("A", 5, "female", turn = _SOCKET_TURN), m12_key(turn = _SOCKET_TURN), "female")
+              for n, s in enumerate(sockets)]
+    placed = placed + [(s, (_COLUMNS[n], _M8_ROW), 10.0, 8.0, 0.6, 0.45,
+                        m12_contacts("A", 4, "female", size = "M8"), None, "female")
+                       for n, s in enumerate(ethercat)]
+    placed = placed + [(s, (_COLUMNS[n], _POWER_ROW), 24.0, 22.2, 1.3, 1.0,
+                        _seven_eighths_face(s + ".", s, gender)["contacts"], (0, 1), gender)
+                       for n, (s, gender) in enumerate(power)]
+    for name, centre, bezel, rim, region, contact, contacts, key, gender in placed:
+        draw.append(" ".join(["M %s %s a %s %s 0 1 0 %s 0 a %s %s 0 1 0 %s 0" % (
+            centre[0] - bezel / 2, centre[1], bezel / 2, bezel / 2, bezel, bezel / 2, bezel / 2, -bezel)]))
+        art = circular_contacts(contacts, centre, gender, rim = rim, key = key, contact = contact,
+                                region = region, prefix = name + ".")
+        draw = draw + art["draw"]
+        regions = regions | art["regions"]
+    return representation("beckhoff.EP2028-0032.front", kind = "mating-face", label = "Front", units = "mm",
+        size = (60, 150), draw = draw, regions = regions,
+        source = "the product picture's front (" + _EP2028_PHOTO + ") against the stated 60 x 150 mm housing, " +
+                 "to about a millimetre; the contacts as the M12, M8 and 7/8\" faces place them",
+        doc = """The box's front as it is marked: EtherCAT in on X40 and out on
+        X41 at the top, the output sockets X01 to X04 down the left and X05 to
+        X08 down the right, each with its label fields and LEDs, and the 7/8"
+        supply in on X60 and out on X61 at the bottom.""")
+
+def _symbol(sockets, ethercat, power):
+    """The box on a circuit diagram: its connectors as their faces, in its
+    front's two columns, the left column's contacts wired at the left and
+    the right's at the right; in at the top left, out at the top right."""
+    pitch, stub, width = 20, 44, 220
+    columns = [[(ethercat[0], 4, "M8")] + [(s, 5, "M12") for s in sockets[:4]] + [(power[0][0], 5, "7/8")],
+               [(ethercat[1], 4, "M8")] + [(s, 5, "M12") for s in sockets[4:]] + [(power[1][0], 5, "7/8")]]
+    gaps = [12, 8, 8, 8, 12]
+    anchors, rows, draw, bands = {}, [], [], []
+    for side, column in enumerate(columns):
+        y = 16
+        for n, (name, count, size) in enumerate(column):
+            ys = [y + pitch / 2 + pitch * i for i in range(count)]
+            at = 0 if side == 0 else width
+            anchors = anchors | {"%s.%d" % (name, i + 1): (at, ys[i]) for i in range(count)}
+            rows.append(" ".join(["M %d %d H %d" % (at, row, stub if side == 0 else width - stub) for row in ys]))
+            centre = (stub + 30 if side == 0 else width - stub - 30, (ys[0] + ys[-1]) / 2)
+            if size == "M12":
+                contacts, key, radius, gender = m12_contacts("A", 5, "female", turn = _SOCKET_TURN), m12_key(turn = _SOCKET_TURN), 26, "female"
+                share = 6.0
+            elif size == "M8":
+                contacts, key, radius, gender, share = m12_contacts("A", 4, "female", size = "M8"), None, 20, "female", 4.0
+            else:
+                gender = power[side][1]
+                contacts, key, radius, share = _seven_eighths_face("", "", gender)["contacts"], (0, 1), 34, 11.1
+            draw = draw + face_glyph(centre, radius, [(x / share, y / share) for _, x, y in contacts], gender, key)
+            if side == 0 and n < len(column) - 1:
+                bands.append(ys[-1] + pitch / 2 + gaps[n] / 2)
+            y = ys[-1] + pitch / 2 + (gaps[n] if n < len(gaps) else 0)
+        height = y + 16
+    # The strips the front is divided into: EtherCAT, the outputs, power.
+    lines = "M %d %d H %d M %d %d H %d" % (stub, bands[0], width - stub, stub, bands[-1], width - stub)
+    return symbol("beckhoff.EP2028-0032", size = (width, height),
+        draw = [{"d": "M %d 0 H %d V %d H %d Z" % (stub, width - stub, height, stub), "fill": "surface"}, lines] +
+               rows + draw,
+        anchors = anchors,
+        doc = """The EP2028-0032 as its front reads: X40 and X41, EtherCAT in and
+        out, at the top; X01 to X04 down the left and X05 to X08 down the
+        right, each an M12 socket drawn with its key and its five contacts;
+        the 7/8" supply in on X60 and passed on from X61 at the bottom.""")
 
 def _ep2028_0032():
     """EP2028-0032: eight M12 output sockets X01 to X08, one output each on
     pin 4, +24 V UP on pin 1, GNDP on pin 3, FE on pin 5; pin 2 of each socket
-    carries the output of its neighbour, X01 with X02 and on. Two EtherCAT
-    sockets, M8 4-pin, and a 7/8" power feed and downstream connection."""
-    sockets = ["x0%d" % (n + 1) for n in range(8)]
+    carries the output of its neighbour, X01 with X02 and on. EtherCAT in and
+    out on M8 4-pin sockets X40 and X41, the supply fed in on a 7/8" plug,
+    X60, and passed on from a 7/8" socket, X61."""
+    sockets = ["X0%d" % (n + 1) for n in range(8)]
+    ethercat = ["X40", "X41"]
+    power = [("X60", "male"), ("X61", "female")]
     pins = {}
     faces = []
     # What each socket pin carries, from the Beckhoff Information System's
     # pin assignment; pin 2 carries the output of the socket's neighbour.
     does = {"1": "+24 V UP", "3": "GNDP", "4": "output", "5": "FE"}
     for n, socket in enumerate(sockets):
-        face = m12_face("A", 5, "female", "receptacle", prefix = socket + ".")
-        neighbour = sockets[n + 1 if n % 2 == 0 else n - 1].upper()
+        face = m12_face("A", 5, "female", "receptacle", prefix = socket + ".", parameter = socket.lower())
+        neighbour = sockets[n + 1 if n % 2 == 0 else n - 1]
         pins = pins | {parameter: Pin(marking, doc = ("output of " + neighbour) if marking.endswith(".2")
                                        else does[marking.split(".")[-1]])
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
     # EtherCAT in and out, M8 4-pin A-coded sockets; the shield is on the housing.
-    ethercat = {"1": "Tx+", "2": "Rx+", "3": "Rx-", "4": "Tx-"}
-    for name, way in [("ecat_in", "EtherCAT in"), ("ecat_out", "EtherCAT out")]:
-        face = m12_face("A", 4, "female", "receptacle", size = "M8", prefix = name + ".")
-        pins = pins | {parameter: Pin(marking, doc = way + ", " + ethercat[marking.split(".")[-1]])
+    signals = {"1": "Tx+", "2": "Rx+", "3": "Rx-", "4": "Tx-"}
+    for name, way in [("X40", "EtherCAT in"), ("X41", "EtherCAT out")]:
+        face = m12_face("A", 4, "female", "receptacle", size = "M8", prefix = name + ".", parameter = name.lower())
+        pins = pins | {parameter: Pin(marking, doc = way + ", " + signals[marking.split(".")[-1]])
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
     # The supply: fed in on a 7/8" plug, passed on from a 7/8" socket.
     supply = {"1": "GNDP, ground of UP", "2": "GNDS, ground of US", "3": "FE, functional earth",
               "4": "+24 V US, control voltage", "5": "+24 V UP, peripheral voltage"}
-    for name, way, gender in [("pwr_in", "supply in", "male"), ("pwr_out", "supply passed on", "female")]:
-        face = _seven_eighths_face(name + ".", gender)
+    for (name, gender), way in zip(power, ["supply in", "supply passed on"]):
+        face = _seven_eighths_face(name + ".", name.lower(), gender)
         pins = pins | {parameter: Pin(marking, doc = way + ", " + supply[marking.split(".")[-1]])
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
-    power = ["pwr_in.", "pwr_out."]
+    fed = [name + "." for name, _ in power]
     channels = {"out%d" % (n + 1): Pins(DigitalOut24V, out = s + ".4", ret = s + ".3",
-                    doc = "output %d on socket %s, pin 4, its return GNDP on pin 3" % (n + 1, s.upper()))
+                    doc = "output %d on socket %s, pin 4, its return GNDP on pin 3" % (n + 1, s))
                 for n, s in enumerate(sockets)}
     # Power IN and OUT are bridged inside, and the outputs' UP, GNDP and FE
     # are the supply's; GNDS and GNDP are isolated from each other.
-    nets = [{"name": "UP", "ports": [s + ".1" for s in sockets] + [p + "5" for p in power]},
-            {"name": "GNDP", "ports": [s + ".3" for s in sockets] + [p + "1" for p in power]},
-            {"name": "FE", "ports": [s + ".5" for s in sockets] + [p + "3" for p in power]},
-            {"name": "US", "ports": [p + "4" for p in power]},
-            {"name": "GNDS", "ports": [p + "2" for p in power]}]
+    nets = [{"name": "UP", "ports": [s + ".1" for s in sockets] + [p + "5" for p in fed]},
+            {"name": "GNDP", "ports": [s + ".3" for s in sockets] + [p + "1" for p in fed]},
+            {"name": "FE", "ports": [s + ".5" for s in sockets] + [p + "3" for p in fed]},
+            {"name": "US", "ports": [p + "4" for p in fed]},
+            {"name": "GNDS", "ports": [p + "2" for p in fed]}]
     for n in range(0, 8, 2):
         a, b = sockets[n], sockets[n + 1]
         nets.append({"name": "%s-%s.out" % (a, b), "ports": [a + ".2", b + ".4"]})
@@ -358,18 +478,22 @@ def _ep2028_0032():
         pins = pins | channels,
         nets = nets,
         mating = {"faces": [{"ports": f["face"]} | {k: v for k, v in f.items() if k != "face"} for f in faces]},
+        representations = [_front(sockets, ethercat, power)],
+        symbol = _symbol(sockets, ethercat, power),
         part = Part(kind = "ethercat-box", manufacturer = "Beckhoff", mpn = "EP2028-0032",
             width = mm(60), height = mm(150), depth = mm(26.5), protection = "IP65/66/67", datasheet = _EP2028),
         datasheet = _EP2028,
         doc = """EtherCAT Box, eight digital outputs, 24 V DC, 2.8 A each, 16 A in all, one per M12 socket.
 
-        Sockets X01 to X08 are M12 5-pin A-coded; the pin assignment is the
+        Sockets X01 to X08 are M12 5-pin A-coded, X01 to X04 down the left
+        of the front and X05 to X08 down the right; the pin assignment is the
         Beckhoff Information System's for this box (pins 2 and 4 of each pair
-        of sockets are joined inside). EtherCAT enters and leaves on M8 4-pin
-        sockets, Tx+ on 1, Rx+ on 2, Rx- on 3, Tx- on 4. Power is fed in on
-        a 7/8" plug and passed on from a 7/8" socket, bridged inside: GNDP on
-        1, GNDS on 2, FE on 3, US on 4, UP on 5. The outputs are supplied
-        from UP; GNDS and GNDP are isolated. 60 x 150 x 26.5 mm, IP65/66/67.
+        of sockets are joined inside). EtherCAT enters on X40 and leaves on
+        X41, M8 4-pin sockets, Tx+ on 1, Rx+ on 2, Rx- on 3, Tx- on 4. Power
+        is fed in on X60, a 7/8" plug, and passed on from X61, a 7/8" socket,
+        bridged inside: GNDP on 1, GNDS on 2, FE on 3, US on 4, UP on 5. The
+        outputs are supplied from UP; GNDS and GNDP are isolated. 60 x 150 x
+        26.5 mm, IP65/66/67.
         """)
 
 """EP2028-0032: EtherCAT Box, 8 digital outputs at 2.8 A on M12 sockets."""

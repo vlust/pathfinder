@@ -11,9 +11,9 @@ transmitters' cordsets end.
 The EtherCAT box A1 drives each valve's solenoid on a bought cordset, an
 M12 plug moulded onto 5 m of cable whose free end lands in the valve's
 terminal box, and the status tower on a cordset moulded at both ends. The
-box's type states its M8 EtherCAT and 7/8" power pins; neither connection
-is drawn, because the library has no cordset for either and nothing models
-a data link yet (issue 49).
+box's type states its M8 EtherCAT sockets X40 and X41 and its 7/8" power
+connectors X60 and X61; neither connection is drawn, because the library
+has no cordset for either and nothing models a data link yet (issue 49).
 """
 load("@hardware/beckhoff.star", "EP2028_0032")
 load("@hardware/buschjost.star", "A9128_0804_4242_F")
@@ -84,14 +84,14 @@ fv301 = A9128_0804_4242_F("FV-301", a = l301, b = l302, coil = DigitalOut24V(out
 Tee("T-301", p1 = l302, p2 = fill.lox, p3 = l303, pn = bar(40), dn = DN(10))
 UNIK5000F_PTX_G("PT-301", process = l303, loop = pt301, tag = "PT-301", purpose = "LOX supply pressure")
 SAC_3P_50_PUR_M12FS_SOCKET("W311.S", face1 = pt301.p, face3 = pt301.n,
-    back1 = w311.a1, back3 = w311.a3, back4 = w311.a4)
+    back1 = w311.a1, back3 = w311.a3, back4 = w311.a4, purpose = "W311's M12 socket, on PT-301")
 Ch4Supply("LCH4-SUPPLY", port = l311)
 fv302 = A9128_0804_4242_F("FV-302", a = l311, b = l312, coil = DigitalOut24V(out = w302.b4, ret = w302.b3),
     tag = "FV-302", purpose = "LCH4 fill valve")
 Tee("T-302", p1 = l312, p2 = fill.ch4, p3 = l313, pn = bar(40), dn = DN(10))
 UNIK5000F_PTX_G("PT-302", process = l313, loop = pt302, tag = "PT-302", purpose = "LCH4 supply pressure")
 SAC_3P_50_PUR_M12FS_SOCKET("W312.S", face1 = pt302.p, face3 = pt302.n,
-    back1 = w312.a1, back3 = w312.a3, back4 = w312.a4)
+    back1 = w312.a1, back3 = w312.a3, back4 = w312.a4, purpose = "W312's M12 socket, on PT-302")
 NotConnected(w301.b1)
 NotConnected(w302.b1)
 NotConnected(w311.b4)
@@ -104,9 +104,9 @@ a1 = EP2028_0032("A1", out1 = fv301_box, out2 = fv302_box, x011 = x01_up, x021 =
     x031 = tower_box_1, x032 = tower_box_2, x033 = tower_box_3, x034 = tower_box_4, x035 = tower_box_5,
     purpose = "valves and status tower")
 SAC_3P_M12MS_50_PUR_PLUG("W301.P", face1 = x01_up, face3 = fv301_box.ret, face4 = fv301_box.out,
-    back1 = w301.a1, back3 = w301.a3, back4 = w301.a4)
+    back1 = w301.a1, back3 = w301.a3, back4 = w301.a4, purpose = "W301's M12 plug, on X01")
 SAC_3P_M12MS_50_PUR_PLUG("W302.P", face1 = x02_up, face3 = fv302_box.ret, face4 = fv302_box.out,
-    back1 = w302.a1, back3 = w302.a3, back4 = w302.a4)
+    back1 = w302.a1, back3 = w302.a3, back4 = w302.a4, purpose = "W302's M12 plug, on X02")
 
 # --- Status tower ------------------------------------------------------------------------
 # Its page states no pin assignment, so which element each pin drives is

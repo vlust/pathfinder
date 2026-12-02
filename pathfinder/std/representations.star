@@ -284,3 +284,104 @@ def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None,
             **({"doc": doc} if doc != None else {})
         ))
     return faces
+
+def _hole(cx, cy, r):
+    """A circle wound the other way from `_circle`: a hole in a filled shape."""
+    return "M %s %s A %s %s 0 1 1 %s %s A %s %s 0 1 1 %s %s Z" % (
+        _n(cx - r), _n(cy), _n(r), _n(r), _n(cx + r), _n(cy),
+        _n(r), _n(r), _n(cx - r), _n(cy))
+
+def circular_contacts(contacts, centre, gender, rim = None, key = None, contact = 0.5, region = 1.0,
+                      prefix = ""):
+    """One circular connector's face, placed on a larger view: its rim, its
+    key, and each contact where the face has it, with a region per contact.
+
+    A view of one connector is `circular_face`; a device that carries
+    several on one front, an I/O box, places each with this and draws them
+    in one `representation`.
+
+    Args:
+      contacts: each contact as `(designation, x, y)` in mm from the face's
+        centre, x across and y up, looking at the mating face.
+      centre: where the face's centre is on the view, `(x, y)` in mm, y down
+        as the view's is.
+      gender: `male`, a pin drawn as a filled ring, or `female`, a socket
+        drawn open; the ring keeps its centre clear for the contact's number.
+      rim: the face's outer diameter in mm, drawn as a circle; none by default.
+      key: the direction of the face's key from its centre, `(x, y)` with y
+        up, drawn as a notch in the rim; none by default.
+      contact: a contact's drawn radius in mm.
+      region: a contact's clickable radius in mm.
+      prefix: what each contact's port is called before its designation,
+        `face.`; a region's id is that port.
+
+    Examples:
+
+    ```python
+    art = circular_contacts([("1", 1.77, 1.77), ("2", -1.77, 1.77)], (7, 7), "male", rim = 12,
+        key = (0, 1), prefix = "face.")
+    ```
+    """
+    if gender not in ["male", "female"]:
+        fail("a circular face is male or female; got %r" % (gender,))
+    if type(contacts) != "list" or not contacts:
+        fail("a circular face needs its contacts, (designation, x, y)")
+    cx, cy = centre[0], centre[1]
+    draw = []
+    if rim != None:
+        draw.append({"d": _circle(cx, cy, rim / 2.0), "fill": "surface"})
+    if key != None:
+        # The key sits on the rim, a tenth of its diameter deep.
+        depth = rim / 10.0 if rim != None else contact * 2.4
+        reach = (rim / 2.0 if rim != None else _sqrt(max([x * x + y * y for _, x, y in contacts])) + 2 * contact) - depth / 2
+        kx, ky = cx + key[0] * reach, cy - key[1] * reach
+        draw.append({"d": _rect(kx - depth / 2, ky - depth / 2, depth, depth), "fill": "ink"})
+    if gender == "male":
+        # The hole is wound against the ring, so the fill leaves it open.
+        hole = contact * 0.7
+        draw.append({"d": " ".join([_circle(cx + x, cy - y, contact) + " " + _hole(cx + x, cy - y, hole)
+                                    for _, x, y in contacts]), "fill": "ink"})
+    else:
+        draw.append(" ".join([_circle(cx + x, cy - y, contact) for _, x, y in contacts]))
+    regions = {prefix + c: {"port": prefix + c, "label": c, "circle": (cx + x, cy - y, region)}
+               for c, x, y in contacts}
+    return {"draw": draw, "regions": regions}
+
+def circular_face(name, contacts, gender, rim, key = None, prefix = "face.", label = None,
+                  contact = 0.5, region = 1.0, source = None, doc = None):
+    """The mating face of one circular connector, M12 or 7/8" and their
+    like: the rim, the key and every contact where its standard or its maker
+    puts it, a pin drawn filled and a socket open.
+
+    Args:
+      name: the view's id, `library.name`.
+      contacts: each contact as `(designation, x, y)` in mm from the centre,
+        x across and y up, looking at this face.
+      gender: `male` or `female`.
+      rim: the face's outer diameter in mm.
+      key: the key's direction from the centre, `(x, y)` with y up.
+      prefix: what each contact's port is called before its designation.
+      label: what the view calls the face, after "Mating face".
+      contact: a contact's drawn radius in mm.
+      region: a contact's clickable radius in mm.
+      source: where the positions came from.
+      doc: what the view shows.
+
+    Examples:
+
+    ```python
+    face = circular_face("m12.a4.male", [("1", 1.77, 1.77), ("2", -1.77, 1.77),
+        ("3", -1.77, -1.77), ("4", 1.77, -1.77)], "male", 12, key = (0, 1), source = "IEC 61076-2-101")
+    ```
+    """
+    art = circular_contacts(contacts, (rim / 2.0, rim / 2.0), gender, rim = rim, key = key,
+                            contact = contact, region = region, prefix = prefix)
+    return representation(name, kind = "mating-face",
+        label = "Mating face" + (" · " + label if label else ""), units = "mm", size = (rim, rim),
+        draw = art["draw"], regions = art["regions"],
+        landmarks = {"key": {"label": "Key", "at": (rim / 2.0 + key[0] * (rim / 2.0 - contact * 1.2),
+                                                    rim / 2.0 - key[1] * (rim / 2.0 - contact * 1.2))}}
+                    if key != None else {},
+        source = source or "positions as stated; rim at the stated diameter",
+        **({"doc": doc} if doc != None else {})
+    )

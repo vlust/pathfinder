@@ -268,7 +268,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
                 fitted.append({"role": role_name, "at": "back." + c["id"], "part": spare})
     return Type(name, purpose = purpose, tag = tag, fitted = fitted, **given)
 
-def cordset(type_name, ends, wires, length, part, doc = None):
+def cordset(type_name, ends, wires, length, part, doc = None, symbol = None):
     """A cordset: a cable bought made, with a moulded connector at each end,
     as one part. Each end is a mating face; each wire joins a pin of one end
     to a pin of the other, as the part's own net. It is one line on the
@@ -282,6 +282,8 @@ def cordset(type_name, ends, wires, length, part, doc = None):
       length: its stated length, `mm(...)`.
       part: its part record.
       doc: what it is.
+      symbol: how a circuit diagram draws it. Each end's own drawings, where
+        its face helper makes them, are the cordset's physical views.
 
     Examples:
 
@@ -305,6 +307,7 @@ def cordset(type_name, ends, wires, length, part, doc = None):
         nets.append({"name": "%s-%s" % (x, y), "ports": [prefix(pa) + x, prefix(pb) + y]})
     faces = [{"ports": f["mating"]["face"]} | {k: v for k, v in f["mating"].items() if k != "face"} for f in ends]
     return ComponentType(type_name, pins = a["pins"] | b["pins"], nets = nets,
-        mating = {"faces": faces},
+        mating = {"faces": faces}, symbol = symbol,
+        representations = a.get("representations", []) + b.get("representations", []),
         part = part | {"length": length, "moulded": True},
         datasheet = part.get("datasheet"), doc = doc)

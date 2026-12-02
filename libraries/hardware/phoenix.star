@@ -24,7 +24,7 @@ load("@pf/specs.star", "Form", "Landing", "Mating", "UNLIMITED", "face_id")
 load("@pf/terminations.star", "Bare", "Crimp")
 load("@pf/harness.star", "CableType", "Conductor")
 load("@hardware/ferrules.star", "FERRULES", "TWIN_FERRULES")
-load("@hardware/m12.star", "m12_face")
+load("@hardware/m12.star", "m12_face", "m12_symbol")
 load("@pf/connector.star", "cordset")
 load("@pf/symbols.star", "EarthTerminalBlock", "Fuse", "Lamp", "PushButton", "TerminalBlock", "converter")
 
@@ -464,12 +464,17 @@ PHT22_PL_GN = ComponentType("phoenix.PHT22_PL_GN",
 # M12's connections 0 to 4 by their place on the face: 0 the reference (GND,
 # N), 1 to 4 the control of signal elements 1 to 4, 4 at the centre, 3 at the
 # top, 2 on the right, 1 at the bottom, 0 on the left. It does not give the
-# IEC 61076-2-101 pin number of each place, and no position layout of the
-# standard has been read, so the type joins no element to a pin.
+# IEC 61076-2-101 pin number of each place, so the type joins no element to
+# a pin. The standard's pin 5 is at the centre, where the figure has 4; its
+# pins 1 to 4 stand on the diagonals (`@hardware/m12.star`), the figure's
+# places at the top, right, bottom and left, so which pin each place is
+# depends on how the figure is turned, and it does not say.
 _TOWER_FACE = m12_face("A", 5, "male", "receptacle")
 PSD_S_50_CE_M12_5P = ComponentType("phoenix.PSD_S_50_CE_M12_5P",
     pins = _TOWER_FACE["pins"],
     mating = _TOWER_FACE["mating"],
+    representations = _TOWER_FACE["representations"],
+    symbol = m12_symbol([_TOWER_FACE], wired = False),
     part = Part(kind = "signal-tower-base", manufacturer = "Phoenix Contact", mpn = "1018853",
         designation = "PSD-S 50 CE-M12-5P", height = mm(90), diameter = mm(50),
         pinout = "by face position only, data sheet figure 1", datasheet = _page("connection-element-psd-s-50-ce-m12-5p-1018853")),
@@ -493,8 +498,10 @@ PSD_S_OE_LED_RD = Part(kind = "signal-element", manufacturer = "Phoenix Contact"
 # Source: https://www.phoenixcontact.com/en-pc/products/sensor-actuator-cable-sac-5p-m12ms-15-pur-m12fs-1681606
 # M12 5-pin A-coded plug to an M12 5-pin A-coded socket, 1.5 m PUR, 5 x 0.34
 # mm2, 4 A. A straight cordset: pin n to pin n, which its two faces state.
+_SAC_5P_A = m12_face("A", 5, "male", "plug", prefix = "a.")
+_SAC_5P_B = m12_face("A", 5, "female", "plug", prefix = "b.")
 SAC_5P_M12MS_15_PUR_M12FS = cordset("phoenix.SAC_5P_M12MS_15_PUR_M12FS",
-    ends = [m12_face("A", 5, "male", "plug", prefix = "a."), m12_face("A", 5, "female", "plug", prefix = "b.")],
+    ends = [_SAC_5P_A, _SAC_5P_B], symbol = m12_symbol([_SAC_5P_A, _SAC_5P_B]),
     wires = {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5"},
     length = mm(1500),
     part = Part(kind = "cordset", manufacturer = "Phoenix Contact", mpn = "1681606",
@@ -507,11 +514,13 @@ SAC_5P_M12MS_15_PUR_M12FS = cordset("phoenix.SAC_5P_M12MS_15_PUR_M12FS",
 # 3 x 0.34 mm2, cores brown, blue, black, 3.85 mm O.D., 4 A, 250 V AC. Its
 # plug has pins 1, 3 and 4; brown, blue and black are the IEC 60947-5-2
 # colours of those pins, which Beckhoff's table for this box confirms.
+_SAC_3P_PLUG = m12_face("A", 5, "male", "plug", only = ["1", "3", "4"])
 SAC_3P_M12MS_50_PUR_PLUG = ComponentType("phoenix.SAC_3P_M12MS_50_PUR_PLUG",
-    pins = m12_face("A", 5, "male", "plug", only = ["1", "3", "4"])["pins"] |
-           {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
+    pins = _SAC_3P_PLUG["pins"] | {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
     nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in ["1", "3", "4"]],
-    mating = m12_face("A", 5, "male", "plug", only = ["1", "3", "4"])["mating"],
+    mating = _SAC_3P_PLUG["mating"],
+    representations = _SAC_3P_PLUG["representations"],
+    symbol = m12_symbol([_SAC_3P_PLUG]),
     landing = {"back" + c: Landing(contact = Crimp(), source = "moulded onto its cordset's cable")
                for c in ["1", "3", "4"]},
     doc = """The moulded M12 plug of an SAC-3P-M12MS cordset: bought with its cable, never apart.""")
@@ -530,11 +539,13 @@ SAC_3P_M12MS_50_PUR = CableType("phoenix.SAC_3P_M12MS_50_PUR",
 # A-coded socket moulded onto 5 m of PUR cable with a free end, 3 x 0.34 mm²,
 # 42 x 0.10 mm litz, 1.27 mm over the core, 3.85 mm O.D., 250 V, 4 A, IP67.
 # The page's circuit diagram: socket 1 brown, 4 black, 3 blue.
+_SAC_3P_SOCKET = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])
 SAC_3P_50_PUR_M12FS_SOCKET = ComponentType("phoenix.SAC_3P_50_PUR_M12FS_SOCKET",
-    pins = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])["pins"] |
-           {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
+    pins = _SAC_3P_SOCKET["pins"] | {"back1": "back.1", "back3": "back.3", "back4": "back.4"},
     nets = [{"name": c, "ports": ["face." + c, "back." + c]} for c in ["1", "3", "4"]],
-    mating = m12_face("A", 4, "female", "plug", only = ["1", "3", "4"])["mating"],
+    mating = _SAC_3P_SOCKET["mating"],
+    representations = _SAC_3P_SOCKET["representations"],
+    symbol = m12_symbol([_SAC_3P_SOCKET]),
     landing = {"back" + c: Landing(contact = Crimp(), source = "moulded onto its cordset's cable")
                for c in ["1", "3", "4"]},
     doc = """The moulded M12 socket of an SAC-3P-.../M12FS cordset: bought with its cable, never apart.""")

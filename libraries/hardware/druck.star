@@ -17,7 +17,7 @@ load("@pf/components.star", "ComponentType", "Pins")
 load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
 load("@hardware/d38999.star", "A_9_35", "CLASS_Y", "EYELET_PINS", "HERMETIC", "KEY_N", "device_face")
-load("@hardware/m12.star", "m12_face")
+load("@hardware/m12.star", "m12_face", "m12_symbol")
 
 _DATASHEET = "https://www.instrumart.com/assets/druck-unik5000f-oxygen-pressure-sensor-datasheet.pdf"
 _FACE_L = device_face(HERMETIC, A_9_35, EYELET_PINS, KEY_N, cls = CLASS_Y)
@@ -48,7 +48,9 @@ UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2",
     pins = _FACE_G["pins"] | {"loop": Pins(Loop420, p = "face.1", n = "face.3",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 3 -ve supply")},
     ports = ["process"],
-    mating = _FACE_G["mating"], symbol = {"fluidic": Transmitter, "electrical": LoopSource},
+    mating = _FACE_G["mating"], representations = _FACE_G["representations"],
+    # The electrical side is its M12: what the loop is, its pins say.
+    symbol = {"fluidic": Transmitter, "electrical": m12_symbol([_FACE_G], wired = False, side = "right")},
     part = Part(kind = "pressure-transmitter", manufacturer = "Druck", series = "UNIK5000F",
         variant = "PTX", connector = "M12 x 1 4-pin male", electronics = "4 to 20 mA 2-wire",
         datasheet = _DATASHEET),

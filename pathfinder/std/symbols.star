@@ -393,3 +393,114 @@ Lamp = symbol(
     anchors = {"a": (0, 18), "b": (88, 18)},
     doc = "An indicator light: the circle crossed, which is a lamp whatever its colour.",
 )
+
+# --- Circular connectors ---------------------------------------------------------
+# An M12, an M8 or a 7/8" connector is read by its face: the rim, the key,
+# and the contacts where they stand, a pin filled and a socket open. The
+# symbol draws that face small, beside the rows its contacts are wired on.
+
+def _n(value):
+    rounded = float(int(value * 100 + (0.5 if value >= 0 else -0.5))) / 100.0
+    return str(int(rounded)) if rounded == float(int(rounded)) else str(rounded)
+
+def _ring(cx, cy, r):
+    return "M %s %s A %s %s 0 1 0 %s %s A %s %s 0 1 0 %s %s" % (
+        _n(cx - r), _n(cy), _n(r), _n(r), _n(cx + r), _n(cy), _n(r), _n(r), _n(cx - r), _n(cy))
+
+def face_glyph(centre, radius, contacts, gender, key = (0, 1)):
+    """A circular connector's face drawn small inside a symbol: its rim,
+    the notch of its key, and each contact where the face has it.
+
+    Returns draw entries for `symbol(draw = ...)`: the rim, the key, and the
+    contacts in one entry, filled for pins and open for sockets.
+
+    Args:
+      centre: the face's centre in the symbol, `(x, y)`.
+      radius: the rim's radius in the symbol's units.
+      contacts: each contact as `(x, y)`, a share of the rim's radius from
+        the centre, x across and y up, looking at the mating face.
+      gender: `male`, pins drawn filled, or `female`, sockets drawn open.
+      key: the key's direction from the centre, `(x, y)` with y up, or
+        `None` for a face its source draws with no key.
+
+    Examples:
+
+    ```python
+    draw = face_glyph((40, 30), 18, [(0.42, 0.42), (-0.42, 0.42), (0, 0)], "female")
+    ```
+    """
+    if gender not in ["male", "female"]:
+        fail("a face is male or female; got %r" % (gender,))
+    cx, cy = centre[0], centre[1]
+    dot = max(1.6, radius * 0.13)
+    draw = [{"d": _ring(cx, cy, radius), "fill": "surface"}]
+    if key != None:
+        kx, ky = cx + key[0] * (radius - dot), cy - key[1] * (radius - dot)
+        draw.append({"d": "M %s %s h %s v %s h %s Z" % (_n(kx - dot), _n(ky - dot), _n(2 * dot), _n(2 * dot), _n(-2 * dot)),
+                     "fill": "ink"})
+    pins = " ".join([_ring(cx + x * radius, cy - y * radius, dot) for x, y in contacts])
+    draw.append({"d": pins, "fill": "ink" if gender == "male" else "surface"})
+    return draw
+
+def circular_connector(name, rows, faces, face = "face.", back = "back.", side = "left", doc = None):
+    """A circular connector on a circuit diagram: its face drawn small above
+    the rows its contacts are wired on, the mating side at the left and the
+    wire side, where it has one, at the right.
+
+    Anchors are the ports themselves, `face.1` on the left and `back.1` on
+    the right, so a type whose ports carry those names needs no binding. A
+    cordset draws both its ends: face `a.` on the left, `b.` on the right,
+    each end's face above its own side.
+
+    Args:
+      name: the symbol's id, `library.name`.
+      rows: the contacts' designations, top to bottom.
+      faces: one or two faces, each `(contacts, gender, key)` as `face_glyph`
+        takes them; the first is drawn at the left.
+      face: the prefix of the left anchors.
+      back: the prefix of the right anchors, or `None` for a part with only
+        its face, a device's receptacle.
+      side: where a part with only its face is wired, `left` or `right`: a
+        source, a transmitter, is read from the right and a load from the
+        left.
+      doc: what it depicts.
+
+    Examples:
+
+    ```python
+    Plug = circular_connector("m12.a.male.3", ["1", "3", "4"],
+        [([(0.71, 0.71), (-0.71, -0.71), (0.71, -0.71)], "male", (0, 1))])
+    ```
+    """
+    if type(rows) != "list" or not rows:
+        fail("a circular connector needs the designations of its rows")
+    if type(faces) != "list" or len(faces) not in [1, 2]:
+        fail("a circular connector draws one face, or two for a cordset's ends")
+    if side not in ["left", "right"] or (side == "right" and back != None):
+        fail("only a part with its face alone is wired on the right")
+    pitch, stub, radius = 20, 48, 18
+    body = 64 if len(faces) == 1 else 112
+    # A face wired on the right is the same drawing with the stub moved.
+    shift = 0 if side == "left" else -stub
+    top = 2 * radius + 16
+    height = top + pitch * len(rows) + 4
+    ys = [top + pitch * i + pitch / 2 for i in range(len(rows))]
+    left, right = stub + shift, stub + body + shift
+    draw = [{"d": "M %d 0 H %d V %d H %d Z" % (left, right, height, left), "fill": "surface"}]
+    for i, one in enumerate(faces):
+        x = left + body / 2 if len(faces) == 1 else left + body / 4 + i * body / 2
+        draw = draw + face_glyph((x, radius + 6), radius, one[0], one[1], one[2] if len(one) > 2 else (0, 1))
+    end = right + stub if back != None or side == "right" else right
+    draw.append(" ".join(["M %d %s H %s" % (0 if side == "left" else left, _n(y), _n(end)) for y in ys]))
+    # Where the contact is, on each row: a pin is a filled bar, a socket an
+    # open one, as the face above it.
+    marks = [one[1] for one in faces]
+    for i, gender in enumerate(marks):
+        x = left + 10 if i == 0 and side == "left" else right - 22
+        draw.append({"d": " ".join(["M %s %s h 12 v 6 h -12 Z" % (_n(x), _n(y - 3)) for y in ys]),
+                     "fill": "ink" if gender == "male" else "surface"})
+    anchors = {face + r: (0 if side == "left" else end, ys[i]) for i, r in enumerate(rows)}
+    if back != None:
+        anchors = anchors | {back + r: (end, ys[i]) for i, r in enumerate(rows)}
+    return symbol(name, size = (end, height), draw = draw, anchors = anchors,
+        doc = doc or "A circular connector: its face, with each contact's row beneath it.")
