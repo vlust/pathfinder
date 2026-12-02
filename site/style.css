@@ -139,6 +139,9 @@ blockquote em { font-style:normal; color:var(--run); }
 .go.ghost.out::after { content:"↗"; }
 .go:disabled { background:none; color:var(--ok); border-color:var(--ok); cursor:default; }
 .go:disabled::after { content:"✓"; }
+/* The ways on from the page's end: a row that keeps its gap when it wraps. */
+.ways { display:flex; flex-wrap:wrap; gap:14px; }
+.ways .go { margin-right:0; }
 .end { padding:clamp(120px,16vw,220px) 20px 120px; }
 .end h2 { font-size:clamp(40px,7vw,104px); max-width:none; letter-spacing:-.04em; line-height:.95; }
 .end p { max-width:56ch; color:var(--muted); margin:32px 0 0; }
