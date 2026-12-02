@@ -68,7 +68,9 @@ b { font-weight:650; }
 .top { position:sticky; top:0; z-index:20; display:flex; align-items:stretch; height:44px; background:var(--paper); border-bottom:1px solid var(--line); }
 .top > * { display:inline-flex; align-items:center; }
 .mark { padding:0 20px; font-weight:700; font-size:12px; letter-spacing:.14em; text-decoration:none; border-right:1px solid var(--line); }
-.mark::before { content:""; width:9px; height:9px; margin-right:10px; background:var(--run-fill); }
+/* The mark of site/icon.svg, in the page's ink. */
+.mark::before { content:""; width:18px; height:18px; margin-right:10px; background:var(--ink-strong);
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='8 8 48 52'%3E%3Ccircle cx='37' cy='26' r='13' fill='none' stroke='%23000' stroke-width='9'/%3E%3Ccircle cx='18' cy='50' r='6.5'/%3E%3C/svg%3E") center/contain no-repeat; }
 .top-nav { flex:1; overflow-x:auto; scrollbar-width:none; }
 .top-nav a { height:100%; display:inline-flex; align-items:center; padding:0 10px; text-decoration:none; white-space:nowrap; color:var(--muted); border-right:1px solid transparent; }
 .top-nav a:hover { color:var(--ink-strong); }
