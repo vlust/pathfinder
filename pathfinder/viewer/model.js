@@ -1059,6 +1059,94 @@ const PF = (() => {
     return {boxes,sockets,edges,domain,frames,
       hidden:{boxes:full.boxes.length-boxes.length,edges:full.edges.length-edges.length}};
   }
+  // A trace as a drawing: the hardware on what is followed and nothing
+  // else, across every sheet it passes through. Each part keeps only its
+  // pins on the trace, and stands inside a frame for each module it is in
+  // under the design's root, so the drawing says which assemblies the node
+  // crosses, and where a trace that stays in one of them is. A line is a
+  // connection on the trace, or one piece of a net nothing builds joined to
+  // the next, as on a sheet. `ports` and `connections` are the followed
+  // sets: a node's, or one wire and the two ports it lands on.
+  function projectTrace(idx, {ports, connections}) {
+    const traced = [...ports].map(id => idx.ports.get(id)).filter(Boolean);
+    const domain = traced[0]?.domain || "electrical";
+    const onTrace = new Set(traced.filter(port => port.domain === domain).map(port => port.id));
+    const owners = [...new Set(traced.filter(port => onTrace.has(port.id)).map(port => port.instance))]
+      .filter(path => idx.instances.has(path)).sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+    const scope = idx.design.root;
+    // The modules a part stands in under the root, outermost first.
+    const above = path => {
+      const chain = [];
+      for (let at = idx.instances.get(path)?.parent; at && at !== scope; at = idx.instances.get(at)?.parent) chain.unshift(at);
+      return chain;
+    };
+    const frames = new Map(), boxes = [], sockets = new Map(), socketOfPort = new Map();
+    for (const path of owners) {
+      const below = above(path);
+      below.forEach((module, n) => {
+        if (!frames.has(module)) frames.set(module, {id: module, instance: idx.instances.get(module), frame: below[n - 1] || null});
+      });
+      const instance = idx.instances.get(path);
+      const box = {id: path, instance, sockets: [], frame: below.at(-1) || null,
+        ...(instance.kind === "component" && shown(instance).draw === "connection" ? {junction: true} : {})};
+      boxes.push(box);
+      // A place on the part, as its sheet draws it: ports its own net joins
+      // on one net are one place. Only the ports on the trace are drawn.
+      const leads = componentLeads(idx, path);
+      for (const port of (idx.instancePorts.get(path) || []).filter(one => onTrace.has(one.id))) {
+        const lead = leads.find(one => one.ports.includes(port.id)) || {name: port.name, net: port.net, ports: [port.id]};
+        const id = `socket:${path}:${lead.name}`;
+        if (!sockets.has(id)) {
+          const socket = {id, box: path, name: lead.name, nets: [lead.net], ports: [], domain};
+          sockets.set(id, socket); box.sockets.push(socket);
+        }
+        sockets.get(id).ports.push(port.id);
+        socketOfPort.set(port.id, sockets.get(id));
+      }
+    }
+    for (const socket of sockets.values()) {
+      socket.physicalPorts = [...socket.ports];
+      if (socket.ports.length > 1) socket.label = socket.physicalName = placeName(socket.ports.map(port => idx.ports.get(port)?.name));
+    }
+    // One line per connection on the trace, between the places its ends land on.
+    const edges = [];
+    for (const id of connections) {
+      const one = idx.conductors.get(id);
+      const [a, b] = ["a", "b"].map(end => (one?.[end]?.lands || []).map(port => socketOfPort.get(port)).find(Boolean));
+      if (!a || !b || a === b) continue;
+      edges.push({id: `edge:${id}`, a: a.id, b: b.id, nets: [netOf(idx, one)], connections: [id], owner: one.owner || null,
+        domain, label: lineLabel(idx, id),
+        // A wire says which it is beside its line: a trace is read for
+        // where each conductor runs. A mate's dashed line already says mated.
+        ...(one.by === "mate" ? {quiet: true} : {})});
+    }
+    // A net nothing builds between the places on it is drawn as the net:
+    // each piece the lines leave apart joined to the first, as on a sheet.
+    // Ports a part or its mounting joins are one piece already.
+    const root = new Map([...sockets.keys()].map(id => [id, id]));
+    const find = id => { while (root.get(id) !== id) id = root.get(id); return id; };
+    const unite = (a, b) => { const x = find(a), y = find(b); if (x !== y) root.set(x, y); };
+    for (const edge of edges) unite(edge.a, edge.b);
+    const group = groups(idx), first = new Map();
+    for (const socket of sockets.values()) for (const port of socket.ports) {
+      const at = group.get(port);
+      if (first.has(at)) unite(first.get(at), socket.id); else first.set(at, socket.id);
+    }
+    const open = socket => socket.ports.some(port => !idx.atPort.has(port));
+    const nets = [...new Set([...sockets.values()].flatMap(socket => socket.nets))];
+    for (const net of nets) {
+      const pieces = new Map();
+      for (const socket of [...sockets.values()].filter(one => one.nets.includes(net))) {
+        if (!pieces.has(find(socket.id))) pieces.set(find(socket.id), []);
+        pieces.get(find(socket.id)).push(socket);
+      }
+      const [head, ...others] = [...pieces.values()].map(piece => piece.find(open) || piece[0]);
+      others.forEach((other, n) => edges.push({id: `edge:net:${net}#${n}`, a: head.id, b: other.id, nets: [net],
+        connections: [], owner: null, domain, label: netName(idx, net, scope)}));
+    }
+    attachSymbols(idx, boxes, domain);
+    return {boxes, sockets, edges, domain, scope, frames: [...frames.values()]};
+  }
   // No line crosses a function's frame. Where one would, each end inside a
   // function, or on the sheet outside every function, runs to an
   // interruption point instead: one per net in each place, which names the
@@ -1144,7 +1232,7 @@ const PF = (() => {
   }
   return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
     DOMAINS, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
-    initialDomains, projectSchematic, identity, doc, sourceOf, presented, instanceDomains,
+    initialDomains, projectSchematic, projectTrace, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf,
     connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words};

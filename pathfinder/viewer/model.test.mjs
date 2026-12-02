@@ -103,6 +103,52 @@ test('a derived node spans cabinet, connectors, harness, terminals and field cab
   assert.equal(node('plant/PR-100:outlet').id,node('plant/FV-201:a').id,'a pipe builds the net between the ports at its ends');
 });
 
+test('a trace is drawn alone: its pins, in every module they stand in, joined as the node is',()=>{
+  const node=idx.netNode.get(idx.ports.get('plant/TT-101:1').net);
+  const connections=new Set(node.nets.flatMap(net=>idx.netConnections.get(net)||[]));
+  const trace=PF.projectTrace(idx,{ports:new Set(node.ports),connections});
+  // Only the hardware on the node, and of it only the pins on the node.
+  assert.deepEqual([...trace.sockets.values()].flatMap(socket=>socket.ports).sort(),[...node.ports].sort());
+  assert.deepEqual(trace.boxes.map(box=>box.id),[...new Set(node.ports.map(id=>idx.ports.get(id).instance))].sort());
+  // Each part stands in a frame for every module it is in under the root,
+  // nested as the modules are: a terminal inside its strip inside the cabinet.
+  const frames=new Map(trace.frames.map(frame=>[frame.id,frame]));
+  for (const box of trace.boxes) {
+    const chain=[];
+    for (let at=box.frame;at;at=frames.get(at).frame) chain.unshift(at);
+    const modules=[];
+    for (let at=idx.instances.get(box.id).parent;at!==design.root;at=idx.instances.get(at).parent) modules.unshift(at);
+    assert.deepEqual(chain,modules,box.id);
+  }
+  assert.equal(frames.get('plant/CAB-1/X1').frame,'plant/CAB-1');
+  // Every connection on the node is one line, labelled as a sheet labels
+  // it; a wire names itself beside its line, and a mate's line says mated.
+  const built=trace.edges.filter(edge=>edge.connections.length);
+  assert.deepEqual(built.map(edge=>edge.connections[0]).sort(),[...connections].sort());
+  assert.deepEqual(built.filter(edge=>!edge.quiet).map(edge=>edge.label).sort(),['W1/7','W101/1']);
+  assert.equal(built.filter(edge=>edge.quiet).length,1,'the mated plug');
+  // A net nothing builds is drawn as the net, and with the parts' own
+  // nets the lines leave the node in one piece.
+  const piece=new Map([...trace.sockets.keys()].map(id=>[id,id]));
+  const find=id=>piece.get(id)===id?id:find(piece.get(id));
+  const unite=(a,b)=>piece.set(find(a),find(b));
+  for (const edge of trace.edges) unite(edge.a,edge.b);
+  for (const net of idx.joins.keys()) if (node.nets.includes(net)) {
+    const placed=idx.nets.get(net).ports.map(port=>[...trace.sockets.values()].find(socket=>socket.ports.includes(port)).id);
+    for (const one of placed.slice(1)) unite(placed[0],one);
+  }
+  assert.equal(new Set([...trace.sockets.keys()].map(find)).size,1);
+  assert(trace.edges.filter(edge=>!edge.connections.length).every(edge=>
+    [edge.a,edge.b].every(id=>trace.sockets.get(id).nets.includes(edge.nets[0]))),'a net line joins two places on it');
+  // A wire followed alone is its two ends and its one line, still framed
+  // where it is.
+  const wire=idx.conductors.get('plant/W-FIELD-1/connection:W1.7');
+  const alone=PF.projectTrace(idx,{ports:new Set([...wire.a.lands,...wire.b.lands]),connections:new Set([wire.id])});
+  assert.deepEqual(alone.edges.map(edge=>edge.label),['W1/7']);
+  assert.deepEqual(alone.boxes.map(box=>[box.id,box.frame]),[['plant/JB-1/X2/7','plant/JB-1/X2'],['plant/W-FIELD-1/X1','plant/W-FIELD-1']]);
+  assert.deepEqual(alone.frames.map(frame=>frame.id),['plant/JB-1','plant/JB-1/X2','plant/W-FIELD-1']);
+});
+
 test('every sheet draws one line per connection and one place per net, the overview included',()=>{
   const view=PF.project(idx,'plant');
   assert(view.boxes.some(b=>b.id==='plant/CAB-1'));

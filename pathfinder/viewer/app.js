@@ -463,8 +463,8 @@
   // this way, and carries the row's node with it: that node is
   // highlighted, so its row is marked in the table the selection opens.
   function select(kind, id, net = null) {
-    if (kind === "connections" && isWire(snapshotFor(kind, id), id)) { follow(snapshotFor(kind, id), kind, id); renderTrace(); }
-    else if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
+    if (kind === "connections" && isWire(snapshotFor(kind, id), id)) follow(snapshotFor(kind, id), kind, id);
+    else if (net) nodeHighlight(snapshotFor("nets", net), [net]);
     selected = {kind, id};
     renderDetail(); renderCanvas();
   }
@@ -484,7 +484,6 @@
   // left as it was: the reader picks one from the Connections table.
   function pick(kind, id) {
     const followsIt = follow(snapshotFor(kind, id), kind, id);
-    if (followsIt) renderTrace();
     selected = {kind, id};
     renderDetail(); if (followsIt) PFInspector.refreshHighlight(ctx); renderCanvas();
   }
@@ -495,7 +494,7 @@
   }
   // A section of a harness's formboard, named by its harness and its id.
   function selectSection(harness, id, net = null) {
-    if (net) { nodeHighlight(snapshotFor("nets", net), [net]); renderTrace(); }
+    if (net) nodeHighlight(snapshotFor("nets", net), [net]);
     selected = {kind:"section", id, scope:harness};
     renderDetail(); renderCanvas();
   }
@@ -516,7 +515,7 @@
   // marked. A row of a table and a port in the picture follow this way.
   function followNet(id) {
     nodeHighlight(snapshotFor("nets", id), [id]);
-    PFInspector.refreshHighlight(ctx); renderTrace(); renderCanvas();
+    PFInspector.refreshHighlight(ctx); renderCanvas();
   }
   function enter(path) {
     // A module from a library is a leaf, with no sheet of its own to open.
@@ -769,6 +768,9 @@
     const ticket = ++generation;
     delete $("canvas").dataset.render;
     renderViewChoice();
+    // The trace is drawn from the same state as the sheet, so whatever
+    // redraws one redraws the other while it is open.
+    if ($("trace").open) renderTrace();
     const isReport = isReportView();
     $("components").hidden = isReport; $("report").hidden = !isReport;
     if (isReport) {
@@ -794,11 +796,47 @@
     renderCanvas();
   }
   $("stop").addEventListener("click",stopFollowing);
-  // The trace table: every port on the followed node, the only place
-  // the trace is listed, as a port table. A port's name selects its part.
+  // The trace, the only place it is listed: a table, every port on the
+  // followed node as a port table, a port's name selecting its part; or a
+  // drawing of only what is on it. Which one is shown is the reader's, and
+  // kept as the theme is.
+  let traceShows = "table";
+  try { if (localStorage.getItem("pf-trace") === "drawing") traceShows = "drawing"; } catch (_) { /* Storage is optional. */ }
+  const traceFraming = PFUI.framed($("trace-drawing"));
+  let traceTicket = 0;
   function renderTrace() {
-    $("trace-name").textContent = followed ? followedLabel() : "";
-    $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...highlightPorts]));
+    if (!followed) { $("trace").close(); return; }
+    $("trace-name").textContent = followedLabel();
+    $("trace").dataset.shows = traceShows;
+    for (const tab of $("trace-shows").children) tab.setAttribute("aria-selected", String(tab.dataset.shows === traceShows));
+    $("trace-table").hidden = traceShows !== "table";
+    $("trace-drawing").hidden = $("trace-fit").hidden = traceShows !== "drawing";
+    if (traceShows === "table") $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...highlightPorts]));
+    else drawTrace();
+  }
+  // The trace as a drawing: only the hardware on it, each part with only
+  // its pins on the trace, inside a frame for every module it stands in, so
+  // a node is seen crossing the assemblies it passes through. It is laid
+  // out and drawn as a sheet is, and clicked as one: a part is selected, a
+  // port follows its node, a wire is followed alone. Nothing in it stands
+  // back, since everything in it is on the trace. The same trace redrawn
+  // keeps its framing; another opens whole.
+  async function drawTrace() {
+    const ticket = ++traceTicket, idx = drawingIndex(), canvas = $("trace-canvas");
+    const projection = PF.projectTrace(idx, {ports: highlightPorts, connections: highlightConnections});
+    const key = `${followedKind}|${followed}|${highlightSnapshot}`;
+    const quiet = {nets: new Set(), ports: new Set(), connections: new Set(), instances: new Set(), followed: null, kind: "nets", snapshot: "current"};
+    await PFSchematic.render({
+      merged: idx, current, old, changes, scope: projection.scope, domain: projection.domain,
+      domains: new Set([projection.domain]), selected, highlight: quiet, mark, stateOf, edgeState, canvas,
+      netLabel: id => PF.netName(idx, id, projection.scope), projection: () => projection,
+      pick, select, stale: one => one !== traceTicket,
+      setLayout(size) { traceFraming.show(key, [0, 0, size.width, size.height]); },
+      finish() {
+        canvas.setAttribute("aria-label", `Trace of ${followedLabel()}`);
+        canvas.dataset.render = String(ticket);
+      },
+    }, ticket);
   }
   // The sidebar's width: its left edge is dragged. At its narrowest a
   // Connections table still fits, its values wrapping; at its widest the
@@ -806,8 +844,14 @@
   PFUI.sizeBy($("sidebar-edge"), {key: "pf-sidebar-width", property: "--sidebar-width", axis: "x", sign: -1,
     size: () => $("inspector").getBoundingClientRect().width,
     limits: () => [SIDEBAR_MIN, window.innerWidth - 320]});
-  $("trace-open").addEventListener("click", () => { renderTrace(); $("trace").show(); });
+  $("trace-open").addEventListener("click", () => { $("trace").show(); renderTrace(); });
   $("trace-close").addEventListener("click", () => $("trace").close());
+  $("trace-fit").addEventListener("click", () => traceFraming.fit());
+  for (const tab of $("trace-shows").children) tab.addEventListener("click", () => {
+    traceShows = tab.dataset.shows;
+    try { localStorage.setItem("pf-trace", traceShows); } catch (_) { /* Storage is optional. */ }
+    renderTrace();
+  });
   // A count opens Validation.
   for (const id of ["count-fail", "count-insufficient"]) $(id).addEventListener("click", () => setView("validation"));
   $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));

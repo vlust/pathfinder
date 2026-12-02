@@ -489,6 +489,64 @@ test('a click anywhere in a row of a table highlights its node and marks the row
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('the trace is also a drawing: only what is on it, in the modules it crosses, clicked as a sheet is',async()=>{
+  const {page,errors}=await open('methalox');
+  // The battery's charge feed: from the station's charger, through the
+  // umbilical and the vehicle's harness, to the battery box.
+  await follow(page,'plant/VEHICLE/BAT-1/K1:2');
+  const before=await state(page);
+  assert.notEqual(before.followed,'');
+  await page.locator('#trace-open').click();
+  assert.equal(await page.locator('#trace-table').isVisible(),true,'the table is shown first');
+  assert.equal(await page.locator('#trace-fit').isVisible(),false);
+  const listed=await page.locator('#trace tbody td[data-column="Pin"] [data-select]').evaluateAll(links=>
+    links.map(one=>({part:one.dataset.select,port:one.dataset.port})));
+  const drawing=async count=>{
+    await page.waitForFunction(count=>document.getElementById('trace-canvas').dataset.render &&
+      document.querySelectorAll('#trace-canvas g[data-instance]').length===count,count);
+  };
+  await page.locator('#trace-shows [data-shows="drawing"]').click();
+  const parts=[...new Set(listed.map(one=>one.part))].sort();
+  await drawing(parts.length);
+  assert.equal(await page.locator('#trace-table').isVisible(),false);
+  assert.equal(await page.locator('#trace-fit').isVisible(),true);
+  // The parts the table lists, and no other; of each, only its pins on the trace.
+  assert.deepEqual((await page.locator('#trace-canvas g[data-instance]').evaluateAll(groups=>
+    groups.map(one=>one.dataset.instance))).sort(),parts);
+  const pins=await page.locator('#trace-canvas .socket[data-port-id]').evaluateAll(rows=>rows.map(one=>one.dataset.portId));
+  const ports=new Set(listed.map(one=>one.port));
+  assert(pins.length && pins.every(port=>ports.has(port)),'every pin drawn is on the trace');
+  // Each part stands in a frame for every module it is in, so the trace is
+  // seen crossing the station's cabinet, the umbilical and the vehicle.
+  const frames=await page.locator('#trace-canvas g[data-frame]').evaluateAll(groups=>groups.map(one=>one.dataset.frame));
+  for (const part of parts) {
+    const steps=part.split('/');
+    for (let n=2;n<steps.length;n++) assert(frames.includes(steps.slice(0,n).join('/')),`${part} in ${steps.slice(0,n).join('/')}`);
+  }
+  for (const one of ['plant/STATION/CAB-1','plant/W-UMB-1','plant/VEHICLE/BAT-1','plant/VEHICLE/W-VEH-1'])
+    assert(frames.includes(one),one);
+  // The trace draws what is on it: none of its frames can be closed.
+  assert.equal(await page.locator('#trace-canvas [data-frame-toggle]').count(),0);
+  // A part clicked in the drawing is selected as on a sheet, and the trace is kept.
+  await page.locator('#trace-canvas g[data-instance="plant/STATION/CAB-1/X11"] rect.box').dispatchEvent('click');await ready(page);
+  assert.deepEqual(await state(page),{...before,selected:'plant/STATION/CAB-1/X11'});
+  await page.waitForSelector('#trace-canvas g[data-instance="plant/STATION/CAB-1/X11"] rect.box.selected');
+  // A wire clicked is followed alone, as its link in the table follows it.
+  const wire='plant/STATION/CAB-1/connection:WC3';
+  await page.locator(`#trace-canvas g[data-connections="${wire}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
+  assert.deepEqual(await state(page),{...before,selected:`connections:${wire}`,followed:wire});
+  await drawing(2);
+  // The reader's choice is kept: the trace opens again as a drawing, and
+  // the table is one tab away.
+  await page.locator('#trace-close').click();
+  await page.locator('#trace-open').click();
+  assert.equal(await page.locator('#trace-drawing').isVisible(),true);
+  await page.locator('#trace-shows [data-shows="table"]').click();
+  assert.equal(await page.locator('#trace-table').isVisible(),true);
+  assert.equal(await page.locator('#trace-drawing').isVisible(),false);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a link in a Carries row selects what it names, and a conductor\'s link follows that conductor',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/VEHICLE/W-VEH-1');await view(page,'layout');

@@ -235,7 +235,7 @@ const PFInspector = (() => {
   // reader frames the picture: the wheel zooms about the pointer, a drag
   // pans, and Fit shows the whole face again. A different face opens whole;
   // the same face redrawn keeps its framing.
-  let framing = {key: null, box: null, whole: null};
+  const framing = PFUI.framed($("picture-frame"));
   function picture(ctx, record, reserve) {
     const zone = $("picture"), path = record?.path || null, idx = ctx.snapshotFor("instances", path);
     const faces = record ? facesOf(idx, record) : null, face = record ? faceOf(idx, record) : null;
@@ -248,7 +248,7 @@ const PFInspector = (() => {
     $("picture-fit").hidden = !chosen;
     const tabs = $("picture-tabs"), frame = $("picture-frame");
     tabs.replaceChildren(); frame.replaceChildren();
-    if (zone.hidden) { framing = {key: null, box: null, whole: null}; return; }
+    if (zone.hidden) { framing.clear(); return; }
     for (const one of faces || []) {
       const choice = button(one.label, () => { faceChoice.set(path, one.id); render(ctx); }, "picture-tab");
       choice.setAttribute("role", "tab"); choice.dataset.face = one.id;
@@ -267,63 +267,16 @@ const PFInspector = (() => {
       if (choice.disabled) choice.title = `${localName(path)} has no ${domainLabel(domain).toLowerCase()} ${PF.words(domain).port}`;
       tabs.appendChild(choice);
     }
-    if (!chosen) { framing = {key: null, box: null, whole: null}; return; }
-    const key = `${path}|${chosen.id}|${face?.domain || ""}`, whole = [0, 0, chosen.width, chosen.height];
-    if (framing.key !== key) framing = {key, box: [...whole], whole};
-    const canvas = svg("svg", {id: "preview-canvas", role: "img", viewBox: framing.box.join(" "),
+    if (!chosen) { framing.clear(); return; }
+    const canvas = svg("svg", {id: "preview-canvas", role: "img",
       preserveAspectRatio: "xMidYMid meet", "aria-label": `${chosen.label} of ${path}`});
     canvas.dataset.face = face?.id || chosen.id;
     drawPhysical(ctx, canvas, chosen, path, {domain: face?.domain || null, onPort: port => ctx.followNet(port.net)});
     frame.appendChild(canvas);
-  }
-  function frameTo(box) {
-    framing.box = box;
-    $("picture-frame").querySelector("svg")?.setAttribute("viewBox", box.join(" "));
-  }
-  // The point of the face under a point of the screen.
-  function onFace(canvas, x, y) {
-    const point = canvas.createSVGPoint(); point.x = x; point.y = y;
-    return point.matrixTransform(canvas.getScreenCTM().inverse());
+    framing.show(`${path}|${chosen.id}|${face?.domain || ""}`, [0, 0, chosen.width, chosen.height]);
   }
   {
-    const frame = $("picture-frame");
-    // Zooming holds the point under the pointer still. Zoomed all the way
-    // out the face is whole again; zoomed in, a fortieth of it fills the frame.
-    frame.addEventListener("wheel", event => {
-      const canvas = frame.querySelector("svg");
-      if (!canvas || !framing.box || !event.deltaY) return;
-      event.preventDefault();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
-      const [x, y, w, h] = framing.box, [, , W] = framing.whole;
-      const width = Math.min(W, Math.max(W / 40, w * Math.exp(event.deltaY * unit * .0015)));
-      if (width >= W) return frameTo([...framing.whole]);
-      const scale = width / w, at = onFace(canvas, event.clientX, event.clientY);
-      frameTo([at.x - (at.x - x) * scale, at.y - (at.y - y) * scale, width, h * scale]);
-    }, {passive: false});
-    // A drag moves the face with the pointer, with any button, as on the
-    // drawing. It becomes a drag only once the pointer has moved, so a
-    // click on a port stays a click.
-    frame.addEventListener("contextmenu", event => event.preventDefault());
-    frame.addEventListener("pointerdown", event => {
-      const canvas = frame.querySelector("svg");
-      if (event.button > 2 || !canvas || !framing.box) return;
-      if (event.button === 1) event.preventDefault();
-      const start = {x: event.clientX, y: event.clientY, box: [...framing.box], scale: canvas.getScreenCTM().a};
-      let dragging = false;
-      const move = moved => {
-        if (!dragging) {
-          if (Math.hypot(moved.clientX - start.x, moved.clientY - start.y) < 4) return;
-          dragging = true; frame.setPointerCapture(event.pointerId); frame.classList.add("panning");
-        }
-        const [x, y, w, h] = start.box;
-        frameTo([x - (moved.clientX - start.x) / start.scale, y - (moved.clientY - start.y) / start.scale, w, h]);
-      };
-      const end = () => { frame.removeEventListener("pointermove", move); frame.classList.remove("panning"); };
-      frame.addEventListener("pointermove", move);
-      frame.addEventListener("pointerup", end, {once: true});
-      frame.addEventListener("pointercancel", end, {once: true});
-    });
-    $("picture-fit").addEventListener("click", () => { if (framing.whole) frameTo([...framing.whole]); });
+    $("picture-fit").addEventListener("click", () => framing.fit());
     // The picture's height: its upper edge is dragged, and the height is
     // kept for every selection after. The tabs keep room over it.
     PFUI.sizeBy($("picture-edge"), {key: "pf-picture-height", property: "--picture-height", axis: "y", sign: -1,

@@ -682,11 +682,14 @@ const PFSchematic = (() => {
         const rect=svg("rect",{width:frame.width,height:frame.height,class:`frame ${mark("instances",path)} ${chosen?"selected":""}`});
         activate(rect,()=>ctx.pick("instances",path));
         rect.setAttribute("aria-label",`${path} · ${identity.type}`);
+        // The name stands where the control would be on a drawing without one.
+        const inset=ctx.toggleFrame?36:16;
         group.append(rect,
-          svg("text",{x:36,y:22,class:"node-title"},short(localName(path),28)),
-          svg("text",{x:36,y:38,class:"node-subtitle"},short(identity.type,37)),
-          toggle(ctx,path,true,8,8),
-          svg("title",{},said(path,identity.type,"Drawn open: its parts stand on this sheet",CHANGES[mark("instances",path)])));
+          svg("text",{x:inset,y:22,class:"node-title"},short(localName(path),28)),
+          svg("text",{x:inset,y:38,class:"node-subtitle"},short(identity.type,37)),
+          svg("title",{},said(path,identity.type,ctx.toggleFrame?"Drawn open: its parts stand on this sheet":null,CHANGES[mark("instances",path)])));
+        // A drawing that cannot close a frame, a trace's, has no control for it.
+        if (ctx.toggleFrame) group.appendChild(toggle(ctx,path,true,8,8));
         canvas.appendChild(group);
       }
       ctx.setLayout({width:Math.max(layout.width || 400,400),height:Math.max(layout.height || 250,250)});
@@ -808,7 +811,7 @@ const PFSchematic = (() => {
         if(rect) group.appendChild(rect);
         // Any module but a library's leaf can be drawn open in place. Its
         // control goes on last, over the head band a highlight fills.
-        const opener = box.instance?.kind==="module" && !box.boundary && !PF.fromLibrary(box.instance)
+        const opener = ctx.toggleFrame && box.instance?.kind==="module" && !box.boundary && !PF.fromLibrary(box.instance)
           ? toggle(ctx,path,false,placed.width-26,8) : null;
         // Pins of one node share their spine, so a followed or changed link
         // is drawn over the quiet ones rather than under them.
