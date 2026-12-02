@@ -10,6 +10,9 @@ path = "src/main.rs"
 [dependencies]
 pf-build.workspace = true
 pf-eval.workspace = true
+pf-sim.workspace = true
+pf-ops.workspace = true
+pf-bus.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 clap.workspace = true

@@ -20,7 +20,9 @@
  */
 const PFInspector = (() => {
   const {$, el, button, svg, activate, localName, quantity, domainLabel} = PFUI;
-  const TABS = ["Connections", "Documentation", "Findings"];
+  // Live leads where a running plant is being shown: what the selection is
+  // doing now, before what it is.
+  const TABS = ["Live", "Connections", "Documentation", "Findings"];
   // The first heading of a table of ports is what the face's domain calls a
   // port, from the table of words; a module's are its io fields.
   const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
@@ -321,7 +323,9 @@ const PFInspector = (() => {
 
   // --- Zone 3: Tabs ------------------------------------------------------------
   // The tabs this selection has, in the fixed order; Connections by default.
+  let rendering = null;
   function tabs(key, panels) {
+    if (panels.length < TABS.length) panels = [PFLive.tab(rendering), ...panels];
     const zone = $("tabs"), bar = $("tab-bar"), panel = $("tab-panel");
     const present = TABS.map((name, n) => ({name, ...panels[n]})).filter(one => one.fill);
     zone.hidden = !present.length;
@@ -677,6 +681,7 @@ const PFInspector = (() => {
   }
 
   function render(ctx) {
+    rendering = ctx;
     const selected = ctx.selected, idx = ctx.merged;
     $("inspector").dataset.selection = ["instances", "connections", "nets"].includes(selected.kind)
       ? kindOf(idx, selected.id, selected.kind) || "none" : selected.kind;

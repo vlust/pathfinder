@@ -1,0 +1,11 @@
+[package]
+name = "pf-ops"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pf-bus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true

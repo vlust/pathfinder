@@ -644,6 +644,61 @@
         "tag": "FV-201"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "coil": {
+              "kind": "drive",
+              "variable": "drive"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.Coil",
+            "inputs": [],
+            "outputs": [
+              "drive"
+            ],
+            "params": {
+              "R": {
+                "unit": "ohm",
+                "value": 60
+              },
+              "drop_out": {
+                "unit": "A",
+                "value": 0.05
+              },
+              "pull_in": {
+                "unit": "A",
+                "value": 0.3
+              }
+            },
+            "ports": {
+              "n": "A2",
+              "p": "A1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.SolenoidValve",
+            "inputs": [
+              "drive"
+            ],
+            "outputs": [],
+            "params": {
+              "Kv": 2,
+              "rho": {
+                "medium": "rho"
+              }
+            },
+            "ports": {
+              "a": "a",
+              "b": "b"
+            },
+            "show": {
+              "flow": "m",
+              "position": "pos"
+            }
+          }
+        },
         "part": {
           "kind": "solenoid-valve",
           "normally": "closed"
@@ -1134,6 +1189,58 @@
         "tag": "PT-101"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "loop": {
+              "hi": {
+                "unit": "bar",
+                "value": 16
+              },
+              "kind": "measure",
+              "lo": {
+                "unit": "bar",
+                "value": 0
+              },
+              "variable": "pv"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.LoopTransmitter",
+            "inputs": [
+              "pv"
+            ],
+            "outputs": [],
+            "params": {
+              "hi": {
+                "unit": "bar",
+                "value": 16
+              },
+              "lo": {
+                "unit": "bar",
+                "value": 0
+              }
+            },
+            "ports": {
+              "n": "2",
+              "p": "1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.PressureTransmitter",
+            "inputs": [],
+            "outputs": [
+              "pv"
+            ],
+            "params": {},
+            "ports": {
+              "process": "process"
+            },
+            "show": {
+              "pressure": "process.p"
+            }
+          }
+        },
         "part": {
           "kind": "pressure-transmitter"
         },
@@ -1162,6 +1269,42 @@
         "volume_l": 50
       },
       "aspects": {
+        "model": {
+          "fluidic": {
+            "class": "PF.Fluid.Tank",
+            "inputs": [],
+            "outputs": [],
+            "params": {
+              "R_gas": {
+                "medium": "R_gas"
+              },
+              "T_boil": {
+                "medium": "T_boil"
+              },
+              "V": {
+                "attribute": "volume_l",
+                "scale": 0.001
+              },
+              "h_vap": {
+                "medium": "h_vap"
+              },
+              "rho": {
+                "medium": "rho"
+              }
+            },
+            "ports": {
+              "n1": "N1",
+              "n2": "N2",
+              "n4": "N4",
+              "well": "well1"
+            },
+            "show": {
+              "level": "level",
+              "pressure": "p",
+              "temperature": "T"
+            }
+          }
+        },
         "part": {
           "kind": "tank",
           "pn": {
@@ -1188,6 +1331,41 @@
         "tag": "TT-101"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "rtd": {
+              "kind": "pt100",
+              "variable": "T"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.Pt100",
+            "inputs": [
+              "T"
+            ],
+            "outputs": [],
+            "params": {},
+            "ports": {
+              "n": "2",
+              "p": "1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.Pt100Probe",
+            "inputs": [],
+            "outputs": [
+              "T"
+            ],
+            "params": {},
+            "ports": {
+              "well": "well"
+            },
+            "show": {
+              "temperature": "T"
+            }
+          }
+        },
         "part": {
           "kind": "Pt100-probe"
         },
@@ -1209,6 +1387,18 @@
       "kind": "component",
       "type": "hardware.VentBoundary",
       "aspects": {
+        "model": {
+          "fluidic": {
+            "class": "PF.Fluid.Vent",
+            "inputs": [],
+            "outputs": [],
+            "params": {},
+            "ports": {
+              "port": "port"
+            },
+            "show": {}
+          }
+        },
         "presentation": {
           "symbol": {
             "default": {
@@ -1227,6 +1417,61 @@
         "tag": "VV-202"
       },
       "aspects": {
+        "model": {
+          "circuits": {
+            "coil": {
+              "kind": "drive",
+              "variable": "drive"
+            }
+          },
+          "electrical": {
+            "class": "PF.Electrical.Coil",
+            "inputs": [],
+            "outputs": [
+              "drive"
+            ],
+            "params": {
+              "R": {
+                "unit": "ohm",
+                "value": 60
+              },
+              "drop_out": {
+                "unit": "A",
+                "value": 0.05
+              },
+              "pull_in": {
+                "unit": "A",
+                "value": 0.3
+              }
+            },
+            "ports": {
+              "n": "A2",
+              "p": "A1"
+            },
+            "show": {}
+          },
+          "fluidic": {
+            "class": "PF.Fluid.SolenoidValve",
+            "inputs": [
+              "drive"
+            ],
+            "outputs": [],
+            "params": {
+              "Kv": 2,
+              "rho": {
+                "medium": "rho"
+              }
+            },
+            "ports": {
+              "a": "a",
+              "b": "b"
+            },
+            "show": {
+              "flow": "m",
+              "position": "pos"
+            }
+          }
+        },
         "part": {
           "kind": "solenoid-valve",
           "normally": "closed"
@@ -4219,6 +4464,15 @@
           ],
           "height": 100,
           "id": "pf.supply",
+          "shows": {
+            "pressure": {
+              "anchor": "middle",
+              "at": [
+                40,
+                100
+              ]
+            }
+          },
           "width": 104
         }
       }
@@ -4269,10 +4523,8 @@
               "d": "M 86 44 L 120 44"
             },
             {
-              "d": "M 34 28 L 34 60 L 60 44 Z"
-            },
-            {
-              "d": "M 86 28 L 86 60 L 60 44 Z"
+              "d": "M 34 28 L 34 60 L 60 44 Z M 86 28 L 86 60 L 60 44 Z",
+              "part": "body"
             },
             {
               "d": "M 60 44 L 60 20"
@@ -4283,6 +4535,16 @@
           ],
           "height": 72,
           "id": "pf.hand-valve",
+          "shows": {
+            "position": {
+              "anchor": "middle",
+              "at": [
+                60,
+                72
+              ],
+              "part": "body"
+            }
+          },
           "width": 120
         }
       }
@@ -4355,7 +4617,8 @@
             },
             {
               "d": "M 30 14 L 66 14 L 66 34 L 30 34 Z",
-              "fill": "surface"
+              "fill": "surface",
+              "part": "winding"
             },
             {
               "d": "M 36 18 L 36 30 M 44 18 L 44 30 M 52 18 L 52 30 M 60 18 L 60 30"
@@ -4363,6 +4626,11 @@
           ],
           "height": 48,
           "id": "pf.coil",
+          "shows": {
+            "command": {
+              "part": "winding"
+            }
+          },
           "width": 96
         },
         "pf.valve.solenoid": {
@@ -4391,21 +4659,33 @@
               "d": "M 86 38 L 120 38"
             },
             {
-              "d": "M 34 24 L 34 52 L 60 38 Z"
-            },
-            {
-              "d": "M 86 24 L 86 52 L 60 38 Z"
+              "d": "M 34 24 L 34 52 L 60 38 Z M 86 24 L 86 52 L 60 38 Z",
+              "part": "body"
             },
             {
               "d": "M 60 38 L 60 14"
             },
             {
               "d": "M 48 0 L 72 0 L 72 14 L 48 14 Z",
-              "fill": "surface"
+              "fill": "surface",
+              "part": "actuator"
             }
           ],
           "height": 56,
           "id": "pf.valve.solenoid",
+          "shows": {
+            "command": {
+              "part": "actuator"
+            },
+            "position": {
+              "anchor": "middle",
+              "at": [
+                60,
+                56
+              ],
+              "part": "body"
+            }
+          },
           "width": 120
         }
       }
@@ -4552,6 +4832,15 @@
           ],
           "height": 52,
           "id": "pf.loop.2wire",
+          "shows": {
+            "reading": {
+              "anchor": "middle",
+              "at": [
+                52,
+                52
+              ]
+            }
+          },
           "width": 104
         },
         "pf.transmitter": {
@@ -4585,6 +4874,15 @@
           ],
           "height": 52,
           "id": "pf.transmitter",
+          "shows": {
+            "reading": {
+              "anchor": "middle",
+              "at": [
+                52,
+                52
+              ]
+            }
+          },
           "width": 104
         }
       }
@@ -4664,6 +4962,15 @@
           ],
           "height": 56,
           "id": "pf.rtd",
+          "shows": {
+            "reading": {
+              "anchor": "middle",
+              "at": [
+                52,
+                56
+              ]
+            }
+          },
           "width": 104
         },
         "pf.well": {
@@ -4688,6 +4995,15 @@
           ],
           "height": 56,
           "id": "pf.well",
+          "shows": {
+            "reading": {
+              "anchor": "middle",
+              "at": [
+                52,
+                56
+              ]
+            }
+          },
           "width": 104
         }
       }
@@ -4863,7 +5179,8 @@
             },
             {
               "d": "M 60 34 A 40 18 0 0 1 140 34 L 140 136 A 40 18 0 0 1 60 136 Z",
-              "fill": "surface"
+              "fill": "surface",
+              "part": "vessel"
             },
             {
               "d": "M 0 56 L 80 56 M 80 51 L 80 61"
@@ -4871,6 +5188,31 @@
           ],
           "height": 170,
           "id": "pf.tank.w1",
+          "shows": {
+            "level": {
+              "fill": [
+                60,
+                16,
+                80,
+                138
+              ],
+              "part": "vessel"
+            },
+            "pressure": {
+              "anchor": "middle",
+              "at": [
+                100,
+                46
+              ]
+            },
+            "temperature": {
+              "anchor": "middle",
+              "at": [
+                100,
+                60
+              ]
+            }
+          },
           "width": 180
         }
       }
