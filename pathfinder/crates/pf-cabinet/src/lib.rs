@@ -14,10 +14,13 @@
 //! solved here, or pinned in a layout file. Either way it is measured, in
 //! mm: the panel as it is built, a mounting plate, the rails and ducts on it, and every part at its real size, read from the
 //! dimensions its `part` states. What is on a rail is listed in order, and
-//! its position follows from the widths of what comes before it. The
-//! distance between two placed parts is a length a wire has to cover; that
-//! estimate is held against the length the sheet states, and where the sheet
-//! states none it becomes the wire's length, recorded as derived by this tool.
+//! its position follows from the widths of what comes before it. A wire
+//! between two placed parts runs in the ducts, even between neighbours on one
+//! rail: from the terminal it lands on into the nearest duct it reaches
+//! without crossing another duct or part, along the ducts, and out the same
+//! way to the other end. The way it runs is kept, and its length is a length the wire has to cover. That estimate is
+//! held against the length the sheet states, and where the sheet states none
+//! it becomes the wire's length, recorded as derived by this tool.
 //!
 //! The rails, the ducts and what holds a strip on its rail are hardware that
 //! has no connectivity, so they are not instances: each is a part record a
@@ -382,7 +385,8 @@ pub struct DuctUse {
     pub part: Option<Value>,
 }
 
-/// The length a wire has to cover between the two placed parts it joins.
+/// The length a wire has to cover between the two placed parts it joins,
+/// and the way it runs to cover it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Estimate {
     pub conductor: String,
@@ -391,6 +395,16 @@ pub struct Estimate {
     pub to: String,
     /// In mm, with no allowance for stripping or routing slack.
     pub length: f64,
+    /// The way it runs on the plate, in mm from the plate's top left
+    /// corner: from where end a lands, into the ducts and along them, out
+    /// at the duct nearest end b, to where end b lands. Every leg is along
+    /// one axis, so the route is as long as `length`. Empty where an end is
+    /// on a face of the enclosure, off the plate.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub route: Vec<[f64; 2]>,
+    /// The ducts the route runs in, in the order it enters them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ducts: Vec<String>,
     /// The length the sheet states, in mm, when it states one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authored: Option<f64>,
@@ -495,14 +509,95 @@ fn joint(a: &DuctUse, b: &DuctUse) -> Option<[f64; 2]> {
     })
 }
 
-/// The shortest way from `a` to `b` through the ducts: into the duct
-/// nearest to where it leaves, along ducts and across their joints, and out
-/// at the duct nearest to where it arrives. None without ducts.
-fn ducted(ducts: &BTreeMap<String, DuctUse>, a: [f64; 2], b: [f64; 2]) -> Option<f64> {
+/// The way from `p` to `q` along the axes: straight where they are in line,
+/// else across first and then along, or along first where `upright`.
+fn leg(route: &mut Vec<[f64; 2]>, p: [f64; 2], q: [f64; 2], upright: bool) {
+    if route.last() != Some(&p) {
+        route.push(p);
+    }
+    if (p[0] - q[0]).abs() > EPSILON && (p[1] - q[1]).abs() > EPSILON {
+        route.push(if upright { [p[0], q[1]] } else { [q[0], p[1]] });
+    }
+    if route.last() != Some(&q) {
+        route.push(q);
+    }
+}
+
+/// How long a route along the axes is.
+fn route_length(route: &[[f64; 2]]) -> f64 {
+    route.windows(2).map(|w| along(w[0], w[1])).sum()
+}
+
+/// A way through the ducts: its points and the ducts it runs in.
+type Ducted = (Vec<[f64; 2]>, Vec<String>);
+
+/// The panel a duct covers: its run, and half its width to either side.
+fn area(duct: &DuctUse) -> Rect {
+    let half = duct.width / 2.0;
+    let (across, down) = (
+        if duct.from[0] == duct.to[0] {
+            half
+        } else {
+            0.0
+        },
+        if duct.from[1] == duct.to[1] {
+            half
+        } else {
+            0.0
+        },
+    );
+    [
+        duct.from[0].min(duct.to[0]) - across,
+        duct.from[1].min(duct.to[1]) - down,
+        duct.from[0].max(duct.to[0]) + across,
+        duct.from[1].max(duct.to[1]) + down,
+    ]
+}
+
+/// The shortest way from `a` to `b` through the ducts: into a duct, along
+/// ducts and across their joints, and out of a duct to `b`. A wire runs in
+/// the ducts and only there, so it leaves a part into a duct it reaches
+/// without crossing another duct or a part in `around`, the bodies other
+/// than the one it leaves, and arrives the same way; where no duct is
+/// clear of them, it takes the nearest. None without ducts.
+fn ducted(
+    ducts: &BTreeMap<String, DuctUse>,
+    (a, around_a): ([f64; 2], &[Rect]),
+    (b, around_b): ([f64; 2], &[Rect]),
+) -> Option<Ducted> {
+    let names: Vec<&String> = ducts.keys().collect();
     let ducts: Vec<&DuctUse> = ducts.values().collect();
     if ducts.is_empty() {
         return None;
     }
+    let areas: Vec<Rect> = ducts.iter().map(|d| area(d)).collect();
+    // Whether a way between a part and duct `i` keeps clear of the other
+    // ducts and of the bodies around it.
+    let clear = |way: &[[f64; 2]], i: usize, around: &[Rect]| {
+        way.windows(2).all(|w| {
+            let span = [
+                w[0][0].min(w[1][0]),
+                w[0][1].min(w[1][1]),
+                w[0][0].max(w[1][0]),
+                w[0][1].max(w[1][1]),
+            ];
+            let others = areas.iter().enumerate().filter(|(j, _)| *j != i);
+            others
+                .map(|(_, r)| r)
+                .chain(around)
+                .all(|r| !overlap(&span, r))
+        })
+    };
+    let into = |p: [f64; 2], q: [f64; 2]| {
+        let mut way = vec![];
+        leg(&mut way, p, q, false);
+        way
+    };
+    let out_of = |q: [f64; 2], p: [f64; 2]| {
+        let mut way = vec![];
+        leg(&mut way, q, p, true);
+        way
+    };
     // The points a route can turn at, each on the ducts it lies on: every
     // joint, and each end's nearest point on every duct.
     let mut points: Vec<([f64; 2], Vec<usize>)> = vec![];
@@ -521,11 +616,25 @@ fn ducted(ducts: &BTreeMap<String, DuctUse>, a: [f64; 2], b: [f64; 2]) -> Option
     for (i, duct) in ducts.iter().enumerate() {
         points.push((nearest(duct, b), vec![i]));
     }
+    // The ways in and out a wire can take: the clear ones, else every one.
+    let open = |ends: std::ops::Range<usize>, way: &dyn Fn([f64; 2]) -> Vec<[f64; 2]>, around| {
+        let clear: Vec<usize> = (ends.clone())
+            .filter(|&k| clear(&way(points[k].0), points[k].1[0], around))
+            .collect();
+        if clear.is_empty() {
+            ends.collect()
+        } else {
+            clear
+        }
+    };
+    let entries = open(first..last, &|q| into(a, q), around_a);
+    let exits = open(last..points.len(), &|q| out_of(q, b), around_b);
     // From every entry point, the least distance to every point, moving
     // only along a duct both points are on.
     let mut best = vec![f64::INFINITY; points.len()];
+    let mut from: Vec<Option<(usize, usize)>> = vec![None; points.len()];
     let mut done = vec![false; points.len()];
-    for k in first..last {
+    for &k in &entries {
         best[k] = along(a, points[k].0);
     }
     while let Some(k) = (0..points.len())
@@ -534,17 +643,114 @@ fn ducted(ducts: &BTreeMap<String, DuctUse>, a: [f64; 2], b: [f64; 2]) -> Option
     {
         done[k] = true;
         for m in 0..points.len() {
-            if !done[m] && points[k].1.iter().any(|d| points[m].1.contains(d)) {
-                let through = best[k] + along(points[k].0, points[m].0);
-                if through < best[m] {
-                    best[m] = through;
-                }
+            let Some(&duct) = points[k].1.iter().find(|d| points[m].1.contains(d)) else {
+                continue;
+            };
+            let through = best[k] + along(points[k].0, points[m].0);
+            if !done[m] && through < best[m] {
+                best[m] = through;
+                from[m] = Some((k, duct));
             }
         }
     }
-    (last..points.len())
-        .map(|k| best[k] + along(points[k].0, b))
-        .min_by(f64::total_cmp)
+    // An exit is reached from an entry, along at least one duct.
+    let exit = (exits.into_iter())
+        .filter(|&k| from[k].is_some())
+        .min_by(|&x, &y| {
+            (best[x] + along(points[x].0, b)).total_cmp(&(best[y] + along(points[y].0, b)))
+        })?;
+    // Back from the exit to the entry, each point with the duct it was
+    // reached along.
+    let (mut chain, mut used) = (vec![exit], vec![]);
+    while let Some((previous, duct)) = from[*chain.last()?] {
+        chain.push(previous);
+        if used.last() != Some(&duct) {
+            used.push(duct);
+        }
+    }
+    chain.reverse();
+    used.reverse();
+    let mut route = vec![];
+    leg(&mut route, a, points[chain[0]].0, false);
+    for pair in chain.windows(2) {
+        leg(&mut route, points[pair[0]].0, points[pair[1]].0, false);
+    }
+    leg(&mut route, points[exit].0, b, true);
+    // A point it passes straight through is no turn.
+    let mut turns: Vec<[f64; 2]> = vec![];
+    for p in route {
+        if let [.., o, q] = turns[..] {
+            let on = |k: usize| (o[k] - q[k]).abs() < EPSILON && (q[k] - p[k]).abs() < EPSILON;
+            let between = (along(o, q) + along(q, p) - along(o, p)).abs() < EPSILON;
+            if (on(0) || on(1)) && between {
+                turns.pop();
+            }
+        }
+        turns.push(p);
+    }
+    Some((turns, used.into_iter().map(|d| names[d].clone()).collect()))
+}
+
+/// Where a wire lands on a placed part: the opening of its port on the
+/// part's front, where the part's type draws its front at the body's own
+/// proportions and the part stands unturned, as the panel drawing shows
+/// it; else the part's centre.
+fn landing(design: &Design, index: &Index, at: &str, placed: &Placed, port: &str) -> [f64; 2] {
+    let centre = placed.at;
+    let Some(port) = design.ports.iter().find(|p| p.id == port) else {
+        return centre;
+    };
+    let (Some(width), Some(height)) = (placed.width, placed.height) else {
+        return centre;
+    };
+    if port.instance != at || placed.rotation.is_some_and(|r| r.rem_euclid(360.0) != 0.0) {
+        return centre;
+    }
+    let Some(instance) = index.instance(at) else {
+        return centre;
+    };
+    let Some(record) = instance.ty.as_ref().and_then(|ty| design.types.get(ty)) else {
+        return centre;
+    };
+    let shown = aspect::<pf_aspects::Presentation>(instance, "presentation")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    // The first view, as the drawing draws the first.
+    let Some(view) =
+        (shown.representations.first()).and_then(|id| record.get("representations")?.get(id))
+    else {
+        return centre;
+    };
+    let size = |key: &str| view.get(key).and_then(Value::as_f64).filter(|v| *v > 0.0);
+    let (Some(w), Some(h)) = (size("width"), size("height")) else {
+        return centre;
+    };
+    if (w / h - width / height).abs() >= 0.02 {
+        return centre;
+    }
+    let regions = view.get("regions").and_then(Value::as_array);
+    let Some(region) = regions
+        .into_iter()
+        .flatten()
+        .find(|r| r.get("port").and_then(Value::as_str) == Some(port.name.as_str()))
+    else {
+        return centre;
+    };
+    let number = |key: &str| region.get(key).and_then(Value::as_f64);
+    let point = match region.get("shape").and_then(Value::as_str) {
+        Some("circle") => number("cx").zip(number("cy")),
+        _ => number("x")
+            .zip(number("y"))
+            .zip(number("width").zip(number("height")))
+            .map(|((x, y), (rw, rh))| (x + rw / 2.0, y + rh / 2.0)),
+    };
+    point.map_or(centre, |(x, y)| {
+        [
+            centre[0] - width / 2.0 + x * width / w,
+            centre[1] - height / 2.0 + y * height / h,
+        ]
+    })
 }
 
 /// A rectangle on the panel, as left, top, right, bottom.
@@ -1035,34 +1241,7 @@ pub fn arrange(
             ));
         }
         for (id, duct) in &ducts {
-            let half = duct.width / 2.0;
-            let rect = [
-                duct.from[0].min(duct.to[0])
-                    - if duct.from[1] == duct.to[1] {
-                        0.0
-                    } else {
-                        half
-                    },
-                duct.from[1].min(duct.to[1])
-                    - if duct.from[0] == duct.to[0] {
-                        0.0
-                    } else {
-                        half
-                    },
-                duct.from[0].max(duct.to[0])
-                    + if duct.from[1] == duct.to[1] {
-                        0.0
-                    } else {
-                        half
-                    },
-                duct.from[1].max(duct.to[1])
-                    + if duct.from[0] == duct.to[0] {
-                        0.0
-                    } else {
-                        half
-                    },
-            ];
-            fixed.push((format!("duct {id}"), rect, None));
+            fixed.push((format!("duct {id}"), area(duct), None));
         }
         let mut clashes = vec![];
         let mut outside = vec![];
@@ -1179,26 +1358,44 @@ pub fn arrange(
         ));
     }
 
-    // A wire between two placed parts has a length to cover: straight along
-    // a rail the two share, and through the nearest duct otherwise.
+    // A wire between two placed parts has a length to cover, from where it
+    // lands on one to where it lands on the other, through the ducts; on a
+    // plate with no ducts, straight along the axes.
     let mut estimates = vec![];
     {
+        // The bodies a wire may not cross between a part and a duct: every
+        // placed one but the part it leaves.
+        let bodies: Vec<(&str, Rect)> = (placed.iter())
+            .filter(|(_, p)| p.on.is_empty())
+            .filter_map(|(at, p)| {
+                Some((
+                    at.as_str(),
+                    footprint(p.at, p.width?, p.height?, p.rotation),
+                ))
+            })
+            .collect();
+        let around = |own: &str| -> Vec<Rect> {
+            (bodies.iter())
+                .filter(|(at, _)| *at != own)
+                .map(|(_, r)| *r)
+                .collect()
+        };
         let instance_of: HashMap<&str, &str> = (design.ports.iter())
             .map(|port| (port.id.as_str(), port.instance.as_str()))
             .collect();
         // Where a placed part is in the enclosure: on the plate, which is
         // its back, centred in it; or on a face.
         let plate = layout.panel.as_ref().map(|p| [p.width, p.height]);
-        let in_enclosure = |at: &str, placed: Option<&Placed>| -> Option<[f64; 3]> {
+        let in_enclosure = |at: &str, lands: Option<[f64; 2]>| -> Option<[f64; 3]> {
             let enclosure = enclosure.as_ref()?;
             if let Some(point) = enclosure.place(at) {
                 return Some(point);
             }
-            let placed = placed?;
+            let lands = lands?;
             let [pw, ph] = plate.unwrap_or([enclosure.width, enclosure.height]);
             Some([
-                (enclosure.width - pw) / 2.0 + placed.at[0],
-                (enclosure.height - ph) / 2.0 + placed.at[1],
+                (enclosure.width - pw) / 2.0 + lands[0],
+                (enclosure.height - ph) / 2.0 + lands[1],
                 0.0,
             ])
         };
@@ -1209,14 +1406,20 @@ pub fn arrange(
                     .flat_map(|f| f.items.iter().map(|i| i.id.clone()))
             })
             .collect();
-        let end = |end: &pf_aspects::End| -> Vec<(String, Option<&Placed>)> {
-            let mut at: Vec<(String, Option<&Placed>)> = (end.lands.iter())
-                .filter_map(|port| instance_of.get(port.as_str()))
-                .filter_map(|instance| {
+        // Each placed thing an end lands on, with where on it the wire
+        // lands, for one on the plate.
+        type Landed<'p> = (String, Option<(&'p Placed, [f64; 2])>);
+        let end = |end: &pf_aspects::End| -> Vec<Landed<'_>> {
+            let mut at: Vec<Landed<'_>> = (end.lands.iter())
+                .filter_map(|port| Some((port, *instance_of.get(port.as_str())?)))
+                .filter_map(|(port, instance)| {
                     if face_parts.iter().any(|p| p == instance) {
-                        return Some(((*instance).to_owned(), None));
+                        return Some((instance.to_owned(), None));
                     }
-                    place_of(instance).map(|(p, placed)| (p.to_owned(), Some(placed)))
+                    place_of(instance).map(|(p, placed)| {
+                        let lands = landing(design, &index, p, placed, port);
+                        (p.to_owned(), Some((placed, lands)))
+                    })
                 })
                 .collect();
             at.sort_by(|x, y| x.0.cmp(&y.0));
@@ -1251,19 +1454,25 @@ pub fn arrange(
                     continue;
                 }
             };
-            let length = match (a.1, b.1) {
-                (Some(pa), Some(pb)) => {
-                    let direct = along(pa.at, pb.at);
-                    let shared = pa.rail.is_some() && pa.rail == pb.rail;
-                    if shared {
-                        direct
-                    } else {
-                        ducted(&ducts, pa.at, pb.at).unwrap_or(direct)
-                    }
+            let (length, route, through) = match (a.1, b.1) {
+                (Some((_, la)), Some((_, lb))) => {
+                    let (around_a, around_b) = (around(&a.0), around(&b.0));
+                    let (route, through) = ducted(&ducts, (la, &around_a), (lb, &around_b))
+                        .unwrap_or_else(|| {
+                            let mut direct = vec![];
+                            leg(&mut direct, la, lb, false);
+                            (direct, vec![])
+                        });
+                    (route_length(&route), route, through)
                 }
                 // To a part on a face: along the enclosure's three axes.
-                _ => match (in_enclosure(&a.0, a.1), in_enclosure(&b.0, b.1)) {
-                    (Some(x), Some(y)) => (0..3).map(|k| (x[k] - y[k]).abs()).sum(),
+                _ => match (
+                    in_enclosure(&a.0, a.1.map(|(_, at)| at)),
+                    in_enclosure(&b.0, b.1.map(|(_, at)| at)),
+                ) {
+                    (Some(x), Some(y)) => {
+                        ((0..3).map(|k| (x[k] - y[k]).abs()).sum(), vec![], vec![])
+                    }
                     _ => continue,
                 },
             };
@@ -1288,6 +1497,8 @@ pub fn arrange(
                 from: a.0.to_owned(),
                 to: b.0.to_owned(),
                 length,
+                route,
+                ducts: through,
                 authored,
             });
         }

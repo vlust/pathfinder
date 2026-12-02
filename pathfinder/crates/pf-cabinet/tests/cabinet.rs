@@ -114,7 +114,7 @@ fn cabinet() -> Design {
     wire(&mut design, "W1", "X1.1:2", "K1:p", Some(180.0));
     wire(&mut design, "W2", "X1.2:2", "K1:n", Some(140.0));
     wire(&mut design, "W3", "X1.3:2", "K2:1", None);
-    wire(&mut design, "W4", "X1.1:2", "X1.3:1", Some(30.0));
+    wire(&mut design, "W4", "X1.1:2", "X1.3:1", Some(130.0));
     design.validate().unwrap();
     design
 }
@@ -213,8 +213,8 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
         "a wire is not placed; it is routed"
     );
 
-    // Between two rails a wire goes to the duct, along it and out again.
-    // On one rail it goes straight along.
+    // A wire goes to the duct, along it and out again, between two rails
+    // and between neighbours on one alike.
     let length = |wire: &str| {
         cab.estimates
             .iter()
@@ -224,7 +224,7 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
     };
     assert!((length("W1") - 119.4).abs() < 1e-9);
     assert!((length("W2") - 114.2).abs() < 1e-9);
-    assert!((length("W4") - 10.4).abs() < 1e-9);
+    assert!((length("W4") - 110.4).abs() < 1e-9);
     assert_eq!(
         said(&findings, "conductor-length:plant/CAB/connection:W1"),
         (
@@ -242,6 +242,116 @@ fn a_measured_layout_fills_its_rails_and_says_how_far_each_wire_has_to_go() {
             "W2 is 140 mm and has 174.2 mm to cover between X1.2 and K1: 34.2 mm short".into()
         )
     );
+}
+
+#[test]
+fn a_wire_runs_from_part_to_duct_along_it_and_out_to_the_other_part() {
+    let design = cabinet();
+    let (cab, _) = arranged(&design, &file(&|_| {}).unwrap());
+    let estimate = |wire: &str| {
+        cab.estimates
+            .iter()
+            .find(|e| e.conductor == format!("{CAB}/connection:{wire}"))
+            .unwrap()
+            .clone()
+    };
+    // X1.1 stands on R2 at y 200 and K1 on R1 at y 100; the duct runs
+    // between them at y 150.
+    let w1 = estimate("W1");
+    assert_eq!(
+        w1.route,
+        [[52.6, 200.0], [52.6, 150.0], [72.0, 150.0], [72.0, 100.0]]
+    );
+    assert_eq!(w1.ducts, ["D1"]);
+    let long: f64 = w1
+        .route
+        .windows(2)
+        .map(|w| (w[0][0] - w[1][0]).abs() + (w[0][1] - w[1][1]).abs())
+        .sum();
+    assert!(
+        (long - w1.length).abs() < 1e-9,
+        "the route is as long as the estimate"
+    );
+    // Between neighbours on one rail it still runs in the duct: out,
+    // along and back.
+    let w4 = estimate("W4");
+    assert_eq!(w4.ducts, ["D1"]);
+    assert_eq!(
+        w4.route,
+        [[52.6, 200.0], [52.6, 150.0], [63.0, 150.0], [63.0, 200.0]]
+    );
+}
+
+#[test]
+fn a_wire_reaches_its_duct_without_crossing_another() {
+    let design = cabinet();
+    // R2 moves below a second duct, with a third standing between the two
+    // at the left: X1.1 is below D2, and K1 above D1.
+    let layout = file(&|f| {
+        f["rails"]["R2"]["at"] = json!([50, 330]);
+        f["ducts"]["D2"] = json!({"part": DUCT, "from": [0, 270], "to": [600, 270]});
+        f["ducts"]["D3"] = json!({"part": DUCT, "from": [20, 150], "to": [20, 270]});
+    })
+    .unwrap();
+    let (cab, _) = arranged(&design, &layout);
+    let w1 = cab
+        .estimates
+        .iter()
+        .find(|e| e.conductor.ends_with("W1"))
+        .unwrap();
+    // Straight up across D2 into D1 would be shorter; the wire goes into
+    // D2, along it and up D3 to D1 instead.
+    assert_eq!(
+        w1.route,
+        [
+            [52.6, 330.0],
+            [52.6, 270.0],
+            [20.0, 270.0],
+            [20.0, 150.0],
+            [72.0, 150.0],
+            [72.0, 100.0]
+        ]
+    );
+    assert_eq!(w1.ducts, ["D2", "D3", "D1"]);
+    assert!((w1.length - 314.6).abs() < 1e-9, "{}", w1.length);
+}
+
+#[test]
+fn a_wire_lands_on_the_terminal_its_part_draws_at_the_bodys_size() {
+    let mut design = cabinet();
+    // K1 draws its front at its own 44 × 60 mm, terminal p 10 mm in from
+    // its top left corner.
+    design.types.insert(
+        "relay".into(),
+        json!({"representations": {"test.front": {"width": 44, "height": 60,
+            "regions": [{"id": "p", "port": "p", "shape": "circle", "cx": 10, "cy": 10, "r": 2}]}}}),
+    );
+    let k1 = design
+        .instances
+        .iter_mut()
+        .find(|i| i.path == "plant/CAB/K1")
+        .unwrap();
+    k1.ty = Some("relay".into());
+    k1.aspects.insert(
+        "presentation".into(),
+        json!({"representations": ["test.front"]}),
+    );
+    let (cab, _) = arranged(&design, &file(&|_| {}).unwrap());
+    let w1 = cab
+        .estimates
+        .iter()
+        .find(|e| e.conductor.ends_with("W1"))
+        .unwrap();
+    // K1's left edge is at 50 and its top at 70.
+    assert_eq!(*w1.route.last().unwrap(), [60.0, 80.0]);
+    assert!((w1.length - 127.4).abs() < 1e-9, "{}", w1.length);
+    // Its other terminal draws no opening, so W2 lands on its centre.
+    let w2 = cab
+        .estimates
+        .iter()
+        .find(|e| e.conductor.ends_with("W2"))
+        .unwrap();
+    assert_eq!(*w2.route.last().unwrap(), [72.0, 100.0]);
 }
 
 #[test]

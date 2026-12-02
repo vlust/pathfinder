@@ -87,21 +87,22 @@ k5 = EL6021("K5", tx_p = data_a, rx_p = data_a, tx_n = data_b, rx_n = data_b, pu
 k6 = EL9011("K6")
 
 # --- Rail 3: terminal strips ------------------------------------------------------------
-# X1: the skid's loops, field side point 1.
-x1_1 = PT_2_5("X1.1", p1 = pt301_in.p, p2 = pt301.p, purpose = "PT-301 loop supply")
-x1_2 = PT_2_5("X1.2", p1 = pt301_in.n, p2 = pt301.n, purpose = "PT-301 loop return")
-x1_3 = PT_2_5("X1.3", p1 = pt302_in.p, p2 = pt302.p, purpose = "PT-302 loop supply")
-x1_4 = PT_2_5("X1.4", p1 = pt302_in.n, p2 = pt302.n, purpose = "PT-302 loop return")
+# X1: the skid's loops, cabinet side point 1, at the top toward the
+# terminals above; field side point 2, toward the bulkhead connectors below.
+x1_1 = PT_2_5("X1.1", p1 = pt301.p, p2 = pt301_in.p, purpose = "PT-301 loop supply")
+x1_2 = PT_2_5("X1.2", p1 = pt301.n, p2 = pt301_in.n, purpose = "PT-301 loop return")
+x1_3 = PT_2_5("X1.3", p1 = pt302.p, p2 = pt302_in.p, purpose = "PT-302 loop supply")
+x1_4 = PT_2_5("X1.4", p1 = pt302.n, p2 = pt302_in.n, purpose = "PT-302 loop return")
 # X2: the umbilical's circuits. The charge current's conductors are stated,
 # on both sides of its two blocks.
-x2_1 = PT_2_5("X2.1", p1 = wc3, p2 = wc1, purpose = "charge +")
-x2_2 = PT_2_5_BU("X2.2", p1 = wc4, p2 = wc2, purpose = "charge −")
+x2_1 = PT_2_5("X2.1", p1 = wc1, p2 = wc3, purpose = "charge +")
+x2_2 = PT_2_5_BU("X2.2", p1 = wc2, p2 = wc4, purpose = "charge −")
 # The EL6021 joins its transmit and receive lines in RS485 mode by its
-# wiring: two wires leave each data block's point 2, in one twin ferrule.
-x2_3 = PT_2_5("X2.3", p1 = umb.data_a, p2 = TWIN_FERRULE_075(data_a), purpose = "RS-485 A")
-x2_4 = PT_2_5("X2.4", p1 = umb.data_b, p2 = TWIN_FERRULE_075(data_b), purpose = "RS-485 B")
-x2_5 = PT_2_5("X2.5", p1 = umb.present_feed, p2 = fused, purpose = "present loop feed")
-x2_6 = PT_2_5("X2.6", p1 = umb.present_sig, p2 = present_sig, purpose = "present loop return")
+# wiring: two wires leave each data block's point 1, in one twin ferrule.
+x2_3 = PT_2_5("X2.3", p1 = TWIN_FERRULE_075(data_a), p2 = umb.data_a, purpose = "RS-485 A")
+x2_4 = PT_2_5("X2.4", p1 = TWIN_FERRULE_075(data_b), p2 = umb.data_b, purpose = "RS-485 B")
+x2_5 = PT_2_5("X2.5", p1 = fused, p2 = umb.present_feed, purpose = "present loop feed")
+x2_6 = PT_2_5("X2.6", p1 = present_sig, p2 = umb.present_sig, purpose = "present loop return")
 # X3: +24 V and 0 V distribution, bridged.
 x3_p1 = PT_2_5("X3.P1", p = fused, purpose = "+24 V distribution")
 x3_p2 = PT_2_5("X3.P2", p = fused, purpose = "+24 V distribution")
