@@ -5,6 +5,11 @@ name: Site
 # To see the page locally with its demo:
 #   pathfinder/run build examples/methalox/plant.star -o site/demo
 #   python3 -m http.server --directory site
+#
+# Two jobs, so a deploy that failed can be re-run on its own: it publishes the
+# one artifact the build made. Were they one job, the re-run would upload a
+# second artifact into the run, and the deploy refuses two. It also keeps the
+# permission to publish away from the job that runs cargo.
 on:
   push:
     branches: [main]
@@ -13,19 +18,14 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -33,9 +33,19 @@ jobs:
       - name: Build the demo
         working-directory: pathfinder
         run: cargo +stable run --locked -p pf-cli -- build ../examples/methalox/plant.star -o ../site/demo
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
