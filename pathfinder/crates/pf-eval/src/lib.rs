@@ -31,7 +31,8 @@
 //! The evaluator's own builtins are few, and each documents itself on hover:
 //! `net`, `interface`, `array`, `conforms`, `io`, `config`, `Module`,
 //! `Interface`, `Component`, `aspect`, `NotConnected`, `File`, `check`,
-//! `warn`, `error`, and the quantities `mm`, `mm2`, `awg`, `bar`, `DN`. Everything
+//! `warn`, `error`, and the units a quantity is written in (`mm`, `kohm`,
+//! `nF`, `V`, `percent`: [`units`]). Everything
 //! else is the standard library, `@pf/...`, whose prelude gives every sheet
 //! `Net`, `Line`, the kinds, `Presentation`, `require` and `Part`. Every
 //! public name of both carries a doc comment with its parameters and an
@@ -82,6 +83,7 @@ mod globals;
 mod interfaces;
 mod modules;
 mod terminations;
+mod units;
 mod values;
 
 use anyhow::{anyhow, ensure};
@@ -503,6 +505,7 @@ pub fn globals() -> Globals {
     GlobalsBuilder::standard()
         .with(globals::definitions)
         .with(modules::definitions)
+        .with(units::definitions)
         .build()
 }
 

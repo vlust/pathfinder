@@ -11,12 +11,8 @@ use starlark::{
     eval::Evaluator,
     starlark_module,
     values::{
-        dict::DictRef,
-        list::ListRef,
-        none::NoneType,
-        structs::{AllocStruct, StructRef},
-        tuple::TupleRef,
-        Heap, Value, ValueLike,
+        dict::DictRef, list::ListRef, none::NoneType, structs::StructRef, tuple::TupleRef, Heap,
+        Value, ValueLike,
     },
 };
 
@@ -348,18 +344,6 @@ pub(crate) fn record(
         .collect()
 }
 
-fn quantity<'v>(value: Value<'v>, unit: &str, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
-    ensure!(
-        matches!(value.get_type(), "int" | "float"),
-        "{unit} expects a finite number"
-    );
-    ensure!(
-        value.to_json_value()?.is_number(),
-        "{unit} expects a finite number"
-    );
-    Ok(heap.alloc(AllocStruct([("value", value), ("unit", heap.alloc(unit))])))
-}
-
 fn strings(value: Value, label: &str) -> anyhow::Result<Vec<String>> {
     let list = ListRef::from_value(value)
         .ok_or_else(|| anyhow!("{label} must be a list of port names"))?;
@@ -647,86 +631,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             })
             .transpose()?;
         Ok(eval.heap().alloc(NotConnectedValue { domain }))
-    }
-
-    /// A length in millimetres.
-    ///
-    /// A quantity is an immutable value with `value` and `unit` fields,
-    /// written to the design as `{"value": 2500, "unit": "mm"}`. Quantities
-    /// compare equal and read their fields; they are never converted.
-    ///
-    /// # Arguments
-    ///
-    /// * `value`: the number of millimetres.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// w1 = Wire("W1", length = mm(250))
-    /// ```
-    fn mm<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
-        quantity(value, "mm", heap)
-    }
-    /// A cross-section in square millimetres, a quantity like `mm`.
-    ///
-    /// # Arguments
-    ///
-    /// * `value`: the number of square millimetres.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// Core("RD", mm2(0.75))
-    /// ```
-    fn mm2<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
-        quantity(value, "mm2", heap)
-    }
-    /// A wire gauge in AWG, a quantity like `mm`. It is recorded as AWG and
-    /// never converted to square millimetres.
-    ///
-    /// # Arguments
-    ///
-    /// * `value`: an integer gauge from 0 to 40.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// Core("WHBU", awg(24))
-    /// ```
-    fn awg<'v>(value: i32, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
-        ensure!(
-            (0..=40).contains(&value),
-            "awg expects an integer from 0 to 40"
-        );
-        quantity(heap.alloc(value), "AWG", heap)
-    }
-    /// A pressure in bar, a quantity like `mm`.
-    ///
-    /// # Arguments
-    ///
-    /// * `value`: the number of bar.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// GasSupply("GN2", port = supply, pressure = bar(200))
-    /// ```
-    fn bar<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
-        quantity(value, "bar", heap)
-    }
-    /// A nominal pipe size, a quantity like `mm`.
-    ///
-    /// # Arguments
-    ///
-    /// * `value`: the nominal diameter.
-    ///
-    /// Examples:
-    ///
-    /// ```python
-    /// t1 = Tube("T1", length = mm(800), dn = DN(10))
-    /// ```
-    fn DN<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
-        quantity(value, "DN", heap)
     }
 
     /// A file of the project or of a library, named as `load()` names one

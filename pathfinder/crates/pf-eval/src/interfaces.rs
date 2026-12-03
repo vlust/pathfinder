@@ -252,11 +252,15 @@ impl TypeSpec {
         if let Some(net) = value.downcast_ref::<NetType>() {
             return Ok(Self::Net(net.domain.clone(), net.class.clone()));
         }
+        if let Some(unit) = value.downcast_ref::<crate::units::UnitValue>() {
+            return Ok(Self::Scalar(unit.unit.name.into()));
+        }
         for (name, native) in globals.iter() {
             if value.ptr_eq(native.to_value()) {
                 return match name {
-                    "str" | "int" | "float" | "bool" | "list" | "dict" | "mm" | "mm2" | "awg"
-                    | "bar" | "DN" | "Interface" => Ok(Self::Scalar(name.into())),
+                    "str" | "int" | "float" | "bool" | "list" | "dict" | "Interface" => {
+                        Ok(Self::Scalar(name.into()))
+                    }
                     _ => Err(anyhow!("{name} is not a supported declaration type")),
                 };
             }
@@ -338,7 +342,10 @@ impl TypeSpec {
                 "fluidic" => "Line".into(),
                 other => format!("net({other:?})"),
             },
-            Self::Scalar(name) => name.clone(),
+            // A unit stands for its kind: `voltage`, or `mm` alone.
+            Self::Scalar(name) => {
+                crate::units::named(name).map_or(name.clone(), |unit| unit.kind.to_owned())
+            }
             Self::Interface(spec) => store
                 .interface_names
                 .borrow()

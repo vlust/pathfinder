@@ -42,7 +42,11 @@
 //! pin's parameter, else its marking, on the pad of its marking), and
 //! `part=Part(...)` where its `part` aspect states an mpn and a
 //! manufacturer. A part made by a generic becomes a call of that module,
-//! its arguments, then its io bound, cast where the generic says so.
+//! its arguments, then its io bound, cast where the generic says so. An
+//! argument is written as Zener takes it: a quantity as its number and
+//! Zener's spelling of its unit, `value="14.7kOhm 1%"` for `kohm(14.7)`
+//! and `percent(1)`; a choice as its text, `package="0603"`; a test
+//! point's shape as the footprint Zener names, `variant="Pad_D1.5mm"`.
 //!
 //! # What stops it
 //!
@@ -51,7 +55,8 @@
 //! outside ASCII), a part with no footprint, a pin its footprint has no pad
 //! for or its generic no io for, two pins on one io of a generic on two
 //! nets, a port outside the electrical domain, a board inside the board,
-//! and a board that states no layers.
+//! a board that states no layers, and an argument Zener takes as no value
+//! (a quantity in a unit no generic takes, such as `bar`).
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
@@ -461,14 +466,137 @@ fn quote(text: &str) -> String {
     out
 }
 
-/// A generic's argument as Zener takes it.
+/// A generic's argument as Zener takes it: a string, a number or a bool as
+/// it is; a quantity as its number and Zener's spelling of its unit, with
+/// its tolerance after it, `"14.7kOhm 1%"`; a test point's shape as the
+/// footprint Zener names for it, `"Pad_D1.5mm"`.
 fn literal(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(quote(text)),
         Value::Bool(true) => Some("True".into()),
         Value::Bool(false) => Some("False".into()),
         Value::Number(number) => Some(number.to_string()),
+        Value::Object(_) => quantity(value)
+            .or_else(|| test_point(value))
+            .map(|text| quote(&text)),
         _ => None,
+    }
+}
+
+/// Each unit a quantity is recorded in that Zener takes, and how Zener
+/// spells it. A unit not here is one no generic takes.
+const ZENER_UNITS: &[(&str, &str)] = &[
+    ("mΩ", "mOhm"),
+    ("Ω", "Ohm"),
+    ("kΩ", "kOhm"),
+    ("MΩ", "MOhm"),
+    ("pF", "pF"),
+    ("nF", "nF"),
+    ("µF", "uF"),
+    ("nH", "nH"),
+    ("µH", "uH"),
+    ("mH", "mH"),
+    ("mV", "mV"),
+    ("V", "V"),
+    ("kV", "kV"),
+    ("µA", "uA"),
+    ("mA", "mA"),
+    ("A", "A"),
+    ("mW", "mW"),
+    ("W", "W"),
+    ("Hz", "Hz"),
+    ("kHz", "kHz"),
+    ("MHz", "MHz"),
+    ("GHz", "GHz"),
+    ("mm", "mm"),
+    ("%", "%"),
+];
+
+/// A number as the shortest text that reads back as it: `100`, `14.7`.
+fn number(value: &Value) -> Option<String> {
+    let number = value.as_number()?;
+    Some(match number.as_i64() {
+        Some(whole) => whole.to_string(),
+        None => format!("{}", number.as_f64()?),
+    })
+}
+
+/// A quantity, `{"value": 14.7, "unit": "kΩ"}`, as Zener takes it:
+/// `14.7kOhm`, and `14.7kOhm 1%` with a tolerance. None for anything else,
+/// and for a unit Zener does not take.
+fn quantity(value: &Value) -> Option<String> {
+    let object = value.as_object()?;
+    if object
+        .keys()
+        .any(|key| !matches!(key.as_str(), "value" | "unit" | "tolerance"))
+    {
+        return None;
+    }
+    let unit = object.get("unit")?.as_str()?;
+    let (_, zener) = ZENER_UNITS.iter().find(|(recorded, _)| *recorded == unit)?;
+    let mut text = format!("{}{zener}", number(object.get("value")?)?);
+    if let Some(tolerance) = object.get("tolerance") {
+        if tolerance.get("unit")?.as_str()? != "%" || tolerance.get("tolerance").is_some() {
+            return None;
+        }
+        text.push(' ');
+        text.push_str(&quantity(tolerance)?);
+    }
+    Some(text)
+}
+
+/// A test point's shape, as `@pf/board.star` records it, as the KiCad
+/// footprint Zener's `TestPoint` names for it: `Pad_D1.5mm`,
+/// `THTPad_2.0x2.0mm_Drill1.0mm`, `Loop_D2.50mm_Drill1.0mm_Beaded`. A size
+/// has one decimal at least, a loop's diameter two, as KiCad names them.
+fn test_point(value: &Value) -> Option<String> {
+    let mm = |key: &str| -> Option<f64> {
+        let size = value.get(key)?;
+        (size.get("unit")?.as_str()? == "mm").then_some(())?;
+        size.get("value")?.as_f64()
+    };
+    let one = |size: f64| {
+        let text = format!("{size}");
+        if text.contains('.') {
+            text
+        } else {
+            format!("{size:.1}")
+        }
+    };
+    let drill = value.get("drill").map(|_| mm("drill").map(one));
+    let text = match (value.get("shape")?.as_str()?, drill) {
+        ("round pad", None) => format!("Pad_D{}mm", one(mm("diameter")?)),
+        ("round pad", Some(drill)) => {
+            format!("THTPad_D{}mm_Drill{}mm", one(mm("diameter")?), drill?)
+        }
+        ("square pad", None) => format!("Pad_{0}x{0}mm", one(mm("side")?)),
+        ("square pad", Some(drill)) => {
+            format!("THTPad_{0}x{0}mm_Drill{1}mm", one(mm("side")?), drill?)
+        }
+        ("loop", Some(drill)) => {
+            let finish = match value.get("finish").map(|f| f.as_str()) {
+                None => "",
+                Some(Some("beaded")) => "_Beaded",
+                Some(Some("low profile")) => "_LowProfile",
+                Some(_) => return None,
+            };
+            format!("Loop_D{:.2}mm_Drill{}mm{finish}", mm("diameter")?, drill?)
+        }
+        ("bridge", Some(drill)) => format!("Bridge_Pitch{}mm_Drill{}mm", one(mm("pitch")?), drill?),
+        ("plated hole", None) => format!("Plated_Hole_D{}mm", one(mm("diameter")?)),
+        _ => return None,
+    };
+    Some(text)
+}
+
+/// A value as a sheet writes it, for an error: a quantity with its unit.
+fn shown(value: &Value) -> String {
+    match (
+        value.get("value").and_then(number),
+        value.get("unit").and_then(Value::as_str),
+    ) {
+        (Some(number), Some(unit)) => format!("{number} {unit}"),
+        _ => value.to_string(),
     }
 }
 
@@ -1068,7 +1196,11 @@ impl<'a> Emitter<'a> {
             let value = literal(value).ok_or_else(|| {
                 ZenError::new(
                     &part.path,
-                    format!("argument {key} is {value}, which Zener takes as no value"),
+                    format!(
+                        "argument {key} of {} is {}, which Zener takes as no value",
+                        generic.module,
+                        shown(value)
+                    ),
                 )
             })?;
             args.push((Some(key.clone()), Expr::Lit(value)));
@@ -1153,6 +1285,117 @@ mod tests {
         assert_eq!(quote("a \"b\""), "'a \"b\"'");
         assert_eq!(quote("it's \"b\""), "\"it's \\\"b\\\"\"");
         assert_eq!(quote("a\\b\n"), "\"a\\\\b\\n\"");
+    }
+
+    #[test]
+    fn a_value_is_written_as_zener_takes_it() {
+        use serde_json::json;
+        let text = |value: Value| literal(&value);
+        let q = |value: f64, unit: &str| json!({"value": value, "unit": unit});
+        // A quantity is its number and Zener's spelling of its unit, a
+        // tolerance after it; a whole number has no decimals.
+        assert_eq!(text(q(14.7, "kΩ")).unwrap(), "\"14.7kOhm\"");
+        assert_eq!(
+            text(json!({"value": 100, "unit": "Ω", "tolerance": {"value": 0.1, "unit": "%"}}))
+                .unwrap(),
+            "\"100Ohm 0.1%\""
+        );
+        for (value, unit, zener) in [
+            (50.0, "mΩ", "50mOhm"),
+            (1.0, "MΩ", "1MOhm"),
+            (22.0, "pF", "22pF"),
+            (100.0, "nF", "100nF"),
+            (2.2, "µF", "2.2uF"),
+            (470.0, "nH", "470nH"),
+            (4.7, "µH", "4.7uH"),
+            (1.0, "mH", "1mH"),
+            (3.3, "V", "3.3V"),
+            (500.0, "mV", "500mV"),
+            (2.0, "kV", "2kV"),
+            (5.0, "A", "5A"),
+            (20.0, "mA", "20mA"),
+            (500.0, "µA", "500uA"),
+            (600.0, "W", "600W"),
+            (125.0, "mW", "125mW"),
+            (32768.0, "Hz", "32768Hz"),
+            (32.768, "kHz", "32.768kHz"),
+            (16.0, "MHz", "16MHz"),
+            (1.0, "GHz", "1GHz"),
+            (1.27, "mm", "1.27mm"),
+        ] {
+            assert_eq!(
+                text(q(value, unit)).unwrap(),
+                quote(zener),
+                "{value} {unit}"
+            );
+        }
+        // A unit no generic takes, or a tolerance that is no ratio, is no value.
+        assert_eq!(text(q(2.0, "bar")), None);
+        assert_eq!(
+            text(json!({"value": 1, "unit": "kΩ", "tolerance": {"value": 1, "unit": "Ω"}})),
+            None
+        );
+        // A choice is its text, as the design records it.
+        assert_eq!(text(json!("0603")).unwrap(), "\"0603\"");
+    }
+
+    #[test]
+    fn a_test_point_is_the_footprint_zener_names_for_its_shape() {
+        use serde_json::json;
+        let mm = |value: f64| json!({"value": value, "unit": "mm"});
+        let variant = |value: Value| test_point(&value);
+        for (shape, name) in [
+            (
+                json!({"shape": "round pad", "diameter": mm(1.5)}),
+                "Pad_D1.5mm",
+            ),
+            (json!({"shape": "round pad", "diameter": 1}), ""),
+            (
+                json!({"shape": "round pad", "diameter": mm(1.0)}),
+                "Pad_D1.0mm",
+            ),
+            (
+                json!({"shape": "square pad", "side": mm(2.0)}),
+                "Pad_2.0x2.0mm",
+            ),
+            (
+                json!({"shape": "round pad", "diameter": mm(1.5), "drill": mm(0.7)}),
+                "THTPad_D1.5mm_Drill0.7mm",
+            ),
+            (
+                json!({"shape": "square pad", "side": mm(4.0), "drill": mm(2.0)}),
+                "THTPad_4.0x4.0mm_Drill2.0mm",
+            ),
+            (
+                json!({"shape": "loop", "diameter": mm(2.5), "drill": mm(1.85)}),
+                "Loop_D2.50mm_Drill1.85mm",
+            ),
+            (
+                json!({"shape": "loop", "diameter": mm(1.8), "drill": mm(1.0), "finish": "beaded"}),
+                "Loop_D1.80mm_Drill1.0mm_Beaded",
+            ),
+            (
+                json!({"shape": "loop", "diameter": mm(2.5), "drill": mm(1.0), "finish": "low profile"}),
+                "Loop_D2.50mm_Drill1.0mm_LowProfile",
+            ),
+            (
+                json!({"shape": "bridge", "pitch": mm(2.0), "drill": mm(0.7)}),
+                "Bridge_Pitch2.0mm_Drill0.7mm",
+            ),
+            (
+                json!({"shape": "bridge", "pitch": mm(2.54), "drill": mm(1.3)}),
+                "Bridge_Pitch2.54mm_Drill1.3mm",
+            ),
+            (
+                json!({"shape": "plated hole", "diameter": mm(3.0)}),
+                "Plated_Hole_D3.0mm",
+            ),
+            (json!({"shape": "loop", "diameter": mm(2.5)}), ""),
+            (json!({"shape": "keystone"}), ""),
+        ] {
+            let expected = (!name.is_empty()).then(|| name.to_owned());
+            assert_eq!(variant(shape.clone()), expected, "{shape}");
+        }
     }
 
     #[test]

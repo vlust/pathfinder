@@ -9,9 +9,13 @@ load("@pf/text.star", "clean")
 load("@pf/domains.star", "GROUPS", "words")
 
 def _type_name(ty):
+    """What a type is called in a type's record and in an error: a unit by
+    its kind, `resistance`, or by its own unit where it is a kind alone,
+    `mm`."""
+    if type(ty) == "unit":
+        return ty.kind
     for constructor, name in [(str, "string"), (int, "int"), (float, "float"),
-                              (bool, "bool"), (list, "list"), (dict, "dict"),
-                              (mm, "mm"), (mm2, "mm2"), (awg, "AWG"), (bar, "bar"), (DN, "DN")]:
+                              (bool, "bool"), (list, "list"), (dict, "dict"), (Choice, "choice")]:
         if ty == constructor:
             return name
     fail("unsupported attribute type")
@@ -23,11 +27,54 @@ def _copy(value):
         return [_copy(item) for item in value]
     return value
 
+def _is_choice(value):
+    return type(value) == "dict" and value.get("pf") == "choice"
+
 def _matches(ty, value):
-    name = _type_name(ty)
-    if name in ["mm", "mm2", "AWG", "bar", "DN"]:
-        return hasattr(value, "unit") and hasattr(value, "value") and value.unit == name and type(value.value) in ["int", "float"]
-    return type(value) == name
+    if type(ty) == "unit":
+        return (hasattr(value, "unit") and hasattr(value, "value") and value.unit in ty.units and
+                type(value.value) in ["int", "float"])
+    if ty == Choice:
+        return _is_choice(value)
+    return type(value) == _type_name(ty)
+
+def _shown(value):
+    """A value as a sheet reads it, in an error: a choice by its name, a
+    quantity with its unit."""
+    if _is_choice(value):
+        return value["text"]
+    if hasattr(value, "unit") and hasattr(value, "value"):
+        return "%s %s" % (value.value, value.unit)
+    return repr(value)
+
+def _recorded(value):
+    """A value as the design records it: a choice as its text, anything
+    else as it is."""
+    return value["text"] if _is_choice(value) else value
+
+def Choice(kind, text):
+    """One of the values a library offers for an attribute, as a value: a
+    chip size, a dielectric, a package. A library exports each as a name,
+    and a sheet passes the name, so a choice the library does not offer is
+    a name Starlark does not know, at the sheet line. The design records
+    its text.
+
+    An attribute takes choices with `Attribute(Choice, allowed = [...])`,
+    which lists the ones it takes.
+
+    Args:
+      kind: what it is a choice of, `"chip size"`; an error names it.
+      text: what the design records, and how the part is known: `"0603"`.
+
+    Examples:
+
+    ```python
+    CHIP_0603 = Choice("chip size", "0603")
+    ```
+    """
+    if type(kind) != "string" or not kind.strip() or type(text) != "string" or not text.strip():
+        fail("a choice is a kind and its text, both nonempty strings")
+    return {"pf": "choice", "kind": kind, "text": text}
 
 def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
     """Declare one attribute of a component type: its type, and what an
@@ -39,8 +86,9 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
     contents unchecked. Passing None explicitly is refused.
 
     Args:
-      ty: `str`, `int`, `float`, `bool`, `list`, `dict`, or a quantity
-        constructor (`mm`, `mm2`, `awg`, `bar`, `DN`).
+      ty: `str`, `int`, `float`, `bool`, `list`, `dict`, a unit, which
+        stands for every quantity of its kind (`Attribute(ohm)` takes
+        `kohm(14.7)`), or `Choice`, whose `allowed` lists the choices.
       default: the value an instance has when it gives none.
       required: an instance has to give one; it cannot also have a default.
       allowed: the only values it may take.
@@ -50,9 +98,12 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 
     ```python
     attributes = {"rating": Attribute(int, required = True),
-                  "finish": Attribute(str, default = "tin", allowed = ["tin", "silver"])}
+                  "finish": Attribute(str, default = "tin", allowed = ["tin", "silver"]),
+                  "resistance": Attribute(ohm, required = True)}
     ```
     """
+    if ty == Choice and allowed == None:
+        fail("an attribute of choices lists the ones it takes in allowed")
     if default != None and not _matches(ty, default):
         fail("attribute default does not match " + _type_name(ty))
     if required and default != None:
@@ -272,8 +323,22 @@ def _connects(value, domain):
     return type(value) in _CONNECTS and (type(value) == "parameter" or value.domain == domain)
 
 def _schema(attributes):
-    return {key: {k: v for k, v in value.items() if k != "type"} | {"type": _type_name(value["type"])}
+    def record(value):
+        if type(value) == "list":
+            return [_recorded(one) for one in value]
+        return _recorded(value)
+    return {key: {k: record(v) for k, v in value.items() if k != "type"} | {"type": _type_name(value["type"])}
             for key, value in attributes.items()}
+
+def _expected(field):
+    """What an attribute takes, for an error: a quantity by its kind and
+    units, a choice by the choices."""
+    ty = field["type"]
+    if type(ty) == "unit":
+        return "a quantity in %s" % " or ".join(ty.units)
+    if ty == Choice:
+        return "one of " + ", ".join([_shown(one) for one in field["allowed"]])
+    return _type_name(ty)
 
 def _resolve(type_name, attributes, values):
     """An instance's attribute values: what it gave, else the default, each
@@ -287,11 +352,12 @@ def _resolve(type_name, attributes, values):
             if key in values or field["required"]:
                 fail(type_name + ": attribute " + key + " cannot be None")
         elif not _matches(field["type"], value):
-            fail(type_name + ": attribute " + key + " expects " + _type_name(field["type"]))
+            fail("%s: attribute %s expects %s; got %s" % (type_name, key, _expected(field), _shown(value)))
         if value != None and field["allowed"] != None and value not in field["allowed"]:
-            fail(type_name + ": attribute " + key + " is not allowed")
+            fail("%s: attribute %s is not allowed; it takes %s, got %s" % (
+                type_name, key, ", ".join([_shown(one) for one in field["allowed"]]), _shown(value)))
         if value != None:
-            resolved[key] = value
+            resolved[key] = _recorded(value)
     return resolved
 
 def _check_footprint(type_name, footprint, declared_ports, attributes):
@@ -309,7 +375,7 @@ def _check_footprint(type_name, footprint, declared_ports, attributes):
     for marking, domain in declared_ports.items():
         if domain == "electrical" and marking not in pins:
             fail("%s: Generic names no io of %s for pin %s" % (type_name, generic["module"], marking))
-    for name in footprint["configs"]:
+    for name in list(footprint["configs"]) + footprint["tolerances"].values():
         if name not in attributes:
             fail("%s: Generic passes attribute %s, which the type does not declare" % (type_name, name))
 
@@ -319,7 +385,13 @@ def _footprint_of(footprint, resolved):
     if "file" in footprint:
         return {"file": footprint["file"]}
     generic = dict(footprint["generic"])
-    generic["args"] = generic["args"] | {name: resolved[name] for name in footprint["configs"] if name in resolved}
+    args = {argument: resolved[name] for name, argument in footprint["configs"].items() if name in resolved}
+    # A tolerance goes with the value it is of, in one argument, as Zener
+    # takes it: `value="14.7kOhm 1%"`.
+    for argument, name in footprint["tolerances"].items():
+        if argument in args and name in resolved:
+            args[argument] = {"value": args[argument].value, "unit": args[argument].unit, "tolerance": resolved[name]}
+    generic["args"] = generic["args"] | args
     return {"generic": generic}
 
 def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
