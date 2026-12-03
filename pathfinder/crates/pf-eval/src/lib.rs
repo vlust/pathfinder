@@ -30,8 +30,8 @@
 //!
 //! The evaluator's own builtins are few, and each documents itself on hover:
 //! `net`, `interface`, `array`, `conforms`, `io`, `config`, `Module`,
-//! `Interface`, `Component`, `aspect`, `NotConnected`, `check`, `warn`,
-//! `error`, and the quantities `mm`, `mm2`, `awg`, `bar`, `DN`. Everything
+//! `Interface`, `Component`, `aspect`, `NotConnected`, `File`, `check`,
+//! `warn`, `error`, and the quantities `mm`, `mm2`, `awg`, `bar`, `DN`. Everything
 //! else is the standard library, `@pf/...`, whose prelude gives every sheet
 //! `Net`, `Line`, the kinds, `Presentation`, `require` and `Part`. Every
 //! public name of both carries a doc comment with its parameters and an
@@ -177,6 +177,11 @@ pub struct Evaluation {
     /// tool that keeps a file of its own beside a sheet, a formboard or a
     /// layout, finds it from here.
     pub sheets: BTreeMap<String, PathBuf>,
+    /// Every instance's path, then every net's id, each in the order the
+    /// sheets made them, which the design, ordered by identity, does not
+    /// keep: a tool that writes the design out as source lists its nets and
+    /// parts as the sheet does.
+    pub order: Vec<String>,
 }
 
 impl std::ops::Deref for Evaluation {
@@ -631,6 +636,30 @@ impl ModuleRoots {
         );
         Ok(resolved)
     }
+    /// The name a file has from anywhere: `requested` resolved from `origin`
+    /// as `load()` would, checked to be a file, and named from the root it
+    /// lies under: `@pf/...`, `@name/...`, or `//...` from the project root.
+    /// [`ModuleRoots::resolve`] reads the name back from any origin.
+    pub fn name_file(&self, requested: &str, origin: &Path) -> anyhow::Result<String> {
+        let resolved = self.resolve(requested, origin)?;
+        ensure!(resolved.is_file(), "{requested} is not a file");
+        let canonical = |root: &Path| root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        let relative = |root: &Path| {
+            (resolved.strip_prefix(canonical(root)).ok())
+                .map(|rest| rest.to_string_lossy().replace('\\', "/"))
+        };
+        if let Some(rest) = relative(&self.std_root) {
+            return Ok(format!("@pf/{rest}"));
+        }
+        for (name, root) in &self.libraries {
+            if let Some(rest) = relative(root) {
+                return Ok(format!("@{name}/{rest}"));
+            }
+        }
+        relative(&self.project_root)
+            .map(|rest| format!("//{rest}"))
+            .ok_or_else(|| anyhow!("{requested} is outside the project and its libraries"))
+    }
     /// Resolve without knowing the entry file. A `//` path is tried against each
     /// directory from `origin` upward, nearest first, up to the pathfinder.json
     /// that scopes the project; the first that names an existing file wins.
@@ -997,6 +1026,9 @@ impl Store {
         } = self.state.into_inner();
         let joins = build.joins();
         let mut design = build.design;
+        let order = (design.instances.iter().map(|i| i.path.clone()))
+            .chain(design.nets.iter().map(|n| n.id.clone()))
+            .collect();
         // An aspect names a net by its id, and may have named one that a
         // conductor later joined to another.
         if !joins.is_empty() {
@@ -1022,6 +1054,7 @@ impl Store {
             design,
             diagnostics,
             sheets,
+            order,
         })
     }
 }

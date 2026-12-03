@@ -294,11 +294,39 @@ def _resolve(type_name, attributes, values):
             resolved[key] = value
     return resolved
 
+def _check_footprint(type_name, footprint, declared_ports, attributes):
+    """A footprint a type states: a file, or a generic whose pins name an
+    io for every pin of the type and whose configs are its attributes."""
+    if type(footprint) != "dict" or footprint.get("pf") != "footprint":
+        fail(type_name + ": footprint takes Footprint(...) or Generic(...) from @pf/board.star")
+    generic = footprint.get("generic")
+    if generic == None:
+        return
+    pins = generic["pins"]
+    for marking in pins:
+        if declared_ports.get(marking) != "electrical":
+            fail("%s: Generic names an io for pin %s, which is not one of its pins" % (type_name, marking))
+    for marking, domain in declared_ports.items():
+        if domain == "electrical" and marking not in pins:
+            fail("%s: Generic names no io of %s for pin %s" % (type_name, generic["module"], marking))
+    for name in footprint["configs"]:
+        if name not in attributes:
+            fail("%s: Generic passes attribute %s, which the type does not declare" % (type_name, name))
+
+def _footprint_of(footprint, resolved):
+    """The `footprint` aspect of one instance: the file, or the generic with
+    the instance's own values for the attributes it passes."""
+    if "file" in footprint:
+        return {"file": footprint["file"]}
+    generic = dict(footprint["generic"])
+    generic["args"] = generic["args"] | {name: resolved[name] for name in footprint["configs"] if name in resolved}
+    return {"generic": generic}
+
 def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
                   aspects = {}, construction = [],
-                  landing = {}, accessories = {}):
+                  landing = {}, accessories = {}, footprint = None):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -347,6 +375,11 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         parameter or marking.
       accessories: parts the family needs beside it with no connectivity of
         their own, by role: `{"end-cover": D_ST_2_5}`.
+      footprint: how it is made on a printed circuit board, the `footprint`
+        aspect every instance carries: `Footprint(...)`, a `.kicad_mod` file
+        whose pads are the markings of its pins, or `Generic(...)`, a Zener
+        module that makes it from the instance's attributes
+        (`@pf/board.star`).
 
     Examples:
 
@@ -515,13 +548,16 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         if value != None:
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
+    if footprint != None:
+        _check_footprint(type_name, footprint, declared_ports, attributes)
 
     def instantiate(name, pins = {}, ports = {}, tag = None, purpose = purpose, describe = False, fitted = [], **values):
         # A type can be described without being instantiated: the library
         # listing reads what it makes.
         if describe:
             return {"name": type_name, "type": record, "aspects": fixed | ({"part": part} if type(part) == "dict" else {}) |
-                    ({"presentation": presentation} if presentation else {})}
+                    ({"presentation": presentation} if presentation else {}) |
+                    ({"footprint": _footprint_of(footprint, {})} if footprint != None else {})}
         # A place no parameter reaches is given by its marking, in its
         # domain's group: `pins = {"Up +24 V": supply}`.
         by_marking = {}
@@ -605,6 +641,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         stated = dict(fixed)
         if type(part) == "dict":
             stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
+        if footprint != None:
+            stated["footprint"] = _footprint_of(footprint, resolved)
         shown = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
         if shown:
             stated["presentation"] = shown

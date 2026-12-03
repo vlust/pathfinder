@@ -59,6 +59,19 @@ struct Watch {
     no_serve: bool,
 }
 
+#[derive(Args)]
+struct Zen {
+    /// Root .star file
+    root: PathBuf,
+    /// Override NAME or INSTANCE/PATH.NAME with a JSON value; repeat for multiple keys
+    #[arg(long, value_name = "NAME=JSON", value_parser = parse_config)]
+    config: Vec<(String, serde_json::Value)>,
+    /// Write nothing; list each file that is missing, differs or is left
+    /// over, and exit with 1 when there is one
+    #[arg(long)]
+    check: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum DomainArg {
     Electrical,
@@ -96,6 +109,10 @@ enum Command {
     Cables(Source),
     /// Port the wiring a policy derives: write each sheet's .wiring.lock.json beside it
     Lock(Source),
+    /// Write each board's Zener package beside its sheet, <sheet>.pcb/, for
+    /// `pcb layout`; with --check, write nothing and fail on any file that
+    /// is missing, differs or is left over
+    Zen(Zen),
     /// Rebuild on .star changes and serve the viewer live (Ctrl-C to stop)
     Watch(Watch),
     /// Print what a project can use: each library, its files, and the types
@@ -252,6 +269,145 @@ fn lock(source: &Source) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Write the Zener package of every board in the design beside the sheet it
+/// is built from, or with `--check` say what writing would change. A
+/// package is generated whole: its `.zen` files and footprints are replaced,
+/// one left from an earlier run is removed, and `layout/`, where the board
+/// is laid out, is never touched.
+fn zen(args: &Zen) -> Result<ExitCode, Box<dyn Error>> {
+    let mut config = BTreeMap::new();
+    for (name, value) in &args.config {
+        if config.insert(name.clone(), value.clone()).is_some() {
+            return Err(format!("duplicate config override {name:?}").into());
+        }
+    }
+    let options = pf_eval::EvaluateOptions {
+        config,
+        ..Default::default()
+    };
+    let evaluation = pf_eval::evaluate_with_options(&args.root, &options)?;
+    for diagnostic in &evaluation.diagnostics {
+        eprintln!(
+            "{:?} {}: {}",
+            diagnostic.level, diagnostic.at, diagnostic.message
+        );
+    }
+    // A footprint is named as `load()` names a file, from the root sheet.
+    let roots = pf_eval::ModuleRoots {
+        project_root: args.root.parent().unwrap_or(Path::new(".")).to_owned(),
+        std_root: pf_eval::standard_root(),
+        libraries: pf_eval::library_roots(&args.root, &options)?,
+    };
+    let read = |label: &str| -> Result<String, String> {
+        let file = roots
+            .resolve(label, &args.root)
+            .map_err(|e| e.to_string())?;
+        fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))
+    };
+    let boards = pf_board::zen::boards(&evaluation.design);
+    if boards.is_empty() {
+        println!("nothing to write: no module here says Board()");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut packages: BTreeMap<PathBuf, (String, pf_board::zen::Files)> = BTreeMap::new();
+    for board in boards {
+        let ty = board.ty.clone().unwrap_or_default();
+        let sheet = evaluation
+            .sheets
+            .get(&ty)
+            .ok_or_else(|| format!("{}: no sheet is known for {ty}", board.path))?;
+        let dir = PathBuf::from(pf_board::package_dir(&sheet.to_string_lossy()));
+        let files =
+            pf_board::zen::package(&evaluation.design, &board.path, &evaluation.order, &read)?;
+        match packages.get(&dir) {
+            Some((other, written)) if *written != files => {
+                return Err(format!(
+                    "{} and {other} are boards of one sheet that come out different; {} holds one package",
+                    board.path,
+                    dir.display()
+                )
+                .into())
+            }
+            Some(_) => {}
+            None => {
+                packages.insert(dir, (board.path.clone(), files));
+            }
+        }
+    }
+    let mut changed = vec![];
+    for (dir, (_, files)) in &packages {
+        let stale = left_over(dir, files)?;
+        if args.check {
+            for (path, text) in files {
+                let file = dir.join(path);
+                match fs::read_to_string(&file) {
+                    Err(_) => changed.push(format!("missing: {}", file.display())),
+                    Ok(now) if now != *text => changed.push(format!("differs: {}", file.display())),
+                    Ok(_) => {}
+                }
+            }
+            changed.extend(
+                stale
+                    .iter()
+                    .map(|file| format!("left over: {}", file.display())),
+            );
+            continue;
+        }
+        for (path, text) in files {
+            let file = dir.join(path);
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            if fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
+                fs::write(&file, text)?;
+            }
+        }
+        for file in &stale {
+            fs::remove_file(file)?;
+        }
+        println!("wrote {}: {} files", dir.display(), files.len());
+    }
+    if !changed.is_empty() {
+        for line in &changed {
+            println!("{line}");
+        }
+        return Ok(ExitCode::from(1));
+    }
+    if args.check {
+        println!(
+            "up to date: {} package{}",
+            packages.len(),
+            if packages.len() == 1 { "" } else { "s" }
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The files an earlier `pf zen` wrote into a package that this one does
+/// not: a `.zen` beside `pcb.toml`, a footprint in `footprints/`.
+fn left_over(dir: &Path, files: &pf_board::zen::Files) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut found = vec![];
+    for (sub, extension) in [("", "zen"), ("footprints", "kicad_mod")] {
+        let Ok(entries) = fs::read_dir(dir.join(sub)) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let relative = if sub.is_empty() {
+                name.into_owned()
+            } else {
+                format!("{sub}/{name}")
+            };
+            if path.extension().is_some_and(|e| e == extension) && !files.contains_key(&relative) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     match Cli::parse().command {
         Command::Build(args) => build(&args)?,
@@ -296,6 +452,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             serde_json::to_string_pretty(&pf_build::cables(&load(&source)?))?
         ),
         Command::Lock(source) => lock(&source)?,
+        Command::Zen(args) => return zen(&args),
         Command::Watch(args) => watch::watch(&args)?,
         Command::Library { project } => print!("{}", pf_build::library(&project)?),
         Command::Lsp => pf_cli::lsp::serve()?,
