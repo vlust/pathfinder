@@ -7,3 +7,5 @@ edition.workspace = true
 triangulate.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+earcut.workspace = true
+base64.workspace = true

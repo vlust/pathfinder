@@ -56,6 +56,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use pf_ir::{within, Design, Instance, InstanceKind, Port};
+
+use crate::nets::Joins;
 use serde_json::Value;
 
 use crate::{board_name, Footprint, Generic};
@@ -528,40 +530,6 @@ struct Emitter<'a> {
     modules: Vec<(String, String)>,
 }
 
-/// Union-find over net ids.
-struct Joins {
-    index: HashMap<String, usize>,
-    parent: Vec<usize>,
-}
-
-impl Joins {
-    fn add(&mut self, net: &str) -> usize {
-        if let Some(&at) = self.index.get(net) {
-            return at;
-        }
-        let at = self.parent.len();
-        self.parent.push(at);
-        self.index.insert(net.to_owned(), at);
-        at
-    }
-
-    fn root(&mut self, mut at: usize) -> usize {
-        while self.parent[at] != at {
-            self.parent[at] = self.parent[self.parent[at]];
-            at = self.parent[at];
-        }
-        at
-    }
-
-    fn join(&mut self, a: &str, b: &str) {
-        let (a, b) = (self.add(a), self.add(b));
-        let (a, b) = (self.root(a), self.root(b));
-        if a != b {
-            self.parent[a.max(b)] = a.min(b);
-        }
-    }
-}
-
 impl<'a> Emitter<'a> {
     fn new(
         design: &'a Design,
@@ -678,10 +646,7 @@ impl<'a> Emitter<'a> {
 
         // The board's nodes: the nets ports and io are on, joined where a
         // module's net names its io. A component's own nets join nothing.
-        let mut joins = Joins {
-            index: HashMap::new(),
-            parent: vec![],
-        };
+        let mut joins = Joins::of(design, &board.path);
         let mut used: Vec<(&str, &str)> = vec![];
         for (path, list) in &ports {
             let parent = instances[path].parent.as_deref().unwrap_or_default();
@@ -710,19 +675,6 @@ impl<'a> Emitter<'a> {
                 }
                 joins.add(net);
                 used.push((net.as_str(), at));
-            }
-        }
-        for net in &design.nets {
-            let Some(owner) = instances.get(net.owner.as_str()) else {
-                continue;
-            };
-            if owner.kind != InstanceKind::Module || !within(&owner.path, &board.path) {
-                continue;
-            }
-            for field in &net.io {
-                if let Some(outside) = owner.io.get(field) {
-                    joins.join(&net.id, outside);
-                }
             }
         }
         let mut node_of = HashMap::new();

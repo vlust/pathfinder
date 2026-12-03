@@ -80,14 +80,31 @@ fn inline_json(value: &impl serde::Serialize) -> Result<String, serde_json::Erro
         .replace('\u{2029}', "\\u2029"))
 }
 
+/// A build as the page holds it: all of `design.json` but the text of the
+/// KiCad boards it read, which only a build reads again. What the page
+/// shows of a board is in `derived`.
+fn page(built: &Built) -> Result<serde_json::Value, serde_json::Error> {
+    let mut value = serde_json::to_value(built)?;
+    if let Some(layouts) = value
+        .get_mut("layouts")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        layouts.remove("boards");
+        if layouts.is_empty() {
+            value.as_object_mut().map(|v| v.remove("layouts"));
+        }
+    }
+    Ok(value)
+}
+
 pub fn render_html_against(
     design: &Built,
     previous: Option<&Built>,
 ) -> Result<String, serde_json::Error> {
     // Replace template tokens in a single pass: authored token-like text must
     // never be interpreted as a second template substitution.
-    let json = inline_json(design)?;
-    let comparison = inline_json(&previous)?;
+    let json = inline_json(&page(design)?)?;
+    let comparison = inline_json(&previous.map(page).transpose()?)?;
     // The sheets the design was written in, for the Source view.
     let sources = inline_json(&design.sources)?;
     // What the bench prints, and the commit for its title blocks.

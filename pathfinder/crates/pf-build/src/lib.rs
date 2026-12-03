@@ -11,7 +11,9 @@
 //! verifies. [`load`] does all of it for a sheet or a saved build.
 //!
 //! A system's top level is derived by `pf-system` ([`Derived::systems`]),
-//! and its cable list is one of the reports ([`cables`]).
+//! and its cable list is one of the reports ([`cables`]). A board is read
+//! from the KiCad file `pcb` made for it by `pf-board`
+//! ([`Derived::boards`]), and shown in 3D ([`Derived::scenes`]).
 mod compare;
 mod files;
 pub mod flow;
@@ -81,6 +83,15 @@ pub struct Derived {
     /// run between them lands.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub systems: Vec<pf_system::System>,
+    /// Each board that has a layout: its copper, footprints and outline in
+    /// board coordinates, every pad with the port and node it is, and the
+    /// connections its copper does not make yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boards: Vec<pf_board::layout::BoardLayout>,
+    /// Each assembly that can be shown in 3D: a board, its body, copper and
+    /// parts as triangles, every solid with the instance or node it is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<pf_scene::Scene>,
     /// What every check engine present concluded. With none present, that is
     /// each stated requirement, reported as not verified.
     pub findings: Vec<Finding>,
@@ -166,6 +177,8 @@ pub enum BuildError {
     /// A hint file that cannot be read, or names what is not on its sheet,
     /// with the file and the line.
     Flow(String),
+    /// A board's KiCad file that cannot be read, with the file's name.
+    Board(String, pf_board::layout::LayoutError),
 }
 
 impl std::fmt::Display for BuildError {
@@ -179,6 +192,7 @@ impl std::fmt::Display for BuildError {
             BuildError::Lock(file, error) => write!(f, "{file}: {error}"),
             BuildError::Misplaced(file, error) => write!(f, "{file}: {error}"),
             BuildError::Flow(error) => f.write_str(error),
+            BuildError::Board(file, error) => write!(f, "{file}: {error}"),
         }
     }
 }
@@ -346,6 +360,8 @@ pub fn build(
         systems.push(derived);
         checked.extend(found);
     }
+    let (boards, scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
+    checked.extend(laid);
 
     let derived = Derived {
         nodes,
@@ -356,6 +372,8 @@ pub fn build(
         arrangements,
         harnesses,
         systems,
+        boards,
+        scenes,
         findings: checked,
         diagnostics,
     };
@@ -517,6 +535,42 @@ fn measure_harnesses(
         }
     }
     Ok((harnesses, findings))
+}
+
+/// Read each board's KiCad file against the design, say what it does not
+/// build, and make its scene. A board with no file builds, and a finding
+/// says it has no layout yet. Every instance of a board sheet is read from
+/// that sheet's one file, each against its own paths.
+#[allow(clippy::type_complexity)]
+fn lay_out_boards(
+    design: &Design,
+    nodes: &[Node],
+    layouts: &Layouts,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<
+    (
+        Vec<pf_board::layout::BoardLayout>,
+        Vec<pf_scene::Scene>,
+        Vec<Finding>,
+    ),
+    BuildError,
+> {
+    let (mut boards, mut scenes, mut findings) = (vec![], vec![], vec![]);
+    for board in taken(design, AssemblyCrate::Board) {
+        let sheet = board.ty.as_deref().unwrap_or_default();
+        let file = pf_board::layout_file(sheet);
+        let Some(text) = layouts.boards.get(sheet) else {
+            findings.push(pf_board::check::without_layout(design, &board.path, &file));
+            continue;
+        };
+        let layout = pf_board::layout::read(&file, text, design, nodes, &board.path)
+            .map_err(|error| BuildError::Board(file.clone(), error))?;
+        absent(diagnostics, file, &layout.absent);
+        findings.extend(pf_board::check::findings(design, &layout));
+        scenes.push(pf_board::scene::scene(&layout));
+        boards.push(layout);
+    }
+    Ok((boards, scenes, findings))
 }
 
 /// Who verifies a stated requirement: the crate that owns its subject.

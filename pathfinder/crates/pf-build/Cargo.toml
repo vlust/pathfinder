@@ -12,6 +12,8 @@ pf-cabinet.workspace = true
 pf-system.workspace = true
 pf-checks.workspace = true
 pf-wiring.workspace = true
+pf-board.workspace = true
+pf-scene.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 

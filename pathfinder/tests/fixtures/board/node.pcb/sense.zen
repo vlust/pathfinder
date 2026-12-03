@@ -1,0 +1,9 @@
+Resistor = Module("@stdlib/generics/Resistor.zen")
+Capacitor = Module("@stdlib/generics/Capacitor.zen")
+
+VCC = io("VCC", Net)
+GND = io("GND", Net)
+SIG = io("SIG", Net)
+
+Capacitor(name="C1", value="100nF", package="0603", P1=VCC, P2=GND)
+Resistor(name="R2", value="10kohm", package="0603", P1=SIG, P2=GND)

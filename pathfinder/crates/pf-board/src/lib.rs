@@ -35,7 +35,12 @@
 //!
 //! A KiCad net is not matched by name. It is the node its pads' ports are
 //! on, so the copper of a board is followed with the wires outside it.
+pub mod check;
+pub mod copper;
+mod geometry;
 pub mod layout;
+mod nets;
+pub mod scene;
 pub mod zen;
 
 use pf_ir::{Design, Instance};

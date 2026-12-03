@@ -171,6 +171,12 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
+name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
@@ -602,6 +608,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "earcut"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beecb4bee051769371e9fd229b2168782e484bd50fc5f48e9ccce4172a0037d7"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -1372,7 +1387,7 @@ name = "pcb-sexpr"
 version = "0.4.107"
 source = "git+https://github.com/diodeinc/pcb?tag=v0.4.107#722e3e64ccab820195320e74694d7f84ceea59af"
 dependencies = [
- "base64",
+ "base64 0.23.1",
  "bumpalo",
  "hex",
  "memchr",
@@ -1413,11 +1428,13 @@ name = "pf-build"
 version = "0.1.0"
 dependencies = [
  "pf-aspects",
+ "pf-board",
  "pf-cabinet",
  "pf-checks",
  "pf-eval",
  "pf-harness",
  "pf-ir",
+ "pf-scene",
  "pf-system",
  "pf-wiring",
  "serde",
@@ -1494,6 +1511,8 @@ dependencies = [
 name = "pf-scene"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "earcut",
  "serde",
  "thiserror",
  "triangulate",

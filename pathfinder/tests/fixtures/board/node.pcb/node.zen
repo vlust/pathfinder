@@ -1,0 +1,23 @@
+Resistor = Module("@stdlib/generics/Resistor.zen")
+Led = Module("@stdlib/generics/Led.zen")
+PinHeader = Module("@stdlib/generics/PinHeader.zen")
+Sense = Module("sense.zen")
+
+VCC = Power("VCC", voltage="3.3V")
+GND = Ground("GND")
+LED_A = Net("LED_A")
+SIG = Net("SIG")
+
+Resistor(name="R1", value="1kohm", package="0603", P1=VCC, P2=LED_A)
+Led(name="D1", package="0603", color="red", A=LED_A, K=GND)
+PinHeader(name="J1", pins=2, mount="THT", P1=VCC, P2=GND)
+Sense(name="S1", VCC=VCC, GND=GND, SIG=SIG)
+Component(
+    name="U1",
+    prefix="U",
+    footprint=File("@stdlib/kicad-footprints/Package_SO.pretty/SOIC-8_7.5x5.85mm_P1.27mm.kicad_mod"),
+    pin_defs={"VCC": "8", "GND": "5", "A": "6", "B": "7", "RO": "1", "RE": "2", "DE": "3", "DI": "4"},
+    pins={"VCC": VCC, "GND": GND, "A": SIG, "B": SIG, "RO": Net("RO"), "RE": GND, "DE": GND, "DI": Net("DI")},
+    part=Part(mpn="THVD1450DR", manufacturer="Texas Instruments"),
+)
+Board(name="node", layers=4, path="layout")
