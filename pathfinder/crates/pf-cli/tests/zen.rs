@@ -157,14 +157,20 @@ fn the_fixture_board_is_the_package_committed_beside_it() {
 
 #[test]
 fn pf_zen_check_finds_the_committed_package_up_to_date() {
-    let output = zen(&["--check"], &fixture().join("sensor.star"));
-    assert!(
-        output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("up to date: 1 package"));
+    // The fixture's, and the methalox flight computer's: the package its
+    // layout was made from is the one its sheet writes today.
+    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/methalox");
+    for sheet in [fixture().join("sensor.star"), example.join("plant.star")] {
+        let output = zen(&["--check"], &sheet);
+        assert!(
+            output.status.success(),
+            "{}: {}{}",
+            sheet.display(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("up to date: 1 package"));
+    }
 }
 
 /// The executable `name` on `PATH`, if there is one.

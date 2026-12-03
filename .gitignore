@@ -8,3 +8,6 @@
 /.claude/worktrees/
 
 /.direnv/
+
+# What Python leaves beside a layout script.
+__pycache__/
