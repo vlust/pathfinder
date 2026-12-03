@@ -34,9 +34,10 @@
   const drawingIndex = () => drawingSnapshot === "previous" && old ? old : merged;
   const expanded = new Set([design.root]);
   // The view is the question being asked. Schematic answers it in one domain
-  // at a time; Layout draws both, because there they share the space; Source
-  // is the sheet it was all written in.
-  const VIEWS = {schematic: "Schematic", layout: "Layout", bom: "BOM", source: "Source", validation:"Validation"};
+  // at a time; Layout draws both, because there they share the space; 3D is
+  // the assembly in space, where the build made it a scene; Source is the
+  // sheet it was all written in.
+  const VIEWS = {schematic: "Schematic", layout: "Layout", scene: "3D", bom: "BOM", source: "Source", validation:"Validation"};
   const reportProviders = {bom:PFBom, source:PFSource, validation:PFValidation};
   const isReportView = (name = view) => Object.hasOwn(reportProviders,name);
   let freshness = {state:location.protocol === "file:" ? "offline" : "checking"};
@@ -171,6 +172,9 @@
     projection: viewProjection, snapshotFor,
     select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, drawnOpen,
     reportState, updateReport, selectFinding,
+    // Draw the view again from the same state: what a drawing's own
+    // controls (a board's layers, its side) do once they have changed.
+    redraw: () => renderCanvas(),
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
     finish(ticket, data) {
@@ -719,6 +723,7 @@
   // the scope has a layout to draw, Source only where its sheet was kept.
   function offered(name, path = scope) {
     if (name === "source") return PFSource.available(ctx, path);
+    if (name === "scene") return PFScene.available(drawingIndex(), path);
     return name !== "layout" || PFLayout.capability(ctx, path).provider !== "none";
   }
   function renderViewChoice() {
@@ -726,7 +731,8 @@
     const restore = focused?.dataset?.viewChoice || focused?.dataset?.domainChoice;
     // Every view is always there, in the same place: one this scope has
     // nothing for, a part with no layout, is greyed out and says why.
-    const WHY = {layout: "Nothing here is laid out: no cabinet, harness or board", source: "This build kept no source for this sheet"};
+    const WHY = {layout: "Nothing here is laid out: no cabinet, harness or board", scene: "The build made no 3D scene of this",
+      source: "This build kept no source for this sheet"};
     $("view-choices").replaceChildren(...Object.entries(VIEWS).map(([name,label]) => {
       const choice = button(label, () => setView(name), "view-tab");
       choice.dataset.viewChoice = name; choice.dataset.label = label;
@@ -771,8 +777,11 @@
     // The trace is drawn from the same state as the sheet, so whatever
     // redraws one redraws the other while it is open.
     if ($("trace").open) renderTrace();
-    const isReport = isReportView();
-    $("components").hidden = isReport; $("report").hidden = !isReport;
+    const isReport = isReportView(), inSpace = view === "scene";
+    $("components").hidden = isReport || inSpace; $("report").hidden = !isReport; $("scene").hidden = !inSpace;
+    // What a drawing lays over itself, its controls, a note, the words under
+    // the pointer, is its own: each view puts back what it has.
+    for (const id of ["view-controls", "view-note", "view-notes", "view-tip"]) { $(id).hidden = true; $(id).replaceChildren(); }
     if (isReport) {
       // Hide the canvas and invalidate its active viewport slot, so returning
       // restores the saved drawing even if no other drawing ran in between.
@@ -780,6 +789,7 @@
       return reportProviders[view].render(ctx, ticket);
     }
     if (view === "layout") return PFLayout.render(ctx, ticket);
+    if (inSpace) { shownViewport = null; return PFScene.render(ctx, ticket); }
     await PFSchematic.render(ctx, ticket);
   }
   $("report").addEventListener("scroll",()=>{
@@ -854,9 +864,10 @@
   });
   // A count opens Validation.
   for (const id of ["count-fail", "count-insufficient"]) $(id).addEventListener("click", () => setView("validation"));
-  $("zoom-in").addEventListener("click",()=>zoomTo(shownZoom*1.25));
-  $("zoom-out").addEventListener("click",()=>zoomTo(shownZoom/1.25));
-  $("fit").addEventListener("click",() => fitToView());
+  // In 3D the same three buttons move the camera.
+  $("zoom-in").addEventListener("click",()=>view === "scene" ? PFScene.zoomBy(1/1.25) : zoomTo(shownZoom*1.25));
+  $("zoom-out").addEventListener("click",()=>view === "scene" ? PFScene.zoomBy(1.25) : zoomTo(shownZoom/1.25));
+  $("fit").addEventListener("click",() => view === "scene" ? PFScene.fit() : fitToView());
   $("collapse-all").addEventListener("click", () => drawAll(false));
   $("expand-all").addEventListener("click", () => drawAll(true));
   // The drawing is browsed the way any graphical canvas is, and the way the

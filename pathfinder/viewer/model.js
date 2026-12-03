@@ -356,6 +356,12 @@ const PF = (() => {
     // decides none of it.
     result.systems = new Map((derived.systems || []).map(one => [one.assembly, one]));
     result.arrangements = new Map((derived.arrangements || []).map(one => [one.assembly, one]));
+    // A board's layout as pf-board read it back, and the scene of anything
+    // that has one, by the assembly. The viewer draws them and derives no
+    // copper of its own: every pad, track and solid already names its node
+    // and every footprint and part its instance.
+    result.boards = new Map((derived.boards || []).map(one => [one.assembly, one]));
+    result.scenes = new Map((derived.scenes || []).map(one => [one.assembly, one]));
     // Boundary access, resolved here because the build records where each io
     // is reached and not what kind of place that is. It is indexed by its own
     // identity and by the module whose boundary it is, which is the module a
@@ -374,6 +380,21 @@ const PF = (() => {
     result.findings = derived.findings || [];
     result.diagnostics = derived.diagnostics || [];
     return result;
+  }
+  // The nodes being followed, by id: the node of every net the shell
+  // highlights. A board's copper and a scene's solids name nodes, so this is
+  // how they are lit with the trace the schematic draws.
+  function followedNodes(idx, highlight) {
+    const nodes = new Set();
+    for (const net of highlight.nets) { const node = idx.netNode.get(net); if (node) nodes.add(node.id); }
+    return nodes;
+  }
+  // The net a node is followed by: the one its id names, else its first.
+  function netOfNode(idx, node) {
+    const record = idx.nodes.get(node);
+    if (!record) return null;
+    const own = node.replace(/^node:/, "");
+    return record.nets.includes(own) ? own : record.nets[0] || null;
   }
   // Whether an assembly has a formboard or an arrangement to draw.
   const laidOut = (idx, path) => idx.harnesses.has(path) || idx.arrangements.has(path);
@@ -1235,6 +1256,6 @@ const PF = (() => {
     initialDomains, projectSchematic, projectTrace, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf,
-    connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words};
+    connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words, followedNodes, netOfNode};
 })();
 if (typeof module !== "undefined") module.exports = PF;

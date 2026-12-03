@@ -52,10 +52,16 @@ const PFLayout = (() => {
     if (instance.kind === "component" && representation)
       return {provider: "component", availability: "ready", label: representation.label,
         provenance: representation.source || "Authored component representation", representation, idx};
-    // Component faces and electrical edges do not establish board geometry.
-    if (instance.aspects?.assembly?.kind === "board")
-      return {provider: "none", availability: "unavailable", label: "Board layout not available",
-        reason: "Board layout not available. No board placement, pad, track, or layer mapping has been imported."};
+    // A board is drawn as it is laid out, as pf-board read it back from its
+    // KiCad file. One nobody has laid out yet is still a board: the view
+    // stays offered and says how its layout is made.
+    if (instance.aspects?.assembly?.kind === "board") {
+      const board = idx.boards.get(scope);
+      if (board) return {provider: "board", availability: board.unplaced?.length || board.ratsnest?.length || board.shorts?.length
+        ? "partial" : "ready", label: "Board layout · to scale", provenance: board.file, board, idx};
+      return {provider: "board", availability: "unavailable", label: "No board layout yet",
+        reason: `${localName(scope)} has no layout yet.`, idx};
+    }
     // A cable is what runs between places and is not one itself: it has no
     // layout to open, and what it is made of is in its schematic.
     if (PF.carries(idx, scope))
@@ -81,6 +87,7 @@ const PFLayout = (() => {
   function render(ctx, ticket) {
     const chosen = capability(ctx, ctx.scope);
     if (chosen.provider === "panel") return PFPanel.render(ctx, ticket, chosen);
+    if (chosen.provider === "board") return PFBoard.render(ctx, ticket, chosen);
     if (["loom", "component"].includes(chosen.provider)) return PFLoom.render(ctx, ticket, chosen);
     if (chosen.provider === "interconnections") return interconnections(ctx, ticket, chosen);
     // A scope with no layout is not offered Layout; a rebuild can still
