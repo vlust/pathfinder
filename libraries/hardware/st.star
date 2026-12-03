@@ -5,7 +5,7 @@ a job: which job a pin does is the board's choice, among the alternate
 functions the datasheet's tables offer it. The board's sheet says, pin by
 pin, which function it uses.
 """
-load("@pf/board.star", "Footprint")
+load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
 
 # Source: STM32G031x4/x6/x8 datasheet, DS12992 Rev 4, June 2025.
@@ -22,6 +22,7 @@ STM32G031K8T7 = ComponentType("st.STM32G031K8T7",
     part = Part(kind = "microcontroller", manufacturer = "STMicroelectronics", mpn = "STM32G031K8T7",
         package = "LQFP-32 7x7 mm", datasheet = _STM32G031),
     footprint = Footprint("@hardware/footprints/LQFP-32_7x7mm_P0.8mm.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/STM32G031K8Tx.kicad_sym"),
     datasheet = _STM32G031,
     doc = """Arm Cortex-M0+ microcontroller, 64 MHz, 1.7 V to 3.6 V, in LQFP-32.
 

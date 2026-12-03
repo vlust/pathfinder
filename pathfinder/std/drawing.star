@@ -36,6 +36,9 @@ def _size(size, what, unit = ""):
             fail("%s %s must be 0 to 2000%s" % (what, label, unit))
     return width, height
 
+def _colour(value):
+    return type(value) == "string" and len(value) == 7 and value[0] == "#" and all([c in "0123456789abcdef" for c in value[1:].elems()])
+
 def _strokes(draw, limit):
     if type(draw) != "list" or not draw or len(draw) > limit:
         fail("draw needs 1 to %d paths" % limit)
@@ -45,14 +48,53 @@ def _strokes(draw, limit):
             strokes.append({"d": path})
         elif type(path) == "dict" and type(path.get("d")) == "string" and all([key in ["d", "fill"] for key in path]):
             fill = path.get("fill", "none")
-            if fill not in _FILLS:
-                fail("unknown fill %r; expected none, surface, or ink" % fill)
+            if fill not in _FILLS and not _colour(fill):
+                fail("unknown fill %r; expected none, surface, ink, or a colour #rrggbb" % fill)
             strokes.append({"d": path["d"]} | ({"fill": fill} if fill != "none" else {}))
         else:
             fail("draw takes path strings or {\"d\": ..., \"fill\": ...} dictionaries")
     return strokes
 
-def symbol(name, size, draw, anchors, doc = None, cables = None):
+_TEXT_KEYS = ["text", "at", "size", "align", "valign", "angle", "kind", "bars"]
+
+def _words(text, width, height):
+    """The words a symbol carries, checked: a string at a point inside the
+    drawing, a size, and how it stands there."""
+    if text == None:
+        return []
+    if type(text) != "list" or len(text) > 256:
+        fail("text must be a list of at most 256 words")
+    words = []
+    for one in text:
+        if type(one) != "dict" or any([key not in _TEXT_KEYS for key in one]):
+            fail("each text is a dictionary of " + ", ".join(_TEXT_KEYS))
+        said = one.get("text")
+        if type(said) != "string" or not said or len(said) > 64:
+            fail("a text's text is 1 to 64 characters")
+        x, y = _point(one.get("at"), "text " + said)
+        if x < 0 or y < 0 or x > width or y > height:
+            fail("text %s lies outside the symbol's own %s by %s area" % (said, width, height))
+        size = one.get("size", 10)
+        if not _number(size) or size <= 0 or size > 100:
+            fail("text %s: size is a number from 0 to 100" % said)
+        word = {"text": said, "at": [x, y], "size": size,
+                "align": one.get("align", "middle"), "valign": one.get("valign", "middle"),
+                "angle": one.get("angle", 0), "kind": one.get("kind", "text")}
+        if word["align"] not in ["start", "middle", "end"] or word["valign"] not in ["top", "middle", "bottom"]:
+            fail("text %s: align is start, middle or end and valign top, middle or bottom" % said)
+        if word["angle"] not in [0, 90] or word["kind"] not in ["name", "number", "text"]:
+            fail("text %s: angle is 0 or 90, and kind name, number or text" % said)
+        bars = one.get("bars", [])
+        if type(bars) != "list" or not all([type(b) in ["list", "tuple"] and len(b) == 2 and
+                                            type(b[0]) == "int" and type(b[1]) == "int" and 0 <= b[0] and b[0] <= b[1] and b[1] <= len(said)
+                                            for b in bars]):
+            fail("text %s: bars are ranges of its characters, [from, to]" % said)
+        if bars:
+            word["bars"] = [[b[0], b[1]] for b in bars]
+        words.append(word)
+    return words
+
+def symbol(name, size, draw, anchors, doc = None, cables = None, text = None, labels = True, kicad = None):
     """Define a drawn symbol for a schematic.
 
     Paths are path data in the symbol's own coordinate space, and an anchor
@@ -70,10 +112,23 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
       name: the symbol's id, `library.name`.
       size: its `(width, height)` in its own units.
       draw: path data strings, or `{"d": ..., "fill": "none" | "surface" | "ink"}`,
-        at most 64.
-      anchors: anchor name to `(x, y)` on the border, at most 64.
+        at most 256; a fill may be a colour of its own, `#rrggbb`, such as
+        an LED's light.
+      anchors: anchor name to `(x, y)` on the border, at most 256.
       doc: what it depicts.
       cables: cable anchor name to `(x, y)` on the border, at most 8.
+      text: words the drawing carries, at most 256, each
+        `{"text": ..., "at": (x, y), "size": ..., "align": "start" | "middle" | "end",
+        "valign": "top" | "middle" | "bottom", "angle": 0 | 90}`, with `kind`
+        `name`, `number` or `text`, and `bars`, the character ranges drawn
+        with a bar over them: a pin's name and number where the drawing
+        places them.
+      labels: whether a viewer writes each anchor's port beside it; a
+        drawing that names its own pins, or whose shape says which is
+        which, does not want it.
+      kicad: the KiCad symbol it was read from, `{"file": ..., "name": ...}`,
+        which `pf zen` gives the part on the board; `KicadSymbol` of
+        `@pf/board.star` states it.
 
     Examples:
 
@@ -84,8 +139,8 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
     """
     _name(name, "symbol")
     width, height = _size(size, "symbol")
-    if type(anchors) != "dict" or len(anchors) > 64:
-        fail("anchors must be a dictionary of at most 64 points")
+    if type(anchors) != "dict" or len(anchors) > 256:
+        fail("anchors must be a dictionary of at most 256 points")
     points = {}
     for anchor, at in anchors.items():
         if type(anchor) != "string" or not anchor:
@@ -107,14 +162,25 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
             fail("cable anchor %s lies outside the symbol's own %s by %s area" % (anchor, width, height))
         landings[anchor] = [x, y]
     definition = {"id": name, "width": width, "height": height,
-                  "draw": _strokes(draw, 64), "anchors": points}
+                  "draw": _strokes(draw, 256), "anchors": points}
     if landings:
         definition["cables"] = landings
-    text = clean(doc)
-    if doc != None and text == None:
+    words = _words(text, width, height)
+    if words:
+        definition["text"] = words
+    if labels not in [True, False]:
+        fail("labels is True or False")
+    if not labels:
+        definition["labels"] = False
+    if kicad != None:
+        if type(kicad) != "dict" or type(kicad.get("file")) != "string" or type(kicad.get("name")) != "string":
+            fail("kicad is the file and the symbol a drawing was read from, {\"file\": ..., \"name\": ...}")
+        definition["kicad"] = {"file": kicad["file"], "name": kicad["name"]}
+    said = clean(doc)
+    if doc != None and said == None:
         fail("symbol doc must not be empty")
-    if text != None:
-        definition["doc"] = text
+    if said != None:
+        definition["doc"] = said
 
     def use(**bound):
         for anchor, port in bound.items():
@@ -125,6 +191,28 @@ def symbol(name, size, draw, anchors, doc = None, cables = None):
         return {"name": name, "anchors": bound, "definition": definition}
 
     return use
+
+def symbol_by(attribute, choices):
+    """A part drawn after one of its values: a rectifier is a diode, and a
+    Schottky diode where its technology is `SCHOTTKY`. A type takes it as
+    its `symbol`, and each instance is drawn as the choice its value is.
+
+    Args:
+      attribute: the type's attribute whose value chooses, a choice.
+      choices: `(value, symbol)` pairs; the first is drawn where the
+        instance has no value for the attribute.
+
+    Examples:
+
+    ```python
+    symbol = symbol_by("technology", [(PN, Diode), (SCHOTTKY, SchottkyDiode)])
+    ```
+    """
+    if type(attribute) != "string" or not attribute:
+        fail("symbol_by takes the attribute that chooses, by its name")
+    if type(choices) != "list" or not choices or not all([type(c) == "tuple" and len(c) == 2 for c in choices]):
+        fail("symbol_by takes (value, symbol) pairs")
+    return {"pf": "symbol-by", "attribute": attribute, "choices": [(value, symbol_uses(drawn)) for value, drawn in choices]}
 
 def symbol_uses(value, ports = None):
     """How a part or a module is drawn: one symbol, or one per lens.

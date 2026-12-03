@@ -6,7 +6,7 @@ The datasheet read is a copy of the MAX31865 datasheet, 19-6478 Rev 3,
 address for it, which did not answer when this library was written, so the
 revision there may be later.
 """
-load("@pf/board.star", "Footprint")
+load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
 
 _MAX31865 = "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31865.pdf"
@@ -20,6 +20,7 @@ MAX31865 = ComponentType("maxim.MAX31865",
     part = Part(kind = "rtd-converter", manufacturer = "Analog Devices (Maxim)", mpn = "MAX31865AAP+",
         package = "SSOP-20", datasheet = _MAX31865),
     footprint = Footprint("@hardware/footprints/SSOP-20_5.3x7.2mm_P0.65mm.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/MAX31865xAP.kicad_sym"),
     datasheet = _MAX31865,
     doc = """RTD-to-digital converter: 15-bit, SPI, for 2-, 3- and 4-wire platinum RTDs.
 

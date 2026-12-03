@@ -2,8 +2,14 @@
 
 These are line drawings authored here, not tracings of a published standard.
 They follow familiar process and electrical conventions closely enough to be
-recognizable and carry no third-party asset licence; before any drawing here
-claims ISO, IEC, or ISA notation, it needs review against the real standard.
+recognizable and are Pathfinder's own; before any drawing here claims ISO,
+IEC, or ISA notation, it needs review against the real standard.
+
+The parts of a board are not drawn here. They take their symbols from KiCad
+symbol files through `KicadSymbol` in `@pf/board.star`, and the files the
+generics use are carried by `@pf` under `symbols/`: KiCad's, unchanged,
+under CC-BY-SA 4.0 with KiCad's exception for designs, as
+`symbols/LICENSE` says.
 
 A symbol is a presentation of an instance that already exists. Geometry never
 implies continuity: an anchor only says where a connection reaches the

@@ -16,6 +16,11 @@
 //!   `<sheet>_2.zen`, `<sheet>_3.zen`, in sheet order;
 //! - `footprints/<file>.kicad_mod`: each footprint file a part names,
 //!   copied as the caller reads it;
+//! - `symbols.kicad_symdir/<file>.kicad_sym`: each KiCad symbol file a
+//!   part is drawn with, and each file a symbol there extends, copied as
+//!   the caller reads them. KiCad's split libraries keep one symbol a file
+//!   and find the one a symbol extends in the file of that name beside it,
+//!   and Zener finds it so only in a directory named `.kicad_symdir`;
 //! - `.gitignore`: what `pcb` and KiCad write beside the layout and write
 //!   again on every run, which nobody commits.
 //!
@@ -41,7 +46,13 @@
 //! copied into `footprints/`, `pin_defs` from its type's port table (each
 //! pin's parameter, else its marking, on the pad of its marking), and
 //! `part=Part(...)` where its `part` aspect states an mpn and a
-//! manufacturer. A part made by a generic becomes a call of that module,
+//! manufacturer. A part its type draws with a KiCad symbol
+//! (`KicadSymbol(...)`) passes the same file as
+//! `symbol=Symbol(library="symbols.kicad_symdir", name=...)`, the library
+//! directory and the symbol, or the file in it,
+//! `"./symbols.kicad_symdir/<file>"`, where the file is named other than
+//! the symbol. `pin_defs` still says which pad each pin is on;
+//! the symbol draws them, and its pin numbers are those pads. A part made by a generic becomes a call of that module,
 //! its arguments, then its io bound, cast where the generic says so. An
 //! argument is written as Zener takes it: a quantity as its number and
 //! Zener's spelling of its unit, `value="14.7kOhm 1%"` for `kohm(14.7)`
@@ -53,7 +64,8 @@
 //! Nothing is skipped: what cannot be written is an error that names the
 //! instance. A name Zener cannot take (a dot, `@`, whitespace or anything
 //! outside ASCII), a part with no footprint, a pin its footprint has no pad
-//! for or its generic no io for, two pins on one io of a generic on two
+//! for or its generic no io for, two symbol files of one name, a symbol
+//! file that cannot be read, two pins on one io of a generic on two
 //! nets, a port outside the electrical domain, a board inside the board,
 //! a board that states no layers, and an argument Zener takes as no value
 //! (a quantity in a unit no generic takes, such as `bar`).
@@ -117,8 +129,8 @@ const WIDTH: usize = 120;
 /// path and every net's id in the order the sheets made them
 /// (`pf_eval::Evaluation::order`); one missing from it comes after, by
 /// path or id. `footprint` reads the
-/// file a `footprint` aspect names, as `load()` names it, so this crate
-/// touches no file system.
+/// file a `footprint` aspect or a symbol names, as `load()` names it, so
+/// this crate touches no file system.
 pub fn package(
     design: &Design,
     board: &str,
@@ -600,6 +612,21 @@ fn shown(value: &Value) -> String {
     }
 }
 
+/// The directory of a package's symbol files, named as Zener and KiCad
+/// take a library split one symbol a file.
+const SYMBOLS: &str = "symbols.kicad_symdir";
+
+/// The symbols a KiCad symbol file's symbols extend: each `(extends "X")`.
+fn extended(symbols: &str) -> BTreeSet<String> {
+    (symbols.match_indices("(extends \""))
+        .filter_map(|(at, open)| {
+            let rest = &symbols[at + open.len()..];
+            Some(rest[..rest.find('"')?].to_owned())
+        })
+        .filter(|parent| !parent.is_empty())
+        .collect()
+}
+
 /// The pad numbers of a KiCad footprint: what follows each `(pad `.
 fn pads(footprint: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
@@ -654,6 +681,9 @@ struct Emitter<'a> {
     /// Each footprint file copied, by its name in `footprints/`, with the
     /// file it was named as and its pads.
     footprints: BTreeMap<String, (String, BTreeSet<String>)>,
+    /// Each symbol file copied, by its name in the symbol directory, with
+    /// the file it was named as.
+    symbols: BTreeMap<String, String>,
     /// Each module file written, and its text.
     modules: Vec<(String, String)>,
 }
@@ -843,6 +873,7 @@ impl<'a> Emitter<'a> {
             read,
             files: Files::new(),
             footprints: BTreeMap::new(),
+            symbols: BTreeMap::new(),
             modules: vec![],
         })
     }
@@ -1154,6 +1185,9 @@ impl<'a> Emitter<'a> {
                 vec![(None, Expr::Lit(quote(&format!("footprints/{file}"))))],
             ),
         ));
+        if let Some(symbol) = self.symbol(part)? {
+            args.push((Some("symbol".into()), symbol));
+        }
         args.push((Some("pin_defs".into()), Expr::Dict(defs)));
         args.push((Some("pins".into()), Expr::Dict(pins)));
         let stated = |key: &str| {
@@ -1176,6 +1210,78 @@ impl<'a> Emitter<'a> {
             ));
         }
         Ok(Expr::Call("Component".into(), args))
+    }
+
+    /// The `Symbol(...)` a part is drawn with: the KiCad symbol its type
+    /// read for the symbol the part shows, copied with every file it
+    /// extends into the symbol directory. A part drawn otherwise has none.
+    fn symbol(&mut self, part: &Instance) -> Result<Option<Expr>, ZenError> {
+        let record = (part.ty.as_ref()).and_then(|ty| self.design.types.get(ty));
+        let shown = (part.aspects.get("presentation"))
+            .and_then(|p| p.get("symbol")?.as_object())
+            .into_iter()
+            .flat_map(|views| views.values())
+            .filter_map(|view| view.get("name")?.as_str());
+        let Some(kicad) = shown
+            .filter_map(|name| record?.get("symbols")?.get(name)?.get("kicad"))
+            .next()
+        else {
+            return Ok(None);
+        };
+        let (Some(label), Some(name)) = (
+            kicad.get("file").and_then(Value::as_str),
+            kicad.get("name").and_then(Value::as_str),
+        ) else {
+            return Err(ZenError::new(
+                &part.path,
+                "its symbol names a KiCad file without the file and the symbol in it",
+            ));
+        };
+        let file = self.symbol_file(part, label)?;
+        // A file in the directory is named from `./`: Zener takes a first
+        // part with a dot in it, `symbols.kicad_symdir/`, for a dependency.
+        let library = if file == format!("{name}.kicad_sym") {
+            SYMBOLS.to_owned()
+        } else {
+            format!("./{SYMBOLS}/{file}")
+        };
+        Ok(Some(Expr::Call(
+            "Symbol".into(),
+            vec![
+                (Some("library".into()), Expr::Lit(quote(&library))),
+                (Some("name".into()), Expr::Lit(quote(name))),
+            ],
+        )))
+    }
+
+    /// Copies the symbol file `label` into the symbol directory, then each
+    /// file a symbol in it extends from beside it, and gives its name there.
+    fn symbol_file(&mut self, part: &Instance, label: &str) -> Result<String, ZenError> {
+        let file = label.rsplit('/').next().unwrap_or(label).to_owned();
+        match self.symbols.get(&file) {
+            Some(named) if named == label => return Ok(file),
+            Some(named) => {
+                return Err(ZenError::new(
+                    &part.path,
+                    format!("its symbol {label} and {named} are both named {file}, and a package keeps one symbol directory"),
+                ))
+            }
+            None => {}
+        }
+        let text = (self.read)(label).map_err(|e| {
+            ZenError::new(&part.path, format!("cannot read its symbol {label}: {e}"))
+        })?;
+        self.symbols.insert(file.clone(), label.to_owned());
+        self.files.insert(format!("{SYMBOLS}/{file}"), text.clone());
+        let dir = &label[..label.len() - file.len()];
+        // A parent in the same file needs no file of its own; one copied
+        // already, or on the way, is not copied again.
+        for parent in extended(&text) {
+            if !text.contains(&format!("(symbol \"{parent}\"")) {
+                self.symbol_file(part, &format!("{dir}{parent}.kicad_sym"))?;
+            }
+        }
+        Ok(file)
     }
 
     fn generic(

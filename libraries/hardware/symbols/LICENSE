@@ -1,0 +1,49 @@
+KiCad Libraries License
+
+The schematic symbols in this directory, except TPS272C45B, come from the
+KiCad 10 symbol libraries:
+
+  Symbol file (.kicad_sym)          KiCad library               Extends
+  BAT54S                            Diode
+  Fuse_Small                        Device
+  LM317_SOT-223                     Regulator_Linear
+  LMR16006YQ                        Regulator_Switching
+  LTC2850xS8                        Interface_UART
+  MAX31865xAP                       Sensor_Temperature
+  MAX481E                           Interface_UART              LTC2850xS8
+  SM712_SOT23                       Diode
+  STM32G031K_4-6-8_Tx               MCU_ST_STM32G0
+  STM32G031K8Tx                     MCU_ST_STM32G0              STM32G031K_4-6-8_Tx
+  THVD1450D                         Interface_UART              MAX481E
+
+Each file holds one symbol of the library file unchanged, under the
+library file's own header, as KiCad's symbol directories (.kicad_symdir)
+hold one symbol per file; a symbol that extends another finds it in the
+file of that name beside it.
+
+TPS272C45B is not KiCad's: KiCad 10 has no symbol for it. It was drawn for
+this repository from the TPS272C45 datasheet's pinout (Texas Instruments,
+RHF0024A VQFN-24) in KiCad's format and is under the repository's licence.
+
+The KiCad libraries are licensed under the Creative Commons CC-BY-SA 4.0
+License (https://creativecommons.org/licenses/by-sa/4.0/legalcode), with
+the following exception:
+
+  To the extent that the creation of electronic designs that use 'Licensed
+  Material' can be considered to be 'Adapted Material', then the copyright
+  holder waives article 3 of the license with respect to these designs and
+  any generated files which use data provided as part of the 'Licensed
+  Material'.
+
+You can read more about KiCad library licensing at
+http://kicad.org/libraries/license.
+
+What this means: the library data may be used without restriction in
+commercial, closed and non-commercial designs, and a design that uses it
+need not attribute it. Redistributing the library data itself, as this
+directory does, is under CC-BY-SA 4.0 without the exception: the files
+keep their attribution and this licence travels with them.
+
+The KiCad libraries are provided in the hope that they will be useful, but
+without warranty of any kind, express or implied. They are compiled by the
+KiCad community.

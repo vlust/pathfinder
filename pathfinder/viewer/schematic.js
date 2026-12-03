@@ -64,12 +64,14 @@ const PFSchematic = (() => {
   // insulation is; one that states no colour is neutral grey and says so in
   // its hover text. Several conductors in one run are neutral ink. A connection
   // with no conductor behind it is continuity the design states without a
-  // wire: a quiet dotted line. Two ports that touch, a mate, are a dashed
-  // line: something joins them, and it is no wire. Following, selection and
-  // comparison recolour the line as they do any other connection.
+  // wire: a quiet dotted line. A net on a board is built by its copper and
+  // is drawn as a circuit diagram draws a wire, one solid line in ink. Two
+  // ports that touch, a mate, are a dashed line: something joins them, and
+  // it is no wire. Following, selection and comparison recolour the line as
+  // they do any other connection.
   function paintWire(target, d, classes, colour, attrs = {}) {
-    if(colour.logical) {
-      target.appendChild(svg('path',{d,class:`${classes} logical-link`,...attrs}));
+    if(colour.logical || colour.copper) {
+      target.appendChild(svg('path',{d,class:`${classes} ${colour.logical?'logical-link':'copper-link'}`,...attrs}));
       return;
     }
     if(colour.mated) {
@@ -373,9 +375,12 @@ const PFSchematic = (() => {
           // The caption is a node label so the layouter reserves room for it
           // above the shape instead of letting it land on a neighbour.
           // The shape says what the part is, as a symbol on any circuit
-          // diagram does: the caption is its designator and what it is for,
-          // and its type only where no purpose is stated.
-          const caption=[short(localName(box.instance.path),32),...(box.purposeLines.length ? box.purposeLines : [box.identity.type])];
+          // diagram does: the caption is its designator, its value as a
+          // circuit diagram writes it (`14.7 kΩ 1%`, or a part number), and
+          // what it is for; its type only where none of those is stated.
+          const value=box.instance.kind==="component" ? PF.valueOf(merged,box.instance) : "";
+          const caption=[short(localName(box.instance.path),32),
+            ...(value ? [short(value,38)] : box.purposeLines.length ? [] : [box.identity.type]),...box.purposeLines];
           box.captionLines = caption;
           const north = box.sockets.some(socket=>fixedSides.get(socket.id) === "NORTH");
           const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
@@ -721,7 +726,7 @@ const PFSchematic = (() => {
         group.appendChild(ink);
         for(const section of route.sections || []) {
           const d=crossing.paths.get(section), classes=edgeClasses(edge);
-          if(edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge));
+          if(edge.domain==='electrical') paintWire(ink,d,classes,PF.edgeColour(merged,edge,ctx.scope));
           else ink.append(svg("path",{d,class:classes}));
           const hit=svg("path",{d,class:"edge-hit","aria-label":edge.label});
           activate(hit,()=>pickEdge(edge));
@@ -734,12 +739,12 @@ const PFSchematic = (() => {
         }
         // What the line's look says, in words: nothing built on it, a
         // colour nobody stated, what a comparison found.
-        const look=edge.domain==='electrical' ? PF.edgeColour(merged,edge) : {};
+        const look=edge.domain==='electrical' ? PF.edgeColour(merged,edge,ctx.scope) : {};
         const net=PF.words(edge.domain).net;
         const what=edge.connections.length ? PF.connectionKind(merged.conductors.get(edge.connections[0]),merged)
           : net.charAt(0).toUpperCase()+net.slice(1);
         group.appendChild(svg("title",{},said(edge.label, what,
-          look.logical?`Nothing built: drawn as its ${net}`:look.label==='Colour unspecified'?"Colour not stated":null, CHANGES[state])));
+          look.logical?`Nothing built: drawn as its ${net}`:look.copper?look.label:look.label==='Colour unspecified'?"Colour not stated":null, CHANGES[state])));
         if(onFocus) raised.push(group); else canvas.appendChild(group);
       }
       for(const group of raised) canvas.appendChild(group);
@@ -749,7 +754,7 @@ const PFSchematic = (() => {
       const raisedMarks = svg("g", {class:"crossing-marks on-trace"});
       const layerFor = edge => onEdgeFocus(edge) ? raisedMarks : marks;
       for (const junction of crossing.junctions) {
-        const colour = junction.edge.domain==="electrical" ? PF.edgeColour(merged,junction.edge) : null;
+        const colour = junction.edge.domain==="electrical" ? PF.edgeColour(merged,junction.edge,ctx.scope) : null;
         const dot = svg("circle", {cx:junction.x,cy:junction.y,r:4,class:`junction-dot ${edgeClasses(junction.edge)}`,
           ...(colour?.inks && !edgeState(junction.edge) ? {style:`fill:${colour.inks[0]}`} : {})});
         dot.appendChild(svg("title", {}, "Connected junction"));
@@ -910,9 +915,11 @@ const PFSchematic = (() => {
               NORTH:{x:x+7,y:y+13,"text-anchor":"start"},SOUTH:{x:x+7,y:y-7,"text-anchor":"start"}}[side];
             const contactLabel = box.instance.kind === "component" ? socket.physicalName || socket.name : text;
             // A place made by mounting, a bridge shaft or a rail foot, is
-            // drawn by the shape itself and has no marking to print.
+            // drawn by the shape itself and has no marking to print; nor is
+            // a pin of a drawing that writes its own names and numbers, or
+            // whose shape says which pin is which.
             const built = merged.design.types?.[box.instance.type]?.construction || [];
-            if (!socket.ports.length || !socket.ports.every(port=>built.includes(merged.ports.get(port)?.name)))
+            if (symbol.labels !== false && (!socket.ports.length || !socket.ports.every(port=>built.includes(merged.ports.get(port)?.name))))
               group.appendChild(svg("text",{...label,class:"socket-label anchor-label"},short(contactLabel,28)));
           } else if(!box.junction)
             group.appendChild(svg("text",{x:east?placed.width-12:12,y:p.y+7,"text-anchor":east?"end":"start",class:`socket-label ${active?"highlight":""}`},labelOf(socket)));
@@ -969,11 +976,32 @@ const PFSchematic = (() => {
     activate(control,event=>{event?.stopPropagation?.();ctx.toggleFrame(path);});
     return control;
   }
-  // A symbol's art, as every drawing paints it.
+  // A symbol's art, as every drawing paints it: its paths, a fill of its
+  // own colour where it has one, an LED's light, and its words, a pin's
+  // name and number where the drawing places them. A word reading upward
+  // is turned; a bar over part of a name is drawn over those letters.
+  const BASELINE = {top: "hanging", middle: "central", bottom: "alphabetic"};
   function paint(def, target, classes = "", attrs = {}) {
     const art=svg("g",{...attrs,class:`symbol ${classes}`});
-    for(const stroke of def.draw)
-      art.appendChild(svg("path",{d:stroke.d,class:stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:""}));
+    for(const stroke of def.draw) {
+      const own=/^#[0-9a-f]{6}$/.test(stroke.fill || "");
+      art.appendChild(svg("path",{d:stroke.d,class:own ? "fill-colour" : stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:"",
+        ...(own ? {style:`--fill:${stroke.fill}`} : {})}));
+    }
+    for (const word of def.text || []) {
+      const [x,y]=word.at;
+      const text=svg("text",{x,y,"font-size":word.size,"text-anchor":word.align || "middle",
+        "dominant-baseline":BASELINE[word.valign] || "central",class:`symbol-text symbol-${word.kind || "text"}`,
+        ...(word.angle===90 ? {transform:`rotate(-90 ${x} ${y})`} : {})});
+      let at=0;
+      for (const [from,to] of [...(word.bars || [])].sort((a,b)=>a[0]-b[0])) {
+        if (from>at) text.appendChild(svg("tspan",{},word.text.slice(at,from)));
+        text.appendChild(svg("tspan",{class:"symbol-bar"},word.text.slice(from,to)));
+        at=to;
+      }
+      if (at<word.text.length) text.appendChild(svg("tspan",{},word.text.slice(at)));
+      art.appendChild(text);
+    }
     target.appendChild(art);
     return art;
   }

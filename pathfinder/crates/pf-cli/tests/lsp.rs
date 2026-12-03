@@ -148,6 +148,10 @@ fn the_standard_library_takes_no_argument_it_does_not_use() {
     let context = Context::new();
     for entry in std::fs::read_dir(repo().join("pathfinder/std")).unwrap() {
         let path = entry.unwrap().path();
+        // Beside the sheets are the symbol files the generics draw with.
+        if path.extension().is_none_or(|e| e != "star") {
+            continue;
+        }
         let uri = LspUri::File(path.clone());
         let source = context.get_load_contents(&uri).unwrap().unwrap();
         let result = context.parse_file_with_contents(&uri, source);

@@ -663,6 +663,58 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             .map_err(|e| EvalError::new(at, e.to_string()).into())
     }
 
+    /// A KiCad symbol read from its file into a drawing, as `symbol(...)` of
+    /// `@pf/drawing.star` takes one; `KicadSymbol` of `@pf/board.star` is what
+    /// a library calls.
+    ///
+    /// The file is named as `File` names one. The result has the drawing's
+    /// `id`, `width`, `height`, `draw`, `anchors` (each pin's number to where
+    /// it ends), `text` (each pin's name and number where KiCad draws them,
+    /// and the body's text), `doc` from the symbol's description, and
+    /// `kicad`, the file's name and the symbol's. What the importer cannot
+    /// draw stops the build at the line that names the file, with the line
+    /// of the symbol file it is on.
+    ///
+    /// # Arguments
+    ///
+    /// * `file`: the `.kicad_sym` file: relative to the file that states
+    ///   it, `//...` from the root sheet's directory, or `@library/...`.
+    /// * `name`: the symbol in the file, where it holds more than one.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// read = kicad_symbol("symbols/THVD1450D.kicad_sym")
+    /// ```
+    fn kicad_symbol<'v>(
+        file: &str,
+        #[starlark(require = named, default = NoneType)] name: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let store = store(eval)?;
+        let (origin, at) = stated_in(store, eval);
+        let fail =
+            |message: String| -> anyhow::Error { EvalError::new(at.clone(), message).into() };
+        if !file.ends_with(".kicad_sym") {
+            return Err(fail(format!(
+                "a KiCad symbol is a .kicad_sym file; got {file:?}"
+            )));
+        }
+        let name = match name.unpack_str() {
+            Some(name) => Some(name),
+            None if name.is_none() => None,
+            None => return Err(fail("a symbol's name is a string".into())),
+        };
+        let named = (store.roots.name_file(file, &origin)).map_err(|e| fail(e.to_string()))?;
+        let path = (store.roots.resolve(file, &origin)).map_err(|e| fail(e.to_string()))?;
+        let symbol = crate::kicad::read(&path, name).map_err(|e| fail(format!("{named}: {e}")))?;
+        Ok(crate::interfaces::alloc_json(
+            &symbol.json(&named),
+            eval.heap(),
+            false,
+        ))
+    }
+
     /// One component: its ports and the net each sits on, its own nets, the
     /// library record it was made from, its attributes and its aspects.
     ///

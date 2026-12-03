@@ -81,6 +81,7 @@ pub mod catalogue;
 pub mod docs;
 mod globals;
 mod interfaces;
+pub mod kicad;
 mod modules;
 mod terminations;
 mod units;

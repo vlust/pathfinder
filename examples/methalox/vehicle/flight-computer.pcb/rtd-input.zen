@@ -20,6 +20,7 @@ Component(
     name="U1",
     prefix="U",
     footprint=File("footprints/SSOP-20_5.3x7.2mm_P0.65mm.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="MAX31865xAP"),
     pin_defs={
         "drdy_n": "1",
         "dvdd": "2",

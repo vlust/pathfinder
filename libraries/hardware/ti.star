@@ -7,7 +7,7 @@ type, at the page its doc names, and checked against the footprint's pads.
 Where a package has an exposed pad, its doc says what the pad is and the
 footprint's number for it, which the datasheet does not give.
 """
-load("@pf/board.star", "Footprint")
+load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
 
 # Source: THVD14xx datasheet, SLLSEY3E, revised May 2019.
@@ -25,6 +25,7 @@ THVD1450 = ComponentType("ti.THVD1450",
     part = Part(kind = "rs485-transceiver", manufacturer = "Texas Instruments", mpn = "THVD1450DR",
         package = "SOIC-8", datasheet = _THVD1450),
     footprint = Footprint("@hardware/footprints/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/THVD1450D.kicad_sym"),
     datasheet = _THVD1450,
     doc = """Half-duplex RS-485 transceiver, 3 V to 5.5 V supply, ±18 kV IEC ESD on the bus pins.
 
@@ -42,6 +43,7 @@ LMR16006X = ComponentType("ti.LMR16006X",
     part = Part(kind = "buck-regulator", manufacturer = "Texas Instruments", mpn = "LMR16006XDDCR",
         package = "SOT-23-THIN (DDC) 6", datasheet = _LMR16006),
     footprint = Footprint("@hardware/footprints/TSOT-23-6.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/LMR16006YQ.kicad_sym"),
     datasheet = _LMR16006,
     doc = """Step-down regulator, 4 V to 60 V in, up to 0.6 A out, 0.7 MHz (the X version).
 
@@ -63,6 +65,7 @@ TPS272C45B = ComponentType("ti.TPS272C45B",
     part = Part(kind = "high-side-switch", manufacturer = "Texas Instruments", mpn = "TPS272C45BRHFR",
         package = "VQFN-24 (RHF)", datasheet = _TPS272C45),
     footprint = Footprint("@hardware/footprints/Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/TPS272C45B.kicad_sym"),
     datasheet = _TPS272C45,
     doc = """Dual smart high-side switch, 45 mΩ, for 24 V industrial outputs, version B.
 
@@ -89,6 +92,7 @@ LM317M = ComponentType("ti.LM317M",
     part = Part(kind = "linear-regulator", manufacturer = "Texas Instruments", mpn = "LM317MDCYR",
         package = "SOT-223 (DCY)", datasheet = _LM317M),
     footprint = Footprint("@hardware/footprints/SOT-223-3_TabPin2.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/LM317_SOT-223.kicad_sym"),
     datasheet = _LM317M,
     doc = """Adjustable three-pin regulator, 0.5 A, used here as a current limiter.
 

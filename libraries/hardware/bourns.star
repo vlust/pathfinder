@@ -1,6 +1,6 @@
 """Bourns parts for boards, as their datasheets state them: a TVS array, a
 TVS diode, a chip fuse and a power inductor."""
-load("@pf/board.star", "Bought", "DO_214AA", "Footprint", "Tvs")
+load("@pf/board.star", "Bought", "DO_214AA", "Footprint", "KicadSymbol", "Tvs")
 load("@pf/components.star", "ComponentType")
 
 _SM712 = "https://www.bourns.com/docs/Product-Datasheets/CDSOT23-SM712.pdf"
@@ -14,6 +14,7 @@ CDSOT23_SM712 = ComponentType("bourns.CDSOT23-SM712",
     part = Part(kind = "tvs-array", manufacturer = "Bourns", mpn = "CDSOT23-SM712", package = "SOT-23",
         datasheet = _SM712),
     footprint = Footprint("@hardware/footprints/SOT-23.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/SM712_SOT23.kicad_sym"),
     datasheet = _SM712,
     doc = """TVS array for RS-485: each line clamps at +12 V and -7 V working against the common pin.
 
@@ -42,6 +43,7 @@ SF_1206S300 = ComponentType("bourns.SF-1206S300-2",
     part = Part(kind = "fuse", manufacturer = "Bourns", mpn = "SF-1206S300-2", package = "1206",
         rating = "3 A slow blow, 63 V DC, 50 A interrupting", datasheet = _SF1206S),
     footprint = Footprint("@hardware/footprints/Fuse_1206_3216Metric.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/Fuse_Small.kicad_sym"),
     datasheet = _SF1206S,
     doc = """Thin film chip fuse, slow blow, 3 A, rated 63 V DC with 50 A interrupting.
 
@@ -56,6 +58,7 @@ SRN4018_220M = ComponentType("bourns.SRN4018-220M",
     part = Part(kind = "inductor", manufacturer = "Bourns", mpn = "SRN4018-220M", inductance = "22 µH",
         datasheet = _SRN4018),
     footprint = Footprint("@hardware/footprints/L_Bourns-SRN4018.kicad_mod"),
+    symbol = KicadSymbol("@pf/symbols/Device/L_Small.kicad_sym"),
     datasheet = _SRN4018,
     doc = """Power inductor, 22 µH ±20 %, 0.348 Ω, 0.9 A rms and 0.95 A saturation.
 

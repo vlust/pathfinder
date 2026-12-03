@@ -76,6 +76,7 @@ Component(
     name="J1",
     prefix="J",
     footprint=File("footprints/JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="Conn_01x07"),
     pin_defs={"p1": "1", "p2": "2", "p3": "3", "p4": "4", "p5": "5", "p6": "6", "p7": "7"},
     pins={
         "p1": lox_p_p,
@@ -92,6 +93,7 @@ Component(
     name="J2",
     prefix="J",
     footprint=File("footprints/JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="Conn_01x07"),
     pin_defs={"p1": "1", "p2": "2", "p3": "3", "p4": "4", "p5": "5", "p6": "6", "p7": "7"},
     pins={
         "p1": ch4_p_p,
@@ -108,6 +110,7 @@ Component(
     name="J3",
     prefix="J",
     footprint=File("footprints/JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="Conn_01x07"),
     pin_defs={"p1": "1", "p2": "2", "p3": "3", "p4": "4", "p5": "5", "p6": "6", "p7": "7"},
     pins={
         "p1": power_bus_p,
@@ -125,6 +128,7 @@ Component(
     name="F1",
     prefix="F",
     footprint=File("footprints/Fuse_1206_3216Metric.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="Fuse_Small"),
     pin_defs={"p1": "1", "p2": "2"},
     pins={"p1": power_bus_p, "p2": _28V_F},
     part=Part(mpn="SF-1206S300-2", manufacturer="Bourns"),
@@ -157,6 +161,7 @@ Component(
     name="U1",
     prefix="U",
     footprint=File("footprints/TSOT-23-6.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="LMR16006YQ"),
     pin_defs={"cb": "1", "gnd": "2", "fb": "3", "shdn_n": "4", "vin": "5", "sw": "6"},
     pins={"cb": CB, "gnd": power_bus_n, "fb": FB, "shdn_n": _28V, "vin": _28V, "sw": SW},
     part=Part(mpn="LMR16006XDDCR", manufacturer="Texas Instruments"),
@@ -176,6 +181,7 @@ Component(
     name="L1",
     prefix="L",
     footprint=File("footprints/L_Bourns-SRN4018.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="L_Small"),
     pin_defs={"p1": "1", "p2": "2"},
     pins={"p1": SW, "p2": _3V3},
     part=Part(mpn="SRN4018-220M", manufacturer="Bourns"),
@@ -189,6 +195,7 @@ Component(
     name="U2",
     prefix="U",
     footprint=File("footprints/LQFP-32_7x7mm_P0.8mm.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="STM32G031K8Tx"),
     pin_defs={
         "pb9": "1",
         "pc14": "2",
@@ -287,6 +294,7 @@ Component(
     name="U3",
     prefix="U",
     footprint=File("footprints/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="THVD1450D"),
     pin_defs={"r": "1", "re_n": "2", "de": "3", "d": "4", "gnd": "5", "a": "6", "b": "7", "vcc": "8"},
     pins={
         "r": RX,
@@ -306,6 +314,7 @@ Component(
     name="D5",
     prefix="D",
     footprint=File("footprints/SOT-23.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="SM712_SOT23"),
     pin_defs={"line1": "1", "line2": "2", "common": "3"},
     pins={"line1": power_data_a, "line2": power_data_b, "common": power_bus_n},
     part=Part(mpn="CDSOT23-SM712", manufacturer="Bourns"),
