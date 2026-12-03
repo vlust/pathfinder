@@ -1,0 +1,45 @@
+KiCad Libraries License
+
+The footprints in this directory, and the 3D models embedded in them, come
+from the KiCad 10 libraries:
+
+  Footprint (.kicad_mod)                                   KiCad library     Embedded model (.step)
+  Fuse_1206_3216Metric                                     Fuse              Fuse.3dshapes/Fuse_1206_3216Metric
+  JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical                    Connector_JST     Connector_JST.3dshapes/JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical
+  L_Bourns-SRN4018                                         Inductor_SMD      Inductor_SMD.3dshapes/L_Bourns-SRN4018
+  LQFP-32_7x7mm_P0.8mm                                     Package_QFP       Package_QFP.3dshapes/LQFP-32_7x7mm_P0.8mm
+  SOIC-8_3.9x4.9mm_P1.27mm                                 Package_SO        Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm
+  SOT-223-3_TabPin2                                        Package_TO_SOT_SMD  Package_TO_SOT_SMD.3dshapes/SOT-223
+  SOT-23                                                   Package_TO_SOT_SMD  Package_TO_SOT_SMD.3dshapes/SOT-23
+  SSOP-20_5.3x7.2mm_P0.65mm                                Package_SO        Package_SO.3dshapes/SSOP-20_5.3x7.2mm_P0.65mm
+  TSOT-23-6                                                Package_TO_SOT_SMD  Package_TO_SOT_SMD.3dshapes/TSOT-23-6
+  Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm    Package_DFN_QFN   Package_DFN_QFN.3dshapes/Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm
+
+Each footprint is the library's file unchanged except that its model was
+embedded with `pcb embed-step` (pcb 0.4.107), which replaces the model path
+with `kicad-embed://<model>.step` and adds the file under `embedded_files`;
+the model's offset, scale and rotation are the library's. `pcb rectify
+check` passes on all of them.
+
+The KiCad libraries are licensed under the Creative Commons CC-BY-SA 4.0
+License (https://creativecommons.org/licenses/by-sa/4.0/legalcode), with
+the following exception:
+
+  To the extent that the creation of electronic designs that use 'Licensed
+  Material' can be considered to be 'Adapted Material', then the copyright
+  holder waives article 3 of the license with respect to these designs and
+  any generated files which use data provided as part of the 'Licensed
+  Material'.
+
+You can read more about KiCad library licensing at
+http://kicad.org/libraries/license.
+
+What this means: the library data may be used without restriction in
+commercial, closed and non-commercial designs, and a design that uses it
+need not attribute it. Redistributing the library data itself, as this
+directory does, is under CC-BY-SA 4.0 without the exception: the files
+keep their attribution and this licence travels with them.
+
+The KiCad libraries are provided in the hope that they will be useful, but
+without warranty of any kind, express or implied. They are compiled by the
+KiCad community.

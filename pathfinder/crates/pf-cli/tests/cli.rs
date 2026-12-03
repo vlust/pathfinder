@@ -1200,20 +1200,20 @@ fn source_and_saved_design_rebuild_the_same_findings() {
 fn the_pilot_routes_its_circuits_across_assemblies_and_earths_each_screen_its_own_way() {
     let source = example("methalox/plant.star");
     let before = built(&source, &[]);
-    // Each tank device reaches the flight computer through its own plug,
-    // the harness and the avionics box's receptacle.
+    // Each tank device reaches its pin of the flight computer's header
+    // through its own plug, the harness and the avionics box's receptacle,
+    // and on the board the part that reads or drives it.
     for (device, card) in [
+        ("plant/VEHICLE/PT-101:face.1", "plant/VEHICLE/AV-1/A1/J1:1"),
         (
             "plant/VEHICLE/PT-101:face.1",
-            "plant/VEHICLE/AV-1/A1:LOX.P+",
+            "plant/VEHICLE/AV-1/A1/LOX-P/U1:1",
         ),
-        (
-            "plant/VEHICLE/TT-101:face.1",
-            "plant/VEHICLE/AV-1/A1:LOX.T+",
-        ),
+        ("plant/VEHICLE/TT-101:face.1", "plant/VEHICLE/AV-1/A1/J1:3"),
+        ("plant/VEHICLE/FV-101:face.A", "plant/VEHICLE/AV-1/A1/J1:5"),
         (
             "plant/VEHICLE/FV-101:face.A",
-            "plant/VEHICLE/AV-1/A1:LOX.FILL",
+            "plant/VEHICLE/AV-1/A1/LOX-V/U1:1",
         ),
     ] {
         assert!(

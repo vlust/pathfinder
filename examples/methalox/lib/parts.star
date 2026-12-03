@@ -1,34 +1,17 @@
 """The project's own parts: what is designed here, not bought, and the edge
 of what is drawn.
 
-None of these has a datasheet. A tank is a vessel this project designs; the
-flight computer is the board inside the avionics box, which step 7 of the
-plan builds; the supplies are the boundaries of the drawing, as a mains
-feed is.
+None of these has a datasheet. A tank is a vessel this project designs;
+the supplies are the boundaries of the drawing, as a mains feed is.
 """
 load("@pf/components.star", "ComponentType", "Pins")
 load("@pf/specs.star", "Landing")
 load("@pf/symbols.star", "BusBar")
 load("@hardware/process.star", "tank_type")
-load("//lib/interfaces.star", "PowerAtBox", "TankAtBox")
 
 """A propellant tank with one thermowell: inlet N1, pressure tap N2, vent
 N4. A vessel this project designs; it has no datasheet."""
 PropellantTank = tank_type(1)
-
-"""The flight computer: the board inside the avionics box, drawn as the
-edge of what this step designs. It reads and drives each tank's circuits
-and the bus, as its two receptacles' backs present them."""
-FlightComputer = ComponentType("methalox.FlightComputer",
-    pins = {"lox_p_p": "LOX.P+", "lox_p_n": "LOX.P-", "lox_t_p": "LOX.T+", "lox_t_n": "LOX.T-",
-            "lox_fill": "LOX.FILL", "lox_vent": "LOX.VENT", "lox_ret": "LOX.RET",
-            "ch4_p_p": "CH4.P+", "ch4_p_n": "CH4.P-", "ch4_t_p": "CH4.T+", "ch4_t_n": "CH4.T-",
-            "ch4_fill": "CH4.FILL", "ch4_vent": "CH4.VENT", "ch4_ret": "CH4.RET",
-            "bus_p": "BUS+", "bus_n": "BUS-", "coil_out": "K.OUT", "coil_ret": "K.RET",
-            "data_a": "RS485.A", "data_b": "RS485.B", "data_screen": "RS485.S"},
-    doc = """The avionics board, as the edge of this design: its pins are the signals its
-    receptacles bring in. What it does with them is step 7's.
-    """)
 
 """Liquid oxygen, as the station receives it: the edge of the drawing."""
 LoxSupply = ComponentType("methalox.LoxSupply", ports = ["port"],

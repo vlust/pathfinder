@@ -769,6 +769,1628 @@
       ]
     },
     {
+      "field": "ch4.fill_out",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:3",
+        "plant/VEHICLE/AV-1/A1/J2:5"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.E"
+      ]
+    },
+    {
+      "field": "ch4.p_n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R3:1",
+        "plant/VEHICLE/AV-1/A1/J2:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.B"
+      ]
+    },
+    {
+      "field": "ch4.p_p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:1",
+        "plant/VEHICLE/AV-1/A1/J2:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.A"
+      ]
+    },
+    {
+      "field": "ch4.t_n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/C3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:11",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:12",
+        "plant/VEHICLE/AV-1/A1/J2:4"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.D"
+      ]
+    },
+    {
+      "field": "ch4.t_p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/C3:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:8",
+        "plant/VEHICLE/AV-1/A1/J2:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.C"
+      ]
+    },
+    {
+      "field": "ch4.valve_ret",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J2:7",
+        "plant/VEHICLE/AV-1/A1/NT1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.G"
+      ]
+    },
+    {
+      "field": "ch4.vent_out",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:5",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:6",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:7",
+        "plant/VEHICLE/AV-1/A1/J2:6"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:back.F"
+      ]
+    },
+    {
+      "field": "lox.fill_out",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:5",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.E"
+      ]
+    },
+    {
+      "field": "lox.p_n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R3:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.B"
+      ]
+    },
+    {
+      "field": "lox.p_p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.A"
+      ]
+    },
+    {
+      "field": "lox.t_n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:4",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:11",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:12"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.D"
+      ]
+    },
+    {
+      "field": "lox.t_p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:3",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C3:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:8"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.C"
+      ]
+    },
+    {
+      "field": "lox.valve_ret",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:7",
+        "plant/VEHICLE/AV-1/A1/NT1:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.G"
+      ]
+    },
+    {
+      "field": "lox.vent_out",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J1:6",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:5",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:6",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:7"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:back.F"
+      ]
+    },
+    {
+      "field": "power.bus_n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "power.bus_p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/F1:1",
+        "plant/VEHICLE/AV-1/A1/J3:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.A"
+      ]
+    },
+    {
+      "field": "power.coil_out",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J3:3",
+        "plant/VEHICLE/AV-1/A1/K/U1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.C"
+      ]
+    },
+    {
+      "field": "power.coil_ret",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/J3:4",
+        "plant/VEHICLE/AV-1/A1/NT1:4"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.D"
+      ]
+    },
+    {
+      "field": "power.data_a",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/D5:1",
+        "plant/VEHICLE/AV-1/A1/J3:5",
+        "plant/VEHICLE/AV-1/A1/R6:1",
+        "plant/VEHICLE/AV-1/A1/U3:6"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.E"
+      ]
+    },
+    {
+      "field": "power.data_b",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/D5:2",
+        "plant/VEHICLE/AV-1/A1/J3:6",
+        "plant/VEHICLE/AV-1/A1/R6:2",
+        "plant/VEHICLE/AV-1/A1/U3:7"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.F"
+      ]
+    },
+    {
+      "field": "power.data_screen",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/C10:1",
+        "plant/VEHICLE/AV-1/A1/J3:7",
+        "plant/VEHICLE/AV-1/A1/R7:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:back.G"
+      ]
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "logic",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C4:1",
+        "plant/VEHICLE/AV-1/A1/C6:1",
+        "plant/VEHICLE/AV-1/A1/C7:1",
+        "plant/VEHICLE/AV-1/A1/C9:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:3",
+        "plant/VEHICLE/AV-1/A1/J4:1",
+        "plant/VEHICLE/AV-1/A1/L1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:3",
+        "plant/VEHICLE/AV-1/A1/R1:1",
+        "plant/VEHICLE/AV-1/A1/TP2:1",
+        "plant/VEHICLE/AV-1/A1/U2:4",
+        "plant/VEHICLE/AV-1/A1/U3:8"
+      ]
+    },
+    {
+      "field": "loop.n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R3:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J2:2",
+        "plant/VEHICLE/AV-1/J2:back.B"
+      ]
+    },
+    {
+      "field": "loop.p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J2:1",
+        "plant/VEHICLE/AV-1/J2:back.A"
+      ]
+    },
+    {
+      "field": "reading",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:3",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R3:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:8"
+      ]
+    },
+    {
+      "field": "supply",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/D2:1",
+        "plant/VEHICLE/AV-1/A1/K/C1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:23",
+        "plant/VEHICLE/AV-1/A1/K/U1:24",
+        "plant/VEHICLE/AV-1/A1/K/U1:8",
+        "plant/VEHICLE/AV-1/A1/K/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/R3:1",
+        "plant/VEHICLE/AV-1/A1/TP1:1",
+        "plant/VEHICLE/AV-1/A1/U1:4",
+        "plant/VEHICLE/AV-1/A1/U1:5"
+      ]
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "logic",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C4:1",
+        "plant/VEHICLE/AV-1/A1/C6:1",
+        "plant/VEHICLE/AV-1/A1/C7:1",
+        "plant/VEHICLE/AV-1/A1/C9:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:2",
+        "plant/VEHICLE/AV-1/A1/J4:1",
+        "plant/VEHICLE/AV-1/A1/L1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:3",
+        "plant/VEHICLE/AV-1/A1/R1:1",
+        "plant/VEHICLE/AV-1/A1/TP2:1",
+        "plant/VEHICLE/AV-1/A1/U2:4",
+        "plant/VEHICLE/AV-1/A1/U3:8"
+      ]
+    },
+    {
+      "field": "miso",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:17"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:17",
+        "plant/VEHICLE/AV-1/A1/U2:13"
+      ]
+    },
+    {
+      "field": "mosi",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:14"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:14",
+        "plant/VEHICLE/AV-1/A1/U2:14"
+      ]
+    },
+    {
+      "field": "ready",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:1"
+      ]
+    },
+    {
+      "field": "rtd.n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/C3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:11",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:12"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J2:4",
+        "plant/VEHICLE/AV-1/J2:back.D"
+      ]
+    },
+    {
+      "field": "rtd.p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/C3:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:8"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J2:3",
+        "plant/VEHICLE/AV-1/J2:back.C"
+      ]
+    },
+    {
+      "field": "sclk",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:15"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:15",
+        "plant/VEHICLE/AV-1/A1/U2:12"
+      ]
+    },
+    {
+      "field": "select",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:16"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:20"
+      ]
+    },
+    {
+      "field": "diagnose",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:12"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:12",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:12",
+        "plant/VEHICLE/AV-1/A1/U2:2"
+      ]
+    },
+    {
+      "field": "enable1",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:16"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:29"
+      ]
+    },
+    {
+      "field": "enable2",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:15"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:32"
+      ]
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "out1",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J2:5",
+        "plant/VEHICLE/AV-1/J2:back.E"
+      ]
+    },
+    {
+      "field": "out2",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:5",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:6",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:7"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J2:6",
+        "plant/VEHICLE/AV-1/J2:back.F"
+      ]
+    },
+    {
+      "field": "select",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:13"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:13",
+        "plant/VEHICLE/AV-1/A1/U2:3"
+      ]
+    },
+    {
+      "field": "sense",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:11"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:15"
+      ]
+    },
+    {
+      "field": "supply",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:9"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/CH4-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/D2:1",
+        "plant/VEHICLE/AV-1/A1/K/C1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:23",
+        "plant/VEHICLE/AV-1/A1/K/U1:24",
+        "plant/VEHICLE/AV-1/A1/K/U1:8",
+        "plant/VEHICLE/AV-1/A1/K/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/R3:1",
+        "plant/VEHICLE/AV-1/A1/TP1:1",
+        "plant/VEHICLE/AV-1/A1/U1:4",
+        "plant/VEHICLE/AV-1/A1/U1:5"
+      ]
+    },
+    {
+      "field": "diagnose",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:12"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:12",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:12",
+        "plant/VEHICLE/AV-1/A1/U2:2"
+      ]
+    },
+    {
+      "field": "enable1",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:16"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:26"
+      ]
+    },
+    {
+      "field": "enable2",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:15"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": []
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "out1",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J3:3",
+        "plant/VEHICLE/AV-1/J3:back.C"
+      ]
+    },
+    {
+      "field": "out2",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:5",
+        "plant/VEHICLE/AV-1/A1/K/U1:6",
+        "plant/VEHICLE/AV-1/A1/K/U1:7"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": []
+    },
+    {
+      "field": "select",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/U1:13"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:13",
+        "plant/VEHICLE/AV-1/A1/U2:3"
+      ]
+    },
+    {
+      "field": "sense",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/R3:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:11"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:16"
+      ]
+    },
+    {
+      "field": "supply",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/K/C1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:23",
+        "plant/VEHICLE/AV-1/A1/K/U1:24",
+        "plant/VEHICLE/AV-1/A1/K/U1:8",
+        "plant/VEHICLE/AV-1/A1/K/U1:9"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/K",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/D2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/R3:1",
+        "plant/VEHICLE/AV-1/A1/TP1:1",
+        "plant/VEHICLE/AV-1/A1/U1:4",
+        "plant/VEHICLE/AV-1/A1/U1:5"
+      ]
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "logic",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C4:1",
+        "plant/VEHICLE/AV-1/A1/C6:1",
+        "plant/VEHICLE/AV-1/A1/C7:1",
+        "plant/VEHICLE/AV-1/A1/C9:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:3",
+        "plant/VEHICLE/AV-1/A1/J4:1",
+        "plant/VEHICLE/AV-1/A1/L1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:3",
+        "plant/VEHICLE/AV-1/A1/R1:1",
+        "plant/VEHICLE/AV-1/A1/TP2:1",
+        "plant/VEHICLE/AV-1/A1/U2:4",
+        "plant/VEHICLE/AV-1/A1/U3:8"
+      ]
+    },
+    {
+      "field": "loop.n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R3:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J1:2",
+        "plant/VEHICLE/AV-1/J1:back.B"
+      ]
+    },
+    {
+      "field": "loop.p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-P/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J1:1",
+        "plant/VEHICLE/AV-1/J1:back.A"
+      ]
+    },
+    {
+      "field": "reading",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:3",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R3:2"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:7"
+      ]
+    },
+    {
+      "field": "supply",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-P",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/D2:1",
+        "plant/VEHICLE/AV-1/A1/K/C1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:23",
+        "plant/VEHICLE/AV-1/A1/K/U1:24",
+        "plant/VEHICLE/AV-1/A1/K/U1:8",
+        "plant/VEHICLE/AV-1/A1/K/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/R3:1",
+        "plant/VEHICLE/AV-1/A1/TP1:1",
+        "plant/VEHICLE/AV-1/A1/U1:4",
+        "plant/VEHICLE/AV-1/A1/U1:5"
+      ]
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "logic",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C4:1",
+        "plant/VEHICLE/AV-1/A1/C6:1",
+        "plant/VEHICLE/AV-1/A1/C7:1",
+        "plant/VEHICLE/AV-1/A1/C9:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:1",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:3",
+        "plant/VEHICLE/AV-1/A1/J4:1",
+        "plant/VEHICLE/AV-1/A1/L1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:2",
+        "plant/VEHICLE/AV-1/A1/R1:1",
+        "plant/VEHICLE/AV-1/A1/TP2:1",
+        "plant/VEHICLE/AV-1/A1/U2:4",
+        "plant/VEHICLE/AV-1/A1/U3:8"
+      ]
+    },
+    {
+      "field": "miso",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:17"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:17",
+        "plant/VEHICLE/AV-1/A1/U2:13"
+      ]
+    },
+    {
+      "field": "mosi",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:14"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:14",
+        "plant/VEHICLE/AV-1/A1/U2:14"
+      ]
+    },
+    {
+      "field": "ready",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:1"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:22"
+      ]
+    },
+    {
+      "field": "rtd.n",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/C3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:11",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:12"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J1:4",
+        "plant/VEHICLE/AV-1/J1:back.D"
+      ]
+    },
+    {
+      "field": "rtd.p",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/C3:1",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:8"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J1:3",
+        "plant/VEHICLE/AV-1/J1:back.C"
+      ]
+    },
+    {
+      "field": "sclk",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:15"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:15",
+        "plant/VEHICLE/AV-1/A1/U2:12"
+      ]
+    },
+    {
+      "field": "select",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:16"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-T",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:18"
+      ]
+    },
+    {
+      "field": "diagnose",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:12"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:12",
+        "plant/VEHICLE/AV-1/A1/K/U1:12",
+        "plant/VEHICLE/AV-1/A1/U2:2"
+      ]
+    },
+    {
+      "field": "enable1",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:16"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:27"
+      ]
+    },
+    {
+      "field": "enable2",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:15"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:28"
+      ]
+    },
+    {
+      "field": "ground",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:25"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:2",
+        "plant/VEHICLE/AV-1/A1/C4:2",
+        "plant/VEHICLE/AV-1/A1/C5:2",
+        "plant/VEHICLE/AV-1/A1/C6:2",
+        "plant/VEHICLE/AV-1/A1/C7:2",
+        "plant/VEHICLE/AV-1/A1/C8:2",
+        "plant/VEHICLE/AV-1/A1/C9:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+        "plant/VEHICLE/AV-1/A1/D1:2",
+        "plant/VEHICLE/AV-1/A1/D3:2",
+        "plant/VEHICLE/AV-1/A1/D4:1",
+        "plant/VEHICLE/AV-1/A1/D5:3",
+        "plant/VEHICLE/AV-1/A1/J3:2",
+        "plant/VEHICLE/AV-1/A1/J4:3",
+        "plant/VEHICLE/AV-1/A1/J4:5",
+        "plant/VEHICLE/AV-1/A1/J4:9",
+        "plant/VEHICLE/AV-1/A1/K/C1:2",
+        "plant/VEHICLE/AV-1/A1/K/R1:2",
+        "plant/VEHICLE/AV-1/A1/K/R2:2",
+        "plant/VEHICLE/AV-1/A1/K/R3:2",
+        "plant/VEHICLE/AV-1/A1/K/U1:10",
+        "plant/VEHICLE/AV-1/A1/K/U1:14",
+        "plant/VEHICLE/AV-1/A1/K/U1:17",
+        "plant/VEHICLE/AV-1/A1/K/U1:18",
+        "plant/VEHICLE/AV-1/A1/K/U1:19",
+        "plant/VEHICLE/AV-1/A1/K/U1:25",
+        "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+        "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+        "plant/VEHICLE/AV-1/A1/NT1:1",
+        "plant/VEHICLE/AV-1/A1/R2:2",
+        "plant/VEHICLE/AV-1/A1/R4:2",
+        "plant/VEHICLE/AV-1/A1/TP3:1",
+        "plant/VEHICLE/AV-1/A1/U1:2",
+        "plant/VEHICLE/AV-1/A1/U2:5",
+        "plant/VEHICLE/AV-1/A1/U3:2",
+        "plant/VEHICLE/AV-1/A1/U3:5",
+        "plant/VEHICLE/AV-1/J3:back.B"
+      ]
+    },
+    {
+      "field": "out1",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:2",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:3"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J1:5",
+        "plant/VEHICLE/AV-1/J1:back.E"
+      ]
+    },
+    {
+      "field": "out2",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:5",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:6",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:7"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/J1:6",
+        "plant/VEHICLE/AV-1/J1:back.F"
+      ]
+    },
+    {
+      "field": "select",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:13"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:13",
+        "plant/VEHICLE/AV-1/A1/K/U1:13",
+        "plant/VEHICLE/AV-1/A1/U2:3"
+      ]
+    },
+    {
+      "field": "sense",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/R3:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:11"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/U2:11"
+      ]
+    },
+    {
+      "field": "supply",
+      "inside": [
+        "plant/VEHICLE/AV-1/A1/LOX-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/LOX-V/U1:9"
+      ],
+      "module": "plant/VEHICLE/AV-1/A1/LOX-V",
+      "outside": [
+        "plant/VEHICLE/AV-1/A1/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/CH4-V/C1:1",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:23",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:24",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:8",
+        "plant/VEHICLE/AV-1/A1/CH4-V/U1:9",
+        "plant/VEHICLE/AV-1/A1/D2:1",
+        "plant/VEHICLE/AV-1/A1/K/C1:1",
+        "plant/VEHICLE/AV-1/A1/K/U1:23",
+        "plant/VEHICLE/AV-1/A1/K/U1:24",
+        "plant/VEHICLE/AV-1/A1/K/U1:8",
+        "plant/VEHICLE/AV-1/A1/K/U1:9",
+        "plant/VEHICLE/AV-1/A1/LOX-P/U1:3",
+        "plant/VEHICLE/AV-1/A1/R3:1",
+        "plant/VEHICLE/AV-1/A1/TP1:1",
+        "plant/VEHICLE/AV-1/A1/U1:4",
+        "plant/VEHICLE/AV-1/A1/U1:5"
+      ]
+    },
+    {
       "field": "battery.bus_n",
       "inside": [
         "plant/VEHICLE/BAT-1/J1:face.E"
@@ -1631,7 +3253,8 @@
       "plant/STATION/CAB-1/X2.1:1",
       "plant/STATION/CAB-1/X2.1:2",
       "plant/STATION/CAB-1/X2.1:bridge",
-      "plant/VEHICLE/AV-1/A1:BUS+",
+      "plant/VEHICLE/AV-1/A1/F1:1",
+      "plant/VEHICLE/AV-1/A1/J3:1",
       "plant/VEHICLE/AV-1/J3:back.A",
       "plant/VEHICLE/AV-1/J3:face.A",
       "plant/VEHICLE/BAT-1/J1:back.D",
@@ -1662,25 +3285,136 @@
       "plant/STATION/CAB-1/X2.2:1",
       "plant/STATION/CAB-1/X2.2:2",
       "plant/STATION/CAB-1/X2.2:bridge",
-      "plant/VEHICLE/AV-1/A1:BUS-",
+      "plant/VEHICLE/AV-1/A1/C1:2",
+      "plant/VEHICLE/AV-1/A1/C4:2",
+      "plant/VEHICLE/AV-1/A1/C5:2",
+      "plant/VEHICLE/AV-1/A1/C6:2",
+      "plant/VEHICLE/AV-1/A1/C7:2",
+      "plant/VEHICLE/AV-1/A1/C8:2",
+      "plant/VEHICLE/AV-1/A1/C9:2",
+      "plant/VEHICLE/AV-1/A1/CH4-P/C1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-P/D1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-P/R2:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/C1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/C2:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:13",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:18",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:19",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:9",
+      "plant/VEHICLE/AV-1/A1/CH4-V/C1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-V/R1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-V/R2:2",
+      "plant/VEHICLE/AV-1/A1/CH4-V/R3:2",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:10",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:14",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:17",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:18",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:19",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:25",
+      "plant/VEHICLE/AV-1/A1/D1:2",
+      "plant/VEHICLE/AV-1/A1/D3:2",
+      "plant/VEHICLE/AV-1/A1/D4:1",
+      "plant/VEHICLE/AV-1/A1/D5:3",
+      "plant/VEHICLE/AV-1/A1/J1:7",
+      "plant/VEHICLE/AV-1/A1/J2:7",
+      "plant/VEHICLE/AV-1/A1/J3:2",
+      "plant/VEHICLE/AV-1/A1/J3:4",
+      "plant/VEHICLE/AV-1/A1/J4:3",
+      "plant/VEHICLE/AV-1/A1/J4:5",
+      "plant/VEHICLE/AV-1/A1/J4:9",
+      "plant/VEHICLE/AV-1/A1/K/C1:2",
+      "plant/VEHICLE/AV-1/A1/K/R1:2",
+      "plant/VEHICLE/AV-1/A1/K/R2:2",
+      "plant/VEHICLE/AV-1/A1/K/R3:2",
+      "plant/VEHICLE/AV-1/A1/K/U1:10",
+      "plant/VEHICLE/AV-1/A1/K/U1:14",
+      "plant/VEHICLE/AV-1/A1/K/U1:17",
+      "plant/VEHICLE/AV-1/A1/K/U1:18",
+      "plant/VEHICLE/AV-1/A1/K/U1:19",
+      "plant/VEHICLE/AV-1/A1/K/U1:25",
+      "plant/VEHICLE/AV-1/A1/LOX-P/C1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-P/D1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-P/R2:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/C1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/C2:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:13",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:18",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:19",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:9",
+      "plant/VEHICLE/AV-1/A1/LOX-V/C1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-V/R1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-V/R2:2",
+      "plant/VEHICLE/AV-1/A1/LOX-V/R3:2",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:10",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:14",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:17",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:18",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:19",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:25",
+      "plant/VEHICLE/AV-1/A1/NT1:1",
+      "plant/VEHICLE/AV-1/A1/NT1:2",
+      "plant/VEHICLE/AV-1/A1/NT1:3",
+      "plant/VEHICLE/AV-1/A1/NT1:4",
+      "plant/VEHICLE/AV-1/A1/R2:2",
+      "plant/VEHICLE/AV-1/A1/R4:2",
+      "plant/VEHICLE/AV-1/A1/TP3:1",
+      "plant/VEHICLE/AV-1/A1/U1:2",
+      "plant/VEHICLE/AV-1/A1/U2:5",
+      "plant/VEHICLE/AV-1/A1/U3:2",
+      "plant/VEHICLE/AV-1/A1/U3:5",
+      "plant/VEHICLE/AV-1/J1:back.G",
+      "plant/VEHICLE/AV-1/J1:face.G",
+      "plant/VEHICLE/AV-1/J2:back.G",
+      "plant/VEHICLE/AV-1/J2:face.G",
       "plant/VEHICLE/AV-1/J3:back.B",
+      "plant/VEHICLE/AV-1/J3:back.D",
       "plant/VEHICLE/AV-1/J3:face.B",
+      "plant/VEHICLE/AV-1/J3:face.D",
       "plant/VEHICLE/BAT-1/BT2:-",
+      "plant/VEHICLE/BAT-1/J1:back.B",
       "plant/VEHICLE/BAT-1/J1:back.E",
       "plant/VEHICLE/BAT-1/J1:back.M",
+      "plant/VEHICLE/BAT-1/J1:face.B",
       "plant/VEHICLE/BAT-1/J1:face.E",
       "plant/VEHICLE/BAT-1/J1:face.M",
+      "plant/VEHICLE/BAT-1/K1:X2",
       "plant/VEHICLE/BAT-1/S2:1",
       "plant/VEHICLE/BAT-1/S2:2",
       "plant/VEHICLE/BAT-1/S2:3",
+      "plant/VEHICLE/FV-101:face.B",
+      "plant/VEHICLE/FV-201:face.B",
+      "plant/VEHICLE/VV-102:face.B",
+      "plant/VEHICLE/VV-202:face.B",
       "plant/VEHICLE/W-VEH-1/J-UMB:back.G",
       "plant/VEHICLE/W-VEH-1/J-UMB:face.G",
+      "plant/VEHICLE/W-VEH-1/P10:back.B",
+      "plant/VEHICLE/W-VEH-1/P10:face.B",
+      "plant/VEHICLE/W-VEH-1/P11:back.B",
+      "plant/VEHICLE/W-VEH-1/P11:face.B",
+      "plant/VEHICLE/W-VEH-1/P12:back.B",
       "plant/VEHICLE/W-VEH-1/P12:back.E",
       "plant/VEHICLE/W-VEH-1/P12:back.M",
+      "plant/VEHICLE/W-VEH-1/P12:face.B",
       "plant/VEHICLE/W-VEH-1/P12:face.E",
       "plant/VEHICLE/W-VEH-1/P12:face.M",
+      "plant/VEHICLE/W-VEH-1/P1:back.G",
+      "plant/VEHICLE/W-VEH-1/P1:face.G",
+      "plant/VEHICLE/W-VEH-1/P2:back.G",
+      "plant/VEHICLE/W-VEH-1/P2:face.G",
       "plant/VEHICLE/W-VEH-1/P3:back.B",
+      "plant/VEHICLE/W-VEH-1/P3:back.D",
       "plant/VEHICLE/W-VEH-1/P3:face.B",
+      "plant/VEHICLE/W-VEH-1/P3:face.D",
+      "plant/VEHICLE/W-VEH-1/P6:back.B",
+      "plant/VEHICLE/W-VEH-1/P6:face.B",
+      "plant/VEHICLE/W-VEH-1/P7:back.B",
+      "plant/VEHICLE/W-VEH-1/P7:face.B",
+      "plant/VEHICLE/W-VEH-1/SP1:A",
+      "plant/VEHICLE/W-VEH-1/SP1:B1",
+      "plant/VEHICLE/W-VEH-1/SP1:B2",
+      "plant/VEHICLE/W-VEH-1/SP2:A",
+      "plant/VEHICLE/W-VEH-1/SP2:B1",
+      "plant/VEHICLE/W-VEH-1/SP2:B2",
       "plant/W-UMB-1/P1:back.G",
       "plant/W-UMB-1/P1:face.G",
       "plant/W-UMB-1/X1:back.2",
@@ -1782,7 +3516,10 @@
       "plant/STATION/CAB-1/X2.3:1",
       "plant/STATION/CAB-1/X2.3:2",
       "plant/STATION/CAB-1/X2.3:bridge",
-      "plant/VEHICLE/AV-1/A1:RS485.A",
+      "plant/VEHICLE/AV-1/A1/D5:1",
+      "plant/VEHICLE/AV-1/A1/J3:5",
+      "plant/VEHICLE/AV-1/A1/R6:1",
+      "plant/VEHICLE/AV-1/A1/U3:6",
       "plant/VEHICLE/AV-1/J3:back.E",
       "plant/VEHICLE/AV-1/J3:face.E",
       "plant/VEHICLE/W-VEH-1/J-UMB:back.A",
@@ -1810,7 +3547,10 @@
       "plant/STATION/CAB-1/X2.4:1",
       "plant/STATION/CAB-1/X2.4:2",
       "plant/STATION/CAB-1/X2.4:bridge",
-      "plant/VEHICLE/AV-1/A1:RS485.B",
+      "plant/VEHICLE/AV-1/A1/D5:2",
+      "plant/VEHICLE/AV-1/A1/J3:6",
+      "plant/VEHICLE/AV-1/A1/R6:2",
+      "plant/VEHICLE/AV-1/A1/U3:7",
       "plant/VEHICLE/AV-1/J3:back.F",
       "plant/VEHICLE/AV-1/J3:face.F",
       "plant/VEHICLE/W-VEH-1/J-UMB:back.B",
@@ -2078,17 +3818,107 @@
       "plant/STATION/W-FLD-1/X1:face.PE"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:CH4.FILL",
-      "plant/VEHICLE/AV-1/J2:back.E",
-      "plant/VEHICLE/AV-1/J2:face.E",
-      "plant/VEHICLE/FV-201:face.A",
-      "plant/VEHICLE/W-VEH-1/P10:back.A",
-      "plant/VEHICLE/W-VEH-1/P10:face.A",
-      "plant/VEHICLE/W-VEH-1/P2:back.E",
-      "plant/VEHICLE/W-VEH-1/P2:face.E"
+      "plant/VEHICLE/AV-1/A1/C10:1",
+      "plant/VEHICLE/AV-1/A1/J3:7",
+      "plant/VEHICLE/AV-1/A1/R7:1",
+      "plant/VEHICLE/AV-1/J3:back.G",
+      "plant/VEHICLE/AV-1/J3:face.G",
+      "plant/VEHICLE/GND-1:PE",
+      "plant/VEHICLE/W-VEH-1/P3:back.G",
+      "plant/VEHICLE/W-VEH-1/P3:face.G",
+      "plant/VEHICLE/W-VEH-1/SP3:A",
+      "plant/VEHICLE/W-VEH-1/SP3:B"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:CH4.P+",
+      "plant/VEHICLE/AV-1/A1/C10:2",
+      "plant/VEHICLE/AV-1/A1/H1:1",
+      "plant/VEHICLE/AV-1/A1/H2:1",
+      "plant/VEHICLE/AV-1/A1/H3:1",
+      "plant/VEHICLE/AV-1/A1/H4:1",
+      "plant/VEHICLE/AV-1/A1/R7:2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/C1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-P/U1:3",
+      "plant/VEHICLE/AV-1/A1/CH4-V/C1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:23",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:24",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:8",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:9",
+      "plant/VEHICLE/AV-1/A1/D2:1",
+      "plant/VEHICLE/AV-1/A1/K/C1:1",
+      "plant/VEHICLE/AV-1/A1/K/U1:23",
+      "plant/VEHICLE/AV-1/A1/K/U1:24",
+      "plant/VEHICLE/AV-1/A1/K/U1:8",
+      "plant/VEHICLE/AV-1/A1/K/U1:9",
+      "plant/VEHICLE/AV-1/A1/LOX-P/U1:3",
+      "plant/VEHICLE/AV-1/A1/LOX-V/C1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:23",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:24",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:8",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:9",
+      "plant/VEHICLE/AV-1/A1/R3:1",
+      "plant/VEHICLE/AV-1/A1/TP1:1",
+      "plant/VEHICLE/AV-1/A1/U1:4",
+      "plant/VEHICLE/AV-1/A1/U1:5"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/C3:1",
+      "plant/VEHICLE/AV-1/A1/U1:1"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/C3:2",
+      "plant/VEHICLE/AV-1/A1/D3:1",
+      "plant/VEHICLE/AV-1/A1/L1:1",
+      "plant/VEHICLE/AV-1/A1/U1:6"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/C4:1",
+      "plant/VEHICLE/AV-1/A1/C6:1",
+      "plant/VEHICLE/AV-1/A1/C7:1",
+      "plant/VEHICLE/AV-1/A1/C9:1",
+      "plant/VEHICLE/AV-1/A1/CH4-P/D1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/C1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-T/C2:1",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:3",
+      "plant/VEHICLE/AV-1/A1/J4:1",
+      "plant/VEHICLE/AV-1/A1/L1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-P/D1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/C1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-T/C2:1",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:3",
+      "plant/VEHICLE/AV-1/A1/R1:1",
+      "plant/VEHICLE/AV-1/A1/TP2:1",
+      "plant/VEHICLE/AV-1/A1/U2:4",
+      "plant/VEHICLE/AV-1/A1/U3:8"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/C5:1",
+      "plant/VEHICLE/AV-1/A1/R3:2",
+      "plant/VEHICLE/AV-1/A1/R4:1",
+      "plant/VEHICLE/AV-1/A1/U2:17"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/C8:1",
+      "plant/VEHICLE/AV-1/A1/J4:10",
+      "plant/VEHICLE/AV-1/A1/U2:6"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-P/C1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-P/D1:3",
+      "plant/VEHICLE/AV-1/A1/CH4-P/R3:2",
+      "plant/VEHICLE/AV-1/A1/U2:8"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-P/R1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-P/U1:2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-P/R1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-P/U1:1",
+      "plant/VEHICLE/AV-1/A1/J2:1",
       "plant/VEHICLE/AV-1/J2:back.A",
       "plant/VEHICLE/AV-1/J2:face.A",
       "plant/VEHICLE/PT-201:face.1",
@@ -2098,7 +3928,9 @@
       "plant/VEHICLE/W-VEH-1/P8:face.1"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:CH4.P-",
+      "plant/VEHICLE/AV-1/A1/CH4-P/R2:1",
+      "plant/VEHICLE/AV-1/A1/CH4-P/R3:1",
+      "plant/VEHICLE/AV-1/A1/J2:2",
       "plant/VEHICLE/AV-1/J2:back.B",
       "plant/VEHICLE/AV-1/J2:face.B",
       "plant/VEHICLE/PT-201:face.2",
@@ -2108,23 +3940,10 @@
       "plant/VEHICLE/W-VEH-1/P8:face.2"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:CH4.RET",
-      "plant/VEHICLE/AV-1/J2:back.G",
-      "plant/VEHICLE/AV-1/J2:face.G",
-      "plant/VEHICLE/FV-201:face.B",
-      "plant/VEHICLE/VV-202:face.B",
-      "plant/VEHICLE/W-VEH-1/P10:back.B",
-      "plant/VEHICLE/W-VEH-1/P10:face.B",
-      "plant/VEHICLE/W-VEH-1/P11:back.B",
-      "plant/VEHICLE/W-VEH-1/P11:face.B",
-      "plant/VEHICLE/W-VEH-1/P2:back.G",
-      "plant/VEHICLE/W-VEH-1/P2:face.G",
-      "plant/VEHICLE/W-VEH-1/SP2:A",
-      "plant/VEHICLE/W-VEH-1/SP2:B1",
-      "plant/VEHICLE/W-VEH-1/SP2:B2"
-    ],
-    [
-      "plant/VEHICLE/AV-1/A1:CH4.T+",
+      "plant/VEHICLE/AV-1/A1/CH4-T/C3:1",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:10",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:8",
+      "plant/VEHICLE/AV-1/A1/J2:3",
       "plant/VEHICLE/AV-1/J2:back.C",
       "plant/VEHICLE/AV-1/J2:face.C",
       "plant/VEHICLE/TT-201:face.1",
@@ -2134,7 +3953,10 @@
       "plant/VEHICLE/W-VEH-1/P9:face.1"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:CH4.T-",
+      "plant/VEHICLE/AV-1/A1/CH4-T/C3:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:11",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:12",
+      "plant/VEHICLE/AV-1/A1/J2:4",
       "plant/VEHICLE/AV-1/J2:back.D",
       "plant/VEHICLE/AV-1/J2:face.D",
       "plant/VEHICLE/TT-201:face.2",
@@ -2144,7 +3966,98 @@
       "plant/VEHICLE/W-VEH-1/P9:face.2"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:CH4.VENT",
+      "plant/VEHICLE/AV-1/A1/CH4-T/R1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:4",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:5"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/R1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:6",
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:7"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:1",
+      "plant/VEHICLE/AV-1/A1/U2:1"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:14",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:14",
+      "plant/VEHICLE/AV-1/A1/U2:14"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:15",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:15",
+      "plant/VEHICLE/AV-1/A1/U2:12"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:16",
+      "plant/VEHICLE/AV-1/A1/U2:20"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:17",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:17",
+      "plant/VEHICLE/AV-1/A1/U2:13"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-T/U1:20"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/R1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:21"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/R2:1",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:20"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/R3:1",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:11",
+      "plant/VEHICLE/AV-1/A1/U2:15"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:1",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:2",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:3",
+      "plant/VEHICLE/AV-1/A1/J2:5",
+      "plant/VEHICLE/AV-1/J2:back.E",
+      "plant/VEHICLE/AV-1/J2:face.E",
+      "plant/VEHICLE/FV-201:face.A",
+      "plant/VEHICLE/W-VEH-1/P10:back.A",
+      "plant/VEHICLE/W-VEH-1/P10:face.A",
+      "plant/VEHICLE/W-VEH-1/P2:back.E",
+      "plant/VEHICLE/W-VEH-1/P2:face.E"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:12",
+      "plant/VEHICLE/AV-1/A1/K/U1:12",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:12",
+      "plant/VEHICLE/AV-1/A1/U2:2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:13",
+      "plant/VEHICLE/AV-1/A1/K/U1:13",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:13",
+      "plant/VEHICLE/AV-1/A1/U2:3"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:15",
+      "plant/VEHICLE/AV-1/A1/U2:32"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:16",
+      "plant/VEHICLE/AV-1/A1/U2:29"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:22"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:4"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:5",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:6",
+      "plant/VEHICLE/AV-1/A1/CH4-V/U1:7",
+      "plant/VEHICLE/AV-1/A1/J2:6",
       "plant/VEHICLE/AV-1/J2:back.F",
       "plant/VEHICLE/AV-1/J2:face.F",
       "plant/VEHICLE/VV-202:face.A",
@@ -2154,7 +4067,95 @@
       "plant/VEHICLE/W-VEH-1/P2:face.F"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:K.OUT",
+      "plant/VEHICLE/AV-1/A1/D1:1",
+      "plant/VEHICLE/AV-1/A1/D2:2",
+      "plant/VEHICLE/AV-1/A1/F1:2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/D4:2",
+      "plant/VEHICLE/AV-1/A1/R5:2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-P/R1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-P/U1:1",
+      "plant/VEHICLE/AV-1/J1:back.A",
+      "plant/VEHICLE/AV-1/J1:face.A",
+      "plant/VEHICLE/PT-101:face.1",
+      "plant/VEHICLE/W-VEH-1/P1:back.A",
+      "plant/VEHICLE/W-VEH-1/P1:face.A",
+      "plant/VEHICLE/W-VEH-1/P4:back.1",
+      "plant/VEHICLE/W-VEH-1/P4:face.1"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-P/R2:1",
+      "plant/VEHICLE/AV-1/A1/LOX-P/R3:1",
+      "plant/VEHICLE/AV-1/J1:back.B",
+      "plant/VEHICLE/AV-1/J1:face.B",
+      "plant/VEHICLE/PT-101:face.2",
+      "plant/VEHICLE/W-VEH-1/P1:back.B",
+      "plant/VEHICLE/W-VEH-1/P1:face.B",
+      "plant/VEHICLE/W-VEH-1/P4:back.2",
+      "plant/VEHICLE/W-VEH-1/P4:face.2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J1:3",
+      "plant/VEHICLE/AV-1/A1/LOX-T/C3:1",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:10",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:8",
+      "plant/VEHICLE/AV-1/J1:back.C",
+      "plant/VEHICLE/AV-1/J1:face.C",
+      "plant/VEHICLE/TT-101:face.1",
+      "plant/VEHICLE/W-VEH-1/P1:back.C",
+      "plant/VEHICLE/W-VEH-1/P1:face.C",
+      "plant/VEHICLE/W-VEH-1/P5:back.1",
+      "plant/VEHICLE/W-VEH-1/P5:face.1"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J1:4",
+      "plant/VEHICLE/AV-1/A1/LOX-T/C3:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:11",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:12",
+      "plant/VEHICLE/AV-1/J1:back.D",
+      "plant/VEHICLE/AV-1/J1:face.D",
+      "plant/VEHICLE/TT-101:face.2",
+      "plant/VEHICLE/W-VEH-1/P1:back.D",
+      "plant/VEHICLE/W-VEH-1/P1:face.D",
+      "plant/VEHICLE/W-VEH-1/P5:back.2",
+      "plant/VEHICLE/W-VEH-1/P5:face.2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J1:5",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:3",
+      "plant/VEHICLE/AV-1/J1:back.E",
+      "plant/VEHICLE/AV-1/J1:face.E",
+      "plant/VEHICLE/FV-101:face.A",
+      "plant/VEHICLE/W-VEH-1/P1:back.E",
+      "plant/VEHICLE/W-VEH-1/P1:face.E",
+      "plant/VEHICLE/W-VEH-1/P6:back.A",
+      "plant/VEHICLE/W-VEH-1/P6:face.A"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J1:6",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:5",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:6",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:7",
+      "plant/VEHICLE/AV-1/J1:back.F",
+      "plant/VEHICLE/AV-1/J1:face.F",
+      "plant/VEHICLE/VV-102:face.A",
+      "plant/VEHICLE/W-VEH-1/P1:back.F",
+      "plant/VEHICLE/W-VEH-1/P1:face.F",
+      "plant/VEHICLE/W-VEH-1/P7:back.A",
+      "plant/VEHICLE/W-VEH-1/P7:face.A"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/J3:3",
+      "plant/VEHICLE/AV-1/A1/K/U1:1",
+      "plant/VEHICLE/AV-1/A1/K/U1:2",
+      "plant/VEHICLE/AV-1/A1/K/U1:3",
       "plant/VEHICLE/AV-1/J3:back.C",
       "plant/VEHICLE/AV-1/J3:face.C",
       "plant/VEHICLE/BAT-1/J1:back.A",
@@ -2166,102 +4167,140 @@
       "plant/VEHICLE/W-VEH-1/P3:face.C"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:K.RET",
-      "plant/VEHICLE/AV-1/J3:back.D",
-      "plant/VEHICLE/AV-1/J3:face.D",
-      "plant/VEHICLE/BAT-1/J1:back.B",
-      "plant/VEHICLE/BAT-1/J1:face.B",
-      "plant/VEHICLE/BAT-1/K1:X2",
-      "plant/VEHICLE/W-VEH-1/P12:back.B",
-      "plant/VEHICLE/W-VEH-1/P12:face.B",
-      "plant/VEHICLE/W-VEH-1/P3:back.D",
-      "plant/VEHICLE/W-VEH-1/P3:face.D"
+      "plant/VEHICLE/AV-1/A1/J4:2",
+      "plant/VEHICLE/AV-1/A1/U2:24"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.FILL",
-      "plant/VEHICLE/AV-1/J1:back.E",
-      "plant/VEHICLE/AV-1/J1:face.E",
-      "plant/VEHICLE/FV-101:face.A",
-      "plant/VEHICLE/W-VEH-1/P1:back.E",
-      "plant/VEHICLE/W-VEH-1/P1:face.E",
-      "plant/VEHICLE/W-VEH-1/P6:back.A",
-      "plant/VEHICLE/W-VEH-1/P6:face.A"
+      "plant/VEHICLE/AV-1/A1/J4:4",
+      "plant/VEHICLE/AV-1/A1/U2:25"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.P+",
-      "plant/VEHICLE/AV-1/J1:back.A",
-      "plant/VEHICLE/AV-1/J1:face.A",
-      "plant/VEHICLE/PT-101:face.1",
-      "plant/VEHICLE/W-VEH-1/P1:back.A",
-      "plant/VEHICLE/W-VEH-1/P1:face.A",
-      "plant/VEHICLE/W-VEH-1/P4:back.1",
-      "plant/VEHICLE/W-VEH-1/P4:face.1"
+      "plant/VEHICLE/AV-1/A1/J4:6"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.P-",
-      "plant/VEHICLE/AV-1/J1:back.B",
-      "plant/VEHICLE/AV-1/J1:face.B",
-      "plant/VEHICLE/PT-101:face.2",
-      "plant/VEHICLE/W-VEH-1/P1:back.B",
-      "plant/VEHICLE/W-VEH-1/P1:face.B",
-      "plant/VEHICLE/W-VEH-1/P4:back.2",
-      "plant/VEHICLE/W-VEH-1/P4:face.2"
+      "plant/VEHICLE/AV-1/A1/J4:7"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.RET",
-      "plant/VEHICLE/AV-1/J1:back.G",
-      "plant/VEHICLE/AV-1/J1:face.G",
-      "plant/VEHICLE/FV-101:face.B",
-      "plant/VEHICLE/VV-102:face.B",
-      "plant/VEHICLE/W-VEH-1/P1:back.G",
-      "plant/VEHICLE/W-VEH-1/P1:face.G",
-      "plant/VEHICLE/W-VEH-1/P6:back.B",
-      "plant/VEHICLE/W-VEH-1/P6:face.B",
-      "plant/VEHICLE/W-VEH-1/P7:back.B",
-      "plant/VEHICLE/W-VEH-1/P7:face.B",
-      "plant/VEHICLE/W-VEH-1/SP1:A",
-      "plant/VEHICLE/W-VEH-1/SP1:B1",
-      "plant/VEHICLE/W-VEH-1/SP1:B2"
+      "plant/VEHICLE/AV-1/A1/J4:8"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.T+",
-      "plant/VEHICLE/AV-1/J1:back.C",
-      "plant/VEHICLE/AV-1/J1:face.C",
-      "plant/VEHICLE/TT-101:face.1",
-      "plant/VEHICLE/W-VEH-1/P1:back.C",
-      "plant/VEHICLE/W-VEH-1/P1:face.C",
-      "plant/VEHICLE/W-VEH-1/P5:back.1",
-      "plant/VEHICLE/W-VEH-1/P5:face.1"
+      "plant/VEHICLE/AV-1/A1/K/R1:1",
+      "plant/VEHICLE/AV-1/A1/K/U1:21"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.T-",
-      "plant/VEHICLE/AV-1/J1:back.D",
-      "plant/VEHICLE/AV-1/J1:face.D",
-      "plant/VEHICLE/TT-101:face.2",
-      "plant/VEHICLE/W-VEH-1/P1:back.D",
-      "plant/VEHICLE/W-VEH-1/P1:face.D",
-      "plant/VEHICLE/W-VEH-1/P5:back.2",
-      "plant/VEHICLE/W-VEH-1/P5:face.2"
+      "plant/VEHICLE/AV-1/A1/K/R2:1",
+      "plant/VEHICLE/AV-1/A1/K/U1:20"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:LOX.VENT",
-      "plant/VEHICLE/AV-1/J1:back.F",
-      "plant/VEHICLE/AV-1/J1:face.F",
-      "plant/VEHICLE/VV-102:face.A",
-      "plant/VEHICLE/W-VEH-1/P1:back.F",
-      "plant/VEHICLE/W-VEH-1/P1:face.F",
-      "plant/VEHICLE/W-VEH-1/P7:back.A",
-      "plant/VEHICLE/W-VEH-1/P7:face.A"
+      "plant/VEHICLE/AV-1/A1/K/R3:1",
+      "plant/VEHICLE/AV-1/A1/K/U1:11",
+      "plant/VEHICLE/AV-1/A1/U2:16"
     ],
     [
-      "plant/VEHICLE/AV-1/A1:RS485.S",
-      "plant/VEHICLE/AV-1/J3:back.G",
-      "plant/VEHICLE/AV-1/J3:face.G",
-      "plant/VEHICLE/GND-1:PE",
-      "plant/VEHICLE/W-VEH-1/P3:back.G",
-      "plant/VEHICLE/W-VEH-1/P3:face.G",
-      "plant/VEHICLE/W-VEH-1/SP3:A",
-      "plant/VEHICLE/W-VEH-1/SP3:B"
+      "plant/VEHICLE/AV-1/A1/K/U1:15"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/K/U1:16",
+      "plant/VEHICLE/AV-1/A1/U2:26"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/K/U1:22"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/K/U1:4"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/K/U1:5",
+      "plant/VEHICLE/AV-1/A1/K/U1:6",
+      "plant/VEHICLE/AV-1/A1/K/U1:7"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-P/C1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-P/D1:3",
+      "plant/VEHICLE/AV-1/A1/LOX-P/R3:2",
+      "plant/VEHICLE/AV-1/A1/U2:7"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-P/R1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-P/U1:2"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-T/R1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:4",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:5"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-T/R1:2",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:6",
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:7"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:1",
+      "plant/VEHICLE/AV-1/A1/U2:22"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:16",
+      "plant/VEHICLE/AV-1/A1/U2:18"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-T/U1:20"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/R1:1",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:21"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/R2:1",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:20"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/R3:1",
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:11",
+      "plant/VEHICLE/AV-1/A1/U2:11"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:15",
+      "plant/VEHICLE/AV-1/A1/U2:28"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:16",
+      "plant/VEHICLE/AV-1/A1/U2:27"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:22"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/LOX-V/U1:4"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/R1:2",
+      "plant/VEHICLE/AV-1/A1/R2:1",
+      "plant/VEHICLE/AV-1/A1/U1:3"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/R5:1",
+      "plant/VEHICLE/AV-1/A1/U2:30"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/U2:10"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/U2:19",
+      "plant/VEHICLE/AV-1/A1/U3:4"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/U2:21",
+      "plant/VEHICLE/AV-1/A1/U3:1"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/U2:23",
+      "plant/VEHICLE/AV-1/A1/U3:3"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/U2:31"
+    ],
+    [
+      "plant/VEHICLE/AV-1/A1/U2:9"
     ],
     [
       "plant/VEHICLE/AV-1/J1:back.H",
