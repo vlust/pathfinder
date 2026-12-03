@@ -1392,3 +1392,67 @@ fn a_function_frames_parts_by_value_and_a_second_frame_for_one_stops_at_its_line
     sheet("Function('Supply', supply)\n")
         .fails("Function Supply takes this module's components and modules");
 }
+
+#[test]
+fn a_file_is_named_from_where_it_is_stated_and_checked_to_exist_there() {
+    // A footprint is a file the way a load() names one: relative to the
+    // library that states it, though std's Footprint() makes the call, and
+    // recorded under the name it has from anywhere.
+    let project = Project::new(&[
+        ("pathfinder.json", r#"{"libraries": {"hw": "hw"}}"#),
+        ("hw/fp/SOIC-8.kicad_mod", "(footprint \"SOIC-8\")"),
+        ("boards/fp/LED.kicad_mod", "(footprint \"LED\")"),
+        (
+            "hw/parts.star",
+            "load(\"@pf/components.star\", \"ComponentType\")\n\
+             load(\"@pf/board.star\", \"Footprint\")\n\
+             Chip = ComponentType(\"hw.Chip\", pins = [\"1\"], footprint = Footprint(\"fp/SOIC-8.kicad_mod\"))\n",
+        ),
+        (
+            "plant.star",
+            "load(\"@pf/components.star\", \"ComponentType\")\n\
+             load(\"@pf/board.star\", \"Footprint\")\n\
+             load(\"@hw/parts.star\", \"Chip\")\n\
+             Lamp = ComponentType(\"plant.Lamp\", pins = [\"1\"], footprint = Footprint(\"boards/fp/LED.kicad_mod\"))\n\
+             Chip(\"U1\")\n\
+             Lamp(\"D1\")\n\
+             Board(layers = 2)\n",
+        ),
+    ]);
+    let design = project.design();
+    let footprint = |path: &str| design.instance(path).unwrap().aspects["footprint"].clone();
+    assert_eq!(
+        footprint("plant/U1"),
+        json!({"file": "@hw/fp/SOIC-8.kicad_mod"})
+    );
+    assert_eq!(
+        footprint("plant/D1"),
+        json!({"file": "//boards/fp/LED.kicad_mod"})
+    );
+    assert_eq!(
+        design.instance("plant").unwrap().aspects["assembly"],
+        json!({"kind": "board", "layers": 2})
+    );
+
+    // A file that is not there stops the build at the line that names it.
+    project.write(
+        "plant.star",
+        "load(\"@pf/board.star\", \"Footprint\")\n\nmissing = Footprint(\"fp/none.kicad_mod\")\n",
+    );
+    let error = project.fails("cannot resolve fp/none.kicad_mod");
+    assert!(error.diagnostic.at.contains("plant.star:3"), "{error}");
+    project.write("plant.star", "Board(layers = 3)\n");
+    project.fails("a board has 2, 4, 6, 8 or 10 copper layers");
+}
+
+#[test]
+fn the_evaluation_keeps_the_order_the_sheets_made_things_in() {
+    let project = Project::new(&[(
+        "plant.star",
+        "zeta = Net()\nalpha = Net()\nComponent(\"Z1\", ports = {\"1\": zeta})\nComponent(\"A1\", ports = {\"1\": alpha})\n",
+    )]);
+    let order = project.design().order;
+    let at = |name: &str| order.iter().position(|o| o == name).unwrap();
+    assert!(at("plant/Z1") < at("plant/A1"), "{order:?}");
+    assert!(at("plant/net:zeta") < at("plant/net:alpha"), "{order:?}");
+}

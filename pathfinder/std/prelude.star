@@ -2,7 +2,7 @@
 
 The evaluator's own builtins are few: `net`, `interface`, `array`,
 `conforms`, `io`, `config`, `Module`, `Interface`, `Component`, `aspect`,
-`NotConnected`, `check`, `warn`, `error`, and the quantity constructors. Everything else an author normally calls is
+`NotConnected`, `File`, `check`, `warn`, `error`, and the quantity constructors. Everything else an author normally calls is
 std, and the handful of names here are the ones a sheet would otherwise
 load on its first line every time.
 

@@ -2,8 +2,11 @@
 //!
 //! The kernel uses nothing. The aspects use the kernel. Every crate that
 //! derives something, an assembly crate or a check crate or the evaluator,
-//! uses those two and none of its neighbours. The build uses all of them, and
-//! the command uses the build and the evaluator. A crate's `Cargo.toml` that
+//! uses those two and none of its neighbours; a scene, what an assembly looks
+//! like in space, uses none of them, and the board crate, which makes one, uses
+//! it too. The build uses all of them, and the command uses the build, the
+//! evaluator, and the board crate, whose package of a board it writes beside
+//! the sheet. A crate's `Cargo.toml` that
 //! names a workspace crate outside its row, in any dependency section, fails
 //! here, and so does a crate with no row.
 use std::path::{Path, PathBuf};
@@ -24,8 +27,10 @@ fn allowed(name: &str) -> Option<Vec<&'static str>> {
         "pf-ir" => Some(vec![]),
         "pf-aspects" => Some(vec!["pf-ir"]),
         name if DERIVING.contains(&name) => Some(LOWER.to_vec()),
+        "pf-scene" => Some(vec![]),
+        "pf-board" => Some(LOWER.iter().chain(&["pf-scene"]).copied().collect()),
         "pf-build" => Some(LOWER.iter().chain(DERIVING).copied().collect()),
-        "pf-cli" => Some(vec!["pf-build", "pf-eval"]),
+        "pf-cli" => Some(vec!["pf-build", "pf-eval", "pf-board"]),
         _ => None,
     }
 }

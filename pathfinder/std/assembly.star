@@ -24,25 +24,30 @@ def _assembly(kind, attrs):
         aspect("layout", {key: value for key, value in layout.items() if key != "pf" and value != None})
     aspect("assembly", {"kind": kind} | attrs)
 
-def Board(**attrs):
+def Board(layers = None):
     """This module is built as one printed circuit board.
 
-    That is its `assembly` aspect: the kind decides which crate builds it and
-    where its parts are counted. No crate lays out a board yet.
+    That is its `assembly` aspect, and `pf-board` builds it: `pf zen` writes
+    the board as a Zener package beside the sheet, `<sheet>.pcb/`, and Diode's
+    `pcb layout` makes the KiCad board in it, which a build reads back. Each
+    part on the board states its footprint (`@pf/board.star`). The board's
+    name in Zener and in KiCad is the sheet's file name; the sheet states
+    only what `pcb` needs and cannot derive.
 
     Args:
-      **attrs: what the module's own sheet says about the unit, such as its
-        `name`; `wiring = WiringPolicy(...)` and `layout = LayoutPolicy(...)`
-        are the policies the assembly and every assembly inside it that states
-        none of its own follow.
+      layers: how many copper layers it has, 2, 4, 6, 8 or 10: `pcb` takes
+        its stackup and design rules from the count. `pf zen` asks for it;
+        a sheet that is not laid out yet may leave it out.
 
     Examples:
 
     ```python
-    Board(name = "PCB-1")
+    Board(layers = 4)
     ```
     """
-    _assembly("board", attrs)
+    if layers != None and layers not in [2, 4, 6, 8, 10]:
+        fail("a board has 2, 4, 6, 8 or 10 copper layers; got %r" % (layers,))
+    _assembly("board", {"layers": layers} if layers != None else {})
 
 def Cabinet(**attrs):
     """This module is built as one cabinet or enclosure.

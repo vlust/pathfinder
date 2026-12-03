@@ -1,0 +1,116 @@
+{
+  "boundaries": [
+    {
+      "field": "drive",
+      "inside": [
+        "sensor/LED1/R1:1"
+      ],
+      "module": "sensor/LED1",
+      "outside": [
+        "sensor/J1:3",
+        "sensor/U1:1"
+      ]
+    },
+    {
+      "field": "gnd",
+      "inside": [
+        "sensor/LED1/D1:1"
+      ],
+      "module": "sensor/LED1",
+      "outside": [
+        "sensor/C1:2",
+        "sensor/D1:2",
+        "sensor/H1:1",
+        "sensor/J1:2",
+        "sensor/LED2/D1:1",
+        "sensor/U1:4",
+        "sensor/Y1:2",
+        "sensor/Y1:4"
+      ]
+    },
+    {
+      "field": "drive",
+      "inside": [
+        "sensor/LED2/R1:1"
+      ],
+      "module": "sensor/LED2",
+      "outside": [
+        "sensor/J1:4",
+        "sensor/U1:6"
+      ]
+    },
+    {
+      "field": "gnd",
+      "inside": [
+        "sensor/LED2/D1:1"
+      ],
+      "module": "sensor/LED2",
+      "outside": [
+        "sensor/C1:2",
+        "sensor/D1:2",
+        "sensor/H1:1",
+        "sensor/J1:2",
+        "sensor/LED1/D1:1",
+        "sensor/U1:4",
+        "sensor/Y1:2",
+        "sensor/Y1:4"
+      ]
+    }
+  ],
+  "nodes": [
+    [
+      "sensor/C1:1",
+      "sensor/D1:1",
+      "sensor/J1:1",
+      "sensor/TP1:1",
+      "sensor/U1:3",
+      "sensor/U1:8"
+    ],
+    [
+      "sensor/C1:2",
+      "sensor/D1:2",
+      "sensor/H1:1",
+      "sensor/J1:2",
+      "sensor/LED1/D1:1",
+      "sensor/LED2/D1:1",
+      "sensor/U1:4",
+      "sensor/Y1:2",
+      "sensor/Y1:4"
+    ],
+    [
+      "sensor/J1:3",
+      "sensor/LED1/R1:1",
+      "sensor/U1:1"
+    ],
+    [
+      "sensor/J1:4",
+      "sensor/LED2/R1:1",
+      "sensor/U1:6"
+    ],
+    [
+      "sensor/J1:5",
+      "sensor/U1:5"
+    ],
+    [
+      "sensor/J1:6",
+      "sensor/U1:2"
+    ],
+    [
+      "sensor/LED1/D1:2",
+      "sensor/LED1/R1:2"
+    ],
+    [
+      "sensor/LED2/D1:2",
+      "sensor/LED2/R1:2"
+    ],
+    [
+      "sensor/U1:7"
+    ],
+    [
+      "sensor/Y1:1"
+    ],
+    [
+      "sensor/Y1:3"
+    ]
+  ]
+}

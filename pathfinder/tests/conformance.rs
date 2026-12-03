@@ -33,13 +33,15 @@ const EXAMPLES: [&str; 11] = [
 ];
 
 /// Fixtures that are designs of their own, relative to tests/fixtures.
-const FIXTURES: [&str; 5] = [
+const FIXTURES: [&str; 6] = [
     "modules/plant.star",
     "endpoints/plant.star",
     "parts/SolenoidValve.star",
     "parts/Wire.star",
     // cabinet-io as it was wired by hand, which the rule is held to.
     "cabinet-io-authored/plant.star",
+    // A board: generics, a footprint file, a module twice, a pin left open.
+    "board/sensor.star",
 ];
 
 /// What became of each design v1 refused to evaluate, as the gate to kernel

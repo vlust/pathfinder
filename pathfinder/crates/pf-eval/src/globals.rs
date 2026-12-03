@@ -21,6 +21,7 @@ use starlark::{
 };
 
 use crate::{
+    absolute,
     build::{check_aspect_name, ComponentSpec, ConductorSpec, Item, OwnNet, PortNet, To},
     interfaces::BundleValue,
     modules::ModuleValue,
@@ -122,6 +123,36 @@ pub(crate) fn sheet_line(eval: &Evaluator) -> String {
     (stack.frames.iter())
         .find_map(|frame| frame.location.as_ref())
         .map_or_else(|| location(eval), ToString::to_string)
+}
+
+/// The file a call was written in, and the line: the innermost frame of the
+/// call stack outside the standard library, so a std helper that takes a
+/// path on behalf of its caller resolves it where the caller wrote it.
+pub(crate) fn stated_in(store: &Store, eval: &Evaluator) -> (std::path::PathBuf, String) {
+    let std_root = canonical(&store.roots.std_root);
+    let outside = |file: &str| !canonical(std::path::Path::new(file)).starts_with(&std_root);
+    let stack = eval.call_stack();
+    let found = (stack.frames.iter().rev())
+        .filter_map(|frame| frame.location.as_ref())
+        .chain(eval.call_stack_top_location().as_ref())
+        .find(|span| outside(span.filename()))
+        .map(|span| {
+            (
+                absolute(std::path::Path::new(span.filename())),
+                span.to_string(),
+            )
+        });
+    found.unwrap_or_else(|| {
+        let context = store.contexts.borrow();
+        let path = context.last().expect("active evaluation").path.clone();
+        (path, location(eval))
+    })
+}
+
+fn canonical(path: &std::path::Path) -> std::path::PathBuf {
+    absolute(path)
+        .canonicalize()
+        .unwrap_or_else(|_| absolute(path))
 }
 
 /// One value passed where a net is wanted, as what it carries: a net (a
@@ -696,6 +727,36 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// ```
     fn DN<'v>(value: Value<'v>, heap: Heap<'v>) -> anyhow::Result<Value<'v>> {
         quantity(value, "DN", heap)
+    }
+
+    /// A file of the project or of a library, named as `load()` names one
+    /// and checked to exist where it is stated.
+    ///
+    /// The path is read from the file that states it: the sheet or library
+    /// whose line calls `File`, or calls the std helper that does, such as
+    /// `Footprint`. The value is the name the file has from anywhere, and
+    /// never a path on one machine: `@hardware/footprints/x.kicad_mod` in a
+    /// library, `//boards/footprints/x.kicad_mod` from the root sheet's
+    /// directory, so it can be written into `design.json` and read back by
+    /// a tool that resolves it as `load()` would.
+    ///
+    /// # Arguments
+    ///
+    /// * `path`: the file: relative to the file that states it, `//...` from
+    ///   the root sheet's directory, or `@library/...`.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// soic8 = File("footprints/SOIC-8.kicad_mod")
+    /// ```
+    fn File(path: &str, eval: &mut Evaluator) -> anyhow::Result<String> {
+        let store = store(eval)?;
+        let (origin, at) = stated_in(store, eval);
+        store
+            .roots
+            .name_file(path, &origin)
+            .map_err(|e| EvalError::new(at, e.to_string()).into())
     }
 
     /// One component: its ports and the net each sits on, its own nets, the
