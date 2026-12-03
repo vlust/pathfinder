@@ -331,7 +331,8 @@ fn refused(source: &str, at: &str, said: &str) {
     );
 }
 
-const GENERICS: &str = "load(\"@pf/board.star\", \"Resistor\", \"CrystalGnd\", \"Footprint\")\n\
+const GENERICS: &str =
+    "load(\"@pf/board.star\", \"Resistor\", \"CrystalGnd\", \"Footprint\", \"XTAL_3225_4PIN\")\n\
                         load(\"@pf/components.star\", \"ComponentType\")\n";
 
 #[test]
@@ -345,13 +346,13 @@ fn what_cannot_be_written_as_zener_is_an_error_at_the_instance() {
     );
     refused(
         &format!(
-            "{GENERICS}a = Net()\nResistor(\"R1.A\", value = \"1k\", p1 = a)\nBoard(layers = 2)\n"
+            "{GENERICS}a = Net()\nResistor(\"R1.A\", value = kohm(1), p1 = a)\nBoard(layers = 2)\n"
         ),
         "pcb1/R1.A",
         "Zener cannot name",
     );
     refused(
-        &format!("{GENERICS}a = Net()\nResistor(\"R1\", value = \"1k\", p1 = a)\nBoard()\n"),
+        &format!("{GENERICS}a = Net()\nResistor(\"R1\", value = kohm(1), p1 = a)\nBoard()\n"),
         "pcb1",
         "states no layers",
     );
@@ -366,7 +367,7 @@ fn what_cannot_be_written_as_zener_is_an_error_at_the_instance() {
     );
     refused(
         &format!(
-            "{GENERICS}a = Net()\nb = Net()\nCrystalGnd(\"Y1\", frequency = \"16MHz\", package = \"3225_4Pin\",\n    \
+            "{GENERICS}a = Net()\nb = Net()\nCrystalGnd(\"Y1\", frequency = MHz(16), package = XTAL_3225_4PIN,\n    \
              pins = {{\"2\": a, \"4\": b}})\nBoard(layers = 2)\n"
         ),
         "pcb1/Y1",
@@ -377,8 +378,8 @@ fn what_cannot_be_written_as_zener_is_an_error_at_the_instance() {
 #[test]
 fn two_nets_never_become_one_and_a_port_given_nothing_keeps_a_net_of_its_own() {
     let (_scratch, sheet) = board(&format!(
-        "{GENERICS}a = Net(\"a.b\")\nb = Net(\"a_b\")\nResistor(\"R1\", value = \"1k\", p1 = a, p2 = b)\n\
-         Resistor(\"R2\", value = \"1k\", p1 = b)\nBoard(layers = 2)\n"
+        "{GENERICS}a = Net(\"a.b\")\nb = Net(\"a_b\")\nResistor(\"R1\", value = kohm(1), p1 = a, p2 = b)\n\
+         Resistor(\"R2\", value = kohm(1), p1 = b)\nBoard(layers = 2)\n"
     ));
     let root = package(&sheet).2.unwrap()["pcb1.zen"].clone();
     assert!(
@@ -386,11 +387,13 @@ fn two_nets_never_become_one_and_a_port_given_nothing_keeps_a_net_of_its_own() {
         "{root}"
     );
     assert!(
-        root.contains("Resistor(name=\"R1\", package=\"0603\", value=\"1k\", P1=a_b, P2=a_b_2)"),
+        root.contains("Resistor(name=\"R1\", package=\"0603\", value=\"1kOhm\", P1=a_b, P2=a_b_2)"),
         "{root}"
     );
     assert!(
-        root.contains("Resistor(name=\"R2\", package=\"0603\", value=\"1k\", P1=a_b_2, P2=R2_2)"),
+        root.contains(
+            "Resistor(name=\"R2\", package=\"0603\", value=\"1kOhm\", P1=a_b_2, P2=R2_2)"
+        ),
         "{root}"
     );
 }
@@ -401,7 +404,7 @@ fn a_net_is_declared_where_it_is_shared_and_passed_down_through_io() {
     scratch.write(
         "inner.star",
         "\"\"\"A divider half.\"\"\"\nload(\"@pf/board.star\", \"Resistor\")\n\
-         top = io(Net)\nbottom = io(Net)\nResistor(\"R1\", value = \"10k\", p1 = top, p2 = bottom)\n",
+         top = io(Net)\nbottom = io(Net)\nResistor(\"R1\", value = kohm(10), p1 = top, p2 = bottom)\n",
     );
     scratch.write(
         "outer.star",

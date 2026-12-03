@@ -1456,3 +1456,96 @@ fn the_evaluation_keeps_the_order_the_sheets_made_things_in() {
     assert!(at("plant/Z1") < at("plant/A1"), "{order:?}");
     assert!(at("plant/net:zeta") < at("plant/net:alpha"), "{order:?}");
 }
+
+#[test]
+fn a_board_part_takes_values_and_a_wrong_one_stops_at_the_sheet_line() {
+    let head = "load(\"@pf/board.star\", \"Resistor\", \"TestPoint\", \"RoundPad\", \"CHIP_0603\", \"X7R\")\n";
+    let project = Project::new(&[(
+        "plant.star",
+        &format!(
+            "{head}r1 = Resistor(\"R1\", value = kohm(14.7), tolerance = percent(1), package = CHIP_0603)\n\
+             tp1 = TestPoint(\"TP1\", shape = RoundPad(mm(1.5)))\n"
+        ),
+    )]);
+    let design = project.design();
+    let r1 = design.instance("plant/R1").unwrap();
+    // The design records the values as written, a choice as its text.
+    assert_eq!(r1.attributes["value"], json!({"value": 14.7, "unit": "kΩ"}));
+    assert_eq!(r1.attributes["tolerance"], json!({"value": 1, "unit": "%"}));
+    assert_eq!(r1.attributes["package"], "0603");
+    assert_eq!(
+        r1.aspects["part"],
+        json!({"kind": "resistor", "value": {"value": 14.7, "unit": "kΩ"},
+               "tolerance": {"value": 1, "unit": "%"}, "package": "0603"})
+    );
+    // Zener takes the tolerance in the value's own argument.
+    assert_eq!(
+        r1.aspects["footprint"]["generic"]["args"],
+        json!({"value": {"value": 14.7, "unit": "kΩ", "tolerance": {"value": 1, "unit": "%"}},
+               "package": "0603"})
+    );
+    assert_eq!(
+        design.instance("plant/TP1").unwrap().aspects["footprint"]["generic"]["args"],
+        json!({"variant": {"shape": "round pad", "diameter": {"value": 1.5, "unit": "mm"}}})
+    );
+
+    // A wrong value stops the build at the line that gives it.
+    for (line, said) in [
+        (
+            "Resistor(\"R1\", value = kohm(1), package = X7R)",
+            "attribute package is not allowed; it takes 0201, 0402, 0603, 0805, 1206, 1210, 2010, 2512, got X7R",
+        ),
+        (
+            "Resistor(\"R1\", value = kohm(1), package = \"0603\")",
+            "attribute package expects one of 0201, 0402",
+        ),
+        ("Resistor(\"R1\", value = nF(1))", "attribute value expects a quantity in mΩ or Ω or kΩ or MΩ; got 1 nF"),
+        ("Resistor(\"R1\", value = kohm(1), tolerance = V(1))", "attribute tolerance expects a quantity in %"),
+        ("Resistor(\"R1\", value = kohm(1), package = CHIP_0604)", "CHIP_0604"),
+        ("TestPoint(\"TP1\", shape = RoundPad(mm(1.2)))", "round pad: Zener offers a diameter of 1.0, 1.5, 2.0, 2.5, 3.0, 4.0 mm; got 1.2"),
+        ("TestPoint(\"TP1\", shape = RoundPad(mm(1.5), drill = mm(1)))", "a 1.5 mm pad through the board has a 0.7 mm drill"),
+    ] {
+        project.write("plant.star", &format!("{head}\n{line}\n"));
+        let error = project.fails(said);
+        assert!(error.diagnostic.at.contains("plant.star:3"), "{line}: {error}");
+    }
+}
+
+#[test]
+fn a_bought_part_is_a_generic_with_its_values_and_its_part_number_stated_once() {
+    let project = Project::new(&[(
+        "plant.star",
+        "load(\"@pf/board.star\", \"Bought\", \"Tvs\", \"Rectifier\", \"DO_214AA\", \"CHIP_0603\")\n\
+         SMBJ36A = Bought(Tvs, \"x.SMBJ36A\", part = Part(manufacturer = \"Bourns\", mpn = \"SMBJ36A\"),\n    \
+         package = DO_214AA, reverse_standoff_voltage = V(36), peak_pulse_power = W(600))\n\
+         gnd = Net()\nbus = Net()\nSMBJ36A(\"D1\", a = gnd, k = bus)\n",
+    )]);
+    let design = project.design();
+    let d1 = design.instance("plant/D1").unwrap();
+    assert_eq!(
+        d1.aspects["footprint"]["generic"]["args"],
+        json!({"direction": "Unidirectional", "manufacturer": "Bourns", "mpn": "SMBJ36A", "package": "DO-214AA",
+               "peak_pulse_power": {"value": 600, "unit": "W"},
+               "reverse_standoff_voltage": {"value": 36, "unit": "V"}})
+    );
+    assert_eq!(
+        d1.aspects["part"],
+        json!({"kind": "TVS diode", "direction": "unidirectional", "manufacturer": "Bourns", "mpn": "SMBJ36A",
+               "package": "DO-214AA", "reverse_standoff_voltage": {"value": 36, "unit": "V"}})
+    );
+    // The library's values are checked as a sheet's are.
+    for (bought, said) in [
+        ("Bought(Tvs, \"x.T\", part = Part(manufacturer = \"M\", mpn = \"T\"), package = CHIP_0603)", "package is not allowed for pf.Tvs"),
+        ("Bought(Tvs, \"x.T\", part = Part(manufacturer = \"M\", mpn = \"T\"), peak_pulse_power = V(600))", "attribute default does not match power"),
+        ("Bought(Rectifier, \"x.D\", part = Part(manufacturer = \"M\", mpn = \"D\"), package = DO_214AA)", "a pf.Rectifier states its reverse_voltage"),
+        ("Bought(Tvs, \"x.T\", part = Part(kind = \"tvs\"))", "names its manufacturer and part number"),
+        ("Bought(Tvs, \"x.T\", part = Part(manufacturer = \"M\", mpn = \"T\"), mpn = \"U\")", "pf.Tvs takes no mpn"),
+    ] {
+        project.write(
+            "plant.star",
+            &format!("load(\"@pf/board.star\", \"Bought\", \"Tvs\", \"Rectifier\", \"DO_214AA\", \"CHIP_0603\")\n{bought}\n"),
+        );
+        let error = project.fails(said);
+        assert!(error.diagnostic.at.contains("plant.star:2"), "{bought}: {error}");
+    }
+}

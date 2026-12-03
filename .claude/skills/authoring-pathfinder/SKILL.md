@@ -69,6 +69,21 @@ Refer to a part, a port or a net by its value: `p1 = x1_p1.bridge`,
 `Row(x0_l, x0_n, x0_pe)`. A string that names something defined elsewhere is
 a gap in the authoring API; say so instead of working around it.
 
+The same holds for what a part is. A quantity is written in the unit an
+engineer says it in, and a tolerance is its own value; a choice a library
+offers is a name it exports; a manufacturer's part is a type of a library,
+called by its part number, and a sheet never states an mpn:
+
+```python
+r1 = Resistor("R1", value = kohm(14.7), tolerance = percent(1), package = CHIP_0603, p1 = ilim1, p2 = ground)
+tp1 = TestPoint("TP1", shape = RoundPad(mm(1.5)), p1 = bus)
+d1 = SMBJ36A("D1", a = gnd, k = fused)
+```
+
+A string in a sheet is a name being given, a purpose, a tag or a
+docstring; `a_sheet_names_nothing_in_a_string` holds `examples/methalox` and
+`examples/explicit-panel` to it.
+
 **Why:** a value is checked where it is written and the error points at the
 sheet line; a string fails late or not at all.
 **From:** `CLAUDE.md`.

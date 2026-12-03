@@ -591,3 +591,62 @@ fn file_evaluation_and_missing_file_errors_are_supported() {
     let error = evaluate(&fixtures.join("missing.star")).unwrap_err();
     assert!(error.diagnostic.message.contains("cannot read source"));
 }
+
+#[test]
+fn a_quantity_is_recorded_in_the_unit_it_was_written_in() {
+    let graph = build(
+        r#"
+Component("Q", attributes = {
+    "r": kohm(14.7), "m": Mohm(1), "c": uF(2.2), "l": uH(4.7), "v": V(3.3), "i": mA(20),
+    "p": W(600), "f": MHz(16), "t": percent(0.1), "same": kohm(1) == ohm(1000), "kind": ohm.kind,
+})
+"#,
+    );
+    let q = &graph.instance("plant/Q").unwrap().attributes;
+    for (key, value, unit) in [
+        ("r", json!(14.7), "kΩ"),
+        ("m", json!(1), "MΩ"),
+        ("c", json!(2.2), "µF"),
+        ("l", json!(4.7), "µH"),
+        ("v", json!(3.3), "V"),
+        ("i", json!(20), "mA"),
+        ("p", json!(600), "W"),
+        ("f", json!(16), "MHz"),
+        ("t", json!(0.1), "%"),
+    ] {
+        assert_eq!(q[key], json!({"value": value, "unit": unit}), "{key}");
+    }
+    // Never converted: a kilohm is not a thousand ohms here.
+    assert_eq!(q["same"], false);
+    assert_eq!(q["kind"], "resistance");
+    fails("x = kohm('1')", "kohm expects a finite number");
+    fails("x = nF(1, 2)", "nF takes one number");
+}
+
+#[test]
+fn a_unit_as_a_type_takes_every_quantity_of_its_kind_and_nothing_else() {
+    let sheet = |value: &str| {
+        format!(
+            "load(\"@pf/components.star\", \"Attribute\", \"ComponentType\")\n\
+             R = ComponentType(\"t.R\", pins = [\"1\"], attributes = {{\"value\": Attribute(ohm, required = True)}})\n\
+             R(\"R1\", value = {value})\n"
+        )
+    };
+    let graph = build(&sheet("Mohm(1)"));
+    assert_eq!(
+        graph.instance("plant/R1").unwrap().attributes["value"],
+        json!({"value": 1, "unit": "MΩ"})
+    );
+    let at = fails(
+        &sheet("nF(100)"),
+        "attribute value expects a quantity in mΩ or Ω or kΩ or MΩ; got 100 nF",
+    );
+    assert!(at.contains("plant.star:3"), "{at}");
+    fails(&sheet("\"1k\""), "attribute value expects a quantity in");
+    // A config takes the kind too.
+    let config = |value: &str| {
+        format!("\"\"\"A cell.\"\"\"\nv = config(\"v\", V, default = {value})\nComponent(\"X\", attributes = {{\"v\": v}})\n")
+    };
+    build(&config("mV(3300)"));
+    fails(&config("mA(20)"), "config \"v\" expects voltage");
+}

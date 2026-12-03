@@ -207,13 +207,10 @@ fn config_matches(ty: &TypeSpec, value: Value) -> bool {
         TypeSpec::Scalar(name) if name == "Interface" => {
             value.downcast_ref::<InterfaceValue>().is_some()
         }
-        TypeSpec::Scalar(name) if matches!(name.as_str(), "mm" | "mm2" | "awg" | "bar" | "DN") => {
-            let Ok(json) = globals::metadata(value, 0, false) else {
-                return false;
-            };
-            json.get("unit").and_then(|v| v.as_str())
-                == Some(if name == "awg" { "AWG" } else { name.as_str() })
-                && json.get("value").is_some_and(|v| v.is_number())
+        TypeSpec::Scalar(name) if crate::units::named(name).is_some() => {
+            let kind = crate::units::named(name).map_or("", |unit| unit.kind);
+            globals::metadata(value, 0, false)
+                .is_ok_and(|json| crate::units::is_quantity_of(&json, kind))
         }
         TypeSpec::Scalar(name) => value.get_type() == name,
         _ => IoValue::from_value(value).is_ok_and(|value| ty.matches_io(&value)),

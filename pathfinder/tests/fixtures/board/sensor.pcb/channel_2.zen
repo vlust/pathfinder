@@ -8,5 +8,5 @@ gnd = io(Net)
 
 lit = Net("lit")
 
-Resistor(name="R1", package="0402", value="1k", P1=drive, P2=lit)
+Resistor(name="R1", package="0402", value="1kOhm", P1=drive, P2=lit)
 Led(name="D1", color="red", package="0603", A=lit, K=gnd)

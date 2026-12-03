@@ -1342,6 +1342,18 @@ test('a conductor is drawn as a line, and a terminal between two of them is a pl
   assert.equal(view.edges.length,2,'and no net is drawn where a conductor builds it');
 });
 
+test('a generic part\'s quantities read as they are written, and one value is one row',()=>{
+  const part={kind:'resistor',package:'0603',value:{value:14.7,unit:'kΩ'},tolerance:{value:1,unit:'%'}};
+  assert.deepEqual(PFBom.fields(part),[['kind','resistor'],['package','0603'],['tolerance','1 %'],['value','14.7 kΩ']]);
+  const idx=PF.index(written({root:'b',instances:[{path:'b',kind:'module',aspects:{assembly:{kind:'board'}}},
+    {path:'b/R1',parent:'b',kind:'component',aspects:{part},attributes:{}},
+    {path:'b/R2',parent:'b',kind:'component',aspects:{part:{...part,value:{value:14.7,unit:'kΩ'}}},attributes:{}}],
+    ports:[],nets:[]}));
+  const data=PFBom.report(idx,null,'b');
+  assert.equal(data.rows.length,1,'two parts of one value are one row');
+  assert.equal(data.rows[0].current.quantity,2);
+});
+
 test('mounting hardware is billed where its layout places it, and a ferrule says where it ends up',()=>{
   const rail={kind:'din-rail',mpn:'0801733'}, bracket={kind:'end-bracket',mpn:'3022218'}, ferrule={kind:'ferrule',spec:'0.5 mm2'};
   const idx=PF.index(written({
