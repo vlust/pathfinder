@@ -326,6 +326,83 @@ fn copper_between_two_nodes_is_a_short() {
     assert!(finding.subjects.contains(&"plant/N1/net:GND".to_owned()));
 }
 
+/// The methalox flight computer: its return nets meet at a net tie, four
+/// pads the sheet says are one node, each on its own net of the board.
+fn flight_computer() -> Built {
+    let sheet = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/methalox/plant.star");
+    pf_build::load(&sheet, Default::default(), &[]).unwrap()
+}
+
+#[test]
+fn a_net_tie_is_one_node_on_several_nets_joined_by_its_own_copper() {
+    let built = flight_computer();
+    let tie = footprint(board(&built), "NT1");
+    let nets: Vec<&str> = (tie.pads.iter())
+        .map(|p| p.net.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        nets,
+        [
+            "power_bus_n",
+            "lox_valve_ret",
+            "ch4_valve_ret",
+            "power_coil_ret"
+        ]
+    );
+    let node = tie.pads[0].node.as_ref().unwrap();
+    assert!(tie.pads.iter().all(|p| p.node.as_ref() == Some(node)));
+    for check in pf_board::check::CHECKS {
+        let outcomes: Vec<Outcome> = found(&built, check).into_iter().map(|f| f.0).collect();
+        let expected: &[Outcome] = if check == "board-layout" {
+            &[]
+        } else {
+            &[Outcome::Pass]
+        };
+        assert_eq!(outcomes, expected, "{check}");
+    }
+
+    // Without the tie's copper its pads are four pieces of one node.
+    let cut = edited(&built, |text| {
+        in_footprint(
+            text,
+            "NT1",
+            "(fill yes)\n\t\t\t(layer \"F.Cu\")",
+            "(fill yes)\n\t\t\t(layer \"F.Fab\")",
+        )
+    })
+    .unwrap();
+    let [(outcome, message)] = found(&cut, "board-routing").try_into().unwrap();
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(
+        message.contains("is in 4 pieces of copper") && message.contains("NT1:1 to NT1:2"),
+        "{message}"
+    );
+
+    // A pad of the tie on another pad's net is one net where the sheet has
+    // two, though both are the same node.
+    let merged = edited(&built, |text| {
+        in_footprint(
+            text,
+            "NT1",
+            "(net \"lox_valve_ret\")",
+            "(net \"power_bus_n\")",
+        )
+    })
+    .unwrap();
+    let messages: Vec<String> = (found(&merged, "board-netlist").into_iter())
+        .map(|(outcome, message)| {
+            assert_eq!(outcome, Outcome::Fail);
+            message
+        })
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("net power_bus_n joins ") && m.contains("NT1:2 (")),
+        "{messages:?}"
+    );
+}
+
 #[test]
 fn a_part_off_the_board_an_open_edge_and_no_edge_are_each_said() {
     let built = built();
