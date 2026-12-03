@@ -11,6 +11,8 @@ const SCHEMATIC: &str = include_str!("../../../viewer/schematic.js");
 const LOOM: &str = include_str!("../../../viewer/loom.js");
 const LAYOUT: &str = include_str!("../../../viewer/layout.js");
 const PANEL: &str = include_str!("../../../viewer/panel.js");
+const BOARD: &str = include_str!("../../../viewer/board.js");
+const SCENE: &str = include_str!("../../../viewer/scene.js");
 const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
 const SOURCE: &str = include_str!("../../../viewer/source.js");
@@ -129,6 +131,8 @@ pub fn render_html_against(
         ("__PF_SCHEMATIC_JS__", SCHEMATIC),
         ("__PF_LOOM_JS__", LOOM),
         ("__PF_PANEL_JS__", PANEL),
+        ("__PF_BOARD_JS__", BOARD),
+        ("__PF_SCENE_JS__", SCENE),
         ("__PF_LAYOUT_JS__", LAYOUT),
         ("__PF_BOM_JS__", BOM),
         ("__PF_SOURCE_JS__", SOURCE),

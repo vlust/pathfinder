@@ -17,6 +17,49 @@ function written({root='p',instances=[],ports=[],nets=[],connections=[],types={}
     ports,nets,connections,types,
     derived:{nodes:[],boundaries:[],conductors:[],mates:[],findings:[],...derived}};
 }
+// A board as pf-board reads one back, written by hand: four copper layers,
+// a pad of each part on the front, a track between them on the front and
+// one on the back, a via, an inner plane poured across the board, and a
+// part on the back. Every pad, net and footprint names the node or the
+// instance it is, as the reader resolves them.
+const square=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
+const pad=(number,at,node,port,{layers=['F.Cu','F.Mask'],size=[1,1],shape='rect',net=null}={})=>
+  ({number,kind:'smd',shape,at,rotation:0,size,layers,plated:false,...(net?{net}:{}),port,node});
+const BOARD={assembly:'b',file:'b.pcb/layout/b.kicad_pcb',thickness:1.6,
+  layers:[['F.Cu','copper','front'],['In1.Cu','copper','inner'],['In2.Cu','copper','inner'],['B.Cu','copper','back'],
+    ['F.SilkS','silkscreen','front'],['B.SilkS','silkscreen','back'],['F.Fab','fabrication','front'],['B.Fab','fabrication','back'],
+    ['F.CrtYd','courtyard','front'],['B.CrtYd','courtyard','back'],['Edge.Cuts','edge','none']].map(([name,kind,side])=>({name,kind,side})),
+  copper:['F.Cu','In1.Cu','In2.Cu','B.Cu'],
+  outline:[{points:square(0,0,40,30),hole:false}],
+  footprints:[
+    {reference:'R7',value:'1k',library:'lib:R_0603',instance:'b/S/R1',at:[10,10],rotation:0,side:'front',graphics:[
+      {layer:'F.Fab',width:.1,fill:false,shape:'polygon',points:square(9,9.5,11,10.5)},
+      {layer:'F.SilkS',width:.12,fill:false,shape:'text',text:'R7',at:[10,8],rotation:180,height:1,width:1,horizontal:'left',vertical:'center'}],
+    pads:[pad('1',[9.2,10],'node:b/net:A','b/S/R1:1',{net:'A'}),pad('2',[10.8,10],'node:b/net:B','b/S/R1:2',{net:'B'})]},
+    {reference:'D3',value:'red',library:'lib:LED',instance:'b/D1',at:[20,10],rotation:90,side:'front',graphics:[],
+    pads:[pad('1',[20,9.2],'node:b/net:B','b/D1:1',{net:'B'}),pad('2',[20,10.8],'node:b/net:GND','b/D1:2',{net:'GND'})]},
+    {reference:'C2',value:'1u',library:'lib:C',instance:'b/C1',at:[30,20],rotation:0,side:'back',graphics:[],
+    pads:[pad('1',[29.2,20],'node:b/net:B','b/C1:1',{net:'B',layers:['B.Cu','B.Mask']}),pad('2',[30.8,20],'node:b/net:GND','b/C1:2',{net:'GND',layers:['B.Cu','B.Mask']})]},
+    {reference:'LOGO1',value:'',library:'lib:logo',at:[35,25],rotation:0,side:'front',graphics:[],pads:[]}],
+  tracks:[{layer:'F.Cu',width:.25,net:'B',shape:'line',start:[10.8,10],end:[20,9.2]},
+    {layer:'B.Cu',width:.25,net:'B',shape:'line',start:[25,15],end:[29.2,20]}],
+  vias:[{at:[25,15],diameter:.6,drill:.3,layers:['F.Cu','B.Cu'],kind:'through',net:'B'}],
+  zones:[{net:'GND',layers:['In1.Cu'],outline:[square(1,1,39,29)],fills:[{layer:'In1.Cu',points:square(1,1,39,29)}]},
+    {layers:['F.Cu'],outline:[square(36,1,39,4)],fills:[],keepout:true}],
+  graphics:[],
+  nets:[{name:'A',node:'node:b/net:A'},{name:'B',node:'node:b/net:B'},{name:'GND',node:'node:b/net:GND'}]};
+// The inverse of a 4 by 4 matrix, column-major, by its cofactors.
+function invertOf(m) {
+  const a=(r,c)=>m[c*4+r], out=new Array(16);
+  const minor=(r,c)=>{
+    const rows=[0,1,2,3].filter(i=>i!==r), cols=[0,1,2,3].filter(i=>i!==c), e=(i,j)=>a(rows[i],cols[j]);
+    return e(0,0)*(e(1,1)*e(2,2)-e(1,2)*e(2,1))-e(0,1)*(e(1,0)*e(2,2)-e(1,2)*e(2,0))+e(0,2)*(e(1,0)*e(2,1)-e(1,1)*e(2,0));
+  };
+  let det=0;
+  for (let c=0;c<4;c++) det+=a(0,c)*minor(0,c)*((c%2)?-1:1);
+  for (let r=0;r<4;r++) for (let c=0;c<4;c++) out[r*4+c]=minor(r,c)*(((r+c)%2)?-1:1)/det;
+  return out;
+}
 // A connection as a sheet states it: the net it builds, an end on a port
 // at each side, and what builds it. With no derived record, each port end
 // lands on its port.
@@ -33,7 +76,7 @@ test('opening a leaf preserves its own component and ports through domain filter
   assert.equal(PF.stable(design), before);
 });
 
-test('Layout draws a cabinet panel, an empty one, and says when a board has no geometry',()=>{
+test('Layout draws a cabinet panel, an empty one, and a board, laid out or not yet',()=>{
   const context = {PFUI:{localName: path => path.split('/').at(-1)}, PF, ELK, module:{exports:{}}};
   runInNewContext(readFileSync(new URL('./layout.js',import.meta.url),'utf8'),context);
   const {capability} = context.module.exports;
@@ -52,10 +95,20 @@ test('Layout draws a cabinet panel, an empty one, and says when a board has no g
   assert.equal(result.arranged.assembly,'p');
   graph.instances.splice(1);graph.derived.arrangements[0].placed={};delete graph.derived.arrangements[0].unplaced;
   assert.equal(choose().availability,'ready','explicit empty data is still available');
+  // A board nobody has laid out is still a board: the view is offered and
+  // says so. Once the build read its layout, that is what is drawn.
   graph.instances[0].aspects.assembly.kind='board';graph.derived.arrangements=[];
   result=choose();
+  assert.equal(result.provider,'board');
   assert.equal(result.availability,'unavailable');
-  assert.match(result.reason,/Board layout not available/);
+  assert.equal(result.board,undefined);
+  graph.derived.boards=[{...BOARD,assembly:'p'}];
+  result=choose();
+  assert.equal(result.provider,'board');
+  assert.equal(result.board.assembly,'p');
+  assert.equal(result.availability,'ready');
+  graph.derived.boards[0].ratsnest=[{node:'node:p/net:A',ports:['p/X:1','p/M:1'],from:[0,0],to:[1,1]}];
+  assert.equal(choose().availability,'partial','a connection left to route is a layout not finished');
 });
 
 test('crossings mark authored joins with dots and leave every other crossing plain',()=>{
@@ -1388,4 +1441,147 @@ test('each domain names its things from the one table, and a domain it does not 
   // the general words.
   assert.deepEqual(PF.words('thermal'),{name:'Thermal',port:'port',net:'net',built:null});
   assert.equal(PF.words('__proto__').port,'port','no inherited property is a word');
+});
+
+test('a board is read by geometry: the copper nearest the side being read, else the part',()=>{
+  const PFBoard=require('./board.js');
+  const model=PFBoard.prepare(BOARD);
+  const front={shown:PFBoard.defaults(BOARD),side:'front'};
+  // The inner plane waits to be asked for; the outer copper, the parts'
+  // drawing, their names and the ratsnest are shown.
+  assert.deepEqual([...front.shown].sort(),['B.Cu','F.Cu','fabrication','names','ratsnest']);
+  // A pad is the port it is and the node its port is on.
+  let found=PFBoard.hit(model,[9.2,10],front);
+  assert.equal(found.kind,'pad');
+  assert.equal(found.port,'b/S/R1:1');
+  assert.equal(found.node,'node:b/net:A');
+  assert.equal(found.instance,'b/S/R1');
+  // A thin track is pointed at within the tolerance, by the node its net is.
+  assert.equal(PFBoard.hit(model,[15.4,10.2],front),null,'0.25 mm wide is missed from half a millimetre off');
+  found=PFBoard.hit(model,[15.4,10.2],{...front,tolerance:.5});
+  assert.deepEqual([found.kind,found.layer,found.node],['track','F.Cu','node:b/net:B']);
+  assert.equal(PFBoard.hit(model,[25,15],front).kind,'via');
+  // The back's copper, read from the back.
+  found=PFBoard.hit(model,[27,17.5],{...front,side:'back',tolerance:.2});
+  assert.deepEqual([found.kind,found.layer],['track','B.Cu']);
+  // A plane is copper only where it is shown; under a pad, the pad is what
+  // is pointed at.
+  assert.equal(PFBoard.hit(model,[5,25],front),null);
+  const planes={...front,shown:new Set([...front.shown,'In1.Cu'])};
+  assert.deepEqual(PFBoard.hit(model,[5,25],planes).node,'node:b/net:GND');
+  assert.equal(PFBoard.hit(model,[9.2,10],planes).kind,'pad');
+  // Inside a part's box and on no copper, the part.
+  found=PFBoard.hit(model,[10,10.4],front);
+  assert.deepEqual([found.kind,found.instance],['part','b/S/R1']);
+  // A part is named by its path below the board, never by KiCad's reference.
+  assert.deepEqual(model.parts.map(part=>part.name),['S/R1','D1','C1',null]);
+  // Hiding a layer hides its copper from the pointer too.
+  assert.equal(PFBoard.hit(model,[25,15],{...front,shown:new Set(['names'])}),null);
+});
+
+test('a board marks what is selected, turns over, and keeps its text upright',()=>{
+  const PFBoard=require('./board.js');
+  // Selecting a module marks every part in it, a part marks itself, and
+  // the board itself marks none: it is the sheet being read.
+  assert.deepEqual([...PFBoard.selectedParts(BOARD,{kind:'instances',id:'b/S'})],[0]);
+  assert.deepEqual([...PFBoard.selectedParts(BOARD,{kind:'instances',id:'b/D1'})],[1]);
+  assert.deepEqual([...PFBoard.selectedParts(BOARD,{kind:'instances',id:'b'})],[]);
+  const ports={ports:new Map([['b/C1:2',{instance:'b/C1'}]])};
+  assert.deepEqual([...PFBoard.selectedParts(BOARD,{kind:'ports',id:'b/C1:2'},ports)],[2]);
+  // Copper is drawn from the far side in: from the back, the front is far.
+  assert.deepEqual(PFBoard.stack(BOARD,'front'),['B.Cu','In2.Cu','In1.Cu','F.Cu']);
+  assert.deepEqual(PFBoard.stack(BOARD,'back'),['F.Cu','In1.Cu','In2.Cu','B.Cu']);
+  assert.deepEqual(PFBoard.copperRole(BOARD,'In2.Cu'),{role:'inner',inner:1});
+  // Text turned past a quarter is turned half round, its alignment swapped.
+  const text=BOARD.footprints[0].graphics[1];
+  assert.deepEqual(PFBoard.readable(text),{...text,rotation:360,horizontal:'right'});
+  assert.equal(PFBoard.readable({...text,rotation:90}).rotation,90);
+  // Mirrored text is upright as it is read, from the back.
+  assert.equal(PFBoard.readable({...text,rotation:270,mirror:true}).rotation,270);
+  // An arc is followed through its middle point, either way round.
+  const arc=PFBoard.arcPoints({start:[1,0],mid:[0,1],end:[-1,0],centre:[0,0],radius:1});
+  assert.ok(arc.some(([x,y])=>Math.abs(x)<1e-9&&Math.abs(y-1)<1e-9),'through the mid point');
+  assert.ok(PFBoard.arcPoints({start:[1,0],mid:[0,-1],end:[-1,0],centre:[0,0],radius:1}).every(([,y])=>y<=1e-9));
+  // What is under the pointer, in words: the node first.
+  const said=PFBoard.describe(PFBoard.hit(PFBoard.prepare(BOARD),[9.2,10],{shown:PFBoard.defaults(BOARD)}),
+    {netLabel:net=>`net ${net}`,nodeNet:node=>node.replace('node:',''),portName:port=>port.split(':')[1]});
+  assert.deepEqual(said,{title:'net b/net:A',lines:['S/R1 · 1','F.Cu']});
+});
+
+test('a followed node is the node of a net the shell highlights, and a node is followed by its own net',()=>{
+  const idx=PF.index(written({instances:[{path:'p',kind:'module'}],
+    nets:[{id:'p/net:A',name:'A',owner:'p',ports:[]},{id:'p/S/net:a',name:'a',owner:'p/S',ports:[]}],
+    derived:{nodes:[{id:'node:p/net:A',domain:'electrical',nets:['p/S/net:a','p/net:A'],ports:[]}]}}));
+  assert.deepEqual([...PF.followedNodes(idx,{nets:new Set(['p/S/net:a'])})],['node:p/net:A']);
+  assert.equal(PF.netOfNode(idx,'node:p/net:A'),'p/net:A','its own net, not merely its first');
+  assert.equal(PF.netOfNode(idx,'node:p/net:missing'),null);
+  assert.deepEqual([...idx.boards.keys()],[]);
+});
+
+test('the 3D camera fits the scene, looks down from the top and turns the board over for the bottom',()=>{
+  const PFScene=require('./scene.js');
+  const bounds=[[0,-30,-1.6],[40,0,5]];
+  const near=(a,b)=>a.every((value,i)=>Math.abs(value-b[i])<1e-9);
+  // From the top, the camera is over the board, the board's top edge up
+  // the screen, as the Layout draws it from the front.
+  const top=PFScene.fitCamera(bounds,1.5,PFScene.PRESETS.top), seen=PFScene.camera(top);
+  assert.ok(near(PFScene.camera(top).forward,[0,0,-1]));
+  assert.ok(near(seen.up,[0,1,0]));
+  assert.ok(near(seen.right,[1,0,0]));
+  // From the bottom it is turned over about the up-down axis: right is
+  // left, as the Layout draws the back.
+  const bottom=PFScene.camera(PFScene.fitCamera(bounds,1.5,PFScene.PRESETS.bottom));
+  assert.ok(near(bottom.forward,[0,0,1]));
+  assert.ok(near(bottom.up,[0,1,0]));
+  assert.ok(near(bottom.right,[-1,0,0]));
+  // The middle of the scene is in the middle of the screen, inside the view.
+  const matrix=PFScene.viewProjection(top,1.5,25);
+  const middle=PFScene.transformPoint(matrix,top.target);
+  assert.ok(Math.abs(middle[0])<1e-9&&Math.abs(middle[1])<1e-9);
+  for (const corner of [[0,-30,0],[40,0,0]]) {
+    const [x,y,z]=PFScene.transformPoint(matrix,corner);
+    assert.ok(Math.abs(x)<=1&&Math.abs(y)<=1&&z>-1&&z<1,'every corner is in view');
+  }
+  // Zooming about a point keeps that point where it is.
+  const zoomed=PFScene.zoom(top,.5,.4,-.2,1.5);
+  const at=PFScene.transformPoint(matrix,PFScene.transformPoint(invertOf(matrix),[.4,-.2,middle[2]]));
+  assert.ok(Math.abs(at[0]-.4)<1e-6);
+  const before=PFScene.transformPoint(invertOf(PFScene.viewProjection(top,1.5,25)),[.4,-.2,middle[2]]);
+  const after=PFScene.transformPoint(PFScene.viewProjection(zoomed,1.5,25),before);
+  assert.ok(Math.abs(after[0]-.4)<1e-6&&Math.abs(after[1]+.2)<1e-6,'the point under the pointer stays under it');
+  // A turn never passes over the top.
+  assert.equal(PFScene.orbit(top,0,1000).pitch,Math.PI/2);
+});
+
+test('the 3D scene decodes what the build writes, picks by colour, and lights the trace',()=>{
+  const PFScene=require('./scene.js');
+  const floats=Buffer.from(new Float32Array([1.5,-2,3]).buffer).toString('base64');
+  assert.deepEqual([...PFScene.decode(floats,Float32Array)],[1.5,-2,3]);
+  assert.deepEqual([...PFScene.decode(Buffer.from(new Uint32Array([7,70000]).buffer).toString('base64'),Uint32Array)],[7,70000]);
+  for (const id of [1,255,256,70000]) {
+    const [r,g,b]=PFScene.idColour(id).map(value=>Math.round(value*255));
+    assert.equal(PFScene.idOf(r,g,b),id);
+  }
+  const scene={items:[{kind:'body'},{kind:'copper',node:'node:A'},{kind:'copper',node:'node:B'},
+    {kind:'part',instance:'b/S/R1'},{kind:'part',instance:'b/D1'}]};
+  // At rest nothing steps back, and the selected part is marked; selecting
+  // a module marks every part in it.
+  let looks=PFScene.looks(scene,{selected:'b/S',within:PF.within});
+  assert.deepEqual(looks.map(one=>[one.lit,one.marked,one.back]),
+    [[false,false,0],[false,false,0],[false,false,0],[false,true,0],[false,false,0]]);
+  // Following a node lights its copper and steps the rest back.
+  looks=PFScene.looks(scene,{followed:new Set(['node:A']),selected:'b/D1',within:PF.within});
+  assert.deepEqual(looks.map(one=>one.lit),[false,true,false,false,false]);
+  assert.equal(looks[1].back,0);
+  assert.ok(looks[2].back>looks[4].back&&looks[4].back>0,'the selected part steps back less');
+  // A cube's line drawing is its twelve edges, whatever its faces' diagonals.
+  const corner=i=>[i&1,(i>>1)&1,(i>>2)&1];
+  const faces=[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]];
+  const positions=[],indices=[];
+  for (const face of faces) {
+    const base=positions.length/3;
+    for (const i of face) positions.push(...corner(i));
+    indices.push(base,base+1,base+2,base,base+2,base+3);
+  }
+  assert.equal(PFScene.featureEdges(new Float32Array(positions),new Uint32Array(indices)).length/6,12);
 });

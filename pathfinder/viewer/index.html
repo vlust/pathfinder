@@ -761,6 +761,106 @@
     #canvas[data-following] > g:not(.on-trace):not(defs) { opacity:var(--faded); transition:opacity .18s; }
     #canvas[data-following] > g:not(.on-trace) .edge-hit,
     #canvas[data-following] > g:not(.on-trace) .carrier-hit { cursor:pointer; }
+    /* THE BOARD. Copper is drawn in its layer's ink: the front warm, the
+       back cool, the inner layers in two quiet tints of their own. None is
+       white, which is selection, or lime, which is the trace. A pour is a
+       wash of its layer's ink, so tracks and pads read over it, and the
+       side turned away shows through, stepped back. Lines that are a
+       drawing's and not the board's are hairlines at every zoom. */
+    :root { --board:#111214; --cu-front:#c8915c; --cu-back:#6d8fd6; --cu-in1:#a987cf; --cu-in2:#6dab98; --cu-via:#a9adb4;
+      --silk:#d2d4d8; --fab:#8d929a; --crtyd:#62666d; }
+    :root[data-theme=light] { --board:#f3f4ee; --cu-front:#a3561b; --cu-back:#2b59c0; --cu-in1:#7d47ab; --cu-in2:#2f7a66; --cu-via:#5f646b;
+      --silk:#23271f; --fab:#5b6157; --crtyd:#9aa093; }
+    #canvas .board-body { fill:var(--board); }
+    #canvas .board-edge { fill:none; stroke:var(--frame); stroke-width:1; vector-effect:non-scaling-stroke; }
+    .board-cu { --cu:var(--cu-front); }
+    .board-cu.back { --cu:var(--cu-back); }
+    .board-cu.inner-0 { --cu:var(--cu-in1); }
+    .board-cu.inner-1 { --cu:var(--cu-in2); }
+    .board-cu.far { opacity:.4; }
+    .board-cu .fill { fill:var(--cu); fill-opacity:.13; }
+    .board-cu .track { fill:none; stroke:var(--cu); stroke-linecap:round; stroke-linejoin:round; }
+    .board-cu .pad { fill:var(--cu); }
+    .board-vias .via { fill:var(--cu-via); }
+    .board-hole { fill:var(--paper); }
+    /* The trace: the followed node's copper in lime, from either side, and
+       every other piece of copper stepped back. */
+    #canvas[data-following] > g.board-sheet.board-sheet { opacity:1; }
+    #canvas[data-following] .board-cu.far { opacity:1; }
+    #canvas[data-following] :is(.board-cu .track,.board-cu .pad,.board-cu .fill,.board-vias .via):not(.on-trace) { opacity:var(--faded); }
+    #canvas[data-following] .board-cu.far :is(.track,.pad,.fill):not(.on-trace) { opacity:calc(var(--faded) * .6); }
+    .board-cu .track.on-trace { stroke:var(--run); }
+    .board-cu .pad.on-trace,.board-vias .via.on-trace { fill:var(--run); }
+    .board-cu .fill.on-trace { fill:var(--run); fill-opacity:.28; }
+    .board-silk .stroke { fill:none; stroke:var(--silk); stroke-linecap:round; stroke-linejoin:round; }
+    .board-silk .solid,.board-text { fill:var(--silk); }
+    .board-text { font-family:var(--mono); font-weight:500; }
+    .board-fab .stroke { fill:none; stroke:var(--fab); }
+    .board-fab .solid { fill:var(--fab); fill-opacity:.25; }
+    .board-courtyard .stroke { fill:none; stroke:var(--crtyd); }
+    .board-courtyard .solid { fill:none; }
+    :is(.board-silk,.board-fab,.board-courtyard) .hairline { stroke-width:1; vector-effect:non-scaling-stroke; }
+    .board-ratsnest { fill:none; stroke:var(--warn); stroke-width:1; stroke-dasharray:5 4; vector-effect:non-scaling-stroke; }
+    .board-short { fill:none; stroke:var(--fault); stroke-width:2; vector-effect:non-scaling-stroke; }
+    /* The part a name stands for: its name in the ink, a part on the side
+       turned away dimmer, the selected one in white and set in weight,
+       framed in white with its pads. */
+    .board-name { fill:var(--ink); font-family:var(--mono); font-weight:500; text-anchor:middle; dominant-baseline:central;
+      paint-order:stroke; stroke:var(--board); stroke-width:.12em; stroke-linejoin:round; }
+    .board-part { cursor:pointer; outline:none; }
+    .board-part.far .board-name { opacity:.5; }
+    .board-part:hover .board-name,.board-part:focus-visible .board-name { fill:var(--ink-strong); text-decoration:underline; }
+    .board-part.selected .board-name { fill:var(--ink-strong); font-weight:700; }
+    .board-mark { fill:none; stroke:var(--ink-strong); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+    .board-mark.pads,.board-mark.port { stroke-width:1; }
+    .board-hover-shape { fill:none; stroke:var(--ink); stroke-width:1.5; vector-effect:non-scaling-stroke; pointer-events:none; }
+    .board-hover-shape.track { stroke-opacity:.5; vector-effect:none; stroke-linecap:round; }
+    .board-hover-shape.part { stroke-dasharray:4 3; stroke-width:1; }
+    .board-caption { fill:var(--ink); font-family:var(--mono); font-weight:500; letter-spacing:.06em; text-transform:uppercase; }
+    /* The 3D view fills the drawing; its ground is the page's. */
+    #scene { flex:1; min-height:0; width:100%; display:block; background:var(--paper); touch-action:none; cursor:grab; outline:none; }
+    #scene:active { cursor:grabbing; }
+    #scene:focus-visible { box-shadow:inset 0 0 0 2px var(--run); }
+    /* What a drawing lays over itself: its controls in a card on the right
+       corner, as the breadcrumb is on the left; a note where it has nothing
+       to draw; its notes folded into the foot; and the words beside the
+       pointer that say what is under it. */
+    .view-controls { position:absolute; z-index:5; top:12px; right:12px; display:flex; flex-direction:column; min-width:172px;
+      background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; font:500 10.5px var(--mono); letter-spacing:.06em; }
+    .view-controls-switch { display:flex; border-bottom:1px solid var(--line); }
+    .view-controls-switch:last-child { border-bottom:0; }
+    .view-controls-choice { flex:1; height:30px; padding:0 10px; border:0; border-left:1px solid var(--line); color:var(--muted); background:transparent; }
+    .view-controls-choice:first-child { border-left:0; }
+    .view-controls-choice:hover { color:var(--ink-strong); background:var(--hover); border-color:var(--line); }
+    .view-controls-choice[aria-pressed=true],.view-controls-choice[aria-pressed=true]:hover { color:var(--paper); background:var(--ink-strong); }
+    .view-controls-list { display:flex; flex-direction:column; padding:4px 0; }
+    .view-controls-toggle { display:flex; align-items:center; gap:10px; height:26px; padding:0 12px; border:0; color:var(--muted); background:transparent; text-align:left; }
+    .view-controls-toggle:hover { color:var(--ink-strong); background:var(--hover); }
+    .view-controls-toggle[aria-pressed=true] { color:var(--ink-strong); }
+    .view-controls-toggle .swatch { width:10px; height:10px; flex:none; box-shadow:inset 0 0 0 1px var(--sw); }
+    .view-controls-toggle[aria-pressed=true] .swatch { background:var(--sw); }
+    .view-controls-toggle .named { text-transform:none; letter-spacing:0; font-size:11px; }
+    .view-controls-toggle { --sw:var(--ink); }
+    .view-controls-toggle.front { --sw:var(--cu-front); } .view-controls-toggle.back { --sw:var(--cu-back); }
+    .view-controls-toggle.inner-0 { --sw:var(--cu-in1); } .view-controls-toggle.inner-1 { --sw:var(--cu-in2); }
+    .view-controls-toggle.layer-silkscreen { --sw:var(--silk); } .view-controls-toggle.layer-fabrication { --sw:var(--fab); }
+    .view-controls-toggle.layer-courtyard { --sw:var(--crtyd); } .view-controls-toggle.layer-ratsnest { --sw:var(--warn); }
+    .view-controls-toggle.layer-silkscreen { margin-top:4px; box-shadow:0 -1px var(--line); }
+    .view-controls-note { margin:0; padding:7px 12px; border-top:1px solid var(--line); color:var(--warn); font:11px var(--mono); letter-spacing:0; }
+    .view-note { position:absolute; z-index:4; left:50%; top:45%; transform:translate(-50%,-50%); width:min(480px,calc(100% - 48px)); padding:22px 26px;
+      background:var(--ticks),var(--paper); border:1px solid var(--line); }
+    .view-note h2 { margin:0 0 .7rem; font:600 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-strong); }
+    .view-note p { margin:.4rem 0; font-size:12px; }
+    .view-note-steps { display:grid; grid-template-columns:auto 1fr; gap:10px 16px; margin:18px 0; }
+    .view-note-steps dt { align-self:center; padding:4px 9px; border:1px solid var(--control-line); font:600 12px var(--mono); color:var(--ink-strong); }
+    .view-note-steps dd { margin:0; align-self:center; font-size:12px; }
+    .view-notes { position:absolute; z-index:4; left:12px; bottom:12px; max-width:min(560px,calc(100% - 24px)); background:var(--paper); border:1px solid var(--line); }
+    .view-notes summary { padding:7px 12px; cursor:pointer; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .view-notes summary:hover { color:var(--ink-strong); }
+    .view-notes ul { margin:0; padding:2px 12px 10px 28px; max-height:30vh; overflow:auto; font:11px var(--mono); }
+    .view-tip { position:absolute; z-index:6; pointer-events:none; max-width:380px; padding:6px 10px; background:var(--paper); border:1px solid var(--control-line);
+      font:11px var(--mono); color:var(--ink); }
+    .view-tip-title { font-weight:600; color:var(--ink-strong); overflow-wrap:anywhere; }
     /* A port on the followed node is its row of the card on the
        active ground, with a lime bar on the card's edge. */
     .socket.highlight { fill:transparent; }
@@ -944,6 +1044,11 @@
         <nav id="breadcrumb" aria-label="Scope"><button id="scope-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="browser" title="Browse the design's modules"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h4M2.5 8h4M2.5 12.5h4M9.5 3.5h4M11 8h2.5M11 12.5h2.5M9.5 3.5v9"/></svg><span id="crumbs"></span></button></nav>
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
         <section id="report" aria-label="Report" tabindex="0" hidden></section>
+        <canvas id="scene" tabindex="0" aria-label="3D scene" hidden></canvas>
+        <div id="view-controls" class="view-controls" hidden></div>
+        <div id="view-note" class="view-note" role="status" hidden></div>
+        <div id="view-notes" class="view-notes" hidden></div>
+        <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
       </div>
     </main>
     <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Selection">
@@ -983,7 +1088,9 @@ __PF_ELK_LICENSE__
   <script>__PF_SCHEMATIC_JS__</script>
   <script>__PF_LOOM_JS__</script>
   <script>__PF_PANEL_JS__</script>
+  <script>__PF_BOARD_JS__</script>
   <script>__PF_LAYOUT_JS__</script>
+  <script>__PF_SCENE_JS__</script>
   <script>__PF_BOM_JS__</script>
   <script>__PF_SOURCE_JS__</script>
   <script>__PF_VALIDATION_JS__</script>

@@ -173,6 +173,9 @@ before(async()=>{
   // given clamp by clamp rather than by one argument over both.
   execFileSync(pf,['build',join(root,'examples/explicit-panel/plant.star'),'-o',join(temp,'panel')]);
   execFileSync(pf,['build',join(root,'examples/methalox/plant.star'),'-o',join(temp,'methalox')]);
+  // A small board laid out but for one connection, read back from its
+  // KiCad file.
+  execFileSync(pf,['build',join(root,'pathfinder/tests/fixtures/board/plant.star'),'-o',join(temp,'board')]);
   const clamps=join(temp,'panel-clamps-source');
   cpSync(join(root,'examples/explicit-panel'),clamps,{recursive:true});
   const sheet=readFileSync(join(clamps,'cabinet.star'),'utf8');
@@ -1247,10 +1250,14 @@ test('a measured cabinet keeps its hardware in place and places nothing it was n
   assert.equal(await selectedPath(page),'plant/CAB-1/V1');
   await page.locator('#fit').click();
   await page.screenshot({path:join(root,'out/viewer-placements.png')});
-  // A board has no crate and so no layout: Layout is not offered for it.
+  // A board nobody has laid out keeps Layout, which says so: entering it
+  // stays in Layout, and no board is drawn.
   await enter(page,'plant/CAB-1/PCB-1');
-  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
-  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'layout');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'board');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  assert.equal(await page.locator('#canvas .board-sheet').count(),0);
+  assert.match(await page.locator('#view-note').textContent(),/plant\/CAB-1\/PCB-1 has no layout yet/);
   await enter(page,'plant/EMPTY');await view(page,'layout');
   assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'panel');
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'ready');
@@ -1291,12 +1298,25 @@ test('review examples distinguish a completed cabinet, a partial nested module, 
   assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'partial');
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X1"]').count(),1);
   assert.equal(await page.locator('#canvas [data-placed="plant/NESTED/BANK/X2"]').count(),0);
-  // A bank with no layout of its own, and a board, are not offered Layout.
-  for (const scope of ['plant/NESTED/BANK','plant/PCB-PLACED']) {
-    await enter(page,scope);
-    assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic',scope);
-    assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true,scope);
-  }
+  // A bank with no layout of its own is not offered Layout.
+  await enter(page,'plant/NESTED/BANK');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),true);
+  // A board is, laid out or not: one nobody has laid out says so, and
+  // names the two commands that make its layout.
+  await enter(page,'plant/PCB-PLACED');
+  assert.equal(await page.locator('button[data-view-choice="layout"]').isDisabled(),false);
+  await view(page,'layout');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'board');
+  assert.equal(await page.locator('#canvas').getAttribute('data-availability'),'unavailable');
+  assert.equal(await page.locator('#view-note').isVisible(),true);
+  assert.match(await page.locator('#view-note').textContent(),/No layout yet.*has no layout yet.*pf zen.*pcb layout/s);
+  assert.equal(await page.locator('#view-note dt').allTextContents().then(all=>all.join(' ')),'pf zen pcb layout');
+  // It has no scene either, so 3D is not offered.
+  assert.equal(await page.locator('button[data-view-choice="scene"]').isDisabled(),true);
+  // The note is the board's: another view does not keep it.
+  await view(page,'schematic');
+  assert.equal(await page.locator('#view-note').isHidden(),true);
   assert.deepEqual(errors,[]);await page.close();
 });
 
@@ -3926,5 +3946,169 @@ test('CAB-1 stands on its enclosure\'s plate with a duct down each side, and its
     const [w,h,rx]=await front.evaluate(node=>['width','height','rx'].map(name=>Number(node.getAttribute(name))));
     assert.equal(w,h,part);assert.equal(rx,w/2,`${part} is round`);
   }
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// A point on a drawn piece of the board, where a reader would aim: the
+// middle of a pad, or a point along a track.
+async function boardPoint(page,selector) {
+  const target=page.locator(selector).first();
+  return target.evaluate(node=>{
+    const length=node.getTotalLength?.() || 0, point=length && node.tagName==='path' && node.classList.contains('track')
+      ? node.getPointAtLength(Math.min(length/2,length)) : null;
+    if (!point) { const box=node.getBoundingClientRect(); return {x:box.left+box.width/2,y:box.top+box.height/2}; }
+    const screen=new DOMPoint(point.x,point.y).matrixTransform(node.getScreenCTM());
+    return {x:screen.x,y:screen.y};
+  });
+}
+const FC='plant/VEHICLE/AV-1/A1';
+
+test('a board is drawn as it is laid out, its parts named as the sheet names them',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,FC);await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-provider'),'board');
+  assert.equal(await canvas.getAttribute('data-availability'),'ready');
+  const board=JSON.parse(readFileSync(artifact('methalox','design.json'),'utf8')).derived.boards.find(one=>one.assembly===FC);
+  // Every footprint that is a part is named by its path below the board,
+  // never by the reference KiCad renumbered.
+  const names=await page.locator('#canvas .board-part').evaluateAll(gs=>gs.map(g=>[g.dataset.instance,g.textContent]));
+  assert.equal(names.length,board.footprints.filter(one=>one.instance).length);
+  for (const [path,name] of names) assert.equal(name,path.slice(FC.length+1));
+  const u2=board.footprints.find(one=>one.instance===`${FC}/U2`);
+  assert.notEqual(u2.reference,'U2','pcb renumbered it, so the name cannot be the reference');
+  assert.equal(await page.locator(`#canvas .board-part[data-instance="${FC}/U2"]`).textContent(),'U2');
+  // The outer copper is shown; the inner planes wait to be asked for, and
+  // KiCad's silkscreen is off until it is.
+  assert.deepEqual((await canvas.getAttribute('data-layers')).split(' ').sort(),['B.Cu','F.Cu','fabrication','names','ratsnest']);
+  assert.equal(await page.locator('[data-board-control="layer:ratsnest"]').count(),0,'a board fully routed has no ratsnest to switch');
+  assert.equal(await page.locator('#canvas .board-cu[data-layer="In1.Cu"]').count(),0);
+  await page.locator('[data-board-control="layer:In1.Cu"]').click();await ready(page);
+  assert.equal(await page.locator('#canvas .board-cu[data-layer="In1.Cu"] .fill').count()>0,true,'its plane is poured');
+  assert.equal(await page.locator('[data-board-control="layer:In1.Cu"]').getAttribute('aria-pressed'),'true');
+  await page.locator('[data-board-control="layer:silkscreen"]').click();await ready(page);
+  assert.equal(await page.locator(`#canvas .board-silk .board-text:text-is("${u2.reference}")`).count(),1,'silkscreen prints what KiCad prints');
+  // From the back the board is turned over: mirrored, and the back's
+  // copper drawn over the front's.
+  await page.locator('[data-board-control="side:back"]').click();await ready(page);
+  assert.equal(await canvas.getAttribute('data-side'),'back');
+  assert.equal(await page.locator('#canvas .board-cu').evaluateAll(gs=>gs.at(-1).dataset.layer),'B.Cu');
+  assert.match(await page.locator('#board-mm').getAttribute('transform'),/^matrix\(-/);
+  assert.equal(await page.locator('#canvas .board-silk').getAttribute('data-layer'),'B.SilkS');
+  // Hovering says what is under the pointer: the node, then the part and
+  // its port.
+  const pad=`#canvas path.pad[data-port="${FC}/U2:1"]`;
+  await page.locator('[data-board-control="side:front"]').click();await ready(page);
+  const at=await boardPoint(page,pad);
+  await page.mouse.move(at.x,at.y);
+  await page.waitForFunction(()=>!document.getElementById('view-tip').hidden);
+  assert.equal(await page.locator('#view-tip .view-tip-title').textContent(),'CH4-T-DRDY');
+  assert.match(await page.locator('#view-tip').textContent(),/U2 · 1/);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a pad on the board follows its node into the schematic and the 3D view, and a part picked in 3D is selected everywhere',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,FC);await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  const at=await boardPoint(page,`#canvas path.pad[data-port="${FC}/U2:1"]`);
+  await page.mouse.click(at.x,at.y);await ready(page);
+  const net=`${FC}/net:CH4-T-DRDY`;
+  assert.equal(await canvas.getAttribute('data-followed'),net);
+  assert.equal(await page.locator('#followed-name').textContent(),'CH4-T-DRDY');
+  // Its copper is lit on the board: the pads at both ends and the track
+  // between them, and nothing on another node.
+  const lit=await page.locator('#canvas .on-trace[data-node]').evaluateAll(all=>[...new Set(all.map(one=>one.dataset.node))]);
+  assert.deepEqual(lit,[`node:${net}`]);
+  assert.deepEqual(await page.locator('#canvas .pad.on-trace').evaluateAll(all=>all.map(one=>one.dataset.port).sort()),
+    [`${FC}/CH4-T/U1:1`,`${FC}/U2:1`]);
+  assert.equal(await page.locator('#canvas .track.on-trace').count()>0,true);
+  // The schematic follows the same node.
+  await view(page,'schematic');
+  assert.equal(await canvas.getAttribute('data-followed'),net);
+  // So does the 3D view, offered here because the build made this board a
+  // scene.
+  assert.equal(await page.locator('button[data-view-choice="scene"]').isDisabled(),false);
+  await view(page,'scene');
+  assert.equal(await canvas.getAttribute('data-provider'),'scene');
+  assert.equal(await page.locator('#scene').isVisible(),true);
+  assert.equal(await page.locator('#components').isHidden(),true);
+  assert.equal(await canvas.getAttribute('data-followed'),net);
+  // Its notes are folded into a corner.
+  assert.match(await page.locator('#view-notes summary').textContent(),/^8 notes on this scene$/);
+  // A part clicked in 3D is selected, and the Layout and the schematic
+  // show the same selection.
+  const part=`${FC}/LOX-P/R1`;
+  const drawn=await page.locator('#scene').evaluate(c=>Number(c.dataset.drawn));
+  await page.locator('[data-scene-control="top"]').click();
+  await page.waitForFunction(n=>Number(document.getElementById('scene').dataset.drawn)>n,drawn);
+  const seen=await page.evaluate(path=>PFScene.locate({instance:path}),part);
+  await page.mouse.click(seen.x,seen.y);await ready(page);
+  assert.equal(await canvas.getAttribute('data-selected'),part);
+  assert.equal(await canvas.getAttribute('data-followed'),net,'selecting a part on several nodes keeps the trace');
+  await view(page,'layout');
+  assert.equal(await page.locator(`#canvas .board-part.selected`).evaluateAll(gs=>gs.map(g=>g.dataset.instance)).then(all=>all.join()),part);
+  assert.equal(await page.locator('#canvas .board-mark').count()>0,true);
+  await view(page,'schematic');
+  assert.equal(await canvas.getAttribute('data-selected'),part);
+  // Copper clicked in 3D follows its node.
+  await view(page,'scene');
+  const gnd=`node:${FC}/net:+3V3`;
+  const copper=await page.evaluate(node=>PFScene.locate({node}),gnd);
+  assert.ok(copper,'the +3V3 copper is in the scene');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('3D is offered only where the build made a scene, and the toolbar moves its camera',async()=>{
+  const {page,errors}=await open('board');
+  // The plant has no scene of its own.
+  assert.equal(await page.locator('button[data-view-choice="scene"]').isDisabled(),true);
+  await enter(page,'plant/N1');
+  assert.equal(await page.locator('button[data-view-choice="scene"]').isDisabled(),false);
+  await view(page,'scene');
+  const drawn=()=>page.locator('#scene').evaluate(c=>Number(c.dataset.drawn||0));
+  const before=await drawn();
+  await page.locator('#zoom-in').click();
+  await page.waitForFunction(n=>Number(document.getElementById('scene').dataset.drawn)>n,before);
+  // Nothing is drawn while nothing changes.
+  const still=await drawn();
+  await page.waitForTimeout(400);
+  assert.equal(await drawn(),still);
+  // Entering a part with no scene goes back to the schematic.
+  await enter(page,'plant/N1/S1');
+  assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a node followed in the schematic is lit on the board, and a connection left to route is a dashed line',async()=>{
+  const {page,errors}=await open('board');
+  await enter(page,'plant/N1');
+  await follow(page,'plant/N1/R1:2');
+  await view(page,'layout');
+  const canvas=page.locator('#canvas');
+  assert.equal(await canvas.getAttribute('data-availability'),'partial');
+  assert.deepEqual(await page.locator('#canvas .pad.on-trace').evaluateAll(all=>all.map(one=>one.dataset.port).sort()),
+    ['plant/N1/D1:2','plant/N1/R1:2']);
+  // LED_A is not routed: copper does not join its two pads, so the ratsnest
+  // draws the connection, and the card says how many are left.
+  assert.equal(await page.locator('#canvas .board-ratsnest').count(),1);
+  assert.match(await page.locator('#view-controls').textContent(),/1 connection to route/);
+  // A part selected in the schematic is marked on the board, a part on
+  // the back too, and its name is its path below the board.
+  await view(page,'schematic');
+  await pick(page,'plant/N1/S1/C1');
+  await view(page,'layout');
+  assert.equal(await page.locator('#canvas .board-part.selected').getAttribute('data-instance'),'plant/N1/S1/C1');
+  assert.equal(await page.locator('#canvas .board-part.selected').textContent(),'S1/C1');
+  assert.equal(await page.locator('#canvas .board-part.selected').evaluate(g=>g.classList.contains('far')),true,'it is on the back');
+  // A click on the board where nothing is clears the selection.
+  const sheet=await page.locator('#canvas .board-body').boundingBox();
+  await page.mouse.click(sheet.x+sheet.width*.9,sheet.y+sheet.height*.85);await ready(page);
+  assert.equal(await canvas.getAttribute('data-selected'),'');
+  // Light theme: the copper and the trace keep their inks.
+  await theme(page,'light');
+  assert.notEqual(await page.locator('#canvas .pad.on-trace').first().evaluate(p=>getComputedStyle(p).fill),
+    await page.locator('#canvas .pad:not(.on-trace)').first().evaluate(p=>getComputedStyle(p).fill));
+  await theme(page,'dark');
   assert.deepEqual(errors,[]);await page.close();
 });
