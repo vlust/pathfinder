@@ -30,3 +30,6 @@ anyhow = "1"
 # uses, and their fork of Foxtrot, which turns a STEP model into triangles.
 pcb-sexpr = { git = "https://github.com/diodeinc/pcb", tag = "v0.4.107" }
 triangulate = { git = "https://github.com/diodeinc/foxtrot.git", rev = "9e1165c9dd844f08cc4a4a48fd8e8fd409863643", features = ["parallel"] }
+# A flat polygon with holes into triangles: a board's body, copper and marking.
+earcut = "0.4"
+base64 = "0.22"

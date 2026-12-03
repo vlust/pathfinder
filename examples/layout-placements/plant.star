@@ -6,9 +6,10 @@ The sheets say what is connected. Where each assembly's hardware sits is the
 CAB-1 has UNPLACED, real hardware with no recorded position: it stays in the
 tree and the Schematic, and no position is invented for it. In NESTED only
 BANK/X1 is placed. EMPTY has an explicitly empty layout. FRAME has no
-physical representation. PCB-PLACED is a board, and no crate lays out a board
-yet. `include_cabinet = False` against the default shows a removed cabinet
-whose old layout is still inspectable.
+physical representation. PCB-PLACED is a board nobody has laid out: its
+layout is a KiCad board file that `pcb layout` makes, and it has none yet.
+`include_cabinet = False` against the default shows a removed cabinet whose
+old layout is still inspectable.
 """
 include_cabinet = config("include_cabinet", bool, default = True)
 Panel = Module("cabinet.star")

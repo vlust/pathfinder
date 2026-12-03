@@ -1,6 +1,6 @@
 //! What a build reads beside the sheets: each assembly's layout or
-//! formboard, the parts a layout names, wiring locks, and attribute values
-//! from outside the source. Which file a sheet may have is decided by its
+//! formboard, a board's KiCad file, the parts a layout names, wiring locks,
+//! and attribute values from outside the source. Which file a sheet may have is decided by its
 //! kind, in [`AssemblyCrate::of`].
 use std::collections::BTreeMap;
 
@@ -41,6 +41,12 @@ pub struct Layouts {
     /// Schematic is arranged in ([`crate::flow`]). Input, like a layout.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub flows: BTreeMap<String, crate::flow::Flow>,
+    /// The text of the KiCad board each board sheet has
+    /// ([`pf_board::layout_file`]), as `pcb layout` and whoever placed and
+    /// routed it left it. Input, like a layout: a saved build reads the same
+    /// copper and the same embedded models again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub boards: BTreeMap<String, String>,
 }
 
 /// One file of attribute values from outside the source: what supplied them,
@@ -118,6 +124,7 @@ impl Layouts {
             && self.locks.is_empty()
             && self.inputs.is_empty()
             && self.flows.is_empty()
+            && self.boards.is_empty()
     }
 }
 
@@ -133,6 +140,9 @@ pub enum AssemblyCrate {
     /// `pf-system`: a system's top level, as bodies and parts joined by
     /// runs.
     System,
+    /// `pf-board`: a printed circuit board, from the KiCad board `pcb`
+    /// made for it.
+    Board,
 }
 
 impl AssemblyCrate {
@@ -142,27 +152,31 @@ impl AssemblyCrate {
             AssemblyKind::Harness => Some(Self::Harness),
             AssemblyKind::Cabinet => Some(Self::Cabinet),
             AssemblyKind::System => Some(Self::System),
-            // A board and a skid have no crate and no layout yet.
+            AssemblyKind::Board => Some(Self::Board),
+            // A skid has no crate and no layout yet.
             _ => None,
         }
     }
 
-    /// The file it reads beside an assembly's sheet, if it reads one.
+    /// The file it reads beside an assembly's sheet, if it reads one. A
+    /// board's is not beside the sheet but in its package
+    /// ([`pf_board::layout_file`]).
     pub fn file_suffix(self) -> Option<&'static str> {
         match self {
             Self::Harness => Some(pf_harness::FILE_SUFFIX),
             Self::Cabinet => Some(pf_cabinet::FILE_SUFFIX),
-            Self::System => None,
+            Self::System | Self::Board => None,
         }
     }
 }
 
 /// The files a build reads beside a sheet, by their suffix: what a watch
 /// has to watch besides the sheets.
-pub const READS: [&str; 3] = [
+pub const READS: [&str; 4] = [
     pf_harness::FILE_SUFFIX,
     pf_cabinet::FILE_SUFFIX,
     crate::flow::FILE_SUFFIX,
+    ".kicad_pcb",
 ];
 
 /// The kind a module states, if it states one.
@@ -264,6 +278,30 @@ pub fn layouts(evaluated: &pf_eval::Evaluation) -> Result<Layouts, BuildError> {
             layouts.parts.extend(parts);
             slot.insert(layout);
         }
+    }
+    // A board's KiCad file, in the package beside its sheet. A board with
+    // none builds; it has no layout yet.
+    for board in taken(design, AssemblyCrate::Board) {
+        let Some((sheet, path)) =
+            (board.ty.as_ref()).and_then(|ty| evaluated.sheets.get_key_value(ty))
+        else {
+            continue;
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let file = path.with_file_name(pf_board::layout_file(&name));
+        if !file.is_file() || layouts.boards.contains_key(sheet) {
+            continue;
+        }
+        let text = read(&file).map_err(|error| {
+            BuildError::Board(
+                file.display().to_string(),
+                pf_board::layout::LayoutError {
+                    line: 0,
+                    message: error,
+                },
+            )
+        })?;
+        layouts.boards.insert(sheet.clone(), text);
     }
     // Any sheet may have hints for its Schematic: whatever its kind, its
     // drawing is derived.
