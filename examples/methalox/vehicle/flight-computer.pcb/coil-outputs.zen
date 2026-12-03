@@ -20,6 +20,7 @@ Component(
     name="U1",
     prefix="U",
     footprint=File("footprints/Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm.kicad_mod"),
+    symbol=Symbol(library="symbols.kicad_symdir", name="TPS272C45B"),
     pin_defs={
         "nc1": "4",
         "nc2": "22",

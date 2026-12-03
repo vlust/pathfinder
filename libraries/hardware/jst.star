@@ -3,7 +3,7 @@
 A header is the board's half: the housing and crimp contacts that mate with
 it are the other half's, on the pigtail that brings the wires.
 """
-load("@pf/board.star", "Footprint")
+load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
 
 # Source: JST XH connector catalogue pages, eXH.pdf.
@@ -15,6 +15,7 @@ B7B_XH_A = ComponentType("jst.B7B-XH-A",
     part = Part(kind = "wire-to-board-header", manufacturer = "JST", mpn = "B7B-XH-A", series = "XH",
         circuits = 7, pitch = mm(2.5), mates = "XHP-7 housing, SXH-001T-P0.6 contacts", datasheet = _XH),
     footprint = Footprint("@hardware/footprints/JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical.kicad_mod"),
+    symbol = KicadSymbol("@pf/symbols/Connector_Generic/Conn_01x07.kicad_sym"),
     datasheet = _XH,
     doc = """XH shrouded header, 7 circuits, 2.5 mm pitch, top entry.
 

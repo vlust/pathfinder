@@ -191,7 +191,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.st.com/resource/en/datasheet/stm32g031k8.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -202,7 +202,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "STMicroelectronics Arm Cortex-M0+ MCU, 64KB flash, 8KB RAM, 64 MHz, 1.7-3.6V, 30 GPIO, LQFP32"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -1086,7 +1086,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31865.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -1097,7 +1097,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "RTD-to-Digital Converter, SSOP-20"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -2409,7 +2409,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31865.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -2420,7 +2420,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "RTD-to-Digital Converter, SSOP-20"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -3349,7 +3349,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps272c45.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -3360,7 +3360,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Dual 45 mOhm smart high-side switch for 24 V industrial loads, version B, VQFN-24 (RHF)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -4269,7 +4269,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Generic connector, single row, 01x07, script generated (kicad-library-utils/schlib/autogen/connector/)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -4770,7 +4770,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/thvd1450.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -4781,7 +4781,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "3.3-V to 5-V RS-485 transceiver with ±18-kV IEC ESD protection, SOIC-8"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -5863,7 +5863,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Generic connector, single row, 01x07, script generated (kicad-library-utils/schlib/autogen/connector/)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -7361,7 +7361,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Fuse, small symbol"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -7740,7 +7740,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.diodes.com/assets/Datasheets/ds11005.pdf"
 			(at 0 0 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -7751,7 +7751,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Vr 30V, If 200mA, Dual schottky barrier diode, in series, SOT-323"
 			(at 0 0 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -9180,7 +9180,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.littelfuse.com/~/media/electronics/datasheets/tvs_diode_arrays/littelfuse_tvs_diode_array_sm712_datasheet.pdf.pdf"
 			(at 0 0 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -9191,7 +9191,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "7V/12V, 600W Asymmetrical TVS Diode Array, SOT-23"
 			(at 0 0 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -9842,7 +9842,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm317.pdf"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -9855,7 +9855,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "1.5A 35V Adjustable Linear Regulator, SOT-223"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -10607,7 +10607,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps272c45.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -10618,7 +10618,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Dual 45 mOhm smart high-side switch for 24 V industrial loads, version B, VQFN-24 (RHF)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -11684,7 +11684,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.diodes.com/assets/Datasheets/ds11005.pdf"
 			(at 0 0 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -11695,7 +11695,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Vr 30V, If 200mA, Dual schottky barrier diode, in series, SOT-323"
 			(at 0 0 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -13886,7 +13886,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Generic connector, single row, 01x07, script generated (kicad-library-utils/schlib/autogen/connector/)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -16886,7 +16886,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Inductor, small symbol"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -17423,7 +17423,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "http://www.ti.com/lit/ds/symlink/lmr16006y-q1.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -17434,7 +17434,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Simple Switcher Buck Regulator, Vin=4-40V, Iout=600mA, Adjustable output voltage, SOT-23-6 package"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -17820,7 +17820,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps272c45.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -17831,7 +17831,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "Dual 45 mOhm smart high-side switch for 24 V industrial loads, version B, VQFN-24 (RHF)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -18968,7 +18968,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm317.pdf"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -18981,7 +18981,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "1.5A 35V Adjustable Linear Regulator, SOT-223"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")

@@ -1395,6 +1395,44 @@ test('a conductor is drawn as a line, and a terminal between two of them is a pl
   assert.equal(view.edges.length,2,'and no net is drawn where a conductor builds it');
 });
 
+test('a part is written beside its symbol by the values its type names, else by its part number',()=>{
+  const idx=PF.index(written({root:'b',types:{'pf.Resistor':{shown:['value','tolerance']},'pf.Capacitor':{shown:['value','voltage']},'x.Chip':{}},
+    instances:[{path:'b',kind:'module',aspects:{assembly:{kind:'board'}}},
+      {path:'b/R1',parent:'b',kind:'component',type:'pf.Resistor',attributes:{value:{value:14.7,unit:'kΩ'},tolerance:{value:1,unit:'%'}}},
+      {path:'b/C1',parent:'b',kind:'component',type:'pf.Capacitor',attributes:{value:{value:100,unit:'nF'}}},
+      {path:'b/U1',parent:'b',kind:'component',type:'x.Chip',aspects:{part:{mpn:'THVD1450DR'}},attributes:{}}],
+    ports:[],nets:[]}));
+  const value=path=>PF.valueOf(idx,idx.instances.get(path));
+  assert.equal(value('b/R1'),'14.7 kΩ 1%','a percentage takes no space');
+  assert.equal(value('b/C1'),'100 nF','a value not stated is left out');
+  assert.equal(value('b/U1'),'THVD1450DR');
+});
+
+test('on a board every net is its copper, inside the board and in a module on it, and nowhere else',()=>{
+  const idx=PF.index(written({root:'p',instances:[{path:'p',kind:'module'},
+      {path:'p/B',parent:'p',kind:'module',aspects:{assembly:{kind:'board'}}},
+      {path:'p/B/M',parent:'p/B',kind:'module'}],
+    ports:[],nets:[{id:'p/B/net:n',owner:'p/B',domain:'electrical',name:'n'},{id:'p/net:io',owner:'p',domain:'electrical',name:'io'}]}));
+  const edge={nets:['p/B/net:n'],connections:[]};
+  assert.equal(PF.edgeColour(idx,edge,'p/B').copper,true);
+  assert.equal(PF.edgeColour(idx,edge,'p/B/M').copper,true,'a module on the board');
+  assert.equal(PF.edgeColour(idx,{nets:['p/net:io'],connections:[]},'p/B').copper,true,'its io, which the assembly around it owns');
+  assert.equal(PF.edgeColour(idx,{nets:['p/net:io'],connections:[]},'p').logical,true,'outside the board nothing builds it');
+  assert.equal(PF.edgeColour(idx,edge).logical,true,'no sheet, no board');
+});
+
+test('a symbol read from KiCad is drawable: its colour fills and its text, and nothing else',()=>{
+  const ok={width:48,height:24,anchors:{'1':[0,12],'2':[48,12]},labels:false,
+    draw:[{d:'M 0 12 L 48 12'},{d:'M 10 4 L 38 4 L 38 20 Z',fill:'#00ff00'}],
+    text:[{text:'RE',at:[24,12],size:12,align:'start',valign:'middle',angle:90,kind:'name',bars:[[0,2]]}]};
+  const drawn=def=>PF.presented({},{aspects:{presentation:{symbol:{default:{name:'kicad.X',definition:def}}}}}).symbols[0];
+  assert.equal(drawn(ok)?.id,'kicad.X');
+  assert.equal(drawn({...ok,draw:[{d:'M 0 0',fill:'url(#x)'}]}),null,'a fill is a colour, never a reference');
+  assert.equal(drawn({...ok,draw:[{d:'M 0 0',fill:'#FF0000'}]}),null,'a colour is written #rrggbb');
+  assert.equal(drawn({...ok,text:[{...ok.text[0],text:''}]}),null,'a word has its text');
+  assert.equal(drawn({...ok,text:'RE'}),null,'text is a list of words');
+});
+
 test('a generic part\'s quantities read as they are written, and one value is one row',()=>{
   const part={kind:'resistor',package:'0603',value:{value:14.7,unit:'kΩ'},tolerance:{value:1,unit:'%'}};
   assert.deepEqual(PFBom.fields(part),[['kind','resistor'],['package','0603'],['tolerance','1 %'],['value','14.7 kΩ']]);

@@ -1,5 +1,5 @@
 """Diodes Incorporated discrete parts, as their datasheets state them."""
-load("@pf/board.star", "Footprint")
+load("@pf/board.star", "Footprint", "KicadSymbol")
 load("@pf/components.star", "ComponentType")
 
 # Source: BAT54 /A /C /S datasheet, DS11005 Rev. 35 - 2, October 2026.
@@ -11,6 +11,7 @@ BAT54S = ComponentType("diodes.BAT54S",
     part = Part(kind = "schottky-diode-pair", manufacturer = "Diodes Incorporated", mpn = "BAT54S-7-F",
         package = "SOT-23", datasheet = _BAT54),
     footprint = Footprint("@hardware/footprints/SOT-23.kicad_mod"),
+    symbol = KicadSymbol("@hardware/symbols/BAT54S.kicad_sym"),
     datasheet = _BAT54,
     doc = """Two Schottky diodes in series, 30 V, 200 mA: a clamp to both rails.
 

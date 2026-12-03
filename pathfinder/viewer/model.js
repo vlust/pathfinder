@@ -55,6 +55,17 @@ const PF = (() => {
       purpose: textValue(shown(instance).purpose),
     };
   }
+  // What a part is, in the words a circuit diagram writes beside its
+  // symbol: the values its type names, `14.7 kΩ 1%`, else its part number.
+  // A quantity is its number and unit, a percentage without the space.
+  function valueOf(idx, instance) {
+    const said = value => value && typeof value === "object" && "value" in value
+      ? `${value.value}${value.unit === "%" ? "" : " "}${value.unit || ""}`.trim()
+      : typeof value === "string" || typeof value === "number" ? String(value) : "";
+    const names = idx.design.types?.[instance?.type]?.shown || [];
+    const words = names.map(name => said(instance?.attributes?.[name])).filter(Boolean);
+    return words.length ? words.join(" ") : textValue(aspects(instance).part?.mpn);
+  }
   // An instance's documentation: its type's, or its part's.
   const doc = (idx, instance) => idx.design.types?.[instance?.type]?.doc || aspects(instance).part?.doc || "";
   // The sheet an instance was written in: the type of the nearest module at
@@ -178,8 +189,15 @@ const PF = (() => {
   // page. The kernel stores geometry unread, so this is where it is checked.
   const pathData = d => typeof d === "string" && d.length > 0 && d.length <= 2000 &&
     /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,+\-eE ]*$/.test(d);
+  // A fill is a name, or a colour of its own (an LED's light) and nothing
+  // else; a symbol's words are plain text at a point, which the drawing
+  // writes as text and never as markup.
+  const fillOk = fill => fill === undefined || ["none", "surface", "ink"].includes(fill) || /^#[0-9a-f]{6}$/.test(fill);
+  const wordOk = word => !!word && typeof word.text === "string" && word.text.length > 0 && word.text.length <= 64 &&
+    Array.isArray(word.at) && word.at.length === 2 && word.at.every(Number.isFinite) && Number.isFinite(word.size);
   const drawable = def => !!def && Array.isArray(def.draw) && def.draw.length > 0 &&
-    def.draw.every(stroke => pathData(stroke?.d));
+    def.draw.every(stroke => pathData(stroke?.d) && fillOk(stroke.fill)) &&
+    (def.text === undefined || (Array.isArray(def.text) && def.text.every(wordOk)));
   // An io is recorded flat: `x10.loop_p` and `rtd[0].p` each name one net,
   // and the io they belong to is the name before the first `.` or `[`. A
   // drawing shows one lead per net and groups leads under their io.
@@ -1242,19 +1260,31 @@ const PF = (() => {
       return {colours:[],label:`Unrecognized colour: ${value}`};
     return {colours:parts.map(p=>wireSwatches[p]),inks:parts.map(p=>`var(--wire-${p},${wireSwatches[p]})`),label:parts.join('/')};
   }
+  // The board a sheet is drawn inside: the board assembly it shows, or the
+  // one a module it shows sits on.
+  function boardOf(idx, path) {
+    for (let at = path; at; at = idx.instances.get(at)?.parent)
+      if (aspects(idx.instances.get(at)).assembly?.kind === "board") return at;
+    return null;
+  }
   // The colour a line is drawn in: the insulation colour of the conductor
   // it is. Two ports that touch are mated, and a net nothing builds has no
-  // colour.
-  function edgeColour(idx, edge) {
+  // colour. On the sheet of a board, or of a module on one, every net is
+  // built by the board's copper, routed yet or not, and is drawn as a
+  // circuit diagram draws a wire; that holds for the board's io nets too,
+  // which belong to the assembly around it.
+  function edgeColour(idx, edge, scope) {
     const one = idx.conductors.get(edge.connections?.[0]);
     if (one?.by === "mate") return {colours:[],label:'Mated',mated:true};
     if (one) return wireColour(one.attributes?.colour);
+    if (scope && boardOf(idx, scope))
+      return {colours:[],label:'Copper on the board',copper:true};
     return {colours:[],label:'Net — nothing built on it',logical:true};
   }
   return {kinds, key, records, within, stable, carries, IR_VERSION, index, netName, compare, union, search, project,
     DOMAINS, domainSet, drawnOpen, fromLibrary, boundariesOf, boundaryName, accessKind, mated, laidOut, exposedPorts,
     initialDomains, projectSchematic, projectTrace, identity, doc, sourceOf, presented, instanceDomains,
-    paragraphs, changedKeys, circuitName, symbolFor, placeSymbol, anchorSide, views,
+    paragraphs, changedKeys, circuitName, valueOf, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf,
     connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words, followedNodes, netOfNode};
 })();

@@ -394,11 +394,43 @@ def _footprint_of(footprint, resolved):
     generic["args"] = generic["args"] | args
     return {"generic": generic}
 
+def _drawn_as(uses):
+    """The `presentation` aspect's symbol: each lens's drawing by name, with
+    the anchors it binds to ports."""
+    return {view: {"name": use["name"]} | ({"anchors": use["anchors"]} if use["anchors"] else {})
+            for view, use in uses.items()}
+
+def _text_of(value):
+    return value.get("text") if type(value) == "dict" else value
+
+def _named_pins(places):
+    """Each electrical marking to the parameter a sheet passes into it, for
+    an error that names both."""
+    return {field["physical"]: parameter for parameter, field in places
+            if "circuit" not in field and type(field["physical"]) == "string" and field["domain"] == "electrical"}
+
+def _check_kicad(type_name, use, electrical, parameters):
+    """A symbol read from KiCad has a pin for each of the type's pins, and
+    none other: its numbers are the markings."""
+    kicad = use["definition"].get("kicad")
+    if kicad == None:
+        return
+    reaches = {use["anchors"].get(anchor, anchor): anchor for anchor in use["definition"]["anchors"]}
+    where = "%s in %s" % (kicad["name"], kicad["file"])
+    pin = lambda marking: marking + (" (%s)" % parameters[marking] if parameters.get(marking, marking) != marking else "")
+    missing = [pin(marking) for marking in electrical if marking not in reaches]
+    if missing:
+        fail("%s: symbol %s has no pin for its pin%s %s" % (type_name, where, "s" if len(missing) > 1 else "", ", ".join(missing)))
+    extra = sorted([port for port in reaches if port not in electrical])
+    if extra:
+        fail("%s: symbol %s has pin%s %s, which the type has no pin for" % (
+            type_name, where, "s" if len(extra) > 1 else "", ", ".join(extra)))
+
 def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, device = None, draw = None,
                   aspects = {}, construction = [],
-                  landing = {}, accessories = {}, footprint = None):
+                  landing = {}, accessories = {}, footprint = None, shown = []):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -425,7 +457,10 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       attributes: name to `Attribute(...)`.
       part: the `part` aspect every instance carries, as `Part(...)`.
       datasheet: an http(s) link to the manufacturer's page.
-      symbol: how a schematic draws it: one `symbol`, or one per lens.
+      symbol: how a schematic draws it: one `symbol`, one per lens, or
+        `symbol_by(...)`, chosen by an attribute. A symbol read from KiCad,
+        `KicadSymbol(...)`, has a pin for each of the type's pins and none
+        other: its pin numbers are the markings.
       doc: what the type is; every instance shares it.
       nets: the part's own junctions, each the physical ports one joins, always;
         a relay switch or a valve seat joins only in a state, and is no net.
@@ -452,6 +487,9 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         whose pads are the markings of its pins, or `Generic(...)`, a Zener
         module that makes it from the instance's attributes
         (`@pf/board.star`).
+      shown: the attributes a drawing writes beside a part, in order, as
+        its value: `["value", "tolerance"]` reads `14.7 kΩ 1%`. With none,
+        a part shows its part number.
 
     Examples:
 
@@ -535,7 +573,23 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     # Drawings belong to the type, beside its ports: every instance of a part
     # looks the same, and only where it sits belongs to an assembly. An
     # anchor or a region names a port, so it is checked against the ports.
-    used = symbol_uses(symbol, declared_ports) if symbol != None else {}
+    # A drawing chosen by a value: each choice's drawing is the type's, and
+    # an instance is drawn as the one its value is.
+    choices = []
+    if type(symbol) == "dict" and symbol.get("pf") == "symbol-by":
+        if symbol["attribute"] not in attributes:
+            fail("%s: symbol_by chooses by %s, which is not one of its attributes" % (type_name, symbol["attribute"]))
+        choices = [(value, symbol_uses(uses, declared_ports)) for value, uses in symbol["choices"]]
+        used = choices[0][1]
+    else:
+        used = symbol_uses(symbol, declared_ports) if symbol != None else {}
+    electrical = sorted([port for port, domain in declared_ports.items() if domain == "electrical"])
+    for uses in [used] + [uses for _, uses in choices]:
+        for use in uses.values():
+            _check_kicad(type_name, use, electrical, _named_pins(places))
+    if type(shown) != "list" or not all([name in attributes for name in shown]):
+        fail("%s: shown lists the attributes a drawing writes as its value; it has %s" % (
+            type_name, ", ".join(sorted(attributes)) or "none"))
     if type(representations) != "list":
         fail("representations must be a list of representation() values")
     views = {}
@@ -604,15 +658,17 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     if text != None:
         record["doc"] = text
     if used:
-        record["symbols"] = {use["name"]: use["definition"] for use in used.values()}
+        record["symbols"] = {use["name"]: use["definition"]
+                             for uses in [used] + [uses for _, uses in choices] for use in uses.values()}
+    if shown:
+        record["shown"] = list(shown)
     if views:
         record["representations"] = views
     if draw != None and (type(draw) != "dict" or draw.get("pf") != "draw" or draw["draw"] not in ["box", "connection"]):
         fail(type_name + ": draw takes BOX or CONNECTION")
     presentation = {"draw": draw["draw"]} if draw != None else {}
     if used:
-        presentation["symbol"] = {view: {"name": use["name"]} | ({"anchors": use["anchors"]} if use["anchors"] else {})
-                                  for view, use in used.items()}
+        presentation["symbol"] = _drawn_as(used)
     if views:
         presentation["representations"] = list(views)
     fixed = {}
@@ -715,9 +771,13 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
             stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
         if footprint != None:
             stated["footprint"] = _footprint_of(footprint, resolved)
-        shown = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
-        if shown:
-            stated["presentation"] = shown
+        drawn = presentation | ({"purpose": purpose.strip()} if purpose != None else {})
+        if choices:
+            value = resolved.get(symbol["attribute"])
+            picked = [uses for choice, uses in choices if value != None and value in [choice, _text_of(choice)]]
+            drawn = drawn | {"symbol": _drawn_as(picked[0] if picked else used)}
+        if drawn:
+            stated["presentation"] = drawn
         # Parts bought with this one and fitted to it, each with its role
         # and where it goes: a connector's housing, its spare cavities'
         # contacts and plugs. The bill lists them beside it.

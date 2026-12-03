@@ -382,6 +382,91 @@ fn what_cannot_be_written_as_zener_is_an_error_at_the_instance() {
 }
 
 #[test]
+fn a_part_drawn_with_a_kicad_symbol_passes_zener_the_same_file() {
+    // THVD1450D extends MAX481E, which extends LTC2850xS8, each in a file of
+    // its own: the package carries all three in a .kicad_symdir, where
+    // Zener finds a parent as KiCad does, and names the directory and the
+    // symbol. An LED's file holds ten symbols, so it is named with the file.
+    let (scratch, sheet) = board(&format!(
+        "{GENERICS}load(\"@pf/board.star\", \"KicadSymbol\")\n\
+         Rs485 = ComponentType(\"x.Rs485\", pins = {{\"r\": \"1\", \"re_n\": \"2\", \"de\": \"3\", \"d\": \"4\",\n    \
+         \"gnd\": \"5\", \"a\": \"6\", \"b\": \"7\", \"vcc\": \"8\"}},\n    \
+         footprint = Footprint(\"footprints/SOIC-8_7.5x5.85mm_P1.27mm.kicad_mod\"),\n    \
+         symbol = KicadSymbol(\"symbols/THVD1450D.kicad_sym\"))\n\
+         Light = ComponentType(\"x.Light\", pins = {{\"k\": \"1\", \"a\": \"2\"}},\n    \
+         footprint = Footprint(\"footprints/SOIC-8_7.5x5.85mm_P1.27mm.kicad_mod\"),\n    \
+         symbol = KicadSymbol(\"@pf/symbols/Device/LED_Small_Filled.kicad_sym\", name = \"LED_Small_Filled_Red\"))\n\
+         Rs485(\"U1\")\nRs485(\"U2\")\nLight(\"D1\")\nBoard(layers = 2)\n"
+    ));
+    let library =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../libraries/hardware/symbols");
+    for file in ["THVD1450D", "MAX481E", "LTC2850xS8"].map(|name| format!("{name}.kicad_sym")) {
+        scratch.write(
+            &format!("symbols/{file}"),
+            &fs::read_to_string(library.join(&file)).unwrap(),
+        );
+    }
+    let files = package(&sheet).2.unwrap();
+    let symbols: Vec<&str> = (files.keys())
+        .filter_map(|f| f.strip_prefix("symbols.kicad_symdir/"))
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            "LED_Small_Filled.kicad_sym",
+            "LTC2850xS8.kicad_sym",
+            "MAX481E.kicad_sym",
+            "THVD1450D.kicad_sym"
+        ]
+    );
+    let root = &files["pcb1.zen"];
+    assert_eq!(
+        root.matches("symbol=Symbol(library=\"symbols.kicad_symdir\", name=\"THVD1450D\"),")
+            .count(),
+        2,
+        "{root}"
+    );
+    assert!(
+        root.contains("symbol=Symbol(library=\"./symbols.kicad_symdir/LED_Small_Filled.kicad_sym\", name=\"LED_Small_Filled_Red\"),"),
+        "{root}"
+    );
+    // pin_defs still put each pin on its pad.
+    assert!(root.contains("\"re_n\": \"2\""), "{root}");
+    // Two files of one name are two symbols the directory cannot hold.
+    let resistor =
+        fs::read_to_string(pf_eval::standard_root().join("symbols/Device/R_Small.kicad_sym"))
+            .unwrap();
+    scratch.write("symbols/R_Small.kicad_sym", &resistor);
+    let two = format!(
+        "{GENERICS}load(\"@pf/board.star\", \"KicadSymbol\")\n\
+         Ours = ComponentType(\"x.Ours\", pins = [\"1\", \"2\"],\n    \
+         footprint = Footprint(\"footprints/SOIC-8_7.5x5.85mm_P1.27mm.kicad_mod\"),\n    \
+         symbol = KicadSymbol(\"symbols/R_Small.kicad_sym\"))\n\
+         Theirs = ComponentType(\"x.Theirs\", pins = [\"1\", \"2\"],\n    \
+         footprint = Footprint(\"footprints/SOIC-8_7.5x5.85mm_P1.27mm.kicad_mod\"),\n    \
+         symbol = KicadSymbol(\"@pf/symbols/Device/R_Small.kicad_sym\"))\n\
+         Ours(\"R1\")\nTheirs(\"R2\")\nBoard(layers = 2)\n"
+    );
+    let other = scratch.write("two.star", &two);
+    let error = package(&other)
+        .2
+        .expect_err("one directory, two files of one name");
+    assert_eq!(error.at, "two/R2");
+    assert!(
+        error.message.contains("its symbol @pf/symbols/Device/R_Small.kicad_sym and //symbols/R_Small.kicad_sym are both named R_Small.kicad_sym"),
+        "{error}"
+    );
+    let Some(pcb) = on_path("pcb") else {
+        eprintln!("skipped: pcb is not on PATH, so the package was not given to pcb build");
+        return;
+    };
+    let dir = sheet.parent().unwrap().join("pcb1.pcb");
+    assert!(zen(&[], &sheet).status.success());
+    let built = run(&pcb, &["build", "pcb1.zen"], &dir);
+    assert!(built.contains("pcb1.zen (3 components)"), "{built}");
+}
+
+#[test]
 fn two_nets_never_become_one_and_a_port_given_nothing_keeps_a_net_of_its_own() {
     let (_scratch, sheet) = board(&format!(
         "{GENERICS}a = Net(\"a.b\")\nb = Net(\"a_b\")\nResistor(\"R1\", value = kohm(1), p1 = a, p2 = b)\n\

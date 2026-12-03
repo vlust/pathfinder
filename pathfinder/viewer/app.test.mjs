@@ -91,10 +91,14 @@ async function view(page,name) {
 async function clickRoute(page,selector,{count=1}={}) {
   const target=page.locator(selector).first();
   await target.evaluate(node=>node.scrollIntoView({block:'center',inline:'center'}));
+  // Where another line crosses this one the click is the other line's, and
+  // where that happens depends on the fonts the page was laid out with: aim
+  // at the point nearest the middle where this line is the one on top.
   const at=await target.evaluate(node=>{
-    const svg=node.ownerSVGElement, box=svg.getBoundingClientRect(), view=svg.viewBox.baseVal;
-    const point=node.getPointAtLength(node.getTotalLength()/2);
-    return {x:box.left+point.x*(box.width/view.width),y:box.top+point.y*(box.height/view.height)};
+    const length=node.getTotalLength(), onScreen=node.getScreenCTM();
+    const point=part=>{const p=node.getPointAtLength(length*part).matrixTransform(onScreen);return {x:p.x,y:p.y};};
+    const parts=[0.5,...Array.from({length:8},(_,n)=>[0.5-(n+1)*0.05,0.5+(n+1)*0.05]).flat()];
+    return parts.map(point).find(p=>document.elementFromPoint(p.x,p.y)===node) || point(0.5);
   });
   await page.mouse.click(at.x,at.y,{clickCount:count});
 }
@@ -4077,6 +4081,40 @@ test('3D is offered only where the build made a scene, and the toolbar moves its
   // Entering a part with no scene goes back to the schematic.
   await enter(page,'plant/N1/S1');
   assert.equal(await page.locator('#canvas').getAttribute('data-view'),'schematic');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a board reads as a circuit diagram: its parts in their KiCad symbols, named and valued, wired in copper',async()=>{
+  const {page,errors}=await open('methalox');
+  await enter(page,'plant/VEHICLE/AV-1/A1');
+  await domain(page,'electrical');
+  // Each part is its symbol, with its designator, its value and its
+  // purpose beside it, as a schematic writes them.
+  const caption=path=>page.locator(`#canvas [data-instance="${path}"] text.caption`).allTextContents();
+  assert.deepEqual(await caption('plant/VEHICLE/AV-1/A1/R1'),['R1','33.2 kΩ 1%','sets 3.30 V']);
+  assert.deepEqual(await caption('plant/VEHICLE/AV-1/A1/U3'),['U3','THVD1450DR','RS-485 to the station']);
+  for (const part of ['R1','C1','D4','U2','U3','J3','TP1','H1','NT1'])
+    assert.equal(await page.locator(`#canvas [data-instance="plant/VEHICLE/AV-1/A1/${part}"] .symbol`).count(),1,`${part} is drawn as its symbol`);
+  // A part's pins are named and numbered where KiCad puts them, an active
+  // low pin with a bar over its name; a two-pin part writes neither.
+  const u3=page.locator('#canvas [data-instance="plant/VEHICLE/AV-1/A1/U3"] .symbol');
+  assert.deepEqual((await u3.locator('.symbol-number').allTextContents()).sort((a,b)=>a-b),['1','2','3','4','5','6','7','8']);
+  assert.equal(await u3.locator('.symbol-name .symbol-bar').textContent(),'RE');
+  assert.equal(await page.locator('#canvas [data-instance="plant/VEHICLE/AV-1/A1/R1"] .symbol-text').count(),0);
+  // The status LED's light is its own colour, in both themes.
+  const light=page.locator('#canvas [data-instance="plant/VEHICLE/AV-1/A1/D4"] path.fill-colour').first();
+  const lit=async()=>light.evaluate(p=>getComputedStyle(p).fill);
+  const dark=await lit();await theme(page,'light');
+  assert.equal(await lit(),dark);assert.notEqual(dark,'none');
+  await theme(page,'dark');
+  // The board's nets are its copper: solid lines, none of them dotted, and
+  // a followed net still lights.
+  assert.equal(await page.locator('#canvas path.edge.logical-link').count(),0);
+  assert(await page.locator('#canvas path.edge.copper-link').count()>20);
+  assert.equal(await page.locator('#canvas path.edge.copper-link').first().evaluate(p=>getComputedStyle(p).strokeDasharray),'none');
+  assert.match(await hoverOf(page,'path.edge.copper-link'),/Copper on the board/);
+  await follow(page,'plant/VEHICLE/AV-1/A1/R1:2');
+  assert(await page.locator('#canvas path.edge.copper-link.highlight').count()>0);
   assert.deepEqual(errors,[]);await page.close();
 });
 

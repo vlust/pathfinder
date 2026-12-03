@@ -1,0 +1,39 @@
+KiCad Libraries License
+
+The schematic symbols under this directory are the ones the generics of
+Zener's standard library draw their parts with: each file is the file of
+the same name in Zener's copy of the KiCad 10 symbol libraries (pcb
+0.4.107, lib/std/kicad-symbols/<library>.kicad_symdir/), unchanged, and
+each directory here is named after its KiCad library:
+
+  Device/              R_Small, C_Small, L_Small, FerriteBead_Small,
+                       LED_Small_Filled, D_Small, D_Schottky_Small,
+                       D_Zener_Small, D_TVS_Small, Crystal_Small,
+                       Crystal_GND24_Small, NetTie_2, NetTie_3, NetTie_4
+  Connector/           TestPoint_Small
+  Mechanical/          MountingHole_Pad
+  Connector_Generic/   Conn_01x01 to Conn_01x40, Conn_02x01,
+                       Conn_02x02_Odd_Even to Conn_02x40_Odd_Even
+
+The KiCad libraries are licensed under the Creative Commons CC-BY-SA 4.0
+License (https://creativecommons.org/licenses/by-sa/4.0/legalcode), with
+the following exception:
+
+  To the extent that the creation of electronic designs that use 'Licensed
+  Material' can be considered to be 'Adapted Material', then the copyright
+  holder waives article 3 of the license with respect to these designs and
+  any generated files which use data provided as part of the 'Licensed
+  Material'.
+
+You can read more about KiCad library licensing at
+http://kicad.org/libraries/license.
+
+What this means: the library data may be used without restriction in
+commercial, closed and non-commercial designs, and a design that uses it
+need not attribute it. Redistributing the library data itself, as this
+directory does, is under CC-BY-SA 4.0 without the exception: the files
+keep their attribution and this licence travels with them.
+
+The KiCad libraries are provided in the hope that they will be useful, but
+without warranty of any kind, express or implied. They are compiled by the
+KiCad community.

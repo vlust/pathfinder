@@ -384,10 +384,15 @@ fn zen(args: &Zen) -> Result<ExitCode, Box<dyn Error>> {
 }
 
 /// The files an earlier `pf zen` wrote into a package that this one does
-/// not: a `.zen` beside `pcb.toml`, a footprint in `footprints/`.
+/// not: a `.zen` beside `pcb.toml`, a footprint in `footprints/`, a symbol
+/// in `symbols.kicad_symdir/`.
 fn left_over(dir: &Path, files: &pf_board::zen::Files) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut found = vec![];
-    for (sub, extension) in [("", "zen"), ("footprints", "kicad_mod")] {
+    for (sub, extension) in [
+        ("", "zen"),
+        ("footprints", "kicad_mod"),
+        ("symbols.kicad_symdir", "kicad_sym"),
+    ] {
         let Ok(entries) = fs::read_dir(dir.join(sub)) else {
             continue;
         };
