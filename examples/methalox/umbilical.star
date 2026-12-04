@@ -14,10 +14,10 @@ load("@pf/harness.star", "Labels", "Section")
 load("@hardware/milspec.star", "M22759_16_16_2", "M22759_16_16_6", "M22759_16_20_4", "M22759_16_20_5",
     "M22759_16_20_7", "M22759_16_20_8")
 load("@hardware/markers.star", "TMS_SCE_1_8")
-load("//lib/interfaces.star", "Umbilical")
+load("//lib/interfaces.star", "UmbilicalAtStation", "UmbilicalAtVehicle")
 
-station = io(Umbilical)
-vehicle = io(Umbilical)
+station = io(UmbilicalAtStation)
+vehicle = io(UmbilicalAtVehicle)
 
 Presentation(kind = "umbilical", lens = ELECTRICAL)
 
@@ -33,16 +33,14 @@ w6 = M22759_16_20_5("W6")
 
 # --- Station end ---------------------------------------------------------------------------
 x1 = Heavycon("X1", housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M,
-    face1 = station.charge_p, face2 = station.charge_n, face3 = station.data_a, face4 = station.data_b,
-    face5 = station.present_feed, face6 = station.present_sig,
+    face = station,
     back1 = w1, back2 = w2, back3 = w3, back4 = w4, back5 = w5, back6 = w6,
     back7 = NotConnected(), back8 = NotConnected(), back9 = NotConnected(), back10 = NotConnected(),
     backPE = NotConnected(), purpose = "to CAB-1 X11")
 
 # --- Vehicle end ---------------------------------------------------------------------------
 p1 = D38999("P1", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key = KEY_N,
-    faceC = vehicle.charge_p, faceG = vehicle.charge_n, faceA = vehicle.data_a, faceB = vehicle.data_b,
-    faceE = vehicle.present_feed, faceF = vehicle.present_sig,
+    face = vehicle,
     backC = w1, backG = w2, backA = w3, backB = w4, backE = w5, backF = w6,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "to the vehicle's umbilical plate")
