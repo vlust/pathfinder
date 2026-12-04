@@ -60,17 +60,7 @@
       ]
     },
     {
-      "field": "umbilical.charge_n",
-      "inside": [
-        "plant/STATION/CAB-1/X11:face.2"
-      ],
-      "module": "plant/STATION",
-      "outside": [
-        "plant/W-UMB-1/X1:face.2"
-      ]
-    },
-    {
-      "field": "umbilical.charge_p",
+      "field": "umbilical.pin1",
       "inside": [
         "plant/STATION/CAB-1/X11:face.1"
       ],
@@ -80,7 +70,17 @@
       ]
     },
     {
-      "field": "umbilical.data_a",
+      "field": "umbilical.pin2",
+      "inside": [
+        "plant/STATION/CAB-1/X11:face.2"
+      ],
+      "module": "plant/STATION",
+      "outside": [
+        "plant/W-UMB-1/X1:face.2"
+      ]
+    },
+    {
+      "field": "umbilical.pin3",
       "inside": [
         "plant/STATION/CAB-1/X11:face.3"
       ],
@@ -90,7 +90,7 @@
       ]
     },
     {
-      "field": "umbilical.data_b",
+      "field": "umbilical.pin4",
       "inside": [
         "plant/STATION/CAB-1/X11:face.4"
       ],
@@ -100,7 +100,7 @@
       ]
     },
     {
-      "field": "umbilical.present_feed",
+      "field": "umbilical.pin5",
       "inside": [
         "plant/STATION/CAB-1/X11:face.5"
       ],
@@ -110,7 +110,7 @@
       ]
     },
     {
-      "field": "umbilical.present_sig",
+      "field": "umbilical.pin6",
       "inside": [
         "plant/STATION/CAB-1/X11:face.6"
       ],
@@ -120,17 +120,7 @@
       ]
     },
     {
-      "field": "field.n",
-      "inside": [
-        "plant/STATION/CAB-1/X10:face.2"
-      ],
-      "module": "plant/STATION/CAB-1",
-      "outside": [
-        "plant/STATION/W-FLD-1/X1:face.2"
-      ]
-    },
-    {
-      "field": "field.p",
+      "field": "field.pin1",
       "inside": [
         "plant/STATION/CAB-1/X10:face.1"
       ],
@@ -140,23 +130,33 @@
       ]
     },
     {
-      "field": "field2.n",
+      "field": "field.pin2",
       "inside": [
-        "plant/STATION/CAB-1/X10:face.4"
+        "plant/STATION/CAB-1/X10:face.2"
       ],
       "module": "plant/STATION/CAB-1",
       "outside": [
-        "plant/STATION/W-FLD-1/X1:face.4"
+        "plant/STATION/W-FLD-1/X1:face.2"
       ]
     },
     {
-      "field": "field2.p",
+      "field": "field.pin3",
       "inside": [
         "plant/STATION/CAB-1/X10:face.3"
       ],
       "module": "plant/STATION/CAB-1",
       "outside": [
         "plant/STATION/W-FLD-1/X1:face.3"
+      ]
+    },
+    {
+      "field": "field.pin4",
+      "inside": [
+        "plant/STATION/CAB-1/X10:face.4"
+      ],
+      "module": "plant/STATION/CAB-1",
+      "outside": [
+        "plant/STATION/W-FLD-1/X1:face.4"
       ]
     },
     {
@@ -199,17 +199,7 @@
       ]
     },
     {
-      "field": "umbilical.charge_n",
-      "inside": [
-        "plant/STATION/CAB-1/X11:face.2"
-      ],
-      "module": "plant/STATION/CAB-1",
-      "outside": [
-        "plant/W-UMB-1/X1:face.2"
-      ]
-    },
-    {
-      "field": "umbilical.charge_p",
+      "field": "umbilical.pin1",
       "inside": [
         "plant/STATION/CAB-1/X11:face.1"
       ],
@@ -219,7 +209,17 @@
       ]
     },
     {
-      "field": "umbilical.data_a",
+      "field": "umbilical.pin2",
+      "inside": [
+        "plant/STATION/CAB-1/X11:face.2"
+      ],
+      "module": "plant/STATION/CAB-1",
+      "outside": [
+        "plant/W-UMB-1/X1:face.2"
+      ]
+    },
+    {
+      "field": "umbilical.pin3",
       "inside": [
         "plant/STATION/CAB-1/X11:face.3"
       ],
@@ -229,7 +229,7 @@
       ]
     },
     {
-      "field": "umbilical.data_b",
+      "field": "umbilical.pin4",
       "inside": [
         "plant/STATION/CAB-1/X11:face.4"
       ],
@@ -239,7 +239,7 @@
       ]
     },
     {
-      "field": "umbilical.present_feed",
+      "field": "umbilical.pin5",
       "inside": [
         "plant/STATION/CAB-1/X11:face.5"
       ],
@@ -249,7 +249,7 @@
       ]
     },
     {
-      "field": "umbilical.present_sig",
+      "field": "umbilical.pin6",
       "inside": [
         "plant/STATION/CAB-1/X11:face.6"
       ],
@@ -399,17 +399,7 @@
       ]
     },
     {
-      "field": "field.n",
-      "inside": [
-        "plant/STATION/W-FLD-1/X1:face.2"
-      ],
-      "module": "plant/STATION/W-FLD-1",
-      "outside": [
-        "plant/STATION/CAB-1/X10:face.2"
-      ]
-    },
-    {
-      "field": "field.p",
+      "field": "field.pin1",
       "inside": [
         "plant/STATION/W-FLD-1/X1:face.1"
       ],
@@ -419,23 +409,33 @@
       ]
     },
     {
-      "field": "field2.n",
+      "field": "field.pin2",
       "inside": [
-        "plant/STATION/W-FLD-1/X1:face.4"
+        "plant/STATION/W-FLD-1/X1:face.2"
       ],
       "module": "plant/STATION/W-FLD-1",
       "outside": [
-        "plant/STATION/CAB-1/X10:face.4"
+        "plant/STATION/CAB-1/X10:face.2"
       ]
     },
     {
-      "field": "field2.p",
+      "field": "field.pin3",
       "inside": [
         "plant/STATION/W-FLD-1/X1:face.3"
       ],
       "module": "plant/STATION/W-FLD-1",
       "outside": [
         "plant/STATION/CAB-1/X10:face.3"
+      ]
+    },
+    {
+      "field": "field.pin4",
+      "inside": [
+        "plant/STATION/W-FLD-1/X1:face.4"
+      ],
+      "module": "plant/STATION/W-FLD-1",
+      "outside": [
+        "plant/STATION/CAB-1/X10:face.4"
       ]
     },
     {
@@ -499,27 +499,7 @@
       ]
     },
     {
-      "field": "umbilical.charge_n",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/J-UMB:face.G"
-      ],
-      "module": "plant/VEHICLE",
-      "outside": [
-        "plant/W-UMB-1/P1:face.G"
-      ]
-    },
-    {
-      "field": "umbilical.charge_p",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/J-UMB:face.C"
-      ],
-      "module": "plant/VEHICLE",
-      "outside": [
-        "plant/W-UMB-1/P1:face.C"
-      ]
-    },
-    {
-      "field": "umbilical.data_a",
+      "field": "umbilical.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.A"
       ],
@@ -529,7 +509,7 @@
       ]
     },
     {
-      "field": "umbilical.data_b",
+      "field": "umbilical.B",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.B"
       ],
@@ -539,7 +519,17 @@
       ]
     },
     {
-      "field": "umbilical.present_feed",
+      "field": "umbilical.C",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/J-UMB:face.C"
+      ],
+      "module": "plant/VEHICLE",
+      "outside": [
+        "plant/W-UMB-1/P1:face.C"
+      ]
+    },
+    {
+      "field": "umbilical.E",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.E"
       ],
@@ -549,7 +539,7 @@
       ]
     },
     {
-      "field": "umbilical.present_sig",
+      "field": "umbilical.F",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.F"
       ],
@@ -559,27 +549,17 @@
       ]
     },
     {
-      "field": "ch4.fill_out",
+      "field": "umbilical.G",
       "inside": [
-        "plant/VEHICLE/AV-1/J2:face.E"
+        "plant/VEHICLE/W-VEH-1/J-UMB:face.G"
       ],
-      "module": "plant/VEHICLE/AV-1",
+      "module": "plant/VEHICLE",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.E"
+        "plant/W-UMB-1/P1:face.G"
       ]
     },
     {
-      "field": "ch4.p_n",
-      "inside": [
-        "plant/VEHICLE/AV-1/J2:face.B"
-      ],
-      "module": "plant/VEHICLE/AV-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.B"
-      ]
-    },
-    {
-      "field": "ch4.p_p",
+      "field": "ch4.A",
       "inside": [
         "plant/VEHICLE/AV-1/J2:face.A"
       ],
@@ -589,17 +569,17 @@
       ]
     },
     {
-      "field": "ch4.t_n",
+      "field": "ch4.B",
       "inside": [
-        "plant/VEHICLE/AV-1/J2:face.D"
+        "plant/VEHICLE/AV-1/J2:face.B"
       ],
       "module": "plant/VEHICLE/AV-1",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.D"
+        "plant/VEHICLE/W-VEH-1/P2:face.B"
       ]
     },
     {
-      "field": "ch4.t_p",
+      "field": "ch4.C",
       "inside": [
         "plant/VEHICLE/AV-1/J2:face.C"
       ],
@@ -609,17 +589,27 @@
       ]
     },
     {
-      "field": "ch4.valve_ret",
+      "field": "ch4.D",
       "inside": [
-        "plant/VEHICLE/AV-1/J2:face.G"
+        "plant/VEHICLE/AV-1/J2:face.D"
       ],
       "module": "plant/VEHICLE/AV-1",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.G"
+        "plant/VEHICLE/W-VEH-1/P2:face.D"
       ]
     },
     {
-      "field": "ch4.vent_out",
+      "field": "ch4.E",
+      "inside": [
+        "plant/VEHICLE/AV-1/J2:face.E"
+      ],
+      "module": "plant/VEHICLE/AV-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P2:face.E"
+      ]
+    },
+    {
+      "field": "ch4.F",
       "inside": [
         "plant/VEHICLE/AV-1/J2:face.F"
       ],
@@ -629,27 +619,17 @@
       ]
     },
     {
-      "field": "lox.fill_out",
+      "field": "ch4.G",
       "inside": [
-        "plant/VEHICLE/AV-1/J1:face.E"
+        "plant/VEHICLE/AV-1/J2:face.G"
       ],
       "module": "plant/VEHICLE/AV-1",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.E"
+        "plant/VEHICLE/W-VEH-1/P2:face.G"
       ]
     },
     {
-      "field": "lox.p_n",
-      "inside": [
-        "plant/VEHICLE/AV-1/J1:face.B"
-      ],
-      "module": "plant/VEHICLE/AV-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.B"
-      ]
-    },
-    {
-      "field": "lox.p_p",
+      "field": "lox.A",
       "inside": [
         "plant/VEHICLE/AV-1/J1:face.A"
       ],
@@ -659,17 +639,17 @@
       ]
     },
     {
-      "field": "lox.t_n",
+      "field": "lox.B",
       "inside": [
-        "plant/VEHICLE/AV-1/J1:face.D"
+        "plant/VEHICLE/AV-1/J1:face.B"
       ],
       "module": "plant/VEHICLE/AV-1",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.D"
+        "plant/VEHICLE/W-VEH-1/P1:face.B"
       ]
     },
     {
-      "field": "lox.t_p",
+      "field": "lox.C",
       "inside": [
         "plant/VEHICLE/AV-1/J1:face.C"
       ],
@@ -679,17 +659,27 @@
       ]
     },
     {
-      "field": "lox.valve_ret",
+      "field": "lox.D",
       "inside": [
-        "plant/VEHICLE/AV-1/J1:face.G"
+        "plant/VEHICLE/AV-1/J1:face.D"
       ],
       "module": "plant/VEHICLE/AV-1",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.G"
+        "plant/VEHICLE/W-VEH-1/P1:face.D"
       ]
     },
     {
-      "field": "lox.vent_out",
+      "field": "lox.E",
+      "inside": [
+        "plant/VEHICLE/AV-1/J1:face.E"
+      ],
+      "module": "plant/VEHICLE/AV-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P1:face.E"
+      ]
+    },
+    {
+      "field": "lox.F",
       "inside": [
         "plant/VEHICLE/AV-1/J1:face.F"
       ],
@@ -699,17 +689,17 @@
       ]
     },
     {
-      "field": "power.bus_n",
+      "field": "lox.G",
       "inside": [
-        "plant/VEHICLE/AV-1/J3:face.B"
+        "plant/VEHICLE/AV-1/J1:face.G"
       ],
       "module": "plant/VEHICLE/AV-1",
       "outside": [
-        "plant/VEHICLE/W-VEH-1/P3:face.B"
+        "plant/VEHICLE/W-VEH-1/P1:face.G"
       ]
     },
     {
-      "field": "power.bus_p",
+      "field": "power.A",
       "inside": [
         "plant/VEHICLE/AV-1/J3:face.A"
       ],
@@ -719,7 +709,17 @@
       ]
     },
     {
-      "field": "power.coil_out",
+      "field": "power.B",
+      "inside": [
+        "plant/VEHICLE/AV-1/J3:face.B"
+      ],
+      "module": "plant/VEHICLE/AV-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P3:face.B"
+      ]
+    },
+    {
+      "field": "power.C",
       "inside": [
         "plant/VEHICLE/AV-1/J3:face.C"
       ],
@@ -729,7 +729,7 @@
       ]
     },
     {
-      "field": "power.coil_ret",
+      "field": "power.D",
       "inside": [
         "plant/VEHICLE/AV-1/J3:face.D"
       ],
@@ -739,7 +739,7 @@
       ]
     },
     {
-      "field": "power.data_a",
+      "field": "power.E",
       "inside": [
         "plant/VEHICLE/AV-1/J3:face.E"
       ],
@@ -749,7 +749,7 @@
       ]
     },
     {
-      "field": "power.data_b",
+      "field": "power.F",
       "inside": [
         "plant/VEHICLE/AV-1/J3:face.F"
       ],
@@ -759,7 +759,7 @@
       ]
     },
     {
-      "field": "power.data_screen",
+      "field": "power.G",
       "inside": [
         "plant/VEHICLE/AV-1/J3:face.G"
       ],
@@ -2391,47 +2391,7 @@
       ]
     },
     {
-      "field": "battery.bus_n",
-      "inside": [
-        "plant/VEHICLE/BAT-1/J1:face.E"
-      ],
-      "module": "plant/VEHICLE/BAT-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.E"
-      ]
-    },
-    {
-      "field": "battery.bus_p",
-      "inside": [
-        "plant/VEHICLE/BAT-1/J1:face.D"
-      ],
-      "module": "plant/VEHICLE/BAT-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.D"
-      ]
-    },
-    {
-      "field": "battery.charge_n",
-      "inside": [
-        "plant/VEHICLE/BAT-1/J1:face.M"
-      ],
-      "module": "plant/VEHICLE/BAT-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.M"
-      ]
-    },
-    {
-      "field": "battery.charge_p",
-      "inside": [
-        "plant/VEHICLE/BAT-1/J1:face.L"
-      ],
-      "module": "plant/VEHICLE/BAT-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.L"
-      ]
-    },
-    {
-      "field": "battery.coil_out",
+      "field": "battery.A",
       "inside": [
         "plant/VEHICLE/BAT-1/J1:face.A"
       ],
@@ -2441,7 +2401,7 @@
       ]
     },
     {
-      "field": "battery.coil_ret",
+      "field": "battery.B",
       "inside": [
         "plant/VEHICLE/BAT-1/J1:face.B"
       ],
@@ -2451,47 +2411,47 @@
       ]
     },
     {
-      "field": "battery.bus_n",
+      "field": "battery.D",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.E"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
-        "plant/VEHICLE/BAT-1/J1:face.E"
-      ]
-    },
-    {
-      "field": "battery.bus_p",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.D"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
         "plant/VEHICLE/BAT-1/J1:face.D"
+      ],
+      "module": "plant/VEHICLE/BAT-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P12:face.D"
       ]
     },
     {
-      "field": "battery.charge_n",
+      "field": "battery.E",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.M"
+        "plant/VEHICLE/BAT-1/J1:face.E"
       ],
-      "module": "plant/VEHICLE/W-VEH-1",
+      "module": "plant/VEHICLE/BAT-1",
       "outside": [
-        "plant/VEHICLE/BAT-1/J1:face.M"
+        "plant/VEHICLE/W-VEH-1/P12:face.E"
       ]
     },
     {
-      "field": "battery.charge_p",
+      "field": "battery.L",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P12:face.L"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
         "plant/VEHICLE/BAT-1/J1:face.L"
+      ],
+      "module": "plant/VEHICLE/BAT-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P12:face.L"
       ]
     },
     {
-      "field": "battery.coil_out",
+      "field": "battery.M",
+      "inside": [
+        "plant/VEHICLE/BAT-1/J1:face.M"
+      ],
+      "module": "plant/VEHICLE/BAT-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/P12:face.M"
+      ]
+    },
+    {
+      "field": "battery.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P12:face.A"
       ],
@@ -2501,7 +2461,7 @@
       ]
     },
     {
-      "field": "battery.coil_ret",
+      "field": "battery.B",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P12:face.B"
       ],
@@ -2511,27 +2471,47 @@
       ]
     },
     {
-      "field": "ch4.fill_out",
+      "field": "battery.D",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.E"
+        "plant/VEHICLE/W-VEH-1/P12:face.D"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J2:face.E"
+        "plant/VEHICLE/BAT-1/J1:face.D"
       ]
     },
     {
-      "field": "ch4.p_n",
+      "field": "battery.E",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.B"
+        "plant/VEHICLE/W-VEH-1/P12:face.E"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J2:face.B"
+        "plant/VEHICLE/BAT-1/J1:face.E"
       ]
     },
     {
-      "field": "ch4.p_p",
+      "field": "battery.L",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/P12:face.L"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/VEHICLE/BAT-1/J1:face.L"
+      ]
+    },
+    {
+      "field": "battery.M",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/P12:face.M"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/VEHICLE/BAT-1/J1:face.M"
+      ]
+    },
+    {
+      "field": "ch4.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P2:face.A"
       ],
@@ -2541,17 +2521,17 @@
       ]
     },
     {
-      "field": "ch4.t_n",
+      "field": "ch4.B",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.D"
+        "plant/VEHICLE/W-VEH-1/P2:face.B"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J2:face.D"
+        "plant/VEHICLE/AV-1/J2:face.B"
       ]
     },
     {
-      "field": "ch4.t_p",
+      "field": "ch4.C",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P2:face.C"
       ],
@@ -2561,23 +2541,43 @@
       ]
     },
     {
-      "field": "ch4.valve_ret",
+      "field": "ch4.D",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P2:face.G"
+        "plant/VEHICLE/W-VEH-1/P2:face.D"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J2:face.G"
+        "plant/VEHICLE/AV-1/J2:face.D"
       ]
     },
     {
-      "field": "ch4.vent_out",
+      "field": "ch4.E",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/P2:face.E"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.E"
+      ]
+    },
+    {
+      "field": "ch4.F",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P2:face.F"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
         "plant/VEHICLE/AV-1/J2:face.F"
+      ]
+    },
+    {
+      "field": "ch4.G",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/P2:face.G"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J2:face.G"
       ]
     },
     {
@@ -2621,27 +2621,7 @@
       ]
     },
     {
-      "field": "lox.fill_out",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.E"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
-        "plant/VEHICLE/AV-1/J1:face.E"
-      ]
-    },
-    {
-      "field": "lox.p_n",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.B"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
-        "plant/VEHICLE/AV-1/J1:face.B"
-      ]
-    },
-    {
-      "field": "lox.p_p",
+      "field": "lox.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P1:face.A"
       ],
@@ -2651,17 +2631,17 @@
       ]
     },
     {
-      "field": "lox.t_n",
+      "field": "lox.B",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.D"
+        "plant/VEHICLE/W-VEH-1/P1:face.B"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J1:face.D"
+        "plant/VEHICLE/AV-1/J1:face.B"
       ]
     },
     {
-      "field": "lox.t_p",
+      "field": "lox.C",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P1:face.C"
       ],
@@ -2671,17 +2651,27 @@
       ]
     },
     {
-      "field": "lox.valve_ret",
+      "field": "lox.D",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P1:face.G"
+        "plant/VEHICLE/W-VEH-1/P1:face.D"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J1:face.G"
+        "plant/VEHICLE/AV-1/J1:face.D"
       ]
     },
     {
-      "field": "lox.vent_out",
+      "field": "lox.E",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/P1:face.E"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J1:face.E"
+      ]
+    },
+    {
+      "field": "lox.F",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P1:face.F"
       ],
@@ -2691,17 +2681,17 @@
       ]
     },
     {
-      "field": "power.bus_n",
+      "field": "lox.G",
       "inside": [
-        "plant/VEHICLE/W-VEH-1/P3:face.B"
+        "plant/VEHICLE/W-VEH-1/P1:face.G"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
-        "plant/VEHICLE/AV-1/J3:face.B"
+        "plant/VEHICLE/AV-1/J1:face.G"
       ]
     },
     {
-      "field": "power.bus_p",
+      "field": "power.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P3:face.A"
       ],
@@ -2711,7 +2701,17 @@
       ]
     },
     {
-      "field": "power.coil_out",
+      "field": "power.B",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/P3:face.B"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/VEHICLE/AV-1/J3:face.B"
+      ]
+    },
+    {
+      "field": "power.C",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P3:face.C"
       ],
@@ -2721,7 +2721,7 @@
       ]
     },
     {
-      "field": "power.coil_ret",
+      "field": "power.D",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P3:face.D"
       ],
@@ -2731,7 +2731,7 @@
       ]
     },
     {
-      "field": "power.data_a",
+      "field": "power.E",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P3:face.E"
       ],
@@ -2741,7 +2741,7 @@
       ]
     },
     {
-      "field": "power.data_b",
+      "field": "power.F",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P3:face.F"
       ],
@@ -2751,7 +2751,7 @@
       ]
     },
     {
-      "field": "power.data_screen",
+      "field": "power.G",
       "inside": [
         "plant/VEHICLE/W-VEH-1/P3:face.G"
       ],
@@ -2891,27 +2891,7 @@
       ]
     },
     {
-      "field": "umbilical.charge_n",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/J-UMB:face.G"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
-        "plant/W-UMB-1/P1:face.G"
-      ]
-    },
-    {
-      "field": "umbilical.charge_p",
-      "inside": [
-        "plant/VEHICLE/W-VEH-1/J-UMB:face.C"
-      ],
-      "module": "plant/VEHICLE/W-VEH-1",
-      "outside": [
-        "plant/W-UMB-1/P1:face.C"
-      ]
-    },
-    {
-      "field": "umbilical.data_a",
+      "field": "umbilical.A",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.A"
       ],
@@ -2921,7 +2901,7 @@
       ]
     },
     {
-      "field": "umbilical.data_b",
+      "field": "umbilical.B",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.B"
       ],
@@ -2931,7 +2911,17 @@
       ]
     },
     {
-      "field": "umbilical.present_feed",
+      "field": "umbilical.C",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/J-UMB:face.C"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/W-UMB-1/P1:face.C"
+      ]
+    },
+    {
+      "field": "umbilical.E",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.E"
       ],
@@ -2941,13 +2931,23 @@
       ]
     },
     {
-      "field": "umbilical.present_sig",
+      "field": "umbilical.F",
       "inside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.F"
       ],
       "module": "plant/VEHICLE/W-VEH-1",
       "outside": [
         "plant/W-UMB-1/P1:face.F"
+      ]
+    },
+    {
+      "field": "umbilical.G",
+      "inside": [
+        "plant/VEHICLE/W-VEH-1/J-UMB:face.G"
+      ],
+      "module": "plant/VEHICLE/W-VEH-1",
+      "outside": [
+        "plant/W-UMB-1/P1:face.G"
       ]
     },
     {
@@ -2991,17 +2991,7 @@
       ]
     },
     {
-      "field": "station.charge_n",
-      "inside": [
-        "plant/W-UMB-1/X1:face.2"
-      ],
-      "module": "plant/W-UMB-1",
-      "outside": [
-        "plant/STATION/CAB-1/X11:face.2"
-      ]
-    },
-    {
-      "field": "station.charge_p",
+      "field": "station.pin1",
       "inside": [
         "plant/W-UMB-1/X1:face.1"
       ],
@@ -3011,7 +3001,17 @@
       ]
     },
     {
-      "field": "station.data_a",
+      "field": "station.pin2",
+      "inside": [
+        "plant/W-UMB-1/X1:face.2"
+      ],
+      "module": "plant/W-UMB-1",
+      "outside": [
+        "plant/STATION/CAB-1/X11:face.2"
+      ]
+    },
+    {
+      "field": "station.pin3",
       "inside": [
         "plant/W-UMB-1/X1:face.3"
       ],
@@ -3021,7 +3021,7 @@
       ]
     },
     {
-      "field": "station.data_b",
+      "field": "station.pin4",
       "inside": [
         "plant/W-UMB-1/X1:face.4"
       ],
@@ -3031,7 +3031,7 @@
       ]
     },
     {
-      "field": "station.present_feed",
+      "field": "station.pin5",
       "inside": [
         "plant/W-UMB-1/X1:face.5"
       ],
@@ -3041,7 +3041,7 @@
       ]
     },
     {
-      "field": "station.present_sig",
+      "field": "station.pin6",
       "inside": [
         "plant/W-UMB-1/X1:face.6"
       ],
@@ -3051,27 +3051,7 @@
       ]
     },
     {
-      "field": "vehicle.charge_n",
-      "inside": [
-        "plant/W-UMB-1/P1:face.G"
-      ],
-      "module": "plant/W-UMB-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/J-UMB:face.G"
-      ]
-    },
-    {
-      "field": "vehicle.charge_p",
-      "inside": [
-        "plant/W-UMB-1/P1:face.C"
-      ],
-      "module": "plant/W-UMB-1",
-      "outside": [
-        "plant/VEHICLE/W-VEH-1/J-UMB:face.C"
-      ]
-    },
-    {
-      "field": "vehicle.data_a",
+      "field": "vehicle.A",
       "inside": [
         "plant/W-UMB-1/P1:face.A"
       ],
@@ -3081,7 +3061,7 @@
       ]
     },
     {
-      "field": "vehicle.data_b",
+      "field": "vehicle.B",
       "inside": [
         "plant/W-UMB-1/P1:face.B"
       ],
@@ -3091,7 +3071,17 @@
       ]
     },
     {
-      "field": "vehicle.present_feed",
+      "field": "vehicle.C",
+      "inside": [
+        "plant/W-UMB-1/P1:face.C"
+      ],
+      "module": "plant/W-UMB-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/J-UMB:face.C"
+      ]
+    },
+    {
+      "field": "vehicle.E",
       "inside": [
         "plant/W-UMB-1/P1:face.E"
       ],
@@ -3101,13 +3091,23 @@
       ]
     },
     {
-      "field": "vehicle.present_sig",
+      "field": "vehicle.F",
       "inside": [
         "plant/W-UMB-1/P1:face.F"
       ],
       "module": "plant/W-UMB-1",
       "outside": [
         "plant/VEHICLE/W-VEH-1/J-UMB:face.F"
+      ]
+    },
+    {
+      "field": "vehicle.G",
+      "inside": [
+        "plant/W-UMB-1/P1:face.G"
+      ],
+      "module": "plant/W-UMB-1",
+      "outside": [
+        "plant/VEHICLE/W-VEH-1/J-UMB:face.G"
       ]
     }
   ],

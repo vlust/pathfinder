@@ -41,15 +41,15 @@ load("@hardware/jst.star", "B7B_XH_A")
 load("@hardware/nettie.star", "NetTie4")
 load("@hardware/st.star", "STM32G031K8T7")
 load("@hardware/ti.star", "LMR16006X", "THVD1450")
-load("//lib/interfaces.star", "Bus28", "PowerAtBox", "TankAtBox")
+load("//lib/interfaces.star", "Bus28", "PowerAtBoard", "TankAtBoard")
 
 LoopInput = Module("loop-input.star")
 RtdInput = Module("rtd-input.star")
 CoilOutputs = Module("coil-outputs.star")
 
-lox = io(TankAtBox)
-ch4 = io(TankAtBox)
-power = io(PowerAtBox)
+lox = io(TankAtBoard)
+ch4 = io(TankAtBoard)
+power = io(PowerAtBoard)
 
 Presentation(kind = "circuit board")
 

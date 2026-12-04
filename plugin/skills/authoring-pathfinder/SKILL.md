@@ -149,6 +149,16 @@ x2_1 = PT_2_5("X2.1", p1 = in1.feed, p2 = fused, purpose = "switch 1 feed")
 - A conductor, a cable, a tube, a termination, a `Panel`, a policy or a
   kind call in a schematic stops the build at its line and names the layout
   sheet it belongs in.
+- Where two sheets meet at a connector, what they share is the connector's
+  face. The interface of that mate lists its cavities: a field is a
+  cavity's designation, `A`, or `pin1` for cavity 1, and its doc comment
+  says what each carries: `TankAtBox = interface(A = Net, B = Net, ...)`.
+  Both connectors of the mate take one instance whole, `face = lox`; what a
+  cavity carries is said by the net behind it, `backA = w1.c1` in the
+  harness and `backA = board.p_p` in the box. An interface with fields named
+  for what they carry (`p_p`) is for the circuits inside one sheet, never
+  for a mate. The owner chose this over a separate pinout object on pull
+  request 44, 4 Dec 2026.
 
 **Why:** "The schematic should be able to create the full net list." With
 one way to connect, a net is read in one file, and a connection made by
