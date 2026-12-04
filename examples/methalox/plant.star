@@ -11,7 +11,7 @@ industrial, HEAVYCON on the cabinet's wall. Tanks only: no engine.
 """
 load("@hardware/electrical.star", "MainsFeed")
 load("@hardware/process.star", "Tube")
-load("//lib/interfaces.star", "Ac230", "Fill", "Umbilical")
+load("//lib/interfaces.star", "Ac230", "Fill", "UmbilicalAtStation", "UmbilicalAtVehicle")
 
 Vehicle = Module("vehicle/vehicle.star")
 Station = Module("station/station.star")
@@ -20,9 +20,10 @@ UmbilicalHarness = Module("umbilical.star")
 mains = Ac230("mains")
 MainsFeed("MAINS", tag = "MAINS", L = mains.L, N = mains.N, PE = mains.PE)
 
-# The umbilical's electrical side at each end of it.
-at_station = Umbilical("umbilical.station")
-at_vehicle = Umbilical("umbilical.vehicle")
+# The umbilical's mate at each end of it: the station's wall connector and
+# the vehicle's plate.
+at_station = UmbilicalAtStation("umbilical.station")
+at_vehicle = UmbilicalAtVehicle("umbilical.vehicle")
 # The umbilical's two hoses, skid to vehicle.
 h1 = Tube("H-1", length = mm(8000), pn = bar(40), dn = DN(10))
 h2 = Tube("H-2", length = mm(8000), pn = bar(40), dn = DN(10))

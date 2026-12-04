@@ -29,7 +29,7 @@ load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("@pf/harness.star", "Breakout", "Labels", "Section")
 load("@hardware/sleeving.star", "PTN0_25", "PTN0_50")
 load("@hardware/markers.star", "TMS_SCE_1_4", "TMS_SCE_1_8")
-load("//lib/interfaces.star", "BatteryAtBox", "PowerAtBox", "TankAtBox", "Umbilical")
+load("//lib/interfaces.star", "BatteryAtBox", "PowerAtBox", "TankAtBox", "UmbilicalAtVehicle")
 
 # --- What the harness meets ------------------------------------------------------
 # Each device's circuit and shell as the device's own receptacle has them,
@@ -50,7 +50,7 @@ lox = io(TankAtBox)
 ch4 = io(TankAtBox)
 power = io(PowerAtBox)
 battery = io(BatteryAtBox)
-umbilical = io(Umbilical)
+umbilical = io(UmbilicalAtVehicle)
 
 Presentation(kind = "vehicle harness", lens = ELECTRICAL)
 
@@ -130,13 +130,11 @@ sp2 = M81824_1_1_Y("SP2", b = w14, c = w16, a = w17, purpose = "LCH4 valve retur
 # Each receptacle is keyed apart, so no plug fits the wrong one. The screens
 # are cut back at this end.
 p1 = D38999("P1", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key = KEY_N,
-    faceA = lox.p_p, faceB = lox.p_n, faceC = lox.t_p, faceD = lox.t_n, faceE = lox.fill_out,
-    faceF = lox.vent_out, faceG = lox.valve_ret,
+    face = lox,
     backA = w1.b1, backB = w1.b2, backC = w2.b1, backD = w2.b2, backE = w3, backF = w5, backG = w7,
     backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(), purpose = "avionics J1, LOX tank")
 p2 = D38999("P2", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key = KEY_A,
-    faceA = ch4.p_p, faceB = ch4.p_n, faceC = ch4.t_p, faceD = ch4.t_n, faceE = ch4.fill_out,
-    faceF = ch4.vent_out, faceG = ch4.valve_ret,
+    face = ch4,
     backA = w11.b1, backB = w11.b2, backC = w12.b1, backD = w12.b2, backE = w13, backF = w15, backG = w17,
     backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(), purpose = "avionics J2, LCH4 tank")
 NotConnected(w1.bS)
@@ -144,8 +142,7 @@ NotConnected(w2.bS)
 NotConnected(w11.bS)
 NotConnected(w12.bS)
 p3 = D38999("P3", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key = KEY_B,
-    faceA = power.bus_p, faceB = power.bus_n, faceC = power.coil_out, faceD = power.coil_ret,
-    faceE = power.data_a, faceF = power.data_b, faceG = power.data_screen,
+    face = power,
     backA = w21, backB = w22, backC = w25, backD = w26, backE = w27.b1, backF = w27.b2, backG = w27.bS,
     backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(), purpose = "avionics J3, power and data")
 
@@ -154,8 +151,7 @@ p3 = D38999("P3", style = PLUG, arrangement = A_13_98, contacts = SOCKETS, key =
 # is 20 AWG, as the avionics' size 20 cavities take it, so it is on size 20
 # here too: a size 16 grommet does not seal on a 20 AWG wire.
 p12 = D38999("P12", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key = KEY_N,
-    faceD = battery.bus_p, faceE = battery.bus_n, faceL = battery.charge_p, faceM = battery.charge_n,
-    faceA = battery.coil_out, faceB = battery.coil_ret,
+    face = battery,
     backD = w21, backE = w22, backL = w23, backM = w24, backA = w25, backB = w26,
     backC = NotConnected(), backF = NotConnected(), backG = NotConnected(), backH = NotConnected(),
     backJ = NotConnected(), backK = NotConnected(), purpose = "battery box J1")
@@ -166,8 +162,7 @@ p12 = D38999("P12", style = PLUG, arrangement = A_15_97, contacts = SOCKETS, key
 # between E and F. The data screen is cut back here and earthed at the
 # avionics.
 j_umb = D38999("J-UMB", style = JAM_NUT, arrangement = A_15_97, contacts = PINS, key = KEY_N,
-    faceC = umbilical.charge_p, faceG = umbilical.charge_n, faceA = umbilical.data_a, faceB = umbilical.data_b,
-    faceE = umbilical.present_feed, faceF = umbilical.present_sig,
+    face = umbilical,
     backC = w23, backG = w24, backA = w27.a1, backB = w27.a2, backE = w28, backF = w28,
     backD = NotConnected(), backH = NotConnected(), backJ = NotConnected(), backK = NotConnected(),
     backL = NotConnected(), backM = NotConnected(), purpose = "umbilical plate, charge and data")

@@ -22,14 +22,14 @@ load("@hardware/moog.star", "MOOG_54X135")
 load("@hardware/electrical.star", "EarthStud")
 load("@hardware/process.star", "Tube", "VentBoundary")
 load("@hardware/interfaces.star", "DigitalOut24V", "Loop420", "Rtd2Wire")
-load("//lib/interfaces.star", "BatteryAtBox", "Fill", "PowerAtBox", "TankAtBox", "Umbilical")
+load("//lib/interfaces.star", "BatteryAtBox", "Fill", "PowerAtBox", "TankAtBox", "UmbilicalAtVehicle")
 load("//lib/parts.star", "FillCoupling", "PropellantTank")
 
 Harness = Module("harness.star")
 AvionicsBox = Module("avionics.star")
 BatteryBox = Module("battery.star")
 
-umbilical = io(Umbilical)
+umbilical = io(UmbilicalAtVehicle)
 fill = io(Fill)
 
 Presentation(kind = "vehicle")

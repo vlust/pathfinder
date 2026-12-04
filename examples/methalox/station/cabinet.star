@@ -24,14 +24,13 @@ load("@hardware/cables.star", "hookup_wire")
 load("@hardware/ferrules.star", "TWIN_FERRULE_075")
 load("@hardware/interfaces.star", "Loop420")
 load("@pf/colours.star", "BU", "RD")
-load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Pe", "Umbilical")
+load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Pe", "SkidAtCabinet", "Umbilical", "UmbilicalAtStation")
 load("//lib/policies.star", "Layout", "Wiring")
 
 mains = io(Ac230)
 # The skid's two pressure loops, on the wall connector to the junction box.
-field = io(Loop420)
-field2 = io(Loop420)
-umbilical = io(Umbilical)
+field = io(SkidAtCabinet)
+umbilical = io(UmbilicalAtStation)
 
 Presentation(kind = "control cabinet", lens = ELECTRICAL)
 
@@ -121,13 +120,12 @@ h1 = PHT22_PL_GN("H1", a = lamp, b = zero_v, purpose = "vehicle connected")
 # Field side on the face, cabinet side behind; a screw insert takes the
 # policy's ferruled wires.
 x10 = Heavycon("X10", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
-    face1 = field.p, face2 = field.n, face3 = field2.p, face4 = field2.n,
+    face = field,
     back1 = pt301_in.p, back2 = pt301_in.n, back3 = pt302_in.p, back4 = pt302_in.n,
     back5 = NotConnected(), back6 = NotConnected(), back7 = NotConnected(), back8 = NotConnected(),
     back9 = NotConnected(), back10 = NotConnected(), backPE = NotConnected(), purpose = "to the skid")
 x11 = Heavycon("X11", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
-    face1 = umbilical.charge_p, face2 = umbilical.charge_n, face3 = umbilical.data_a, face4 = umbilical.data_b,
-    face5 = umbilical.present_feed, face6 = umbilical.present_sig,
+    face = umbilical,
     back1 = wc3, back2 = wc4, back3 = umb.data_a, back4 = umb.data_b,
     back5 = umb.present_feed, back6 = umb.present_sig,
     back7 = NotConnected(), back8 = NotConnected(), back9 = NotConnected(), back10 = NotConnected(),

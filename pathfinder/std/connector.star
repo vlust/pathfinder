@@ -23,6 +23,16 @@ screen across the mate has a `shell` port on the face and a `screen` port
 behind, joined by the shell's metal: a screen passed into `screen` reaches
 the other connector's shell through the mate, and no drain lead is needed.
 
+What crosses a mate is the face itself, so the interface two modules
+share there lists its cavities: a field is a cavity's designation, `A`, or
+`pin1` for cavity 1, as a name cannot start with a digit. Both connectors
+of the mate take one instance of it whole, and what each cavity carries is
+said where something lands behind it:
+
+    TankAtBox = interface(A = Net, B = Net, C = Net, D = Net)
+    j1 = D38999("J1", ..., face = lox, backA = board.p_p, ...)   # the box's receptacle
+    p1 = D38999("P1", ..., face = lox, backA = w1.b1, ...)       # the harness's plug
+
 A housing and an insert that do not fit stop the build at the sheet line.
 A cavity whose back port is passed `NotConnected()` is spare: it takes the
 contact its insert brings and the insert's sealing plug, and both are on
@@ -169,6 +179,35 @@ def Housing(family, name, role, takes, style = None, part = None, datasheet = No
     return {"pf": "housing", "family": family, "name": name, "role": role, "takes": takes, "style": style,
             "part": part, "datasheet": datasheet, "shell": shell, "screen": screen, "doc": doc}
 
+def _faced(name, insert, cavities, given):
+    """The per-cavity values of a connector whose `face` is given whole, as
+    though each field of the interface were passed to its cavity alone."""
+    if "face" not in given:
+        return given
+    given = dict(given)
+    face = given.pop("face")
+    if type(face) != "bundle":
+        fail("%s: face takes one instance of the interface its mate carries, whose fields are the cavities, such as lox; got %s" % (
+            name, "the interface, not an instance of it" if type(face) == "interface" else "a " + type(face)))
+    for field in face.fields:
+        # `pin1` is cavity 1: a field's name cannot start with a digit.
+        numbered = field[len("pin"):] if field.startswith("pin") else ""
+        if field in cavities:
+            cavity = field
+        elif numbered in cavities and numbered[0].isdigit():
+            cavity = numbered
+        else:
+            fail("%s: face is given an interface with a field %s, and insert %s has cavities %s; a field of a mate's interface is a cavity, A, or pin1 for cavity 1" % (
+                name, field, insert["name"], ", ".join(cavities)))
+        if "face" + cavity in given:
+            fail("%s: cavity %s is given through both face and face%s; a cavity is given once" % (name, cavity, cavity))
+        value = getattr(face, field)
+        if type(value) == "bundle":
+            fail("%s: face is given an interface whose field %s is an interface itself; a cavity carries one net" % (
+                name, field))
+        given["face" + cavity] = value
+    return given
+
 def _check(value, kind, what):
     if type(value) != "dict" or value.get("pf") != kind:
         fail("%s takes %s, such as a library's %s; got %s" % (what, "an " + kind if kind[0] in "aeiou" else "a " + kind,
@@ -196,7 +235,9 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
       purpose: what this one is for.
       tag: its tag on drawings.
       **given: a value per cavity, `face1 = ...`, `back1 = ...`, and
-        `shell` and `screen` where the housing carries a screen.
+        `shell` and `screen` where the housing carries a screen; or the
+        face whole, `face = lox`, one instance of the interface the mate
+        carries, whose fields are cavities.
 
     Examples:
 
@@ -214,6 +255,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
         fail("%s: housing %s takes inserts %s, and insert %s is %s; they do not fit" % (
             name, housing["name"], ", ".join(housing["takes"]), insert["name"], insert["size"]))
     cavities = [c["id"] for c in insert["cavities"]]
+    given = _faced(name, insert, cavities, given)
     pins = {}
     for c in cavities:
         pins["face" + c] = "face." + c

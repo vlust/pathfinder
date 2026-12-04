@@ -130,6 +130,17 @@ sp3 = CrimpSplice("SP3", a = w1.aS, b = drain)
 fill_out = io(FERRULE_05(w1.b1))
 ```
 
+Where two sheets meet at a connector, what they share is the connector's
+face. The interface of that mate lists its cavities: a field is a cavity's
+designation, `A`, or `pin1` for cavity 1, and its doc comment says what each
+carries: `TankAtBox = interface(A = Net, B = Net, ...)`. Both connectors of
+the mate take one instance whole, `face = lox`; what a cavity carries is
+said where something lands behind it, `backA = w1.b1` in the harness and
+`backA = board.p_p` in the box. An interface with fields named for what they
+carry (`p_p`) is for the circuits inside one sheet, never for a mate. The
+owner chose this over a separate pinout object on pull request 44, 4 Dec
+2026.
+
 - A conductor given no net makes its own; given one, `HookupWire("W2",
   fused)`, it is a span of it, and the net may have more ports and more
   conductors.

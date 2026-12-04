@@ -51,8 +51,7 @@ s2 = BusStud("S2", p1 = w4, p2 = w7, p3 = w8, purpose = "bus −")
 
 # --- The wall ------------------------------------------------------------------------
 j1 = D38999("J1", style = WALL_MOUNT, arrangement = A_15_97, contacts = PINS, key = KEY_N,
-    faceD = battery.bus_p, faceE = battery.bus_n, faceL = battery.charge_p, faceM = battery.charge_n,
-    faceA = battery.coil_out, faceB = battery.coil_ret,
+    face = battery,
     backD = w5, backL = w6, backE = w7, backM = w8, backA = w9, backB = w10,
     backC = NotConnected(), backF = NotConnected(), backG = NotConnected(), backH = NotConnected(),
     backJ = NotConnected(), backK = NotConnected(), purpose = "to the vehicle harness")
