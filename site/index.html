@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pathfinder · Hardware, written as code</title>
-  <meta name="description" content="Code-first, end-to-end engineering. Pathfinder is one source for a whole system: electrical and fluidic, cabinets and harnesses. Everything a workshop needs is derived from it.">
+  <meta name="description" content="Code-first, end-to-end engineering. Pathfinder is one source for a whole system: electrical and fluidic, cabinets, harnesses and boards. Everything a workshop needs is derived from it.">
   <script>
     /* The reader's theme, before first paint. */
     try { var t = localStorage.getItem("pf-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -82,7 +82,7 @@
     <p class="kicker"><span class="num">02</span>Derived</p>
     <h2>The workshop gets documents. You never draw them.</h2>
     <p>The signal that opens FV-201 starts at an output card in a cabinet, crosses a harness, lands in a junction box and ends on the coil. One net, three assemblies.</p>
-    <p>Each kind of assembly has a crate that turns the design into what a workshop needs. The sheet describes the layout in values. The crate derives every millimetre.</p>
+    <p>Each kind of assembly has a crate that turns the design into what a workshop needs: a cabinet, a harness, a circuit board. The sheet describes the layout in values. The crate derives every millimetre.</p>
   </header>
   <figure class="fig" id="fig-derive">
     <div class="fig-bar"><span>One net, three assemblies</span><span class="grow"></span><span class="hint">Pick an assembly</span></div>
@@ -160,6 +160,32 @@
     <div class="fig-body grid scroll-x"><div data-stand="break"></div></div>
   </figure>
   <p class="after">A valve lives in two domains. The fluidics engineer adds it, and right away there are two pins nothing reaches. The electrical engineer doesn't search for the datasheet and draw the part again. It is already there. One library for all components, modules and assemblies.</p>
+  <div class="step-head mid">
+    <p>And the box is no black box. The flight computer inside it is a module of the same design, laid out as a board, so its pins are the ends of the same nets. Pick a circuit and follow it from the field into the copper.</p>
+  </div>
+  <figure class="fig" id="fig-board">
+    <div class="fig-bar"><span>AV-1 · A1, the flight computer</span><span class="grow"></span>
+      <div class="seg" id="board-follow" role="group" aria-label="The circuit followed">
+        <button type="button" data-follow="link" aria-pressed="true">Station link</button>
+        <button type="button" data-follow="fill">LOX fill valve</button>
+        <button type="button" data-follow="pressure">LOX pressure</button>
+      </div></div>
+    <div class="fig-body board-fig">
+      <div class="grid pad board-draw" id="board-draw"></div>
+      <div class="pad board-side">
+        <h3 id="board-title"></h3>
+        <p class="src" id="board-say"></p>
+        <div class="board-read" id="board-read"></div>
+        <ul class="board-key">
+          <li><i class="sw cu-f"></i>Front copper</li><li><i class="sw cu-1"></i>In1 · bus return</li>
+          <li><i class="sw cu-2"></i>In2 · 3.3 V</li><li><i class="sw cu-b"></i>Back copper</li><li><i class="sw run"></i>The circuit followed</li>
+        </ul>
+        <dl class="counts board-counts" id="board-counts"></dl>
+      </div>
+    </div>
+    <ol class="chain" id="board-chain" data-asm="board"></ol>
+  </figure>
+  <p class="after">Drawn from the board file <code>pf build</code> reads back, with no KiCad installed. The layout was placed and routed in KiCad by an agent, through Diode’s <a href="https://github.com/diodeinc/pcb">pcb</a>, from the Zener package <code>pf</code> writes for the board.</p>
 </section>
 
 <!-- ───────────────────────────── 05 ───────────────────────────── -->
@@ -167,7 +193,7 @@
   <header class="step-head">
     <p class="kicker"><span class="num">05</span>Reusable modules</p>
     <h2>Build it once. Use it with other numbers.</h2>
-    <p>A cabinet, a harness, a whole stand: each is a module with parameters. Ask for more probes and the cabinet gets the terminals, the card channels and the wires that go with them. A harness can depend on a couple of numbers, like the size of the vehicle, and its lengths and gauges follow.</p>
+    <p>A cabinet, a harness, a circuit on a board, a whole stand: each is a module with parameters. Ask for more probes and the cabinet gets the terminals, the card channels and the wires that go with them. A harness can depend on a couple of numbers, like the size of the vehicle, and its lengths and gauges follow.</p>
   </header>
   <figure class="fig" id="fig-params">
     <div class="fig-bar"><span>The same stand, other numbers</span></div>
@@ -251,7 +277,7 @@
     </div>
     <pre class="code plain" id="exp-code"></pre>
   </figure>
-  <p class="after"><a class="go" href="demo/index.html">Open a real build</a> A methalox vehicle, its fuelling station and the umbilical between them. One HTML file, written by <code>pf build</code>. No server, no licence.</p>
+  <p class="after"><a class="go" href="demo/index.html">Open a real build</a> A methalox vehicle with the flight computer inside it, its fuelling station and the umbilical between them. One HTML file, written by <code>pf build</code>. No server, no licence.</p>
 </section>
 
 <!-- ───────────────────────────── 08 ───────────────────────────── -->
@@ -322,7 +348,7 @@
     <div class="chat" id="agent-term"></div>
   </figure>
   <div class="step-head mid">
-    <p>Your design ability grows the same way. See a pattern you want in your designs? Put it in a skill. Review your skills: can a rule be a check? Review your checks: can the crate just do it, so nobody has to write it at all?</p>
+    <p>Your design ability grows the same way. See a pattern you want in your designs? Put it in a skill. The flight computer in the real build was placed and routed that way, by an agent following one. Review your skills: can a rule be a check? Review your checks: can the crate just do it, so nobody has to write it at all?</p>
   </div>
   <figure class="fig" id="fig-ladder">
     <div class="fig-bar"><span>One rule, moving down: a stranded wire end gets a ferrule</span><span class="grow"></span>
@@ -340,6 +366,7 @@
 <section class="end wrap">
   <h2>One source.<br>Everything else is derived.</h2>
   <p>Pathfinder is exploratory. It is a place to work out how hardware could be designed, and it is shared as that: no promises, nothing stable, MIT licensed. Take the ideas and do whatever you want with them.</p>
+  <p>Boards stand on <a href="https://diode.computer">Diode</a>’s work. Pathfinder writes each board as a <a href="https://docs.pcb.new">Zener</a> package, their <a href="https://github.com/diodeinc/pcb">pcb</a> lays it out in KiCad, and <code>pf</code> reads the board back with their KiCad reader and turns its 3D models into triangles with their fork of <a href="https://github.com/diodeinc/foxtrot">Foxtrot</a>. Symbols and footprints come from KiCad’s libraries.</p>
   <p class="ways"><a class="go" href="demo/index.html">Open a real build</a> <a class="go ghost out" href="https://github.com/vlust/pathfinder">The source on GitHub</a> <a class="go ghost" href="#top">Back to the top</a></p>
 </section>
 
@@ -354,6 +381,7 @@
 </footer>
 
 <script src="data.js"></script>
+<script src="board.js"></script>
 <script src="lib.js"></script>
 <script src="app.js"></script>
 </body>

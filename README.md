@@ -3,8 +3,8 @@
 Code-first, end-to-end engineering. Pathfinder evaluates a system written in
 Starlark sheets into one design of instances, ports and nets spanning
 electrical and fluidic connections, derives what a workshop needs to build it
-(wire lists, cut lists, panel layouts, bills of material), and writes a
-self-contained viewer of the build.
+(wire lists, cut lists, panel layouts, board schematics, bills of material),
+and writes a self-contained viewer of the build.
 
 The code explains itself: `cargo doc` for the kernel contract (`pf-ir`) and
 each crate's job, hover in the editor for everything a sheet can call, and
@@ -70,8 +70,22 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 | `examples/` | example projects; each `plant.star` says what it shows |
 | `site/` | the page above; CI builds its demo from `examples/methalox` and publishes it |
 
+## Credits
+
+Circuit boards are built on the work of [Diode](https://diode.computer).
+Pathfinder writes a board's sheet as a package in
+[Zener](https://docs.pcb.new), Diode's Starlark language for schematics; their
+[`pcb`](https://github.com/diodeinc/pcb) lays it out in KiCad; and `pf` reads
+the board back with `pcb-sexpr`, the reader of KiCad's files that `pcb` uses,
+and tessellates its STEP models with their fork of
+[Foxtrot](https://github.com/diodeinc/foxtrot), Formlabs' STEP viewer.
+Pathfinder runs neither `pcb` nor KiCad: the two tools meet in files.
+
 ## Licence
 
 MIT, see `LICENSE`: do whatever you want with it. The viewer bundles ELK
 (`pathfinder/viewer/THIRD_PARTY.md`) and two typefaces
-(`pathfinder/viewer/fonts/`) under their own licences.
+(`pathfinder/viewer/fonts/`) under their own licences. Most symbols and
+footprints under `pathfinder/std/symbols/`, `libraries/hardware/symbols/` and
+`libraries/hardware/footprints/` come from KiCad's libraries, under the KiCad
+Libraries License; the `LICENSE` in each says which.

@@ -520,3 +520,45 @@ svg.panel .dim-t { font-size:4.2px; }
   *,*::before,*::after { animation-duration:.01s !important; animation-iteration-count:1 !important; transition-duration:.01s !important; }
   .stand.draw .d { stroke-dashoffset:0; } .stand.draw .f { opacity:1; }
 }
+
+/* ── 04: the board inside the box ────────────────────────────────── */
+/* Copper wears the viewer's layer colours, far layers stepped back, and the
+   followed circuit is lime on top of all of them. */
+:root { --board:#111214; --cu-front:#c8915c; --cu-back:#6d8fd6; --cu-in1:#a987cf; --cu-in2:#6dab98; --cu-via:#a9adb4; }
+:root[data-theme=light] { --board:#f3f4ee; --cu-front:#a3561b; --cu-back:#2b59c0; --cu-in1:#7d47ab; --cu-in2:#2f7a66; --cu-via:#5f646b; }
+.board-fig { display:grid; grid-template-columns:minmax(0,2.1fr) minmax(0,1fr); gap:1px; background:var(--line); }
+.board-fig > * { background-color:var(--paper); min-width:0; }
+@media (max-width:860px) { .board-fig { grid-template-columns:minmax(0,1fr); } }
+.board-draw { display:flex; align-items:center; }
+svg.board { cursor:crosshair; }
+svg.board .bd-body { fill:var(--board); stroke:var(--control-line); stroke-width:.15; }
+svg.board .cu path { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+svg.board .cu-f { --cu:var(--cu-front); } svg.board .cu-b { --cu:var(--cu-back); opacity:.45; }
+svg.board .cu-1 { --cu:var(--cu-in1); } svg.board .cu-2 { --cu:var(--cu-in2); }
+svg.board .cu path,svg.board .cu rect { stroke:var(--cu); }
+svg.board .cu rect { fill:var(--cu); stroke:none; }
+svg.board .plane path { fill:var(--cu); fill-opacity:.2; stroke:none; }
+svg.board .bd-base { opacity:.5; }
+svg.board .bd-via circle { fill:var(--cu-via); }
+svg.board .bd-silk { fill:none; stroke:var(--ink); stroke-width:.12; opacity:.55; }
+svg.board .bd-hole circle { fill:var(--paper); }
+svg.board .bd-trace path { fill:none; stroke:var(--run); stroke-linecap:round; }
+svg.board .bd-trace rect,svg.board .bd-trace circle { fill:var(--run); }
+svg.board .bd-halo { opacity:.3; }
+svg.board .bd-halo path { stroke-width:1.1; }
+svg.board .bd-halo rect,svg.board .bd-halo circle { stroke:var(--run); stroke-width:.8; }
+svg.board #board-hover rect { fill:none; stroke:var(--ink-strong); stroke-width:.2; stroke-dasharray:.6 .4; }
+.board-side { display:flex; flex-direction:column; gap:14px; }
+.board-side h3 { margin:0; font:650 16px var(--sans); }
+.board-side .src { margin:0; font-size:14.5px; color:var(--muted); }
+.board-read { min-height:76px; padding:12px 14px; border:1px solid var(--line); display:flex; flex-direction:column; gap:4px; font:500 12px var(--mono); }
+.board-read:empty::before { content:"Point at a part"; color:var(--dim); text-transform:uppercase; letter-spacing:.07em; font-size:11px; }
+.board-read b { color:var(--ink-strong); font-size:13px; }
+.board-read small { color:var(--muted); font:var(--w-text) 13.5px var(--sans); }
+.board-key { list-style:none; margin:0; padding:0; display:grid; gap:7px; font:500 11px/1 var(--mono); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+.board-key .sw { margin-right:10px; }
+.sw.cu-f { background:var(--cu-front); } .sw.cu-b { background:var(--cu-back); } .sw.cu-1 { background:var(--cu-in1); } .sw.cu-2 { background:var(--cu-in2); }
+.board-counts { margin-top:auto; border:1px solid var(--line); grid-template-columns:repeat(2,minmax(0,1fr)); }
+.board-counts dd { font-size:20px; }
+.board-counts dd small { font:500 11px var(--mono); color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
+.chain[data-asm=board] li[data-in=board] span { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
