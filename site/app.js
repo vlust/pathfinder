@@ -306,6 +306,85 @@
   $("#break-problems").addEventListener("click", e => { const b = e.target.closest("button[data-case]"); if (b) showCase(b.dataset.case); });
   showCase("reset");
 
+  /* The flight computer inside AV-1, as pf read it back from its layout. A
+     circuit is followed from where it starts outside the box, wire by wire,
+     to the copper and the pin it ends on. The board's own nets are named as
+     the layout names them; the chain as the sheets do. */
+  {
+    const B = window.PF_BOARD;
+    const circuits = {
+      link: { title: "Station link, RS-485 A", nets: ["power_data_a"],
+        say: "From a card in the station’s cabinet, across the umbilical and the vehicle harness, through the wall of the box, to a pin of the transceiver. One node, from end to end.",
+        chain: [["", "CAB-1/K5 · 1"], ["", "W21"], ["", "X2.3"], ["", "W26"], ["", "X11 · 3"], ["", "W-UMB-1/W3", "mate"], ["", "J-UMB · A", "mate"],
+          ["", "W-VEH-1/W27.1"], ["", "P3 · E"], ["", "AV-1/J3 · E", "mate"], ["board", "A1/J3 · 5"], ["board", "A1/U3 · A"]] },
+      fill: { title: "LOX fill valve, FV-101", nets: ["lox_fill_out"],
+        say: "The valve’s coil, through the vehicle harness and the box’s J1, to the high-side switch that drives it. The switch limits the current to 1.4 A, so a short in the harness costs this output and nothing else.",
+        chain: [["", "FV-101 · A"], ["", "P6 · A", "mate"], ["", "W-VEH-1/W3"], ["", "P1 · E"], ["", "AV-1/J1 · E", "mate"], ["board", "A1/J1 · 5"], ["board", "A1/LOX-V/U1 · OUT1"]] },
+      pressure: { title: "LOX pressure, PT-101", nets: ["lox_p_p"],
+        say: "The 4–20 mA loop of the tank’s pressure transmitter, to the current limiter that powers it. The same module reads the LCH4 tank, with other names.",
+        chain: [["", "PT-101 · 1"], ["", "P4 · 1", "mate"], ["", "W-VEH-1/W1.1"], ["", "P1 · A"], ["", "AV-1/J1 · A", "mate"], ["board", "A1/J1 · 1"], ["board", "A1/LOX-P/U1 · ADJ"]] },
+    };
+    const f = v => +v.toFixed(2);
+    const padSvg = ([x, y, w, h, rot, r, , , drill], cls) =>
+      `<rect class="${cls}" x="${f(x - w / 2)}" y="${f(y - h / 2)}" width="${w}" height="${h}" rx="${r}"${rot ? ` transform="rotate(${-rot} ${x} ${y})"` : ""}/>`;
+    const tracks = (layer, keep) => (B.tracks[layer] || []).filter(t => keep(t[5]))
+      .map(([x1, y1, x2, y2, w]) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke-width="${w}"/>`).join("");
+    const fills = (layer, keep) => B.fills.filter(z => z.layer === layer && keep(z.n)).map(z => `<path d="${z.d}"/>`).join("");
+    const all = () => true;
+    const [W, H] = B.size;
+    const holes = [...B.vias.map(([x, y, , d]) => [x, y, d]), ...B.pads.filter(p => p[8]).map(p => [p[0], p[1], p[8]])]
+      .map(([x, y, d]) => `<circle cx="${x}" cy="${y}" r="${d / 2}"/>`).join("");
+    const host = $("#board-draw");
+    host.innerHTML = `<svg class="board" viewBox="-3 -3 ${W + 6} ${H + 6}" role="img" aria-label="The flight computer, ${W} by ${H} mm, its copper drawn layer by layer.">
+      <path class="bd-body" d="${B.outline}"/>
+      <g class="bd-base">
+        <g class="cu cu-b">${tracks("B.Cu", all)}</g>
+        <g class="cu cu-2 plane">${fills("In2.Cu", all)}</g>
+        <g class="cu cu-1 plane">${fills("In1.Cu", all)}</g>
+        <g class="cu cu-f">${tracks("F.Cu", all)}${B.pads.filter(p => p[6] !== "B").map(p => padSvg(p, "")).join("")}</g>
+        <g class="bd-via">${B.vias.map(([x, y, d]) => `<circle cx="${x}" cy="${y}" r="${d / 2}"/>`).join("")}</g>
+        <path class="bd-silk" d="${B.silk}"/>
+      </g>
+      <g class="bd-trace" id="board-trace"></g>
+      <g class="bd-hole">${holes}</g>
+      <g id="board-hover"></g>
+    </svg>`;
+    const svg = $("svg", host);
+    const nf = B.copper.length;
+    $("#board-counts").innerHTML = [["Size", `${W} × ${H}`, "mm"], ["Layers", nf, "copper"], ["Parts", B.parts.length, ""],
+      ["Vias", B.vias.length, ""]].map(([t, v, u]) => `<div><dt>${t}</dt><dd>${v}<small>${u}</small></dd></div>`).join("");
+
+    function follow(key) {
+      const c = circuits[key];
+      const on = new Set(c.nets.map(n => B.nets.indexOf(n)));
+      const keep = n => on.has(n);
+      const lit = `${tracks("B.Cu", keep)}${tracks("F.Cu", keep)}
+        ${B.pads.filter(p => on.has(p[7])).map(p => padSvg(p, "")).join("")}
+        ${B.vias.filter(v => on.has(v[4])).map(([x, y, d]) => `<circle cx="${x}" cy="${y}" r="${d / 2}"/>`).join("")}`;
+      $("#board-trace").innerHTML = `<g class="bd-halo">${lit}</g>${lit}`;
+      $("#board-title").textContent = c.title;
+      $("#board-say").textContent = c.say;
+      $("#board-chain").innerHTML = c.chain.map(([a, t, m]) => `<li${a ? ` data-in="${a}"` : ""}${m ? ` class="${m}"` : ""}><span>${esc(t)}</span></li>`).join("");
+      const ends = c.chain.filter(([a]) => a === "board").map(([, t]) => t.split(" · ")[0].replace(/^A1\//, ""));
+      read(B.parts.find(p => p.n === ends[ends.length - 1]));
+    }
+
+    /* Point at a part: its name in the sheet, what it is, and what it is for. */
+    function read(p) {
+      $("#board-hover").innerHTML = p ? `<rect x="${p.b[0]}" y="${p.b[1]}" width="${f(p.b[2] - p.b[0])}" height="${f(p.b[3] - p.b[1])}"/>` : "";
+      $("#board-read").innerHTML = p ? `<b>${esc(p.n)}</b><span>${esc(p.v)}</span>${p.p ? `<small>${esc(p.p)}</small>` : ""}` : "";
+    }
+    let held = null;
+    svg.addEventListener("pointermove", e => {
+      const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      const under = B.parts.filter(p => pt.x >= p.b[0] && pt.x <= p.b[2] && pt.y >= p.b[1] && pt.y <= p.b[3])
+        .sort((a, b) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]) - (b.b[2] - b.b[0]) * (b.b[3] - b.b[1]))[0];
+      if (under !== held) { held = under; if (under) read(under); }
+    });
+    group($("#board-follow"), d => follow(d.follow));
+    follow("link");
+  }
+
   /* ── 05 Modules ─────────────────────────────────────────────────── */
   {
     let seen = { n: 1 };
