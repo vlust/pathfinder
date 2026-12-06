@@ -50,7 +50,7 @@
     const key=JSON.stringify([path,name]);
     if (!reports.has(key)) reports.set(key, name==="validation"
       ? {sort:"outcome",outcome:"all",descending:false,expanded:null,retained:null,top:0,left:0}
-      : name==="source" ? {top:0,left:0}
+      : name==="source" ? {top:0,left:0,lines:null,reveal:false}
       : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
     return reports.get(key);
   }
@@ -175,6 +175,9 @@
     // Draw the view again from the same state: what a drawing's own
     // controls (a board's layers, its side) do once they have changed.
     redraw: () => renderCanvas(),
+    // The sidebar again from the same state: what a change to the comments
+    // on the selection does.
+    redetail: () => renderDetail(),
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
     finish(ticket, data) {
@@ -594,7 +597,7 @@
     stage.scrollLeft += box.left + box.width / 2 - (view.left + stage.clientWidth / 2);
     stage.scrollTop += box.top + box.height / 2 - (view.top + stage.clientHeight / 2);
   }
-  function renderDetail() { PFInspector.render(ctx); }
+  function renderDetail() { PFInspector.render(ctx); PFComments.identity(); }
   function applyZoom() {
     if (!lastLayout) return;
     const canvas = $("canvas");
@@ -694,7 +697,8 @@
     stage.scrollTo(0,0);
   }
   // The bottom bar is state, left to right: what is followed, the findings
-  // in this scope, how fresh the build is, and the theme.
+  // in this scope, the comments still open where `pf watch` keeps them, how
+  // fresh the build is, and the theme.
   function renderBottomBar() {
     $("followed").hidden = !followed;
     if (followed) $("followed-name").textContent = followedLabel() +
@@ -1036,6 +1040,7 @@
     renderBottomBar();if(view==="validation")renderCanvas();
   }
   refreshIndex();
+  PFComments.start(ctx);
   // A design may declare the lens it was written for. That chooses the
   // schematic's domain once, at the door; from then on the switch says.
   if (!PF.initialDomains(merged, design.root).has("electrical")) domain = "fluidic";

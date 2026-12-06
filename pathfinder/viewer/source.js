@@ -4,6 +4,10 @@
  * of each of the project's sheets beside the design. This view shows the one
  * for the scope, numbered by line, so what the drawing shows can be read
  * against what was written. It is a reading view: nothing here edits a file.
+ *
+ * Where `pf watch` keeps comments, a click on a line's number picks it and a
+ * shift-click picks the lines up to it, to comment on; the lines a comment
+ * is about are marked, and the comment is read on hovering its number.
  */
 const PFSource = (() => {
   const KEYWORDS = new Set(["and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda",
@@ -59,7 +63,20 @@ const PFSource = (() => {
     const head = el("div", undefined, "report-controls source-head");
     const lines = sheet.text.replace(/\n$/, "").split("\n");
     head.append(el("span", sheet.file, "source-file"), el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
+    const state = ctx.reportState(), picked = state.lines;
+    const commenting = typeof PFComments !== "undefined" && PFComments.available();
+    if (commenting && picked) {
+      const span = picked.from === picked.to ? `line ${picked.from}` : `lines ${picked.from}-${picked.to}`;
+      const comment = PFUI.button(`Comment on ${span}`, () => PFComments.compose(pickedOn(ctx)), "report-action source-comment");
+      comment.title = `Comment on ${span} (C)`;
+      const clear = PFUI.button("Clear", () => { state.lines = null; ctx.redraw(); }, "report-action");
+      head.append(comment, clear);
+    }
     host.appendChild(head);
+    // Each line a comment is about, and what is said about it.
+    const said = new Map();
+    for (const comment of commenting ? PFComments.onLines(sheet.file) : [])
+      for (let n = comment.on.from; n <= comment.on.to; n++) said.set(n, [...(said.get(n) || []), comment.text]);
     const code = el("div", undefined, "source");
     code.setAttribute("role", "table"); code.setAttribute("aria-label", sheet.file);
     let open = null;
@@ -68,6 +85,14 @@ const PFSource = (() => {
       row.setAttribute("role", "row"); row.dataset.line = String(n + 1);
       const number = el("span", String(n + 1), "source-number");
       number.setAttribute("aria-hidden", "true");
+      if (picked && n + 1 >= picked.from && n + 1 <= picked.to) row.classList.add("picked");
+      if (said.has(n + 1)) { row.classList.add("commented"); number.title = said.get(n + 1).join("\n\n"); }
+      if (commenting) number.classList.add("pickable");
+      if (commenting) number.addEventListener("click", event => {
+        const at = n + 1, from = event.shiftKey && state.lines ? state.lines.anchor : at;
+        state.lines = {from: Math.min(from, at), to: Math.max(from, at), anchor: from};
+        ctx.redraw();
+      });
       const read = tokens(text, open); open = read.open;
       for (const run of read.runs) body.appendChild(run.kind === "space" || run.kind === "punctuation" || run.kind === "name"
         ? document.createTextNode(run.text) : el("span", run.text, `tok-${run.kind}`));
@@ -75,10 +100,19 @@ const PFSource = (() => {
       code.appendChild(row);
     });
     host.appendChild(code);
-    const state = ctx.reportState();
     host.scrollTo(state.left, state.top);
+    // A comment shown from the list brings its lines into view.
+    if (state.reveal && picked) {
+      state.reveal = false;
+      code.querySelector(`[data-line="${picked.from}"]`)?.scrollIntoView({block: "center"});
+    }
     ctx.finish(ticket, {provider: "source", availability: "ready", file: sheet.file, lines: String(lines.length)});
   }
-  return {render, available, tokens};
+  // The lines picked in the sheet open now, as what a comment is about.
+  function pickedOn(ctx) {
+    const sheet = sheetOf(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
+    return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
+  }
+  return {render, available, tokens, picked: pickedOn};
 })();
 if (typeof module !== "undefined") module.exports = PFSource;

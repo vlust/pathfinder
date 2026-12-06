@@ -154,6 +154,45 @@
       background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/14px 14px,var(--sheet); }
     #trace-drawing.panning { cursor:grabbing; }
     #trace-canvas { display:block; width:100%; height:100%; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
+    /* Comments float above the drawing as the trace does: a list of what
+       was said, each by the thing it is about, and the sessions started
+       from them. The count in the bottom bar is lit while any is open. */
+    #comments-open:not([data-count="0"]) { color:var(--on-fill); background:var(--warn-fill); }
+    #comments-open:hover { color:var(--paper); background:var(--ink); }
+    #comments { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:48px; top:auto; margin:0; width:min(560px,60vw); max-height:70vh;
+      padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:21; }
+    #comments[open] { display:flex; flex-direction:column; }
+    #comments-name { min-width:0; margin-right:auto; }
+    #comments-filter,#comments-close { height:26px; }
+    #comments-list { flex:1; min-height:0; overflow:auto; list-style:none; margin:0; padding:0; }
+    .comment { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:4px 10px; padding:10px 16px 10px 14px; border-bottom:1px solid var(--line); }
+    .comment[data-state=resolved] { opacity:.6; }
+    .comment-on { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 11.5px var(--mono); text-transform:none; letter-spacing:0; }
+    .comment-state { font:500 9.5px/20px var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:0 7px; border:1px solid var(--line); color:var(--muted); }
+    .comment[data-state=open] .comment-state { color:var(--warn); border-color:var(--warn); }
+    .comment[data-state=sent] .comment-state { color:var(--run); border-color:var(--run); }
+    .comment-text { grid-column:2 / -1; margin:0; font:12.5px/1.5 var(--sans); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink-strong); }
+    .comment-actions { grid-column:2 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+    .comment-action { height:24px; padding:0 8px; }
+    .comment-thread { margin-right:auto; font:500 10.5px var(--mono); color:var(--ink); }
+    .comment-empty { padding:16px; color:var(--muted); }
+    #comments-status { padding:8px 16px; border-top:1px solid var(--line); font:11px var(--mono); display:flex; flex-direction:column; gap:6px; }
+    #comments-status[hidden] { display:none; }
+    #comments-status a { color:var(--ink-strong); }
+    .comments-error { color:var(--fault); }
+    .comments-command { display:block; padding:6px 8px; background:var(--surface); user-select:all; overflow-wrap:anywhere; color:var(--ink-strong); }
+    .comments-foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; padding:8px 16px; border-top:1px solid var(--line); }
+    #composer-status { margin-right:auto; color:var(--fault); font:11px var(--mono); }
+    #comment-composer { width:min(560px,90vw); padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
+    #comment-composer::backdrop { background:#0009; }
+    #composer-head { gap:0; }
+    #composer-on { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; }
+    #composer-text { display:block; box-sizing:border-box; width:100%; min-height:120px; margin:0; padding:12px 16px; resize:vertical; border:0; color:var(--ink-strong); background:var(--surface);
+      font:12.5px/1.5 var(--sans); }
+    #composer-text:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
+    .comments-foot .primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
+    .comments-foot .primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+    .identity-comment { float:right; height:24px; margin:calc((var(--head) - 24px) / 2) 0 0 8px; }
     aside { overflow:auto; }
     .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     /* A splitter: a grip on the seam, lit in lime on hover and drag. */
@@ -388,6 +427,13 @@
     .source-line { display:flex; min-height:20px; }
     .source-line:hover { background:var(--hover); }
     .source-number { flex:none; width:56px; padding-right:16px; text-align:right; color:var(--muted); opacity:.7; user-select:none; }
+    /* Lines picked to comment on, and lines a comment is about: an amber
+       bar at the number, as anything that needs a look is amber. */
+    .source-line.picked { background:var(--selection); }
+    .source-line.picked .source-number { color:var(--ink-strong); opacity:1; }
+    .source-line.commented .source-number { opacity:1; color:var(--warn); box-shadow:inset -2px 0 var(--warn); }
+    .source-number.pickable { cursor:pointer; }
+    .source-number.pickable:hover { color:var(--ink-strong); opacity:1; }
     .source-line code { flex:1; min-width:0; padding-right:20px; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }
     .tok-keyword { color:var(--code-keyword); } .tok-string { color:var(--code-string); } .tok-number { color:var(--code-number); }
     .tok-call { color:var(--code-call); } .tok-constant { color:var(--code-constant); } .tok-comment { color:var(--code-comment); font-style:italic; }
@@ -1065,6 +1111,7 @@
   <footer class="bottom-bar" data-region="bottom" aria-label="State">
     <span id="followed" hidden><span id="followed-name"></span><button id="trace-open" type="button">Trace</button><button id="stop" type="button">Stop</button></span>
     <span id="finding-counts"><button id="count-fail" class="count fail" type="button"></button><button id="count-insufficient" class="count insufficient" type="button"></button></span>
+    <button id="comments-open" class="count" type="button" aria-controls="comments" hidden></button>
     <span id="freshness"></span>
     <button id="theme" type="button" class="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
   </footer>
@@ -1077,6 +1124,14 @@
     <span id="trace-shows" role="tablist" aria-label="Show the trace as"><button class="picture-tab" type="button" role="tab" data-shows="table">Table</button><button class="picture-tab" type="button" role="tab" data-shows="drawing">Drawing</button></span>
     <button id="trace-fit" class="icon" type="button" aria-label="Fit" title="Fit the trace to the view" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button><button id="trace-close" type="button">Close</button></div>
     <div id="trace-table"></div><div id="trace-drawing" hidden><svg id="trace-canvas" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet"></svg></div></dialog>
+  <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Comments</span>
+    <button id="comments-filter" type="button"></button><button id="comments-close" type="button">Close</button></div>
+    <ul id="comments-list"></ul>
+    <div id="comments-status" role="status" hidden></div>
+    <div class="comments-foot"><button id="comments-t3" type="button" hidden></button><button id="comments-copy" type="button"></button></div></dialog>
+  <dialog id="comment-composer" aria-labelledby="composer-head"><div class="trace-head" id="composer-head">Comment on&nbsp;<span id="composer-on"></span></div>
+    <textarea id="composer-text" rows="6" aria-label="Comment" placeholder="What should change, or what do you want to know?"></textarea>
+    <div class="comments-foot"><span id="composer-status" role="status"></span><button id="composer-cancel" type="button">Cancel</button><button id="composer-save" type="button">Save</button><button id="composer-start" class="primary" type="button" title="Save, and start a T3 Code thread on it (Ctrl+Enter)">Save and start in T3</button></div></dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="domains">__PF_DOMAINS_JSON__</script>
@@ -1097,6 +1152,7 @@ __PF_ELK_LICENSE__
   <script>__PF_SCENE_JS__</script>
   <script>__PF_BOM_JS__</script>
   <script>__PF_SOURCE_JS__</script>
+  <script>__PF_COMMENTS_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_PRINT_JS__</script>
   <script>__PF_APP_JS__</script>

@@ -16,6 +16,7 @@ const SCENE: &str = include_str!("../../../viewer/scene.js");
 const VALIDATION: &str = include_str!("../../../viewer/validation.js");
 const BOM: &str = include_str!("../../../viewer/bom.js");
 const SOURCE: &str = include_str!("../../../viewer/source.js");
+const COMMENTS: &str = include_str!("../../../viewer/comments.js");
 const PRINT: &str = include_str!("../../../viewer/print.js");
 const ELK_LICENSE: &str = include_str!("../../../viewer/ELK-LICENSE.md");
 const ELK: &str = include_str!("../../../viewer/elk.bundled.js");
@@ -136,6 +137,7 @@ pub fn render_html_against(
         ("__PF_LAYOUT_JS__", LAYOUT),
         ("__PF_BOM_JS__", BOM),
         ("__PF_SOURCE_JS__", SOURCE),
+        ("__PF_COMMENTS_JS__", COMMENTS),
         ("__PF_VALIDATION_JS__", VALIDATION),
         ("__PF_PRINT_JS__", PRINT),
         ("__PF_APP_JS__", APP),

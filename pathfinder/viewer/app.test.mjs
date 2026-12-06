@@ -1,11 +1,11 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 
@@ -208,7 +208,8 @@ after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force
 // The screen is five regions, and each holds only what its row of the brief
 // allows: the tree search and instances; the toolbar the view
 // switch, the domain switch and zoom; the drawing the drawing and no legend;
-// the bottom bar what is followed, the findings, freshness and the theme.
+// the bottom bar what is followed, the findings, the comments, freshness
+// and the theme.
 test('each of the four regions holds only what its row allows',async()=>{
   const {page,errors}=await open('methalox');
   const regions=await page.evaluate(()=>[...document.querySelectorAll('[data-region]')].map(one=>one.dataset.region));
@@ -223,7 +224,7 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.deepEqual(await children('toolbar'),['view-choices','domain-choices','frames','zoom']);
   assert.deepEqual(await children('drawing'),['breadcrumb','components']);
   assert.deepEqual(await page.locator('[data-region="bottom"]').evaluate(node=>[...node.children].map(one=>one.id)),
-    ['followed','finding-counts','freshness','theme']);
+    ['followed','finding-counts','comments-open','freshness','theme']);
   // No label names a control whose options name themselves, and nothing says
   // where you are: the breadcrumb and the pressed choice already do.
   const words=await page.locator('body').evaluate(node=>node.innerText);
@@ -1773,6 +1774,94 @@ test('served preview refreshes while retaining scope, retries failures, and neve
     assert.equal(await page.evaluate(()=>window.injected),undefined);
     assert.equal(await page.locator('#inspector img').count(),0);assert(hits>=3);assert.deepEqual(errors,[]);
   } finally {await page.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+// `pf watch` keeps what a reader says about the design, and starts a
+// session on it. T3 Code is stood in for by a script that records how it was
+// called, as the real one would be on a reader's machine.
+async function watching(dir,...args) {
+  const bin=join(dir,'bin');mkdirSync(bin,{recursive:true});
+  writeFileSync(join(bin,'t3'),`#!/bin/sh\nprintf '%s\\n' "$@" > '${join(dir,'t3.args')}'\ncat > '${join(dir,'t3.prompt')}'\n`+
+    `printf '{"threadId":"thread-1","link":"https://t3.example/thread-1"}\\n'\n`);
+  chmodSync(join(bin,'t3'),0o755);
+  const child=spawn(pf,['watch',join(dir,'plant.star'),'-o',join(dir,'out'),'--serve','127.0.0.1:0',...args],
+    {env:{...process.env,PATH:`${bin}:${process.env.PATH}`},stdio:['ignore','ignore','pipe']});
+  let log='';
+  const address=await new Promise((resolve,reject)=>{
+    child.stderr.on('data',chunk=>{log+=chunk;const found=log.match(/serving (http:\/\/[^/]+)\//);if(found)resolve(found[1]);});
+    child.on('exit',code=>reject(new Error(`pf watch exited ${code}: ${log}`)));
+  });
+  return {address,stop:()=>child.kill()};
+}
+function commentedProject(name) {
+  const dir=join(temp,name);mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'plant.star'),'Child = Module("child.star")\nComponent("K1")\nChild(name = "C")\n');
+  writeFileSync(join(dir,'child.star'),'Component("X1")\n');
+  return dir;
+}
+
+test('a page opened from a file keeps no comments and offers none',async()=>{
+  const {page,errors}=await open('junction');
+  await page.keyboard.press('c');
+  assert(await page.locator('#comments-open').isHidden());
+  assert.equal(await page.locator('.identity-comment').count(),0);
+  assert(!await page.evaluate(()=>document.getElementById('comment-composer').open));
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a command for any agent',async()=>{
+  const dir=commentedProject('commented');
+  const served=await watching(dir,'--t3','here');
+  const context=await browser.newContext({viewport:{width:1600,height:1000}});
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:served.address});
+  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(served.address+'/');await ready(page);
+    await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='0 comments');
+    // The sidebar's head comments on what it shows: here the part picked.
+    await pick(page,'plant/K1');
+    await page.locator('.identity-comment').click();
+    assert.equal(await page.locator('#composer-on').textContent(),'plant/K1');
+    assert(await page.locator('#composer-start').isVisible(),'T3 Code is enabled, so the composer offers it');
+    await page.locator('#composer-text').fill('Is K1 rated for this?');
+    await page.locator('#composer-save').click();
+    await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='1 comment');
+    await page.waitForFunction(()=>document.querySelector('.identity-comment')?.textContent==='Comment · 1');
+    // In Source a click on a number picks a line, a shift-click the lines
+    // up to it; C comments on them, and Ctrl+Enter saves and starts a thread.
+    await view(page,'source');
+    await page.locator('.source-line[data-line="1"] .source-number').click();
+    await page.locator('.source-line[data-line="2"] .source-number').click({modifiers:['Shift']});
+    assert.equal(await page.locator('.source-comment').textContent(),'Comment on lines 1-2');
+    await page.keyboard.press('c');
+    assert.equal(await page.locator('#composer-on').textContent(),'plant.star:1-2');
+    await page.locator('#composer-text').fill('Why is the child a module?');
+    await page.keyboard.press('Control+Enter');
+    await page.waitForSelector('#comments[open] #comments-status a');
+    assert.equal(await page.locator('#comments-status a').getAttribute('href'),'https://t3.example/thread-1');
+    const args=readFileSync(join(dir,'t3.args'),'utf8').split('\n');
+    assert.deepEqual(args.slice(0,5),['thread','start','--json','--title','Comment on plant.star:1-2']);
+    assert.match(readFileSync(join(dir,'t3.prompt'),'utf8'),/1\. On `plant\.star` lines 1-2, as `plant` was built from it:\n```\nChild = Module\("child\.star"\)\nComponent\("K1"\)\n```\n> Why is the child a module\?/);
+    await page.waitForFunction(()=>document.querySelectorAll('.source-line.commented').length===2);
+    const rows=()=>page.locator('#comments .comment').evaluateAll(nodes=>nodes.map(row=>[row.dataset.comment,row.dataset.state]));
+    assert.deepEqual(await rows(),[['2','sent'],['1','open']]);
+    // Without T3 Code, the same comments are a command to paste in a terminal.
+    await page.locator('#comments-copy').click();
+    await page.waitForSelector('.comments-command');
+    const command=await page.locator('.comments-command').textContent();
+    assert(command.endsWith(`claude "$(curl -fsS '${served.address}/comments/prompt?ids=1')"`),command);
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),command);
+    await page.waitForFunction(()=>document.querySelector('#comments .comment[data-comment="1"]')?.dataset.state==='sent');
+    // A comment shows what it is about, where it is drawn.
+    await page.locator('#comments .comment[data-comment="1"] .comment-on').click();
+    await page.waitForFunction(()=>document.getElementById('canvas').dataset.selected==='plant/K1');
+    await page.locator('#comments .comment[data-comment="1"] button',{hasText:'Resolve'}).click();
+    await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='1 comment');
+    assert.deepEqual(await rows(),[['2','sent']],'a resolved comment is put away');
+    const kept=JSON.parse(readFileSync(join(dir,'plant.comments.json'),'utf8'));
+    assert.deepEqual(kept.comments.map(one=>[one.id,one.state,one.on.kind]),[[1,'resolved','instance'],[2,'sent','lines']]);
+    assert.deepEqual(errors,[]);
+  } finally {await context.close();served.stop();}
 });
 
 test('authored documentation reaches the Documentation tab',async()=>{

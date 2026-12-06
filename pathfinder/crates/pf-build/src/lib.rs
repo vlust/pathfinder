@@ -133,7 +133,7 @@ pub struct Sheet {
 
 /// The commit of the repository a project's sheets are in, and whether
 /// they differ from it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Commit {
     pub id: String,
     /// The project's files differ from the commit: the build is of

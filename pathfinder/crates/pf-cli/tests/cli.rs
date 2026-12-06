@@ -694,6 +694,251 @@ fn watch_serves_the_viewer_and_republishes_the_graph_it_rebuilds() {
     drop(watcher);
 }
 
+/// A request with a method, headers and a body, as a browser or curl sends it.
+fn send(
+    address: &str,
+    method: &str,
+    target: &str,
+    headers: &[&str],
+    body: &str,
+) -> (String, Value) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    write!(stream, "{method} {target} HTTP/1.1\r\nHost: {address}\r\n").unwrap();
+    for header in headers {
+        write!(stream, "{header}\r\n").unwrap();
+    }
+    write!(stream, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let split = response
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("headers end");
+    let head = String::from_utf8_lossy(&response[..split]).into_owned();
+    (
+        head,
+        serde_json::from_slice(&response[split + 4..]).unwrap_or(Value::Null),
+    )
+}
+
+/// `pf watch` of a one-part project with `args`, with a stand-in for T3
+/// Code's CLI on its path: it records how it was called and the prompt it
+/// read, and prints a launched thread as `t3 thread start --json` does.
+fn watch_with_t3(project: &Path, args: &[&str]) -> (Watcher, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = project.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let t3 = bin.join("t3");
+    fs::write(
+        &t3,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}.args'\ncat > '{log}.prompt'\nprintf '{{\"threadId\":\"thread-1\",\"link\":\"https://t3.example/thread-1\"}}\\n'\n",
+            log = project.join("t3").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&t3, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = project.join("plant.star");
+    fs::write(&root, "Component('K1')\n").unwrap();
+    let errors = project.join("errors.log");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let watcher = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(["watch"])
+            .arg(&root)
+            .arg("-o")
+            .arg(project.join("out"))
+            .args(["--serve", "127.0.0.1:0"])
+            .args(args)
+            .env("PATH", path)
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| {
+        fs::read_to_string(&errors)
+            .unwrap()
+            .contains("serving http://")
+    });
+    let log = fs::read_to_string(&errors).unwrap();
+    let address = log
+        .split("serving http://")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    (watcher, address)
+}
+
+#[test]
+fn watch_keeps_the_viewers_comments_and_starts_a_t3_thread_from_them() {
+    let project = Output::new();
+    let (watcher, address) = watch_with_t3(&project.0, &["--t3", "here", "--agent", "codex"]);
+    let origin = format!("Origin: http://{address}");
+    let json = "Content-Type: application/json";
+
+    let (head, listed) = send(&address, "GET", "/comments", &[], "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(listed["comments"], json!([]));
+    assert_eq!(listed["sessions"], json!({"t3": "here", "agent": "codex"}));
+
+    let comment = r#"{"text":"Is K1 rated for this?","on":{"kind":"instance","path":"plant/K1","sheet":"plant.star"}}"#;
+    // A page of another origin, or a form that cannot send JSON, writes nothing.
+    let (head, _) = send(
+        &address,
+        "POST",
+        "/comments",
+        &["Origin: http://evil.example", json],
+        comment,
+    );
+    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+    let (head, _) = send(
+        &address,
+        "POST",
+        "/comments",
+        &[&origin, "Content-Type: text/plain"],
+        comment,
+    );
+    assert!(head.starts_with("HTTP/1.1 415"), "{head}");
+    assert!(!project.0.join("plant.comments.json").exists());
+
+    let (head, written) = send(&address, "POST", "/comments", &[&origin, json], comment);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        (written["id"].as_u64(), written["state"].as_str()),
+        (Some(1), Some("open"))
+    );
+    // Kept beside the root sheet, where a person can read and commit it.
+    let kept: Value =
+        serde_json::from_str(&fs::read_to_string(project.0.join("plant.comments.json")).unwrap())
+            .unwrap();
+    assert_eq!(kept["comments"][0]["on"]["path"], "plant/K1");
+
+    let (head, started) = send(
+        &address,
+        "POST",
+        "/comments/sessions",
+        &[&origin, json],
+        r#"{"comments":[1],"via":"t3"}"#,
+    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        started,
+        json!({"thread": "thread-1", "link": "https://t3.example/thread-1"})
+    );
+    let args = fs::read_to_string(project.0.join("t3.args")).unwrap();
+    let args: Vec<_> = args.lines().collect();
+    assert_eq!(
+        args[..5],
+        [
+            "thread",
+            "start",
+            "--json",
+            "--title",
+            "Comment on plant/K1"
+        ]
+    );
+    assert_eq!(
+        args[5..],
+        [project.0.to_str().unwrap(), "-"],
+        "here: in the watched folder"
+    );
+    let prompt = fs::read_to_string(project.0.join("t3.prompt")).unwrap();
+    assert!(
+        prompt.contains("1. On `plant/K1`, written in `plant.star`:\n> Is K1 rated for this?"),
+        "{prompt}"
+    );
+
+    let (_, listed) = send(&address, "GET", "/comments", &[], "");
+    assert_eq!(listed["comments"][0]["state"], "sent");
+    assert_eq!(
+        listed["comments"][0]["session"],
+        json!({"via": "t3", "thread": "thread-1", "link": "https://t3.example/thread-1"})
+    );
+
+    // A copied command starts the agent chosen on the prompt this server
+    // writes, so it works from any terminal.
+    let (_, copied) = send(
+        &address,
+        "POST",
+        "/comments/sessions",
+        &[&origin, json],
+        r#"{"comments":[1],"via":"command"}"#,
+    );
+    let command = copied["command"].as_str().unwrap();
+    assert!(
+        command.ends_with(&format!(
+            "codex \"$(curl -fsS 'http://{address}/comments/prompt?ids=1')\""
+        )),
+        "{command}"
+    );
+    let (head, body) = request(&address, "/comments/prompt?ids=1");
+    assert!(head.contains("Content-Type: text/plain"), "{head}");
+    assert_eq!(String::from_utf8(body).unwrap(), prompt);
+
+    let (_, resolved) = send(
+        &address,
+        "POST",
+        "/comments/1",
+        &[&origin, json],
+        r#"{"state":"resolved"}"#,
+    );
+    assert_eq!(resolved["state"], "resolved");
+    let (head, _) = send(&address, "DELETE", "/comments/1", &[&origin, json], "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let (head, _) = send(&address, "DELETE", "/comments/1", &[&origin, json], "");
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    drop(watcher);
+}
+
+#[test]
+fn a_t3_thread_in_a_worktree_starts_from_the_branch_checked_out() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&project.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q", "-b", "sheets"]);
+    let (watcher, address) = watch_with_t3(&project.0, &["--t3", "worktree"]);
+    let origin = format!("Origin: http://{address}");
+    let json = "Content-Type: application/json";
+    let comment = r#"{"text":"Split this.","on":{"kind":"net","id":"plant/net:a","label":"a"}}"#;
+    send(&address, "POST", "/comments", &[&origin, json], comment);
+    let (head, _) = send(
+        &address,
+        "POST",
+        "/comments/sessions",
+        &[&origin, json],
+        r#"{"comments":[1],"via":"t3"}"#,
+    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let args = fs::read_to_string(project.0.join("t3.args")).unwrap();
+    let args: Vec<_> = args.lines().collect();
+    assert_eq!(
+        args[5..],
+        ["--worktree", "sheets", project.0.to_str().unwrap(), "-"]
+    );
+    drop(watcher);
+}
+
 #[test]
 fn watch_without_serving_still_rebuilds() {
     let project = Output::new();

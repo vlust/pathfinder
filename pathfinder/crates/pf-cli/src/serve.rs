@@ -1,13 +1,17 @@
 use std::{
     error::Error,
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
+    sync::Arc,
     thread,
 };
 
-/// Serve the build output over HTTP so the viewer can poll `design.json`.
+use crate::comments::{Refused, Store};
+
+/// Serve the build output over HTTP so the viewer can poll `design.json`,
+/// and, where `comments` is given, keep the comments its reader writes.
 ///
 /// The viewer is a single self-contained page plus that one graph, so this is
 /// deliberately the smallest server that can deliver them: GET of a plain file
@@ -15,17 +19,27 @@ use std::{
 /// build directory is somewhere to publish artifacts from, not a web root to
 /// explore, and a live preview that is one dependency lighter is worth more
 /// here than any of the features a real server would add.
-pub fn serve(address: &str, root: &Path) -> Result<SocketAddr, Box<dyn Error>> {
+///
+/// The comments are the one thing it writes, under `/comments`: see
+/// [`crate::comments`]. Writing one, or starting a session from it, is accepted
+/// only from this machine and from a page this server served.
+pub fn serve(
+    address: &str,
+    root: &Path,
+    comments: Option<Store>,
+) -> Result<SocketAddr, Box<dyn Error>> {
     let listener = TcpListener::bind(address)?;
     let bound = listener.local_addr()?;
     let root = root.to_path_buf();
+    let comments = comments.map(Arc::new);
     thread::spawn(move || {
         for stream in listener.incoming() {
             match stream {
                 Ok(stream) => {
                     let root = root.clone();
+                    let comments = comments.clone();
                     thread::spawn(move || {
-                        if let Err(error) = answer(stream, &root) {
+                        if let Err(error) = answer(stream, &root, comments.as_deref()) {
                             // A browser that navigates away mid-response is normal.
                             if error.kind() != std::io::ErrorKind::BrokenPipe {
                                 eprintln!("serve: {error}");
@@ -48,27 +62,89 @@ pub fn address(value: &str) -> String {
     }
 }
 
-fn answer(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
+/// The most a request body may hold: a comment and the lines it quotes.
+const MAX_BODY: usize = 1 << 20;
+
+struct Request {
+    method: String,
+    target: String,
+    host: Option<String>,
+    origin: Option<String>,
+    json: bool,
+    body: Vec<u8>,
+}
+
+fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
     let mut reader = BufReader::new(stream.try_clone()?);
-    let mut request = String::new();
-    reader.read_line(&mut request)?;
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_owned();
+    let target = parts.next().unwrap_or_default().to_owned();
+    let (mut host, mut origin, mut json, mut length) = (None, None, false, 0usize);
     // Headers are read to the blank line so the client sees a response rather
     // than a connection reset while it is still writing the request.
-    let mut line = String::new();
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 || line.trim_end().is_empty() {
             break;
         }
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "host" => host = Some(value.to_owned()),
+            "origin" => origin = Some(value.to_owned()),
+            "content-type" => json = value.split(';').next() == Some("application/json"),
+            "content-length" => length = value.parse().unwrap_or(usize::MAX),
+            _ => {}
+        }
     }
-    let mut parts = request.split_whitespace();
-    let method = parts.next().unwrap_or_default();
-    let target = parts.next().unwrap_or_default();
-    let head = method == "HEAD";
-    if method != "GET" && !head {
+    let mut body = vec![];
+    if length > 0 && length <= MAX_BODY {
+        body.resize(length, 0);
+        reader.read_exact(&mut body)?;
+    }
+    Ok(Request {
+        method,
+        target,
+        host,
+        origin,
+        json,
+        body: if length > MAX_BODY {
+            vec![0; MAX_BODY + 1]
+        } else {
+            body
+        },
+    })
+}
+
+fn answer(mut stream: TcpStream, root: &Path, comments: Option<&Store>) -> std::io::Result<()> {
+    let request = read_request(&stream)?;
+    let head = request.method == "HEAD";
+    let path = request.target.split(['?', '#']).next().unwrap_or_default();
+    if let (Some(store), true) = (
+        comments,
+        path == "/comments" || path.starts_with("/comments/"),
+    ) {
+        let local = stream.peer_addr()?.ip().is_loopback();
+        let (status, content_type, body) = match api(store, &request, path, local) {
+            Ok((content_type, body)) => (200, content_type, body),
+            Err(refused) => (
+                refused.status,
+                "application/json",
+                serde_json::json!({"error": refused.message})
+                    .to_string()
+                    .into_bytes(),
+            ),
+        };
+        return respond(&mut stream, status, content_type, &body, head);
+    }
+    if request.method != "GET" && !head {
         return respond(&mut stream, 405, "text/plain; charset=utf-8", b"", head);
     }
-    let name = match target.split(['?', '#']).next().unwrap_or_default() {
+    let name = match path {
         "" | "/" => "index.html",
         path => path.trim_start_matches('/'),
     };
@@ -76,6 +152,90 @@ fn answer(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
         Some(body) => respond(&mut stream, 200, content_type(name), &body, head),
         None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
     }
+}
+
+/// A request under `/comments`, answered from the store.
+///
+/// A page from anywhere on the web can send a request to a loopback port,
+/// so a request that writes is accepted only when it shows it came from
+/// here: from this machine, named by a loopback host (so a name rebound to
+/// 127.0.0.1 does not pass), from a page of that same origin when a browser
+/// sends it, and as JSON, which a page of another origin cannot send without
+/// asking first, and this server never says yes. A request that reads is
+/// harmless: no other origin is allowed to read the answer.
+fn api(
+    store: &Store,
+    request: &Request,
+    path: &str,
+    local: bool,
+) -> Result<(&'static str, Vec<u8>), Refused> {
+    let json = |value: serde_json::Value| -> Result<(&'static str, Vec<u8>), Refused> {
+        Ok(("application/json", serde_json::to_vec(&value)?))
+    };
+    let host = request.host.as_deref().unwrap_or_default();
+    let origin = format!("http://{host}");
+    let rest = path.trim_start_matches("/comments").trim_start_matches('/');
+    let reads = matches!(request.method.as_str(), "GET" | "HEAD");
+    if !reads {
+        let loopback_host = host
+            .rsplit_once(':')
+            .map_or(host, |(name, _)| name)
+            .trim_matches(['[', ']']);
+        let named_here = matches!(loopback_host, "127.0.0.1" | "localhost" | "::1");
+        if !local || !named_here || request.origin.as_deref().is_some_and(|o| o != origin) {
+            return Err(Refused::new(
+                403,
+                "comments are written only from this machine's viewer",
+            ));
+        }
+        if !request.json {
+            return Err(Refused::new(415, "send a comment as application/json"));
+        }
+        if request.body.len() > MAX_BODY {
+            return Err(Refused::new(413, "a request is at most 1 MiB"));
+        }
+    }
+    match (request.method.as_str(), rest) {
+        ("GET" | "HEAD", "") => json(store.list()?),
+        ("GET" | "HEAD", "prompt") => {
+            let query = request.target.split_once('?').map_or("", |(_, q)| q);
+            let ids = query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("ids="))
+                .unwrap_or_default()
+                .split(',')
+                .filter(|id| !id.is_empty())
+                .map(|id| {
+                    id.parse::<u32>()
+                        .map_err(|_| Refused::new(400, format!("{id:?} is not a comment")))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((
+                "text/plain; charset=utf-8",
+                store.prompt(&ids)?.into_bytes(),
+            ))
+        }
+        ("POST", "") => json(serde_json::to_value(store.add(body(request)?)?)?),
+        ("POST", "sessions") => json(store.start(body(request)?, &origin)?),
+        (method, id) => {
+            let id: u32 = id
+                .parse()
+                .map_err(|_| Refused::new(404, format!("there is no {path}")))?;
+            match method {
+                "POST" => json(serde_json::to_value(store.update(id, body(request)?)?)?),
+                "DELETE" => {
+                    store.remove(id)?;
+                    json(serde_json::json!({"removed": id}))
+                }
+                _ => Err(Refused::new(405, format!("{method} {path} is not served"))),
+            }
+        }
+    }
+}
+
+/// A request's JSON body as what it should hold.
+fn body<T: serde::de::DeserializeOwned>(request: &Request) -> Result<T, Refused> {
+    serde_json::from_slice(&request.body).map_err(|e| Refused::new(400, e.to_string()))
 }
 
 /// One path component, so a request can only ever name a published artifact.
@@ -108,8 +268,15 @@ fn respond(
 ) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
-        _ => "Method Not Allowed",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
+        502 => "Bad Gateway",
+        _ => "Internal Server Error",
     };
     // Every response is a fresh read of the file: a watched build changes under
     // the viewer, and a cached graph is a stale drawing.
