@@ -3751,7 +3751,7 @@ test('any module opens in place, an assembly too, from its box or from its sideb
   await pick(page,'plant');
   assert.equal(await page.locator('#identity [data-frame-toggle]').count(),0);
   // Collapse all closes every module on the sheet, and is idle when none
-  // is open; expand all opens each, and is idle when all are.
+  // is open; expand opens a level at a time, and is idle when all are.
   const collapse=page.locator('#collapse-all'), expand=page.locator('#expand-all');
   assert.equal(await collapse.isDisabled(),false,'the station is still open');
   await page.locator('#canvas [data-frame-toggle="plant/VEHICLE"]').click();await ready(page);
@@ -3765,9 +3765,23 @@ test('any module opens in place, an assembly too, from its box or from its sideb
   await domain(page,'electrical');
   const framed=await page.locator('#canvas g[data-frame]').evaluateAll(gs=>gs.map(g=>g.dataset.frame));
   assert(framed.includes('plant/VEHICLE') && framed.includes('plant/VEHICLE/BAT-1'),framed.join(' '));
+  const frames=()=>page.locator('#canvas g[data-frame]:not([data-frame^="function:"])').evaluateAll(gs=>gs.map(g=>g.dataset.frame));
   await expand.click();await ready(page);
-  const open_=await page.locator('#canvas g[data-frame]').evaluateAll(gs=>gs.map(g=>g.dataset.frame));
-  for (const path of ['plant/STATION','plant/VEHICLE']) assert(open_.includes(path),path);
+  const first=await frames();
+  for (const path of ['plant/STATION','plant/VEHICLE']) assert(first.includes(path),path);
+  assert(!first.includes('plant/STATION/CAB-1'),'a module one level down is still closed');
+  // Pressed again, it opens the modules inside those just opened, one level
+  // deeper each time, until every module on the sheet is drawn open.
+  let shown=first, presses=0;
+  while (!await expand.isDisabled() && presses++<8) {
+    await expand.click();await ready(page);
+    const now=await frames(), added=now.filter(path=>!shown.includes(path));
+    const depths=new Set(added.map(path=>path.split('/').length));
+    assert.equal(depths.size<=1,true,`one level at a time: ${added.join(' ')}`);
+    assert(added.every(path=>shown.includes(path.split('/').slice(0,-1).join('/'))),`inside what was open: ${added.join(' ')}`);
+    shown=now;
+  }
+  assert(presses>0 && shown.includes('plant/STATION/CAB-1'),shown.join(' '));
   assert.equal(await expand.isDisabled(),true,'every module on the sheet is open');
   assert.deepEqual(errors,[]);await page.close();
 });

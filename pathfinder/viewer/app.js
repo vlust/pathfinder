@@ -140,11 +140,30 @@
   // the scope's own, not those inside them.
   const sheetModules = () => drawingIndex().design.instances.filter(one => one.parent === scope &&
     one.kind === "module" && !PF.fromLibrary(one));
-  // Collapse all closes every module on the sheet, and expand all opens
-  // each; what is open inside one is left as the reader left it, so
-  // opening it again shows it as it was.
+  // The modules drawn closed on this sheet, by how deep they stand: the
+  // scope's own at the first level, and those inside a module drawn open
+  // one level below it.
+  function closedLevels() {
+    const children = new Map();
+    for (const one of drawingIndex().design.instances)
+      if (one.kind === "module" && !PF.fromLibrary(one)) children.set(one.parent, [...(children.get(one.parent) || []), one]);
+    const levels = [];
+    const walk = (parent, depth) => {
+      for (const one of children.get(parent) || []) {
+        if (drawnOpen(one.path)) walk(one.path, depth + 1);
+        else (levels[depth] ||= []).push(one);
+      }
+    };
+    walk(scope, 0);
+    return levels.filter(Boolean);
+  }
+  // Collapse all closes every module on the sheet; what is open inside one
+  // is left as the reader left it, so opening it again shows it as it was.
+  // Expand opens one level at a time: the shallowest modules still drawn
+  // closed, so each press shows the sheet one level deeper.
   function drawAll(open) {
-    for (const one of sheetModules()) if (drawnOpen(one.path) !== open) opened.set(one.path, open);
+    const modules = open ? closedLevels()[0] || [] : sheetModules();
+    for (const one of modules) if (drawnOpen(one.path) !== open) opened.set(one.path, open);
     lastProjection = null;
     renderDetail(); renderCanvas();
   }
@@ -795,7 +814,7 @@
     $("frames").classList.toggle("idle", view !== "schematic");
     const modules = view === "schematic" ? sheetModules() : [];
     $("collapse-all").disabled = !modules.some(one => drawnOpen(one.path));
-    $("expand-all").disabled = !modules.some(one => !drawnOpen(one.path));
+    $("expand-all").disabled = view !== "schematic" || !closedLevels().length;
     keepCrumbEnd();
   }
   async function renderCanvas() {
