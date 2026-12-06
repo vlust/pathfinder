@@ -397,7 +397,7 @@ const PFSource = (() => {
   // on: the one selected, or with nothing selected the open module, which
   // looks the same from inside as selected from its parent.
   function identity(ctx) {
-    const head = document.querySelector('#identity [data-line="name"]');
+    const head = document.querySelector('#identity [data-line="name"] .identity-actions');
     const path = ctx.selected.kind === "instances" ? ctx.selected.id : ctx.selected.kind === "none" ? ctx.scope : null;
     const at = path && writtenAt(ctx, path);
     if (!head || !at) return;

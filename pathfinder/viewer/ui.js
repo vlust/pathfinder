@@ -24,6 +24,10 @@ const PFUI = (() => {
     editor: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.5v4h-9v-9h4",
     clear: "M4 4l8 8M12 4l-8 8",
     plus: "M8 3.5v9M3.5 8h9",
+    // A module drawn open in place, or closed again, as the toolbar's
+    // Expand all and Collapse all draw it.
+    expand: "M4 6 8 2.5 12 6M4 10l4 3.5 4-3.5",
+    collapse: "M4 2.5 8 6l4-3.5M4 13.5 8 10l4 3.5",
     // How fresh the build is: in step, building, not answering, or saved.
     ready: "M3.5 8.5l3 3 6-6.5",
     building: "M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7",

@@ -198,8 +198,7 @@
     #composer-text:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
     .comments-foot .primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
     .comments-foot .primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
-    .identity-comment,.identity-source { float:right; height:24px; margin:calc((var(--head) - 24px) / 2) 0 0 4px; }
-    button.icon.identity-comment,button.icon.identity-source { width:auto; min-width:24px; height:24px; padding:0 4px; gap:4px; font:600 11px var(--mono); }
+    .identity-actions button.icon { width:auto; min-width:26px; height:26px; padding:0 5px; gap:4px; font:600 11px var(--mono); }
     .identity-comment:not([data-comments="0"]) { color:var(--warn); }
     aside { overflow:auto; }
     .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
@@ -217,11 +216,14 @@
        attributes. The name is the pane's head, a head high, so its rule runs
        on from the toolbar's and the tree's. */
     #identity { flex:none; height:calc(var(--head) + 98px); padding:0 0 9px; border-bottom:1px solid var(--line); overflow:hidden; }
-    .identity-frame { float:right; height:24px; margin-top:calc((var(--head) - 24px) / 2); }
+    /* The name line is a row centred on one line: the name, its kind, and
+       the controls on it at the right end, each a picture of one size. */
+    .identity-name { display:flex; align-items:center; gap:12px; height:var(--head); padding:0 12px 0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
+      font:600 13px/1 var(--mono); color:var(--ink-strong); white-space:nowrap; }
+    .identity-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
     /* An assembly's kind, a small ruled tag beside its name. */
-    .identity-kind { display:inline-block; margin-left:12px; padding:0 7px; vertical-align:middle; line-height:20px; border:1px solid var(--line); font:500 9.5px/20px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
-    .identity-name { height:var(--head); line-height:var(--head); padding:0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
-      font:600 13px/var(--head) var(--mono); color:var(--ink-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .identity-kind { display:inline-flex; align-items:center; flex:none; height:22px; padding:0 7px; box-sizing:border-box; border:1px solid var(--line); font:500 9.5px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+    .identity-actions { display:flex; align-items:center; gap:2px; flex:none; margin-left:auto; }
     .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .identity-line[data-line=type] { font-size:13px; font-weight:600; color:var(--ink-strong); }
     .identity-line[data-line=parent] { font:11px/20px var(--mono); color:var(--muted); }

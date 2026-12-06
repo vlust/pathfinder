@@ -202,22 +202,29 @@ const PFInspector = (() => {
   const LINES = ["name", "type", "parent", "purpose", "attributes"];
   function identity(lines) {
     $("identity").replaceChildren(...LINES.map(line => {
-      const node = el("div", lines[line] || "", line === "name" ? "identity-name" : "identity-line");
+      // The name line is a row: the name, its kind, and at its right end
+      // the controls on what it names, which keep their places.
+      const node = el("div", line === "name" ? undefined : lines[line] || "", line === "name" ? "identity-name" : "identity-line");
+      if (line === "name") node.append(el("span", lines.name || "", "identity-title"), el("span", undefined, "identity-actions"));
       node.dataset.line = line;
       if (lines[line]) node.title = lines[line];
       return node;
     }));
   }
+  // Where a control on what the sidebar names goes: the name line's right
+  // end. The first one put there is the rightmost.
+  const actions = () => $("identity").querySelector('[data-line="name"] .identity-actions');
   // A module drawn on this Schematic opens or closes in place from its
   // name line too, as its box's toggle does.
   function frameToggle(ctx, record) {
     if (ctx.view !== "schematic" || PF.fromLibrary(record) || record.path === ctx.scope ||
       !PF.within(record.path, ctx.scope)) return;
     const open = ctx.drawnOpen(record.path);
-    const control = button(open ? "Close" : "Open", () => ctx.toggleFrame(record.path), "identity-frame");
+    const control = PFUI.icon(open ? "collapse" : "expand", `${open ? "Close" : "Open"} ${localName(record.path)} in place on this sheet`,
+      () => ctx.toggleFrame(record.path), "identity-frame");
     control.dataset.frameToggle = record.path; control.dataset.frameOpen = String(open);
-    control.title = `${open ? "Close" : "Open"} ${localName(record.path)} in place on this sheet`;
-    $("identity").querySelector('[data-line="name"]').appendChild(control);
+    // Leftmost, as it is there only on a Schematic: the others stay put.
+    actions().prepend(control);
   }
   const facts = (...values) => values.filter(Boolean).join(" · ");
   // An instance's own attribute values, as values: a colour by its code, a
@@ -521,7 +528,7 @@ const PFInspector = (() => {
     if (kind) {
       const tag = el("span", kind, "identity-kind");
       tag.title = `An assembly of kind ${kind}`;
-      $("identity").querySelector('[data-line="name"]').appendChild(tag);
+      $("identity").querySelector('[data-line="name"] .identity-title').after(tag);
     }
     frameToggle(ctx, record);
     picture(ctx, null, false);

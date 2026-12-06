@@ -297,7 +297,7 @@ const PFComments = (() => {
 
   // The sidebar's head offers a comment on what it shows.
   function identity() {
-    const head = $("identity").querySelector('[data-line="name"]');
+    const head = $("identity").querySelector('[data-line="name"] .identity-actions');
     if (!served || !head) return;
     const on = anchor(), n = open().filter(one => key(one.on) === key(on)).length;
     const said = n ? ` (${n} open)` : "";
