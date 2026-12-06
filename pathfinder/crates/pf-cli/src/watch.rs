@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, comments, publish_status, serve, Watch};
+use crate::{baseline, build_against, comments, editor, publish_status, serve, Watch};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> std::io::Result<()> {
@@ -99,7 +99,9 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
                 agent: watch.agent.clone(),
             },
         );
-        match serve::serve(&serve::address(&watch.serve), &output, Some(comments)) {
+        let editor = editor::Editor::find(watch.editor.as_deref(), &root, &output);
+        let local = serve::Local { comments, editor };
+        match serve::serve(&serve::address(&watch.serve), &output, Some(local)) {
             Ok(address) => eprintln!("serving http://{address}/ from {}", output.display()),
             Err(error) => eprintln!("serve disabled: cannot bind {}: {error}", watch.serve),
         }

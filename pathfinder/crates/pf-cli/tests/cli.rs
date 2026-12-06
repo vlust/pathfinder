@@ -757,6 +757,10 @@ fn watch_with_t3(project: &Path, args: &[&str]) -> (Watcher, String) {
             .args(["--serve", "127.0.0.1:0"])
             .args(args)
             .env("PATH", path)
+            // Only the editor a test names opens anything.
+            .env_remove("VISUAL")
+            .env_remove("EDITOR")
+            .env_remove("PF_EDITOR")
             .stdout(std::process::Stdio::null())
             .stderr(fs::File::create(&errors).unwrap())
             .spawn()
@@ -896,6 +900,80 @@ fn watch_keeps_the_viewers_comments_and_starts_a_t3_thread_from_them() {
     let (head, _) = send(&address, "DELETE", "/comments/1", &[&origin, json], "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     let (head, _) = send(&address, "DELETE", "/comments/1", &[&origin, json], "");
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    drop(watcher);
+}
+
+#[test]
+fn watch_opens_a_file_the_page_shows_in_the_readers_editor_and_no_other() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    let editor = project.0.join("editor");
+    let log = project.0.join("opened");
+    fs::write(
+        &editor,
+        format!(
+            "#!/bin/sh\nif [ \"$2\" = 999 ]; then echo 'no line 999' >&2; exit 3; fi\nprintf '%s\\n' \"$@\" > '{}'\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
+    let command = format!("{} {{file}} {{line}} {{column}}", editor.display());
+    let (watcher, address) = watch_with_t3(&project.0, &["--editor", &command]);
+    let origin = format!("Origin: http://{address}");
+    let json = "Content-Type: application/json";
+
+    let (head, said) = send(&address, "GET", "/editor", &[], "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(said, json!({"name": "editor"}));
+    // A page of another origin opens nothing, nor does a form.
+    let at = r#"{"file":"plant.star","line":1,"column":3}"#;
+    let (head, _) = send(
+        &address,
+        "POST",
+        "/editor",
+        &["Origin: http://evil.example", json],
+        at,
+    );
+    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+    let (head, _) = send(&address, "POST", "/editor", &[&origin], at);
+    assert!(head.starts_with("HTTP/1.1 415"), "{head}");
+    assert!(!log.exists());
+    // Only a file the page shows, by the name the page knows it by.
+    for file in ["../plant.star", "/etc/passwd", "editor", "missing.star"] {
+        let body = json!({"file": file, "line": 1}).to_string();
+        let (head, said) = send(&address, "POST", "/editor", &[&origin, json], &body);
+        assert!(head.starts_with("HTTP/1.1 404"), "{file}: {head}");
+        assert_eq!(said["error"], format!("the page shows no file {file:?}"));
+    }
+    assert!(!log.exists());
+    let (head, said) = send(&address, "POST", "/editor", &[&origin, json], at);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(said, json!({"opened": "plant.star", "line": 1}));
+    let sheet = project.0.join("plant.star").canonicalize().unwrap();
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!("{}\n1\n3\n", sheet.display())
+    );
+    // What the editor says when it cannot is what the reader is told.
+    let (head, said) = send(
+        &address,
+        "POST",
+        "/editor",
+        &[&origin, json],
+        r#"{"file":"plant.star","line":999}"#,
+    );
+    assert!(head.starts_with("HTTP/1.1 502"), "{head}");
+    assert_eq!(said["error"], "editor could not open it: no line 999");
+    drop(watcher);
+
+    // Without --editor, and no editor with a window in the environment, the
+    // page is told there is none.
+    let project = Output::new();
+    let (watcher, address) = watch_with_t3(&project.0, &[]);
+    let (head, _) = send(&address, "GET", "/editor", &[], "");
     assert!(head.starts_with("HTTP/1.1 404"), "{head}");
     drop(watcher);
 }

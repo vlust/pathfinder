@@ -15,6 +15,9 @@
  * the drawing, and a part selected, or Ctrl-clicked anywhere it is drawn,
  * opens its sheet here at those lines.
  *
+ * Where `pf watch` serves the page and knows the reader's editor, Alt-click
+ * on a line opens the file there, at that line and column.
+ *
  * Where `pf watch` keeps comments, a click on a line's number picks it and a
  * shift-click picks the lines up to it, to comment on; the lines a comment
  * is about are marked, and the comment is read on hovering its number.
@@ -82,6 +85,38 @@ const PFSource = (() => {
     Object.assign(state, {file: was.file, lines: was.lines, top: was.top, reveal: false});
     ctx.redraw();
   }
+  // The editor `pf watch` opens a file in, where it knows one.
+  let editor = null;
+  function start(ctx) {
+    if (!location.protocol.startsWith("http")) return;
+    fetch("editor", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(found => {
+      editor = found;
+      if (editor && ctx.view === "source") ctx.redraw();
+    }).catch(() => {});
+  }
+  async function openInEditor(file, line, column) {
+    const status = PFUI.$("report").querySelector(".source-status");
+    let said;
+    try {
+      const response = await fetch("editor", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({file, line, column})});
+      said = response.ok ? `Opened ${file}:${line} in ${editor.name}` : (await response.json()).error;
+    } catch (error) { said = error.message; }
+    if (status?.isConnected) status.textContent = said;
+  }
+  // The column, from 1, of the character under a point in a line's code.
+  function columnAt(body, event) {
+    const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY);
+    const range = document.createRange();
+    range.setStart(body, 0);
+    if (caret) range.setEnd(caret.offsetNode, caret.offset);
+    else {
+      const at = document.caretRangeFromPoint?.(event.clientX, event.clientY);
+      if (!at || !body.contains(at.startContainer)) return 1;
+      range.setEnd(at.startContainer, at.startOffset);
+    }
+    return range.toString().length + 1;
+  }
   // Ctrl held marks the names that lead somewhere, as an editor does, and
   // Alt+Left goes back.
   let currentCtx = null;
@@ -114,6 +149,12 @@ const PFSource = (() => {
       head.appendChild(control);
     }
     head.append(el("span", sheet.file, "source-file"), el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
+    if (editor) {
+      const line = picked?.from || 1;
+      const control = PFUI.button(`Open in ${editor.name}`, () => openInEditor(sheet.file, line, 1), "report-action source-editor");
+      control.title = `Open ${sheet.file} at line ${line} in ${editor.name} (Alt-click a line)`;
+      head.appendChild(control);
+    }
     const commenting = typeof PFComments !== "undefined" && PFComments.available();
     if (commenting && picked) {
       const span = picked.from === picked.to ? `line ${picked.from}` : `lines ${picked.from}-${picked.to}`;
@@ -122,6 +163,7 @@ const PFSource = (() => {
       const clear = PFUI.button("Clear", () => { state.lines = null; ctx.redraw(); }, "report-action");
       head.append(comment, clear);
     }
+    head.appendChild(el("span", "", "source-status"));
     host.appendChild(head);
     // The instances each line starts to make, by the line they start on:
     // of the open module only, in its own sheet.
@@ -150,6 +192,11 @@ const PFSource = (() => {
         const at = n + 1, from = event.shiftKey && state.lines ? state.lines.anchor : at;
         state.lines = {from: Math.min(from, at), to: Math.max(from, at), anchor: from};
         ctx.redraw();
+      });
+      if (editor) body.addEventListener("click", event => {
+        if (!event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        openInEditor(sheet.file, n + 1, Math.min(columnAt(body, event), text.length + 1));
       });
       const read = tokens(text, open); open = read.open;
       const here = leads.get(n + 1) || [];
@@ -239,6 +286,6 @@ const PFSource = (() => {
     const sheet = shown(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
     return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
   }
-  return {render, available, tokens, picked: pickedOn, writtenAt, show, identity};
+  return {start, render, available, tokens, picked: pickedOn, writtenAt, show, identity};
 })();
 if (typeof module !== "undefined") module.exports = PFSource;

@@ -1058,6 +1058,7 @@
   }
   refreshIndex();
   PFComments.start(ctx);
+  PFSource.start(ctx);
   // A design may declare the lens it was written for. That chooses the
   // schematic's domain once, at the door; from then on the switch says.
   if (!PF.initialDomains(merged, design.root).has("electrical")) domain = "fluidic";

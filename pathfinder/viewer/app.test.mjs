@@ -1,7 +1,7 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -1789,7 +1789,8 @@ async function watching(dir,...args) {
     `printf '%s\\n' "$@" > '${join(dir,'t3.args')}'\ncat > '${join(dir,'t3.prompt')}'\nprintf '{"threadId":"thread-1"}\\n'\n`);
   chmodSync(join(bin,'t3'),0o755);
   const child=spawn(pf,['watch',join(dir,'plant.star'),'-o',join(dir,'out'),'--serve','127.0.0.1:0',...args],
-    {env:{...process.env,PATH:`${bin}:${process.env.PATH}`},stdio:['ignore','ignore','pipe']});
+    // Only the editor a test names opens anything.
+    {env:{...process.env,PATH:`${bin}:${process.env.PATH}`,VISUAL:'',EDITOR:'',PF_EDITOR:''},stdio:['ignore','ignore','pipe']});
   let log='';
   const address=await new Promise((resolve,reject)=>{
     child.stderr.on('data',chunk=>{log+=chunk;const found=log.match(/serving (http:\/\/[^/]+)\//);if(found)resolve(found[1]);});
@@ -1803,6 +1804,41 @@ function commentedProject(name) {
   writeFileSync(join(dir,'child.star'),'Component("X1")\n');
   return dir;
 }
+
+test('Alt-click on a line of Source opens it in the reader\'s editor, where pf watch knows one',async()=>{
+  const dir=commentedProject('edited'), opened=join(dir,'opened');
+  writeFileSync(join(dir,'editor'),`#!/bin/sh\nprintf '%s\\n' "$@" > '${opened}'\n`);chmodSync(join(dir,'editor'),0o755);
+  const served=await watching(dir,'--editor',`${join(dir,'editor')} {file} {line} {column}`);
+  const page=await browser.newPage({viewport:{width:1600,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const editor=async()=>{
+    await page.waitForFunction(()=>/^Opened /.test(document.querySelector('.source-status')?.textContent||''));
+    const said=readFileSync(opened,'utf8').trim().split('\n');rmSync(opened);return said;
+  };
+  try {
+    await page.goto(served.address+'/');await ready(page);
+    await view(page,'source');
+    await page.locator('.source-editor').waitFor();
+    assert.equal(await page.locator('.source-editor').textContent(),'Open in editor');
+    assert.equal(await page.locator('.source-editor').getAttribute('title'),'Open plant.star at line 1 in editor (Alt-click a line)');
+    // Alt-click opens the line at the character clicked.
+    await page.locator('.source-line[data-line="2"] .tok-string').click({modifiers:['Alt']});
+    const [file,line,column]=await editor();
+    assert.equal(file,realpathSync(join(dir,'plant.star')));
+    assert.equal(line,'2');
+    assert(Number(column)>=11 && Number(column)<=15,`"K1" is at columns 11 to 14: ${column}`);
+    assert.equal(await page.locator('.source-status').textContent(),'Opened plant.star:2 in editor');
+    // A file a name led to opens as itself; the button opens the line picked.
+    await page.locator('.source-line[data-line="1"] .source-name',{hasText:'"child.star"'}).click({modifiers:['Control']});await ready(page);
+    await page.locator('.source-editor').click();
+    assert.deepEqual(await editor(),[realpathSync(join(dir,'child.star')),'1','1']);
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); served.stop(); }
+  // A page from a file has no server to open anything.
+  const {page:saved,errors:none}=await open('junction');
+  await view(saved,'source');
+  assert.equal(await saved.locator('.source-editor').count(),0);
+  assert.deepEqual(none,[]);await saved.close();
+});
 
 test('a page opened from a file keeps no comments and offers none',async()=>{
   const {page,errors}=await open('junction');

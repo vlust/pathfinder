@@ -10,6 +10,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use pf_build::{Built, Domain};
 
 mod comments;
+mod editor;
 mod serve;
 mod watch;
 
@@ -70,6 +71,12 @@ struct Watch {
         value_name = "COMMAND"
     )]
     agent: String,
+    /// The editor the viewer opens a line of a sheet in, Alt-clicked: a
+    /// command, with `{file}`, `{line}` and `{column}` where it takes them.
+    /// Without it, $VISUAL or $EDITOR when that is Zed, VS Code, VSCodium,
+    /// Cursor or Sublime Text
+    #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
+    editor: Option<String>,
 }
 
 #[derive(Args)]

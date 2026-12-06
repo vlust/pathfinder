@@ -8,10 +8,21 @@ use std::{
     thread,
 };
 
-use crate::comments::{Refused, Store};
+use crate::{
+    comments::{Refused, Store},
+    editor::{Editor, Open},
+};
+
+/// What a server on this machine does for its reader beyond serving the
+/// build: keep their comments, and open a file in their editor.
+pub struct Local {
+    pub comments: Store,
+    pub editor: Option<Editor>,
+}
 
 /// Serve the build output over HTTP so the viewer can poll `design.json`,
-/// and, where `comments` is given, keep the comments its reader writes.
+/// and, where `local` is given, keep the comments its reader writes and open
+/// what they read in their editor.
 ///
 /// The viewer is a single self-contained page plus that one graph, so this is
 /// deliberately the smallest server that can deliver them: GET of a plain file
@@ -21,25 +32,26 @@ use crate::comments::{Refused, Store};
 /// here than any of the features a real server would add.
 ///
 /// The comments are the one thing it writes, under `/comments`: see
-/// [`crate::comments`]. Writing one, or starting a session from it, is accepted
-/// only from this machine and from a page this server served.
+/// [`crate::comments`]. Writing one, starting a session from it, or opening a
+/// file under `/editor` is accepted only from this machine and from a page
+/// this server served.
 pub fn serve(
     address: &str,
     root: &Path,
-    comments: Option<Store>,
+    local: Option<Local>,
 ) -> Result<SocketAddr, Box<dyn Error>> {
     let listener = TcpListener::bind(address)?;
     let bound = listener.local_addr()?;
     let root = root.to_path_buf();
-    let comments = comments.map(Arc::new);
+    let local = local.map(Arc::new);
     thread::spawn(move || {
         for stream in listener.incoming() {
             match stream {
                 Ok(stream) => {
                     let root = root.clone();
-                    let comments = comments.clone();
+                    let local = local.clone();
                     thread::spawn(move || {
-                        if let Err(error) = answer(stream, &root, comments.as_deref()) {
+                        if let Err(error) = answer(stream, &root, local.as_deref()) {
                             // A browser that navigates away mid-response is normal.
                             if error.kind() != std::io::ErrorKind::BrokenPipe {
                                 eprintln!("serve: {error}");
@@ -120,16 +132,21 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Request> {
     })
 }
 
-fn answer(mut stream: TcpStream, root: &Path, comments: Option<&Store>) -> std::io::Result<()> {
+fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io::Result<()> {
     let request = read_request(&stream)?;
     let head = request.method == "HEAD";
     let path = request.target.split(['?', '#']).next().unwrap_or_default();
-    if let (Some(store), true) = (
-        comments,
-        path == "/comments" || path.starts_with("/comments/"),
-    ) {
-        let local = stream.peer_addr()?.ip().is_loopback();
-        let (status, content_type, body) = match api(store, &request, path, local) {
+    let comments = path == "/comments" || path.starts_with("/comments/");
+    if let (Some(local), true) = (local, comments || path == "/editor") {
+        let here = stream.peer_addr()?.ip().is_loopback();
+        let answered = guard(&request, here).and_then(|()| {
+            if comments {
+                api(&local.comments, &request, path)
+            } else {
+                editor(local.editor.as_ref(), &request)
+            }
+        });
+        let (status, content_type, body) = match answered {
             Ok((content_type, body)) => (200, content_type, body),
             Err(refused) => (
                 refused.status,
@@ -154,47 +171,62 @@ fn answer(mut stream: TcpStream, root: &Path, comments: Option<&Store>) -> std::
     }
 }
 
-/// A request under `/comments`, answered from the store.
-///
+type Answer = Result<(&'static str, Vec<u8>), Refused>;
+
+fn json(value: serde_json::Value) -> Answer {
+    Ok(("application/json", serde_json::to_vec(&value)?))
+}
+
 /// A page from anywhere on the web can send a request to a loopback port,
-/// so a request that writes is accepted only when it shows it came from
-/// here: from this machine, named by a loopback host (so a name rebound to
-/// 127.0.0.1 does not pass), from a page of that same origin when a browser
-/// sends it, and as JSON, which a page of another origin cannot send without
-/// asking first, and this server never says yes. A request that reads is
-/// harmless: no other origin is allowed to read the answer.
-fn api(
-    store: &Store,
-    request: &Request,
-    path: &str,
-    local: bool,
-) -> Result<(&'static str, Vec<u8>), Refused> {
-    let json = |value: serde_json::Value| -> Result<(&'static str, Vec<u8>), Refused> {
-        Ok(("application/json", serde_json::to_vec(&value)?))
-    };
+/// so a request that writes, or opens a file, is accepted only when it shows
+/// it came from here: from this machine, named by a loopback host (so a name
+/// rebound to 127.0.0.1 does not pass), from a page of that same origin when
+/// a browser sends it, and as JSON, which a page of another origin cannot
+/// send without asking first, and this server never says yes. A request that
+/// reads is harmless: no other origin is allowed to read the answer.
+fn guard(request: &Request, here: bool) -> Result<(), Refused> {
+    if matches!(request.method.as_str(), "GET" | "HEAD") {
+        return Ok(());
+    }
+    let host = request.host.as_deref().unwrap_or_default();
+    let loopback_host = host
+        .rsplit_once(':')
+        .map_or(host, |(name, _)| name)
+        .trim_matches(['[', ']']);
+    let named_here = matches!(loopback_host, "127.0.0.1" | "localhost" | "::1");
+    let origin = format!("http://{host}");
+    if !here || !named_here || request.origin.as_deref().is_some_and(|o| o != origin) {
+        return Err(Refused::new(403, "only this machine's viewer writes here"));
+    }
+    if !request.json {
+        return Err(Refused::new(415, "send it as application/json"));
+    }
+    if request.body.len() > MAX_BODY {
+        return Err(Refused::new(413, "a request is at most 1 MiB"));
+    }
+    Ok(())
+}
+
+/// `/editor`: which editor opens a file, and opening one in it.
+fn editor(editor: Option<&Editor>, request: &Request) -> Answer {
+    let editor = editor
+        .ok_or_else(|| Refused::new(404, "no editor: give pf watch --editor, or set PF_EDITOR"))?;
+    match request.method.as_str() {
+        "GET" | "HEAD" => json(serde_json::json!({"name": editor.name()})),
+        "POST" => {
+            let at: Open = body(request)?;
+            editor.open(&at)?;
+            json(serde_json::json!({"opened": at.file, "line": at.line}))
+        }
+        method => Err(Refused::new(405, format!("{method} /editor is not served"))),
+    }
+}
+
+/// A request under `/comments`, answered from the store.
+fn api(store: &Store, request: &Request, path: &str) -> Answer {
     let host = request.host.as_deref().unwrap_or_default();
     let origin = format!("http://{host}");
     let rest = path.trim_start_matches("/comments").trim_start_matches('/');
-    let reads = matches!(request.method.as_str(), "GET" | "HEAD");
-    if !reads {
-        let loopback_host = host
-            .rsplit_once(':')
-            .map_or(host, |(name, _)| name)
-            .trim_matches(['[', ']']);
-        let named_here = matches!(loopback_host, "127.0.0.1" | "localhost" | "::1");
-        if !local || !named_here || request.origin.as_deref().is_some_and(|o| o != origin) {
-            return Err(Refused::new(
-                403,
-                "comments are written only from this machine's viewer",
-            ));
-        }
-        if !request.json {
-            return Err(Refused::new(415, "send a comment as application/json"));
-        }
-        if request.body.len() > MAX_BODY {
-            return Err(Refused::new(413, "a request is at most 1 MiB"));
-        }
-    }
     match (request.method.as_str(), rest) {
         ("GET" | "HEAD", "") => json(store.list()?),
         ("GET" | "HEAD", "prompt") => {
