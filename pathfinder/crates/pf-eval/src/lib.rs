@@ -83,6 +83,7 @@ mod globals;
 mod interfaces;
 pub mod kicad;
 mod modules;
+pub mod navigation;
 mod terminations;
 mod units;
 mod values;

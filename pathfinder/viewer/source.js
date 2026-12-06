@@ -5,6 +5,11 @@
  * for the scope, numbered by line, so what the drawing shows can be read
  * against what was written. It is a reading view: nothing here edits a file.
  *
+ * A name leads to where it is defined: Ctrl-click (Cmd-click on a Mac) on
+ * it opens that file at that line, a library's or the standard library's
+ * too, which the build kept for this; a load's path and a module's sheet
+ * lead to their file. Back, or Alt+Left, returns the way it came.
+ *
  * The two are linked both ways. The build keeps which lines of a sheet make
  * each instance: a line that makes one ends in its name, which shows it in
  * the drawing, and a part selected, or Ctrl-clicked anywhere it is drawn,
@@ -57,8 +62,42 @@ const PFSource = (() => {
     return type ? ctx.sources[type] || null : null;
   }
   const available = (ctx, path) => !!sheetOf(ctx, path);
+  // The file shown: one a name led to, or else the open module's sheet.
+  function shown(ctx) {
+    const file = ctx.reportState(ctx.scope, "source").file;
+    return (file && ctx.sources[file]) || sheetOf(ctx);
+  }
+  // Follow a name to where it is defined, remembering where it was read.
+  function follow(ctx, to) {
+    const state = ctx.reportState(ctx.scope, "source"), own = sheetOf(ctx);
+    state.back.push({file: state.file, lines: state.lines, top: PFUI.$("report").scrollTop});
+    state.file = to.file === own?.file ? null : to.file;
+    state.lines = {from: to.line, to: to.line, anchor: to.line, column: to.column};
+    state.reveal = true;
+    ctx.redraw();
+  }
+  function back(ctx) {
+    const state = ctx.reportState(ctx.scope, "source"), was = state.back.pop();
+    if (!was) return;
+    Object.assign(state, {file: was.file, lines: was.lines, top: was.top, reveal: false});
+    ctx.redraw();
+  }
+  // Ctrl held marks the names that lead somewhere, as an editor does, and
+  // Alt+Left goes back.
+  let currentCtx = null;
+  const holding = event => PFUI.$("report").toggleAttribute("data-following", event.ctrlKey || event.metaKey);
+  document.addEventListener("keydown", event => {
+    holding(event);
+    if (event.key === "ArrowLeft" && event.altKey && currentCtx?.view === "source" &&
+      !event.target.matches?.("input,select,textarea")) {
+      event.preventDefault(); back(currentCtx);
+    }
+  });
+  document.addEventListener("keyup", holding);
+  window.addEventListener("blur", () => PFUI.$("report").removeAttribute("data-following"));
   function render(ctx, ticket) {
-    const {$, el} = PFUI, host = $("report"), sheet = sheetOf(ctx);
+    currentCtx = ctx;
+    const {$, el} = PFUI, host = $("report"), own = sheetOf(ctx), sheet = shown(ctx);
     host.replaceChildren(); host.setAttribute("aria-label", `Source of ${ctx.scope}`);
     if (!sheet) {
       host.appendChild(el("p", "This build kept no source for this sheet.", "report-empty"));
@@ -67,8 +106,14 @@ const PFSource = (() => {
     }
     const head = el("div", undefined, "report-controls source-head");
     const lines = sheet.text.replace(/\n$/, "").split("\n");
-    head.append(el("span", sheet.file, "source-file"), el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
     const state = ctx.reportState(), picked = state.lines;
+    if (state.back.length) {
+      const was = state.back.at(-1), label = (was.file && ctx.sources[was.file]?.file) || own.file;
+      const control = PFUI.button("Back", () => back(ctx), "report-action source-back");
+      control.title = `Back to ${label} (Alt+Left)`;
+      head.appendChild(control);
+    }
+    head.append(el("span", sheet.file, "source-file"), el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
     const commenting = typeof PFComments !== "undefined" && PFComments.available();
     if (commenting && picked) {
       const span = picked.from === picked.to ? `line ${picked.from}` : `lines ${picked.from}-${picked.to}`;
@@ -78,9 +123,14 @@ const PFSource = (() => {
       head.append(comment, clear);
     }
     host.appendChild(head);
-    // The instances each line starts to make, by the line they start on.
+    // The instances each line starts to make, by the line they start on:
+    // of the open module only, in its own sheet.
     const writes = new Map();
-    for (const one of sheet.writes || []) writes.set(one.from, [...(writes.get(one.from) || []), one.name]);
+    for (const one of sheet === own ? sheet.writes || [] : []) writes.set(one.from, [...(writes.get(one.from) || []), one.name]);
+    // The names on each line that lead somewhere.
+    const leads = new Map();
+    for (const [line, from, to, file, at, column] of sheet.names || [])
+      leads.set(line, [...(leads.get(line) || []), {from, to, file, line: at, column}]);
     // Each line a comment is about, and what is said about it.
     const said = new Map();
     for (const comment of commenting ? PFComments.onLines(sheet.file) : [])
@@ -102,8 +152,23 @@ const PFSource = (() => {
         ctx.redraw();
       });
       const read = tokens(text, open); open = read.open;
-      for (const run of read.runs) body.appendChild(run.kind === "space" || run.kind === "punctuation" || run.kind === "name"
-        ? document.createTextNode(run.text) : el("span", run.text, `tok-${run.kind}`));
+      const here = leads.get(n + 1) || [];
+      let column = 0;
+      for (const run of read.runs) {
+        const to = here.find(one => one.from === column && one.to === column + run.text.length);
+        column += run.text.length;
+        if (to) {
+          const name = el("span", run.text, `source-name ${run.kind === "name" ? "" : `tok-${run.kind}`}`);
+          name.title = `${to.file}:${to.line} (Ctrl-click)`;
+          name.dataset.to = `${to.file}:${to.line}`;
+          name.addEventListener("click", event => {
+            if (!event.ctrlKey && !event.metaKey) return;
+            event.preventDefault(); follow(ctx, to);
+          });
+          body.appendChild(name);
+        } else body.appendChild(run.kind === "space" || run.kind === "punctuation" || run.kind === "name"
+          ? document.createTextNode(run.text) : el("span", run.text, `tok-${run.kind}`));
+      }
       const made = writes.get(n + 1) || [];
       if (made.length) {
         // A loop makes several on one line: the first few are named, and
@@ -123,7 +188,7 @@ const PFSource = (() => {
     });
     host.appendChild(code);
     host.scrollTo(state.left, state.top);
-    // A comment shown from the list brings its lines into view.
+    // A comment, a part or a name followed brings its lines into view.
     if (state.reveal && picked) {
       state.reveal = false;
       code.querySelector(`[data-line="${picked.from}"]`)?.scrollIntoView({block: "center"});
@@ -139,14 +204,17 @@ const PFSource = (() => {
     const at = sheet?.writes?.find(one => one.name === name);
     return at ? {scope: record.parent, file: sheet.file, from: at.from, to: at.to} : null;
   }
-  // Open the sheet of the module at `at.scope` here, its lines picked and in
-  // view, and `path` still selected where one is given.
+  // Open lines of `at.file`, or of the sheet of the module at `at.scope`,
+  // picked and in view, with the module open and `path` still selected
+  // where one is given.
   function show(ctx, at, path = null) {
     if (at.scope !== ctx.scope) ctx.enter(at.scope);
     // Selected first: the sheet is drawn once more, last, to bring the lines
     // into view, and no redraw after it puts back where it was scrolled.
     if (path) ctx.select("instances", path);
-    Object.assign(ctx.reportState(at.scope, "source"), {lines: {from: at.from, to: at.to, anchor: at.from}, reveal: true});
+    const own = sheetOf(ctx, at.scope);
+    Object.assign(ctx.reportState(at.scope, "source"), {lines: {from: at.from, to: at.to, anchor: at.from},
+      file: at.file && at.file !== own?.file && ctx.sources[at.file] ? at.file : null, back: [], reveal: true});
     if (ctx.view !== "source") ctx.setView("source"); else ctx.redraw();
   }
   // Back to the drawing last shown, with the instance selected.
@@ -168,7 +236,7 @@ const PFSource = (() => {
   }
   // The lines picked in the sheet open now, as what a comment is about.
   function pickedOn(ctx) {
-    const sheet = sheetOf(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
+    const sheet = shown(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
     return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
   }
   return {render, available, tokens, picked: pickedOn, writtenAt, show, identity};

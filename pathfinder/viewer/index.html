@@ -439,6 +439,9 @@
     .source-instance::before { content:"→ "; }
     .source-instance:hover { color:var(--ink-strong); }
     .source-more { font:500 10.5px var(--mono); color:var(--muted); }
+    /* With Ctrl (Cmd) held, a name that leads somewhere is a link. */
+    #report[data-following] .source-name:hover { cursor:pointer; text-decoration:underline; text-underline-offset:3px; color:var(--ink-strong); }
+    .source-head .source-back { margin-right:4px; }
     .source-number.pickable { cursor:pointer; }
     .source-number.pickable:hover { color:var(--ink-strong); opacity:1; }
     .source-line code { flex:1; min-width:0; padding-right:20px; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -50,7 +50,7 @@
     const key=JSON.stringify([path,name]);
     if (!reports.has(key)) reports.set(key, name==="validation"
       ? {sort:"outcome",outcome:"all",descending:false,expanded:null,retained:null,top:0,left:0}
-      : name==="source" ? {top:0,left:0,lines:null,reveal:false}
+      : name==="source" ? {top:0,left:0,lines:null,reveal:false,file:null,back:[]}
       : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
     return reports.get(key);
   }

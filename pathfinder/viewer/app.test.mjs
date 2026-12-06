@@ -3789,12 +3789,56 @@ test('a part opens its sheet at the lines that make it, and those lines name it'
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a module from a library has no sheet to show, and a saved build offers no Source',async()=>{
+test('a name Ctrl-clicked in Source opens where it is defined, and Back returns',async()=>{
   const {page,errors}=await open('methalox');
-  // A leaf cannot be entered, so Source is only ever of a project's own sheet.
+  await view(page,'source');
+  const file=()=>page.locator('.source-file').textContent();
+  const picked=()=>page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line));
+  const name=(line,text)=>page.locator(`.source-line[data-line="${line}"] .source-name`,{hasText:text}).first();
+  const inView=async()=>{
+    const box=await page.locator('.source-line.picked').first().boundingBox(), host=await page.locator('#report').boundingBox();
+    return box.y>=host.y && box.y+box.height<=host.y+host.height;
+  };
+  const written=readFileSync(join(root,'examples/methalox/plant.star'),'utf8').split('\n');
+  const used=written.findIndex(line=>line.startsWith('mains = Ac230('))+1;
+  const defined=readFileSync(join(root,'examples/methalox/lib/interfaces.star'),'utf8').split('\n').findIndex(line=>line.startsWith('Ac230 ='))+1;
+  assert.equal(await name(used,'Ac230').getAttribute('title'),`lib/interfaces.star:${defined} (Ctrl-click)`);
+  // A plain click on a name is reading, not following.
+  await name(used,'Ac230').click();await ready(page);
+  assert.equal(await file(),'plant.star');
+  // Ctrl-click follows the load to the line that defines it.
+  await name(used,'Ac230').click({modifiers:['Control']});await ready(page);
+  assert.equal(await file(),'lib/interfaces.star');
+  assert.deepEqual(await picked(),[String(defined)]);
+  assert(await inView(),'the definition is in view');
+  assert.equal(await page.locator('.source-back').getAttribute('title'),'Back to plant.star (Alt+Left)');
+  assert.equal(await page.locator('.source-instance').count(),0,'a file a name led to makes nothing here');
+  // Alt+Left returns to where it was read, Back goes no further than that.
+  await page.keyboard.press('Alt+ArrowLeft');await ready(page);
+  assert.equal(await file(),'plant.star');
+  assert.equal(await page.locator('.source-back').count(),0);
+  // A load's path leads to its file, a library's too, and so does a module's sheet.
+  const loaded=written.findIndex(line=>line.includes('"MainsFeed"'))+1;
+  await name(loaded,'MainsFeed').click({modifiers:['Control']});await ready(page);
+  assert.equal(await file(),'@hardware/electrical.star');
+  assert.match(await page.locator('.source-line.picked').innerText(),/MainsFeed/);
+  await page.locator('.source-back').click();await ready(page);
+  const module=written.findIndex(line=>line.startsWith('Vehicle = Module('))+1;
+  await name(module,'"vehicle/vehicle.star"').click({modifiers:['Meta']});await ready(page);
+  assert.equal(await file(),'vehicle/vehicle.star');
+  assert.deepEqual(await picked(),['1']);
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant','reading a file opens no module');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('every file kept is named as it is loaded, a library\'s only read, and a saved build offers no Source',async()=>{
+  const {page,errors}=await open('methalox');
   const sources=JSON.parse(await page.locator('#sources').textContent());
-  assert(Object.keys(sources).every(type=>!type.startsWith('@')),Object.keys(sources).join(' '));
+  assert(Object.entries(sources).every(([label,one])=>label===one.file),'named as a load names it');
   assert(Object.values(sources).every(one=>!one.file.startsWith('/')),'named from the project, not the disk');
+  // A library's file is kept for a name to lead to; it makes nothing here.
+  const library=Object.entries(sources).filter(([label])=>label.startsWith('@'));
+  assert(library.length>0 && library.every(([,one])=>!one.writes),library.map(([label])=>label).join(' '));
   await page.close();
   // Rebuilt from its design.json, a build has no sheets beside it.
   execFileSync(pf,['build',artifact('methalox','design.json'),'-o',join(temp,'methalox-saved')]);

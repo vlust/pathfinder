@@ -102,7 +102,7 @@ const PFComments = (() => {
       case "net": return idx.nets.has(on.id);
       case "connection": return idx.connections.has(on.id);
       case "section": case "mounting": return idx.instances.has(on.kind === "section" ? on.harness : on.scope);
-      case "lines": return idx.instances.has(on.scope) && !!sheetOf(on.scope);
+      case "lines": return idx.instances.has(on.scope) && !!ctx.sources[on.file];
       default: return false;
     }
   }

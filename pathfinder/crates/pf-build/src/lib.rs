@@ -110,10 +110,12 @@ pub struct Built {
     #[serde(skip_serializing_if = "Layouts::is_empty")]
     pub layouts: Layouts,
     pub derived: Derived,
-    /// The text of each of the project's sheets, by the module type it
-    /// defines: the page's Source view. It is what the design was written
-    /// in, not the design, so it is written into the page and beside
-    /// `design.json`, never into it.
+    /// Every file the page's Source view can show, by its label, the name
+    /// `load()` knows it by: each of the project's sheets, by the module
+    /// type it defines, which is its label, and every file a name in them
+    /// leads to, a library's and the standard library's among them. It is
+    /// what the design was written in, not the design, so it is written
+    /// into the page and beside `design.json`, never into it.
     #[serde(skip)]
     pub sources: BTreeMap<String, Sheet>,
     /// The commit the sheets were built from, for a printed page's title
@@ -134,6 +136,13 @@ pub struct Sheet {
     /// type, wherever it is used, holds an instance of each name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub writes: Vec<Writes>,
+    /// Each name in the file that leads somewhere, as
+    /// `[line, from, to, file, line, column]`: the line it is on and the
+    /// columns it spans, and the label of the file it is defined in and the
+    /// place there. Lines count from 1, columns from 0 in characters. There
+    /// are many, so each is a row rather than a record.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<(u32, u32, u32, String, u32, u32)>,
 }
 
 /// An instance a sheet writes: its name in the module, and the first and
@@ -659,6 +668,14 @@ pub fn load(
             .canonicalize()
             .unwrap_or_else(|_| project.to_owned());
         let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_owned());
+        let roots = pf_eval::ModuleRoots {
+            project_root: project.clone(),
+            std_root: canonical(&pf_eval::standard_root()),
+            libraries: pf_eval::library_roots(root, &options)?
+                .into_iter()
+                .map(|(name, path)| (name, canonical(&path)))
+                .collect(),
+        };
         for (ty, file) in evaluated
             .sheets
             .iter()
@@ -683,9 +700,41 @@ pub fn load(
                 .collect();
             writes.sort();
             writes.dedup();
-            let shown = file.strip_prefix(&project).unwrap_or(file);
-            let file = shown.to_string_lossy().into_owned();
-            sources.insert(ty.clone(), Sheet { file, text, writes });
+            sources.insert(
+                ty.clone(),
+                Sheet {
+                    file: roots.label(&sheet),
+                    text,
+                    writes,
+                    names: vec![],
+                },
+            );
+        }
+        // Where each name in them is defined, and the files that leads to.
+        let sheets: Vec<PathBuf> = (evaluated.sheets.iter())
+            .filter(|(ty, _)| !ty.starts_with('@'))
+            .map(|(_, file)| file.clone())
+            .collect();
+        for (label, read) in pf_eval::navigation::files(&roots, &sheets) {
+            let names = (read.names.into_iter())
+                .map(|n| {
+                    (
+                        n.line,
+                        n.from,
+                        n.to,
+                        n.to_place.file,
+                        n.to_place.line,
+                        n.to_place.column,
+                    )
+                })
+                .collect();
+            let sheet = sources.entry(label.clone()).or_insert_with(|| Sheet {
+                file: label,
+                text: read.text,
+                writes: vec![],
+                names: vec![],
+            });
+            sheet.names = names;
         }
         (evaluated.design, evaluated.diagnostics, layouts)
     };
