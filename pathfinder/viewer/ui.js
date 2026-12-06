@@ -23,6 +23,7 @@ const PFUI = (() => {
     comment: "M2.5 3h11v7.5H8L5 13v-2.5H2.5Z",
     editor: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.5v4h-9v-9h4",
     clear: "M4 4l8 8M12 4l-8 8",
+    plus: "M8 3.5v9M3.5 8h9",
     // How fresh the build is: in step, building, not answering, or saved.
     ready: "M3.5 8.5l3 3 6-6.5",
     building: "M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7",

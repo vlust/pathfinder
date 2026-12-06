@@ -18,9 +18,12 @@
  * Where `pf watch` serves the page and knows the reader's editor, Alt-click
  * on a line opens the file there, at that line and column.
  *
- * Where `pf watch` keeps comments, a click on a line's number picks it and a
- * shift-click picks the lines up to it, to comment on; the lines a comment
- * is about are marked, and the comment is read on hovering its number.
+ * Where `pf watch` keeps comments, lines are commented on as on a pull
+ * request: hovering a line offers a + beside its number, which opens a
+ * comment under it, or, dragged over more lines, under all of them. A click
+ * on a number picks a line and a shift-click the lines up to it, which C
+ * comments on. Each comment is shown under the lines it is about, with what
+ * can be done with it, and those lines are marked.
  */
 const PFSource = (() => {
   const KEYWORDS = new Set(["and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda",
@@ -120,6 +123,36 @@ const PFSource = (() => {
   // Ctrl held marks the names that lead somewhere, as an editor does, and
   // Alt+Left goes back.
   let currentCtx = null;
+  // A comment being written under lines: open the box under them, keeping
+  // what is typed in it across redraws.
+  function writeUnder(ctx, file, from, to) {
+    const state = ctx.reportState(ctx.scope, "source");
+    state.lines = {from, to, anchor: from};
+    state.composing = {file, from, to, draft: state.composing?.draft || "", focus: true};
+    ctx.redraw();
+  }
+  // C, or the head's button: a comment under the lines picked.
+  function comment(ctx) {
+    const picked = ctx.reportState(ctx.scope, "source").lines, sheet = shown(ctx);
+    if (!picked || !sheet) return false;
+    writeUnder(ctx, sheet.file, picked.from, picked.to);
+    return true;
+  }
+  // The + dragged over lines picks them as it goes, and opens the box under
+  // them where it is let go.
+  let dragging = null;
+  function dragTo(row) {
+    if (!dragging || !row?.dataset.line) return;
+    dragging.to = Number(row.dataset.line);
+    const from = Math.min(dragging.from, dragging.to), to = Math.max(dragging.from, dragging.to);
+    for (const one of PFUI.$("report").querySelectorAll(".source-line"))
+      one.classList.toggle("picked", Number(one.dataset.line) >= from && Number(one.dataset.line) <= to);
+  }
+  document.addEventListener("pointerup", () => {
+    if (!dragging) return;
+    const {ctx, file, from, to} = dragging; dragging = null;
+    writeUnder(ctx, file, Math.min(from, to), Math.max(from, to));
+  });
   const holding = event => PFUI.$("report").toggleAttribute("data-following", event.ctrlKey || event.metaKey);
   document.addEventListener("keydown", event => {
     holding(event);
@@ -133,6 +166,9 @@ const PFSource = (() => {
   function render(ctx, ticket) {
     currentCtx = ctx;
     const {$, el} = PFUI, host = $("report"), own = sheetOf(ctx), sheet = shown(ctx);
+    // Where a comment is being typed, the caret stays where it was.
+    const typing = document.activeElement?.classList.contains("source-write")
+      ? {start: document.activeElement.selectionStart, end: document.activeElement.selectionEnd} : null;
     host.replaceChildren(); host.setAttribute("aria-label", `Source of ${ctx.scope}`);
     if (!sheet) {
       host.appendChild(el("p", "This build kept no source for this sheet.", "report-empty"));
@@ -157,7 +193,7 @@ const PFSource = (() => {
     const commenting = typeof PFComments !== "undefined" && PFComments.available();
     if (commenting && picked) {
       const span = picked.from === picked.to ? `line ${picked.from}` : `lines ${picked.from}-${picked.to}`;
-      const comment = PFUI.button(`Comment on ${span}`, () => PFComments.compose(pickedOn(ctx)), "report-action source-comment");
+      const comment = PFUI.button(`Comment on ${span}`, () => writeUnder(ctx, sheet.file, picked.from, picked.to), "report-action source-comment");
       comment.title = `Comment on ${span} (C)`;
       const clear = PFUI.icon("clear", "Clear the lines picked", () => { state.lines = null; ctx.redraw(); }, "source-clear");
       head.append(comment, clear);
@@ -172,12 +208,18 @@ const PFSource = (() => {
     const leads = new Map();
     for (const [line, from, to, file, at, column] of sheet.names || [])
       leads.set(line, [...(leads.get(line) || []), {from, to, file, line: at, column}]);
-    // Each line a comment is about, and what is said about it.
-    const said = new Map();
-    for (const comment of commenting ? PFComments.onLines(sheet.file) : [])
+    // Each line a comment is about, what is said about it, and the comments
+    // under the last line each is about.
+    const said = new Map(), under = new Map();
+    for (const comment of commenting ? PFComments.onLines(sheet.file) : []) {
       for (let n = comment.on.from; n <= comment.on.to; n++) said.set(n, [...(said.get(n) || []), comment.text]);
+      under.set(comment.on.to, [...(under.get(comment.on.to) || []), comment]);
+    }
+    // The box being written in, where it is under lines of this file.
+    const composing = commenting && state.composing?.file === sheet.file ? state.composing : null;
     const code = el("div", undefined, "source");
     code.setAttribute("role", "table"); code.setAttribute("aria-label", sheet.file);
+    code.addEventListener("pointerover", event => dragTo(event.target.closest?.(".source-line")));
     let open = null;
     lines.forEach((text, n) => {
       const row = el("div", undefined, "source-line"), body = el("code");
@@ -186,7 +228,21 @@ const PFSource = (() => {
       number.setAttribute("aria-hidden", "true");
       if (picked && n + 1 >= picked.from && n + 1 <= picked.to) row.classList.add("picked");
       if (said.has(n + 1)) { row.classList.add("commented"); number.title = said.get(n + 1).join("\n\n"); }
-      if (commenting) number.classList.add("pickable");
+      if (commenting) {
+        number.classList.add("pickable");
+        // The + beside the number: a comment on this line, or, dragged, on
+        // the lines it is dragged over.
+        const add = PFUI.icon("plus", `Comment on line ${n + 1} (drag for more)`, event => {
+          if (event.detail === 0) writeUnder(ctx, sheet.file, n + 1, n + 1);
+        }, "source-add");
+        add.addEventListener("pointerdown", event => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          dragging = {ctx, file: sheet.file, from: n + 1, to: n + 1};
+          dragTo(row);
+        });
+        row.appendChild(add);
+      }
       if (commenting) number.addEventListener("click", event => {
         const at = n + 1, from = event.shiftKey && state.lines ? state.lines.anchor : at;
         state.lines = {from: Math.min(from, at), to: Math.max(from, at), anchor: from};
@@ -231,6 +287,8 @@ const PFSource = (() => {
       }
       row.append(number, body);
       code.appendChild(row);
+      for (const one of under.get(n + 1) || []) code.appendChild(thread(ctx, one));
+      if (composing?.to === n + 1) code.appendChild(writer(ctx, sheet, composing, typing));
     });
     host.appendChild(code);
     host.scrollTo(state.left, state.top);
@@ -240,6 +298,73 @@ const PFSource = (() => {
       code.querySelector(`[data-line="${picked.from}"]`)?.scrollIntoView({block: "center"});
     }
     ctx.finish(ticket, {provider: "source", availability: "ready", file: sheet.file, lines: String(lines.length)});
+  }
+  // A comment shown under the lines it is about, as on a pull request.
+  function thread(ctx, comment) {
+    const {el} = PFUI, on = comment.on;
+    const box = el("div", undefined, "source-thread");
+    box.setAttribute("role", "row"); box.dataset.comment = String(comment.id); box.dataset.state = comment.state;
+    const card = el("div", undefined, "source-card");
+    card.setAttribute("role", "cell");
+    const head = el("div", undefined, "source-thread-head");
+    head.append(el("span", on.from === on.to ? `Line ${on.from}` : `Lines ${on.from}-${on.to}`),
+      el("span", comment.state, "comment-state"));
+    card.append(head, el("p", comment.text, "comment-text"), PFComments.actions(comment));
+    box.appendChild(card);
+    return box;
+  }
+  // The box a comment is written in, under the lines it is about.
+  function writer(ctx, sheet, composing, typing) {
+    const {el} = PFUI, state = ctx.reportState(ctx.scope, "source");
+    const {from, to} = composing, span = from === to ? `line ${from}` : `lines ${from}-${to}`;
+    const box = el("div", undefined, "source-thread writing");
+    box.setAttribute("role", "row");
+    const card = el("div", undefined, "source-card");
+    card.setAttribute("role", "cell");
+    const text = el("textarea", undefined, "source-write");
+    text.rows = 4; text.value = composing.draft;
+    text.placeholder = "What should change, or what do you want to know?";
+    text.setAttribute("aria-label", `Comment on ${span}`);
+    text.addEventListener("input", () => { composing.draft = text.value; });
+    const status = el("span", "", "source-write-status");
+    status.setAttribute("role", "status");
+    const close = () => { state.composing = null; ctx.redraw(); };
+    const save = async start => {
+      const said = text.value.trim();
+      if (!said) { status.textContent = "Write something first."; return; }
+      status.textContent = start ? "Starting…" : "Saving…";
+      try {
+        await PFComments.post(PFComments.lines(ctx.scope, sheet.file, sheet.text, from, to), said, start);
+        state.composing = null; state.lines = null; ctx.redraw();
+      } catch (error) { status.textContent = String(error.message || error); }
+    };
+    text.addEventListener("keydown", event => {
+      // Ctrl+Enter keeps it, and with T3 Code starts a thread on it; Esc
+      // puts the box away.
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); save(PFComments.t3()); }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+    });
+    const foot = el("div", undefined, "source-write-foot");
+    foot.append(status, PFUI.button("Cancel", close, "comment-action"), PFUI.button("Comment", () => save(false), "comment-action"));
+    if (PFComments.t3()) {
+      const start = PFUI.button("Comment and start in T3", () => save(true), "comment-action primary");
+      start.title = "Keep it, and start a T3 Code thread on it (Ctrl+Enter)";
+      foot.appendChild(start);
+    }
+    card.append(el("div", `Comment on ${span}`, "source-thread-head"), text, foot);
+    box.appendChild(card);
+    // Focus follows the box: where it was just opened, or typed in before
+    // the view was drawn again.
+    requestAnimationFrame(() => {
+      if (!text.isConnected) return;
+      if (composing.focus || typing) {
+        text.focus({preventScroll: !composing.focus});
+        if (typing) text.setSelectionRange(typing.start, typing.end);
+        if (composing.focus) box.scrollIntoView({block: "nearest"});
+        composing.focus = false;
+      }
+    });
+    return box;
   }
   // Where an instance is written: the lines of the sheet of the module it
   // is in that make it.
@@ -285,6 +410,6 @@ const PFSource = (() => {
     const sheet = shown(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
     return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
   }
-  return {start, render, available, tokens, picked: pickedOn, writtenAt, show, identity};
+  return {start, render, available, tokens, picked: pickedOn, comment, writtenAt, show, identity};
 })();
 if (typeof module !== "undefined") module.exports = PFSource;

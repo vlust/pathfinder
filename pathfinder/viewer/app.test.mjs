@@ -1869,22 +1869,62 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     await page.locator('#composer-save').click();
     await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='1 comment');
     await page.waitForFunction(()=>document.querySelector('.identity-comment')?.textContent==='1');
-    // In Source a click on a number picks a line, a shift-click the lines
-    // up to it; C comments on them, and Ctrl+Enter saves and starts a thread.
+    // In Source, lines are commented on as on a pull request: a + beside a
+    // hovered line's number opens a box under the line; Esc puts it away.
     await view(page,'source');
+    const add=line=>page.locator(`.source-line[data-line="${line}"] .source-add`);
+    const opacity=line=>add(line).evaluate(button=>getComputedStyle(button).opacity);
+    const writing=page.locator('.source-thread.writing');
+    const focused=()=>page.waitForFunction(()=>document.activeElement?.classList.contains('source-write'));
+    assert.equal(await opacity(2),'0');
+    await page.locator('.source-line[data-line="2"] .source-number').hover();
+    assert.equal(await opacity(2),'1');
+    await add(2).click();
+    assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on line 2');
+    assert.equal(await writing.evaluate(box=>box.previousElementSibling.dataset.line),'2','under the line');
+    await focused();
+    await page.keyboard.press('Escape');
+    assert.equal(await writing.count(),0);
+    // Dragged over lines, the + picks each and opens the box under the last.
+    await page.locator('.source-line[data-line="1"] .source-number').hover();
+    await add(1).hover();await page.mouse.down();
+    await page.locator('.source-line[data-line="2"] code').hover();await page.mouse.up();
+    assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on lines 1-2');
+    assert.deepEqual(await page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line)),['1','2']);
+    await focused();
+    // What is typed, and where, outlasts the view drawn again when a comment
+    // changes elsewhere.
+    await page.keyboard.type('Half a thought');
+    const before=await writing.elementHandle();
+    await page.evaluate(()=>fetch('comments/1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Is K1 rated for the load?'})}));
+    await page.waitForFunction(old=>!old.isConnected,before,{timeout:10000});
+    assert.equal(await page.locator('.source-write').inputValue(),'Half a thought');
+    await focused();
+    await page.keyboard.type(' more');
+    assert.equal(await page.locator('.source-write').inputValue(),'Half a thought more');
+    await page.keyboard.press('Escape');
+    // A click on a number picks a line and a shift-click the lines up to it,
+    // which C comments on; Ctrl+Enter keeps it and starts a thread on it.
     await page.locator('.source-line[data-line="1"] .source-number').click();
     await page.locator('.source-line[data-line="2"] .source-number').click({modifiers:['Shift']});
     assert.equal(await page.locator('.source-comment').textContent(),'Comment on lines 1-2');
     await page.keyboard.press('c');
-    assert.equal(await page.locator('#composer-on').textContent(),'plant.star:1-2');
-    await page.locator('#composer-text').fill('Why is the child a module?');
+    assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on lines 1-2');
+    await focused();
+    await page.keyboard.type('Why is the child a module?');
     await page.keyboard.press('Control+Enter');
-    await page.waitForSelector('#comments[open] #comments-status a');
-    assert.equal(await page.locator('#comments-status a').getAttribute('href'),'https://t3.example/thread-1');
+    // Kept, it is shown under its lines, linked to the thread started on it.
+    const under=page.locator('.source-thread[data-comment="2"]');
+    await under.locator('a.comment-thread').waitFor();
+    assert.equal(await under.locator('a.comment-thread').getAttribute('href'),'https://t3.example/thread-1');
+    assert.equal(await under.locator('.comment-text').textContent(),'Why is the child a module?');
+    assert.equal(await under.evaluate(box=>box.previousElementSibling.dataset.line),'2');
+    assert.equal(await writing.count(),0);
     const args=readFileSync(join(dir,'t3.args'),'utf8').split('\n');
     assert.deepEqual(args.slice(0,5),['thread','start','--json','--title','Comment on plant.star:1-2']);
     assert.match(readFileSync(join(dir,'t3.prompt'),'utf8'),/1\. On `plant\.star` lines 1-2, as `plant` was built from it:\n```\nChild = Module\("child\.star"\)\nComponent\("K1"\)\n```\n> Why is the child a module\?/);
     await page.waitForFunction(()=>document.querySelectorAll('.source-line.commented').length===2);
+    await page.locator('#comments-open').click();
     const rows=()=>page.locator('#comments .comment').evaluateAll(nodes=>nodes.map(row=>[row.dataset.comment,row.dataset.state]));
     assert.deepEqual(await rows(),[['2','sent'],['1','open']]);
     // Without T3 Code, the same comments are a command to paste in a terminal.

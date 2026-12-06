@@ -6,6 +6,10 @@
  * open when nothing is, or lines of a sheet picked in Source. It names that
  * thing the way the build does, so it still finds it after the sheets change.
  *
+ * Lines are commented on where they are read, as on a pull request: Source
+ * writes the comment under the lines and shows each one there, and this
+ * module keeps it, as it keeps a comment written in the dialog.
+ *
  * Only `pf watch` keeps comments: a page opened from a file, or from the
  * published site, offers none of this. From a comment the reader starts a
  * session that works on it: a T3 Code thread, where `pf watch --t3` allows
@@ -167,6 +171,16 @@ const PFComments = (() => {
     }
   });
 
+  // Keep a comment written elsewhere, as Source does under its lines, and
+  // start a T3 Code thread on it where `start` says so.
+  async function post(on, text, start) {
+    const comment = await call("POST", "comments", {text, on});
+    if (start) await session("t3", [comment.id]);
+    await refresh();
+    return comment;
+  }
+  const t3 = () => !!served?.sessions?.t3;
+
   // --- Sessions ----------------------------------------------------------------
   let lastSession = null;
   async function session(via, ids) {
@@ -203,7 +217,6 @@ const PFComments = (() => {
   function renderList() {
     const panel = $("comments");
     if (!served) { if (panel.open) panel.close(); return; }
-    const t3 = served.sessions?.t3;
     $("comments-filter").textContent = showAll ? "Open only" : "Show resolved";
     const shown = comments().filter(one => showAll || one.state !== "resolved").slice().reverse();
     const list = $("comments-list");
@@ -219,29 +232,35 @@ const PFComments = (() => {
       on.disabled = !here; on.title = here ? `Show ${label(comment.on)}` : "Not in this build";
       const state = el("span", comment.state, "comment-state");
       const text = el("p", comment.text, "comment-text");
-      const actions = el("div", undefined, "comment-actions");
-      const thread = comment.session?.via === "t3" ? comment.session : null;
-      if (thread) {
-        const link = el("a", "T3 thread", "comment-thread");
-        if (thread.link) { link.href = thread.link; link.target = "_blank"; link.rel = "noopener noreferrer"; }
-        link.title = thread.thread; actions.appendChild(link);
-      } else if (comment.session?.via === "command") actions.appendChild(el("span", "Command copied", "comment-thread"));
-      if (comment.state !== "resolved" && t3 && !thread)
-        actions.appendChild(button("Start in T3", async () => {
-          try { await session("t3", [comment.id]); } catch (error) { lastSession = {error: String(error.message || error)}; }
-          await refresh(); render();
-        }, "comment-action"));
-      actions.append(
-        button(comment.state === "resolved" ? "Reopen" : "Resolve", async () => {
-          await call("POST", `comments/${comment.id}`, {state: comment.state === "resolved" ? (comment.session ? "sent" : "open") : "resolved"});
-          await refresh();
-        }, "comment-action"),
-        button("Delete", async () => { await call("DELETE", `comments/${comment.id}`); await refresh(); }, "comment-action"));
-      row.append(pick, on, state, text, actions);
+      row.append(pick, on, state, text, actions(comment));
       return row;
     }));
     if (!shown.length) list.appendChild(el("li", showAll ? "No comments yet." : "No open comments.", "comment-empty"));
     renderFoot();
+  }
+  // What can be done with a comment: follow its thread, or start one, and
+  // resolve or delete it.
+  function actions(comment) {
+    const t3 = served?.sessions?.t3;
+    const actions = el("div", undefined, "comment-actions");
+    const thread = comment.session?.via === "t3" ? comment.session : null;
+    if (thread) {
+      const link = el("a", "T3 thread", "comment-thread");
+      if (thread.link) { link.href = thread.link; link.target = "_blank"; link.rel = "noopener noreferrer"; }
+      link.title = thread.thread; actions.appendChild(link);
+    } else if (comment.session?.via === "command") actions.appendChild(el("span", "Command copied", "comment-thread"));
+    if (comment.state !== "resolved" && t3 && !thread)
+      actions.appendChild(button("Start in T3", async () => {
+        try { await session("t3", [comment.id]); } catch (error) { lastSession = {error: String(error.message || error)}; }
+        await refresh(); render();
+      }, "comment-action"));
+    actions.append(
+      button(comment.state === "resolved" ? "Reopen" : "Resolve", async () => {
+        await call("POST", `comments/${comment.id}`, {state: comment.state === "resolved" ? (comment.session ? "sent" : "open") : "resolved"});
+        await refresh();
+      }, "comment-action"),
+      button("Delete", async () => { await call("DELETE", `comments/${comment.id}`); await refresh(); }, "comment-action"));
+    return actions;
   }
   function renderFoot() {
     const n = chosen().length, t3 = served?.sessions?.t3;
@@ -291,16 +310,17 @@ const PFComments = (() => {
   function start(context) {
     ctx = context;
     document.addEventListener("keydown", event => {
-      // C comments on what is selected, or on the lines picked in Source.
+      // C comments on what is selected, or, under them, on the lines
+      // picked in Source.
       if (event.key !== "c" || event.ctrlKey || event.metaKey || event.altKey || !served ||
         event.target.matches?.("input,select,textarea") || $("comment-composer").open) return;
       event.preventDefault();
-      compose(ctx.view === "source" && PFSource.picked(ctx) || anchor());
+      if (!(ctx.view === "source" && PFSource.comment(ctx))) compose(anchor());
     });
     if (location.protocol !== "http:" && location.protocol !== "https:") return;
     const poll = async () => { if (await refresh()) setTimeout(poll, 2000); };
     poll();
   }
-  return {start, available, compose, identity, lines, label, onLines};
+  return {start, available, compose, post, actions, t3, identity, lines, label, onLines};
 })();
 if (typeof module !== "undefined") module.exports = PFComments;

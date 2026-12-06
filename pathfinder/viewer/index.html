@@ -434,7 +434,27 @@
     .source-count { color:var(--muted); text-transform:uppercase; }
     .source-status { color:var(--muted); text-transform:none; letter-spacing:0; margin-left:auto; }
     .source { padding:10px 0 20px; font:11.5px/1.6 var(--mono); color:var(--ink); }
-    .source-line { display:flex; min-height:20px; }
+    .source-line { position:relative; display:flex; min-height:20px; }
+    /* Commenting as on a pull request: a + waits beside a line's number
+       until the line is hovered; a comment, and the box one is written in,
+       sit under the lines they are about, in the column of the code. */
+    button.icon.source-add { position:absolute; left:6px; top:1px; z-index:1; width:18px; height:18px; opacity:0; color:var(--on-fill); background:var(--run-fill); touch-action:none; }
+    button.icon.source-add svg { width:12px; height:12px; stroke-width:2; }
+    .source-line:hover .source-add,.source-add:focus-visible { opacity:1; }
+    button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill); filter:brightness(1.1); }
+    .source-thread { padding:6px 20px 10px 56px; font:12.5px/1.5 var(--sans); }
+    .source-card { display:grid; gap:8px; max-width:760px; padding:10px 14px; border:1px solid var(--line); border-left:2px solid var(--warn); background:var(--surface); }
+    .source-thread[data-state=sent] .source-card { border-left-color:var(--run); }
+    .source-thread.writing .source-card { border-left-color:var(--run-fill); }
+    .source-thread-head { display:flex; align-items:center; gap:8px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .source-thread[data-state=open] .comment-state { color:var(--warn); border-color:var(--warn); }
+    .source-thread[data-state=sent] .comment-state { color:var(--run); border-color:var(--run); }
+    .source-write { display:block; box-sizing:border-box; width:100%; min-height:80px; margin:0; padding:8px 10px; resize:vertical; border:1px solid var(--line); color:var(--ink-strong); background:var(--paper); font:12.5px/1.5 var(--sans); }
+    .source-write:focus { outline:none; border-color:var(--run); }
+    .source-write-foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
+    .source-write-status { margin-right:auto; color:var(--muted); font:11px var(--mono); }
+    .comment-action.primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
+    .comment-action.primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
     .source-line:hover { background:var(--hover); }
     .source-number { flex:none; width:56px; padding-right:16px; text-align:right; color:var(--muted); opacity:.7; user-select:none; }
     /* Lines picked to comment on, and lines a comment is about: an amber
