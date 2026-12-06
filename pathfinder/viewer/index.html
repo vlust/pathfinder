@@ -107,7 +107,7 @@
        sit at the left, the build's freshness and the theme at the right. */
     .bottom-bar { display:flex; align-items:stretch; gap:0; height:28px; flex:none; padding:0 4px; margin-top:1px; background:var(--paper); font:500 11px var(--mono); color:var(--muted); }
     .bottom-bar > * { display:inline-flex; align-items:center; }
-    .bottom-bar .count,#freshness { gap:5px; height:auto; padding:0 8px; border:0; color:var(--muted); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
+    .bottom-bar .count,#freshness { display:inline-flex; align-items:center; gap:5px; height:auto; line-height:1; padding:0 8px; border:0; color:var(--muted); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
     .bottom-bar .count:hover { color:var(--ink-strong); background:var(--hover); }
     .bottom-bar .count[data-count="0"] { opacity:.5; }
     .bottom-bar .count[data-count="0"]:hover { opacity:1; }
@@ -115,7 +115,7 @@
     .count.fail:not([data-count="0"]) .outcome-mark { color:var(--fault); }
     .count.insufficient:not([data-count="0"]) .outcome-mark { color:var(--warn); }
     #comments-open:not([data-count="0"]) .status-mark { color:var(--warn); }
-    #finding-counts { gap:0; }
+    #finding-counts { gap:0; align-items:stretch; }
     .outcome-mark,.status-mark { flex:none; width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
     /* An outcome's mark in a finding: drawn in the ink of the word beside it. */
     .finding-outcome .outcome-mark { width:11px; height:11px; margin:0 5px 0 -1px; }
