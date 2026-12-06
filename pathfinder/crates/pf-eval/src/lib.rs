@@ -83,6 +83,7 @@ mod globals;
 mod interfaces;
 pub mod kicad;
 mod modules;
+pub mod navigation;
 mod terminations;
 mod units;
 mod values;
@@ -185,6 +186,18 @@ pub struct Evaluation {
     /// keep: a tool that writes the design out as source lists its nets and
     /// parts as the sheet does.
     pub order: Vec<String>,
+    /// Where each instance is written, by its path: the statement in the
+    /// sheet of the module it is in that makes it.
+    pub written: BTreeMap<String, Written>,
+}
+
+/// Lines of a sheet: its file, and the first and last line of a statement,
+/// counted from 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    pub file: PathBuf,
+    pub from: u32,
+    pub to: u32,
 }
 
 impl std::ops::Deref for Evaluation {
@@ -211,6 +224,7 @@ struct State {
     /// that an owner which refuses one after evaluation can say which line.
     aspect_sites: BTreeMap<String, String>,
     sheets: BTreeMap<String, PathBuf>,
+    written: BTreeMap<String, Written>,
 }
 struct Context {
     path: PathBuf,
@@ -750,6 +764,7 @@ impl Store {
                 diagnostics: vec![],
                 aspect_sites: BTreeMap::new(),
                 sheets: BTreeMap::new(),
+                written: BTreeMap::new(),
             }),
             contexts: RefCell::new(vec![]),
             interface_names: RefCell::new(BTreeMap::new()),
@@ -1027,6 +1042,7 @@ impl Store {
             diagnostics,
             aspect_sites,
             sheets,
+            written,
         } = self.state.into_inner();
         let joins = build.joins();
         let mut design = build.design;
@@ -1059,6 +1075,7 @@ impl Store {
             diagnostics,
             sheets,
             order,
+            written,
         })
     }
 }

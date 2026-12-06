@@ -134,11 +134,14 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
             let source = fs::read_to_string(&self.path)
                 .map_err(|e| anyhow!("cannot read {}: {e}", self.path.display()))?;
             let line = globals::sheet_line(eval);
-            store
-                .state
-                .borrow_mut()
-                .build
-                .begin_module(&name, &store.label(&self.path), &line)?;
+            let path = store.state.borrow_mut().build.begin_module(
+                &name,
+                &store.label(&self.path),
+                &line,
+            )?;
+            if let Some(lines) = globals::sheet_lines(eval) {
+                store.state.borrow_mut().written.insert(path, lines);
+            }
             let result = store
                 .evaluate_instance(
                     &self.path,

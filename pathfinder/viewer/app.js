@@ -50,7 +50,7 @@
     const key=JSON.stringify([path,name]);
     if (!reports.has(key)) reports.set(key, name==="validation"
       ? {sort:"outcome",outcome:"all",descending:false,expanded:null,retained:null,top:0,left:0}
-      : name==="source" ? {top:0,left:0}
+      : name==="source" ? {top:0,left:0,lines:null,reveal:false,file:null,back:[],composing:null}
       : {sort:"part",descending:false,collapsed:new Set(),top:0,left:0});
     return reports.get(key);
   }
@@ -140,11 +140,30 @@
   // the scope's own, not those inside them.
   const sheetModules = () => drawingIndex().design.instances.filter(one => one.parent === scope &&
     one.kind === "module" && !PF.fromLibrary(one));
-  // Collapse all closes every module on the sheet, and expand all opens
-  // each; what is open inside one is left as the reader left it, so
-  // opening it again shows it as it was.
+  // The modules drawn closed on this sheet, by how deep they stand: the
+  // scope's own at the first level, and those inside a module drawn open
+  // one level below it.
+  function closedLevels() {
+    const children = new Map();
+    for (const one of drawingIndex().design.instances)
+      if (one.kind === "module" && !PF.fromLibrary(one)) children.set(one.parent, [...(children.get(one.parent) || []), one]);
+    const levels = [];
+    const walk = (parent, depth) => {
+      for (const one of children.get(parent) || []) {
+        if (drawnOpen(one.path)) walk(one.path, depth + 1);
+        else (levels[depth] ||= []).push(one);
+      }
+    };
+    walk(scope, 0);
+    return levels.filter(Boolean);
+  }
+  // Collapse all closes every module on the sheet; what is open inside one
+  // is left as the reader left it, so opening it again shows it as it was.
+  // Expand opens one level at a time: the shallowest modules still drawn
+  // closed, so each press shows the sheet one level deeper.
   function drawAll(open) {
-    for (const one of sheetModules()) if (drawnOpen(one.path) !== open) opened.set(one.path, open);
+    const modules = open ? closedLevels()[0] || [] : sheetModules();
+    for (const one of modules) if (drawnOpen(one.path) !== open) opened.set(one.path, open);
     lastProjection = null;
     renderDetail(); renderCanvas();
   }
@@ -175,6 +194,9 @@
     // Draw the view again from the same state: what a drawing's own
     // controls (a board's layers, its side) do once they have changed.
     redraw: () => renderCanvas(),
+    // The sidebar again from the same state: what a change to the comments
+    // on the selection does.
+    redetail: () => renderDetail(),
     selectionPath, stale: ticket => ticket !== generation,
     setLayout(size) { lastLayout = size; restoreViewport(); },
     finish(ticket, data) {
@@ -467,10 +489,26 @@
   // this way, and carries the row's node with it: that node is
   // highlighted, so its row is marked in the table the selection opens.
   function select(kind, id, net = null) {
+    if (toSource(kind, id)) return;
     if (kind === "connections" && isWire(snapshotFor(kind, id), id)) follow(snapshotFor(kind, id), kind, id);
     else if (net) nodeHighlight(snapshotFor("nets", net), [net]);
     selected = {kind, id};
     renderDetail(); renderCanvas();
+  }
+  // Ctrl-click (Cmd-click on a Mac) on an instance, wherever it is drawn or
+  // named, goes to where it is written, as an editor goes to a definition.
+  // The click is any that selects; what it held is read as it happens.
+  let modified = false;
+  document.addEventListener("click", event => {
+    modified = event.ctrlKey || event.metaKey;
+    setTimeout(() => { modified = false; });
+  }, true);
+  function toSource(kind, id) {
+    if (!modified || kind !== "instances") return false;
+    const at = PFSource.writtenAt(ctx, id);
+    if (!at) return false;
+    modified = false; PFSource.show(ctx, at, id);
+    return true;
   }
   // The one node a thing is on, as the nets to highlight: a net's, a
   // connection's, or a component's whose every port is on one. Anything on
@@ -487,6 +525,7 @@
   // its node when it is on exactly one. On several, the highlight is
   // left as it was: the reader picks one from the Connections table.
   function pick(kind, id) {
+    if (toSource(kind, id)) return;
     const followsIt = follow(snapshotFor(kind, id), kind, id);
     selected = {kind, id};
     renderDetail(); if (followsIt) PFInspector.refreshHighlight(ctx); renderCanvas();
@@ -594,7 +633,7 @@
     stage.scrollLeft += box.left + box.width / 2 - (view.left + stage.clientWidth / 2);
     stage.scrollTop += box.top + box.height / 2 - (view.top + stage.clientHeight / 2);
   }
-  function renderDetail() { PFInspector.render(ctx); }
+  function renderDetail() { PFInspector.render(ctx); PFSource.identity(ctx); PFComments.identity(); }
   function applyZoom() {
     if (!lastLayout) return;
     const canvas = $("canvas");
@@ -694,16 +733,23 @@
     stage.scrollTo(0,0);
   }
   // The bottom bar is state, left to right: what is followed, the findings
-  // in this scope, how fresh the build is, and the theme.
+  // in this scope, the comments still open where `pf watch` keeps them, how
+  // fresh the build is, and the theme.
   function renderBottomBar() {
     $("followed").hidden = !followed;
     if (followed) $("followed-name").textContent = followedLabel() +
       (highlightSnapshot === "previous" ? " (previous build)" : "");
+    // The findings in this scope, as an editor counts its problems: a mark
+    // and a number, lit only when there is one to look at.
     const verdict = PF.verdict(PF.findings(current, scope));
-    $("count-fail").textContent = `${verdict.fail} failed`;
-    $("count-insufficient").textContent = `${verdict.insufficient} insufficient`;
-    // A count is coloured only when it needs attention.
-    $("count-fail").dataset.count = verdict.fail; $("count-insufficient").dataset.count = verdict.insufficient;
+    for (const [id, outcome, n, word] of [["count-fail", "fail", verdict.fail, "failed"],
+      ["count-insufficient", "insufficient", verdict.insufficient, "insufficient"]]) {
+      const count = $(id);
+      count.replaceChildren(PFUI.mark(outcome), el("span", String(n)));
+      count.dataset.count = String(n);
+      count.setAttribute("aria-label", `${n} ${word}`);
+      count.title = `${n} ${outcome === "fail" ? "failed" : "with insufficient information"} in ${scope}: show them in Validation`;
+    }
     // Whether what is shown is the latest build of the sheets, in words: a
     // page opened from a file shows the build it was written with; one
     // served by `pf watch` follows the sheets as they are saved.
@@ -716,7 +762,8 @@
       failed: ["Build failed", `The last change did not build; this is the build before it${freshness.error ? `\n${freshness.error}` : ""}`],
       unavailable: ["Not watching", "The build server is not answering: this is the last build the page read"],
     }[freshness.state] || ["Up to date", ""];
-    $("freshness").textContent = said; $("freshness").title = meaning;
+    const icon = {offline: "saved", checking: "building", building: "building", failed: "fail", unavailable: "unavailable"}[freshness.state] || "ready";
+    $("freshness").replaceChildren(PFUI.picture(icon, "status-mark"), said); $("freshness").title = meaning;
     $("freshness").dataset.state = freshness.state;
   }
   // A view is offered where clicking it shows something: Layout only where
@@ -767,7 +814,7 @@
     $("frames").classList.toggle("idle", view !== "schematic");
     const modules = view === "schematic" ? sheetModules() : [];
     $("collapse-all").disabled = !modules.some(one => drawnOpen(one.path));
-    $("expand-all").disabled = !modules.some(one => !drawnOpen(one.path));
+    $("expand-all").disabled = view !== "schematic" || !closedLevels().length;
     keepCrumbEnd();
   }
   async function renderCanvas() {
@@ -823,6 +870,26 @@
     $("trace-drawing").hidden = $("trace-fit").hidden = traceShows !== "drawing";
     if (traceShows === "table") $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...highlightPorts]));
     else drawTrace();
+    // What is selected on the trace opens in the main view: a module as
+    // itself, anything else as the module it stands in.
+    const target = traceModule(), button = $("trace-enter");
+    button.disabled = !target || target === scope;
+    const label = target ? `Open ${target} in the drawing` : "Select a part or a module on the trace to open it in the drawing";
+    button.setAttribute("aria-label", label); button.title = label;
+  }
+  function traceModule() {
+    if (selected.kind !== "instances") return null;
+    const record = merged.instances.get(selected.id);
+    if (!record) return null;
+    const openable = one => one?.kind === "module" && !PF.fromLibrary(one);
+    return openable(record) ? record.path : record.parent || null;
+  }
+  function openFromTrace() {
+    const target = traceModule(), part = selected.id;
+    if (!target || target === scope) return;
+    enter(target);
+    // A part stays selected in its module; a module opened is the sheet.
+    if (part !== target) select("instances", part);
   }
   // The trace as a drawing: only the hardware on it, each part with only
   // its pins on the trace, inside a frame for every module it stands in, so
@@ -857,6 +924,7 @@
   $("trace-open").addEventListener("click", () => { $("trace").show(); renderTrace(); });
   $("trace-close").addEventListener("click", () => $("trace").close());
   $("trace-fit").addEventListener("click", () => traceFraming.fit());
+  $("trace-enter").addEventListener("click", openFromTrace);
   for (const tab of $("trace-shows").children) tab.addEventListener("click", () => {
     traceShows = tab.dataset.shows;
     try { localStorage.setItem("pf-trace", traceShows); } catch (_) { /* Storage is optional. */ }
@@ -1036,6 +1104,8 @@
     renderBottomBar();if(view==="validation")renderCanvas();
   }
   refreshIndex();
+  PFComments.start(ctx);
+  PFSource.start(ctx);
   // A design may declare the lens it was written for. That chooses the
   // schematic's domain once, at the door; from then on the switch says.
   if (!PF.initialDomains(merged, design.root).has("electrical")) domain = "fluidic";

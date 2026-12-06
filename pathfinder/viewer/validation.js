@@ -46,7 +46,9 @@ const PFValidation = (() => {
   // and the things it is about, each of which selects that thing.
   function card(ctx, finding, idx, snapshotName="current") {
     const {el,button,OUTCOMES}=PFUI, item=el("li",undefined,`finding ${finding.outcome}`);
-    item.append(el("span",OUTCOMES[finding.outcome] || finding.outcome,"finding-outcome"),
+    const tag=el("span",OUTCOMES[finding.outcome] || finding.outcome,"finding-outcome");
+    tag.prepend(PFUI.mark(finding.outcome));
+    item.append(tag,
       el("span",finding.message,"finding-message"),
       el("span",`${finding.check}${snapshotName==="previous" ? " · previous build" : ""}`,"finding-check"));
     const info=model.findingInfo(idx,finding), where=el("div",undefined,"finding-where");
@@ -121,8 +123,10 @@ const PFValidation = (() => {
       const rule=el("td"), choose=button(row.finding.check,()=>ctx.selectFinding(row),"link");
       choose.dataset.reportFocus=row.id;choose.setAttribute("aria-expanded",String(selected));rule.appendChild(choose);
       const details=el("td");details.append(el("div",row.finding.coverage.join(", ") || "Unresolved subject"),el("p",row.finding.message,"finding-message"));
-      const outcome=el("td");outcome.appendChild(el("span",row.current ? OUTCOMES[row.current.outcome] : "Not recorded",
-        row.current ? `validation-outcome ${row.current.outcome}` : "validation-outcome unrecorded"));
+      const outcome=el("td"),said=el("span",row.current ? OUTCOMES[row.current.outcome] : "Not recorded",
+        row.current ? `validation-outcome ${row.current.outcome}` : "validation-outcome unrecorded");
+      if(row.current)said.prepend(PFUI.mark(row.current.outcome));
+      outcome.appendChild(said);
       tr.append(rule,outcome,details);
       if(data.comparison)tr.append(el("td",row.previous ? OUTCOMES[row.previous.outcome] : "Not recorded"),el("td",changeLabel(row.change)));
       body.appendChild(tr);

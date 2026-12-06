@@ -9,6 +9,8 @@ use std::{
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pf_build::{Built, Domain};
 
+mod comments;
+mod editor;
 mod serve;
 mod watch;
 
@@ -57,6 +59,24 @@ struct Watch {
     /// Rebuild only, without serving the viewer
     #[arg(long)]
     no_serve: bool,
+    /// Let the viewer start a T3 Code thread from comments: `here` in this
+    /// folder, so its edits rebuild live, or `worktree` in a new git worktree
+    #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
+    t3: Option<comments::T3>,
+    /// The agent a copied command starts on the comments' prompt
+    #[arg(
+        long,
+        env = "PF_AGENT",
+        default_value = "claude",
+        value_name = "COMMAND"
+    )]
+    agent: String,
+    /// The editor the viewer opens a line of a sheet in, Alt-clicked: a
+    /// command, with `{file}`, `{line}` and `{column}` where it takes them.
+    /// Without it, $VISUAL or $EDITOR when that is Zed, VS Code, VSCodium,
+    /// Cursor or Sublime Text
+    #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
+    editor: Option<String>,
 }
 
 #[derive(Args)]

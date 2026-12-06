@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, publish_status, serve, Watch};
+use crate::{baseline, build_against, comments, editor, publish_status, serve, Watch};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> std::io::Result<()> {
@@ -92,7 +92,16 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     // leave the live preview to a second tool. Losing the port must not cost the
     // rebuild loop, so a failed bind is reported and watching continues.
     if !watch.no_serve {
-        match serve::serve(&serve::address(&watch.serve), &output) {
+        let comments = comments::Store::new(
+            &root,
+            comments::Sessions {
+                t3: watch.t3,
+                agent: watch.agent.clone(),
+            },
+        );
+        let editor = editor::Editor::find(watch.editor.as_deref(), &root, &output);
+        let local = serve::Local { comments, editor };
+        match serve::serve(&serve::address(&watch.serve), &output, Some(local)) {
             Ok(address) => eprintln!("serving http://{address}/ from {}", output.display()),
             Err(error) => eprintln!("serve disabled: cannot bind {}: {error}", watch.serve),
         }

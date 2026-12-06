@@ -1,11 +1,11 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 
@@ -208,7 +208,8 @@ after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force
 // The screen is five regions, and each holds only what its row of the brief
 // allows: the tree search and instances; the toolbar the view
 // switch, the domain switch and zoom; the drawing the drawing and no legend;
-// the bottom bar what is followed, the findings, freshness and the theme.
+// the bottom bar what is followed, the findings, the comments, freshness
+// and the theme.
 test('each of the four regions holds only what its row allows',async()=>{
   const {page,errors}=await open('methalox');
   const regions=await page.evaluate(()=>[...document.querySelectorAll('[data-region]')].map(one=>one.dataset.region));
@@ -223,7 +224,7 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.deepEqual(await children('toolbar'),['view-choices','domain-choices','frames','zoom']);
   assert.deepEqual(await children('drawing'),['breadcrumb','components']);
   assert.deepEqual(await page.locator('[data-region="bottom"]').evaluate(node=>[...node.children].map(one=>one.id)),
-    ['followed','finding-counts','freshness','theme']);
+    ['followed','finding-counts','comments-open','freshness','theme']);
   // No label names a control whose options name themselves, and nothing says
   // where you are: the breadcrumb and the pressed choice already do.
   const words=await page.locator('body').evaluate(node=>node.innerText);
@@ -240,8 +241,11 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.equal(await page.locator('[data-region="drawing"] p').count(),0);
   // The bottom bar: findings in this scope as counts that open Validation,
   // build freshness, and the theme at the right end without a label.
-  assert.match(await page.locator('#count-fail').textContent(),/^\d+ failed$/);
-  assert.match(await page.locator('#count-insufficient').textContent(),/^\d+ insufficient$/);
+  // Each count is a mark and a number, as an editor counts its problems.
+  assert.match(await page.locator('#count-fail').getAttribute('aria-label'),/^\d+ failed$/);
+  assert.match(await page.locator('#count-insufficient').getAttribute('aria-label'),/^\d+ insufficient$/);
+  assert.match(await page.locator('#count-insufficient').textContent(),/^\d+$/);
+  assert.equal(await page.locator('#finding-counts svg.outcome-mark').count(),2);
   assert.equal(await page.locator('#freshness').textContent(),'Saved build');
   assert.match(await page.locator('#freshness').getAttribute('title'),/Opened from a file/,'the word says what it means on hover');
   await page.locator('#count-insufficient').click();await ready(page);
@@ -538,6 +542,20 @@ test('the trace is also a drawing: only what is on it, in the modules it crosses
   await page.locator('#trace-canvas g[data-instance="plant/STATION/CAB-1/X11"] rect.box').dispatchEvent('click');await ready(page);
   assert.deepEqual(await state(page),{...before,selected:'plant/STATION/CAB-1/X11'});
   await page.waitForSelector('#trace-canvas g[data-instance="plant/STATION/CAB-1/X11"] rect.box.selected');
+  // What is selected on the trace opens in the main view: a part as the
+  // module it stands in, still selected, and the trace kept open.
+  const opens=page.locator('#trace-enter');
+  assert.equal(await opens.getAttribute('aria-label'),'Open plant/STATION/CAB-1 in the drawing');
+  await opens.click();await ready(page);
+  assert.deepEqual(await state(page),{...before,scope:'plant/STATION/CAB-1',selected:'plant/STATION/CAB-1/X11'});
+  assert(await page.locator('#trace').evaluate(dialog=>dialog.open),'the trace stays open');
+  assert.equal(await opens.isDisabled(),true,'its module is the one open');
+  // A module selected on the trace opens as itself.
+  await page.locator('#trace-canvas g[data-frame="plant/W-UMB-1"] rect.frame').first().dispatchEvent('click');await ready(page);
+  assert.equal((await state(page)).selected,'plant/W-UMB-1');
+  await opens.click();await ready(page);
+  assert.equal((await state(page)).scope,'plant/W-UMB-1');
+  await enter(page,'plant');
   // A wire clicked is followed alone, as its link in the table follows it.
   const wire='plant/STATION/CAB-1/connection:WC3';
   await page.locator(`#trace-canvas g[data-connections="${wire}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
@@ -742,7 +760,7 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
   assert.equal(await page.locator('#tab-panel .carries-count').textContent(),'4 cables · 18 conductors');
   // The section's sidebar holds no sentence: a name, its ends, its length,
   // the count line and the table.
-  assert.deepEqual(await page.locator('#identity').evaluate(node=>[...node.children].map(one=>one.textContent)),
+  assert.deepEqual(await identityLines(page),
     ['S4','Harness section','plant/VEHICLE/W-VEH-1','','B1 to B2 · 1800 mm']);
   assert.equal(await page.locator('#inspector p').count(),0);
   // The members are the build's, derived in pf-harness, not rebuilt here,
@@ -1087,6 +1105,9 @@ test('a wire, a core, a terminal on one node and a net in a table highlight it i
 // A net is named as read from the open sheet (CAB-1.analog.c1 from plant,
 // analog.c1 inside CAB-1), so a row is compared by the net it is on and
 // where it goes.
+// The identity's five lines as they read, without the controls in them.
+const identityLines=page=>page.locator('#identity').evaluate(node=>[...node.children].map(one=>{
+  const copy=one.cloneNode(true);copy.querySelectorAll('button').forEach(control=>control.remove());return copy.textContent;}));
 const sidebarWhole=page=>page.evaluate(()=>({
   // The control that opens a module in place is only where it is drawn on
   // the parent's sheet, so it is left out of what both sides show.
@@ -1115,7 +1136,8 @@ test('the identity has five unlabelled lines at the same place for every kind of
   const {page,errors}=await open('methalox');
   const lines=()=>page.locator('#identity > *').evaluateAll(nodes=>nodes.map(one=>{
     const box=one.getBoundingClientRect();
-    return [one.dataset.line,Math.round(box.top),Math.round(box.height),one.textContent];
+    const copy=one.cloneNode(true);copy.querySelectorAll('button').forEach(control=>control.remove());
+    return [one.dataset.line,Math.round(box.top),Math.round(box.height),copy.textContent];
   }));
   const seen=[];
   const record=async what=>{
@@ -1775,6 +1797,169 @@ test('served preview refreshes while retaining scope, retries failures, and neve
   } finally {await page.close();await new Promise(resolve=>server.close(resolve));}
 });
 
+// `pf watch` keeps what a reader says about the design, and starts a
+// session on it. T3 Code is stood in for by a script that records how it was
+// called, as the real one would be on a reader's machine.
+async function watching(dir,...args) {
+  const bin=join(dir,'bin');mkdirSync(bin,{recursive:true});
+  writeFileSync(join(bin,'t3'),`#!/bin/sh\nif [ "$2" = show ]; then printf '{"thread":{"threadId":"thread-1","link":"https://t3.example/thread-1"}}\\n'; exit; fi\n`+
+    `printf '%s\\n' "$@" > '${join(dir,'t3.args')}'\ncat > '${join(dir,'t3.prompt')}'\nprintf '{"threadId":"thread-1"}\\n'\n`);
+  chmodSync(join(bin,'t3'),0o755);
+  const child=spawn(pf,['watch',join(dir,'plant.star'),'-o',join(dir,'out'),'--serve','127.0.0.1:0',...args],
+    // Only the editor a test names opens anything.
+    {env:{...process.env,PATH:`${bin}:${process.env.PATH}`,VISUAL:'',EDITOR:'',PF_EDITOR:''},stdio:['ignore','ignore','pipe']});
+  let log='';
+  const address=await new Promise((resolve,reject)=>{
+    child.stderr.on('data',chunk=>{log+=chunk;const found=log.match(/serving (http:\/\/[^/]+)\//);if(found)resolve(found[1]);});
+    child.on('exit',code=>reject(new Error(`pf watch exited ${code}: ${log}`)));
+  });
+  return {address,stop:()=>child.kill()};
+}
+function commentedProject(name) {
+  const dir=join(temp,name);mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'plant.star'),'Child = Module("child.star")\nComponent("K1")\nChild(name = "C")\n');
+  writeFileSync(join(dir,'child.star'),'Component("X1")\n');
+  return dir;
+}
+
+test('Alt-click on a line of Source opens it in the reader\'s editor, where pf watch knows one',async()=>{
+  const dir=commentedProject('edited'), opened=join(dir,'opened');
+  writeFileSync(join(dir,'editor'),`#!/bin/sh\nprintf '%s\\n' "$@" > '${opened}'\n`);chmodSync(join(dir,'editor'),0o755);
+  const served=await watching(dir,'--editor',`${join(dir,'editor')} {file} {line} {column}`);
+  const page=await browser.newPage({viewport:{width:1600,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const editor=async()=>{
+    await page.waitForFunction(()=>/^Opened /.test(document.querySelector('.source-status')?.textContent||''));
+    const said=readFileSync(opened,'utf8').trim().split('\n');rmSync(opened);return said;
+  };
+  try {
+    await page.goto(served.address+'/');await ready(page);
+    await view(page,'source');
+    await page.locator('.source-editor').waitFor();
+    assert.equal(await page.locator('.source-editor').getAttribute('aria-label'),'Open plant.star at line 1 in editor (Alt-click a line)');
+    // Alt-click opens the line at the character clicked.
+    await page.locator('.source-line[data-line="2"] .tok-string').click({modifiers:['Alt']});
+    const [file,line,column]=await editor();
+    assert.equal(file,realpathSync(join(dir,'plant.star')));
+    assert.equal(line,'2');
+    assert(Number(column)>=11 && Number(column)<=15,`"K1" is at columns 11 to 14: ${column}`);
+    assert.equal(await page.locator('.source-status').textContent(),'Opened plant.star:2 in editor');
+    // A file a name led to opens as itself; the button opens the line picked.
+    await page.locator('.source-line[data-line="1"] .source-name',{hasText:'"child.star"'}).click({modifiers:['Control']});await ready(page);
+    await page.locator('.source-editor').click();
+    assert.deepEqual(await editor(),[realpathSync(join(dir,'child.star')),'1','1']);
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); served.stop(); }
+  // A page from a file has no server to open anything.
+  const {page:saved,errors:none}=await open('junction');
+  await view(saved,'source');
+  assert.equal(await saved.locator('.source-editor').count(),0);
+  assert.deepEqual(none,[]);await saved.close();
+});
+
+test('a page opened from a file keeps no comments and offers none',async()=>{
+  const {page,errors}=await open('junction');
+  await page.keyboard.press('c');
+  assert(await page.locator('#comments-open').isHidden());
+  assert.equal(await page.locator('.identity-comment').count(),0);
+  assert(!await page.evaluate(()=>document.getElementById('comment-composer').open));
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a command for any agent',async()=>{
+  const dir=commentedProject('commented');
+  const served=await watching(dir,'--t3','here');
+  const context=await browser.newContext({viewport:{width:1600,height:1000}});
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:served.address});
+  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(served.address+'/');await ready(page);
+    await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='0 comments');
+    // The sidebar's head comments on what it shows: here the part picked.
+    await pick(page,'plant/K1');
+    await page.locator('.identity-comment').click();
+    assert.equal(await page.locator('#composer-on').textContent(),'plant/K1');
+    assert(await page.locator('#composer-start').isVisible(),'T3 Code is enabled, so the composer offers it');
+    await page.locator('#composer-text').fill('Is K1 rated for this?');
+    await page.locator('#composer-save').click();
+    await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='1 comment');
+    await page.waitForFunction(()=>document.querySelector('.identity-comment')?.textContent==='1');
+    // In Source, lines are commented on as on a pull request: a + beside a
+    // hovered line's number opens a box under the line; Esc puts it away.
+    await view(page,'source');
+    const add=line=>page.locator(`.source-line[data-line="${line}"] .source-add`);
+    const opacity=line=>add(line).evaluate(button=>getComputedStyle(button).opacity);
+    const writing=page.locator('.source-thread.writing');
+    const focused=()=>page.waitForFunction(()=>document.activeElement?.classList.contains('source-write'));
+    assert.equal(await opacity(2),'0');
+    await page.locator('.source-line[data-line="2"] .source-number').hover();
+    assert.equal(await opacity(2),'1');
+    await add(2).click();
+    assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on line 2');
+    assert.equal(await writing.evaluate(box=>box.previousElementSibling.dataset.line),'2','under the line');
+    await focused();
+    await page.keyboard.press('Escape');
+    assert.equal(await writing.count(),0);
+    // Dragged over lines, the + picks each and opens the box under the last.
+    await page.locator('.source-line[data-line="1"] .source-number').hover();
+    await add(1).hover();await page.mouse.down();
+    await page.locator('.source-line[data-line="2"] code').hover();await page.mouse.up();
+    assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on lines 1-2');
+    assert.deepEqual(await page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line)),['1','2']);
+    await focused();
+    // What is typed, and where, outlasts the view drawn again when a comment
+    // changes elsewhere.
+    await page.keyboard.type('Half a thought');
+    const before=await writing.elementHandle();
+    await page.evaluate(()=>fetch('comments/1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Is K1 rated for the load?'})}));
+    await page.waitForFunction(old=>!old.isConnected,before,{timeout:10000});
+    assert.equal(await page.locator('.source-write').inputValue(),'Half a thought');
+    await focused();
+    await page.keyboard.type(' more');
+    assert.equal(await page.locator('.source-write').inputValue(),'Half a thought more');
+    await page.keyboard.press('Escape');
+    // A click on a number picks a line and a shift-click the lines up to it,
+    // which C comments on; Ctrl+Enter keeps it and starts a thread on it.
+    await page.locator('.source-line[data-line="1"] .source-number').click();
+    await page.locator('.source-line[data-line="2"] .source-number').click({modifiers:['Shift']});
+    assert.equal(await page.locator('.source-comment').textContent(),'Comment on lines 1-2');
+    await page.keyboard.press('c');
+    assert.equal(await writing.locator('.source-thread-head').textContent(),'Comment on lines 1-2');
+    await focused();
+    await page.keyboard.type('Why is the child a module?');
+    await page.keyboard.press('Control+Enter');
+    // Kept, it is shown under its lines, linked to the thread started on it.
+    const under=page.locator('.source-thread[data-comment="2"]');
+    await under.locator('a.comment-thread').waitFor();
+    assert.equal(await under.locator('a.comment-thread').getAttribute('href'),'https://t3.example/thread-1');
+    assert.equal(await under.locator('.comment-text').textContent(),'Why is the child a module?');
+    assert.equal(await under.evaluate(box=>box.previousElementSibling.dataset.line),'2');
+    assert.equal(await writing.count(),0);
+    const args=readFileSync(join(dir,'t3.args'),'utf8').split('\n');
+    assert.deepEqual(args.slice(0,5),['thread','start','--json','--title','Comment on plant.star:1-2']);
+    assert.match(readFileSync(join(dir,'t3.prompt'),'utf8'),/1\. On `plant\.star` lines 1-2, as `plant` was built from it:\n```\nChild = Module\("child\.star"\)\nComponent\("K1"\)\n```\n> Why is the child a module\?/);
+    await page.waitForFunction(()=>document.querySelectorAll('.source-line.commented').length===2);
+    await page.locator('#comments-open').click();
+    const rows=()=>page.locator('#comments .comment').evaluateAll(nodes=>nodes.map(row=>[row.dataset.comment,row.dataset.state]));
+    assert.deepEqual(await rows(),[['2','sent'],['1','open']]);
+    // Without T3 Code, the same comments are a command to paste in a terminal.
+    await page.locator('#comments-copy').click();
+    await page.waitForSelector('.comments-command');
+    const command=await page.locator('.comments-command').textContent();
+    assert(command.endsWith(`claude "$(curl -fsS '${served.address}/comments/prompt?ids=1')"`),command);
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),command);
+    await page.waitForFunction(()=>document.querySelector('#comments .comment[data-comment="1"]')?.dataset.state==='sent');
+    // A comment shows what it is about, where it is drawn.
+    await page.locator('#comments .comment[data-comment="1"] .comment-on').click();
+    await page.waitForFunction(()=>document.getElementById('canvas').dataset.selected==='plant/K1');
+    await page.locator('#comments .comment[data-comment="1"] button',{hasText:'Resolve'}).click();
+    await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='1 comment');
+    assert.deepEqual(await rows(),[['2','sent']],'a resolved comment is put away');
+    const kept=JSON.parse(readFileSync(join(dir,'plant.comments.json'),'utf8'));
+    assert.deepEqual(kept.comments.map(one=>[one.id,one.state,one.on.kind]),[[1,'resolved','instance'],[2,'sent','lines']]);
+    assert.deepEqual(errors,[]);
+  } finally {await context.close();served.stop();}
+});
+
 test('authored documentation reaches the Documentation tab',async()=>{
   const {page,errors}=await open('one');
   const docs=async()=>{
@@ -2165,8 +2350,8 @@ test('Validation lists the scope findings, and a finding names the things it is 
   // what the generic field devices' pins state (nothing), and the eight
   // field-cable ends there, which nothing says how to finish.
   const {page,errors}=await open('cabinet-io');
-  assert.equal(await page.locator('#count-fail').textContent(),'0 failed');
-  assert.equal(await page.locator('#count-insufficient').textContent(),'17 insufficient');
+  assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'0 failed');
+  assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'17 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
@@ -2387,7 +2572,7 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.equal(await selectedPath(page),'plant/SPLIT-HARNESS/X1');
   // A section states its own length, and carries what the build says.
   await page.locator('#canvas g[data-section="S1"] path.route-hit').dispatchEvent('click');await ready(page);
-  assert.deepEqual(await page.locator('#identity').evaluate(node=>[...node.children].map(one=>one.textContent)),
+  assert.deepEqual(await identityLines(page),
     ['S1','Harness section','plant/SPLIT-HARNESS','Trunk','Controller end to Breakout · 600 mm']);
   const members=await page.locator('#tab-panel table.carries tr[data-member]').evaluateAll(rows=>rows.map(row=>row.cells[0].textContent.split(' · ')[0]));
   assert.deepEqual(members,['W1','W4','W5','W6'],'loose conductors, in natural order');
@@ -2627,10 +2812,10 @@ test('Validation filters by outcome, exports displayed rows, and scopes cross-bo
   await view(page,'validation');
   const cross=()=>page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
   assert.equal(await cross().count(),1);
-  assert.equal(await page.locator('#count-fail').textContent(),'1 failed');
+  assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'1 failed');
   await page.getByLabel('Outcome',{exact:true}).selectOption('pass');await ready(page);
   assert.equal(await page.locator('[data-finding-row]').count(),0);
-  assert.equal(await page.locator('#count-fail').textContent(),'1 failed','the bottom bar counts the scope, not the filter');
+  assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'1 failed','the bottom bar counts the scope, not the filter');
   await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
   const download=page.waitForEvent('download');
   await page.getByRole('button',{name:'Export JSON'}).click();
@@ -2714,11 +2899,11 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='failed');
     assert.equal(await page.locator('#freshness').textContent(),'Build failed');
     assert.equal(await page.locator('img').count(),0);
-    assert.equal(await page.locator('#count-fail').textContent(),'1 failed','the last good build is still shown');
+    assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'1 failed','the last good build is still shown');
     await page.screenshot({path:join(root,'out/viewer-validation-stale.png')});
     content=readFileSync(artifact('validation-fixed','design.json'),'utf8');
     state={version:1,state:'ready',revision:'3',error:null};
-    await page.waitForFunction(()=>document.getElementById('count-fail').textContent==='0 failed');
+    await page.waitForFunction(()=>document.getElementById('count-fail').getAttribute('aria-label')==='0 failed');
     assert.equal(await page.locator('#freshness').textContent(),'Up to date');
     assert.match(await page.locator('#report button[data-sort="check"]').textContent(),/↑$/);
     await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);
@@ -2775,7 +2960,7 @@ test('the vehicle harness shows its connectors on the loom and their pinouts in 
 test('a cable states its cut, and its conductors the runs they take',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/VEHICLE/W-VEH-1/W1');
-  assert.deepEqual(await page.locator('#identity').evaluate(node=>[...node.children].map(one=>one.textContent)),
+  assert.deepEqual(await identityLines(page),
     ['W1','Cable · M27500-22SB2T23','plant/VEHICLE/W-VEH-1','2 conductors, screened, XL-ETFE jacket','2600 mm']);
   await searchFor(page,'W1/1','connections','plant/VEHICLE/W-VEH-1/connection:W1.1');
   assert.deepEqual(await page.locator('#tab-panel .connection-facts [data-section]').evaluateAll(links=>links.map(one=>one.dataset.section)),
@@ -3186,7 +3371,7 @@ test('in the harness Schematic each cable is one box its conductors pass through
   await page.locator(`#canvas g[data-instance="cable:${H}/W1"] rect.box`).dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),`${H}/W1`);
   assert.equal((await sidebar(page)).selection,'cable');
-  const identity=await page.locator('#identity').innerText();
+  const identity=(await identityLines(page)).join('\n');
   assert.match(identity,/^W1\nCable · M27500-22SB2T23\n/);
   // The margin above its rows is the cable's own, to click.
   const margin=await page.evaluate(H=>{
@@ -3580,7 +3765,7 @@ test('any module opens in place, an assembly too, from its box or from its sideb
   await pick(page,'plant');
   assert.equal(await page.locator('#identity [data-frame-toggle]').count(),0);
   // Collapse all closes every module on the sheet, and is idle when none
-  // is open; expand all opens each, and is idle when all are.
+  // is open; expand opens a level at a time, and is idle when all are.
   const collapse=page.locator('#collapse-all'), expand=page.locator('#expand-all');
   assert.equal(await collapse.isDisabled(),false,'the station is still open');
   await page.locator('#canvas [data-frame-toggle="plant/VEHICLE"]').click();await ready(page);
@@ -3594,9 +3779,23 @@ test('any module opens in place, an assembly too, from its box or from its sideb
   await domain(page,'electrical');
   const framed=await page.locator('#canvas g[data-frame]').evaluateAll(gs=>gs.map(g=>g.dataset.frame));
   assert(framed.includes('plant/VEHICLE') && framed.includes('plant/VEHICLE/BAT-1'),framed.join(' '));
+  const frames=()=>page.locator('#canvas g[data-frame]:not([data-frame^="function:"])').evaluateAll(gs=>gs.map(g=>g.dataset.frame));
   await expand.click();await ready(page);
-  const open_=await page.locator('#canvas g[data-frame]').evaluateAll(gs=>gs.map(g=>g.dataset.frame));
-  for (const path of ['plant/STATION','plant/VEHICLE']) assert(open_.includes(path),path);
+  const first=await frames();
+  for (const path of ['plant/STATION','plant/VEHICLE']) assert(first.includes(path),path);
+  assert(!first.includes('plant/STATION/CAB-1'),'a module one level down is still closed');
+  // Pressed again, it opens the modules inside those just opened, one level
+  // deeper each time, until every module on the sheet is drawn open.
+  let shown=first, presses=0;
+  while (!await expand.isDisabled() && presses++<8) {
+    await expand.click();await ready(page);
+    const now=await frames(), added=now.filter(path=>!shown.includes(path));
+    const depths=new Set(added.map(path=>path.split('/').length));
+    assert.equal(depths.size<=1,true,`one level at a time: ${added.join(' ')}`);
+    assert(added.every(path=>shown.includes(path.split('/').slice(0,-1).join('/'))),`inside what was open: ${added.join(' ')}`);
+    shown=now;
+  }
+  assert(presses>0 && shown.includes('plant/STATION/CAB-1'),shown.join(' '));
   assert.equal(await expand.isDisabled(),true,'every module on the sheet is open');
   assert.deepEqual(errors,[]);await page.close();
 });
@@ -3664,12 +3863,92 @@ test('Source shows the open module\'s sheet as written, numbered, and follows th
   assert.deepEqual(errors,[]);await page.close();
 });
 
-test('a module from a library has no sheet to show, and a saved build offers no Source',async()=>{
+// A part and the lines that make it are one click apart, both ways.
+test('a part opens its sheet at the lines that make it, and those lines name it',async()=>{
   const {page,errors}=await open('methalox');
-  // A leaf cannot be entered, so Source is only ever of a project's own sheet.
+  const at=()=>page.evaluate(()=>{const c=document.getElementById('canvas');return [c.dataset.view,c.dataset.scope,c.dataset.selected];});
+  const picked=()=>page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line));
+  const written=readFileSync(join(root,'examples/methalox/station/cabinet.star'),'utf8').split('\n');
+  const first=written.findIndex(line=>line.includes('("G1"'))+1;
+  await pick(page,'plant/STATION/CAB-1/G1');
+  assert.equal(await page.locator('.identity-source').getAttribute('title'),`Where it is written: station/cabinet.star:${first} (Ctrl-click it in a drawing)`);
+  await page.locator('.identity-source').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='source');
+  assert.deepEqual(await at(),['source','plant/STATION/CAB-1','plant/STATION/CAB-1/G1'],'its module\'s sheet, the part still selected');
+  assert.equal((await picked())[0],String(first));
+  const box=await page.locator('.source-line.picked').first().boundingBox(), host=await page.locator('#report').boundingBox();
+  assert(box.y>=host.y && box.y+box.height<=host.y+host.height,'the lines are in view');
+  // The line ends in the name of what it makes, which shows it in the drawing.
+  assert.equal(await page.locator(`.source-line[data-line="${first}"] .source-instance`).textContent(),'G1');
+  await page.locator('.source-instance[data-instance="plant/STATION/CAB-1/F1"]').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='schematic');
+  assert.deepEqual(await at(),['schematic','plant/STATION/CAB-1','plant/STATION/CAB-1/F1']);
+  // Ctrl-click on a part where it is drawn is the same as its Source button.
+  await page.locator('#canvas g[data-instance="plant/STATION/CAB-1/G1"] rect').first().click({modifiers:['Control'],force:true});
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='source');
+  assert.deepEqual(await at(),['source','plant/STATION/CAB-1','plant/STATION/CAB-1/G1']);
+  assert.equal((await picked())[0],String(first));
+  // Without Ctrl, a click on a part selects it, as it always has.
+  await view(page,'schematic');
+  await page.locator('#canvas g[data-instance="plant/STATION/CAB-1/F1"] rect').first().click();await ready(page);
+  assert.deepEqual(await at(),['schematic','plant/STATION/CAB-1','plant/STATION/CAB-1/F1'],'a plain click still selects');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a name Ctrl-clicked in Source opens where it is defined, and Back returns',async()=>{
+  const {page,errors}=await open('methalox');
+  await view(page,'source');
+  const file=()=>page.locator('.source-file').textContent();
+  const picked=()=>page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line));
+  const name=(line,text)=>page.locator(`.source-line[data-line="${line}"] .source-name`,{hasText:text}).first();
+  const inView=async()=>{
+    const box=await page.locator('.source-line.picked').first().boundingBox(), host=await page.locator('#report').boundingBox();
+    return box.y>=host.y && box.y+box.height<=host.y+host.height;
+  };
+  const written=readFileSync(join(root,'examples/methalox/plant.star'),'utf8').split('\n');
+  const used=written.findIndex(line=>line.startsWith('mains = Ac230('))+1;
+  const defined=readFileSync(join(root,'examples/methalox/lib/interfaces.star'),'utf8').split('\n').findIndex(line=>line.startsWith('Ac230 ='))+1;
+  assert.equal(await name(used,'Ac230').getAttribute('title'),`lib/interfaces.star:${defined} (Ctrl-click)`);
+  // A plain click on a name is reading, not following.
+  await name(used,'Ac230').click();await ready(page);
+  assert.equal(await file(),'plant.star');
+  // Ctrl-click follows the load to the line that defines it.
+  await name(used,'Ac230').click({modifiers:['Control']});await ready(page);
+  assert.equal(await file(),'lib/interfaces.star');
+  assert.deepEqual(await picked(),[String(defined)]);
+  assert(await inView(),'the definition is in view');
+  // Read far down a file, its head is still over it.
+  await page.locator('#report').evaluate(host=>host.scrollTo(0,host.scrollHeight));
+  const head=await page.locator('.source-head').boundingBox(), report=await page.locator('#report').boundingBox();
+  assert(Math.abs(head.y-report.y)<1,`the head stays at the top: ${head.y} ${report.y}`);
+  assert.equal(await page.locator('.source-back').getAttribute('title'),'Back to plant.star (Alt+Left)');
+  assert.equal(await page.locator('.source-instance').count(),0,'a file a name led to makes nothing here');
+  // Alt+Left returns to where it was read, Back goes no further than that.
+  await page.keyboard.press('Alt+ArrowLeft');await ready(page);
+  assert.equal(await file(),'plant.star');
+  assert.equal(await page.locator('.source-back').count(),0);
+  // A load's path leads to its file, a library's too, and so does a module's sheet.
+  const loaded=written.findIndex(line=>line.includes('"MainsFeed"'))+1;
+  await name(loaded,'MainsFeed').click({modifiers:['Control']});await ready(page);
+  assert.equal(await file(),'@hardware/electrical.star');
+  assert.match(await page.locator('.source-line.picked').innerText(),/MainsFeed/);
+  await page.locator('.source-back').click();await ready(page);
+  const module=written.findIndex(line=>line.startsWith('Vehicle = Module('))+1;
+  await name(module,'"vehicle/vehicle.star"').click({modifiers:['Meta']});await ready(page);
+  assert.equal(await file(),'vehicle/vehicle.star');
+  assert.deepEqual(await picked(),['1']);
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.scope),'plant','reading a file opens no module');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('every file kept is named as it is loaded, a library\'s only read, and a saved build offers no Source',async()=>{
+  const {page,errors}=await open('methalox');
   const sources=JSON.parse(await page.locator('#sources').textContent());
-  assert(Object.keys(sources).every(type=>!type.startsWith('@')),Object.keys(sources).join(' '));
+  assert(Object.entries(sources).every(([label,one])=>label===one.file),'named as a load names it');
   assert(Object.values(sources).every(one=>!one.file.startsWith('/')),'named from the project, not the disk');
+  // A library's file is kept for a name to lead to; it makes nothing here.
+  const library=Object.entries(sources).filter(([label])=>label.startsWith('@'));
+  assert(library.length>0 && library.every(([,one])=>!one.writes),library.map(([label])=>label).join(' '));
   await page.close();
   // Rebuilt from its design.json, a build has no sheets beside it.
   execFileSync(pf,['build',artifact('methalox','design.json'),'-o',join(temp,'methalox-saved')]);

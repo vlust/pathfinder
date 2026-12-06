@@ -101,43 +101,51 @@
     .workspace { display:grid; grid-template-columns:minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
     .workspace > * { background:var(--paper); }
     .drawing { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
-    /* The bottom bar is the status line: a row of cells on one line, each
-       ruled off from the next, the way tesco's header carries its facts. */
-    .bottom-bar { display:flex; align-items:stretch; gap:0; height:36px; flex:none; padding:0; margin-top:1px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
-    .bottom-bar > * { display:inline-flex; align-items:center; border-right:1px solid var(--line); }
+    /* The bottom bar is the status line, as an editor's is: a quiet row of
+       small items, each a mark and a number or a word. What wants a look
+       is lit in its own ink; what does not is greyed. Findings and comments
+       sit at the left, the build's freshness and the theme at the right. */
+    .bottom-bar { display:flex; align-items:stretch; gap:0; height:28px; flex:none; padding:0 4px; margin-top:1px; background:var(--paper); font:500 11px var(--mono); color:var(--muted); }
+    .bottom-bar > * { display:inline-flex; align-items:center; }
+    .bottom-bar .count,#freshness { display:inline-flex; align-items:center; gap:5px; height:auto; line-height:1; padding:0 8px; border:0; color:var(--muted); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
+    .bottom-bar .count:hover { color:var(--ink-strong); background:var(--hover); }
+    .bottom-bar .count[data-count="0"] { opacity:.5; }
+    .bottom-bar .count[data-count="0"]:hover { opacity:1; }
+    .bottom-bar .count:not([data-count="0"]) { color:var(--ink-strong); }
+    .count.fail:not([data-count="0"]) .outcome-mark { color:var(--fault); }
+    .count.insufficient:not([data-count="0"]) .outcome-mark { color:var(--warn); }
+    #comments-open:not([data-count="0"]) .status-mark { color:var(--warn); }
+    #finding-counts { gap:0; align-items:stretch; }
+    .outcome-mark,.status-mark { flex:none; width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    /* An outcome's mark in a finding: drawn in the ink of the word beside it. */
+    .finding-outcome .outcome-mark { width:11px; height:11px; margin:0 5px 0 -1px; }
+    .validation-outcome .outcome-mark { width:11px; height:11px; margin-right:5px; }
     /* The node being followed is the one active thing: a lime plate. */
-    #followed:not([hidden]) { display:inline-flex; align-items:stretch; gap:0; padding:0; color:var(--on-fill); background:var(--run-fill); }
-    #followed-name { display:inline-flex; align-items:center; gap:9px; padding:0 14px 0 16px; font:600 11px var(--mono); letter-spacing:0; text-transform:none; }
-    #followed-name::before { content:""; width:9px; height:9px; background:currentColor; animation:pf-pulse 1.6s ease-in-out infinite; }
+    #followed:not([hidden]) { display:inline-flex; align-items:stretch; gap:0; padding:0; margin-right:4px; color:var(--on-fill); background:var(--run-fill); }
+    #followed-name { display:inline-flex; align-items:center; gap:8px; padding:0 10px 0 12px; font:600 11px var(--mono); }
+    #followed-name::before { content:""; width:7px; height:7px; background:currentColor; animation:pf-pulse 1.6s ease-in-out infinite; }
     @keyframes pf-pulse { 50% { opacity:.25; } }
     @media (prefers-reduced-motion:reduce) { #followed-name::before { animation:none; } }
-    #followed button { height:auto; padding:0 12px; border:0; border-left:1px solid #0003; color:var(--on-fill); background:transparent; }
+    #followed button { height:auto; padding:0 10px; border:0; border-left:1px solid #0003; color:var(--on-fill); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
     #followed button:hover { color:var(--run-fill); background:var(--on-fill); }
-    #finding-counts { gap:0; }
-    /* A count is an annunciator plate: lit in its status fill only when it
-       needs a look, outlined otherwise. */
-    .count { height:auto; padding:0 14px; border:0; border-left:1px solid var(--line); color:var(--ink); background:transparent; }
-    #finding-counts .count:first-child { border-left:0; }
-    .count.fail:not([data-count="0"]) { color:var(--on-fill); background:var(--fault-fill); }
-    .count.insufficient:not([data-count="0"]) { color:var(--on-fill); background:var(--warn-fill); }
-    .count:hover { color:var(--paper); background:var(--ink); }
-    #freshness { padding:0 14px; color:var(--ink); }
-    #freshness::before { content:""; width:8px; height:8px; margin-right:8px; box-shadow:inset 0 0 0 1.5px var(--muted); }
-    #freshness[data-state=ready]::before,#freshness[data-state=checking]::before { background:var(--ok); box-shadow:none; }
-    #freshness[data-state=building]::before { background:var(--run-fill); box-shadow:none; }
+    #freshness { margin-left:auto; }
+    #freshness[data-state=ready] .status-mark,#freshness[data-state=unknown] .status-mark { color:var(--ok); }
+    #freshness[data-state=building] { color:var(--ink-strong); }
+    #freshness[data-state=building] .status-mark,#freshness[data-state=checking] .status-mark { animation:pf-spin 1.2s linear infinite; }
+    @keyframes pf-spin { to { transform:rotate(360deg); } }
+    @media (prefers-reduced-motion:reduce) { #freshness .status-mark { animation:none !important; } }
     #freshness[data-state=failed] { color:var(--fault); }
-    #freshness[data-state=failed]::before { background:var(--fault-fill); box-shadow:none; }
-    /* The theme is one button, as in tesco and TestHub: a cell at the end
-       of the bar holding a sun while dark, a moon while light. */
-    #theme { margin-left:auto; display:inline-flex; align-items:center; justify-content:center; width:46px; height:auto; padding:0;
-      color:var(--ink); background:transparent; border:0; border-left:1px solid var(--line); }
-    #theme:hover { color:var(--ink); background:var(--hover); }
-    #theme svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    /* The theme is one button at the end of the bar: a sun while dark, a
+       moon while light. */
+    #theme { display:inline-flex; align-items:center; justify-content:center; width:32px; height:auto; padding:0;
+      color:var(--muted); background:transparent; border:0; }
+    #theme:hover { color:var(--ink-strong); background:var(--hover); }
+    #theme svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
     #theme .theme-moon { display:none; }
     :root[data-theme=light] #theme .theme-sun { display:none; }
     :root[data-theme=light] #theme .theme-moon { display:block; }
     /* The trace table floats above the drawing: registration marks say so. */
-    #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:48px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
+    #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
       padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:20; }
     #trace::backdrop { background:transparent; }
     .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 11.5px var(--mono); color:var(--ink-strong); }
@@ -154,6 +162,44 @@
       background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/14px 14px,var(--sheet); }
     #trace-drawing.panning { cursor:grabbing; }
     #trace-canvas { display:block; width:100%; height:100%; font-family:var(--mono); user-select:none; -webkit-user-select:none; --hairline:1px; }
+    /* Comments float above the drawing as the trace does: a list of what
+       was said, each by the thing it is about, and the sessions started
+       from them. The count in the bottom bar is lit while any is open. */
+    #comments { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:70vh;
+      padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:21; }
+    #comments[open] { display:flex; flex-direction:column; }
+    #comments-name { min-width:0; margin-right:auto; }
+    #comments-filter,#comments-close { height:26px; }
+    #comments-list { flex:1; min-height:0; overflow:auto; list-style:none; margin:0; padding:0; }
+    .comment { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:4px 10px; padding:10px 16px 10px 14px; border-bottom:1px solid var(--line); }
+    .comment[data-state=resolved] { opacity:.6; }
+    .comment-on { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 11.5px var(--mono); text-transform:none; letter-spacing:0; }
+    .comment-state { font:500 9.5px/20px var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:0 7px; border:1px solid var(--line); color:var(--muted); }
+    .comment[data-state=open] .comment-state { color:var(--warn); border-color:var(--warn); }
+    .comment[data-state=sent] .comment-state { color:var(--run); border-color:var(--run); }
+    .comment-text { grid-column:2 / -1; margin:0; font:12.5px/1.5 var(--sans); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink-strong); }
+    .comment-actions { grid-column:2 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+    .comment-action { height:24px; padding:0 8px; }
+    .comment-thread { margin-right:auto; font:500 10.5px var(--mono); color:var(--ink); }
+    .comment-empty { padding:16px; color:var(--muted); }
+    #comments-status { padding:8px 16px; border-top:1px solid var(--line); font:11px var(--mono); display:flex; flex-direction:column; gap:6px; }
+    #comments-status[hidden] { display:none; }
+    #comments-status a { color:var(--ink-strong); }
+    .comments-error { color:var(--fault); }
+    .comments-command { display:block; padding:6px 8px; background:var(--surface); user-select:all; overflow-wrap:anywhere; color:var(--ink-strong); }
+    .comments-foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; padding:8px 16px; border-top:1px solid var(--line); }
+    #composer-status { margin-right:auto; color:var(--fault); font:11px var(--mono); }
+    #comment-composer { width:min(560px,90vw); padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
+    #comment-composer::backdrop { background:#0009; }
+    #composer-head { gap:0; }
+    #composer-on { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; }
+    #composer-text { display:block; box-sizing:border-box; width:100%; min-height:120px; margin:0; padding:12px 16px; resize:vertical; border:0; color:var(--ink-strong); background:var(--surface);
+      font:12.5px/1.5 var(--sans); }
+    #composer-text:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
+    .comments-foot .primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
+    .comments-foot .primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+    .identity-actions button.icon { width:auto; min-width:26px; height:26px; padding:0 5px; gap:4px; font:600 11px var(--mono); }
+    .identity-comment:not([data-comments="0"]) { color:var(--warn); }
     aside { overflow:auto; }
     .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     /* A splitter: a grip on the seam, lit in lime on hover and drag. */
@@ -170,11 +216,14 @@
        attributes. The name is the pane's head, a head high, so its rule runs
        on from the toolbar's and the tree's. */
     #identity { flex:none; height:calc(var(--head) + 98px); padding:0 0 9px; border-bottom:1px solid var(--line); overflow:hidden; }
-    .identity-frame { float:right; height:24px; margin-top:calc((var(--head) - 24px) / 2); }
+    /* The name line is a row centred on one line: the name, its kind, and
+       the controls on it at the right end, each a picture of one size. */
+    .identity-name { display:flex; align-items:center; gap:12px; height:var(--head); padding:0 12px 0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
+      font:600 13px/1 var(--mono); color:var(--ink-strong); white-space:nowrap; }
+    .identity-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
     /* An assembly's kind, a small ruled tag beside its name. */
-    .identity-kind { display:inline-block; margin-left:12px; padding:0 7px; vertical-align:middle; line-height:20px; border:1px solid var(--line); font:500 9.5px/20px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
-    .identity-name { height:var(--head); line-height:var(--head); padding:0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
-      font:600 13px/var(--head) var(--mono); color:var(--ink-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .identity-kind { display:inline-flex; align-items:center; flex:none; height:22px; padding:0 7px; box-sizing:border-box; border:1px solid var(--line); font:500 9.5px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+    .identity-actions { display:flex; align-items:center; gap:2px; flex:none; margin-left:auto; }
     .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .identity-line[data-line=type] { font-size:13px; font-weight:600; color:var(--ink-strong); }
     .identity-line[data-line=parent] { font:11px/20px var(--mono); color:var(--muted); }
@@ -381,13 +430,53 @@
        inks are its own and say nothing about state. */
     :root { --code-keyword:#c792ea; --code-string:#a5d6a7; --code-number:#f2b36b; --code-call:#8fb8f0; --code-constant:#f2b36b; --code-comment:#8b9099; }
     :root[data-theme=light] { --code-keyword:#7b2d9c; --code-string:#2c6b2f; --code-number:#9a4f00; --code-call:#1a5fb4; --code-constant:#9a4f00; --code-comment:#5b6157; }
-    .source-head { gap:14px; font:500 10.5px var(--mono); letter-spacing:.06em; }
+    /* The head stays put over the lines it names, as a table's head does. */
+    .source-head { position:sticky; top:0; z-index:2; gap:14px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; }
     .source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
     .source-count { color:var(--muted); text-transform:uppercase; }
+    .source-status { color:var(--muted); text-transform:none; letter-spacing:0; margin-left:auto; }
     .source { padding:10px 0 20px; font:11.5px/1.6 var(--mono); color:var(--ink); }
-    .source-line { display:flex; min-height:20px; }
+    .source-line { position:relative; display:flex; min-height:20px; }
+    /* Commenting as on a pull request: a + waits beside a line's number
+       until the line is hovered; a comment, and the box one is written in,
+       sit under the lines they are about, in the column of the code. */
+    button.icon.source-add { position:absolute; left:6px; top:1px; z-index:1; width:18px; height:18px; opacity:0; color:var(--on-fill); background:var(--run-fill); touch-action:none; }
+    button.icon.source-add svg { width:12px; height:12px; stroke-width:2; }
+    .source-line:hover .source-add,.source-add:focus-visible { opacity:1; }
+    button.icon.source-add:hover { color:var(--on-fill); background:var(--run-fill); filter:brightness(1.1); }
+    .source-thread { padding:6px 20px 10px 56px; font:12.5px/1.5 var(--sans); }
+    .source-card { display:grid; gap:8px; max-width:760px; padding:10px 14px; border:1px solid var(--line); border-left:2px solid var(--warn); background:var(--surface); }
+    .source-thread[data-state=sent] .source-card { border-left-color:var(--run); }
+    .source-thread.writing .source-card { border-left-color:var(--run-fill); }
+    .source-thread-head { display:flex; align-items:center; gap:8px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .source-thread[data-state=open] .comment-state { color:var(--warn); border-color:var(--warn); }
+    .source-thread[data-state=sent] .comment-state { color:var(--run); border-color:var(--run); }
+    .source-write { display:block; box-sizing:border-box; width:100%; min-height:80px; margin:0; padding:8px 10px; resize:vertical; border:1px solid var(--line); color:var(--ink-strong); background:var(--paper); font:12.5px/1.5 var(--sans); }
+    .source-write:focus { outline:none; border-color:var(--run); }
+    .source-write-foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
+    .source-write-status { margin-right:auto; color:var(--muted); font:11px var(--mono); }
+    .comment-action.primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
+    .comment-action.primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
     .source-line:hover { background:var(--hover); }
     .source-number { flex:none; width:56px; padding-right:16px; text-align:right; color:var(--muted); opacity:.7; user-select:none; }
+    /* Lines picked to comment on, and lines a comment is about: an amber
+       bar at the number, as anything that needs a look is amber. */
+    .source-line.picked { background:var(--selection); }
+    .source-line.picked .source-number { color:var(--ink-strong); opacity:1; }
+    .source-line.commented .source-number { opacity:1; color:var(--warn); box-shadow:inset -2px 0 var(--warn); }
+    /* A line that makes an instance ends in its name, a link to it in the
+       drawing, set off to the right as a margin note. */
+    .source-writes { display:inline-flex; gap:8px; margin-left:24px; vertical-align:baseline; }
+    .source-instance { padding:0; line-height:inherit; font:500 10.5px var(--mono); color:var(--muted); text-transform:none; letter-spacing:0; }
+    .source-instance::before { content:"→ "; }
+    .source-instance:hover { color:var(--ink-strong); }
+    .source-more { font:500 10.5px var(--mono); color:var(--muted); }
+    /* With Ctrl (Cmd) held, a name that leads somewhere is a link. */
+    #report[data-following] .source-name:hover { cursor:pointer; text-decoration:underline; text-underline-offset:3px; color:var(--ink-strong); }
+    .source-head button.icon { width:26px; height:26px; }
+    .source-head .source-back { margin:0 -6px 0 -8px; }
+    .source-number.pickable { cursor:pointer; }
+    .source-number.pickable:hover { color:var(--ink-strong); opacity:1; }
     .source-line code { flex:1; min-width:0; padding-right:20px; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }
     .tok-keyword { color:var(--code-keyword); } .tok-string { color:var(--code-string); } .tok-number { color:var(--code-number); }
     .tok-call { color:var(--code-call); } .tok-constant { color:var(--code-constant); } .tok-comment { color:var(--code-comment); font-style:italic; }
@@ -1041,7 +1130,7 @@
       <div class="toolbar" data-region="toolbar">
         <span id="view-choices" class="view-tabs" role="group" aria-label="View"></span>
         <span id="domain-choices" class="switch" role="group" aria-label="Domain"></span>
-        <span id="frames" class="tools"><button id="collapse-all" class="icon" type="button" aria-label="Collapse all" title="Close every module drawn open on this sheet"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 8 6l4-3.5M4 13.5 8 10l4 3.5"/></svg></button><button id="expand-all" class="icon" type="button" aria-label="Expand all" title="Open every module on this sheet in place"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6 8 2.5 12 6M4 10l4 3.5 4-3.5"/></svg></button></span>
+        <span id="frames" class="tools"><button id="collapse-all" class="icon" type="button" aria-label="Collapse all" title="Close every module drawn open on this sheet"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 8 6l4-3.5M4 13.5 8 10l4 3.5"/></svg></button><button id="expand-all" class="icon" type="button" aria-label="Expand a level" title="Open the next level of modules on this sheet in place"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6 8 2.5 12 6M4 10l4 3.5 4-3.5"/></svg></button></span>
         <span id="zoom" class="tools"><button id="zoom-out" class="icon" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button><button id="zoom-in" class="icon" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button><button id="fit" class="icon" type="button" aria-label="Fit" title="Fit the sheet to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></span>
       </div>
       <div class="drawing" data-region="drawing">
@@ -1065,6 +1154,7 @@
   <footer class="bottom-bar" data-region="bottom" aria-label="State">
     <span id="followed" hidden><span id="followed-name"></span><button id="trace-open" type="button">Trace</button><button id="stop" type="button">Stop</button></span>
     <span id="finding-counts"><button id="count-fail" class="count fail" type="button"></button><button id="count-insufficient" class="count insufficient" type="button"></button></span>
+    <button id="comments-open" class="count" type="button" aria-controls="comments" hidden></button>
     <span id="freshness"></span>
     <button id="theme" type="button" class="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
   </footer>
@@ -1075,8 +1165,16 @@
   <div id="tree-preview" aria-hidden="true" hidden><div class="tree-preview-head"></div><div class="tree-preview-sheet"><svg id="tree-preview-canvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg></div></div>
   <dialog id="trace" aria-labelledby="trace-name" data-shows="table"><div class="trace-head"><span id="trace-name"></span>
     <span id="trace-shows" role="tablist" aria-label="Show the trace as"><button class="picture-tab" type="button" role="tab" data-shows="table">Table</button><button class="picture-tab" type="button" role="tab" data-shows="drawing">Drawing</button></span>
-    <button id="trace-fit" class="icon" type="button" aria-label="Fit" title="Fit the trace to the view" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button><button id="trace-close" type="button">Close</button></div>
+    <button id="trace-fit" class="icon" type="button" aria-label="Fit" title="Fit the trace to the view" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button><button id="trace-enter" class="icon" type="button" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5h6.5v11H7M2.5 8h7M7 5.5 9.5 8 7 10.5"/></svg></button><button id="trace-close" type="button">Close</button></div>
     <div id="trace-table"></div><div id="trace-drawing" hidden><svg id="trace-canvas" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet"></svg></div></dialog>
+  <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Comments</span>
+    <button id="comments-filter" type="button"></button><button id="comments-close" type="button">Close</button></div>
+    <ul id="comments-list"></ul>
+    <div id="comments-status" role="status" hidden></div>
+    <div class="comments-foot"><button id="comments-t3" type="button" hidden></button><button id="comments-copy" type="button"></button></div></dialog>
+  <dialog id="comment-composer" aria-labelledby="composer-head"><div class="trace-head" id="composer-head">Comment on&nbsp;<span id="composer-on"></span></div>
+    <textarea id="composer-text" rows="6" aria-label="Comment" placeholder="What should change, or what do you want to know?"></textarea>
+    <div class="comments-foot"><span id="composer-status" role="status"></span><button id="composer-cancel" type="button">Cancel</button><button id="composer-save" type="button">Save</button><button id="composer-start" class="primary" type="button" title="Save, and start a T3 Code thread on it (Ctrl+Enter)">Save and start in T3</button></div></dialog>
   <script type="application/json" id="design">__PF_DESIGN_JSON__</script>
   <script type="application/json" id="previous">__PF_PREVIOUS_JSON__</script>
   <script type="application/json" id="domains">__PF_DOMAINS_JSON__</script>
@@ -1097,6 +1195,7 @@ __PF_ELK_LICENSE__
   <script>__PF_SCENE_JS__</script>
   <script>__PF_BOM_JS__</script>
   <script>__PF_SOURCE_JS__</script>
+  <script>__PF_COMMENTS_JS__</script>
   <script>__PF_VALIDATION_JS__</script>
   <script>__PF_PRINT_JS__</script>
   <script>__PF_APP_JS__</script>
