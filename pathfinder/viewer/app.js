@@ -870,6 +870,26 @@
     $("trace-drawing").hidden = $("trace-fit").hidden = traceShows !== "drawing";
     if (traceShows === "table") $("trace-table").replaceChildren(PFInspector.traceTable(ctx, [...highlightPorts]));
     else drawTrace();
+    // What is selected on the trace opens in the main view: a module as
+    // itself, anything else as the module it stands in.
+    const target = traceModule(), button = $("trace-enter");
+    button.disabled = !target || target === scope;
+    const label = target ? `Open ${target} in the drawing` : "Select a part or a module on the trace to open it in the drawing";
+    button.setAttribute("aria-label", label); button.title = label;
+  }
+  function traceModule() {
+    if (selected.kind !== "instances") return null;
+    const record = merged.instances.get(selected.id);
+    if (!record) return null;
+    const openable = one => one?.kind === "module" && !PF.fromLibrary(one);
+    return openable(record) ? record.path : record.parent || null;
+  }
+  function openFromTrace() {
+    const target = traceModule(), part = selected.id;
+    if (!target || target === scope) return;
+    enter(target);
+    // A part stays selected in its module; a module opened is the sheet.
+    if (part !== target) select("instances", part);
   }
   // The trace as a drawing: only the hardware on it, each part with only
   // its pins on the trace, inside a frame for every module it stands in, so
@@ -904,6 +924,7 @@
   $("trace-open").addEventListener("click", () => { $("trace").show(); renderTrace(); });
   $("trace-close").addEventListener("click", () => $("trace").close());
   $("trace-fit").addEventListener("click", () => traceFraming.fit());
+  $("trace-enter").addEventListener("click", openFromTrace);
   for (const tab of $("trace-shows").children) tab.addEventListener("click", () => {
     traceShows = tab.dataset.shows;
     try { localStorage.setItem("pf-trace", traceShows); } catch (_) { /* Storage is optional. */ }

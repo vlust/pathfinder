@@ -542,6 +542,20 @@ test('the trace is also a drawing: only what is on it, in the modules it crosses
   await page.locator('#trace-canvas g[data-instance="plant/STATION/CAB-1/X11"] rect.box').dispatchEvent('click');await ready(page);
   assert.deepEqual(await state(page),{...before,selected:'plant/STATION/CAB-1/X11'});
   await page.waitForSelector('#trace-canvas g[data-instance="plant/STATION/CAB-1/X11"] rect.box.selected');
+  // What is selected on the trace opens in the main view: a part as the
+  // module it stands in, still selected, and the trace kept open.
+  const opens=page.locator('#trace-enter');
+  assert.equal(await opens.getAttribute('aria-label'),'Open plant/STATION/CAB-1 in the drawing');
+  await opens.click();await ready(page);
+  assert.deepEqual(await state(page),{...before,scope:'plant/STATION/CAB-1',selected:'plant/STATION/CAB-1/X11'});
+  assert(await page.locator('#trace').evaluate(dialog=>dialog.open),'the trace stays open');
+  assert.equal(await opens.isDisabled(),true,'its module is the one open');
+  // A module selected on the trace opens as itself.
+  await page.locator('#trace-canvas g[data-frame="plant/W-UMB-1"] rect.frame').first().dispatchEvent('click');await ready(page);
+  assert.equal((await state(page)).selected,'plant/W-UMB-1');
+  await opens.click();await ready(page);
+  assert.equal((await state(page)).scope,'plant/W-UMB-1');
+  await enter(page,'plant');
   // A wire clicked is followed alone, as its link in the table follows it.
   const wire='plant/STATION/CAB-1/connection:WC3';
   await page.locator(`#trace-canvas g[data-connections="${wire}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
