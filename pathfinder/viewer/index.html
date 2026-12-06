@@ -121,6 +121,11 @@
     .count.fail:not([data-count="0"]) { color:var(--on-fill); background:var(--fault-fill); }
     .count.insufficient:not([data-count="0"]) { color:var(--on-fill); background:var(--warn-fill); }
     .count:hover { color:var(--paper); background:var(--ink); }
+    #finding-counts .count { display:inline-flex; align-items:center; gap:6px; }
+    /* An outcome's mark: drawn in the ink of the word beside it. */
+    .outcome-mark { flex:none; width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+    .finding-outcome .outcome-mark { width:11px; height:11px; margin:0 5px 0 -1px; }
+    .validation-outcome .outcome-mark { margin-right:5px; vertical-align:-2px; }
     #freshness { padding:0 14px; color:var(--ink); }
     #freshness::before { content:""; width:8px; height:8px; margin-right:8px; box-shadow:inset 0 0 0 1.5px var(--muted); }
     #freshness[data-state=ready]::before,#freshness[data-state=checking]::before { background:var(--ok); box-shadow:none; }
@@ -192,7 +197,9 @@
     #composer-text:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
     .comments-foot .primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
     .comments-foot .primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
-    .identity-comment,.identity-source { float:right; height:24px; margin:calc((var(--head) - 24px) / 2) 0 0 8px; }
+    .identity-comment,.identity-source { float:right; height:24px; margin:calc((var(--head) - 24px) / 2) 0 0 4px; }
+    button.icon.identity-comment,button.icon.identity-source { width:auto; min-width:24px; height:24px; padding:0 4px; gap:4px; font:600 11px var(--mono); }
+    .identity-comment:not([data-comments="0"]) { color:var(--warn); }
     aside { overflow:auto; }
     .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     /* A splitter: a grip on the seam, lit in lime on hover and drag. */
@@ -442,7 +449,8 @@
     .source-more { font:500 10.5px var(--mono); color:var(--muted); }
     /* With Ctrl (Cmd) held, a name that leads somewhere is a link. */
     #report[data-following] .source-name:hover { cursor:pointer; text-decoration:underline; text-underline-offset:3px; color:var(--ink-strong); }
-    .source-head .source-back { margin-right:4px; }
+    .source-head button.icon { width:26px; height:26px; }
+    .source-head .source-back { margin:0 -6px 0 -8px; }
     .source-number.pickable { cursor:pointer; }
     .source-number.pickable:hover { color:var(--ink-strong); opacity:1; }
     .source-line code { flex:1; min-width:0; padding-right:20px; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }

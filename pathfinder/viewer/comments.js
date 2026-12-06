@@ -280,8 +280,9 @@ const PFComments = (() => {
     const head = $("identity").querySelector('[data-line="name"]');
     if (!served || !head) return;
     const on = anchor(), n = open().filter(one => key(one.on) === key(on)).length;
-    const control = button(n ? `Comment · ${n}` : "Comment", () => compose(anchor()), "identity-comment");
-    control.title = `Comment on ${label(on)} (C)`;
+    const said = n ? ` (${n} open)` : "";
+    const control = PFUI.icon("comment", `Comment on ${label(on)}${said} (C)`, () => compose(anchor()), "identity-comment",
+      n ? String(n) : undefined);
     control.dataset.comments = String(n);
     head.appendChild(control);
   }

@@ -721,8 +721,8 @@
     if (followed) $("followed-name").textContent = followedLabel() +
       (highlightSnapshot === "previous" ? " (previous build)" : "");
     const verdict = PF.verdict(PF.findings(current, scope));
-    $("count-fail").textContent = `${verdict.fail} failed`;
-    $("count-insufficient").textContent = `${verdict.insufficient} insufficient`;
+    $("count-fail").replaceChildren(PFUI.mark("fail"), `${verdict.fail} failed`);
+    $("count-insufficient").replaceChildren(PFUI.mark("insufficient"), `${verdict.insufficient} insufficient`);
     // A count is coloured only when it needs attention.
     $("count-fail").dataset.count = verdict.fail; $("count-insufficient").dataset.count = verdict.insufficient;
     // Whether what is shown is the latest build of the sheets, in words: a

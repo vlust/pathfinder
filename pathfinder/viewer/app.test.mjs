@@ -1818,8 +1818,7 @@ test('Alt-click on a line of Source opens it in the reader\'s editor, where pf w
     await page.goto(served.address+'/');await ready(page);
     await view(page,'source');
     await page.locator('.source-editor').waitFor();
-    assert.equal(await page.locator('.source-editor').textContent(),'Open in editor');
-    assert.equal(await page.locator('.source-editor').getAttribute('title'),'Open plant.star at line 1 in editor (Alt-click a line)');
+    assert.equal(await page.locator('.source-editor').getAttribute('aria-label'),'Open plant.star at line 1 in editor (Alt-click a line)');
     // Alt-click opens the line at the character clicked.
     await page.locator('.source-line[data-line="2"] .tok-string').click({modifiers:['Alt']});
     const [file,line,column]=await editor();
@@ -1866,7 +1865,7 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     await page.locator('#composer-text').fill('Is K1 rated for this?');
     await page.locator('#composer-save').click();
     await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='1 comment');
-    await page.waitForFunction(()=>document.querySelector('.identity-comment')?.textContent==='Comment · 1');
+    await page.waitForFunction(()=>document.querySelector('.identity-comment')?.textContent==='1');
     // In Source a click on a number picks a line, a shift-click the lines
     // up to it; C comments on them, and Ctrl+Enter saves and starts a thread.
     await view(page,'source');

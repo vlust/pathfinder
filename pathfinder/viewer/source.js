@@ -144,15 +144,14 @@ const PFSource = (() => {
     const state = ctx.reportState(), picked = state.lines;
     if (state.back.length) {
       const was = state.back.at(-1), label = (was.file && ctx.sources[was.file]?.file) || own.file;
-      const control = PFUI.button("Back", () => back(ctx), "report-action source-back");
-      control.title = `Back to ${label} (Alt+Left)`;
+      const control = PFUI.icon("back", `Back to ${label} (Alt+Left)`, () => back(ctx), "source-back");
       head.appendChild(control);
     }
     head.append(el("span", sheet.file, "source-file"), el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
     if (editor) {
       const line = picked?.from || 1;
-      const control = PFUI.button(`Open in ${editor.name}`, () => openInEditor(sheet.file, line, 1), "report-action source-editor");
-      control.title = `Open ${sheet.file} at line ${line} in ${editor.name} (Alt-click a line)`;
+      const control = PFUI.icon("editor", `Open ${sheet.file} at line ${line} in ${editor.name} (Alt-click a line)`,
+        () => openInEditor(sheet.file, line, 1), "source-editor");
       head.appendChild(control);
     }
     const commenting = typeof PFComments !== "undefined" && PFComments.available();
@@ -160,7 +159,7 @@ const PFSource = (() => {
       const span = picked.from === picked.to ? `line ${picked.from}` : `lines ${picked.from}-${picked.to}`;
       const comment = PFUI.button(`Comment on ${span}`, () => PFComments.compose(pickedOn(ctx)), "report-action source-comment");
       comment.title = `Comment on ${span} (C)`;
-      const clear = PFUI.button("Clear", () => { state.lines = null; ctx.redraw(); }, "report-action");
+      const clear = PFUI.icon("clear", "Clear the lines picked", () => { state.lines = null; ctx.redraw(); }, "source-clear");
       head.append(comment, clear);
     }
     head.appendChild(el("span", "", "source-status"));
@@ -277,8 +276,8 @@ const PFSource = (() => {
     const path = ctx.selected.kind === "instances" ? ctx.selected.id : ctx.selected.kind === "none" ? ctx.scope : null;
     const at = path && writtenAt(ctx, path);
     if (!head || !at) return;
-    const control = PFUI.button("Source", () => show(ctx, at, path), "identity-source");
-    control.title = `Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`;
+    const control = PFUI.icon("code", `Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`,
+      () => show(ctx, at, path), "identity-source");
     head.appendChild(control);
   }
   // The lines picked in the sheet open now, as what a comment is about.
