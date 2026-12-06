@@ -428,7 +428,8 @@
        inks are its own and say nothing about state. */
     :root { --code-keyword:#c792ea; --code-string:#a5d6a7; --code-number:#f2b36b; --code-call:#8fb8f0; --code-constant:#f2b36b; --code-comment:#8b9099; }
     :root[data-theme=light] { --code-keyword:#7b2d9c; --code-string:#2c6b2f; --code-number:#9a4f00; --code-call:#1a5fb4; --code-constant:#9a4f00; --code-comment:#5b6157; }
-    .source-head { gap:14px; font:500 10.5px var(--mono); letter-spacing:.06em; }
+    /* The head stays put over the lines it names, as a table's head does. */
+    .source-head { position:sticky; top:0; z-index:2; gap:14px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; }
     .source-file { color:var(--ink-strong); text-transform:none; letter-spacing:0; font-size:11.5px; }
     .source-count { color:var(--muted); text-transform:uppercase; }
     .source-status { color:var(--muted); text-transform:none; letter-spacing:0; margin-left:auto; }

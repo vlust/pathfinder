@@ -3849,6 +3849,10 @@ test('a name Ctrl-clicked in Source opens where it is defined, and Back returns'
   assert.equal(await file(),'lib/interfaces.star');
   assert.deepEqual(await picked(),[String(defined)]);
   assert(await inView(),'the definition is in view');
+  // Read far down a file, its head is still over it.
+  await page.locator('#report').evaluate(host=>host.scrollTo(0,host.scrollHeight));
+  const head=await page.locator('.source-head').boundingBox(), report=await page.locator('#report').boundingBox();
+  assert(Math.abs(head.y-report.y)<1,`the head stays at the top: ${head.y} ${report.y}`);
   assert.equal(await page.locator('.source-back').getAttribute('title'),'Back to plant.star (Alt+Left)');
   assert.equal(await page.locator('.source-instance').count(),0,'a file a name led to makes nothing here');
   // Alt+Left returns to where it was read, Back goes no further than that.
