@@ -743,7 +743,7 @@ test('the trunk of the vehicle harness carries four cables, each with its conduc
   assert.equal(await page.locator('#tab-panel .carries-count').textContent(),'4 cables · 18 conductors');
   // The section's sidebar holds no sentence: a name, its ends, its length,
   // the count line and the table.
-  assert.deepEqual(await page.locator('#identity').evaluate(node=>[...node.children].map(one=>one.textContent)),
+  assert.deepEqual(await identityLines(page),
     ['S4','Harness section','plant/VEHICLE/W-VEH-1','','B1 to B2 · 1800 mm']);
   assert.equal(await page.locator('#inspector p').count(),0);
   // The members are the build's, derived in pf-harness, not rebuilt here,
@@ -1088,6 +1088,9 @@ test('a wire, a core, a terminal on one node and a net in a table highlight it i
 // A net is named as read from the open sheet (CAB-1.analog.c1 from plant,
 // analog.c1 inside CAB-1), so a row is compared by the net it is on and
 // where it goes.
+// The identity's five lines as they read, without the controls in them.
+const identityLines=page=>page.locator('#identity').evaluate(node=>[...node.children].map(one=>{
+  const copy=one.cloneNode(true);copy.querySelectorAll('button').forEach(control=>control.remove());return copy.textContent;}));
 const sidebarWhole=page=>page.evaluate(()=>({
   // The control that opens a module in place is only where it is drawn on
   // the parent's sheet, so it is left out of what both sides show.
@@ -1116,7 +1119,8 @@ test('the identity has five unlabelled lines at the same place for every kind of
   const {page,errors}=await open('methalox');
   const lines=()=>page.locator('#identity > *').evaluateAll(nodes=>nodes.map(one=>{
     const box=one.getBoundingClientRect();
-    return [one.dataset.line,Math.round(box.top),Math.round(box.height),one.textContent];
+    const copy=one.cloneNode(true);copy.querySelectorAll('button').forEach(control=>control.remove());
+    return [one.dataset.line,Math.round(box.top),Math.round(box.height),copy.textContent];
   }));
   const seen=[];
   const record=async what=>{
@@ -2476,7 +2480,7 @@ test('a loom is another drawing of the same harness, not a second set of objects
   assert.equal(await selectedPath(page),'plant/SPLIT-HARNESS/X1');
   // A section states its own length, and carries what the build says.
   await page.locator('#canvas g[data-section="S1"] path.route-hit').dispatchEvent('click');await ready(page);
-  assert.deepEqual(await page.locator('#identity').evaluate(node=>[...node.children].map(one=>one.textContent)),
+  assert.deepEqual(await identityLines(page),
     ['S1','Harness section','plant/SPLIT-HARNESS','Trunk','Controller end to Breakout · 600 mm']);
   const members=await page.locator('#tab-panel table.carries tr[data-member]').evaluateAll(rows=>rows.map(row=>row.cells[0].textContent.split(' · ')[0]));
   assert.deepEqual(members,['W1','W4','W5','W6'],'loose conductors, in natural order');
@@ -2864,7 +2868,7 @@ test('the vehicle harness shows its connectors on the loom and their pinouts in 
 test('a cable states its cut, and its conductors the runs they take',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/VEHICLE/W-VEH-1/W1');
-  assert.deepEqual(await page.locator('#identity').evaluate(node=>[...node.children].map(one=>one.textContent)),
+  assert.deepEqual(await identityLines(page),
     ['W1','Cable · M27500-22SB2T23','plant/VEHICLE/W-VEH-1','2 conductors, screened, XL-ETFE jacket','2600 mm']);
   await searchFor(page,'W1/1','connections','plant/VEHICLE/W-VEH-1/connection:W1.1');
   assert.deepEqual(await page.locator('#tab-panel .connection-facts [data-section]').evaluateAll(links=>links.map(one=>one.dataset.section)),
@@ -3275,7 +3279,7 @@ test('in the harness Schematic each cable is one box its conductors pass through
   await page.locator(`#canvas g[data-instance="cable:${H}/W1"] rect.box`).dispatchEvent('click');await ready(page);
   assert.equal(await selectedPath(page),`${H}/W1`);
   assert.equal((await sidebar(page)).selection,'cable');
-  const identity=await page.locator('#identity').innerText();
+  const identity=(await identityLines(page)).join('\n');
   assert.match(identity,/^W1\nCable · M27500-22SB2T23\n/);
   // The margin above its rows is the cable's own, to click.
   const margin=await page.evaluate(H=>{
@@ -3750,6 +3754,38 @@ test('Source shows the open module\'s sheet as written, numbered, and follows th
   assert.equal(await page.locator('#canvas').getAttribute('data-file'),'station/cabinet.star');
   // Words, strings and comments are told apart.
   for (const kind of ['keyword','string','comment']) assert(await page.locator(`#report .tok-${kind}`).count()>0,kind);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// A part and the lines that make it are one click apart, both ways.
+test('a part opens its sheet at the lines that make it, and those lines name it',async()=>{
+  const {page,errors}=await open('methalox');
+  const at=()=>page.evaluate(()=>{const c=document.getElementById('canvas');return [c.dataset.view,c.dataset.scope,c.dataset.selected];});
+  const picked=()=>page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line));
+  const written=readFileSync(join(root,'examples/methalox/station/cabinet.star'),'utf8').split('\n');
+  const first=written.findIndex(line=>line.includes('("G1"'))+1;
+  await pick(page,'plant/STATION/CAB-1/G1');
+  assert.equal(await page.locator('.identity-source').getAttribute('title'),`Where it is written: station/cabinet.star:${first} (Ctrl-click it in a drawing)`);
+  await page.locator('.identity-source').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='source');
+  assert.deepEqual(await at(),['source','plant/STATION/CAB-1','plant/STATION/CAB-1/G1'],'its module\'s sheet, the part still selected');
+  assert.equal((await picked())[0],String(first));
+  const box=await page.locator('.source-line.picked').first().boundingBox(), host=await page.locator('#report').boundingBox();
+  assert(box.y>=host.y && box.y+box.height<=host.y+host.height,'the lines are in view');
+  // The line ends in the name of what it makes, which shows it in the drawing.
+  assert.equal(await page.locator(`.source-line[data-line="${first}"] .source-instance`).textContent(),'G1');
+  await page.locator('.source-instance[data-instance="plant/STATION/CAB-1/F1"]').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='schematic');
+  assert.deepEqual(await at(),['schematic','plant/STATION/CAB-1','plant/STATION/CAB-1/F1']);
+  // Ctrl-click on a part where it is drawn is the same as its Source button.
+  await page.locator('#canvas g[data-instance="plant/STATION/CAB-1/G1"] rect').first().click({modifiers:['Control'],force:true});
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='source');
+  assert.deepEqual(await at(),['source','plant/STATION/CAB-1','plant/STATION/CAB-1/G1']);
+  assert.equal((await picked())[0],String(first));
+  // Without Ctrl, a click on a part selects it, as it always has.
+  await view(page,'schematic');
+  await page.locator('#canvas g[data-instance="plant/STATION/CAB-1/F1"] rect').first().click();await ready(page);
+  assert.deepEqual(await at(),['schematic','plant/STATION/CAB-1','plant/STATION/CAB-1/F1'],'a plain click still selects');
   assert.deepEqual(errors,[]);await page.close();
 });
 

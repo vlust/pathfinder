@@ -5,6 +5,11 @@
  * for the scope, numbered by line, so what the drawing shows can be read
  * against what was written. It is a reading view: nothing here edits a file.
  *
+ * The two are linked both ways. The build keeps which lines of a sheet make
+ * each instance: a line that makes one ends in its name, which shows it in
+ * the drawing, and a part selected, or Ctrl-clicked anywhere it is drawn,
+ * opens its sheet here at those lines.
+ *
  * Where `pf watch` keeps comments, a click on a line's number picks it and a
  * shift-click picks the lines up to it, to comment on; the lines a comment
  * is about are marked, and the comment is read on hovering its number.
@@ -73,6 +78,9 @@ const PFSource = (() => {
       head.append(comment, clear);
     }
     host.appendChild(head);
+    // The instances each line starts to make, by the line they start on.
+    const writes = new Map();
+    for (const one of sheet.writes || []) writes.set(one.from, [...(writes.get(one.from) || []), one.name]);
     // Each line a comment is about, and what is said about it.
     const said = new Map();
     for (const comment of commenting ? PFComments.onLines(sheet.file) : [])
@@ -96,6 +104,20 @@ const PFSource = (() => {
       const read = tokens(text, open); open = read.open;
       for (const run of read.runs) body.appendChild(run.kind === "space" || run.kind === "punctuation" || run.kind === "name"
         ? document.createTextNode(run.text) : el("span", run.text, `tok-${run.kind}`));
+      const made = writes.get(n + 1) || [];
+      if (made.length) {
+        // A loop makes several on one line: the first few are named, and
+        // the count says how many more.
+        const names = el("span", undefined, "source-writes");
+        for (const name of made.slice(0, 4)) {
+          const path = `${ctx.scope}/${name}`;
+          const link = PFUI.button(name, () => showInDrawing(ctx, path), "link source-instance");
+          link.dataset.instance = path; link.title = `Show ${name} in the drawing`;
+          names.appendChild(link);
+        }
+        if (made.length > 4) names.appendChild(el("span", `+${made.length - 4}`, "source-more"));
+        body.appendChild(names);
+      }
       row.append(number, body);
       code.appendChild(row);
     });
@@ -108,11 +130,47 @@ const PFSource = (() => {
     }
     ctx.finish(ticket, {provider: "source", availability: "ready", file: sheet.file, lines: String(lines.length)});
   }
+  // Where an instance is written: the lines of the sheet of the module it
+  // is in that make it.
+  function writtenAt(ctx, path) {
+    const record = ctx.merged.instances.get(path);
+    if (!record?.parent) return null;
+    const sheet = sheetOf(ctx, record.parent), name = path.slice(record.parent.length + 1);
+    const at = sheet?.writes?.find(one => one.name === name);
+    return at ? {scope: record.parent, file: sheet.file, from: at.from, to: at.to} : null;
+  }
+  // Open the sheet of the module at `at.scope` here, its lines picked and in
+  // view, and `path` still selected where one is given.
+  function show(ctx, at, path = null) {
+    if (at.scope !== ctx.scope) ctx.enter(at.scope);
+    // Selected first: the sheet is drawn once more, last, to bring the lines
+    // into view, and no redraw after it puts back where it was scrolled.
+    if (path) ctx.select("instances", path);
+    Object.assign(ctx.reportState(at.scope, "source"), {lines: {from: at.from, to: at.to, anchor: at.from}, reveal: true});
+    if (ctx.view !== "source") ctx.setView("source"); else ctx.redraw();
+  }
+  // Back to the drawing last shown, with the instance selected.
+  function showInDrawing(ctx, path) {
+    ctx.setView(ctx.lastDrawing);
+    ctx.pick("instances", path);
+  }
+  // The sidebar's head offers the lines the instance it shows is written
+  // on: the one selected, or with nothing selected the open module, which
+  // looks the same from inside as selected from its parent.
+  function identity(ctx) {
+    const head = document.querySelector('#identity [data-line="name"]');
+    const path = ctx.selected.kind === "instances" ? ctx.selected.id : ctx.selected.kind === "none" ? ctx.scope : null;
+    const at = path && writtenAt(ctx, path);
+    if (!head || !at) return;
+    const control = PFUI.button("Source", () => show(ctx, at, path), "identity-source");
+    control.title = `Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`;
+    head.appendChild(control);
+  }
   // The lines picked in the sheet open now, as what a comment is about.
   function pickedOn(ctx) {
     const sheet = sheetOf(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
     return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
   }
-  return {render, available, tokens, picked: pickedOn};
+  return {render, available, tokens, picked: pickedOn, writtenAt, show, identity};
 })();
 if (typeof module !== "undefined") module.exports = PFSource;

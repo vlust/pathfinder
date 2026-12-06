@@ -126,9 +126,7 @@ const PFComments = (() => {
       if (on.scope !== ctx.scope) ctx.enter(on.scope);
       ctx.setView("layout");
     } else if (on.kind === "lines") {
-      if (on.scope !== ctx.scope) ctx.enter(on.scope);
-      Object.assign(ctx.reportState(on.scope, "source"), {lines: {from: on.from, to: on.to, anchor: on.from}, reveal: true});
-      if (ctx.view === "source") ctx.redraw(); else ctx.setView("source");
+      PFSource.show(ctx, on);
     }
   }
   // The comments on lines of a sheet, for Source to mark.

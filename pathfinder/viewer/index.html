@@ -192,7 +192,7 @@
     #composer-text:focus { outline:none; box-shadow:inset 4px 0 var(--run); }
     .comments-foot .primary { color:var(--on-fill); background:var(--run-fill); border-color:var(--run-fill); }
     .comments-foot .primary:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
-    .identity-comment { float:right; height:24px; margin:calc((var(--head) - 24px) / 2) 0 0 8px; }
+    .identity-comment,.identity-source { float:right; height:24px; margin:calc((var(--head) - 24px) / 2) 0 0 8px; }
     aside { overflow:auto; }
     .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
     /* A splitter: a grip on the seam, lit in lime on hover and drag. */
@@ -432,6 +432,13 @@
     .source-line.picked { background:var(--selection); }
     .source-line.picked .source-number { color:var(--ink-strong); opacity:1; }
     .source-line.commented .source-number { opacity:1; color:var(--warn); box-shadow:inset -2px 0 var(--warn); }
+    /* A line that makes an instance ends in its name, a link to it in the
+       drawing, set off to the right as a margin note. */
+    .source-writes { display:inline-flex; gap:8px; margin-left:24px; vertical-align:baseline; }
+    .source-instance { padding:0; line-height:inherit; font:500 10.5px var(--mono); color:var(--muted); text-transform:none; letter-spacing:0; }
+    .source-instance::before { content:"→ "; }
+    .source-instance:hover { color:var(--ink-strong); }
+    .source-more { font:500 10.5px var(--mono); color:var(--muted); }
     .source-number.pickable { cursor:pointer; }
     .source-number.pickable:hover { color:var(--ink-strong); opacity:1; }
     .source-line code { flex:1; min-width:0; padding-right:20px; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }

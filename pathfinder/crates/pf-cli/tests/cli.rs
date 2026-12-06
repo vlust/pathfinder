@@ -940,6 +940,46 @@ fn a_t3_thread_in_a_worktree_starts_from_the_branch_checked_out() {
 }
 
 #[test]
+fn each_sheet_names_the_lines_that_make_each_of_its_instances() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    fs::write(
+        project.0.join("plant.star"),
+        "Child = Module(\"child.star\")\n\ndef pair(name):\n    Component(name)\n\nComponent(\n    \"K1\",\n)\n_ = [pair(\"X%d\" % n) for n in range(2)]\nChild(name = \"C\")\nChild(name = \"D\")\n",
+    )
+    .unwrap();
+    fs::write(project.0.join("child.star"), "\nComponent(\"R1\")\n").unwrap();
+    let output = project.0.join("out");
+    let built = cli(
+        &["build", "-o", output.to_str().unwrap()],
+        &project.0.join("plant.star"),
+    );
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let sources = read(&output.join("sources.json"));
+    // A statement is named by its lines, and a helper's instance by the
+    // line that called it: that is the line the sheet's reader wrote.
+    assert_eq!(
+        sources["plant.star"]["writes"],
+        json!([
+            {"from": 6, "to": 8, "name": "K1"},
+            {"from": 9, "to": 9, "name": "X0"},
+            {"from": 9, "to": 9, "name": "X1"},
+            {"from": 10, "to": 10, "name": "C"},
+            {"from": 11, "to": 11, "name": "D"},
+        ])
+    );
+    // Two modules of one type hold the same names, written once.
+    assert_eq!(
+        sources["child.star"]["writes"],
+        json!([{"from": 2, "to": 2, "name": "R1"}])
+    );
+}
+
+#[test]
 fn watch_without_serving_still_rebuilds() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();

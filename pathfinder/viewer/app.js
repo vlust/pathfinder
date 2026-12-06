@@ -470,10 +470,26 @@
   // this way, and carries the row's node with it: that node is
   // highlighted, so its row is marked in the table the selection opens.
   function select(kind, id, net = null) {
+    if (toSource(kind, id)) return;
     if (kind === "connections" && isWire(snapshotFor(kind, id), id)) follow(snapshotFor(kind, id), kind, id);
     else if (net) nodeHighlight(snapshotFor("nets", net), [net]);
     selected = {kind, id};
     renderDetail(); renderCanvas();
+  }
+  // Ctrl-click (Cmd-click on a Mac) on an instance, wherever it is drawn or
+  // named, goes to where it is written, as an editor goes to a definition.
+  // The click is any that selects; what it held is read as it happens.
+  let modified = false;
+  document.addEventListener("click", event => {
+    modified = event.ctrlKey || event.metaKey;
+    setTimeout(() => { modified = false; });
+  }, true);
+  function toSource(kind, id) {
+    if (!modified || kind !== "instances") return false;
+    const at = PFSource.writtenAt(ctx, id);
+    if (!at) return false;
+    modified = false; PFSource.show(ctx, at, id);
+    return true;
   }
   // The one node a thing is on, as the nets to highlight: a net's, a
   // connection's, or a component's whose every port is on one. Anything on
@@ -490,6 +506,7 @@
   // its node when it is on exactly one. On several, the highlight is
   // left as it was: the reader picks one from the Connections table.
   function pick(kind, id) {
+    if (toSource(kind, id)) return;
     const followsIt = follow(snapshotFor(kind, id), kind, id);
     selected = {kind, id};
     renderDetail(); if (followsIt) PFInspector.refreshHighlight(ctx); renderCanvas();
@@ -597,7 +614,7 @@
     stage.scrollLeft += box.left + box.width / 2 - (view.left + stage.clientWidth / 2);
     stage.scrollTop += box.top + box.height / 2 - (view.top + stage.clientHeight / 2);
   }
-  function renderDetail() { PFInspector.render(ctx); PFComments.identity(); }
+  function renderDetail() { PFInspector.render(ctx); PFSource.identity(ctx); PFComments.identity(); }
   function applyZoom() {
     if (!lastLayout) return;
     const canvas = $("canvas");

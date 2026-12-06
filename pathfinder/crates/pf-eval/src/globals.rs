@@ -121,6 +121,21 @@ pub(crate) fn sheet_line(eval: &Evaluator) -> String {
         .map_or_else(|| location(eval), ToString::to_string)
 }
 
+/// The lines of the sheet a statement is written on, as `sheet_line` finds
+/// them: the outermost frame of the module being evaluated.
+pub(crate) fn sheet_lines(eval: &Evaluator) -> Option<crate::Written> {
+    let stack = eval.call_stack();
+    let span = (stack.frames.iter())
+        .find_map(|frame| frame.location.clone())
+        .or_else(|| eval.call_stack_top_location())?;
+    let lines = span.resolve_span();
+    Some(crate::Written {
+        file: absolute(std::path::Path::new(span.filename())),
+        from: lines.begin.line as u32 + 1,
+        to: lines.end.line as u32 + 1,
+    })
+}
+
 /// The file a call was written in, and the line: the innermost frame of the
 /// call stack outside the standard library, so a std helper that takes a
 /// path on behalf of its caller resolves it where the caller wrote it.
@@ -946,6 +961,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             attributes,
             aspects,
         })?;
+        if let Some(lines) = sheet_lines(eval) {
+            state.written.insert(built.path.clone(), lines);
+        }
         for (port, items) in &given {
             let (id, _) = &built.ports[port];
             match chosen.get(port) {

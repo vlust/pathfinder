@@ -123,12 +123,26 @@ pub struct Built {
     pub commit: Option<Commit>,
 }
 
-/// One sheet as it was read: its file, from the project's folder, and its
-/// text.
+/// One sheet as it was read: its file, from the project's folder, its
+/// text, and the instances it writes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sheet {
     pub file: String,
     pub text: String,
+    /// Each instance a statement of this sheet makes, by its name in the
+    /// module the sheet defines, in the order of its lines. A module of this
+    /// type, wherever it is used, holds an instance of each name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub writes: Vec<Writes>,
+}
+
+/// An instance a sheet writes: its name in the module, and the first and
+/// last line of the statement that makes it, counted from 1.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Writes {
+    pub from: u32,
+    pub to: u32,
+    pub name: String,
 }
 
 /// The commit of the repository a project's sheets are in, and whether
@@ -644,15 +658,34 @@ pub fn load(
         let project = project
             .canonicalize()
             .unwrap_or_else(|_| project.to_owned());
+        let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_owned());
         for (ty, file) in evaluated
             .sheets
             .iter()
             .filter(|(ty, _)| !ty.starts_with('@'))
         {
             let text = std::fs::read_to_string(file)?;
+            let sheet = canonical(file);
+            // What a module of this type holds that its own sheet wrote,
+            // rather than a library's function it called.
+            let mut writes: Vec<Writes> = (evaluated.written.iter())
+                .filter_map(|(path, written)| {
+                    let parent = evaluated.instance(path)?.parent.as_deref()?;
+                    let name = path.strip_prefix(parent)?.strip_prefix('/')?;
+                    (evaluated.instance(parent)?.ty.as_deref() == Some(ty.as_str())
+                        && canonical(&written.file) == sheet)
+                        .then(|| Writes {
+                            from: written.from,
+                            to: written.to,
+                            name: name.to_owned(),
+                        })
+                })
+                .collect();
+            writes.sort();
+            writes.dedup();
             let shown = file.strip_prefix(&project).unwrap_or(file);
             let file = shown.to_string_lossy().into_owned();
-            sources.insert(ty.clone(), Sheet { file, text });
+            sources.insert(ty.clone(), Sheet { file, text, writes });
         }
         (evaluated.design, evaluated.diagnostics, layouts)
     };
