@@ -724,7 +724,8 @@ fn send(
 
 /// `pf watch` of a one-part project with `args`, with a stand-in for T3
 /// Code's CLI on its path: it records how it was called and the prompt it
-/// read, and prints a launched thread as `t3 thread start --json` does.
+/// read, and prints a launched thread as `t3 thread start --json` does,
+/// with no link, and a thread with its link as `t3 thread show --json` does.
 fn watch_with_t3(project: &Path, args: &[&str]) -> (Watcher, String) {
     use std::os::unix::fs::PermissionsExt;
     let bin = project.join("bin");
@@ -733,7 +734,7 @@ fn watch_with_t3(project: &Path, args: &[&str]) -> (Watcher, String) {
     fs::write(
         &t3,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}.args'\ncat > '{log}.prompt'\nprintf '{{\"threadId\":\"thread-1\",\"link\":\"https://t3.example/thread-1\"}}\\n'\n",
+            "#!/bin/sh\nif [ \"$2\" = show ]; then printf '{{\"thread\":{{\"threadId\":\"thread-1\",\"link\":\"https://t3.example/thread-1\"}}}}\\n'; exit; fi\nprintf '%s\\n' \"$@\" > '{log}.args'\ncat > '{log}.prompt'\nprintf '{{\"threadId\":\"thread-1\"}}\\n'\n",
             log = project.join("t3").display()
         ),
     )

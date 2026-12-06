@@ -1785,8 +1785,8 @@ test('served preview refreshes while retaining scope, retries failures, and neve
 // called, as the real one would be on a reader's machine.
 async function watching(dir,...args) {
   const bin=join(dir,'bin');mkdirSync(bin,{recursive:true});
-  writeFileSync(join(bin,'t3'),`#!/bin/sh\nprintf '%s\\n' "$@" > '${join(dir,'t3.args')}'\ncat > '${join(dir,'t3.prompt')}'\n`+
-    `printf '{"threadId":"thread-1","link":"https://t3.example/thread-1"}\\n'\n`);
+  writeFileSync(join(bin,'t3'),`#!/bin/sh\nif [ "$2" = show ]; then printf '{"thread":{"threadId":"thread-1","link":"https://t3.example/thread-1"}}\\n'; exit; fi\n`+
+    `printf '%s\\n' "$@" > '${join(dir,'t3.args')}'\ncat > '${join(dir,'t3.prompt')}'\nprintf '{"threadId":"thread-1"}\\n'\n`);
   chmodSync(join(bin,'t3'),0o755);
   const child=spawn(pf,['watch',join(dir,'plant.star'),'-o',join(dir,'out'),'--serve','127.0.0.1:0',...args],
     {env:{...process.env,PATH:`${bin}:${process.env.PATH}`},stdio:['ignore','ignore','pipe']});

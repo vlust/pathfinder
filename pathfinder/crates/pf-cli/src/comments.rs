@@ -522,7 +522,18 @@ impl Store {
         let thread = launched["threadId"]
             .as_str()
             .ok_or_else(|| Refused::new(502, "t3 thread start printed no thread id"))?;
-        let link = launched["link"].as_str().map(str::to_owned);
+        // A thread just launched is not yet given its link; the thread as
+        // shown is. Without one the comment still names its thread.
+        let link = launched["link"].as_str().map(str::to_owned).or_else(|| {
+            let shown = Command::new("t3")
+                .args(["thread", "show", "--json", "--messages", "0", thread])
+                .current_dir(&self.project)
+                .stdin(Stdio::null())
+                .output()
+                .ok()?;
+            let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).ok()?;
+            shown["thread"]["link"].as_str().map(str::to_owned)
+        });
         Ok((thread.to_owned(), link))
     }
 }
