@@ -1,4 +1,4 @@
-- diff viewer - seeing changes happening live in the design - compared to commited state
+- diff viewer - seeing changes happening live in the design - compared to commited state - also git navigator, list of commits and branches
 - interactive commenting feature. comment on components connections etc. then send of to a claude code/t3 code session etc
 - real server deployment - sim environment, interactive commenting, start building, ... a full design workspace from one server start
 - better library integrations - better layout sources, pipelines, 3d models datasheets etc
