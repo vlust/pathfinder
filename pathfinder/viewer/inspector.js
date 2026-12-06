@@ -176,8 +176,15 @@ const PFInspector = (() => {
     }
     const domains = PF.DOMAINS.filter(domain => ports.some(port => port.domain === domain));
     if (domains.length < 2) return null;
-    const view = PF.views(idx, record.path).find(one => !one.missing) || null;
-    return domains.map(domain => ({id: domain, label: domainLabel(domain), domain, view,
+    // A view whose regions reach ports draws the face of their domain and
+    // no other: a transmitter's connector is its electrical face, and its
+    // fluidic face stays empty until a view of its process side exists. A
+    // view with no regions is of the whole part, on each face.
+    const drawn = PF.views(idx, record.path).filter(one => !one.missing);
+    const reaches = (view, domain) => !(view.regions || []).length ||
+      view.regions.some(region => ports.some(port => port.name === region.port && port.domain === domain));
+    return domains.map(domain => ({id: domain, label: domainLabel(domain), domain,
+      view: drawn.find(view => reaches(view, domain)) || null,
       ports: ports.filter(port => port.domain === domain)}));
   }
   // The face of a part shown now: the reader's choice, else the first.

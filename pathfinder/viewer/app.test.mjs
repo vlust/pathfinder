@@ -611,6 +611,19 @@ test('a node highlighted in the drawing marks the selected component\'s rows on 
   assert.deepEqual(errors,[]);await page.close();
 });
 
+test('a view is drawn on the face of the ports it reaches: a transmitter\'s connector is not its fluidic face',async()=>{
+  const {page,errors}=await open('methalox');
+  await pick(page,'plant/VEHICLE/PT-201');
+  const face=name=>page.locator(`#picture-tabs [data-face="${name}"]`);
+  assert.equal(await face('electrical').getAttribute('aria-selected'),'true');
+  assert.equal(await page.locator('#preview-canvas .pin-region').count(),6,'the receptacle, a region per contact');
+  await face('fluidic').click();await ready(page);
+  assert.equal(await face('fluidic').getAttribute('aria-selected'),'true');
+  assert.equal(await page.locator('#preview-canvas').count(),0,'no drawing of its process side yet');
+  assert.equal(await page.locator('#picture').evaluate(zone=>!zone.hidden&&zone.classList.contains('empty')),true);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a pin in the picture of a terminal highlights its node and marks its row',async()=>{
   const {page,errors}=await open('methalox');
   await pick(page,'plant/STATION/CAB-1/K5');

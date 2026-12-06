@@ -15,7 +15,15 @@ def _n(value):
     rounded = float(int(value * 100 + (0.5 if value >= 0 else -0.5))) / 100.0
     return str(int(rounded)) if rounded == float(int(rounded)) else str(rounded)
 
+def _round(value):
+    return float(_n(value))
+
 def _circle(cx, cy, r):
+    """A circle as two half arcs. The centre and the radius are rounded
+    before the ends are placed, so the ends are a diameter apart: ends
+    rounded on their own sit nearer than 2r, and two large arcs over that
+    chord each pass a half circle and cross, a contact drawn as two rings."""
+    cx, cy, r = _round(cx), _round(cy), _round(r)
     return "M %s %s A %s %s 0 1 0 %s %s A %s %s 0 1 0 %s %s" % (
         _n(cx - r), _n(cy), _n(r), _n(r), _n(cx + r), _n(cy),
         _n(r), _n(r), _n(cx - r), _n(cy))
@@ -287,6 +295,7 @@ def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None,
 
 def _hole(cx, cy, r):
     """A circle wound the other way from `_circle`: a hole in a filled shape."""
+    cx, cy, r = _round(cx), _round(cy), _round(r)
     return "M %s %s A %s %s 0 1 1 %s %s A %s %s 0 1 1 %s %s Z" % (
         _n(cx - r), _n(cy), _n(r), _n(r), _n(cx + r), _n(cy),
         _n(r), _n(r), _n(cx - r), _n(cy))

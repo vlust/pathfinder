@@ -320,6 +320,45 @@ Presentation(kind = "skid", symbol = Box(**{"in": "feed"}))
     }
 }
 
+#[test]
+fn an_insert_draws_each_cavity_as_one_circle_where_its_region_is() {
+    // MIL-STD-1560C 9-35: its contact circles have a radius, 0.8664 mm,
+    // that rounds up, so ends rounded on their own sit nearer than a
+    // diameter and each contact was drawn as two crossing rings.
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/representations.star", "insert_faces")
+faces = insert_faces("test.insert", [("1", 1.14, 1.98), ("2", 1.98, -1.14), ("3", 0.0, -2.29),
+    ("4", -1.98, -1.14), ("5", -1.14, 1.98), ("6", 0.0, 0.0)])
+Insert = ComponentType("test.Insert", pins = ["1", "2", "3", "4", "5", "6"], representations = faces)
+Insert("X1")
+"#,
+    );
+    let view = &graph.types["test.Insert"]["representations"]["test.insert.mating-face"];
+    let regions = view["regions"].as_array().unwrap();
+    let draw = view["draw"].as_array().unwrap();
+    assert_eq!(draw.len(), 1 + regions.len());
+    for (stroke, region) in draw[1..].iter().zip(regions) {
+        let d = stroke["d"].as_str().unwrap();
+        let numbers: Vec<f64> = (d.split_whitespace())
+            .filter_map(|word| word.parse().ok())
+            .collect();
+        // M x0 y A r r 0 1 0 x1 y A r r 0 1 0 x0 y
+        let (x0, y, r, x1) = (numbers[0], numbers[1], numbers[2], numbers[7]);
+        assert!(
+            (x1 - x0 - 2.0 * r).abs() < 1e-9,
+            "{d}: its ends are not a diameter apart"
+        );
+        let near = |a: f64, b: &serde_json::Value| (a - b.as_f64().unwrap()).abs() < 0.01;
+        assert!(
+            near((x0 + x1) / 2.0, &region["cx"]) && near(y, &region["cy"]) && near(r, &region["r"]),
+            "{d} is not where region {} is",
+            region["id"]
+        );
+    }
+}
+
 const FIELD: &str = r#"
 load("@pf/generics.star", "Connector")
 Field = interface(loop_p = Net, loop_n = Net, rtd_p = Net)
