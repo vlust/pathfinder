@@ -101,48 +101,51 @@
     .workspace { display:grid; grid-template-columns:minmax(320px,1fr) var(--sidebar-width,360px); gap:1px; flex:1; min-height:0; background:var(--line); }
     .workspace > * { background:var(--paper); }
     .drawing { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
-    /* The bottom bar is the status line: a row of cells on one line, each
-       ruled off from the next, the way tesco's header carries its facts. */
-    .bottom-bar { display:flex; align-items:stretch; gap:0; height:36px; flex:none; padding:0; margin-top:1px; background:var(--paper); font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
-    .bottom-bar > * { display:inline-flex; align-items:center; border-right:1px solid var(--line); }
+    /* The bottom bar is the status line, as an editor's is: a quiet row of
+       small items, each a mark and a number or a word. What wants a look
+       is lit in its own ink; what does not is greyed. Findings and comments
+       sit at the left, the build's freshness and the theme at the right. */
+    .bottom-bar { display:flex; align-items:stretch; gap:0; height:28px; flex:none; padding:0 4px; margin-top:1px; background:var(--paper); font:500 11px var(--mono); color:var(--muted); }
+    .bottom-bar > * { display:inline-flex; align-items:center; }
+    .bottom-bar .count,#freshness { gap:5px; height:auto; padding:0 8px; border:0; color:var(--muted); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
+    .bottom-bar .count:hover { color:var(--ink-strong); background:var(--hover); }
+    .bottom-bar .count[data-count="0"] { opacity:.5; }
+    .bottom-bar .count[data-count="0"]:hover { opacity:1; }
+    .bottom-bar .count:not([data-count="0"]) { color:var(--ink-strong); }
+    .count.fail:not([data-count="0"]) .outcome-mark { color:var(--fault); }
+    .count.insufficient:not([data-count="0"]) .outcome-mark { color:var(--warn); }
+    #comments-open:not([data-count="0"]) .status-mark { color:var(--warn); }
+    #finding-counts { gap:0; }
+    .outcome-mark,.status-mark { flex:none; width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    /* An outcome's mark in a finding: drawn in the ink of the word beside it. */
+    .finding-outcome .outcome-mark { width:11px; height:11px; margin:0 5px 0 -1px; }
+    .validation-outcome .outcome-mark { width:11px; height:11px; margin-right:5px; }
     /* The node being followed is the one active thing: a lime plate. */
-    #followed:not([hidden]) { display:inline-flex; align-items:stretch; gap:0; padding:0; color:var(--on-fill); background:var(--run-fill); }
-    #followed-name { display:inline-flex; align-items:center; gap:9px; padding:0 14px 0 16px; font:600 11px var(--mono); letter-spacing:0; text-transform:none; }
-    #followed-name::before { content:""; width:9px; height:9px; background:currentColor; animation:pf-pulse 1.6s ease-in-out infinite; }
+    #followed:not([hidden]) { display:inline-flex; align-items:stretch; gap:0; padding:0; margin-right:4px; color:var(--on-fill); background:var(--run-fill); }
+    #followed-name { display:inline-flex; align-items:center; gap:8px; padding:0 10px 0 12px; font:600 11px var(--mono); }
+    #followed-name::before { content:""; width:7px; height:7px; background:currentColor; animation:pf-pulse 1.6s ease-in-out infinite; }
     @keyframes pf-pulse { 50% { opacity:.25; } }
     @media (prefers-reduced-motion:reduce) { #followed-name::before { animation:none; } }
-    #followed button { height:auto; padding:0 12px; border:0; border-left:1px solid #0003; color:var(--on-fill); background:transparent; }
+    #followed button { height:auto; padding:0 10px; border:0; border-left:1px solid #0003; color:var(--on-fill); background:transparent; font:inherit; letter-spacing:0; text-transform:none; }
     #followed button:hover { color:var(--run-fill); background:var(--on-fill); }
-    #finding-counts { gap:0; }
-    /* A count is an annunciator plate: lit in its status fill only when it
-       needs a look, outlined otherwise. */
-    .count { height:auto; padding:0 14px; border:0; border-left:1px solid var(--line); color:var(--ink); background:transparent; }
-    #finding-counts .count:first-child { border-left:0; }
-    .count.fail:not([data-count="0"]) { color:var(--on-fill); background:var(--fault-fill); }
-    .count.insufficient:not([data-count="0"]) { color:var(--on-fill); background:var(--warn-fill); }
-    .count:hover { color:var(--paper); background:var(--ink); }
-    #finding-counts .count { display:inline-flex; align-items:center; gap:6px; }
-    /* An outcome's mark: drawn in the ink of the word beside it. */
-    .outcome-mark { flex:none; width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-    .finding-outcome .outcome-mark { width:11px; height:11px; margin:0 5px 0 -1px; }
-    .validation-outcome .outcome-mark { margin-right:5px; vertical-align:-2px; }
-    #freshness { padding:0 14px; color:var(--ink); }
-    #freshness::before { content:""; width:8px; height:8px; margin-right:8px; box-shadow:inset 0 0 0 1.5px var(--muted); }
-    #freshness[data-state=ready]::before,#freshness[data-state=checking]::before { background:var(--ok); box-shadow:none; }
-    #freshness[data-state=building]::before { background:var(--run-fill); box-shadow:none; }
+    #freshness { margin-left:auto; }
+    #freshness[data-state=ready] .status-mark,#freshness[data-state=unknown] .status-mark { color:var(--ok); }
+    #freshness[data-state=building] { color:var(--ink-strong); }
+    #freshness[data-state=building] .status-mark,#freshness[data-state=checking] .status-mark { animation:pf-spin 1.2s linear infinite; }
+    @keyframes pf-spin { to { transform:rotate(360deg); } }
+    @media (prefers-reduced-motion:reduce) { #freshness .status-mark { animation:none !important; } }
     #freshness[data-state=failed] { color:var(--fault); }
-    #freshness[data-state=failed]::before { background:var(--fault-fill); box-shadow:none; }
-    /* The theme is one button, as in tesco and TestHub: a cell at the end
-       of the bar holding a sun while dark, a moon while light. */
-    #theme { margin-left:auto; display:inline-flex; align-items:center; justify-content:center; width:46px; height:auto; padding:0;
-      color:var(--ink); background:transparent; border:0; border-left:1px solid var(--line); }
-    #theme:hover { color:var(--ink); background:var(--hover); }
-    #theme svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    /* The theme is one button at the end of the bar: a sun while dark, a
+       moon while light. */
+    #theme { display:inline-flex; align-items:center; justify-content:center; width:32px; height:auto; padding:0;
+      color:var(--muted); background:transparent; border:0; }
+    #theme:hover { color:var(--ink-strong); background:var(--hover); }
+    #theme svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
     #theme .theme-moon { display:none; }
     :root[data-theme=light] #theme .theme-sun { display:none; }
     :root[data-theme=light] #theme .theme-moon { display:block; }
     /* The trace table floats above the drawing: registration marks say so. */
-    #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:48px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
+    #trace { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:60vh; overflow:auto;
       padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:20; }
     #trace::backdrop { background:transparent; }
     .trace-head { display:flex; align-items:center; gap:.6rem; height:40px; padding:0 8px 0 20px; border-bottom:1px solid var(--line); font:600 11.5px var(--mono); color:var(--ink-strong); }
@@ -162,9 +165,7 @@
     /* Comments float above the drawing as the trace does: a list of what
        was said, each by the thing it is about, and the sessions started
        from them. The count in the bottom bar is lit while any is open. */
-    #comments-open:not([data-count="0"]) { color:var(--on-fill); background:var(--warn-fill); }
-    #comments-open:hover { color:var(--paper); background:var(--ink); }
-    #comments { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:48px; top:auto; margin:0; width:min(560px,60vw); max-height:70vh;
+    #comments { position:fixed; left:auto; right:calc(var(--sidebar-width,360px) + 16px); bottom:40px; top:auto; margin:0; width:min(560px,60vw); max-height:70vh;
       padding:0; color:var(--ink); background:var(--ticks),var(--paper); border:1px solid var(--line); z-index:21; }
     #comments[open] { display:flex; flex-direction:column; }
     #comments-name { min-width:0; margin-right:auto; }

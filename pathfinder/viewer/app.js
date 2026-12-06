@@ -720,11 +720,17 @@
     $("followed").hidden = !followed;
     if (followed) $("followed-name").textContent = followedLabel() +
       (highlightSnapshot === "previous" ? " (previous build)" : "");
+    // The findings in this scope, as an editor counts its problems: a mark
+    // and a number, lit only when there is one to look at.
     const verdict = PF.verdict(PF.findings(current, scope));
-    $("count-fail").replaceChildren(PFUI.mark("fail"), `${verdict.fail} failed`);
-    $("count-insufficient").replaceChildren(PFUI.mark("insufficient"), `${verdict.insufficient} insufficient`);
-    // A count is coloured only when it needs attention.
-    $("count-fail").dataset.count = verdict.fail; $("count-insufficient").dataset.count = verdict.insufficient;
+    for (const [id, outcome, n, word] of [["count-fail", "fail", verdict.fail, "failed"],
+      ["count-insufficient", "insufficient", verdict.insufficient, "insufficient"]]) {
+      const count = $(id);
+      count.replaceChildren(PFUI.mark(outcome), el("span", String(n)));
+      count.dataset.count = String(n);
+      count.setAttribute("aria-label", `${n} ${word}`);
+      count.title = `${n} ${outcome === "fail" ? "failed" : "with insufficient information"} in ${scope}: show them in Validation`;
+    }
     // Whether what is shown is the latest build of the sheets, in words: a
     // page opened from a file shows the build it was written with; one
     // served by `pf watch` follows the sheets as they are saved.
@@ -737,7 +743,8 @@
       failed: ["Build failed", `The last change did not build; this is the build before it${freshness.error ? `\n${freshness.error}` : ""}`],
       unavailable: ["Not watching", "The build server is not answering: this is the last build the page read"],
     }[freshness.state] || ["Up to date", ""];
-    $("freshness").textContent = said; $("freshness").title = meaning;
+    const icon = {offline: "saved", checking: "building", building: "building", failed: "fail", unavailable: "unavailable"}[freshness.state] || "ready";
+    $("freshness").replaceChildren(PFUI.picture(icon, "status-mark"), said); $("freshness").title = meaning;
     $("freshness").dataset.state = freshness.state;
   }
   // A view is offered where clicking it shows something: Layout only where

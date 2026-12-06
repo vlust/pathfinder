@@ -241,8 +241,11 @@ test('each of the four regions holds only what its row allows',async()=>{
   assert.equal(await page.locator('[data-region="drawing"] p').count(),0);
   // The bottom bar: findings in this scope as counts that open Validation,
   // build freshness, and the theme at the right end without a label.
-  assert.match(await page.locator('#count-fail').textContent(),/^\d+ failed$/);
-  assert.match(await page.locator('#count-insufficient').textContent(),/^\d+ insufficient$/);
+  // Each count is a mark and a number, as an editor counts its problems.
+  assert.match(await page.locator('#count-fail').getAttribute('aria-label'),/^\d+ failed$/);
+  assert.match(await page.locator('#count-insufficient').getAttribute('aria-label'),/^\d+ insufficient$/);
+  assert.match(await page.locator('#count-insufficient').textContent(),/^\d+$/);
+  assert.equal(await page.locator('#finding-counts svg.outcome-mark').count(),2);
   assert.equal(await page.locator('#freshness').textContent(),'Saved build');
   assert.match(await page.locator('#freshness').getAttribute('title'),/Opened from a file/,'the word says what it means on hover');
   await page.locator('#count-insufficient').click();await ready(page);
@@ -1856,7 +1859,7 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   try {
     await page.goto(served.address+'/');await ready(page);
-    await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='0 comments');
+    await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='0 comments');
     // The sidebar's head comments on what it shows: here the part picked.
     await pick(page,'plant/K1');
     await page.locator('.identity-comment').click();
@@ -1864,7 +1867,7 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     assert(await page.locator('#composer-start').isVisible(),'T3 Code is enabled, so the composer offers it');
     await page.locator('#composer-text').fill('Is K1 rated for this?');
     await page.locator('#composer-save').click();
-    await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='1 comment');
+    await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='1 comment');
     await page.waitForFunction(()=>document.querySelector('.identity-comment')?.textContent==='1');
     // In Source a click on a number picks a line, a shift-click the lines
     // up to it; C comments on them, and Ctrl+Enter saves and starts a thread.
@@ -1895,7 +1898,7 @@ test('a comment on a part and on lines of a sheet starts a T3 Code thread, or a 
     await page.locator('#comments .comment[data-comment="1"] .comment-on').click();
     await page.waitForFunction(()=>document.getElementById('canvas').dataset.selected==='plant/K1');
     await page.locator('#comments .comment[data-comment="1"] button',{hasText:'Resolve'}).click();
-    await page.waitForFunction(()=>document.getElementById('comments-open').textContent==='1 comment');
+    await page.waitForFunction(()=>document.getElementById('comments-open').getAttribute('aria-label')==='1 comment');
     assert.deepEqual(await rows(),[['2','sent']],'a resolved comment is put away');
     const kept=JSON.parse(readFileSync(join(dir,'plant.comments.json'),'utf8'));
     assert.deepEqual(kept.comments.map(one=>[one.id,one.state,one.on.kind]),[[1,'resolved','instance'],[2,'sent','lines']]);
@@ -2293,8 +2296,8 @@ test('Validation lists the scope findings, and a finding names the things it is 
   // what the generic field devices' pins state (nothing), and the eight
   // field-cable ends there, which nothing says how to finish.
   const {page,errors}=await open('cabinet-io');
-  assert.equal(await page.locator('#count-fail').textContent(),'0 failed');
-  assert.equal(await page.locator('#count-insufficient').textContent(),'17 insufficient');
+  assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'0 failed');
+  assert.equal(await page.locator('#count-insufficient').getAttribute('aria-label'),'17 insufficient');
   await view(page,'validation');
   assert.equal(await page.locator('[data-region="sidebar"]').isVisible(),true,'the sidebar keeps its place');
   assert.deepEqual(await page.locator('[data-finding-row]').filter({hasText:'no check engine'}).locator('.validation-outcome').allTextContents(),
@@ -2755,10 +2758,10 @@ test('Validation filters by outcome, exports displayed rows, and scopes cross-bo
   await view(page,'validation');
   const cross=()=>page.locator('[data-finding-row]').filter({hasText:'mating-interface'});
   assert.equal(await cross().count(),1);
-  assert.equal(await page.locator('#count-fail').textContent(),'1 failed');
+  assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'1 failed');
   await page.getByLabel('Outcome',{exact:true}).selectOption('pass');await ready(page);
   assert.equal(await page.locator('[data-finding-row]').count(),0);
-  assert.equal(await page.locator('#count-fail').textContent(),'1 failed','the bottom bar counts the scope, not the filter');
+  assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'1 failed','the bottom bar counts the scope, not the filter');
   await page.getByLabel('Outcome',{exact:true}).selectOption('all');await ready(page);
   const download=page.waitForEvent('download');
   await page.getByRole('button',{name:'Export JSON'}).click();
@@ -2842,11 +2845,11 @@ test('a failed build is named in the bottom bar, and recovery refreshes Validati
     await page.waitForFunction(()=>document.getElementById('freshness').dataset.state==='failed');
     assert.equal(await page.locator('#freshness').textContent(),'Build failed');
     assert.equal(await page.locator('img').count(),0);
-    assert.equal(await page.locator('#count-fail').textContent(),'1 failed','the last good build is still shown');
+    assert.equal(await page.locator('#count-fail').getAttribute('aria-label'),'1 failed','the last good build is still shown');
     await page.screenshot({path:join(root,'out/viewer-validation-stale.png')});
     content=readFileSync(artifact('validation-fixed','design.json'),'utf8');
     state={version:1,state:'ready',revision:'3',error:null};
-    await page.waitForFunction(()=>document.getElementById('count-fail').textContent==='0 failed');
+    await page.waitForFunction(()=>document.getElementById('count-fail').getAttribute('aria-label')==='0 failed');
     assert.equal(await page.locator('#freshness').textContent(),'Up to date');
     assert.match(await page.locator('#report button[data-sort="check"]').textContent(),/↑$/);
     await page.locator('[data-finding-row]').filter({hasText:'mating-interface'}).locator('button').click();await ready(page);

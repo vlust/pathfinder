@@ -195,8 +195,9 @@ const PFComments = (() => {
     const count = $("comments-open");
     count.hidden = !served;
     if (!served) return;
-    const n = open().length;
-    count.textContent = `${n} ${n === 1 ? "comment" : "comments"}`;
+    const n = open().length, said = `${n} ${n === 1 ? "comment" : "comments"}`;
+    count.replaceChildren(PFUI.picture("comment", "status-mark"), PFUI.el("span", String(n)));
+    count.setAttribute("aria-label", said); count.title = `${said} open: show them`;
     count.dataset.count = String(n);
   }
   function renderList() {

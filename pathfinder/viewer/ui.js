@@ -23,6 +23,11 @@ const PFUI = (() => {
     comment: "M2.5 3h11v7.5H8L5 13v-2.5H2.5Z",
     editor: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.5v4h-9v-9h4",
     clear: "M4 4l8 8M12 4l-8 8",
+    // How fresh the build is: in step, building, not answering, or saved.
+    ready: "M3.5 8.5l3 3 6-6.5",
+    building: "M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7",
+    unavailable: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM4.1 4.1l7.8 7.8",
+    saved: "M4 2.5h5l3 3v8H4ZM9 2.5v3h3",
   };
   // What a check found, as a mark beside its word, so an outcome reads at a
   // glance without its colour: a cross failed, a warning wants information,
@@ -33,12 +38,15 @@ const PFUI = (() => {
     pass: "M3.5 8.5l3 3 6-6.5",
     "not-applicable": "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM5.5 8h5",
   };
-  function mark(outcome) {
-    if (!MARKS[outcome]) return document.createTextNode("");
-    const picture = svg("svg", {viewBox: "0 0 16 16", "aria-hidden": "true", class: "outcome-mark"});
-    picture.appendChild(svg("path", {d: MARKS[outcome]}));
-    return picture;
+  // A picture on its own, for a word or a count beside it to name.
+  function picture(name, className) {
+    const d = ICONS[name] || MARKS[name];
+    if (!d) return document.createTextNode("");
+    const drawn = svg("svg", {viewBox: "0 0 16 16", "aria-hidden": "true", class: className});
+    drawn.appendChild(svg("path", {d}));
+    return drawn;
   }
+  const mark = outcome => MARKS[outcome] ? picture(outcome, "outcome-mark") : document.createTextNode("");
   // A control that is a picture, named for a reader who cannot see it; any
   // `text` is shown beside it, as a count.
   function icon(name, label, action, className = "", text) {
@@ -220,7 +228,7 @@ const PFUI = (() => {
   const ticks = (width, height, size = 10) => [
     `M0,${size} V0 H${size}`, `M${width - size},0 H${width} V${size}`,
     `M${width},${height - size} V${height} H${width - size}`, `M${size},${height} H0 V${height - size}`].join(" ");
-  return {$, el, button, icon, mark, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, framed, OUTCOMES, STATES,
+  return {$, el, button, icon, picture, mark, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, framed, OUTCOMES, STATES,
     CHANGES, said, ticks};
 })();
 if (typeof module !== "undefined") module.exports = PFUI;
