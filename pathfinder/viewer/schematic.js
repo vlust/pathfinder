@@ -5,7 +5,7 @@
  * instances, ports, and conductors they are both drawings of.
  */
 const PFSchematic = (() => {
-  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout, CHANGES, said, ticks} = PFUI;
+  const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout, CHANGES, said, ticks, paint} = PFUI;
   // How far a wire's corner is eased, in drawing units: enough to read as a
   // bend in a conductor, small enough that neighbouring runs stay parallel.
   // A line bends on a wide easing, so it reads as a line against the square
@@ -975,35 +975,6 @@ const PFSchematic = (() => {
     control.setAttribute("aria-label",`${open?"Close":"Open"} ${path} in place`);
     activate(control,event=>{event?.stopPropagation?.();ctx.toggleFrame(path);});
     return control;
-  }
-  // A symbol's art, as every drawing paints it: its paths, a fill of its
-  // own colour where it has one, an LED's light, and its words, a pin's
-  // name and number where the drawing places them. A word reading upward
-  // is turned; a bar over part of a name is drawn over those letters.
-  const BASELINE = {top: "hanging", middle: "central", bottom: "alphabetic"};
-  function paint(def, target, classes = "", attrs = {}) {
-    const art=svg("g",{...attrs,class:`symbol ${classes}`});
-    for(const stroke of def.draw) {
-      const own=/^#[0-9a-f]{6}$/.test(stroke.fill || "");
-      art.appendChild(svg("path",{d:stroke.d,class:own ? "fill-colour" : stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:"",
-        ...(own ? {style:`--fill:${stroke.fill}`} : {})}));
-    }
-    for (const word of def.text || []) {
-      const [x,y]=word.at;
-      const text=svg("text",{x,y,"font-size":word.size,"text-anchor":word.align || "middle",
-        "dominant-baseline":BASELINE[word.valign] || "central",class:`symbol-text symbol-${word.kind || "text"}`,
-        ...(word.angle===90 ? {transform:`rotate(-90 ${x} ${y})`} : {})});
-      let at=0;
-      for (const [from,to] of [...(word.bars || [])].sort((a,b)=>a[0]-b[0])) {
-        if (from>at) text.appendChild(svg("tspan",{},word.text.slice(at,from)));
-        text.appendChild(svg("tspan",{class:"symbol-bar"},word.text.slice(from,to)));
-        at=to;
-      }
-      if (at<word.text.length) text.appendChild(svg("tspan",{},word.text.slice(at)));
-      art.appendChild(text);
-    }
-    target.appendChild(art);
-    return art;
   }
   return {render, arrange, paint, paintWire, crossings};
 })();

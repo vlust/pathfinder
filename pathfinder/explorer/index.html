@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Library</title>
+  <link rel="icon" type="image/svg+xml" href="__PF_ICON__">
+  <style>
+    /* The library explorer: one library, one part at a time. It wears the
+       viewer's look (theme.css) and lays itself out: the list of the
+       library's files and types at the left, the part chosen at the right,
+       and the status line under both. State is a mark, never a sentence:
+       amber where a value was not read, red where a file does not read or
+       a bought part has no datasheet. */
+    __PF_FONTS_CSS__
+    __PF_THEME_CSS__
+    body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--line); }
+    .head { display:flex; align-items:center; gap:12px; height:var(--head); flex:none; padding:0 12px; background:var(--paper); margin-bottom:1px; }
+    .head h1 { margin:0; font:600 12px var(--mono); }
+    #count { font:500 11px var(--mono); color:var(--muted); }
+    #filter { flex:1; max-width:420px; height:28px; padding:0 10px; color:var(--ink); background:var(--paper); border:1px solid var(--control-line); font:500 11px var(--mono); }
+    #filter::placeholder { color:var(--muted); }
+    .head .grow { flex:1; }
+    .workspace { display:grid; grid-template-columns:minmax(260px,340px) 1fr; gap:1px; flex:1; min-height:0; background:var(--line); }
+    .workspace > * { background:var(--paper); overflow:auto; min-height:0; }
+    .bottom-bar { display:flex; align-items:center; gap:12px; height:28px; flex:none; padding:0 12px; margin-top:1px; background:var(--paper); font:500 11px var(--mono); color:var(--muted); }
+    #state { display:flex; gap:14px; }
+    .count { display:inline-flex; align-items:center; gap:6px; }
+    .count[data-count="0"] { opacity:.45; }
+    #freshness { margin-left:auto; }
+    #freshness[data-state=failed] { color:var(--fault); }
+    #theme { height:22px; padding:0 8px; border:0; color:var(--muted); }
+
+    /* The list: a file is a heading row, its types the rows under it. */
+    .file { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:14px 12px 4px; display:flex; gap:8px; }
+    .file .error { color:var(--fault); text-transform:none; letter-spacing:0; }
+    .type { display:grid; grid-template-columns:10px 1fr auto; gap:8px; align-items:center; width:100%; height:26px; padding:0 12px;
+      border:0; background:transparent; color:var(--ink); text-align:left; font:500 11px var(--mono); letter-spacing:0; text-transform:none; cursor:pointer; }
+    .type:hover { color:var(--ink); background:var(--hover); }
+    .type[aria-current=true] { background:var(--selection); color:var(--ink-strong); }
+    .type .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .type .mpn { color:var(--muted); font-weight:400; }
+    .type[data-kind=function],.type[data-kind=interface],.type[data-kind=termination],.type[data-kind=part],.type[data-kind=module] { color:var(--muted); }
+    /* A mark: a square in the ink of what it says, empty when all is read. */
+    .mark { width:7px; height:7px; }
+    .mark[data-state=unread] { background:var(--warn); }
+    .mark[data-state=missing] { border:1px solid var(--fault); }
+    .mark[data-state=failed] { background:var(--fault); }
+    .mark[data-state=read] { border:1px solid var(--ok); }
+
+    /* The part: the same sections in the same places for every type; a
+       section the type has nothing for stays out. */
+    #part { padding:20px 28px 40px; }
+    #part:empty::before { content:""; }
+    .title { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+    .title h2 { margin:0; font:600 16px var(--mono); letter-spacing:0; }
+    .title .kind,.title .id { font:500 11px var(--mono); color:var(--muted); }
+    .title button { margin-left:auto; }
+    .made { margin-top:6px; font:500 12px var(--mono); }
+    .doc { max-width:72ch; margin:14px 0 0; font-size:12px; }
+    .doc p { margin:0 0 .6em; }
+    section { margin-top:26px; }
+    section > h3 { margin:0 0 8px; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .drawings { display:flex; flex-wrap:wrap; gap:16px; }
+    figure { margin:0; border:1px solid var(--line); padding:12px; display:flex; flex-direction:column; gap:8px; }
+    figure svg { display:block; width:auto; height:auto; max-width:min(520px,100%); max-height:320px; overflow:visible; }
+    figcaption { font:500 10px var(--mono); color:var(--muted); }
+    .symbol path { fill:none; stroke:var(--symbol); stroke-width:1.4px; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+    .symbol path.fill-surface { fill:var(--paper); }
+    .symbol path.fill-ink { fill:var(--symbol); }
+    .symbol path.fill-colour { fill:var(--fill); }
+    .symbol-text { fill:var(--ink); stroke:none; font-family:var(--mono); }
+    .symbol-number { fill:var(--ink-2); }
+    .symbol-bar { text-decoration:overline; }
+    .anchor { fill:var(--electrical); }
+    .anchor-label { fill:var(--ink); font:500 9px var(--mono); }
+    .view-art { fill:none; stroke:var(--ink); stroke-width:1.1; vector-effect:non-scaling-stroke; }
+    .view-art.fill-surface { fill:var(--paper); }
+    .view-art.fill-ink { fill:var(--ink); }
+    .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; }
+    .region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; font-family:var(--mono); }
+    .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
+    table { border-collapse:collapse; font:500 11px var(--mono); }
+    th { text-align:left; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:4px 18px 4px 0; border-bottom:1px solid var(--line); }
+    td { padding:4px 18px 4px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+    td.prose { font:var(--w-text) 12px var(--sans); }
+    td .domain { display:inline-block; width:7px; height:7px; margin-right:6px; }
+    td .domain.electrical { background:var(--electrical); }
+    td .domain.fluidic { background:var(--fluidic); }
+    tr.unread td:first-child { box-shadow:inset 3px 0 var(--warn); padding-left:10px; }
+    .sourced a { color:var(--ink); }
+    .files { display:flex; gap:10px; margin-top:6px; }
+    .files a { font:500 11px var(--mono); color:var(--ink); }
+    pre.code { margin:0; padding:10px 0; border:1px solid var(--line); overflow:auto; font:500 11px/1.5 var(--mono); counter-reset:ln var(--from); }
+    pre.code span { display:block; padding:0 12px 0 0; }
+    pre.code span::before { counter-increment:ln; content:counter(ln); display:inline-block; width:4.5ch; margin-right:14px; text-align:right; color:var(--muted); }
+    button.icon { display:inline-flex; align-items:center; justify-content:center; width:28px; padding:0; }
+    button.icon svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  </style>
+  <script>
+    try { if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light"; } catch (_) {}
+  </script>
+</head>
+<body>
+  <header class="head">
+    <h1 id="library"></h1>
+    <span id="count"></span>
+    <input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false">
+    <span class="grow"></span>
+    <span id="actions"></span>
+  </header>
+  <div class="workspace">
+    <nav id="list" aria-label="Types"></nav>
+    <main id="part"></main>
+  </div>
+  <footer class="bottom-bar">
+    <span id="state"></span>
+    <span id="freshness" data-state="checking"></span>
+    <button id="theme" type="button" aria-label="Theme">Theme</button>
+  </footer>
+  <script>__PF_UI_JS__</script>
+  <script>__PF_EXPLORER_JS__</script>
+</body>
+</html>

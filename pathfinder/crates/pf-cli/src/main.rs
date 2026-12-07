@@ -11,6 +11,7 @@ use pf_build::{Built, Domain};
 
 mod comments;
 mod editor;
+mod explore;
 mod serve;
 mod watch;
 
@@ -124,6 +125,21 @@ enum LibraryCommand {
         /// The project's directory; the current one by default
         #[arg(long, default_value = ".")]
         project: PathBuf,
+    },
+    /// Serve the explorer of one library, kept current as its files change
+    /// (Ctrl-C to stop)
+    Serve {
+        /// The library's directory, which its own pathfinder.json names
+        #[arg(default_value = ".")]
+        library: PathBuf,
+        /// Address, or bare port, for the explorer
+        #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8100")]
+        serve: String,
+        /// The editor the explorer opens a type's lines in: a command, with
+        /// `{file}`, `{line}` and `{column}` where it takes them. Without it,
+        /// $VISUAL or $EDITOR when that is a known editor
+        #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
+        editor: Option<String>,
     },
     /// Check one library: every file reads; list each bought part with no
     /// datasheet and each value its source does not state. Fails when a
@@ -542,6 +558,15 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             command: Some(LibraryCommand::Find { words, project }),
             ..
         }) => print!("{}", pf_build::find(&project, &words)?),
+        Command::Library(Library {
+            command:
+                Some(LibraryCommand::Serve {
+                    library,
+                    serve,
+                    editor,
+                }),
+            ..
+        }) => explore::serve(&library, &serve, editor.as_deref())?,
         Command::Library(Library {
             command: Some(LibraryCommand::Check { library }),
             ..

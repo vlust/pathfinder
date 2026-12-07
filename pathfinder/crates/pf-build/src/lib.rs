@@ -39,7 +39,7 @@ pub use compare::{differences, Difference, Side};
 pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
-pub use html::{render_html, render_html_against};
+pub use html::{render_explorer, render_html, render_html_against};
 pub use reports::{
     bench, bom, cables, check_library, connections, cutlist, find, label_lists, library, netlist,
     summary, termination_tables, verdict,

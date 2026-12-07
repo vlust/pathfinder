@@ -3,6 +3,8 @@
 use crate::Built;
 
 const TEMPLATE: &str = include_str!("../../../viewer/index.html");
+/// The look every page shares, the viewer's and the library explorer's.
+pub(crate) const THEME: &str = include_str!("../../../viewer/theme.css");
 const APP: &str = include_str!("../../../viewer/app.js");
 const MODEL: &str = include_str!("../../../viewer/model.js");
 const UI: &str = include_str!("../../../viewer/ui.js");
@@ -27,6 +29,8 @@ const HANKEN_GROTESK: &[u8] = include_bytes!("../../../viewer/fonts/hanken-grote
 // The mark a browser shows on the tab. The page under site/ serves its own
 // copy, since it is published without this crate.
 const ICON: &str = include_str!("../../../viewer/icon.svg");
+const EXPLORER: &str = include_str!("../../../explorer/index.html");
+const EXPLORER_JS: &str = include_str!("../../../explorer/explorer.js");
 
 /// Standard base64 with padding, for inlining a font as a data URL.
 fn base64(bytes: &[u8]) -> String {
@@ -126,6 +130,7 @@ pub fn render_html_against(
         ("__PF_ELK_LICENSE__", ELK_LICENSE),
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
+        ("__PF_THEME_CSS__", THEME),
         ("__PF_MODEL_JS__", MODEL),
         ("__PF_UI_JS__", UI),
         ("__PF_INSPECTOR_JS__", INSPECTOR),
@@ -153,6 +158,33 @@ pub fn render_html_against(
             line.to_owned()
         })
         .collect())
+}
+
+/// The library explorer's page: one library, read live from the files
+/// `pf library serve` writes beside it (`library.json`, `sources.json`,
+/// `library-status.json`). It carries no data of its own, so it is the same
+/// page for every library.
+pub fn render_explorer() -> String {
+    let fonts = fonts_css();
+    let icon = icon_url();
+    let replacements = [
+        ("__PF_ICON__", icon.as_str()),
+        ("__PF_FONTS_CSS__", fonts.as_str()),
+        ("__PF_THEME_CSS__", THEME),
+        ("__PF_UI_JS__", UI),
+        ("__PF_EXPLORER_JS__", EXPLORER_JS),
+    ];
+    EXPLORER
+        .split_inclusive('\n')
+        .map(|line| {
+            for (token, value) in replacements {
+                if line.contains(token) {
+                    return line.replacen(token, value, 1);
+                }
+            }
+            line.to_owned()
+        })
+        .collect()
 }
 
 #[cfg(test)]

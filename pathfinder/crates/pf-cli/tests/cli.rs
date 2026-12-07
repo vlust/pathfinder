@@ -1662,6 +1662,102 @@ Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
 }
 
 #[test]
+fn the_library_explorer_serves_one_library_and_follows_its_changes() {
+    let library = Output::new();
+    fs::create_dir_all(library.0.join("datasheets/R-24")).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(library.0.join("datasheets/R-24/source.md"), "# R-24\n").unwrap();
+    let relay = |unread: &str| {
+        format!(
+            "load(\"@pf/components.star\", \"ComponentType\", \"Datasheet\")\nRelay = ComponentType(\"acme.Relay\", pins = [\"A1\", \"A2\"],\n    part = Part(kind = \"relay\", manufacturer = \"Acme\", mpn = \"R-24\"),\n    datasheet = Datasheet(\"https://example.com/r-24\", read = \"2026-11-14\", unread = {{{unread}}}))\n"
+        )
+    };
+    fs::write(library.0.join("relays.star"), relay("")).unwrap();
+    let errors = library.0.join("errors.log");
+    let _server = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(["library", "serve"])
+            .arg(&library.0)
+            .args(["--serve", "127.0.0.1:0"])
+            .env_remove("VISUAL")
+            .env_remove("EDITOR")
+            .env_remove("PF_EDITOR")
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| fs::read_to_string(&errors).unwrap().contains("at http://"));
+    let log = fs::read_to_string(&errors).unwrap();
+    let address = log
+        .split("at http://")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let get = |target: &str| {
+        let (head, body) = request(&address, target);
+        (
+            head,
+            serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
+        )
+    };
+
+    let (head, page) = request(&address, "/");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(String::from_utf8(page).unwrap().contains("PFExplorer"));
+    let (_, status) = get("/library-status.json");
+    assert_eq!(status["state"], "ready");
+    assert_eq!(
+        status["counts"],
+        json!({"types": 1, "read": 1, "unread": 0, "missing": 0, "failed": 0})
+    );
+    let (_, catalogue) = get("/library.json");
+    assert_eq!(catalogue["name"], "@parts");
+    assert_eq!(catalogue["files"][0]["defines"][0]["name"], "Relay");
+    assert_eq!(catalogue["datasheets"], json!({"R-24": ["source.md"]}));
+    let (_, sources) = get("/sources.json");
+    assert!(sources["@parts/relays.star"]
+        .as_str()
+        .unwrap()
+        .contains("acme.Relay"));
+
+    // A kept datasheet is served, and nothing outside datasheets/ is.
+    let (head, body) = request(&address, "/datasheets/R-24/source.md");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(body, b"# R-24\n");
+    for target in [
+        "/datasheets/R-24/..%2F..%2Fpathfinder.json",
+        "/datasheets/../pathfinder.json",
+        "/relays.star",
+    ] {
+        assert!(
+            request(&address, target).0.starts_with("HTTP/1.1 404"),
+            "{target}"
+        );
+    }
+
+    // A change to the library is read again: a new version, new counts.
+    fs::write(
+        library.0.join("relays.star"),
+        relay("\"height\": \"the page gives none\""),
+    )
+    .unwrap();
+    wait_until(|| get("/library-status.json").1["counts"]["unread"] == 1);
+    assert_ne!(get("/library-status.json").1["version"], status["version"]);
+    // A file that does not read is a file with an error, and the page stays up.
+    fs::write(library.0.join("relays.star"), "Relay = (\n").unwrap();
+    wait_until(|| get("/library-status.json").1["counts"]["failed"] == 1);
+    assert!(get("/library.json").1["files"][0]["error"].is_string());
+}
+
+#[test]
 fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     // A requirement nobody checks is never a pass.
     let source = example("cabinet-io/plant.star");

@@ -234,7 +234,64 @@ const PFUI = (() => {
   const ticks = (width, height, size = 10) => [
     `M0,${size} V0 H${size}`, `M${width - size},0 H${width} V${size}`,
     `M${width},${height - size} V${height} H${width - size}`, `M${size},${height} H0 V${height - size}`].join(" ");
+  // A symbol's art, as every drawing paints it: its paths, a fill of its
+  // own colour where it has one, an LED's light, and its words, a pin's
+  // name and number where the drawing places them. A word reading upward
+  // is turned; a bar over part of a name is drawn over those letters.
+  const BASELINE = {top: "hanging", middle: "central", bottom: "alphabetic"};
+  function paint(def, target, classes = "", attrs = {}) {
+    const art=svg("g",{...attrs,class:`symbol ${classes}`});
+    for(const stroke of def.draw) {
+      const own=/^#[0-9a-f]{6}$/.test(stroke.fill || "");
+      art.appendChild(svg("path",{d:stroke.d,class:own ? "fill-colour" : stroke.fill&&stroke.fill!=="none"?`fill-${stroke.fill}`:"",
+        ...(own ? {style:`--fill:${stroke.fill}`} : {})}));
+    }
+    for (const word of def.text || []) {
+      const [x,y]=word.at;
+      const text=svg("text",{x,y,"font-size":word.size,"text-anchor":word.align || "middle",
+        "dominant-baseline":BASELINE[word.valign] || "central",class:`symbol-text symbol-${word.kind || "text"}`,
+        ...(word.angle===90 ? {transform:`rotate(-90 ${x} ${y})`} : {})});
+      let at=0;
+      for (const [from,to] of [...(word.bars || [])].sort((a,b)=>a[0]-b[0])) {
+        if (from>at) text.appendChild(svg("tspan",{},word.text.slice(at,from)));
+        text.appendChild(svg("tspan",{class:"symbol-bar"},word.text.slice(from,to)));
+        at=to;
+      }
+      if (at<word.text.length) text.appendChild(svg("tspan",{},word.text.slice(at)));
+      art.appendChild(text);
+    }
+    target.appendChild(art);
+    return art;
+  }
+  // A physical view, as every drawing paints it: its art, its landmarks,
+  // and a region per port with its label. `each(region)` says how a region
+  // is shown: null leaves it out, a function finishes its shape (classes,
+  // what clicking it does) before it is placed.
+  function paintView(view, canvas, each = () => () => {}) {
+    for (const stroke of view.draw)
+      canvas.appendChild(svg("path", {d: stroke.d, class: `view-art ${stroke.fill && stroke.fill !== "none" ? "fill-" + stroke.fill : ""}`}));
+    const size = Math.min(view.width, view.height);
+    for (const landmark of view.landmarks || []) {
+      const [x, y] = landmark.at, tick = size * 0.06;
+      canvas.appendChild(svg("path", {d: `M ${x - tick} ${y} L ${x + tick} ${y} M ${x} ${y - tick} L ${x} ${y + tick}`, class: "landmark"}));
+    }
+    for (const region of view.regions || []) {
+      const finish = each(region);
+      if (!finish) continue;
+      const shape = region.shape === "circle"
+        ? svg("circle", {cx: region.cx, cy: region.cy, r: region.r})
+        : svg("rect", {x: region.x, y: region.y, width: region.width, height: region.height});
+      shape.setAttribute("class", "pin-region");
+      shape.dataset.port = region.port; shape.dataset.region = region.id;
+      finish(shape);
+      canvas.appendChild(shape);
+      const at = region.shape === "circle" ? [region.cx, region.cy] : [region.x + region.width / 2, region.y + region.height / 2];
+      const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
+      canvas.appendChild(svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
+        region.label || region.id));
+    }
+  }
   return {$, el, button, icon, picture, mark, svg, activate, short, localName, quantity, domainLabel, round, wrapText, roundedPath, cachedLayout, sizeBy, framed, OUTCOMES, STATES,
-    CHANGES, said, ticks};
+    CHANGES, said, ticks, paint, paintView};
 })();
 if (typeof module !== "undefined") module.exports = PFUI;

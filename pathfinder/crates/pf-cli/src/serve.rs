@@ -14,10 +14,14 @@ use crate::{
 };
 
 /// What a server on this machine does for its reader beyond serving the
-/// build: keep their comments, and open a file in their editor.
+/// build: keep their comments, open a file in their editor, and serve the
+/// converted datasheets a library keeps.
 pub struct Local {
-    pub comments: Store,
+    pub comments: Option<Store>,
     pub editor: Option<Editor>,
+    /// A library whose `datasheets/` is served read-only, under the same
+    /// path: the library explorer's links to the copies it keeps.
+    pub library: Option<PathBuf>,
 }
 
 /// Serve the build output over HTTP so the viewer can poll `design.json`,
@@ -141,7 +145,9 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
         let here = stream.peer_addr()?.ip().is_loopback();
         let answered = guard(&request, here).and_then(|()| {
             if comments {
-                api(&local.comments, &request, path)
+                let store = (local.comments.as_ref())
+                    .ok_or_else(|| Refused::new(404, "this page keeps no comments"))?;
+                api(store, &request, path)
             } else {
                 editor(local.editor.as_ref(), &request)
             }
@@ -160,6 +166,15 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
     }
     if request.method != "GET" && !head {
         return respond(&mut stream, 405, "text/plain; charset=utf-8", b"", head);
+    }
+    if let (Some(library), Some(rest)) = (
+        local.and_then(|local| local.library.as_deref()),
+        path.strip_prefix("/datasheets/"),
+    ) {
+        return match datasheet(library, rest) {
+            Some(body) => respond(&mut stream, 200, content_type(rest), &body, head),
+            None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
+        };
     }
     let name = match path {
         "" | "/" => "index.html",
@@ -279,6 +294,40 @@ fn read(root: &Path, name: &str) -> Option<Vec<u8>> {
     path.is_file().then(|| fs::read(&path).ok()).flatten()
 }
 
+/// A file a library keeps under `datasheets/<part>/`, by those two names,
+/// percent-decoded: never a deeper path, and never one that climbs out.
+fn datasheet(library: &Path, rest: &str) -> Option<Vec<u8>> {
+    let names: Vec<String> = rest.split('/').map(decode).collect::<Option<_>>()?;
+    let [part, file] = names.as_slice() else {
+        return None;
+    };
+    for name in [part, file] {
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+            return None;
+        }
+    }
+    let path = library.join("datasheets").join(part).join(file);
+    path.is_file().then(|| fs::read(&path).ok()).flatten()
+}
+
+/// A path component's percent-encoding undone; none when it is not valid.
+fn decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn content_type(name: &str) -> &'static str {
     match name.rsplit_once('.').map(|(_, ext)| ext) {
         Some("html") => "text/html; charset=utf-8",
@@ -287,6 +336,8 @@ fn content_type(name: &str) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("pdf") => "application/pdf",
+        Some("md" | "txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
