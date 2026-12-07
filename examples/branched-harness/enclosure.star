@@ -2,7 +2,8 @@
 
 The connector is where the box is reached from outside; the strip inside is
 where its circuits land. Declaring the access says where, not that anything
-mates with it: whether a plug fits this face is a statement nobody made here.
+mates with it: whether a plug fits this face is a statement nobody made here. What the outside reaches, and that it is a
+cabinet, is enclosure.layout.star.
 """
 ITF = config("ITF", Interface)
 pinout = config("pinout", dict)
@@ -13,4 +14,3 @@ Strip = Module("@hardware/TerminalStrip.star")
 inside = ITF("inside")
 X1 = Connector(name = "X1", ITF = ITF, face = link, back = inside, gender = "female", pins = pinout)
 Strip(name = "X2", ITF = ITF, a = inside, b = ITF("field"), positions = pinout)
-Cabinet(name = tag)
