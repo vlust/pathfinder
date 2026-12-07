@@ -2006,8 +2006,8 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     );
     let findings = cli(&["findings"], &source);
     let rows: Value = serde_json::from_slice(&findings.stdout).unwrap();
-    // The three stated requirements come first; what the cabinet's layout
-    // concluded follows them.
+    // The three stated requirements come first, the schematic's before its
+    // layout sheet's; what the cabinet's layout concluded follows them.
     // The limit on cable length and the isolation of two nodes are
     // verified from the design. Nothing here computes a voltage drop, so
     // that one stays open: a requirement nobody checks is never a pass.
@@ -2024,14 +2024,14 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     assert_eq!(
         stated,
         [
-            ("max-length", "pass"),
             ("isolated", "pass"),
+            ("max-length", "pass"),
             ("voltage-drop", "insufficient")
         ]
     );
-    assert_eq!(rows[0]["message"], "every subject is at most 5000 mm");
-    assert_eq!(rows[0]["subjects"].as_array().unwrap().len(), 4);
-    assert_eq!(rows[1]["domains"], json!(["electrical"]));
+    assert_eq!(rows[1]["message"], "every subject is at most 5000 mm");
+    assert_eq!(rows[1]["subjects"].as_array().unwrap().len(), 4);
+    assert_eq!(rows[0]["domains"], json!(["electrical"]));
 }
 
 #[test]
@@ -2318,7 +2318,13 @@ fn pf_lock_writes_the_wiring_beside_the_sheet_and_nothing_where_there_is_no_poli
     let out = Output::new();
     let sheet = out.0.join("cab");
     fs::create_dir_all(&sheet).unwrap();
-    for file in ["plant.star", "cabinet.star", "cabinet.layout.json"] {
+    for file in [
+        "plant.star",
+        "plant.layout.star",
+        "cabinet.star",
+        "cabinet.layout.star",
+        "cabinet.layout.json",
+    ] {
         fs::copy(example("cabinet-io").join(file), sheet.join(file)).unwrap();
     }
     fs::create_dir_all(sheet.join("lib")).unwrap();
