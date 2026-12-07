@@ -8,10 +8,14 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, comments, editor, publish_status, serve, Watch};
+use crate::{baseline, build_against, comments, editor, publish_status, serve, sessions, Watch};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
-fn snapshot(root: &Path, output: &Path, files: &mut BTreeMap<PathBuf, u64>) -> std::io::Result<()> {
+pub(crate) fn snapshot(
+    root: &Path,
+    output: &Path,
+    files: &mut BTreeMap<PathBuf, u64>,
+) -> std::io::Result<()> {
     if root.canonicalize().is_ok_and(|p| p == output) {
         return Ok(());
     }
@@ -61,11 +65,14 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
             snapshot(root, &output, &mut files)?;
         }
         if let Some(manifest) = pf_eval::library_manifest(&root) {
-            let mut hash = DefaultHasher::new();
-            fs::read(&manifest)
-                .map_err(|error| error.kind())
-                .hash(&mut hash);
-            files.insert(manifest, hash.finish());
+            let local = manifest.with_file_name(pf_eval::sources::LOCAL_MANIFEST);
+            for manifest in [manifest, local] {
+                let mut hash = DefaultHasher::new();
+                fs::read(&manifest)
+                    .map_err(|error| error.kind())
+                    .hash(&mut hash);
+                files.insert(manifest, hash.finish());
+            }
         }
         // Invalid manifests still change the snapshot and trigger a build
         // diagnostic. A repaired manifest restores library watching next scan.
@@ -94,13 +101,18 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     if !watch.no_serve {
         let comments = comments::Store::new(
             &root,
-            comments::Sessions {
+            sessions::Sessions {
                 t3: watch.t3,
                 agent: watch.agent.clone(),
             },
         );
         let editor = editor::Editor::find(watch.editor.as_deref(), &root, &output);
-        let local = serve::Local { comments, editor };
+        let local = serve::Local {
+            comments: Some(comments),
+            editor,
+            library: None,
+            requests: None,
+        };
         match serve::serve(&serve::address(&watch.serve), &output, Some(local)) {
             Ok(address) => eprintln!("serving http://{address}/ from {}", output.display()),
             Err(error) => eprintln!("serve disabled: cannot bind {}: {error}", watch.serve),

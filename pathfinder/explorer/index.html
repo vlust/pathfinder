@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Library</title>
+  <link rel="icon" type="image/svg+xml" href="__PF_ICON__">
+  <style>
+    __PF_FONTS_CSS__
+    __PF_THEME_CSS__
+    __PF_VIEWER_CSS__
+    /* The library explorer wears the viewer's components (viewer.css) in
+       the viewer's regions: the toolbar over the drawing, the drawing, the
+       sidebar, the bottom bar. What it adds is the catalogue, a column at
+       the left with the library's files and types, a type a row. */
+    .workspace.explorer { grid-template-columns:var(--catalogue-width,300px) minmax(320px,1fr) var(--sidebar-width,360px); }
+    .catalogue { position:relative; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    .catalogue-head { display:flex; align-items:center; gap:10px; height:var(--head); flex:none; padding:0 6px 0 16px; border-bottom:1px solid var(--line); }
+    .catalogue-head h1 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 13px var(--mono); color:var(--ink-strong); }
+    #count { font:500 11px var(--mono); color:var(--muted); }
+    #add { margin-left:auto; }
+    #filter { flex:none; height:34px; margin:0; padding:0 16px; border:0; border-bottom:1px solid var(--line); color:var(--ink); background:var(--paper); font:500 11.5px var(--mono); }
+    #filter:focus { outline:none; box-shadow:inset 3px 0 var(--run); }
+    #filter::placeholder { color:var(--muted); }
+    #list { flex:1; min-height:0; overflow:auto; padding-bottom:16px; }
+    /* A file is a key over its types; a type is a row: its mark, its name,
+       its part number. */
+    .file { display:flex; gap:8px; padding:14px 16px 4px; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .file .error { color:var(--fault); text-transform:none; letter-spacing:0; }
+    .type { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:9px; align-items:center; width:100%; height:26px; padding:0 16px;
+      border:0; color:var(--ink); background:transparent; text-align:left; font:500 11.5px var(--mono); letter-spacing:0; text-transform:none; }
+    .type:hover { color:var(--ink-strong); background:var(--hover); }
+    .type[aria-current=true] { color:var(--paper); background:var(--ink); }
+    .type[aria-current=true] .mpn { color:var(--paper); }
+    .type .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .type .mpn { color:var(--muted); font-weight:400; }
+    .type:not([data-kind=component],[data-kind=conductor],[data-kind=cable]) .name { color:var(--muted); }
+    /* A type's state is a square in the ink of what it says, the same in
+       the list, the sidebar and the bottom bar. */
+    .mark { width:8px; height:8px; flex:none; box-sizing:border-box; }
+    .mark[data-state=unread] { background:var(--warn); }
+    .mark[data-state=missing] { border:1px solid var(--fault); }
+    .mark[data-state=failed] { background:var(--fault); }
+    .mark[data-state=read] { border:1px solid var(--ok); }
+    #catalogue-edge { right:0; top:0; bottom:0; width:5px; cursor:col-resize; }
+    #catalogue-edge:hover,#catalogue-edge.dragging { background:linear-gradient(var(--run),var(--run)) right/2px 100% no-repeat; }
+    /* The drawing is framed as the sidebar's picture is: the wheel zooms,
+       a drag pans, Fit shows it whole. */
+    #components { overflow:hidden; cursor:grab; touch-action:none; }
+    #components.panning { cursor:grabbing; }
+    #components > #canvas { width:100%; height:100%; }
+    #canvas .symbol path,#canvas .anchor { vector-effect:non-scaling-stroke; }
+    #canvas .anchor { fill:var(--electrical); stroke:none; }
+    #canvas .anchor-label { fill:var(--ink); font-family:var(--mono); }
+    #canvas .figure-caption { fill:var(--muted); font-family:var(--mono); letter-spacing:.04em; }
+    #report { margin-top:0; }
+    /* The bottom bar's counts are of types, each beside the mark it is. */
+    .bottom-bar .count[aria-pressed=true] { color:var(--paper); background:var(--ink); }
+    .bottom-bar .count[aria-pressed=true] .mark[data-state=read] { border-color:var(--paper); }
+    #requests-open:not([data-count="0"]) .status-mark { color:var(--run); }
+    /* The sidebar: identity, then the type's tabs. */
+    .identity-line[data-line=type] .mark { display:inline-block; margin-right:8px; vertical-align:1px; }
+    .tab .mark { display:inline-block; margin-left:8px; vertical-align:0; }
+    .doc-block p { margin:0 0 .6em; font-size:12.5px; }
+    .doc-block a { color:var(--ink-strong); overflow-wrap:anywhere; }
+    .doc-block .kept { display:flex; flex-wrap:wrap; gap:4px 14px; font:500 11px var(--mono); }
+    .pin-table .domain { display:inline-block; width:7px; height:7px; margin-right:8px; }
+    .pin-table .domain.electrical { background:var(--electrical); }
+    .pin-table .domain.fluidic { background:var(--fluidic); }
+    .pin-table tr.unread td:first-child { box-shadow:inset 3px 0 var(--warn); }
+    .pin-table td.prose { font-family:var(--sans); font-size:12px; }
+    #tab-panel .pin-table td:first-child { white-space:nowrap; }
+    /* A request is a comment to an agent: the composer and the list are
+       the viewer's comment dialogs. */
+    #composer-copy { margin-right:0; }
+  </style>
+  <script>
+    try {
+      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
+      for (const [key, name] of [["pf-sidebar-width", "--sidebar-width"], ["pf-catalogue-width", "--catalogue-width"]]) {
+        const value = Number(localStorage.getItem(key));
+        if (value > 0) document.documentElement.style.setProperty(name, `${value}px`);
+      }
+    } catch (_) { /* Storage is optional. */ }
+  </script>
+</head>
+<body>
+  <div class="workspace explorer">
+    <nav class="catalogue" aria-label="Types">
+      <div class="catalogue-head"><h1 id="library"></h1><span id="count"></span></div>
+      <input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false" aria-label="Filter">
+      <div id="list"></div>
+      <div id="catalogue-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Catalogue width"></div>
+    </nav>
+    <main>
+      <div class="toolbar" data-region="toolbar">
+        <span id="view-choices" class="view-tabs" role="group" aria-label="View"></span>
+        <span id="zoom" class="tools"><button id="zoom-out" class="icon" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button><button id="zoom-in" class="icon" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button><button id="fit" class="icon" type="button" aria-label="Fit" title="Fit the drawing to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></span>
+      </div>
+      <div class="drawing" data-region="drawing">
+        <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg></section>
+        <section id="report" aria-label="Source" tabindex="0" hidden></section>
+        <canvas id="scene" tabindex="0" aria-label="3D scene" hidden></canvas>
+        <div id="view-controls" class="view-controls" hidden></div>
+        <div id="view-note" class="view-note" role="status" hidden></div>
+        <div id="view-notes" class="view-notes" hidden></div>
+        <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
+      </div>
+    </main>
+    <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Type">
+      <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
+      <header id="identity" class="zone" data-zone="identity"></header>
+      <section id="tabs" class="zone" data-zone="tabs"><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
+    </aside>
+  </div>
+  <footer class="bottom-bar" data-region="bottom" aria-label="State">
+    <span id="state-counts"></span>
+    <button id="requests-open" class="count" type="button" aria-controls="comments" hidden></button>
+    <span id="freshness" data-state="checking"></span>
+    <button id="theme" type="button" class="theme-toggle" aria-label="Switch theme" title="Switch theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
+  </footer>
+  <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Requests</span>
+    <button id="comments-close" type="button">Close</button></div>
+    <ul id="comments-list"></ul></dialog>
+  <dialog id="comment-composer" aria-labelledby="composer-head"><div class="trace-head" id="composer-head"><span id="composer-on"></span></div>
+    <textarea id="composer-text" rows="6" aria-label="Request" placeholder="Link, part number, notes" spellcheck="false"></textarea>
+    <div class="comments-foot"><span id="composer-status" role="status"></span><button id="composer-cancel" type="button">Cancel</button><button id="composer-copy" type="button">Copy command</button><button id="composer-start" class="primary" type="button" hidden>Start in T3</button></div></dialog>
+  <script>__PF_MODEL_JS__</script>
+  <script>__PF_UI_JS__</script>
+  <script>__PF_BOARD_JS__</script>
+  <script>__PF_SCENE_JS__</script>
+  <script>__PF_SOURCE_JS__</script>
+  <script>__PF_EXPLORER_JS__</script>
+</body>
+</html>

@@ -11,13 +11,21 @@ use std::{
 use crate::{
     comments::{Refused, Store},
     editor::{Editor, Open},
+    requests,
 };
 
 /// What a server on this machine does for its reader beyond serving the
-/// build: keep their comments, and open a file in their editor.
+/// build: keep their comments, open a file in their editor, and serve the
+/// converted datasheets a library keeps.
 pub struct Local {
-    pub comments: Store,
+    pub comments: Option<Store>,
     pub editor: Option<Editor>,
+    /// A library whose `datasheets/` is served read-only, under the same
+    /// path: the library explorer's links to the copies it keeps.
+    pub library: Option<PathBuf>,
+    /// The library explorer's requests: parts to add or repair, each given
+    /// to a session.
+    pub requests: Option<requests::Store>,
 }
 
 /// Serve the build output over HTTP so the viewer can poll `design.json`,
@@ -136,12 +144,19 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
     let request = read_request(&stream)?;
     let head = request.method == "HEAD";
     let path = request.target.split(['?', '#']).next().unwrap_or_default();
-    let comments = path == "/comments" || path.starts_with("/comments/");
-    if let (Some(local), true) = (local, comments || path == "/editor") {
+    let under = |root: &str| path == root || path.starts_with(&format!("{root}/"));
+    let (comments, requests) = (under("/comments"), under("/requests"));
+    if let (Some(local), true) = (local, comments || requests || path == "/editor") {
         let here = stream.peer_addr()?.ip().is_loopback();
         let answered = guard(&request, here).and_then(|()| {
             if comments {
-                api(&local.comments, &request, path)
+                let store = (local.comments.as_ref())
+                    .ok_or_else(|| Refused::new(404, "this page keeps no comments"))?;
+                api(store, &request, path)
+            } else if requests {
+                let store = (local.requests.as_ref())
+                    .ok_or_else(|| Refused::new(404, "this page takes no requests"))?;
+                asked(store, &request, path)
             } else {
                 editor(local.editor.as_ref(), &request)
             }
@@ -160,6 +175,15 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
     }
     if request.method != "GET" && !head {
         return respond(&mut stream, 405, "text/plain; charset=utf-8", b"", head);
+    }
+    if let (Some(library), Some(rest)) = (
+        local.and_then(|local| local.library.as_deref()),
+        path.strip_prefix("/datasheets/"),
+    ) {
+        return match datasheet(library, rest) {
+            Some(body) => respond(&mut stream, 200, content_type(rest), &body, head),
+            None => respond(&mut stream, 404, "text/plain; charset=utf-8", b"", head),
+        };
     }
     let name = match path {
         "" | "/" => "index.html",
@@ -265,6 +289,34 @@ fn api(store: &Store, request: &Request, path: &str) -> Answer {
     }
 }
 
+/// A request under `/requests`, answered from the library's store.
+fn asked(store: &requests::Store, request: &Request, path: &str) -> Answer {
+    let origin = format!("http://{}", request.host.as_deref().unwrap_or_default());
+    let rest = path.trim_start_matches("/requests").trim_start_matches('/');
+    let id = |text: &str| {
+        text.parse::<u32>()
+            .map_err(|_| Refused::new(404, format!("there is no {path}")))
+    };
+    match (request.method.as_str(), rest) {
+        ("GET" | "HEAD", "") => json(store.list()?),
+        ("GET" | "HEAD", "prompt") => {
+            let query = request.target.split_once('?').map_or("", |(_, q)| q);
+            let asked = query.split('&').find_map(|pair| pair.strip_prefix("id="));
+            Ok((
+                "text/plain; charset=utf-8",
+                store.prompt(id(asked.unwrap_or_default())?)?.into_bytes(),
+            ))
+        }
+        ("POST", "") => json(store.add(body(request)?, &origin)?),
+        ("DELETE", rest) => {
+            let id = id(rest)?;
+            store.remove(id)?;
+            json(serde_json::json!({"removed": id}))
+        }
+        (method, _) => Err(Refused::new(405, format!("{method} {path} is not served"))),
+    }
+}
+
 /// A request's JSON body as what it should hold.
 fn body<T: serde::de::DeserializeOwned>(request: &Request) -> Result<T, Refused> {
     serde_json::from_slice(&request.body).map_err(|e| Refused::new(400, e.to_string()))
@@ -279,6 +331,40 @@ fn read(root: &Path, name: &str) -> Option<Vec<u8>> {
     path.is_file().then(|| fs::read(&path).ok()).flatten()
 }
 
+/// A file a library keeps under `datasheets/<part>/`, by those two names,
+/// percent-decoded: never a deeper path, and never one that climbs out.
+fn datasheet(library: &Path, rest: &str) -> Option<Vec<u8>> {
+    let names: Vec<String> = rest.split('/').map(decode).collect::<Option<_>>()?;
+    let [part, file] = names.as_slice() else {
+        return None;
+    };
+    for name in [part, file] {
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+            return None;
+        }
+    }
+    let path = library.join("datasheets").join(part).join(file);
+    path.is_file().then(|| fs::read(&path).ok()).flatten()
+}
+
+/// A path component's percent-encoding undone; none when it is not valid.
+fn decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn content_type(name: &str) -> &'static str {
     match name.rsplit_once('.').map(|(_, ext)| ext) {
         Some("html") => "text/html; charset=utf-8",
@@ -287,6 +373,8 @@ fn content_type(name: &str) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("pdf") => "application/pdf",
+        Some("md" | "txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }

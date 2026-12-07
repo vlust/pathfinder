@@ -1,0 +1,166 @@
+//! Sessions a page on this machine starts: a T3 Code thread, or a command
+//! the reader copies to start any agent from a terminal.
+//!
+//! Both the viewer's comments and the library explorer's requests start
+//! them, in the same two ways, so how is written once here: the thread is
+//! started with `t3 thread start`, in the folder the page serves or in a new
+//! git worktree of it, and reads its prompt from standard input; a copied
+//! command starts the agent in that folder on the prompt it reads back from
+//! the page's server.
+use std::{
+    io::Write as _,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
+
+use crate::comments::Refused;
+
+/// Where a T3 Code thread a page starts works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum T3 {
+    /// In the folder the page serves, so its edits show there as they are
+    /// saved.
+    Here,
+    /// In a new git worktree from the branch checked out, so threads started
+    /// side by side do not edit the same files.
+    Worktree,
+}
+
+/// How a page's server starts sessions.
+#[derive(Clone, Debug)]
+pub struct Sessions {
+    /// T3 Code threads, where enabled.
+    pub t3: Option<T3>,
+    /// The command a copied command starts, given the prompt as its one
+    /// argument: `claude`, `codex`, or anything else that takes one.
+    pub agent: String,
+}
+
+/// The session something a reader wrote was given to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "via", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Session {
+    /// A T3 Code thread, and where it is opened.
+    T3 {
+        thread: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+    },
+    /// A command the reader copied, to start in a terminal.
+    Command,
+}
+
+/// How the reader asked for a session to be started.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Via {
+    T3,
+    Command,
+}
+
+/// Start a T3 Code thread titled `title` on `prompt`, working in `folder`
+/// or a new worktree of it, and return its id and its link when T3 gives one.
+pub fn start_t3(
+    place: T3,
+    folder: &Path,
+    title: &str,
+    prompt: &str,
+) -> Result<(String, Option<String>), Refused> {
+    let mut command = Command::new("t3");
+    command
+        .args(["thread", "start", "--json", "--title", title])
+        .current_dir(folder);
+    if place == T3::Worktree {
+        let base = branch(folder).ok_or_else(|| {
+            Refused::new(409, "a worktree needs the folder to be in a git repository")
+        })?;
+        command.args(["--worktree", &base]);
+    }
+    command
+        .arg(folder)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| Refused::new(502, format!("cannot run t3: {error}")))?;
+    child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(prompt.as_bytes())?;
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        return Err(Refused::new(
+            502,
+            format!(
+                "t3 thread start failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        ));
+    }
+    let launched: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|error| {
+        Refused::new(502, format!("t3 thread start printed no thread: {error}"))
+    })?;
+    let thread = launched["threadId"]
+        .as_str()
+        .ok_or_else(|| Refused::new(502, "t3 thread start printed no thread id"))?;
+    // A thread just launched is not yet given its link; the thread as
+    // shown is. Without one the page still names its thread.
+    let link = launched["link"].as_str().map(str::to_owned).or_else(|| {
+        let shown = Command::new("t3")
+            .args(["thread", "show", "--json", "--messages", "0", thread])
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).ok()?;
+        shown["thread"]["link"].as_str().map(str::to_owned)
+    });
+    Ok((thread.to_owned(), link))
+}
+
+/// The command that starts `agent` in `folder` on the prompt at `url`.
+pub fn command(folder: &Path, agent: &str, url: &str) -> String {
+    format!(
+        "cd {} && {agent} \"$(curl -fsS {})\"",
+        shell_quote(&folder.to_string_lossy()),
+        shell_quote(url)
+    )
+}
+
+/// The branch a folder has checked out, or its commit when none is.
+fn branch(folder: &Path) -> Option<String> {
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    git(&["symbolic-ref", "--quiet", "--short", "HEAD"]).or_else(|| git(&["rev-parse", "HEAD"]))
+}
+
+/// A word for a POSIX shell, in single quotes.
+pub fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_in_single_quotes_keeps_its_own_quotes() {
+        assert_eq!(shell_quote("it's"), r"'it'\''s'");
+    }
+}

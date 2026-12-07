@@ -1447,6 +1447,511 @@ fn watch_rebuilds_when_a_shared_library_changes() {
 }
 
 #[test]
+fn a_library_from_another_repository_is_pinned_to_a_commit() {
+    let project = Output::new();
+    let (repo, cache) = (project.0.join("repo"), project.0.join("cache"));
+    fs::create_dir_all(repo.join("lib")).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let definition = |kind: &str| {
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+    };
+    let commit = |kind: &str| {
+        fs::write(repo.join("lib/parts.star"), definition(kind)).unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            kind,
+        ]);
+        git(&["rev-parse", "HEAD"])
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let first = commit("first");
+    let second = commit("second");
+
+    let design = project.0.join("design");
+    fs::create_dir_all(&design).unwrap();
+    let url = format!("file://{}", repo.display());
+    let manifest = design.join("pathfinder.json");
+    fs::write(
+        &manifest,
+        format!("{{\"libraries\": {{\"parts\": {{\"git\": \"{url}\", \"rev\": \"{first}\", \"path\": \"lib\"}}}}}}"),
+    )
+    .unwrap();
+    let source = design.join("plant.star");
+    fs::write(
+        &source,
+        "load(\"@parts/parts.star\", \"Device\")\nDevice(\"D\")",
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .env("PF_CACHE", &cache)
+            .current_dir(&design)
+            .output()
+            .unwrap()
+    };
+    let kind = || {
+        let out = pf(&["bom", source.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        ["first", "second"]
+            .into_iter()
+            .find(|kind| text.contains(&format!("\"{kind}\"")))
+            .unwrap()
+    };
+
+    // The pinned commit is built, not the repository's latest.
+    assert_eq!(kind(), "first");
+    assert!(
+        cache.join("git").read_dir().unwrap().next().is_some(),
+        "checked out into the cache"
+    );
+
+    // Update moves the pin to the remote's HEAD, and rewrites only the rev.
+    let out = pf(&["library", "update", "parts"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(fs::read_to_string(&manifest).unwrap().contains(&second));
+    assert_eq!(kind(), "second");
+
+    // A working copy named locally wins, and is read as it is on disk.
+    fs::write(
+        design.join("pathfinder.local.json"),
+        r#"{"libraries": {"parts": "../repo/lib"}}"#,
+    )
+    .unwrap();
+    fs::write(repo.join("lib/parts.star"), definition("first")).unwrap();
+    assert_eq!(kind(), "first");
+    fs::remove_file(design.join("pathfinder.local.json")).unwrap();
+
+    // A repository this machine cannot read is named at the manifest line.
+    fs::write(
+        &manifest,
+        format!("{{\"libraries\": {{\n  \"parts\": {{\"git\": \"file:///nowhere/at/all\", \"rev\": \"{first}\"}}}}}}"),
+    )
+    .unwrap();
+    let out = pf(&["check", source.to_str().unwrap()]);
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr) + String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("pathfinder.json:2:"), "{said}");
+    assert!(
+        said.contains("cannot read file:///nowhere/at/all"),
+        "{said}"
+    );
+    assert!(said.contains("pathfinder.local.json"), "{said}");
+}
+
+#[test]
+fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
+    let library = Output::new();
+    fs::create_dir_all(&library.0).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("relays.star"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet")
+Relay = ComponentType("acme.Relay", pins = {"a1": "A1", "a2": "A2"},
+    part = Part(kind = "relay", manufacturer = "Acme", mpn = "R-24"),
+    datasheet = Datasheet("https://example.com/r-24", read = "2026-11-14",
+        unread = {"height": "the page gives none"}),
+    doc = "A relay.")
+Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
+    part = Part(kind = "fuse", manufacturer = "Acme", mpn = "F-3"), doc = "A fuse.")
+"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&library.0)
+            .output()
+            .unwrap()
+    };
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains(
+            "@parts/relays.star:2: Relay: its source does not state height: the page gives none"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("@parts/relays.star:7: Fuse has a part number and no datasheet"),
+        "{text}"
+    );
+    assert!(
+        text.contains("2 types, 1 with a datasheet, 1 with the day it was read, 1 values unread"),
+        "{text}"
+    );
+
+    // Search reads makers and part numbers, every word at once.
+    let text = String::from_utf8(pf(&["library", "find", "acme", "r-24"]).stdout).unwrap();
+    assert!(
+        text.starts_with("@parts/relays.star:2  Relay  component  Acme R-24  A relay."),
+        "{text}"
+    );
+    assert!(!text.contains("Fuse"), "{text}");
+
+    // The catalogue carries the record: link, day, and what was not read.
+    let json: Value = serde_json::from_slice(&pf(&["library", "--json"]).stdout).unwrap();
+    let parts = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "@parts")
+        .unwrap();
+    let relay = &parts["files"][0]["defines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Relay")
+        .unwrap();
+    assert_eq!(relay["line"], 2);
+    assert_eq!(
+        relay["record"]["type"]["datasheet"],
+        "https://example.com/r-24"
+    );
+    assert_eq!(
+        relay["record"]["type"]["sourced"],
+        json!({"read": "2026-11-14", "unread": {"height": "the page gives none"}})
+    );
+
+    // A day that is no day is refused where it is written, and the file fails the check.
+    let source = fs::read_to_string(library.0.join("relays.star")).unwrap();
+    fs::write(
+        library.0.join("relays.star"),
+        source.replace("2026-11-14", "14.11.2026"),
+    )
+    .unwrap();
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("read is the day the values were read, \"YYYY-MM-DD\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_library_explorer_serves_one_library_and_follows_its_changes() {
+    let library = Output::new();
+    fs::create_dir_all(library.0.join("datasheets/R-24")).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(library.0.join("datasheets/R-24/source.md"), "# R-24\n").unwrap();
+    let relay = |unread: &str| {
+        format!(
+            "load(\"@pf/components.star\", \"ComponentType\", \"Datasheet\")\nRelay = ComponentType(\"acme.Relay\", pins = [\"A1\", \"A2\"],\n    part = Part(kind = \"relay\", manufacturer = \"Acme\", mpn = \"R-24\"),\n    datasheet = Datasheet(\"https://example.com/r-24\", read = \"2026-11-14\", unread = {{{unread}}}))\n"
+        )
+    };
+    fs::write(library.0.join("relays.star"), relay("")).unwrap();
+    // A board part whose footprint the library keeps, with its model.
+    fs::create_dir_all(library.0.join("footprints")).unwrap();
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../libraries/hardware/footprints/SOT-23.kicad_mod"
+        ),
+        library.0.join("footprints/SOT-23.kicad_mod"),
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("tvs.star"),
+        "load(\"@pf/board.star\", \"Footprint\")\nload(\"@pf/components.star\", \"ComponentType\")\nTvs = ComponentType(\"acme.Tvs\", pins = {\"a\": \"1\", \"b\": \"2\", \"c\": \"3\"},\n    footprint = Footprint(\"@parts/footprints/SOT-23.kicad_mod\"))\n",
+    )
+    .unwrap();
+    // A cabinet part with the maker's model as its solid: here the model
+    // the footprint embeds, taken out of it.
+    let footprint = fs::read_to_string(library.0.join("footprints/SOT-23.kicad_mod")).unwrap();
+    let layout = pf_board::layout::footprint("SOT-23.kicad_mod", &footprint).unwrap();
+    fs::create_dir_all(library.0.join("solids")).unwrap();
+    fs::write(
+        library.0.join("solids/box.step"),
+        &layout.models["SOT-23.step"],
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("boxes.star"),
+        "load(\"@pf/components.star\", \"ComponentType\", \"OnWall\", \"Solid\")\nBox = ComponentType(\"acme.Box\", pins = [\"1\"], solid = Solid(\"solids/box.step\"), mount = OnWall())\n",
+    )
+    .unwrap();
+    let errors = library.0.join("errors.log");
+    let _server = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(["library", "serve"])
+            .arg(&library.0)
+            // Its pages are written under the test's own folder, removed with it.
+            .env("TMPDIR", &library.0)
+            .args(["--serve", "127.0.0.1:0"])
+            .env_remove("VISUAL")
+            .env_remove("EDITOR")
+            .env_remove("PF_EDITOR")
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| fs::read_to_string(&errors).unwrap().contains("at http://"));
+    let log = fs::read_to_string(&errors).unwrap();
+    let address = log
+        .split("at http://")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let get = |target: &str| {
+        let (head, body) = request(&address, target);
+        (
+            head,
+            serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
+        )
+    };
+
+    let (head, page) = request(&address, "/");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(String::from_utf8(page).unwrap().contains("PFExplorer"));
+    let (_, status) = get("/library-status.json");
+    assert_eq!(status["state"], "ready");
+    assert_eq!(
+        status["counts"],
+        json!({"types": 3, "read": 1, "unread": 0, "missing": 0, "failed": 0})
+    );
+    let (_, catalogue) = get("/library.json");
+    assert_eq!(catalogue["name"], "@parts");
+    assert_eq!(catalogue["files"][1]["defines"][0]["name"], "Relay");
+    assert_eq!(catalogue["datasheets"], json!({"R-24": ["source.md"]}));
+    // Each file as the viewer's Source view reads a sheet: its text, and
+    // where its names lead, the standard library's files among them.
+    let (_, sources) = get("/sources.json");
+    let relays = &sources["@parts/relays.star"];
+    assert_eq!(relays["file"], "@parts/relays.star");
+    assert!(relays["text"].as_str().unwrap().contains("acme.Relay"));
+    assert!(relays["names"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|name| name[3] == "@pf/components.star"));
+    assert!(sources["@pf/components.star"]["text"].is_string());
+
+    // The footprint a type names is read on its own, its layout and its
+    // scene, with the model it embeds as a part.
+    let footprint = &catalogue["footprints"]["@parts/footprints/SOT-23.kicad_mod"];
+    assert_eq!(footprint["solid"], true);
+    let (_, read) = get(&format!("/{}", footprint["file"].as_str().unwrap()));
+    assert_eq!(
+        read["layout"]["footprints"][0]["pads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(read["scene"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["kind"] == "part"));
+
+    // A type's solid is seen on what carries it: this one on a plate.
+    let solid = &catalogue["solids"]["boxes.star:Box"];
+    let (_, read) = get(&format!("/{}", solid["file"].as_str().unwrap()));
+    let kinds: Vec<&Value> = (read["scene"]["items"].as_array().unwrap().iter())
+        .map(|item| &item["kind"])
+        .collect();
+    assert_eq!(kinds, [&json!("body"), &json!("part")]);
+
+    // A kept datasheet is served, and nothing outside datasheets/ is.
+    let (head, body) = request(&address, "/datasheets/R-24/source.md");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(body, b"# R-24\n");
+    for target in [
+        "/datasheets/R-24/..%2F..%2Fpathfinder.json",
+        "/datasheets/../pathfinder.json",
+        "/relays.star",
+    ] {
+        assert!(
+            request(&address, target).0.starts_with("HTTP/1.1 404"),
+            "{target}"
+        );
+    }
+
+    // A change to the library is read again: a new version, new counts.
+    fs::write(
+        library.0.join("relays.star"),
+        relay("\"height\": \"the page gives none\""),
+    )
+    .unwrap();
+    wait_until(|| get("/library-status.json").1["counts"]["unread"] == 1);
+    assert_ne!(get("/library-status.json").1["version"], status["version"]);
+    // A file that does not read is a file with an error, and the page stays up.
+    fs::write(library.0.join("relays.star"), "Relay = (\n").unwrap();
+    wait_until(|| get("/library-status.json").1["counts"]["failed"] == 1);
+    assert!(get("/library.json").1["files"][1]["error"].is_string());
+}
+
+#[test]
+fn the_library_explorer_starts_a_session_to_add_a_part() {
+    use std::os::unix::fs::PermissionsExt;
+    let library = Output::new();
+    let bin = library.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(library.0.join("relays.star"), "load(\"@pf/components.star\", \"ComponentType\")\nRelay = ComponentType(\"acme.Relay\", pins = [\"A1\"])\n").unwrap();
+    // A stand-in for T3 Code's CLI: it keeps how it was called and the prompt.
+    let t3 = bin.join("t3");
+    fs::write(
+        &t3,
+        format!(
+            "#!/bin/sh\nif [ \"$2\" = show ]; then printf '{{\"thread\":{{\"link\":\"https://t3.example/thread-7\"}}}}\\n'; exit; fi\nprintf '%s\\n' \"$@\" > '{log}.args'\ncat > '{log}.prompt'\nprintf '{{\"threadId\":\"thread-7\"}}\\n'\n",
+            log = library.0.join("t3").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&t3, fs::Permissions::from_mode(0o755)).unwrap();
+    let errors = library.0.join("errors.log");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let _server = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(["library", "serve"])
+            .arg(&library.0)
+            // Its pages are written under the test's own folder, removed with it.
+            .env("TMPDIR", &library.0)
+            .args(["--serve", "127.0.0.1:0", "--t3", "here", "--agent", "codex"])
+            .env("PATH", path)
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| fs::read_to_string(&errors).unwrap().contains("at http://"));
+    let log = fs::read_to_string(&errors).unwrap();
+    let address = log
+        .split("at http://")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let origin = format!("Origin: http://{address}");
+    let json_type = "Content-Type: application/json";
+
+    let (_, listed) = send(&address, "GET", "/requests", &[], "");
+    assert_eq!(
+        listed,
+        json!({"requests": [], "sessions": {"t3": "here", "agent": "codex"}})
+    );
+    // Only this machine's page asks.
+    let add = r#"{"text": "https://example.com/r-24\nthe 24 V coil", "via": "t3"}"#;
+    let (head, _) = send(
+        &address,
+        "POST",
+        "/requests",
+        &["Origin: http://evil.example", json_type],
+        add,
+    );
+    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+
+    let (head, started) = send(&address, "POST", "/requests", &[&origin, json_type], add);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        (started["thread"].as_str(), started["link"].as_str()),
+        (Some("thread-7"), Some("https://t3.example/thread-7"))
+    );
+    let args = fs::read_to_string(library.0.join("t3.args")).unwrap();
+    assert!(
+        args.contains("Add to @parts: https://example.com/r-24"),
+        "{args}"
+    );
+    let prompt = fs::read_to_string(library.0.join("t3.prompt")).unwrap();
+    assert!(
+        prompt.starts_with("Add a part to the Pathfinder library @parts"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("Use the adding-parts skill.") && prompt.contains("> the 24 V coil"),
+        "{prompt}"
+    );
+
+    // A repair by copied command; its prompt is read back from the server.
+    let repair = r#"{"text": "the coil voltage looks wrong", "repair": {"file": "relays.star", "name": "Relay"}, "via": "command"}"#;
+    let (_, copied) = send(&address, "POST", "/requests", &[&origin, json_type], repair);
+    assert!(
+        copied["command"].as_str().unwrap().contains(&format!(
+            "codex \"$(curl -fsS 'http://{address}/requests/prompt?id=2')\""
+        )),
+        "{copied}"
+    );
+    let (_, body) = request(&address, "/requests/prompt?id=2");
+    assert!(String::from_utf8(body)
+        .unwrap()
+        .starts_with("Repair `Relay` in the Pathfinder library @parts"));
+
+    // Kept beside the library, each with its session.
+    let kept: Value =
+        serde_json::from_str(&fs::read_to_string(library.0.join("requests.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        kept["requests"][0]["session"],
+        json!({"via": "t3", "thread": "thread-7", "link": "https://t3.example/thread-7"})
+    );
+    assert_eq!(
+        kept["requests"][1]["repair"],
+        json!({"file": "relays.star", "name": "Relay"})
+    );
+    let (head, _) = send(&address, "DELETE", "/requests/1", &[&origin, json_type], "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        send(&address, "GET", "/requests", &[], "").1["requests"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     // A requirement nobody checks is never a pass.
     let source = example("cabinet-io/plant.star");

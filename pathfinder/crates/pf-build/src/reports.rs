@@ -493,3 +493,139 @@ pub fn library(project: &std::path::Path) -> Result<String, pf_eval::EvalError> 
     }
     Ok(text)
 }
+
+/// What a reader searches a type by: its names, its doc, its maker and part
+/// number, its kind and its datasheet link, in lower case.
+fn searched(library: &str, file: &str, defined: &pf_eval::catalogue::Defined) -> String {
+    let record = defined.record.as_ref();
+    let field = |pointer: &str| {
+        record
+            .and_then(|r| r.pointer(pointer))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+    };
+    [
+        library,
+        file,
+        &defined.name,
+        defined.id.as_deref().unwrap_or(""),
+        defined.kind.as_str(),
+        defined.doc.as_deref().unwrap_or(""),
+        field("/aspects/part/manufacturer"),
+        field("/aspects/part/mpn"),
+        field("/aspects/part/kind"),
+        field("/type/datasheet"),
+        field("/type/doc"),
+    ]
+    .join(" ")
+    .to_lowercase()
+}
+
+/// The types of every library a project can load whose names, doc, maker,
+/// part number, kind or datasheet hold every one of `words`, one a line:
+/// where it is defined, its name, kind, maker and part number, and its doc.
+pub fn find(project: &std::path::Path, words: &[String]) -> Result<String, pf_eval::EvalError> {
+    let words: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let mut text = String::new();
+    for library in crate::catalogue(project)? {
+        for file in &library.files {
+            for defined in &file.defines {
+                let haystack = searched(&library.name, &file.path, defined);
+                if !words.iter().all(|word| haystack.contains(word.as_str())) {
+                    continue;
+                }
+                let part = |key: &str| {
+                    (defined.record.as_ref())
+                        .and_then(|r| r["aspects"]["part"][key].as_str())
+                        .unwrap_or("")
+                        .to_owned()
+                };
+                let made = [part("manufacturer"), part("mpn")]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let at = match defined.line {
+                    Some(line) => format!("{}/{}:{line}", library.name, file.path),
+                    None => format!("{}/{}", library.name, file.path),
+                };
+                text += &format!(
+                    "{at}  {}  {}{}  {}\n",
+                    defined.name,
+                    defined.kind.as_str(),
+                    if made.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  {made}")
+                    },
+                    defined.doc.as_deref().unwrap_or("(no doc)")
+                );
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// One library checked as its explorer shows it: every file reads, and per
+/// type what it was read from. A file that cannot be read fails the check;
+/// a bought part with no datasheet and a value its source does not state
+/// are listed, since each is a fact about the part to settle, not an error.
+/// Returns the report and whether every file read.
+pub fn check_library(root: &std::path::Path) -> Result<(String, bool), pf_eval::EvalError> {
+    let library = pf_eval::catalogue::library(root)?;
+    let mut text = String::new();
+    let (mut types, mut sheets, mut dated, mut unread, mut failed) = (0, 0, 0, 0, 0);
+    for file in &library.files {
+        if let Some(error) = &file.error {
+            failed += 1;
+            text += &format!("{}/{}: cannot be read: {error}\n", library.name, file.path);
+            continue;
+        }
+        for defined in &file.defines {
+            let Some(record) = &defined.record else {
+                continue;
+            };
+            types += 1;
+            let at = format!(
+                "{}/{}:{}",
+                library.name,
+                file.path,
+                defined.line.unwrap_or(1)
+            );
+            let ty = &record["type"];
+            let bought = record["aspects"]["part"]["mpn"].is_string();
+            if ty["datasheet"].is_string() {
+                sheets += 1;
+            } else if bought {
+                text += &format!(
+                    "{at}: {} has a part number and no datasheet\n",
+                    defined.name
+                );
+            }
+            if ty["sourced"]["read"].is_string() {
+                dated += 1;
+            }
+            if let Some(values) = ty["sourced"]["unread"].as_object() {
+                for (value, why) in values {
+                    unread += 1;
+                    text += &format!(
+                        "{at}: {}: its source does not state {value}: {}\n",
+                        defined.name,
+                        why.as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
+    }
+    text += &format!(
+        "{}: {} files, {types} types, {sheets} with a datasheet, {dated} with the day it was read, {unread} values unread{}\n",
+        library.name,
+        library.files.len(),
+        if failed > 0 {
+            format!(", {failed} files cannot be read")
+        } else {
+            String::new()
+        }
+    );
+    Ok((text, failed == 0))
+}

@@ -602,7 +602,7 @@ fn substitute(text: &str, variables: &BTreeMap<String, String>) -> String {
 }
 
 /// Footprint items that carry nothing a layout draws or a build checks.
-const FOOTPRINT_PASSED: [&str; 27] = [
+const FOOTPRINT_PASSED: [&str; 29] = [
     "uuid",
     "tstamp",
     "descr",
@@ -629,6 +629,8 @@ const FOOTPRINT_PASSED: [&str; 27] = [
     "autoplace_cost90",
     "autoplace_cost180",
     "version",
+    "generator",
+    "generator_version",
     "group",
 ];
 
@@ -1099,7 +1101,11 @@ impl<'a> Reader<'a> {
                 return Err(self.error(node, format!("a footprint on layer {other:?} is not read")))
             }
         };
-        let (at, rotation) = self.at(node)?;
+        // A footprint in its own file has no place: it is at its origin.
+        let (at, rotation) = match find(node, "at") {
+            Some(_) => self.at(node)?,
+            None => ([0.0, 0.0], 0.0),
+        };
         let place = Place { at, rotation };
         // Its properties first, for the text that names them.
         let mut properties = BTreeMap::new();
@@ -1480,6 +1486,87 @@ pub fn read(
     Ok(layout)
 }
 
+/// The layers a footprint file is read against: a two-layer board's.
+const FOOTPRINT_LAYERS: [&str; 15] = [
+    "F.Cu",
+    "B.Cu",
+    "F.Adhes",
+    "B.Adhes",
+    "F.Paste",
+    "B.Paste",
+    "F.SilkS",
+    "B.SilkS",
+    "F.Mask",
+    "B.Mask",
+    "Edge.Cuts",
+    "F.CrtYd",
+    "B.CrtYd",
+    "F.Fab",
+    "B.Fab",
+];
+
+/// Read a footprint file (`.kicad_mod`) as a layout of that one part, so it
+/// is drawn and seen in 3D as a board's part is: at the origin, on the front
+/// of a two-layer board with no outline, its pads on no node, and the STEP
+/// models it embeds. `file` names it; the layout's assembly is the
+/// footprint's own name.
+pub fn footprint(file: &str, source: &str) -> Result<BoardLayout> {
+    let arena = Arena::new();
+    let root = arena.parse(source).map_err(|error| LayoutError {
+        line: 0,
+        message: format!("not an s-expression: {error}"),
+    })?;
+    let copper = vec!["F.Cu".to_owned(), "B.Cu".to_owned()];
+    let mut reader = Reader {
+        source,
+        numbered: HashMap::new(),
+        copper: copper.clone(),
+        variables: BTreeMap::new(),
+        models: BTreeMap::new(),
+    };
+    if !matches!(head(root), Some("footprint" | "module")) {
+        return Err(reader.error(
+            root,
+            "not a KiCad footprint: it does not begin with (footprint",
+        ));
+    }
+    let part = reader.footprint(root)?;
+    let layers = (FOOTPRINT_LAYERS.iter())
+        .map(|name| {
+            let (kind, side) = classify(name);
+            Layer {
+                name: (*name).to_owned(),
+                kind: kind.into(),
+                side: side.into(),
+                user: None,
+            }
+        })
+        .collect();
+    let mut layout = BoardLayout {
+        assembly: part.library.clone(),
+        file: file.to_owned(),
+        thickness: 1.6,
+        layers,
+        copper,
+        stackup: vec![],
+        outline: vec![],
+        unclosed: vec![],
+        footprints: vec![part],
+        tracks: vec![],
+        vias: vec![],
+        zones: vec![],
+        graphics: vec![],
+        nets: vec![],
+        ratsnest: vec![],
+        shorts: vec![],
+        unplaced: vec![],
+        absent: vec![],
+        models: std::mem::take(&mut reader.models),
+    };
+    outline(&mut layout);
+    Ok(layout)
+}
+
 /// How far apart two ends of the board's edge may be and still meet:
 /// KiCad's own tolerance for chaining an outline.
 const CHAINING: f64 = 0.02;
@@ -1635,6 +1722,49 @@ fn resolve(layout: &mut BoardLayout, design: &Design, nodes: &[pf_ir::Node], boa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_footprint_file_is_read_as_one_part_with_its_model() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../libraries/hardware/footprints/SOT-23.kicad_mod"
+        );
+        let source = std::fs::read_to_string(file).unwrap();
+        let layout = footprint("@hardware/footprints/SOT-23.kicad_mod", &source).unwrap();
+        assert_eq!(layout.assembly, "SOT-23");
+        let [part] = &layout.footprints[..] else {
+            panic!("one footprint")
+        };
+        assert_eq!((part.at, part.side), ([0.0, 0.0], Side::Front));
+        let pads: Vec<_> = part.pads.iter().map(|p| p.number.as_str()).collect();
+        assert_eq!(pads, ["1", "2", "3"]);
+        assert_eq!(part.models[0].embedded.as_deref(), Some("SOT-23.step"));
+        assert!(layout.models.contains_key("SOT-23.step"));
+
+        let scene = crate::scene::part(&layout);
+        assert!(scene.notes.is_empty(), "{:?}", scene.notes);
+        assert!(scene
+            .items
+            .iter()
+            .any(|item| item.kind == pf_scene::ItemKind::Part));
+        assert!(!scene
+            .items
+            .iter()
+            .any(|item| item.kind == pf_scene::ItemKind::Body));
+
+        // The same model alone, as a part's solid is seen: one part, in its
+        // own frame.
+        let alone = pf_scene::alone("SOT-23.step", &layout.models["SOT-23.step"]).unwrap();
+        assert_eq!(alone.items.len(), 1);
+        assert_eq!(alone.items[0].kind, pf_scene::ItemKind::Part);
+        assert!(alone.bounds[1][0] > alone.bounds[0][0]);
+    }
+
+    #[test]
+    fn a_board_file_is_not_a_footprint() {
+        let error = footprint("x.kicad_mod", "(kicad_pcb (version 1))").unwrap_err();
+        assert!(error.message.contains("not a KiCad footprint"), "{error}");
+    }
 
     #[test]
     fn variables_are_filled_and_unknown_ones_kept() {

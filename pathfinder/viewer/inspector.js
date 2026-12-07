@@ -522,35 +522,21 @@ const PFInspector = (() => {
   // drawn to be read (the sidebar's picture, a face on a cabinet's plate) a
   // port is also a control, and `onPort` says what clicking it does.
   function drawPhysical(ctx, canvas, chosen, path, {idx = ctx.snapshotFor("instances", path), filterDomains = false, domain = null, onPort = null} = {}) {
-    for (const stroke of chosen.draw)
-      canvas.appendChild(svg("path", {d: stroke.d, class: `view-art ${stroke.fill && stroke.fill !== "none" ? "fill-" + stroke.fill : ""}`}));
-    const size = Math.min(chosen.width, chosen.height);
-    for (const landmark of chosen.landmarks || []) {
-      const [x, y] = landmark.at, tick = size * 0.06;
-      canvas.appendChild(svg("path", {d: `M ${x - tick} ${y} L ${x + tick} ${y} M ${x} ${y - tick} L ${x} ${y + tick}`, class: "landmark"}));
-    }
-    for (const region of chosen.regions || []) {
+    PFUI.paintView(chosen, canvas, region => {
       const port = idx.ports.get(`${path}:${region.port}`);
-      if (filterDomains && port && !ctx.domains.has(port.domain)) continue;
-      if (domain && port && port.domain !== domain) continue;
+      if (filterDomains && port && !ctx.domains.has(port.domain)) return null;
+      if (domain && port && port.domain !== domain) return null;
       const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
       const followed = port && traced === idx && ctx.highlight.ports.has(port.id);
-      const shape = region.shape === "circle"
-        ? svg("circle", {cx: region.cx, cy: region.cy, r: region.r})
-        : svg("rect", {x: region.x, y: region.y, width: region.width, height: region.height});
-      shape.setAttribute("class", `pin-region ${port?.domain || ""} ${followed ? "highlight" : ""}`);
-      shape.dataset.port = region.port; shape.dataset.region = region.id;
-      if (port) shape.dataset.portId = port.id;
-      if (port && onPort && port.net) {
-        activate(shape, event => { event?.stopPropagation(); onPort(port); });
-        shape.setAttribute("aria-label", `${capital(PF.words(port.domain).port)} ${region.port}`);
-      }
-      canvas.appendChild(shape);
-      const at = region.shape === "circle" ? [region.cx, region.cy] : [region.x + region.width / 2, region.y + region.height / 2];
-      const room = region.shape === "circle" ? region.r : Math.min(region.width, region.height) / 2;
-      canvas.appendChild(svg("text", {x: at[0], y: at[1], class: "region-label", "font-size": room * 0.9},
-        region.label || region.id));
-    }
+      return (shape => {
+        shape.setAttribute("class", `pin-region ${port?.domain || ""} ${followed ? "highlight" : ""}`);
+        if (port) shape.dataset.portId = port.id;
+        if (port && onPort && port.net) {
+          activate(shape, event => { event?.stopPropagation(); onPort(port); });
+          shape.setAttribute("aria-label", `${capital(PF.words(port.domain).port)} ${region.port}`);
+        }
+      });
+    });
   }
 
   // --- Zone 2: Tabs ------------------------------------------------------------

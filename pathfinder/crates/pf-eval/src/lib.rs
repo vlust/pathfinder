@@ -45,7 +45,8 @@
 //! `@pf/x.star` from this checkout's `std/`; `@name/x.star` from the library
 //! of that name in the nearest `pathfinder.json` above the root sheet,
 //! `{"libraries": {"hardware": "libraries/hardware"}}`, relative to the
-//! manifest. No library is fetched; `pf` is reserved. Cycles and paths that
+//! manifest, or a commit of a git repository that is fetched once into a
+//! cache ([`sources`]). `pf` is reserved. Cycles and paths that
 //! escape the project and standard roots are refused. An embedder can set
 //! the roots and libraries with [`EvaluateOptions`].
 //!
@@ -84,6 +85,7 @@ mod interfaces;
 pub mod kicad;
 mod modules;
 pub mod navigation;
+pub mod sources;
 mod terminations;
 mod units;
 mod values;
@@ -295,34 +297,11 @@ pub fn library_roots(
 ) -> Result<BTreeMap<String, PathBuf>, EvalError> {
     let mut libraries = BTreeMap::new();
     if let Some(manifest) = library_manifest(path) {
-        let read = || -> anyhow::Result<()> {
-            let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(&manifest)?)?;
-            let object = value
-                .as_object()
-                .ok_or_else(|| anyhow!("manifest must be an object"))?;
-            ensure!(
-                object.keys().all(|key| key == "libraries"),
-                "unknown manifest field"
-            );
-            if let Some(entries) = object.get("libraries") {
-                for (name, directory) in entries
-                    .as_object()
-                    .ok_or_else(|| anyhow!("libraries must be an object"))?
-                {
-                    let directory = directory
-                        .as_str()
-                        .ok_or_else(|| anyhow!("library directory must be a string"))?;
-                    libraries.insert(
-                        name.clone(),
-                        absolute(&manifest.parent().unwrap().join(directory)),
-                    );
-                }
-            }
-            Ok(())
-        };
-        let mut read = read;
-        read()
-            .map_err(|error| EvalError::new(manifest.display().to_string(), error.to_string()))?;
+        let refused = |refused: sources::Refused| EvalError::new(refused.at, refused.message);
+        for (name, source) in sources::named(&manifest).map_err(refused)? {
+            let root = sources::root(&name, &source, &manifest).map_err(refused)?;
+            libraries.insert(name, absolute(&root));
+        }
     }
     libraries.extend(
         options

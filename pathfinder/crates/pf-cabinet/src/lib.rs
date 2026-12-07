@@ -32,6 +32,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 pub mod faces;
+pub mod scene;
 pub mod solve;
 pub mod tables;
 
@@ -39,7 +40,7 @@ pub mod tables;
 /// on the panel its sheet states.
 pub const IMPLEMENTED: [&str; 2] = [solve::PANEL, faces::ENCLOSURE];
 
-use pf_aspects::{aspect, Assembly, AssemblyKind, Conductor, Finding, Outcome, Part};
+use pf_aspects::{aspect, Assembly, AssemblyKind, Conductor, Finding, Mount, Outcome, Part};
 use pf_ir::{within, Design, Index, Instance, InstanceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -468,6 +469,16 @@ fn millimetres(value: Option<&Value>) -> Option<f64> {
     (value.get("unit")?.as_str()? == "mm").then(|| value.get("value")?.as_f64())?
 }
 
+/// How far a part of `height` on a rail reaches above and below the rail's
+/// centre line, in mm: from the line its `mount` states, or centred on the
+/// rail where it states none.
+pub(crate) fn reach(instance: &Instance, height: f64) -> [f64; 2] {
+    match aspect::<Mount>(instance, "mount").ok().flatten() {
+        Some(Mount::Rail { line }) => [height - line, line],
+        _ => [height / 2.0, height / 2.0],
+    }
+}
+
 /// A dimension a part record states, in mm.
 fn dimension(part: &Value, name: &str) -> Option<f64> {
     millimetres(part.get(name)).filter(|v| v.is_finite() && *v > 0.0)
@@ -868,9 +879,20 @@ pub fn arrange(
                         ));
                         continue;
                     };
+                    if let Ok(Some(Mount::Wall)) = aspect::<Mount>(instance, "mount") {
+                        return refuse(format!(
+                            "{relative} is on rail {id}, and it mounts on a wall; place it off the rail"
+                        ));
+                    }
                     let (width, height) = size(instance);
                     let left = offset;
-                    let centre = [rail.at[0] + left + width.unwrap_or(0.0) / 2.0, rail.at[1]];
+                    // Seated at its line: its centre is as far from the
+                    // rail as it reaches farther one way than the other.
+                    let [above, below] = height.map_or([0.0; 2], |h| reach(instance, h));
+                    let centre = [
+                        rail.at[0] + left + width.unwrap_or(0.0) / 2.0,
+                        rail.at[1] + (below - above) / 2.0,
+                    ];
                     placed.insert(
                         full.clone(),
                         Placed {

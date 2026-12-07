@@ -18,7 +18,7 @@ use pf_aspects::{aspect, Part, Requirement, Requirements};
 use pf_ir::{Design, Instance};
 use serde_json::{json, Value};
 
-use crate::{Duct, Held, Layout, LayoutError, Panel, Rail};
+use crate::{reach, Duct, Held, Layout, LayoutError, Panel, Rail};
 
 /// The requirement a `Panel` is stated as.
 pub const PANEL: &str = "panel";
@@ -87,14 +87,14 @@ enum Down {
     Gap(f64),
 }
 
-/// A bracket or a cover on a rail: held where it sits, as tall as it is.
-/// Its width is how much rail it takes.
-fn accessory(key: &str, part: &Value, holds: &mut Vec<Held>, heights: &mut Vec<f64>) -> f64 {
+/// A bracket or a cover on a rail: held where it sits, centred on the
+/// rail. Its width is how much rail it takes.
+fn accessory(key: &str, part: &Value, holds: &mut Vec<Held>, reaches: &mut Vec<[f64; 2]>) -> f64 {
     holds.push(Held::Item {
         part: key.to_owned(),
         name: None,
     });
-    heights.extend(dimension(part, "height"));
+    reaches.extend(dimension(part, "height").map(|h| [h / 2.0, h / 2.0]));
     dimension(part, "width").unwrap_or(0.0)
 }
 
@@ -216,7 +216,8 @@ fn solve_panel(
         let Down::Rail(along) = item else { continue };
         let mut holds = vec![];
         let mut length = 0.0;
-        let mut heights: Vec<f64> = vec![];
+        // How far each part reaches above and below the rail's centre line.
+        let mut reaches: Vec<[f64; 2]> = vec![];
         let mut after_row = false;
         for one in along.iter() {
             let row = match one {
@@ -236,7 +237,7 @@ fn solve_panel(
             after_row = true;
             if row.left {
                 if let Some(end) = &end_part {
-                    length += accessory(END, end, &mut holds, &mut heights);
+                    length += accessory(END, end, &mut holds, &mut reaches);
                 }
             }
             for part in &row.parts {
@@ -248,23 +249,25 @@ fn solve_panel(
                 let (width, height) = size(part);
                 holds.push(Held::Instance(relative.to_owned()));
                 length += width.unwrap_or(0.0);
-                heights.extend(height);
+                if let (Some(height), Some(instance)) = (height, index.instance(part)) {
+                    reaches.push(reach(instance, height));
+                }
             }
             if let Some((key, part)) = row.parts.last().and_then(|p| cover(p)) {
-                length += accessory(&key, &part, &mut holds, &mut heights);
+                length += accessory(&key, &part, &mut holds, &mut reaches);
                 parts.insert(key, part);
             }
             if row.right {
                 if let Some(end) = &end_part {
-                    length += accessory(END, end, &mut holds, &mut heights);
+                    length += accessory(END, end, &mut holds, &mut reaches);
                 }
             }
         }
-        let tallest = heights
+        let farthest = reaches
             .into_iter()
-            .fold(None, |t: Option<f64>, h| Some(t.map_or(h, |t| t.max(h))));
+            .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])]);
         let id = format!("R{}", rails.len() + 1);
-        content.push((id.clone(), length, tallest.unwrap_or(profile)));
+        content.push((id.clone(), length, farthest.unwrap_or([profile / 2.0; 2])));
         rails.insert(id, holds);
     }
 
@@ -285,8 +288,10 @@ fn solve_panel(
     };
     let width = rail_length + 2.0 * inset;
 
-    // Down: a duct, then each rail as close under it as its tallest part
-    // allows, then the next duct; a Gap between rails is kept as written.
+    // Down: a duct, then each rail as close under it as the part reaching
+    // farthest above the rail allows, then the next duct as close as the
+    // one reaching farthest below allows; a Gap between rails is kept as
+    // written.
     let mut y = 0.0;
     let mut ducts = BTreeMap::new();
     let duct_at = |y: &mut f64, ducts: &mut BTreeMap<String, Duct>| {
@@ -311,8 +316,8 @@ fn solve_panel(
         match item {
             Down::Gap(gap) => y += gap,
             Down::Rail(_) => {
-                let (id, _, tallest) = by_order.next().expect("one entry per rail");
-                y += clearance + tallest / 2.0;
+                let (id, _, [above, below]) = by_order.next().expect("one entry per rail");
+                y += clearance + above;
                 placed_rails.insert(
                     id.clone(),
                     Rail {
@@ -322,7 +327,7 @@ fn solve_panel(
                         holds: rails.remove(id).unwrap_or_default(),
                     },
                 );
-                y += tallest / 2.0 + clearance;
+                y += below + clearance;
                 duct_at(&mut y, &mut ducts);
             }
         }

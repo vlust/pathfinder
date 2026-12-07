@@ -388,6 +388,20 @@ impl Model {
     }
 }
 
+/// The scene of one STEP model alone, in its own frame: an item that is a
+/// part, of its meshes, named `assembly`. What the model loses in
+/// tessellation is a note.
+pub fn alone(assembly: &str, step: &[u8]) -> Result<Scene, String> {
+    let model = tessellate(step)?;
+    let mut scene = Builder::new(assembly);
+    let meshes = model.meshes.iter().filter_map(|m| scene.mesh(m)).collect();
+    scene.item(Item::new(ItemKind::Part, meshes));
+    for problem in model.problems {
+        scene.note(problem);
+    }
+    Ok(scene.finish())
+}
+
 /// Tessellate a STEP file, keeping the colours it states. A model that
 /// cannot be read, or yields no triangle, is an error in words; one that
 /// loses some faces is a model with `problems`. Foxtrot can panic on a

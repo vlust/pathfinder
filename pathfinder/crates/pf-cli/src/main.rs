@@ -11,7 +11,10 @@ use pf_build::{Built, Domain};
 
 mod comments;
 mod editor;
+mod explore;
+mod requests;
 mod serve;
+mod sessions;
 mod watch;
 
 #[derive(Parser)]
@@ -62,7 +65,7 @@ struct Watch {
     /// Let the viewer start a T3 Code thread from comments: `here` in this
     /// folder, so its edits rebuild live, or `worktree` in a new git worktree
     #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
-    t3: Option<comments::T3>,
+    t3: Option<sessions::T3>,
     /// The agent a copied command starts on the comments' prompt
     #[arg(
         long,
@@ -96,6 +99,83 @@ struct Zen {
 enum DomainArg {
     Electrical,
     Fluidic,
+}
+
+#[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
+struct Library {
+    #[command(subcommand)]
+    command: Option<LibraryCommand>,
+    /// The project's directory; the current one by default
+    #[arg(default_value = ".")]
+    project: PathBuf,
+    /// Print the catalogue as JSON: per type its record as it describes
+    /// itself, and the line that defines it
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Subcommand)]
+enum LibraryCommand {
+    /// Print each type of every library the project can load whose names,
+    /// doc, maker, part number, kind or datasheet hold every word
+    Find {
+        /// Words to search for, all of which must match: an MPN, a maker,
+        /// a kind such as terminal
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Serve the explorer of one library, kept current as its files change
+    /// (Ctrl-C to stop)
+    Serve {
+        /// The library's directory, which its own pathfinder.json names
+        #[arg(default_value = ".")]
+        library: PathBuf,
+        /// Address, or bare port, for the explorer
+        #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:8100")]
+        serve: String,
+        /// The editor the explorer opens a type's lines in: a command, with
+        /// `{file}`, `{line}` and `{column}` where it takes them. Without it,
+        /// $VISUAL or $EDITOR when that is a known editor
+        #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
+        editor: Option<String>,
+        /// Let the explorer start a T3 Code thread to add or repair a part:
+        /// `here` in the library's folder, so its edits show as they are
+        /// saved, or `worktree` in a new git worktree of it
+        #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
+        t3: Option<sessions::T3>,
+        /// The agent a copied command starts on a request's prompt
+        #[arg(
+            long,
+            env = "PF_AGENT",
+            default_value = "claude",
+            value_name = "COMMAND"
+        )]
+        agent: String,
+    },
+    /// Check one library: every file reads; list each bought part with no
+    /// datasheet and each value its source does not state. Fails when a
+    /// file cannot be read
+    Check {
+        /// The library's directory, which its own pathfinder.json names
+        #[arg(default_value = ".")]
+        library: PathBuf,
+    },
+    /// Pin a git library of the nearest pathfinder.json to a commit, and
+    /// fetch it: the remote's HEAD, or what --rev names
+    Update {
+        /// The library's name, as `@name/` loads it
+        name: String,
+        /// A branch, tag or commit of its repository
+        #[arg(long)]
+        rev: Option<String>,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -137,11 +217,7 @@ enum Command {
     Watch(Watch),
     /// Print what a project can use: each library, its files, and the types
     /// each file defines with their kind and the first line of their doc
-    Library {
-        /// The project's directory; the current one by default
-        #[arg(default_value = ".")]
-        project: PathBuf,
-    },
+    Library(Library),
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
     /// Compare two designs record by record and print every difference, by
@@ -479,7 +555,65 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Lock(source) => lock(&source)?,
         Command::Zen(args) => return zen(&args),
         Command::Watch(args) => watch::watch(&args)?,
-        Command::Library { project } => print!("{}", pf_build::library(&project)?),
+        Command::Library(Library {
+            command: None,
+            project,
+            json,
+        }) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&pf_build::catalogue(&project)?)?
+                );
+            } else {
+                print!("{}", pf_build::library(&project)?)
+            }
+        }
+        Command::Library(Library {
+            command: Some(LibraryCommand::Find { words, project }),
+            ..
+        }) => print!("{}", pf_build::find(&project, &words)?),
+        Command::Library(Library {
+            command:
+                Some(LibraryCommand::Serve {
+                    library,
+                    serve,
+                    editor,
+                    t3,
+                    agent,
+                }),
+            ..
+        }) => explore::serve(
+            &library,
+            &serve,
+            editor.as_deref(),
+            sessions::Sessions { t3, agent },
+        )?,
+        Command::Library(Library {
+            command: Some(LibraryCommand::Check { library }),
+            ..
+        }) => {
+            let (report, read) = pf_build::check_library(&library)?;
+            print!("{report}");
+            if !read {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        Command::Library(Library {
+            command: Some(LibraryCommand::Update { name, rev, project }),
+            ..
+        }) => {
+            let manifest = pf_eval::library_manifest(&project.join("_")).ok_or_else(|| {
+                format!("no pathfinder.json in {} or above it", project.display())
+            })?;
+            let (old, new) = pf_eval::sources::update(&manifest, &name, rev.as_deref())
+                .map_err(|refused| format!("{}: {}", refused.at, refused.message))?;
+            if old == new {
+                println!("@{name} stays at {new}");
+            } else {
+                println!("@{name}: {old} -> {new}");
+            }
+        }
         Command::Lsp => pf_cli::lsp::serve()?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);

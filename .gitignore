@@ -11,3 +11,6 @@
 
 # What Python leaves beside a layout script.
 __pycache__/
+
+# A reader's own working copies of libraries, never shared.
+pathfinder.local.json
