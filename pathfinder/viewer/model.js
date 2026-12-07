@@ -395,10 +395,63 @@ const PF = (() => {
     result.ioFields = new Map(design.instances.map(instance =>
       [instance.path, new Map(Object.entries(instance.io || {}).map(([name, net]) => [net, name]))]));
     result.mates = derived.mates || [];
+    // The two ports each mate puts face to face, both ways.
+    result.matedTo = new Map();
+    for (const mate of result.mates) for (const [a, b] of mate.pairs || []) {
+      result.matedTo.set(a, b); result.matedTo.set(b, a);
+    }
     result.findings = derived.findings || [];
     result.diagnostics = derived.diagnostics || [];
+    // Signals and channels as the build derived them, and what each pin and
+    // connection carries: a port's or a connection's id to the signal and
+    // the field of it. What carries nothing is absent.
+    result.signals = new Map((derived.signals || []).map(one => [one.id, one]));
+    result.channels = new Map((derived.channels || []).map(one => [one.id, one]));
+    result.carried = new Map(Object.entries(derived.carried || {}));
+    // The signals with a field on each node, in the build's order.
+    result.nodeSignals = new Map();
+    for (const signal of result.signals.values()) for (const {node} of signal.fields || []) {
+      const on = result.nodeSignals.get(node) || [];
+      if (!on.includes(signal.id)) on.push(signal.id);
+      result.nodeSignals.set(node, on);
+    }
     return result;
   }
+  // What a port or a connection carries, `{signal, field}`, with the
+  // signal's record; null where it carries nothing.
+  function carriedBy(idx, id) {
+    const one = idx.carried?.get(id), signal = one && idx.signals.get(one.signal);
+    return signal ? {signal, field: one.field} : null;
+  }
+  // The signals with a field on the node a net is on, each with the field
+  // (or fields) it has there.
+  function signalsOnNode(idx, net) {
+    const node = idx.netNode.get(net)?.id;
+    return (idx.nodeSignals?.get(node) || []).map(id => idx.signals.get(id)).map(signal => ({signal,
+      field: signal.fields.filter(one => one.node === node).map(one => one.field).join(" · ")}));
+  }
+  // Everything that carries a signal, any field of it: its ports and its
+  // connections, and the nets whose every port carries it. A net with one
+  // port that does not, a rail with every return on it, is not the
+  // signal's.
+  function signalMembers(idx, id) {
+    const ports = new Set(), connections = new Set(), nets = new Set();
+    for (const [what, one] of idx.carried || []) {
+      if (one.signal !== id) continue;
+      if (idx.ports.has(what)) ports.add(what);
+      else if (idx.connections.has(what)) connections.add(what);
+    }
+    const touched = new Set([...[...ports].map(port => idx.ports.get(port).net),
+      ...[...connections].map(one => idx.connections.get(one).net)].filter(Boolean));
+    for (const net of touched) {
+      const on = idx.design.ports.filter(port => port.net === net);
+      if (on.length && on.every(port => ports.has(port.id))) nets.add(net);
+    }
+    return {ports, connections, nets};
+  }
+  // The channels a part states, or those of everything in a module, its
+  // own among them, in the build's order.
+  const channelsIn = (idx, path) => [...(idx.channels?.values() || [])].filter(one => within(one.instance, path));
   // The nodes being followed, by id: the node of every net the shell
   // highlights. A board's copper and a scene's solids name nodes, so this is
   // how they are lit with the trace the schematic draws.
@@ -1286,6 +1339,7 @@ const PF = (() => {
     initialDomains, projectSchematic, projectTrace, identity, doc, sourceOf, presented, instanceDomains,
     paragraphs, changedKeys, circuitName, valueOf, symbolFor, placeSymbol, anchorSide, views,
     portsOn, ioNets, subject, findingInfo, findings, verdict, presentationSides, wireColour, edgeColour, loom, cableOf,
-    connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words, followedNodes, netOfNode};
+    connectionName, connectionLabel, lineLabel, connectionKind, componentLeads, netOf, words, followedNodes, netOfNode,
+    carriedBy, signalsOnNode, signalMembers, channelsIn};
 })();
 if (typeof module !== "undefined") module.exports = PF;

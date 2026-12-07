@@ -367,6 +367,10 @@ pub(crate) struct BundleValue {
     pub spec: InterfaceSpec,
     #[allocative(skip)]
     pub fields: BTreeMap<String, IoValue>,
+    /// The name its interface was exported under when it was made, which
+    /// `bundle.interface` gives back with the interface.
+    #[allocative(skip)]
+    pub interface: Option<String>,
 }
 starlark_simple_value!(BundleValue);
 impl fmt::Display for BundleValue {
@@ -377,10 +381,21 @@ impl fmt::Display for BundleValue {
 #[starlark_value(type = "bundle")]
 impl<'v> StarlarkValue<'v> for BundleValue {
     fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        // Its interface's fields in the order it declares them; an interface
-        // reserves the name, so no field is called so.
+        // Its interface's fields in the order it declares them, and the
+        // interface it is of; an interface reserves both names, so no field
+        // is called so.
         if name == "fields" {
             return Some(heap.alloc(self.spec.field_order.clone()));
+        }
+        if name == "interface" {
+            let name = std::sync::OnceLock::new();
+            if let Some(exported) = &self.interface {
+                let _ = name.set(exported.clone());
+            }
+            return Some(heap.alloc(InterfaceValue {
+                spec: self.spec.clone(),
+                name,
+            }));
         }
         self.fields.get(name).map(|v| v.alloc(heap))
     }
@@ -426,10 +441,18 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
         if name == "name" {
             return Some(heap.alloc(self.to_string()));
         }
+        // Where it is declared, which is what tells two interfaces apart: a
+        // type's record states it beside the name, so a build that reads
+        // the record compares interfaces as the evaluator does.
+        if name == "declared" {
+            return Some(heap.alloc(self.spec.key.as_str()));
+        }
         self.spec.attrs.get(name).map(|v| alloc_json(v, heap, true))
     }
     fn dir_attr(&self) -> Vec<String> {
-        std::iter::once("fields".into())
+        ["fields", "name", "declared"]
+            .into_iter()
+            .map(String::from)
             .chain(self.spec.attrs.keys().cloned())
             .collect()
     }

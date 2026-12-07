@@ -175,7 +175,7 @@ def _check(value, kind, what):
              kind, type(value)))
 
 def configured(name, housing, insert, key = None, type_name = None, part = None, parts = [],
-               shell_label = None, purpose = None, tag = None, **given):
+               purpose = None, tag = None, **given):
     """Make one connector from a housing and an insert, chosen by value.
 
     The family function in a library calls this with what its sheet chose
@@ -192,7 +192,6 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
       part: the connector's part record; by default the insert's.
       parts: parts bought with it and fitted to it, `{"role": ..., "part":
         ...}`: a housing bought apart, a backshell.
-      shell_label: what the face drawing calls the shell, its size.
       purpose: what this one is for.
       tag: its tag on drawings.
       **given: a value per cavity, `face1 = ...`, `back1 = ...`, and
@@ -236,7 +235,7 @@ def configured(name, housing, insert, key = None, type_name = None, part = None,
     positions = [c for c in insert["cavities"] if c["x"] != None]
     if len(positions) == len(cavities):
         views = insert_faces(title, [(c["id"], c["x"], c["y"]) for c in insert["cavities"]],
-            mating_port = "face.", wire_port = "back.", label = shell_label,
+            mating_port = "face.", wire_port = "back.",
             source = insert["positions"] or insert["datasheet"], outline = insert["outline"])
     else:
         views = connector_faces(title, cavities, min(len(cavities), 4), keyed = False,

@@ -30,6 +30,8 @@ miso = io(Net)
 select = io(Net)
 ready = io(Net)
 
+Channel(rtd, doc = "reads a two-wire PT100 over SPI, select and ready its own")
+
 # --- Nets ----------------------------------------------------------------------------
 refin_p = Net("REFIN+")
 refin_n = Net("REFIN-")

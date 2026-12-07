@@ -13,6 +13,7 @@ load("@pf/assembly.star", _Board = "Board", _Cabinet = "Cabinet", _Harness = "Ha
      _require = "require", _Part = "Part",
      _OVERVIEW = "OVERVIEW", _ELECTRICAL = "ELECTRICAL", _FLUIDIC = "FLUIDIC",
      _BOX = "BOX", _FRAME = "FRAME", _CONNECTION = "CONNECTION")
+load("@pf/components.star", _Channel = "Channel")
 
 # The two domains as net types: a type where one is declared (`io(Net)`, a
 # port, an interface field), a constructor where one is made (`pe = Net()`).
@@ -41,6 +42,8 @@ Presentation = _Presentation
 Function = _Function
 """State a requirement on this module; see `require`."""
 require = _require
+"""State a channel this module reads or drives over its nets; see `Channel`."""
+Channel = _Channel
 """Purchased-part identity; see `Part`."""
 Part = _Part
 

@@ -1623,3 +1623,63 @@ test('the 3D scene decodes what the build writes, picks by colour, and lights th
   }
   assert.equal(PFScene.featureEdges(new Float32Array(positions),new Uint32Array(indices)).length/6,12);
 });
+
+// Signals as the build derives them: what a pin or a connection carries,
+// which signals have a field on a node, everything a signal is carried on,
+// and the channels of a part or of everything in a module.
+test('a pin carries one signal, its node counts the others, and a signal is everything that carries it',()=>{
+  const port=(instance,name,net)=>({id:`p/${instance}:${name}`,instance:`p/${instance}`,name,net,domain:'electrical'});
+  const built=written({
+    instances:[{path:'p/V1',kind:'component'},{path:'p/V2',kind:'component'},{path:'p/X',kind:'component'},
+      {path:'p/M',kind:'module'},{path:'p/M/K',parent:'p/M',kind:'component'}],
+    ports:[port('V1','out','p/net:V1.out'),port('V1','ret','p/net:V1.ret'),port('V2','out','p/net:V2.out'),
+      port('V2','ret','p/net:V2.ret'),port('X','1','p/net:V1.ret'),port('X','2','p/net:V2.ret'),port('X','3','p/net:V1.out'),
+      port('M/K','1','p/net:V1.out')],
+    nets:['V1.out','V1.ret','V2.out','V2.ret'].map(name=>({id:`p/net:${name}`,owner:'p',name,domain:'electrical'})),
+    connections:[{id:'p/connection:W1',owner:'p',by:'conductor',net:'p/net:V1.ret',a:{port:'p/V1:ret'},b:{port:'p/X:1'}},
+      {id:'p/connection:W2',owner:'p',by:'conductor',net:'p/net:V2.ret',a:{port:'p/V2:ret'},b:{port:'p/X:2'}}],
+    derived:{
+      // One rail: both returns meet on it, through X.
+      nodes:[{id:'node:out1',nets:['p/net:V1.out'],ports:[]},{id:'node:out2',nets:['p/net:V2.out'],ports:[]},
+        {id:'node:rail',nets:['p/net:V1.ret','p/net:V2.ret'],ports:[]}],
+      signals:[{id:'p/V1#coil',name:'V1',instance:'p/V1',parameter:'coil',interface:'Coil',
+        fields:[{field:'out',port:'p/V1:out',node:'node:out1'},{field:'ret',port:'p/V1:ret',node:'node:rail'}],channel:'p/M/K#ch1'},
+        {id:'p/V2#coil',name:'V2',instance:'p/V2',parameter:'coil',interface:'Coil',
+        fields:[{field:'out',port:'p/V2:out',node:'node:out2'},{field:'ret',port:'p/V2:ret',node:'node:rail'}]}],
+      channels:[{id:'p/M/K#ch1',instance:'p/M/K',name:'ch1',interface:'Coil',fields:[{field:'out',port:'p/M/K:1',node:'node:out1'}],signal:'p/V1#coil'},
+        {id:'p/X#ch1',instance:'p/X',name:'ch1',interface:'Coil',fields:[{field:'out',port:'p/X:3',node:'node:out1'}]}],
+      carried:{'p/V1:out':{signal:'p/V1#coil',field:'out'},'p/V1:ret':{signal:'p/V1#coil',field:'ret'},
+        'p/X:1':{signal:'p/V1#coil',field:'ret'},'p/connection:W1':{signal:'p/V1#coil',field:'ret'},
+        'p/X:3':{signal:'p/V1#coil',field:'out'},'p/M/K:1':{signal:'p/V1#coil',field:'out'},
+        'p/V2:ret':{signal:'p/V2#coil',field:'ret'}}}});
+  const index=PF.index(built);
+  // What a pin carries, with its signal's record; nothing where it carries nothing.
+  const one=PF.carriedBy(index,'p/X:1');
+  assert.deepEqual([one.signal.name,one.field],['V1','ret']);
+  assert.equal(PF.carriedBy(index,'p/X:2'),null);
+  assert.equal(PF.carriedBy(index,'p/connection:W1').signal.id,'p/V1#coil');
+  // The rail has both returns, each with the field it has there.
+  assert.deepEqual(PF.signalsOnNode(index,'p/net:V2.ret').map(({signal,field})=>[signal.name,field]),[['V1','ret'],['V2','ret']]);
+  assert.deepEqual(PF.signalsOnNode(index,'p/net:V1.out').map(({signal})=>signal.name),['V1']);
+  // V1 is its pins and its wire; of the nets, the one whose every port
+  // carries it, and not the rail's other net.
+  const members=PF.signalMembers(index,'p/V1#coil');
+  assert.deepEqual([...members.ports].sort(),['p/M/K:1','p/V1:out','p/V1:ret','p/X:1','p/X:3']);
+  assert.deepEqual([...members.connections],['p/connection:W1']);
+  assert.deepEqual([...members.nets].sort(),['p/net:V1.out','p/net:V1.ret']);
+  // V2's return reaches X.2, which carries nothing: its pin is V2's, and
+  // the net it shares with X.2 is not.
+  assert.deepEqual([...PF.signalMembers(index,'p/V2#coil').ports],['p/V2:ret']);
+  assert.deepEqual([...PF.signalMembers(index,'p/V2#coil').nets],[]);
+  // A part's channels are its own; a module's, everything's inside it.
+  assert.deepEqual(PF.channelsIn(index,'p/X').map(one=>one.id),['p/X#ch1']);
+  assert.deepEqual(PF.channelsIn(index,'p/M').map(one=>one.id),['p/M/K#ch1']);
+  assert.deepEqual(PF.channelsIn(index,'p').map(one=>one.id),['p/M/K#ch1','p/X#ch1']);
+  // A mate puts two ports face to face, both ways.
+  const mated=PF.index(written({derived:{mates:[{id:'mate:a+b',connectors:['p/A','p/B'],nets:[],faces:[],pairs:[['p/A:1','p/B:1']]}]}}));
+  assert.equal(mated.matedTo.get('p/A:1'),'p/B:1');
+  assert.equal(mated.matedTo.get('p/B:1'),'p/A:1');
+  // A build without signals has none, and nothing carries anything.
+  assert.equal(PF.carriedBy(idx,'anything'),null);
+  assert.deepEqual(PF.channelsIn(idx,design.root),[]);
+});

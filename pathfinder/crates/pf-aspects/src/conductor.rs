@@ -82,33 +82,7 @@ fn end(
 ) -> End {
     let lands = match at {
         pf_ir::End::Port(pin) => vec![pin.clone()],
-        // The field's own net: the connection's, or the one outside that a
-        // net of the owner joins at this field.
-        pf_ir::End::Io(field) => {
-            let outside: Vec<&Port> = (index.instance(&connection.owner))
-                .and_then(|owner| owner.io.get(field))
-                .and_then(|net| on.get(net.as_str()))
-                .into_iter()
-                .flatten()
-                .filter(|port| !pf_ir::within(&port.instance, &connection.owner))
-                .copied()
-                .collect();
-            // A module the lead reaches with several ports on the net is
-            // entered at one: the port its sheet first passes the field
-            // into. Its other ports are its own wiring's to reach.
-            let entered: Vec<(&str, &str)> = (entries.iter())
-                .filter(|(_, port)| outside.iter().any(|p| p.id == **port))
-                .map(|(module, port)| (module.as_str(), port.as_str()))
-                .collect();
-            (outside.iter())
-                .filter(|port| {
-                    entered.iter().all(|(module, entry)| {
-                        !pf_ir::within(&port.instance, module) || port.id == *entry
-                    })
-                })
-                .map(|port| port.id.clone())
-                .collect()
-        }
+        pf_ir::End::Io(field) => lead(&connection.owner, field, on, entries, index),
         pf_ir::End::Free => vec![],
     };
     End {
@@ -117,6 +91,39 @@ fn end(
         net: connection.net.clone(),
         lands,
     }
+}
+
+/// Where a lead leaving `owner` at its io `field` lands: the ports outside
+/// the owner on the net the field names. A module the lead reaches with
+/// several ports on the net is entered at one: the port its sheet first
+/// passes the field into. Its other ports are its own wiring's to reach.
+pub(crate) fn lead(
+    owner: &str,
+    field: &str,
+    on: &HashMap<&str, Vec<&Port>>,
+    entries: &[(String, String)],
+    index: &pf_ir::Index<'_>,
+) -> Vec<String> {
+    let outside: Vec<&Port> = (index.instance(owner))
+        .and_then(|owner| owner.io.get(field))
+        .and_then(|net| on.get(net.as_str()))
+        .into_iter()
+        .flatten()
+        .filter(|port| !pf_ir::within(&port.instance, owner))
+        .copied()
+        .collect();
+    let entered: Vec<(&str, &str)> = (entries.iter())
+        .filter(|(_, port)| outside.iter().any(|p| p.id == **port))
+        .map(|(module, port)| (module.as_str(), port.as_str()))
+        .collect();
+    (outside.iter())
+        .filter(|port| {
+            entered
+                .iter()
+                .all(|(module, entry)| !pf_ir::within(&port.instance, module) || port.id == *entry)
+        })
+        .map(|port| port.id.clone())
+        .collect()
 }
 
 /// The aspect a module records, by io field, the port inside where the

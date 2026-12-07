@@ -9,7 +9,7 @@ The type here is ordered with a D38999 shell 9, 9-98 receptacle with pins,
 keyed B so that no sensor's plug fits it, the coil on A and B; that order
 is this library's, not the datasheet's, and says so in its part.
 """
-load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/components.star", "ComponentType", "Signal")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/d38999.star", "A_9_98", "CLASS_F", "KEY_B", "PINS", "WALL_MOUNT", "device_face")
 load("@pf/symbols.star", "SolenoidValve", "Coil")
@@ -20,7 +20,7 @@ _FACE = device_face(WALL_MOUNT, A_9_98, PINS, KEY_B, cls = CLASS_F)
 """Model 54X135 LOx isolation valve, 28 VDC pilot, ordered with a D38999
 9-98 receptacle keyed B, the coil on A and B."""
 MOOG_54X135 = ComponentType("moog.54X135",
-    pins = _FACE["pins"] | {"coil": Pins(DigitalOut24V, out = "face.A", ret = "face.B",
+    pins = _FACE["pins"] | {"coil": Signal(DigitalOut24V, out = "face.A", ret = "face.B",
         doc = "the 28 VDC pilot solenoid, on the pins this library orders")},
     ports = ["a", "b"],
     mating = _FACE["mating"], representations = _FACE["representations"],

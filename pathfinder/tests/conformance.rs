@@ -8,7 +8,10 @@
 //! other source change.
 //!
 //! A node is compared as the set of ports on it, a boundary as the ports a
-//! module's io field reaches inside and outside it.
+//! module's io field reaches inside and outside it. Signals and channels
+//! are frozen too, each as a line saying which shows which, and what each
+//! pin and connection carries as one line each: a design whose nodes stay
+//! and whose signals move is a change to review.
 use std::{
     collections::BTreeSet,
     fs,
@@ -149,7 +152,7 @@ fn frozen(design: &Value) -> Value {
             )
         })
         .collect();
-    json!({
+    let mut frozen = json!({
         "nodes": nodes,
         "boundaries": boundaries
             .into_iter()
@@ -160,7 +163,49 @@ fn frozen(design: &Value) -> Value {
                 "outside": outside,
             }))
             .collect::<Vec<_>>(),
-    })
+    });
+    let text = |value: &Value| value.as_str().unwrap_or("nothing").to_owned();
+    let lines = |key: &str, line: &dyn Fn(&Value) -> String| -> BTreeSet<String> {
+        (derived[key].as_array().into_iter().flatten())
+            .map(line)
+            .collect()
+    };
+    let signals = lines("signals", &|s| {
+        format!(
+            "{} {} {}, shown by {}",
+            s["id"].as_str().unwrap(),
+            s["name"].as_str().unwrap(),
+            s["interface"].as_str().unwrap(),
+            text(&s["channel"])
+        )
+    });
+    let channels = lines("channels", &|c| {
+        format!(
+            "{} {}, shows {}",
+            c["id"].as_str().unwrap(),
+            c["interface"].as_str().unwrap(),
+            text(&c["signal"])
+        )
+    });
+    let carried: BTreeSet<String> = (derived["carried"].as_object().into_iter().flatten())
+        .map(|(at, c)| {
+            format!(
+                "{at} carries {} {}",
+                c["signal"].as_str().unwrap(),
+                c["field"].as_str().unwrap()
+            )
+        })
+        .collect();
+    for (key, items) in [
+        ("signals", signals),
+        ("channels", channels),
+        ("carried", carried),
+    ] {
+        if !items.is_empty() {
+            frozen[key] = json!(items);
+        }
+    }
+    frozen
 }
 
 fn listed(ports: &Value) -> String {
@@ -172,7 +217,8 @@ fn listed(ports: &Value) -> String {
     }
 }
 
-/// Every node and boundary that is in one of the two and not in the other.
+/// Every node, boundary, signal, channel and carried line that is in one of
+/// the two and not in the other.
 fn differences(golden: &Value, built: &Value) -> Vec<String> {
     let mut differences = vec![];
     let nodes = |value: &Value| -> BTreeSet<Vec<String>> {
@@ -210,6 +256,20 @@ fn differences(golden: &Value, built: &Value) -> Vec<String> {
     }
     for boundary in now.difference(&was) {
         differences.push(format!("boundary new: {boundary}"));
+    }
+    for key in ["signals", "channels", "carried"] {
+        let lines = |value: &Value| -> BTreeSet<String> {
+            (value[key].as_array().into_iter().flatten())
+                .map(|line| line.as_str().unwrap().to_owned())
+                .collect()
+        };
+        let (was, now) = (lines(golden), lines(built));
+        for line in was.difference(&now) {
+            differences.push(format!("{key} gone: {line}"));
+        }
+        for line in now.difference(&was) {
+            differences.push(format!("{key} new: {line}"));
+        }
     }
     differences
 }
@@ -281,7 +341,7 @@ fn every_fixture_produces_its_frozen_nodes() {
 }
 
 #[test]
-fn a_difference_names_the_node_and_the_boundary() {
+fn a_difference_names_the_node_the_boundary_and_what_a_pin_carries() {
     let golden = json!({
         "nodes": [["p/K1:a", "p/W1/1:a"], ["p/K2:a"]],
         "boundaries": [{"module": "p/M", "field": "x", "inside": ["p/M/X1:1"], "outside": []}],
@@ -289,6 +349,7 @@ fn a_difference_names_the_node_and_the_boundary() {
     let built = json!({
         "nodes": [["p/K1:a", "p/W1/1:a"], ["p/K2:a", "p/W1/1:b"]],
         "boundaries": [],
+        "carried": ["p/K1:a carries p/PT1#loop p"],
     });
     assert_eq!(
         differences(&golden, &built),
@@ -296,6 +357,7 @@ fn a_difference_names_the_node_and_the_boundary() {
             "node gone: p/K2:a",
             "node new: p/K2:a, p/W1/1:b",
             "boundary gone: p/M io x, inside p/M/X1:1, outside nothing",
+            "carried new: p/K1:a carries p/PT1#loop p",
         ]
     );
     assert!(differences(&golden, &golden).is_empty());

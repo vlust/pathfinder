@@ -153,7 +153,8 @@
     /* Table or drawing: two tabs ruled into the head, as a face's tabs are. */
     #trace-shows { display:flex; align-self:stretch; margin-left:auto; border-left:1px solid var(--line); }
     #trace-close { height:26px; }
-    #trace .pin-table { margin:0; }
+    /* Its table is a pinout's, its columns as many as its width holds. */
+    #trace { container:pins / inline-size; }
     /* The drawing wants room the table does not: wider, and as tall as the
        view allows, on the dot grid of the sheet it is a piece of. */
     #trace[open][data-shows=drawing] { display:flex; flex-direction:column; width:min(1100px,calc(100vw - var(--sidebar-width,360px) - 48px));
@@ -201,88 +202,92 @@
     .identity-actions button.icon { width:auto; min-width:26px; height:26px; padding:0 5px; gap:4px; font:600 11px var(--mono); }
     .identity-comment:not([data-comments="0"]) { color:var(--warn); }
     aside { overflow:auto; }
-    .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    .inspector { position:relative; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; container-type:inline-size; container-name:sidebar pins; }
     /* A splitter: a grip on the seam, lit in lime on hover and drag. */
     .edge-handle { position:absolute; z-index:3; touch-action:none; }
     #sidebar-edge { left:0; top:0; bottom:0; width:5px; cursor:col-resize; }
     #picture-edge { left:0; right:0; top:-3px; height:6px; cursor:row-resize; }
     #sidebar-edge:hover,#sidebar-edge.dragging { background:linear-gradient(var(--run),var(--run)) left/2px 100% no-repeat; }
     #picture-edge:hover,#picture-edge.dragging { background:linear-gradient(var(--run),var(--run)) center/100% 2px no-repeat; }
-    /* The sidebar's three zones. Identity has a fixed height, so the tabs
-       under it stand at the same place for every selection; the picture,
-       which many parts have none of, is last, at the foot. */
-    /* Identity: five lines, each one line high whether it has anything or
-       not, so a line is found by where it is: name, type, parent, purpose,
-       attributes. The name is the pane's head, a head high, so its rule runs
+    /* The sidebar's three zones, the same for every selection and none of
+       them moving: Identity at a fixed height, the tabs under it, and the
+       view at the foot, at the height the reader gave it. */
+    /* Identity: four lines, each one line high whether it has anything or
+       not, so a line is found by where it is: name, type, where it is,
+       purpose. The name is the pane's head, a head high, so its rule runs
        on from the toolbar's and the tree's. */
-    #identity { flex:none; height:calc(var(--head) + 98px); padding:0 0 9px; border-bottom:1px solid var(--line); overflow:hidden; }
-    /* The name line is a row centred on one line: the name, its kind, and
-       the controls on it at the right end, each a picture of one size. */
+    #identity { flex:none; height:calc(var(--head) + 79px); padding:0 0 10px; border-bottom:1px solid var(--line); overflow:hidden; }
+    /* The name line is a row centred on one line: the name, and the
+       controls on it at the right end, each a picture of one size. */
     .identity-name { display:flex; align-items:center; gap:12px; height:var(--head); padding:0 12px 0 20px; margin-bottom:8px; border-bottom:1px solid var(--line);
       font:600 13px/1 var(--mono); color:var(--ink-strong); white-space:nowrap; }
     .identity-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-    /* An assembly's kind, a small ruled tag beside its name. */
-    .identity-kind { display:inline-flex; align-items:center; flex:none; height:22px; padding:0 7px; box-sizing:border-box; border:1px solid var(--line); font:500 9.5px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
     .identity-actions { display:flex; align-items:center; gap:2px; flex:none; margin-left:auto; }
     .identity-line { height:20px; line-height:20px; padding:0 20px; font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .identity-line[data-line=type] { font-size:13px; font-weight:600; color:var(--ink-strong); }
-    .identity-line[data-line=parent] { font:11px/20px var(--mono); color:var(--muted); }
-    .identity-line[data-line=attributes] { font:11.5px/20px var(--mono); color:var(--ink-strong); }
-    /* The picture's height is the reader's too: its upper edge is dragged.
-       The face lies on the dot grid of a plot well, edge to edge. */
+    .identity-line[data-line=where] { font:11px/20px var(--mono); color:var(--muted); }
+    /* A line with nothing for this selection keeps its place, a dash in the
+       colour of the rules. */
+    .identity-line:empty::before,.doc-none::before { content:"\2014"; color:var(--line); }
+    /* The view: Layout and 3D over one frame, at the height the reader drags
+       its upper edge to, the same for every selection. The drawing lies on
+       the dot grid of a plot well with a margin to the frame, right of the
+       faces' chips where a part has several. */
     #picture { position:relative; flex:none; height:var(--picture-height,240px); display:flex; flex-direction:column; padding:0; border-top:1px solid var(--line); }
     #picture-bar { display:flex; align-items:stretch; height:34px; flex:none; padding:0; border-bottom:1px solid var(--line); }
     #picture-tabs { display:flex; flex:1; }
-    #picture-fit { height:auto; border-left:1px solid var(--line); }
-    #picture-frame { flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
+    #picture-fit { width:36px; height:auto; border:0; border-left:1px solid var(--line); }
+    #picture-fit:disabled { opacity:.45; cursor:default; color:var(--muted); background:transparent; }
+    #picture-frame { position:relative; flex:1; min-height:0; overflow:hidden; cursor:grab; touch-action:none;
       background:radial-gradient(circle at 1px 1px,var(--grid) 1px,transparent 1.5px) 0 0/16px 16px,var(--paper); }
     #picture-frame.panning { cursor:grabbing; }
-    /* A part with no picture whose ports are in two domains keeps only the
-       bar, whose tabs choose which of them the table lists. */
-    #picture.empty { height:auto; }
-    #picture.empty :is(#picture-frame,#picture-edge) { display:none; }
-    #picture-frame svg { display:block; width:100%; height:100%; }
-    /* A table in the sidebar is as wide as the sidebar, whatever its width:
-       a value too long for its column wraps, and nothing is cut off. */
-    #tab-panel .pin-table { table-layout:auto; width:100%; }
-    #tab-panel .pin-table :is(td,th) { overflow-wrap:anywhere; }
-    /* A column's key is never broken: the values under it wrap instead. */
-    #tab-panel .pin-table th { overflow-wrap:normal; white-space:nowrap; }
-    /* So the keys fit side by side in the narrowest sidebar whatever the
-       font's exact widths: four of them unbroken, with the gutters, take
-       about 270 of its 280 px at this spacing, and over 280 at 8 px. */
-    #tab-panel .pin-table :is(th,td) { padding-left:6px; padding-right:6px; }
-    #tab-panel .pin-table :is(th,td):first-child { padding-left:20px; }
-    #tab-panel .pin-table :is(th,td):last-child { padding-right:16px; }
-    /* In the sidebar every column is as wide as what it holds: no column is
-       given room it does not use. */
-    #tab-panel .pin-table thead th:first-child { width:auto; }
+    #picture.empty #picture-frame { cursor:default; }
+    #picture-frame svg { position:absolute; display:block; overflow:visible; --margin:16px;
+      left:calc(var(--faces,0px) + var(--margin)); top:var(--margin); width:calc(100% - var(--faces,0px) - 2 * var(--margin)); height:calc(100% - 2 * var(--margin)); }
+    /* A part's faces, chosen inside the frame: a small stack of chips in its
+       corner, by their short names. */
+    .picture-faces { position:absolute; left:10px; top:8px; z-index:1; display:flex; flex-direction:column; border:1px solid var(--line); background:var(--paper); }
+    .picture-face { height:22px; padding:0 8px; border:0; border-bottom:1px solid var(--line); text-align:left; font-size:9.5px; color:var(--ink); background:transparent; white-space:nowrap; }
+    .picture-face:last-child { border-bottom:0; }
+    .picture-face:hover { color:var(--ink); background:var(--hover); }
+    .picture-face[aria-selected=true] { color:var(--ink-strong); background:var(--hover); box-shadow:inset 2px 0 var(--ink); }
     #tabs { flex:1; min-height:0; display:flex; flex-direction:column; }
     /* Tabs are cells of one strip, ruled off from each other; the chosen
-       one is solid white, as tesco's views and TestHub's sections are. */
-    #tab-bar { display:flex; height:var(--head); flex:none; padding:0; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
-    .tab,.picture-tab { flex:none; height:100%; padding:0 14px; border:0; border-right:1px solid var(--line); color:var(--ink); background:transparent; font-size:10.5px; white-space:nowrap; }
+       one is solid white, as tesco's views and TestHub's sections are. A
+       count is the tab's own, beside its name. */
+    #tab-bar { display:flex; height:40px; flex:none; padding:0; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+    .tab,.picture-tab { flex:none; height:100%; padding:0 11px; border:0; border-right:1px solid var(--line); color:var(--ink); background:transparent; font-size:10.5px; white-space:nowrap; }
     .tab:hover,.picture-tab:hover { color:var(--ink); background:var(--hover); border-color:var(--line); }
     .tab[aria-selected=true],.picture-tab[aria-selected=true] { color:var(--paper); background:var(--ink); }
-    .picture-tab { font-size:10px; }
+    .tab-count { margin-left:6px; opacity:.75; }
+    .picture-tab { padding:0 14px; font-size:10px; }
+    @container sidebar (max-width:429px) { .tab { padding:0 8px; font-size:10px; letter-spacing:.04em; } .tab-count { margin-left:4px; } }
+    /* A tab, a view or a face with nothing in it for this selection is
+       dimmed and stays in its place. */
+    :is(.tab,.picture-tab,.picture-face).nil { color:var(--muted); opacity:.45; }
+    :is(.tab,.picture-tab,.picture-face).nil[aria-selected=true] { opacity:1; color:var(--muted); background:var(--hover); }
     .picture-tab:disabled,.picture-tab:disabled:hover { color:var(--muted); background:transparent; opacity:.55; cursor:default; }
     #tab-panel { flex:1; min-height:0; overflow:auto; padding:0 0 20px; }
-    /* A block of the Documentation tab opens with a key. */
-    .doc-block { padding:14px 20px 4px; }
-    .doc-block + .doc-block { border-top:1px solid var(--line); }
-    .doc-block h3 { margin:0 0 6px; }
+    /* A block of the About tab opens with its key; each is ruled off. */
+    .doc-block { padding:14px 20px 12px; border-bottom:1px solid var(--line); }
+    .doc-block h3 { margin:0 0 7px; }
+    /* A doc's paragraphs are its blank-line-separated parts; a line break
+       inside one is the sheet's wrapping, and the sidebar wraps anew. */
+    .doc-block .doc-text { margin:0 0 6px; font-size:12px; line-height:1.5; white-space:normal; }
+    .doc-block .datasheet-link { margin:8px 0 0; font:11px var(--mono); letter-spacing:0; text-transform:none; text-decoration-color:var(--control-line); }
     /* What a connection builds and how it is finished, key beside value. */
     .connection-facts { display:grid; grid-template-columns:max-content 1fr; gap:6px 14px; margin:0; padding:14px 20px 4px; }
     .connection-facts dt { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding-top:2px; }
     .connection-facts dd { margin:0; }
-    .doc-block .pin-table { margin:8px -20px 0; width:calc(100% + 40px) !important; }
-    .facts thead { display:none; }
-    /* A fact's key is the design's own word (pairs, jacket), so it stays as
-       written; only the interface's labels are set in capitals. */
-    .facts td:first-child { font:11px var(--mono); color:var(--muted); }
+    /* Values, key beside value. A fact's key is the design's own word
+       (pairs, jacket), so it stays as written; only the interface's labels
+       are set in capitals. A long value wraps and is never cut off. */
+    .facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:5px 16px; margin:0; font:11px var(--mono); }
+    .facts dt { color:var(--muted); }
+    .facts dd { margin:0; color:var(--ink); overflow-wrap:anywhere; }
+    .doc-text + .facts { margin-top:8px; }
     .finding-check,.finding-source { display:block; font:11px var(--mono); color:var(--muted); }
     .carries-count { margin:0; padding:12px 20px; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); border-bottom:1px solid var(--line); }
-    .member-row.core td:first-child { padding-left:34px; }
     tr.selectable { cursor:pointer; }
     tr.selectable:hover { background:var(--hover); }
     #preview:not([hidden]) { display:flex; flex-direction:column; gap:.5rem; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
@@ -910,6 +915,21 @@
     .board-hover-shape.track { stroke-opacity:.5; vector-effect:none; stroke-linecap:round; }
     .board-hover-shape.part { stroke-dasharray:4 3; stroke-width:1; }
     .board-caption { fill:var(--ink); font-family:var(--mono); font-weight:500; letter-spacing:.06em; text-transform:uppercase; }
+    /* The sidebar's view of a board, or of one part of it alone: drawn as
+       the main view draws the board, each pad the pin it is, pressed and
+       marked as a connector's cavity is, its number on its copper where it
+       can be read. */
+    #picture .board-body { fill:var(--board); }
+    #picture .board-edge { fill:none; stroke:var(--frame); stroke-width:1; vector-effect:non-scaling-stroke; }
+    #picture .board-cu .pad[data-port-id] { cursor:pointer; outline:none; }
+    #picture .board-cu .pad[data-port-id]:is(:hover,:focus-visible) { stroke:var(--ink-strong); stroke-width:2; vector-effect:non-scaling-stroke; }
+    #picture .board-cu .pad.highlight { fill:var(--run); }
+    .pad-number { fill:var(--paper); font-family:var(--mono); font-weight:600; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+    .pad-number.in-hole { fill:var(--ink); }
+    .pad-number.unread { display:none; }
+    #picture-solid { position:absolute; inset:0; width:100%; height:100%; display:block; background:var(--paper); outline:none; touch-action:none; cursor:grab; }
+    #picture-solid:active { cursor:grabbing; }
+    #picture-solid:focus-visible { box-shadow:inset 0 0 0 2px var(--run); }
     /* The 3D view fills the drawing; its ground is the page's. */
     #scene { flex:1; min-height:0; width:100%; display:block; background:var(--paper); touch-action:none; cursor:grab; outline:none; }
     #scene:active { cursor:grabbing; }
@@ -1002,30 +1022,108 @@
     .finding-where { display:flex; flex-wrap:wrap; gap:.1rem .7rem; margin:.2rem 0 0; }
     .finding-where .link { font-size:.75rem; color:var(--muted); }
     .record-list li { margin:.3rem 0; }
-    /* A table is full-bleed and ruled, like tesco's step list: small
-       uppercase keys over mono rows, the first column on the pane's 20 px
-       edge. Pins and nets are identifiers, so mono. */
-    .pin-table { width:100%; table-layout:fixed; border-collapse:collapse; border-spacing:0; margin:0; font-size:11px; }
-    .pin-table caption { text-align:left; font-weight:650; margin-bottom:.5rem; font-size:.8rem; }
-    .pin-table th,.pin-table td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
-    .pin-table :is(th,td):first-child { padding-left:20px; }
-    .pin-table :is(th,td):last-child { padding-right:16px; }
-    .pin-table td { font-family:var(--mono); color:var(--ink); }
-    .pin-table th { height:34px; vertical-align:middle; overflow-wrap:normal; }
-    .pin-table thead th:first-child { width:24%; }
-    .pin-table thead th:first-child { width:32%; }
-    .pin-table .pin-group th { padding-top:.7rem; color:var(--ink); font:650 .76rem var(--mono); background:var(--paper); }
-    .pin-table .link { font-size:inherit; }
-    .pin-table thead { background:transparent; }
+    /* THE SIDEBAR'S TABLES. Full-bleed and ruled, small uppercase keys over
+       mono rows, the first column on the pane's 20 px edge. A row is one
+       line and never wraps: what is too long for its column ends in an
+       ellipsis and is whole on hover. Every row is a grid of its table's
+       columns, and the width the reader gives the sidebar says how many
+       show, in their order of importance (the container `pins`). */
+    .pin-table { display:block; width:100%; margin:0; border-collapse:collapse; border-spacing:0; font:11px var(--mono); }
+    .pin-table :is(thead,tbody) { display:block; }
+    .pin-table tr { position:relative; display:grid; grid-template-columns:var(--cols); align-items:center; column-gap:10px; min-height:30px;
+      padding:0 16px 0 20px; border-bottom:1px solid var(--line); }
+    .pin-table :is(th,td) { display:block; min-width:0; padding:0; border:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--ink); }
+    .pin-table th { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+    .pin-table .link { max-width:100%; padding:0; font:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; vertical-align:middle; }
     .pin-table .net-row { cursor:pointer; }
-    .pin-table .net-row:hover { background:var(--hover); }
-    /* A row on the highlighted node is the active thing, marked the way
-       tesco marks the step it is running: the active ground and a lime bar
-       down its left edge. */
-    .pin-table .net-row.highlight { background:var(--active-bg); }
-    .pin-table .net-row.highlight td { color:var(--ink-strong); font-weight:600; }
-    .pin-table .net-row.highlight td:first-child { box-shadow:inset 4px 0 var(--run); }
-    .pin-table .net-row td { vertical-align:middle; }
+    .pin-table tbody tr:not(.group-bar,.also):hover { background:var(--hover); }
+    /* A row on what is followed is the active thing, marked the way tesco
+       marks the step it is running: the active ground and a lime bar down
+       its left edge. */
+    .pin-table tr.highlight { background:var(--active-bg); box-shadow:inset 4px 0 var(--run); }
+    .pin-table tr.highlight td { color:var(--ink-strong); }
+    /* A pin with nothing at it, or NotConnected(), stands back. */
+    .pin-table tr.off > * { opacity:.38; }
+    /* Rows of one pin, or a contact's face and back, are one block. */
+    .pin-table tr.joined { border-bottom-color:transparent; }
+    .pin-name b { font-weight:600; color:var(--ink-strong); }
+    .pin-name i { font-style:normal; color:var(--muted); margin-left:7px; }
+    .pin-name .tie { color:var(--muted); margin-right:5px; }
+    .pin-name .tie + i { margin-left:0; }
+    /* The pinout: Pin, Signal, the via's mark and To; from 430 px the
+       wire's name beside its mark, from 540 the net, from 640 what the
+       type says of the pin. Fluidic has no Signal. */
+    /* The first column is as wide as the table's longest name, and never
+       narrower than a pin's number with its field. */
+    .pin-table.ports { --first:max(78px,var(--name,0ch)); }
+    .pin-table.ports { --cols:var(--first) minmax(0,1.3fr) 28px minmax(0,1fr); }
+    .pin-table.ports.fluidic { --cols:var(--first) 28px minmax(0,1fr); }
+    .pin-table.ports :is([data-col=net],[data-col=note]),.pin-table.ports .via-name,.pin-table.conn .via-code { display:none; }
+    @container pins (min-width:430px) {
+      .pin-table.ports { --cols:var(--first) minmax(0,1.25fr) 96px minmax(0,1fr); }
+      .pin-table.ports.fluidic { --cols:var(--first) 96px minmax(0,1fr); }
+      .pin-table.ports .via-name,.pin-table.conn .via-code { display:inline; }
+    }
+    @container pins (min-width:540px) {
+      .pin-table.ports { --cols:var(--first) minmax(0,1.2fr) 96px minmax(0,1fr) minmax(0,.9fr); }
+      .pin-table.ports.fluidic { --cols:var(--first) 96px minmax(0,1fr) minmax(0,1fr); }
+      .pin-table.ports [data-col=net] { display:block; }
+    }
+    @container pins (min-width:640px) {
+      .pin-table.ports { --cols:var(--first) minmax(0,1.1fr) 96px minmax(0,1fr) minmax(0,.9fr) minmax(0,1.1fr); }
+      .pin-table.ports.fluidic { --cols:var(--first) 96px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr); }
+      .pin-table.ports [data-col=note] { display:block; }
+    }
+    /* What is at a pin is a mark, and beside it the wire's name. */
+    .pin-table [data-col=via] { display:flex; align-items:center; gap:7px; }
+    .via-mark { flex:none; width:28px; height:12px; overflow:visible; }
+    .via-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    /* A table of connections: Connection, Signal, From, To. */
+    .pin-table.conn { --cols:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr); }
+    .pin-table .member-row.core td:first-child { padding-left:14px; }
+    /* Channels: Channel and Signal; from 430 px its pins, from 540 its
+       interface. */
+    .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr); }
+    .pin-table.channels :is([data-col=pins],[data-col=iface]) { display:none; }
+    @container pins (min-width:430px) { .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); } .pin-table.channels [data-col=pins] { display:block; } }
+    @container pins (min-width:540px) { .pin-table.channels { --cols:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); } .pin-table.channels [data-col=iface] { display:block; } }
+    .pin-table.channels td[data-col=channel] .link { font-weight:600; color:var(--ink-strong); }
+    .pin-table.channels td[data-col=iface] { color:var(--muted); }
+    /* A domain's band: its name and its colour's square, under a rule, the
+       two domains apart. A domain with nothing in it keeps its band, dim. */
+    .domain-band { display:flex; align-items:center; gap:9px; height:30px; padding:0 20px; border-top:2px solid var(--control-line); border-bottom:1px solid var(--line);
+      font:600 10px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-strong); }
+    .domain-band i { flex:none; width:8px; height:8px; background:var(--electrical); }
+    .domain-band.fluidic i { background:var(--fluidic); }
+    .domain-band.off { color:var(--muted); }
+    .domain-band.off i { opacity:.38; }
+    .pin-table + .domain-band,.domain-band + .domain-band { margin-top:14px; }
+    /* A group: an interface the selection states. Its bar closes it, and
+       its rows are tied to it by a rail down their left. */
+    .pin-table tr.group-bar { display:block; padding:0; background:var(--surface); cursor:pointer; }
+    .pin-table tr.group-bar th { display:flex; align-items:center; gap:10px; height:30px; padding:0 16px 0 20px; color:var(--ink); }
+    .group-bar .caret { flex:none; width:8px; color:var(--muted); }
+    .group-bar .group-title { color:var(--ink-strong); font-weight:600; }
+    .group-bar .group-iface { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--muted); text-transform:none; letter-spacing:0; font-size:11px; }
+    .group-bar .group-right { flex:none; display:flex; align-items:center; margin-left:auto; text-transform:none; letter-spacing:0; }
+    .pin-table tr.group-bar.off th > * { opacity:.38; }
+    .pin-table tr.in::before { content:""; position:absolute; left:9px; top:0; bottom:-1px; width:1px; background:var(--control-line); }
+    /* A signal: its name, then the field of it this is. */
+    .sig { display:inline-flex; flex:none; align-items:center; max-width:100%; height:20px; padding:0 6px; border:1px solid var(--control-line); overflow:hidden;
+      color:var(--ink-strong); background:transparent; font:600 11px var(--mono); letter-spacing:0; text-transform:none; white-space:nowrap; }
+    .sig i { font-style:normal; font-weight:400; color:var(--muted); margin-left:6px; }
+    .sig:hover { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+    .sig:hover i { color:var(--paper); }
+    .sig.on { color:var(--run); border-color:var(--run); }
+    .sig.on:hover { color:var(--paper); background:var(--run); }
+    .sigs { display:flex; align-items:center; min-width:0; overflow:hidden; }
+    .more { flex:none; height:20px; margin-left:4px; padding:0 5px; border:1px solid var(--line); color:var(--ink); background:transparent; font:500 10.5px var(--mono); letter-spacing:0; }
+    .sigs .more:first-child { margin-left:0; }
+    .more:hover { color:var(--ink); background:var(--hover); border-color:var(--line); }
+    /* A node's other signals, open: their chips on a line under the row. */
+    .pin-table tr.also { display:block; padding:7px 16px 8px 108px; background:var(--surface); }
+    .pin-table.conn tr.also { padding-left:20px; }
+    .pin-table tr.also td { display:flex; flex-wrap:wrap; gap:5px; overflow:visible; white-space:normal; }
 
     .net-name { overflow-wrap:anywhere; }
     .net-select { display:block; width:100%; border:0; background:transparent; padding:.2rem 0; text-align:left; font:inherit; }
@@ -1048,7 +1146,6 @@
     .panel-aside { border-top:1px solid var(--line); padding-top:.6rem; margin-top:.7rem; }
     .panel-aside > summary { color:var(--muted); font-size:.8rem; }
     .panel-aside[open] > summary { color:var(--ink); }
-    .panel-aside .pin-table { margin:.6rem 0; }
     .hint { color:var(--muted); font-size:.8rem; }
     @media(max-width:1100px) {
       .workspace { grid-template-columns:minmax(300px,1fr) var(--sidebar-width,280px); }
@@ -1147,8 +1244,8 @@
     <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Selection">
       <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
       <header id="identity" class="zone" data-zone="identity"></header>
-      <section id="tabs" class="zone" data-zone="tabs" hidden><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
-      <section id="picture" class="zone" data-zone="picture" hidden><div id="picture-edge" class="edge-handle" role="separator" aria-orientation="horizontal" aria-label="Picture height"></div><div id="picture-bar"><div id="picture-tabs" role="tablist"></div><button id="picture-fit" class="icon" type="button" aria-label="Fit" title="Fit the face to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></div><div id="picture-frame"></div></section>
+      <section id="tabs" class="zone" data-zone="tabs"><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
+      <section id="picture" class="zone" data-zone="picture"><div id="picture-edge" class="edge-handle" role="separator" aria-orientation="horizontal" aria-label="View height"></div><div id="picture-bar"><div id="picture-tabs" role="tablist"></div><button id="picture-fit" class="icon" type="button" aria-label="Fit" title="Fit the face to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></div><div id="picture-frame"></div></section>
     </aside>
   </div>
   <footer class="bottom-bar" data-region="bottom" aria-label="State">
@@ -1163,8 +1260,8 @@
     <div id="tree-scroll"><ul id="instances" aria-label="Modules"></ul></div>
   </div>
   <div id="tree-preview" aria-hidden="true" hidden><div class="tree-preview-head"></div><div class="tree-preview-sheet"><svg id="tree-preview-canvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg></div></div>
-  <dialog id="trace" aria-labelledby="trace-name" data-shows="table"><div class="trace-head"><span id="trace-name"></span>
-    <span id="trace-shows" role="tablist" aria-label="Show the trace as"><button class="picture-tab" type="button" role="tab" data-shows="table">Table</button><button class="picture-tab" type="button" role="tab" data-shows="drawing">Drawing</button></span>
+  <dialog id="trace" aria-labelledby="trace-name" data-shows="drawing"><div class="trace-head"><span id="trace-name"></span>
+    <span id="trace-shows" role="tablist" aria-label="Show the trace as"><button class="picture-tab" type="button" role="tab" data-shows="drawing">Drawing</button><button class="picture-tab" type="button" role="tab" data-shows="table">Table</button></span>
     <button id="trace-fit" class="icon" type="button" aria-label="Fit" title="Fit the trace to the view" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button><button id="trace-enter" class="icon" type="button" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5h6.5v11H7M2.5 8h7M7 5.5 9.5 8 7 10.5"/></svg></button><button id="trace-close" type="button">Close</button></div>
     <div id="trace-table"></div><div id="trace-drawing" hidden><svg id="trace-canvas" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet"></svg></div></dialog>
   <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Comments</span>

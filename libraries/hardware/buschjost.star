@@ -5,7 +5,7 @@ gases, LN2 and LCO2, and with option F, free of oil and grease, liquid
 oxygen. Its solenoid sits on a long spindle, away from the cold. The page
 names no methane service.
 """
-load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/components.star", "ComponentType", "Signal")
 load("@pf/specs.star", "Landing")
 load("@hardware/interfaces.star", "DigitalOut24V")
 load("@pf/symbols.star", "SolenoidValve", "Coil")
@@ -24,7 +24,7 @@ _BOX = Landing(source = _COIL + "; the terminal box's connection data is not sta
 80 °C medium, normally closed, oil and grease free (option F, for LOX), DC
 solenoid 46 W in a terminal box M16 x 1.5 for 5 to 10 mm cable, IP65."""
 A9128_0804_4242_F = ComponentType("buschjost.A9128_0804_4242_F",
-    pins = {"t1": "1", "t2": "2", "coil": Pins(DigitalOut24V, out = "1", ret = "2",
+    pins = {"t1": "1", "t2": "2", "coil": Signal(DigitalOut24V, out = "1", ret = "2",
         doc = "the DC solenoid, in its terminal box")},
     ports = ["a", "b"],
     symbol = {"fluidic": SolenoidValve, "electrical": Coil},

@@ -8,6 +8,11 @@ load("@pf/drawing.star", "symbol_uses")
 load("@pf/text.star", "clean")
 load("@pf/domains.star", "GROUPS", "words")
 
+# The two domains as net types, as the prelude has them: the prelude loads
+# this file for `Channel`, so it does not read the prelude's names.
+_NET = net("electrical")
+_LINE = net("fluidic")
+
 def _type_name(ty):
     """What a type is called in a type's record and in an error: a unit by
     its kind, `resistance`, or by its own unit where it is a kind alone,
@@ -116,7 +121,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 
 # Python/Starlark keywords and constructor metadata cannot be port parameters.
 _RESERVED = ["name", "pins", "ports", "nets", "tag", "purpose", "datasheet", "part", "attributes",
-    "aspects", "symbol", "representations", "mating", "model", "device",
+    "aspects", "symbol", "representations", "mating", "model",
     "parameters", "type", "accessories", "fitted"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
@@ -192,9 +197,10 @@ def Port(physical, required = False, optional = False, doc = ""):
     """
     return _place("fluidic", physical, required, optional, doc)
 
-def _circuit(domain, interface, fields, doc):
+def _circuit(domain, interface, fields, doc, role = None):
     """A parameter that takes one instance of `interface`, each field landing
-    on the marking `fields` names for it."""
+    on the marking `fields` names for it; `role` says what the group is to
+    the part, a signal or a channel, where it is one."""
     port = words(domain)["port"]
     if type(interface) != "interface":
         fail("a parameter for a circuit takes an interface, such as DigitalOut24V; got " + type(interface))
@@ -203,7 +209,7 @@ def _circuit(domain, interface, fields, doc):
     extra = [f for f in fields if f not in names]
     if missing or extra:
         fail("%s says which %s each field of %s lands on, every field once: %s" % (
-            "a circuit", port, interface.name,
+            "a " + (role or "circuit"), port, interface.name,
             "; ".join((["missing " + ", ".join(missing)] if missing else []) +
                       (["no field " + ", ".join(extra)] if extra else []))))
     markings = [fields[f] for f in names]
@@ -213,14 +219,18 @@ def _circuit(domain, interface, fields, doc):
         fail("a circuit lands each field on a %s of its own" % port)
     if type(doc) != "string":
         fail("%s doc must be a string" % port)
-    return {"circuit": interface, "fields": {f: fields[f] for f in names}, "domain": domain, "doc": doc}
+    return {"circuit": interface, "fields": {f: fields[f] for f in names}, "domain": domain, "doc": doc,
+            "role": role}
 
 def Pins(interface, doc = "", **fields):
     """A parameter of a type that takes a whole circuit in one argument: an
     instance of `interface`, each of whose fields lands on the pin named
     here, in the type's `pins` group.
 
-    A valve's coil, a transmitter's loop: the sheet passes the circuit,
+    A circuit that is the part's function is a `Signal` (a valve's coil, a
+    transmitter's loop) or a `Channel` (a device's input or output), which
+    take the same arguments and are passed the same way. `Pins` is for a
+    group that is neither: a supply input. The sheet passes the circuit,
     `coil = fill`, or an instance of the interface whose fields are ends,
     `coil = DigitalOut24V(out = w103.a1, ret = w103.a2)`. An instance of
     another interface stops the build at that line. Interfaces are told
@@ -237,11 +247,93 @@ def Pins(interface, doc = "", **fields):
     Examples:
 
     ```python
-    pins = {"A1": "A1", "A2": "A2", "coil": Pins(DigitalOut24V, out = "A1", ret = "A2")}
-    fv = Valve("FV-201", coil = fill)
+    pins = {"p": "1", "n": "2", "supply": Pins(Supply24V, p = "1", n = "2")}
     ```
     """
     return _circuit("electrical", interface, fields, doc)
+
+def Signal(interface, doc = "", **fields):
+    """A field part's signal: the pins its function is on, as an instance of
+    `interface`, stated where `Pins` would state them and taking the same
+    arguments. A valve's coil, a transmitter's loop, a switch's contact.
+
+    The build follows each signal through conductors, terminals and mates,
+    and reads which channel of a device shows it. A signal is named by the
+    part's `tag` on the sheet line that makes it, or the part's own name
+    where it has none, and `tag.parameter` where the type states several;
+    the sheet says nothing more. Two parts whose signals have one name is a
+    finding.
+
+    Args:
+      interface: the interface the signal is of.
+      doc: what the signal is, shown with the type.
+      **fields: each field of the interface to the marking of the pin it
+        lands on.
+
+    Examples:
+
+    ```python
+    pins = {"A1": "A1", "A2": "A2", "coil": Signal(DigitalOut24V, out = "A1", ret = "A2")}
+    fv = Valve("FV-201", coil = fill, tag = "FV-201")
+    ```
+    """
+    if type(interface) == "bundle":
+        fail("a signal is stated by a field part's type, Signal(%s, ...) in its pins; " % interface.interface.name +
+             "a sheet names it with the part's tag")
+    return _circuit("electrical", interface, fields, doc, role = "signal")
+
+def Channel(interface, doc = "", name = None, **fields):
+    """A channel: pins of a device that read or drive one interface, which
+    a program addresses by name.
+
+    A device's type states each of its channels in its `pins` group, by the
+    marking of the pin each field lands on, as `Pins` does: the parameter is
+    the channel's name, and a sheet may pass the whole circuit in it.
+
+    A module that is a device, a sheet with `io`, states a channel over an
+    instance of an interface made of its own nets, on the sheet: over an io,
+    `Channel(loop)`, named after the io, or over any instance with a name,
+    `Channel(DigitalOut24V(out = out1, ret = ground), name = "out1")`. It is
+    the module's `device` aspect.
+
+    The build says which signal each channel shows: the one whose fields
+    are, field by field, on the nodes of the channel's, on one interface.
+
+    Args:
+      interface: in a type, the interface the channel is of; in a sheet, an
+        instance of one, whose fields are the module's nets.
+      doc: what the channel is and how it reads or drives.
+      name: in a sheet, the channel's name where it is not over an io.
+      **fields: in a type, each field of the interface to the marking of the
+        pin it lands on.
+
+    Examples:
+
+    ```python
+    pins = {"in1": "1", "supply1": "2", "ch1": Channel(Loop420, p = "2", n = "1", doc = "input 1")}
+    Channel(loop, doc = "reads 4 to 20 mA as 0.4 to 2.0 V on reading")
+    Channel(DigitalOut24V(out = out1, ret = ground), name = "out1")
+    ```
+    """
+    if type(interface) != "bundle":
+        if name != None:
+            fail("a type's channel is named by its parameter; name is for a channel a sheet states")
+        return _circuit("electrical", interface, fields, doc, role = "channel")
+    if fields:
+        fail("a sheet's channel is the instance it is given; it takes no pins, got " + ", ".join(sorted(fields)))
+    if name != None and (type(name) != "string" or not name.strip() or name != name.strip()):
+        fail("a channel's name is a nonempty string without surrounding space")
+    if type(doc) != "string":
+        fail("a channel's doc is a string")
+    text = clean(doc) if doc else None
+    nets = [(field, getattr(interface, field)) for field in interface.fields]
+    for field, value in nets:
+        if type(value) != "net":
+            fail("a channel's fields are nets; field %s of %s is a %s" % (field, interface.interface.name, type(value)))
+    aspect("device", {"interface": interface.interface.name, "declared": interface.interface.declared,
+                      "fields": [[field, value] for field, value in nets]} |
+                     ({"name": name} if name != None else {}) | ({"doc": text} if text != None else {}),
+           append = True)
 
 def Ports(interface, doc = "", **fields):
     """A parameter that takes a whole circuit of lines in one argument, in a
@@ -428,7 +520,7 @@ def _check_kicad(type_name, use, electrical, parameters):
 
 def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
-                  representations = [], mating = None, model = None, device = None, draw = None,
+                  representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [],
                   landing = {}, accessories = {}, footprint = None, shown = []):
     """Define a component type: a library record and the constructor that makes
@@ -452,7 +544,8 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     Args:
       type_name: the type's name, `library.Name`.
       pins: the electrical ports, as a list of markings or parameter to a
-        marking, a list of markings, or `Pin(...)`.
+        marking, a list of markings, or `Pin(...)`; and the circuits over
+        them, `Signal(...)`, `Channel(...)` or `Pins(...)`.
       ports: the fluidic ports, the same way, with `Port(...)`.
       attributes: name to `Attribute(...)`.
       part: the `part` aspect every instance carries, as `Part(...)`.
@@ -470,7 +563,6 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       representations: physical views, made with `representation`.
       mating: the `mating` aspect, as `Mating(...)` from specs.star.
       model: the `model` aspect: what a simulation puts in its place.
-      device: the `device` aspect: channels and how they are read.
       draw: `BOX` or `CONNECTION`, overriding how a parent draws an instance:
         a connection, a tee, is drawn as its ports meeting at one point,
         with no box and no name.
@@ -626,7 +718,13 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     if own:
         record["nets"] = own
     if circuits:
-        record["circuits"] = {parameter: {"interface": field["circuit"].name, "fields": field["fields"]} |
+        # Each field with its marking in the order the interface declares
+        # them, which a dictionary in the record would not keep; and where
+        # the interface is declared, which tells it apart from another of
+        # the same name.
+        record["circuits"] = {parameter: {"interface": field["circuit"].name, "declared": field["circuit"].declared,
+                                          "fields": [[f, marking] for f, marking in field["fields"].items()]} |
+                                         ({"role": field["role"]} if field["role"] else {}) |
                                          ({"doc": field["doc"]} if field["doc"] else {})
                               for parameter, field in circuits.items()}
     if type(construction) != "list" or [port for port in construction if port not in declared]:
@@ -672,7 +770,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     if views:
         presentation["representations"] = list(views)
     fixed = {}
-    for key, value in [("mating", mating), ("model", model), ("device", device)]:
+    for key, value in [("mating", mating), ("model", model)]:
         if value != None:
             fixed[key] = _copy(value)
     fixed = fixed | _copy(aspects)
@@ -794,7 +892,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
 
     return instantiate
 
-def ConductorType(type_name, domain = Net, attributes = {}, part = None, datasheet = None, doc = None,
+def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datasheet = None, doc = None,
                   part_attributes = {}):
     """Define a conductor or a pipe: one built span of a net, with two ends.
 
@@ -838,7 +936,7 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
         fail("part_attributes requires a part dictionary")
     if not all([field in attributes for field in part_attributes.values()]):
         fail("part_attributes must reference declared attributes")
-    if domain not in [Net, Line]:
+    if domain not in [_NET, _LINE]:
         fail(type_name + ": domain must be Net or Line")
     if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
         fail("datasheet must be an HTTP(S) URL")
@@ -848,7 +946,7 @@ def ConductorType(type_name, domain = Net, attributes = {}, part = None, datashe
     text = clean(doc)
     if doc != None and text == None:
         fail(type_name + ": doc must not be empty")
-    by = "pipe" if domain == Line else "conductor"
+    by = "pipe" if domain == _LINE else "conductor"
     record = {"name": type_name, "by": by, "domain": domain.domain}
     if attributes:
         record["attributes"] = _schema(attributes)

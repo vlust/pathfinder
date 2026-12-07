@@ -74,6 +74,52 @@
       ]
     }
   ],
+  "carried": [
+    "plant/CAB-EX/K2:1 carries plant/ZS-1#contact sig",
+    "plant/CAB-EX/K2:5 carries plant/ZS-2#contact sig",
+    "plant/CAB-EX/X1.BP1:1 carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/X1.BP1:2 carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/X1.P1:1 carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/X1.P1:bridge carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/X1.P2:2 carries plant/ZS-2#contact feed",
+    "plant/CAB-EX/X1.P2:bridge carries plant/ZS-2#contact feed",
+    "plant/CAB-EX/X2.1:1 carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/X2.1:2 carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/X2.2:1 carries plant/ZS-1#contact sig",
+    "plant/CAB-EX/X2.2:2 carries plant/ZS-1#contact sig",
+    "plant/CAB-EX/X2.2:bridge carries plant/ZS-1#contact sig",
+    "plant/CAB-EX/X2.3:1 carries plant/ZS-2#contact feed",
+    "plant/CAB-EX/X2.3:2 carries plant/ZS-2#contact feed",
+    "plant/CAB-EX/X2.4:1 carries plant/ZS-2#contact sig",
+    "plant/CAB-EX/X2.4:2 carries plant/ZS-2#contact sig",
+    "plant/CAB-EX/X2.4:bridge carries plant/ZS-2#contact sig",
+    "plant/CAB-EX/connection:W10 carries plant/ZS-1#contact sig",
+    "plant/CAB-EX/connection:W11 carries plant/ZS-2#contact sig",
+    "plant/CAB-EX/connection:W5 carries plant/ZS-1#contact feed",
+    "plant/CAB-EX/connection:W6 carries plant/ZS-2#contact feed",
+    "plant/ZS-1:1 carries plant/ZS-1#contact feed",
+    "plant/ZS-1:2 carries plant/ZS-1#contact sig",
+    "plant/ZS-2:1 carries plant/ZS-2#contact feed",
+    "plant/ZS-2:2 carries plant/ZS-2#contact sig"
+  ],
+  "channels": [
+    "plant/CAB-EX/K2#ch1 DigitalIn24V, shows plant/ZS-1#contact",
+    "plant/CAB-EX/K2#ch2 DigitalIn24V, shows plant/ZS-2#contact",
+    "plant/CAB-EX/K2#ch3 DigitalIn24V, shows nothing",
+    "plant/CAB-EX/K2#ch4 DigitalIn24V, shows nothing",
+    "plant/CAB-EX/K2#ch5 DigitalIn24V, shows nothing",
+    "plant/CAB-EX/K2#ch6 DigitalIn24V, shows nothing",
+    "plant/CAB-EX/K2#ch7 DigitalIn24V, shows nothing",
+    "plant/CAB-EX/K2#ch8 DigitalIn24V, shows nothing",
+    "plant/CAB-EX/K3#ch1 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch2 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch3 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch4 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch5 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch6 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch7 DigitalOut24V, shows nothing",
+    "plant/CAB-EX/K3#ch8 DigitalOut24V, shows nothing"
+  ],
   "nodes": [
     [
       "plant/CAB-EX/F1:1",
@@ -216,5 +262,9 @@
     [
       "plant/CAB-EX/K3:8"
     ]
+  ],
+  "signals": [
+    "plant/ZS-1#contact ZS-1 DigitalIn24V, shown by plant/CAB-EX/K2#ch1",
+    "plant/ZS-2#contact ZS-2 DigitalIn24V, shown by plant/CAB-EX/K2#ch2"
   ]
 }

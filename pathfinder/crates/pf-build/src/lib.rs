@@ -68,6 +68,18 @@ pub struct Derived {
     pub conductors: Vec<Conductor>,
     /// Mated connector pairs, as the wiring has them.
     pub mates: Vec<Mate>,
+    /// Every signal a part states, with its pins, their nodes and the
+    /// channel that shows it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<pf_aspects::Signal>,
+    /// Every channel a device or a module states, with its pins or nets,
+    /// their nodes and the signal it shows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<pf_aspects::Channel>,
+    /// What each port and connection carries, by its id: one field of one
+    /// signal. What carries nothing is not listed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub carried: BTreeMap<String, pf_aspects::Carried>,
     /// How every conductor end is finished, stated or derived, with its ends
     /// resolved and the assembly that builds it, whose bill its parts are on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -385,12 +397,25 @@ pub fn build(
     }
     let (boards, scenes, laid) = lay_out_boards(&design, &nodes, &layouts, &mut diagnostics)?;
     checked.extend(laid);
+    // Which signal each pin carries and each channel shows.
+    let (
+        pf_aspects::Signals {
+            signals,
+            channels,
+            carried,
+        },
+        read,
+    ) = pf_aspects::signals(&design, &nodes, &conductors).map_err(BuildError::Aspect)?;
+    checked.extend(read);
 
     let derived = Derived {
         nodes,
         boundaries,
         conductors,
         mates,
+        signals,
+        channels,
+        carried,
         terminations,
         arrangements,
         harnesses,

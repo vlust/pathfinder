@@ -227,7 +227,7 @@ def _sqrt(value):
         root = (root + value / root) / 2
     return root
 
-def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None, source = None, doc = None,
+def insert_faces(name, cavities, mating_port = "", wire_port = "", source = None, doc = None,
                  outline = None):
     """An insert drawn twice, as its mating face and as its wire entry, with
     every cavity where its standard or its maker puts it.
@@ -238,12 +238,15 @@ def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None,
     a margin, not the shell's own dimension, which the drawing does not claim;
     a rectangular insert states its outline.
 
+    A face is named by which face it is, Mating face or Wire entry, and by
+    nothing else: what the part is, its shell size and its arrangement, is in
+    its part record, where a reader looks for it.
+
     Args:
       name: the views' id prefix, `library.name`.
       cavities: each cavity as `(designation, x, y)`, in mm.
       mating_port: a prefix to the port the mating face reaches, `face.`.
       wire_port: a prefix to the port the wire-entry face reaches, `back.`.
-      label: what the views call the shell, such as its size.
       source: where the positions came from.
       doc: what the views show.
       outline: a rectangular insert's face, `(width, height)` in mm, centred
@@ -282,7 +285,7 @@ def insert_faces(name, cavities, mating_port = "", wire_port = "", label = None,
         placed = [(c, centre[0] + (-x if mirrored else x), centre[1] - y) for c, x, y in cavities]
         faces.append(representation(
             "%s.%s" % (name, kind), kind = kind,
-            label = title + (" · " + label if label else ""), units = "mm",
+            label = title, units = "mm",
             size = (width, height),
             draw = [{"d": shape, "fill": "surface"}] +
                    [_circle(x, y, radius) for _, x, y in placed],
@@ -356,11 +359,12 @@ def circular_contacts(contacts, centre, gender, rim = None, key = None, contact 
                for c, x, y in contacts}
     return {"draw": draw, "regions": regions}
 
-def circular_face(name, contacts, gender, rim, key = None, prefix = "face.", label = None,
+def circular_face(name, contacts, gender, rim, key = None, prefix = "face.",
                   contact = 0.5, region = 1.0, source = None, doc = None):
     """The mating face of one circular connector, M12 or 7/8" and their
     like: the rim, the key and every contact where its standard or its maker
-    puts it, a pin drawn filled and a socket open.
+    puts it, a pin drawn filled and a socket open. It is named Mating face:
+    its size, coding and pin count are what the part is, not which face.
 
     Args:
       name: the view's id, `library.name`.
@@ -370,7 +374,6 @@ def circular_face(name, contacts, gender, rim, key = None, prefix = "face.", lab
       rim: the face's outer diameter in mm.
       key: the key's direction from the centre, `(x, y)` with y up.
       prefix: what each contact's port is called before its designation.
-      label: what the view calls the face, after "Mating face".
       contact: a contact's drawn radius in mm.
       region: a contact's clickable radius in mm.
       source: where the positions came from.
@@ -386,7 +389,7 @@ def circular_face(name, contacts, gender, rim, key = None, prefix = "face.", lab
     art = circular_contacts(contacts, (rim / 2.0, rim / 2.0), gender, rim = rim, key = key,
                             contact = contact, region = region, prefix = prefix)
     return representation(name, kind = "mating-face",
-        label = "Mating face" + (" · " + label if label else ""), units = "mm", size = (rim, rim),
+        label = "Mating face", units = "mm", size = (rim, rim),
         draw = art["draw"], regions = art["regions"],
         landmarks = {"key": {"label": "Key", "at": (rim / 2.0 + key[0] * (rim / 2.0 - contact * 1.2),
                                                     rim / 2.0 - key[1] * (rim / 2.0 - contact * 1.2))}}

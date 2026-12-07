@@ -279,8 +279,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// types, so a shared one lives in a loaded library. Calling the type
     /// makes an instance: with no fields, a fresh net for each named after
     /// the instance (`Rtd2Wire("RTD")`); with some, a view over those nets,
-    /// fresh ones for the rest. `ITF.fields` lists the fields in order. In
-    /// the design each field is its own net.
+    /// fresh ones for the rest. `ITF.fields` lists the fields in order,
+    /// `ITF.name` is the name it is exported under and `ITF.declared` where
+    /// it is declared; an instance gives its interface back as
+    /// `x.interface`. In the design each field is its own net.
     ///
     /// # Arguments
     ///
@@ -304,8 +306,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         for (key, value) in DictRef::from_value(kwargs).unwrap().iter() {
             let name = key.unpack_str().unwrap();
             ensure!(
-                name != "fields" && name != "name",
-                "{name} is reserved: an interface's fields are its field list, and its name the one a sheet exports it as"
+                !["fields", "name", "declared", "interface"].contains(&name),
+                "{name} is reserved: an interface's fields are its field list, its name the one a sheet exports it as, \
+                 declared where it is declared, and an instance's interface the interface it is of"
             );
             if let Ok(ty) = TypeSpec::from_value(value, &store.globals) {
                 ensure!(

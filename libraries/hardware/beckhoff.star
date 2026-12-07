@@ -17,7 +17,8 @@ port is eight conductors and a screen, not one node, and nothing here
 states their pinout. The E-bus that carries the terminals' own communication
 is internal to the block and is not a wired connection either.
 """
-load("@pf/components.star", "ComponentType", "Pin")
+load("@pf/components.star", "Channel", "ComponentType", "Pin")
+load("@hardware/interfaces.star", "DigitalIn24V", "DigitalOut24V", "Loop420", "Rtd2Wire")
 load("@pf/specs.star", "Form", "Landing", "UNLIMITED")
 load("@pf/terminations.star", "Bare")
 load("@hardware/ferrules.star", "FERRULES")
@@ -61,17 +62,18 @@ _POINT = Landing(
     source = "https://infosys.beckhoff.com/content/1033/el1xxx/1033_el1xxx.html")
 
 def _terminal(mpn, kind, points, doc, datasheet, contacts = True,
-              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}):
+              nets = [], housing = _HOUSING, order = _READING_ORDER, does = {}, channels = {}):
     """One EtherCAT Terminal: its own points, plus the contacts it draws on.
 
     `points` maps a parameter to the terminal point it lands on, which is
     the manufacturer's connection table read the other way round; `does`
-    maps a parameter to what that table says its point is.
+    maps a parameter to what that table says its point is; `channels` are
+    the terminal's channels over its points and contacts, by name.
     """
     ports = {parameter: Pin(point, doc = does[parameter]) if parameter in does else point
              for parameter, point in points.items()}
     return ComponentType("beckhoff." + mpn,
-        pins = ports | (_power_contacts() if contacts else {}),
+        pins = ports | channels | (_power_contacts() if contacts else {}),
         # The width is the housing's, which is what the terminal takes of
         # the rail.
         part = Part(kind = kind, manufacturer = "Beckhoff", mpn = mpn,
@@ -132,6 +134,10 @@ EL1008 = _terminal("EL1008", "digital-input-terminal",
     {"in1": "1", "in2": "5", "in3": "2", "in4": "6",
      "in5": "3", "in6": "7", "in7": "4", "in8": "8"},
     does = {"in%d" % n: "input %d, 24 V DC" % n for n in range(1, 9)},
+    # Each input reads a contact fed from the +24 V power contact.
+    channels = {"ch%d" % n: Channel(DigitalIn24V, feed = "+24 V", sig = point,
+                    doc = "input %d, a contact fed from the +24 V power contact" % n)
+                for n, point in [(1, "1"), (2, "5"), (3, "2"), (4, "6"), (5, "3"), (6, "7"), (7, "4"), (8, "8")]},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el1xxx-digital-input/el1008.html",
     doc = """8-channel digital input, 24 V DC, 3 ms filter, in a 12 mm housing.
 
@@ -152,6 +158,10 @@ EL2008 = _terminal("EL2008", "digital-output-terminal",
     {"out1": "1", "out2": "5", "out3": "2", "out4": "6",
      "out5": "3", "out6": "7", "out7": "4", "out8": "8"},
     does = {"out%d" % n: "output %d, 24 V DC, 0.5 A" % n for n in range(1, 9)},
+    # Each output's load returns to the 0 V power contact.
+    channels = {"ch%d" % n: Channel(DigitalOut24V, out = point, ret = "0 V",
+                    doc = "output %d, 24 V DC, 0.5 A, its load returning to the 0 V power contact" % n)
+                for n, point in [(1, "1"), (2, "5"), (3, "2"), (4, "6"), (5, "3"), (6, "7"), (7, "4"), (8, "8")]},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el2xxx-digital-output/el2008.html",
     doc = """8-channel digital output, 24 V DC, 0.5 A per channel, in a 12 mm housing.
 
@@ -173,6 +183,9 @@ EL3054 = _terminal("EL3054", "analog-input-terminal",
      "supply1": "2", "supply2": "4", "supply3": "6", "supply4": "8"},
     does = {"in%d" % n: "input %d, 4 to 20 mA, at most 40 mA" % n for n in range(1, 5)} |
            {"supply%d" % n: "+24 V supply beside input %d, at most 1 A" % n for n in range(1, 5)},
+    # Each loop is supplied from its supply point and returns into its input.
+    channels = {"ch%d" % n: Channel(Loop420, p = supply, n = point, doc = "input %d, 4 to 20 mA" % n)
+                for n, supply, point in [(1, "2", "1"), (2, "4", "5"), (3, "6", "3"), (4, "8", "7")]},
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3054.html",
     # One net, five points: the +24 V power contact and the four supply points.
     nets = [{"name": "supply", "ports": ["+24 V", "2", "4", "6", "8"]}],
@@ -200,6 +213,8 @@ EL3204 = _terminal("EL3204", "rtd-input-terminal",
      "ch3_p": "3", "ch3_n": "4", "ch4_p": "7", "ch4_n": "8"},
     does = {"ch%d_%s" % (n, s): "%sR%d, RTD channel %d" % ("+" if s == "p" else "-", n, n)
             for n in range(1, 5) for s in ["p", "n"]},
+    channels = {"ch%d" % n: Channel(Rtd2Wire, p = p, n = m, doc = "RTD channel %d, two-wire" % n)
+                for n, p, m in [(1, "1", "2"), (2, "5", "6"), (3, "3", "4"), (4, "7", "8")]},
     contacts = False,
     datasheet = "https://www.beckhoff.com/en-en/products/i-o/ethercat-terminals/el3xxx-analog-input/el3204.html",
     doc = """4-channel resistance-sensor input, Pt100 and relatives, 16 bit, in a 12 mm housing.
@@ -275,12 +290,10 @@ EL6021 = _terminal("EL6021", "serial-interface-terminal",
     """)
 
 # --- EtherCAT Box ------------------------------------------------------------------
-load("@pf/components.star", "Pins")
 load("@pf/drawing.star", "representation", "symbol")
 load("@pf/representations.star", "circular_contacts")
 load("@pf/specs.star", "Mating", "face_id")
 load("@pf/symbols.star", "face_glyph")
-load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/m12.star", "m12_contacts", "m12_face", "m12_key")
 
 _EP2028 = "https://www.beckhoff.com/en-us/products/i-o/ethercat-box/epxxxx-industrial-housing/ep2xxx-digital-output/ep2028-0032.html"
@@ -460,7 +473,7 @@ def _ep2028_0032():
                        for parameter, marking in face["pins"].items()}
         faces.append(face["mating"])
     fed = [name + "." for name, _ in power]
-    channels = {"out%d" % (n + 1): Pins(DigitalOut24V, out = s + ".4", ret = s + ".3",
+    channels = {"out%d" % (n + 1): Channel(DigitalOut24V, out = s + ".4", ret = s + ".3",
                     doc = "output %d on socket %s, pin 4, its return GNDP on pin 3" % (n + 1, s))
                 for n, s in enumerate(sockets)}
     # Power IN and OUT are bridged inside, and the outputs' UP, GNDP and FE

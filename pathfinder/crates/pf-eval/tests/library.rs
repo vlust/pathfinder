@@ -335,7 +335,11 @@ Insert = ComponentType("test.Insert", pins = ["1", "2", "3", "4", "5", "6"], rep
 Insert("X1")
 "#,
     );
-    let view = &graph.types["test.Insert"]["representations"]["test.insert.mating-face"];
+    let views = &graph.types["test.Insert"]["representations"];
+    // A face is named by which face it is, and by nothing else.
+    assert_eq!(views["test.insert.mating-face"]["label"], "Mating face");
+    assert_eq!(views["test.insert.wire-entry"]["label"], "Wire entry");
+    let view = &views["test.insert.mating-face"];
     let regions = view["regions"].as_array().unwrap();
     let draw = view["draw"].as_array().unwrap();
     assert_eq!(draw.len(), 1 + regions.len());
@@ -1007,8 +1011,10 @@ fn a_field_device_takes_its_circuit_in_one_argument() {
     let record = &design.types["hardware.NormallyClosedSolenoid"];
     assert_eq!(
         record["circuits"]["coil"]["fields"],
-        json!({"out": "A1", "ret": "A2"})
+        json!([["out", "A1"], ["ret", "A2"]])
     );
+    assert_eq!(record["circuits"]["coil"]["role"], "signal");
+    assert_eq!(record["circuits"]["coil"]["interface"], "DigitalOut24V");
     // Another interface, even one with the same fields, stops at the line.
     let at = fails(
         &format!(

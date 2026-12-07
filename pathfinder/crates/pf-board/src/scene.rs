@@ -347,30 +347,31 @@ pub fn scene(layout: &BoardLayout) -> Scene {
                 continue;
             };
             let [x, y] = flip(footprint.at);
-            let mut lift = model.offset;
-            let mut steps = vec![
+            // The model on its footprint, which is how the part alone is
+            // seen; then the footprint on the board, on its copper.
+            let own = transform::chain(&[
                 transform::scale(model.scale),
                 transform::rotation(0, -model.rotate[0]),
                 transform::rotation(1, -model.rotate[1]),
                 transform::rotation(2, -model.rotate[2]),
-            ];
-            match footprint.side {
-                Side::Front => {
-                    lift[2] += front;
-                    steps.push(transform::translation(lift));
-                    steps.push(transform::rotation(2, footprint.rotation));
-                    steps.push(transform::translation([x, y, 0.0]));
-                }
-                Side::Back => {
-                    lift[2] += back;
-                    steps.push(transform::translation(lift));
-                    steps.push(transform::rotation(0, 180.0));
-                    steps.push(transform::rotation(2, footprint.rotation));
-                    steps.push(transform::translation([x, y, -thickness]));
-                }
-            }
+                transform::translation(model.offset),
+            ]);
+            let placing = match footprint.side {
+                Side::Front => vec![
+                    transform::translation([0.0, 0.0, front]),
+                    transform::rotation(2, footprint.rotation),
+                    transform::translation([x, y, 0.0]),
+                ],
+                Side::Back => vec![
+                    transform::translation([0.0, 0.0, back]),
+                    transform::rotation(0, 180.0),
+                    transform::rotation(2, footprint.rotation),
+                    transform::translation([x, y, -thickness]),
+                ],
+            };
             let mut item = Item::new(ItemKind::Part, meshes);
-            item.transform = transform::chain(&steps);
+            item.transform = transform::chain(&[&[own][..], &placing].concat());
+            item.own = Some(own);
             item.instance = footprint.instance.clone();
             item.layer = Some(
                 if footprint.side == Side::Front {

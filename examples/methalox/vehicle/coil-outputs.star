@@ -21,6 +21,7 @@ names, 0.83 mA per ampere into R3, 0.46 V per ampere at the ADC, and
 FLT says the same as SNS here and is not used.
 """
 load("@pf/board.star", "Capacitor", "Resistor", "CHIP_0603", "CHIP_0805", "X7R")
+load("@hardware/interfaces.star", "DigitalOut24V")
 load("@hardware/ti.star", "TPS272C45B")
 
 supply = io(Net)
@@ -32,6 +33,10 @@ select = io(Net)
 sense = io(Net)
 out1 = io(Net)
 out2 = io(Net, optional = True)
+
+# Each output switches the bus; its coil returns to the board's ground.
+Channel(DigitalOut24V(out = out1, ret = ground), name = "out1", doc = "output 1, 1.4 A at most")
+Channel(DigitalOut24V(out = out2, ret = ground), name = "out2", doc = "output 2, 1.4 A at most")
 
 # --- Nets ----------------------------------------------------------------------------
 ilim1 = Net("ILIM1")

@@ -13,7 +13,7 @@ What the datasheet does not state, and so is not here: any rating below
 for the wetted parts. A model number needs the pressure range, which the
 examples do not choose; the part records the options that are chosen.
 """
-load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/components.star", "ComponentType", "Signal")
 load("@pf/symbols.star", "LoopSource", "Transmitter")
 load("@hardware/interfaces.star", "Loop420")
 load("@hardware/d38999.star", "A_9_35", "CLASS_Y", "EYELET_PINS", "HERMETIC", "KEY_N", "device_face")
@@ -25,7 +25,7 @@ _FACE_L = device_face(HERMETIC, A_9_35, EYELET_PINS, KEY_N, cls = CLASS_Y)
 """UNIK5000F PTX, connector L, electronics 2: a 4 to 20 mA two-wire
 transmitter with a D38999/25YA35XN receptacle."""
 UNIK5000F_PTX_L = ComponentType("druck.UNIK5000F-PTX-L-2",
-    pins = _FACE_L["pins"] | {"loop": Pins(Loop420, p = "face.1", n = "face.2",
+    pins = _FACE_L["pins"] | {"loop": Signal(Loop420, p = "face.1", n = "face.2",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 2 -ve supply")},
     ports = ["process"],
     mating = _FACE_L["mating"], representations = _FACE_L["representations"],
@@ -45,7 +45,7 @@ _FACE_G = m12_face("A", 4, "male", "receptacle")
 """UNIK5000F PTX, connector G, electronics 2: a 4 to 20 mA two-wire
 transmitter with an M12 x 1 4-pin male connector."""
 UNIK5000F_PTX_G = ComponentType("druck.UNIK5000F-PTX-G-2",
-    pins = _FACE_G["pins"] | {"loop": Pins(Loop420, p = "face.1", n = "face.3",
+    pins = _FACE_G["pins"] | {"loop": Signal(Loop420, p = "face.1", n = "face.3",
         doc = "the 4 to 20 mA loop: pin 1 +ve supply, pin 3 -ve supply")},
     ports = ["process"],
     mating = _FACE_G["mating"], representations = _FACE_G["representations"],
