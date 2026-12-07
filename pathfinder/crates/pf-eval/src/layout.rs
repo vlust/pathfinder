@@ -310,6 +310,16 @@ fn ports_within(module: &crate::modules::ModuleValue) -> Vec<String> {
             Reached::Exposed(part) => out.extend(part.part.pins.values().map(|p| p.id.clone())),
             Reached::Module(inner) => out.extend(ports_within(inner)),
             Reached::ExposedModule(inner) => out.extend(ports_within(&inner.module)),
+            Reached::Dict(parts) => out.extend(ports_within(&crate::modules::ModuleValue {
+                parts: parts.clone(),
+                ..module.clone()
+            })),
+            Reached::List(parts) => out.extend(ports_within(&crate::modules::ModuleValue {
+                parts: (parts.iter().enumerate())
+                    .map(|(k, part)| (k.to_string(), part.clone()))
+                    .collect(),
+                ..module.clone()
+            })),
             Reached::Cable(_) | Reached::Conductor(_) => {}
         }
     }
@@ -511,7 +521,9 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
     if let Some(cable) = value.downcast_ref::<CableValue>() {
         return Ok(Exposed::Cable(
             cable.path.clone(),
-            cable.conductors.iter().map(|(id, _)| id.clone()).collect(),
+            (cable.conductors.iter())
+                .map(|(_, [a, _])| a.id.clone())
+                .collect(),
         ));
     }
     bail!(

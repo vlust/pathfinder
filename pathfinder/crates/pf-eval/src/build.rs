@@ -806,10 +806,12 @@ impl Build {
         let mut ports: Vec<String> = vec![];
         let mut conductors: Vec<String> = vec![];
         let mut leads: Vec<(String, String, String)> = vec![];
-        // A cable exposes each of its conductors that has a free end.
+        // A cable exposes each of its conductors with one free end; a core
+        // free at both is a spare, which leads nowhere.
         let free = |id: &String| {
-            (self.design.connections.iter())
-                .any(|c| c.id == *id && [&c.a, &c.b].contains(&&pf_ir::End::Free))
+            (self.design.connections.iter()).any(|c| {
+                c.id == *id && ((c.a == pf_ir::End::Free) != (c.b == pf_ir::End::Free))
+            })
         };
         let exposed: Vec<(Exposed, String)> = (exposed.iter())
             .map(|(item, at)| match item {

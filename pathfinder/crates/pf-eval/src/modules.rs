@@ -58,6 +58,9 @@ pub(crate) enum Reached {
     Cable(CableValue),
     Conductor(ConductorValue),
     Module(ModuleValue),
+    /// Parts a sheet holds by key, `terminals["7"]`, or in order.
+    Dict(BTreeMap<String, Reached>),
+    List(Vec<Reached>),
 }
 
 impl Reached {
@@ -71,6 +74,17 @@ impl Reached {
         }
         if let Some(module) = value.downcast_ref::<crate::layout::ExposedModule>() {
             return Some(Self::ExposedModule(module.clone()));
+        }
+        // A dict or a list of parts, and nothing else, is reached by key.
+        if let Some(dict) = DictRef::from_value(value) {
+            let parts = (dict.iter())
+                .map(|(key, value)| Some((key.unpack_str()?.to_owned(), Self::of(value)?)))
+                .collect::<Option<BTreeMap<_, _>>>()?;
+            return (!parts.is_empty()).then_some(Self::Dict(parts));
+        }
+        if let Some(list) = ListRef::from_value(value) {
+            let parts = (list.iter()).map(Self::of).collect::<Option<Vec<_>>>()?;
+            return (!parts.is_empty()).then_some(Self::List(parts));
         }
         if let Some(cable) = value.downcast_ref::<CableValue>() {
             return Some(Self::Cable(cable.clone()));
@@ -114,7 +128,7 @@ impl Reached {
             Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
             // A cable is reached for the leads it exposes.
             Self::Cable(cable) => (cable.conductors.iter())
-                .any(|(id, _)| conductors.contains(id))
+                .any(|(_, [a, _])| conductors.contains(&a.id))
                 .then(|| self.clone()),
             // A module inside it is reached for its parts that are.
             Self::Module(module) => {
@@ -136,6 +150,21 @@ impl Reached {
             Self::ExposedModule(exposed) => {
                 Self::Module(exposed.module.clone()).exposed(assembly, ports, conductors)
             }
+            // What is exposed of them, under the same keys.
+            Self::Dict(parts) => {
+                let parts: BTreeMap<String, Reached> = (parts.iter())
+                    .filter_map(|(key, part)| {
+                        Some((key.clone(), part.exposed(assembly, ports, conductors)?))
+                    })
+                    .collect();
+                (!parts.is_empty()).then_some(Self::Dict(parts))
+            }
+            Self::List(parts) => {
+                let parts: Vec<Reached> = (parts.iter())
+                    .filter_map(|part| part.exposed(assembly, ports, conductors))
+                    .collect();
+                (!parts.is_empty()).then_some(Self::List(parts))
+            }
         }
     }
 
@@ -144,6 +173,12 @@ impl Reached {
             Self::Component(part) => heap.alloc(part.clone()),
             Self::Exposed(part) => heap.alloc(part.clone()),
             Self::ExposedModule(module) => heap.alloc(module.clone()),
+            Self::Dict(parts) => heap.alloc(starlark::values::dict::AllocDict(
+                parts.iter().map(|(key, part)| (key.as_str(), part.alloc(heap))),
+            )),
+            Self::List(parts) => heap.alloc(starlark::values::list::AllocList(
+                parts.iter().map(|part| part.alloc(heap)),
+            )),
             Self::Cable(cable) => heap.alloc(cable.clone()),
             Self::Conductor(conductor) => heap.alloc(conductor.clone()),
             Self::Module(module) => heap.alloc(module.clone()),

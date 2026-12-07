@@ -752,6 +752,18 @@ fn a_lead_an_assembly_exposes_is_landed_by_the_sheet_above() {
     let found = pf_aspects::conductors(&design).unwrap();
     let lead = found.iter().find(|c| c.id == w1.id).unwrap();
     assert_eq!(lead.b.lands, ["plant/JB-1/X1:1"]);
+    // A cable exposed is exposed by its leads, each landed by its end.
+    let design = siblings(
+        "land(h.w2.b1, j.x1.p1)\n",
+        "w2 = Pair(\"W2\", a1 = x1.p1)\nexpose(w2)\n",
+        "",
+    )
+    .design();
+    let plant = design.instance("plant").unwrap();
+    assert_eq!(
+        plant.aspects["pf.lands"],
+        serde_json::json!({"plant/W-1/connection:W2.1#b": "plant/JB-1/X1:1"})
+    );
 }
 
 #[test]
@@ -795,7 +807,7 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
             ("cabinet.layout.star", cabinet),
             (
                 "sub.star",
-                "\"\"\"A plain module.\"\"\"\nload(\"types.star\", \"Block\")\nrail = io(Net)\nq1 = Block(\"Q1\", p1 = rail)\ninner = Net()\nq2 = Block(\"Q2\", p2 = inner)\n",
+                "\"\"\"A plain module.\"\"\"\nload(\"types.star\", \"Block\")\nrail = io(Net)\nq1 = Block(\"Q1\", p1 = rail)\nbank = {\"first\": q1}\ninner = Net()\nq2 = Block(\"Q2\", p2 = inner)\n",
             ),
         ])
     };
@@ -804,9 +816,11 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
         .find(|c| c.id == "plant/connection:W1")
         .unwrap();
     assert_eq!(w1.b.port(), Some("plant/CAB-1/M1/Q1:1"));
+    // Parts a sheet holds in a dict are reached by key.
+    project("Wire(\"W1\", x9.p2, cab.m1.bank[\"first\"].p1)\n", "expose(m1)\n").design();
     // Q2 is on no io net, so nothing of it is reached; nor is M1 placed.
     project("\nWire(\"W1\", x9.p2, cab.m1.q2.p1)\n", "expose(m1)\n").fails(
-        "q2 of M1 of CAB-1 is not reached: CAB-1 exposes M1's q1 only",
+        "q2 of M1 of CAB-1 is not reached: CAB-1 exposes M1's bank, q1 only",
         "plant.layout.star:4",
     );
     project("\nPanel(Rail(Row(cab.m1)))\n", "expose(m1)\n").fails(
