@@ -266,8 +266,15 @@ A module is one of two things to the layout above it:
   `expose(fuse.p1)`; a cable's leads, `expose(w1)`; a module, `expose(cab,
   skid)`. Expose the parts or ports the outside lands on, never a net.
 
-To fit a layout again, make the job a sub-assembly with its own layout
-sheet; a plain module never carries a layout of its own.
+A job that is fitted again is a plain module unless it is also one
+physical unit. A motor feeder is a function: its switchgear stands with the
+switchgear and its motor terminals with everything else that leaves the
+cabinet, so the cabinet's layout sheet places its parts, `Row(m1.q1, m1.k1,
+m2.q1, m2.k1)`, and states its repeated wires with a `def` called once per
+feeder. Make a sub-assembly only where the job and the unit are the same
+thing, a terminal strip: it states `RailUnit(...)` and is placed whole,
+`Row(x3)`. Where every part of the unit is landed on from outside, name them
+once, `expose(RailUnit(t1, t2, t3))`.
 
 What a module still costs, until the language closes it: two io of one
 module cannot be on one net. Where a terminal block inside it joins two of
@@ -281,9 +288,15 @@ Framed too, its 58 field terminal blocks were most of the sheet: "Let's fold
 the field terminals into a module since it's huge." On the layout: "Layout
 owned per module is not right for me", "I can just create a subassembly to
 reuse it", and of what an assembly shows the outside, "I would want to
-expose components or ports there and not nets."
+expose components or ports there and not nets." The reference cabinet's
+feeder was first a rail unit, which put each motor's terminals on the top
+rail beside its contactor, away from the other field terminals. The owner:
+"fitting it into the cabinet is its own layout task, and very rarely
+correlates to the functional blocks. subassemblies only if they heavily
+correlate."
 **From:** the reference cabinet (`pf-reference-cabinet`), 7 Dec 2026, the
-owner's direction; the layout of modules, 7 Dec 2026, issue 61.
+owner's direction; the layout of modules, 7 Dec 2026, issue 61; the feeder
+as a plain module, 8 Dec 2026, issue 64.
 
 ## The shape of the two sheets
 
