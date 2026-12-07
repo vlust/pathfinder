@@ -117,8 +117,20 @@ const PFInspector = (() => {
   // tied by a rail, and the group closes from its bar. A row is
   // `{cells: {key: content}, attrs, net, signal, className, after}`; one on
   // a node highlights that node when clicked anywhere but on a control.
+  // The longest name a table's first column may be made wide enough for, in
+  // characters; a longer one ends in an ellipsis like any other value.
+  const NAME_FITS = 18;
   function grid(ctx, columns, sections, className = "") {
     const node = el("table", undefined, `pin-table grid ${className}`), head = el("thead"), line = el("tr");
+    // The first column names the row, a pin or an io, and a name is the one
+    // value that is not cut: the column is as wide as the longest of the
+    // table's names, the mono face making a character one `ch`. What follows
+    // a name in its cell, a contact's side or a group's field, stands a
+    // little off it.
+    const first = columns[0][0], wide = part => typeof part === "string" ? part.length
+      : part ? part.textContent.length + (part.children?.length > 1 ? 1.5 : 0) : 0;
+    const names = sections.flatMap(section => section.rows.map(row => [row.cells[first]].flat().reduce((sum, part) => sum + wide(part), 0)));
+    node.style.setProperty("--name", `${Math.min(NAME_FITS, Math.max(0, ...names)) + 0.5}ch`);
     node.setAttribute("role", "table"); line.setAttribute("role", "row");
     for (const [key, name] of columns) {
       // The via column's heading names a column of marks and goes with

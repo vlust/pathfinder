@@ -1504,7 +1504,7 @@ async function drag(page,selector,dx,dy) {
   await page.mouse.move(x+dx,y+dy,{steps:6});await page.mouse.up();
 }
 
-test('the sidebar is as wide as its edge is dragged, keeps that width, and cuts no value off',async()=>{
+test('the sidebar is as wide as its edge is dragged, keeps that width, and at its narrowest cuts no name off',async()=>{
   const {page,errors}=await open('methalox');
   const width=()=>page.locator('#inspector').evaluate(node=>Math.round(node.getBoundingClientRect().width));
   const before=await width();
@@ -1512,7 +1512,10 @@ test('the sidebar is as wide as its edge is dragged, keeps that width, and cuts 
   assert.equal(await width(),before+140,'dragging the left edge widens the sidebar');
   await page.reload();await ready(page);
   assert.equal(await width(),before+140,'a reload keeps the width');
-  // At its narrowest every value of a table is whole: a long one wraps.
+  // At its narrowest a row is still one line and stays inside the tab. The
+  // first column, which names the row, is as wide as the table's longest
+  // name, so no name is cut; any other value too long for its column ends
+  // in an ellipsis and is whole in its hover text.
   await drag(page,'#sidebar-edge',2000,0);
   const narrowest=await width();
   assert.equal(narrowest,280);
@@ -1523,13 +1526,22 @@ test('the sidebar is as wide as its edge is dragged, keeps that width, and cuts 
       const panel=document.getElementById('tab-panel'), edge=panel.getBoundingClientRect().right, found=[];
       if (panel.scrollWidth>panel.clientWidth+1) found.push('the tab scrolls sideways');
       for (const cell of panel.querySelectorAll('td,th')) {
-        if (cell.scrollWidth>cell.clientWidth+1) found.push(`cut: ${cell.textContent}`);
+        const cuts=cell.scrollWidth>cell.clientWidth+1;
+        if (cuts && cell.matches('.pin-table.ports td:first-child')) found.push(`a name is cut: ${cell.textContent}`);
+        if (cuts && cell.matches('td') && cell.title!==cell.textContent) found.push(`cut and not whole on hover: ${cell.textContent}`);
         if (cell.getBoundingClientRect().right>edge+1) found.push(`outside: ${cell.textContent}`);
       }
+      const heights=new Set([...panel.querySelectorAll('.pin-table tbody tr:not(.group-bar)')].map(row=>Math.round(row.getBoundingClientRect().height)));
+      if (heights.size>1) found.push(`rows of ${[...heights].join(' and ')} px: one wraps`);
       return found;
     });
     assert.deepEqual(cut,[],path);
   }
+  // The io of the cabinet with the longest name is whole, where a column of
+  // one fixed width cut it.
+  await pick(page,'plant/STATION/CAB-1');
+  const longest=page.locator('#tab-panel .pin-table.ports td:first-child',{hasText:'present_feed'}).first();
+  assert.equal(await longest.evaluate(cell=>cell.scrollWidth<=cell.clientWidth),true);
   assert.deepEqual(errors,[]);await page.close();
 });
 

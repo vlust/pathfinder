@@ -1053,22 +1053,25 @@
     /* The pinout: Pin, Signal, the via's mark and To; from 430 px the
        wire's name beside its mark, from 540 the net, from 640 what the
        type says of the pin. Fluidic has no Signal. */
-    .pin-table.ports { --cols:78px minmax(0,1.3fr) 28px minmax(0,1fr); }
-    .pin-table.ports.fluidic { --cols:78px 28px minmax(0,1fr); }
+    /* The first column is as wide as the table's longest name, and never
+       narrower than a pin's number with its field. */
+    .pin-table.ports { --first:max(78px,var(--name,0ch)); }
+    .pin-table.ports { --cols:var(--first) minmax(0,1.3fr) 28px minmax(0,1fr); }
+    .pin-table.ports.fluidic { --cols:var(--first) 28px minmax(0,1fr); }
     .pin-table.ports :is([data-col=net],[data-col=note]),.pin-table.ports .via-name,.pin-table.conn .via-code { display:none; }
     @container pins (min-width:430px) {
-      .pin-table.ports { --cols:78px minmax(0,1.25fr) 96px minmax(0,1fr); }
-      .pin-table.ports.fluidic { --cols:78px 96px minmax(0,1fr); }
+      .pin-table.ports { --cols:var(--first) minmax(0,1.25fr) 96px minmax(0,1fr); }
+      .pin-table.ports.fluidic { --cols:var(--first) 96px minmax(0,1fr); }
       .pin-table.ports .via-name,.pin-table.conn .via-code { display:inline; }
     }
     @container pins (min-width:540px) {
-      .pin-table.ports { --cols:78px minmax(0,1.2fr) 96px minmax(0,1fr) minmax(0,.9fr); }
-      .pin-table.ports.fluidic { --cols:78px 96px minmax(0,1fr) minmax(0,1fr); }
+      .pin-table.ports { --cols:var(--first) minmax(0,1.2fr) 96px minmax(0,1fr) minmax(0,.9fr); }
+      .pin-table.ports.fluidic { --cols:var(--first) 96px minmax(0,1fr) minmax(0,1fr); }
       .pin-table.ports [data-col=net] { display:block; }
     }
     @container pins (min-width:640px) {
-      .pin-table.ports { --cols:78px minmax(0,1.1fr) 96px minmax(0,1fr) minmax(0,.9fr) minmax(0,1.1fr); }
-      .pin-table.ports.fluidic { --cols:78px 96px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr); }
+      .pin-table.ports { --cols:var(--first) minmax(0,1.1fr) 96px minmax(0,1fr) minmax(0,.9fr) minmax(0,1.1fr); }
+      .pin-table.ports.fluidic { --cols:var(--first) 96px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr); }
       .pin-table.ports [data-col=note] { display:block; }
     }
     /* What is at a pin is a mark, and beside it the wire's name. */
