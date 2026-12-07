@@ -5,8 +5,14 @@ description: How a Pathfinder sheet is written. Use before you write, change or 
 
 # Writing a Pathfinder sheet
 
-The reference is `examples/explicit-panel`. Read its `cabinet.star` before you
-write a sheet, and follow it for anything this file does not cover. The other
+The reference for one sheet is `examples/explicit-panel`: read its
+`cabinet.star` before you write a sheet, and follow it for anything this
+file does not cover. It is a small cabinet in one sheet; a sheet of more
+than one job frames each with a `Function` by rule 8, as
+`examples/methalox/vehicle/flight-computer.star` does, and `examples/stand-1`
+shows one module used in two places (`strip.star` as X1 and X2).
+`examples/relay-cabinet` is closer to a real cabinet, but builds its
+distribution rails in a helper loop, which rule 1 forbids. The other
 examples are explorations; do not copy their style.
 
 A sheet is read far more often than it is written: by the person checking the
@@ -210,6 +216,63 @@ only nets". A generic part is "the same category as a mating face", since
 nothing can be said about how a conductor ends on it.
 **From:** the owner, 17 and 18 Nov 2026, issue 39 (step 5, feature 7).
 
+### 8. A job on the sheet is a function; a module is a job fitted again, or too big to frame
+
+A sheet that does more than one job frames each with a `Function`, where an
+engineer would draw a boundary on the schematic: the incoming supply, the
+400 V distribution, the control supply, the I/O station, the interface
+relays. The parts stay written out on the sheet
+(rule 1); the function names them and says in its `doc` what the job is and
+how it is done.
+
+```python
+Function("24 V control supply", g1, f10, x6_1, x6_2, x6_3, x6_4, x6_j, x6_k,
+    doc = """G1 makes 24 V from F1's 230 V; F10 protects four branches on
+    their own; 0 V is shared out on X6.""")
+```
+
+The schematic draws each function as a frame. No wire crosses a frame: one
+that leaves it ends at a flag that names the net and the functions it
+continues in. The top level then reads as the framed functions and the few
+modules beside them.
+
+A job becomes a module for one of two reasons:
+
+- It is there more than once, or would be fitted again as a whole (rule 2):
+  `MotorFeeder(name = "M1", ...)` and `MotorFeeder(name = "M2", ...)`, one
+  sheet whose parts keep their names in each, `M1/Q1` and `M2/Q1`.
+- It is too large to read inside a frame, even used once: a field terminal
+  strip of dozens of blocks, `FieldTerminals(name = "FIELD", ...)`. Its
+  interface reads as the job's two sides, the field's signals out and the
+  cards' in, and the sheet shows one box where the frame showed a wall of
+  blocks.
+
+Any other job that is on this sheet once is a function, not a module.
+
+What a module still costs, until the language closes it:
+
+- A `Panel` cannot name a part inside a module, and a module in a `Row`
+  has no width, so a module's parts are not placed; a layout file pins every
+  rail or none, so it cannot place only them. A cabinet with a module drops
+  its `Panel` and pins the whole layout in `<sheet>.layout.json` by path
+  (`FIELD/X3.1`, `M1/Q1`): every part is placed and its fit and lengths are
+  checked, but the layout is no longer read in the sheet, nothing checks
+  the file against a `Panel`, and a renamed part is a stale path.
+- A conductor a module states has the same designator in each use, `M1/W21`
+  and `M2/W21`, and the parent's derived conductors do not skip it: wire
+  numbers are unique per sheet, not across the cabinet.
+- Two io of one module cannot be on one net. Where a terminal block inside
+  it joins two of them, give each side its own net.
+
+**Why:** split into one module per block, the reference cabinet's top level
+was "a big blob of a lot of wires" between eight boxes, and every block
+needed its own interface types and boundary nets. The board schematic,
+framed by functions, reads well; framed the same way, so does the cabinet.
+Framed too, its 58 field terminal blocks were most of the sheet: "Let's fold
+the field terminals into a module since it's huge."
+**From:** the reference cabinet (`pf-reference-cabinet`), 7 Dec 2026, the
+owner's direction.
+
 ## The shape of a sheet
 
 As in the reference, top to bottom:
@@ -219,12 +282,15 @@ As in the reference, top to bottom:
 3. The nets, named.
 4. The conductors and cables the sheet states, before the parts they are
    passed into.
-5. The parts, grouped by where they sit, with one comment line per group.
+5. The parts, grouped by the job they do, with one comment line per group;
+   a module (rule 8) among them.
 6. The leads, `x = io(w.b1)` or one interface of them, after the parts
    their other ends are passed into.
-7. The policies (layout, wiring).
-8. The `Panel`, which names every part it places.
-9. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
+7. The functions that frame the jobs (rule 8).
+8. The policies (layout, wiring).
+9. The `Panel`, which names every part it places; none where a module's
+   parts must be placed, and the layout file instead (rule 8).
+10. The kind call (`Cabinet(...)`, `Harness(...)`, `System(...)`), last.
 
 ## Placement hints
 

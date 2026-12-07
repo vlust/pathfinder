@@ -400,6 +400,311 @@ Lamp = symbol(
     doc = "An indicator light: the circle crossed, which is a lamp whatever its colour.",
 )
 
+# --- Switchgear ------------------------------------------------------------------
+# A switching device is drawn as its poles, one row each and 28 apart, the
+# wire entering at the left as everywhere in this section. Each pole's moving
+# contact hinges at x 28 and rests open, rising to x 58; its fixed contact at
+# x 60 says what the pole is: a stop for a plain contact, a bar across the
+# wire for a disconnector, a cross for a circuit breaker, an arc for a
+# contactor. The dashed line at x 44 is the mechanical linkage: it joins the
+# poles a device moves together to what moves them, a trip unit or a handle
+# above, a coil below. A contact drawn open or closed is how it rests, never
+# a state, and no drawing here joins its two sides.
+
+def _link(top, bottom):
+    """The mechanical linkage at x 44, dashes of 6 with gaps of 5."""
+    return " ".join(["M 44 %d L 44 %d" % (y, min(y + 6, bottom)) for y in range(top, bottom, 11)])
+
+def _pole(y, mark, width = 100):
+    """One pole on row y: in to the hinge, the moving contact, the fixed
+    contact with its mark, and out to the right edge, `width`. The wire out
+    is longer than the wire in, so a marking such as 2T1 stands clear of
+    the fixed contact's mark."""
+    if mark == "break":
+        # A break contact rests closed: the blade leans down onto a stop
+        # below the wire.
+        return "M 0 %d L 28 %d M 28 %d L 64 %d M 60 %d L 60 %d M 60 %d L %d %d" % (
+            y, y, y, y + 6, y, y + 8, y, width, y)
+    fixed = {
+        "make": "M 60 %d L 60 %d" % (y - 6, y),
+        "disconnector": "M 60 %d L 60 %d" % (y - 7, y + 7),
+        "breaker": "M 56 %d L 64 %d M 64 %d L 56 %d" % (y - 4, y + 4, y - 4, y + 4),
+        "contactor": "M 60 %d A 4 4 0 0 1 60 %d" % (y - 8, y),
+    }[mark]
+    return "M 0 %d L 28 %d M 28 %d L 58 %d M 60 %d L %d %d %s" % (y, y, y, y - 12, y, width, y, fixed)
+
+def _poles(rows, mark, neutral, width = 100):
+    """The rows of a device's poles and their anchors: `a1`, `b1`, … on the
+    line and load side of each, `aN` and `bN` on a neutral pole, drawn last
+    as a plain contact, which a breaker's neutral is: switched, not tripped."""
+    draw, anchors = [], {}
+    for i, y in enumerate(rows):
+        last = neutral and i == len(rows) - 1
+        draw.append(_pole(y, "make" if last and mark == "breaker" else mark, width))
+        name = "N" if last else str(i + 1)
+        anchors["a" + name] = (0, y)
+        anchors["b" + name] = (width, y)
+    return draw, anchors
+
+def _trip(top, residual = False):
+    """A trip unit above the poles: the box the linkage hangs from, with the
+    overload's bimetal step on the left and the short-circuit release's
+    coil on the right, or empty where a residual current release drives it."""
+    marks = [] if residual else ["M 31 %d L 36 %d L 36 %d L 41 %d" % (top + 12, top + 12, top + 6, top + 6),
+                                 "M 48 %d L 56 %d M 48 %d L 56 %d M 48 %d L 48 %d M 56 %d L 56 %d" % (
+                                     top + 5, top + 5, top + 13, top + 13, top + 5, top + 13, top + 5, top + 13)]
+    return [{"d": "M 28 %d L 60 %d L 60 %d L 28 %d Z" % (top, top, top + 18, top + 18), "fill": "surface"}] + marks
+
+def _handle(top):
+    """A rotary handle above the linkage: the crank a turning operator draws."""
+    return "M 34 %d L 34 %d L 54 %d L 54 %d" % (top, top + 6, top + 6, top + 12)
+
+def _check_poles(poles, allowed, what):
+    if poles not in allowed:
+        fail("%s takes %s poles; got %r" % (what, " or ".join([str(p) for p in allowed]), poles))
+
+def breaker(poles, neutral = False):
+    """A miniature circuit breaker: its poles, each a contact that trips,
+    hung from one trip unit with a thermal and a magnetic release.
+
+    Anchors are `a1` and `b1` for the first pole's line and load side, `a2`
+    and `b2` for the second, …, and `aN` and `bN` for a switched neutral,
+    drawn last. Bind them to the real markings.
+
+    Args:
+      poles: how many tripped poles, 1 to 4.
+      neutral: whether a switched neutral pole follows them, 1P+N or 3P+N.
+
+    Examples:
+
+    ```python
+    symbol = breaker(1)(a1 = "1", b1 = "2")
+    ```
+    """
+    _check_poles(poles, [1, 2, 3, 4], "a breaker")
+    rows = [44 + 28 * i for i in range(poles + (1 if neutral else 0))]
+    draw, anchors = _poles(rows, "breaker", neutral)
+    return symbol(
+        "pf.breaker.%d%s" % (poles, "n" if neutral else ""), size = (100, rows[-1] + 16),
+        draw = _trip(4) + draw + [_link(22, rows[-1] - 6)],
+        anchors = anchors,
+        doc = """A circuit breaker, %d pole%s%s: each tripped pole's fixed contact is a
+        cross, and the dashed linkage joins them to the trip unit above, its
+        overload's bimetal step and its short-circuit release's coil.
+        """ % (poles, "s" if poles > 1 else "", " and a switched neutral" if neutral else ""),
+    )
+
+def residual_current_device(poles):
+    """A residual current device: its poles pass through the core balance
+    transformer, drawn as the ring round their load side, which trips them
+    all through the release above.
+
+    Anchors are `a1`, `b1`, … for the phases and `aN`, `bN` for the
+    neutral, drawn last.
+
+    Args:
+      poles: 2 for 1P+N, 4 for 3P+N.
+
+    Examples:
+
+    ```python
+    symbol = residual_current_device(2)(a1 = "1", b1 = "2", aN = "N", bN = "N'")
+    ```
+    """
+    _check_poles(poles, [2, 4], "a residual current device")
+    rows = [44 + 28 * i for i in range(poles)]
+    # The ring takes room on the wire out: the markings stand beyond it.
+    draw, anchors = _poles(rows, "make", True, 120)
+    middle, reach = (rows[0] + rows[-1]) // 2, (rows[-1] - rows[0]) // 2 + 9
+    ring = "M 80 %d A 5 %d 0 1 0 80 %d A 5 %d 0 1 0 80 %d" % (middle - reach, reach, middle + reach, reach, middle - reach)
+    return symbol(
+        "pf.rcd.%d" % poles, size = (120, rows[-1] + 16),
+        draw = _trip(4, residual = True) + draw +
+               [{"d": ring, "fill": "none"}, "M 80 %d L 80 13 L 60 13" % (middle - reach), _link(22, rows[-1] - 6)],
+        anchors = anchors,
+        doc = """A residual current device, %s: the ring round the poles' load side
+        is the core balance transformer, and it trips every pole through the
+        release above. It has no overcurrent release of its own.
+        """ % ("1P+N" if poles == 2 else "3P+N"),
+    )
+
+def switch_disconnector(poles):
+    """A switch disconnector, a main switch: its poles, each with the
+    disconnector's bar and the load switch's ring at its fixed contact,
+    turned together by the rotary handle above.
+
+    Anchors are `a1`, `b1`, … for the poles, and `aN`, `bN` for a fourth,
+    neutral pole.
+
+    Args:
+      poles: 3, or 4 for three phases and the neutral.
+
+    Examples:
+
+    ```python
+    symbol = switch_disconnector(3)(a1 = "1", b1 = "2", a2 = "3", b2 = "4", a3 = "5", b3 = "6")
+    ```
+    """
+    _check_poles(poles, [3, 4], "a switch disconnector")
+    rows = [36 + 28 * i for i in range(poles)]
+    draw, anchors = _poles(rows, "disconnector", False)
+    # The ring on each fixed contact says the pole breaks a load.
+    draw += [{"d": "M 66 %d A 3 3 0 1 0 60 %d A 3 3 0 1 0 66 %d" % (y, y, y), "fill": "surface"}
+             for y in rows]
+    if poles == 4:
+        anchors.pop("a4")
+        anchors.pop("b4")
+        anchors["aN"], anchors["bN"] = (0, rows[3]), (100, rows[3])
+    return symbol(
+        "pf.switch-disconnector.%d" % poles, size = (100, rows[-1] + 16),
+        draw = [_handle(4)] + draw + [_link(10, rows[-1] - 6)],
+        anchors = anchors,
+        doc = """A switch disconnector, %d poles: the bar across each fixed contact is
+        the disconnector's, the ring on it the load switch's, and the crank
+        above is the rotary handle that turns every pole together.
+        """ % poles,
+    )
+
+"""A motor protection switch, three poles: breaker poles under a trip unit
+with the overload's bimetal and the short-circuit release, turned by a
+rotary handle; anchors `a1`, `b1`, `a2`, `b2`, `a3` and `b3`.
+"""
+MotorProtectionSwitch = symbol(
+    "pf.motor-protection-switch", size = (100, 132),
+    draw = [_handle(2)] + _trip(16) + _poles([60, 88, 116], "breaker", False)[0] +
+           [_link(34, 110), "M 44 8 L 44 16"],
+    anchors = _poles([60, 88, 116], "breaker", False)[1],
+    doc = """A motor protection switch: three breaker poles hung from one trip
+    unit, the overload's bimetal and the short-circuit release, under the
+    rotary handle that switches it by hand.
+    """,
+)
+
+def contactor(poles = 3, aux = []):
+    """A contactor drawn whole: its main contacts, its auxiliary contacts
+    below them, and the coil that moves them all at the bottom, on one
+    dashed linkage.
+
+    A circuit diagram often draws a contactor's coil in the control circuit
+    and its contacts in the power circuit. A part is drawn once here, so
+    this is the attached form, every contact beside its coil.
+
+    Anchors are `a1`, `b1`, … for the main poles, `aux1a`, `aux1b`, … for
+    the auxiliary contacts, and `A1` and `A2` for the coil.
+
+    Args:
+      poles: how many main poles, 1 to 4.
+      aux: each auxiliary contact in order, `"no"` normally open or `"nc"`
+        normally closed.
+
+    Examples:
+
+    ```python
+    symbol = contactor(3, ["no"])(a1 = "1L1", b1 = "2T1", aux1a = "13", aux1b = "14")
+    ```
+    """
+    _check_poles(poles, [1, 2, 3, 4], "a contactor")
+    if type(aux) != "list" or not all([kind in ["no", "nc"] for kind in aux]):
+        fail("a contactor's aux lists its auxiliary contacts as \"no\" or \"nc\"; got %r" % (aux,))
+    rows = [20 + 28 * i for i in range(poles)]
+    draw, anchors = _poles(rows, "contactor", False)
+    for i, kind in enumerate(aux):
+        y = rows[-1] + 36 + 28 * i
+        draw.append(_pole(y, "make" if kind == "no" else "break"))
+        anchors["aux%da" % (i + 1)] = (0, y)
+        anchors["aux%db" % (i + 1)] = (100, y)
+    coil = rows[-1] + 28 * len(aux) + 44
+    draw = draw + [{"d": "M 32 %d L 56 %d L 56 %d L 32 %d Z" % (coil - 8, coil - 8, coil + 8, coil + 8), "fill": "surface"},
+                   "M 0 %d L 32 %d M 56 %d L 100 %d" % (coil, coil, coil, coil), _link(rows[0] - 4, coil - 8)]
+    anchors["A1"], anchors["A2"] = (0, coil), (100, coil)
+    return symbol(
+        "pf.contactor.%d%s" % (poles, "".join(["." + kind for kind in aux])), size = (100, coil + 16),
+        draw = draw,
+        anchors = anchors,
+        doc = """A contactor, %d main pole%s with the contactor's arc on each fixed
+        contact%s, and the coil that closes them at the bottom, on one
+        dashed linkage.
+        """ % (poles, "s" if poles > 1 else "",
+               ", its auxiliary contacts below them" if aux else ""),
+    )
+
+"""A relay with one changeover contact and its coil: the common `com`,
+the normally open `no` and the normally closed `nc`, and the coil's `A1`
+and `A2`.
+"""
+Relay = symbol(
+    "pf.relay.co", size = (100, 100),
+    draw = ["M 0 34 L 28 34 M 28 34 L 64 48",
+            "M 60 14 L 100 14 M 60 14 L 60 22",
+            "M 60 54 L 100 54 M 60 44 L 60 54",
+            {"d": "M 32 76 L 56 76 L 56 92 L 32 92 Z", "fill": "surface"},
+            "M 0 84 L 32 84 M 56 84 L 100 84", _link(43, 76)],
+    anchors = {"com": (0, 34), "no": (100, 14), "nc": (100, 54), "A1": (0, 84), "A2": (100, 84)},
+    doc = """A relay: one changeover contact above, resting on its normally
+    closed side, and the coil below that moves it, on the dashed linkage.
+    """,
+)
+
+def electronic_breaker(channels, signals = 0):
+    """An electronic circuit breaker: one supply in, and a channel out for
+    each protected branch, each a breaker contact fed from the common bus,
+    inside the device's outline.
+
+    Anchors are `supply` and `ref`, the input and the reference, and
+    `s1`, `s2`, … for the signal connections, down the left; `out1`,
+    `out2`, … for the channels down the right.
+
+    Args:
+      channels: how many channels, from 1.
+      signals: how many signal connections, from 0.
+
+    Examples:
+
+    ```python
+    symbol = electronic_breaker(4, 3)(supply = "+", ref = "-", out1 = "1", s1 = "S1")
+    ```
+    """
+    if type(channels) != "int" or channels < 1 or type(signals) != "int" or signals < 0:
+        fail("an electronic breaker has 1 or more channels and 0 or more signals")
+    rows = max(channels, signals + 2)
+    ys = [32 + 28 * i for i in range(rows)]
+    height = ys[-1] + 24
+    draw = [{"d": "M 28 8 L 108 8 L 108 %d L 28 %d Z" % (height - 8, height - 8), "fill": "surface"},
+            "M 0 32 L 40 32 M 40 32 L 40 %d" % ys[channels - 1]]
+    for y in ys[:channels]:
+        draw.append("M 40 %d L 56 %d M 56 %d L 82 %d M 80 %d L 88 %d M 88 %d L 80 %d M 84 %d L 136 %d" % (
+            y, y, y, y - 10, y - 4, y + 4, y - 4, y + 4, y, y))
+    left = ys[1:signals + 1] + [ys[-1]]
+    draw.append(" ".join(["M 0 %d L 28 %d" % (y, y) for y in left]))
+    return symbol(
+        "pf.electronic-breaker.%dx%d" % (channels, signals), size = (136, height),
+        draw = draw,
+        anchors = {"supply": (0, 32), "ref": (0, ys[-1])} |
+                  {"s%d" % (i + 1): (0, ys[i + 1]) for i in range(signals)} |
+                  {"out%d" % (i + 1): (136, ys[i]) for i in range(channels)},
+        doc = """An electronic circuit breaker: the supply enters on a bus inside the
+        outline, and each channel leaves it through a breaker contact of its
+        own; the reference and the signal connections are on the left.
+        """,
+    )
+
+"""A terminal block with two clamping points on each side, all one node:
+`a1` and `a2` on the left, `b1` and `b2` on the right, and the shaft a
+bridge enters, `bridge`.
+"""
+DistributionTerminalBlock = symbol(
+    "pf.terminal-block.4", size = (64, 44),
+    draw = ["M 0 10 L 16 10 L 26 14 M 0 26 L 16 26 L 26 22",
+            "M 64 10 L 48 10 L 38 14 M 64 26 L 48 26 L 38 22",
+            "M 32 25 L 32 44",
+            {"d": "M 25 18 A 7 7 0 1 0 39 18 A 7 7 0 1 0 25 18", "fill": "surface"}],
+    anchors = {"a1": (0, 10), "a2": (0, 26), "b1": (64, 10), "b2": (64, 26), "bridge": (32, 44)},
+    doc = """A terminal block with four clamping points on one node, two a side,
+    as a distribution block: the clamp of `pf.terminal-block`, with two
+    wires reaching it from each side.
+    """,
+)
+
 # --- Circular connectors ---------------------------------------------------------
 # An M12, an M8 or a 7/8" connector is read by its face: the rim, the key,
 # and the contacts where they stand, a pin filled and a socket open. The
