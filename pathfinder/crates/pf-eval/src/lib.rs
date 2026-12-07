@@ -38,6 +38,13 @@
 //! public name of both carries a doc comment with its parameters and an
 //! example, and a test holds them to it ([`docs`]).
 //!
+//! # Layout sheets
+//!
+//! A sheet may have a layout sheet beside it, `cabinet.layout.star` for
+//! `cabinet.star`, which says how the sheet is built and connects nothing.
+//! It is evaluated in the sheet's scope once for each instance, right after
+//! the sheet; what it can call and see is [`layout`]'s.
+//!
 //! # Loading
 //!
 //! A path is resolved like this: `parts/Probe.star` from the directory of
@@ -83,6 +90,7 @@ pub mod docs;
 mod globals;
 mod interfaces;
 pub mod kicad;
+pub mod layout;
 mod modules;
 pub mod navigation;
 pub mod sources;
@@ -183,6 +191,9 @@ pub struct Evaluation {
     /// tool that keeps a file of its own beside a sheet, a formboard or a
     /// layout, finds it from here.
     pub sheets: BTreeMap<String, PathBuf>,
+    /// The layout sheet each module type was built by, by the type's name,
+    /// for the types that have one ([`layout`]).
+    pub layouts: BTreeMap<String, PathBuf>,
     /// Every instance's path, then every net's id, each in the order the
     /// sheets made them, which the design, ordered by identity, does not
     /// keep: a tool that writes the design out as source lists its nets and
@@ -226,6 +237,7 @@ struct State {
     /// that an owner which refuses one after evaluation can say which line.
     aspect_sites: BTreeMap<String, String>,
     sheets: BTreeMap<String, PathBuf>,
+    layouts: BTreeMap<String, PathBuf>,
     written: BTreeMap<String, Written>,
 }
 struct Context {
@@ -239,6 +251,8 @@ struct Context {
     /// variable, and that variable's name: what naming by assignment reads.
     assignments: BTreeMap<String, String>,
     called_at: String,
+    /// Set while the instance's layout sheet is evaluated.
+    layout: Option<layout::Reading>,
 }
 #[derive(ProvidesStaticType)]
 struct Store {
@@ -421,6 +435,9 @@ const PRELUDE: &str = "prelude.star";
 
 fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evaluation, EvalError> {
     let path = absolute(Path::new(filename));
+    if layout::is_layout_sheet(&path) {
+        return Err(EvalError::new(filename, layout::not_a_sheet(&path)));
+    }
     let root = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -743,6 +760,7 @@ impl Store {
                 diagnostics: vec![],
                 aspect_sites: BTreeMap::new(),
                 sheets: BTreeMap::new(),
+                layouts: BTreeMap::new(),
                 written: BTreeMap::new(),
             }),
             contexts: RefCell::new(vec![]),
@@ -804,6 +822,12 @@ impl Store {
                 let resolved = self
                     .resolve(load.module_id, path)
                     .map_err(|e| EvalError::new(load.span.to_string(), e.to_string()))?;
+                if layout::is_layout_sheet(&resolved) {
+                    return Err(EvalError::new(
+                        load.span.to_string(),
+                        layout::not_a_sheet(&resolved),
+                    ));
+                }
                 self.load_library(&resolved, &load.span.to_string())?
             };
             modules.insert(load.module_id.into(), module);
@@ -861,6 +885,7 @@ impl Store {
             exports: BTreeMap::new(),
             assignments: BTreeMap::new(),
             called_at: called_at.into(),
+            layout: None,
         })?;
         let result = (|| {
             let loader = self.loader(&ast, path)?;
@@ -901,6 +926,7 @@ impl Store {
             exports: BTreeMap::new(),
             assignments: assignments(&ast),
             called_at: called_at.into(),
+            layout: None,
         })?;
         let result = (|| {
             // A module instance's type is the file it was made from, and the
@@ -918,16 +944,33 @@ impl Store {
                     .declare_type(&label, record)
                     .map_err(|e| EvalError::new(called_at, e.to_string()))?;
             }
+            // A layout sheet beside the schematic is evaluated in its
+            // scope, once the schematic is done: its names are frozen for
+            // it, which is what makes them read only there.
+            layout::orphans(path.parent().unwrap_or(path))?;
+            let layout = layout::layout_sheet_of(path).filter(|p| p.is_file());
+            let bound = layout::bindings(&ast, false);
             let loader = self.loader(&ast, path)?;
-            Module::with_temp_heap(|module| {
+            let scope = Module::with_temp_heap(|module| {
                 self.start(&module);
-                let mut eval = Evaluator::new(&module);
-                eval.extra = Some(self);
-                eval.set_loader(&loader);
-                eval.eval_module(ast, &self.globals)
-                    .map(|_| ())
-                    .map_err(|e| EvalError::starlark(e, filename))
+                {
+                    let mut eval = Evaluator::new(&module);
+                    eval.extra = Some(self);
+                    eval.set_loader(&loader);
+                    eval.eval_module(ast, &self.globals)
+                        .map_err(|e| EvalError::starlark(e, filename))?;
+                }
+                if layout.is_none() {
+                    return Ok(None);
+                }
+                module
+                    .freeze()
+                    .map(Some)
+                    .map_err(|e| EvalError::new(filename, format!("{e:?}")))
             })?;
+            if let (Some(layout), Some(scope)) = (&layout, &scope) {
+                self.evaluate_layout(layout, &label, scope, &bound)?;
+            }
             let contexts = self.contexts.borrow();
             let context = contexts.last().unwrap();
             if let Some(name) = context
@@ -947,6 +990,68 @@ impl Store {
         })();
         self.contexts.borrow_mut().pop();
         result
+    }
+    /// Evaluate `layout`, the layout sheet of the instance being evaluated,
+    /// in its schematic's scope: `scope`, the schematic frozen, whose own
+    /// top-level names are `bound`. `schematic` names it in messages.
+    fn evaluate_layout(
+        &self,
+        layout: &Path,
+        schematic: &str,
+        scope: &FrozenModule,
+        bound: &BTreeMap<String, String>,
+    ) -> Result<(), EvalError> {
+        let filename = layout.to_string_lossy();
+        let source = fs::read_to_string(layout)
+            .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
+        let ast = AstModule::parse(&filename, source, &Dialect::Standard)
+            .map_err(|e| EvalError::starlark(e, &filename))?;
+        layout::rebinds(&ast, bound, schematic)?;
+        {
+            let mut state = self.state.borrow_mut();
+            let ty = state.build.current().ty.clone().unwrap_or_default();
+            state.layouts.insert(ty, layout.to_owned());
+        }
+        {
+            let mut contexts = self.contexts.borrow_mut();
+            let context = contexts.last_mut().expect("an instance is open");
+            context.assignments.extend(assignments(&ast));
+            context.layout = Some(layout::Reading {
+                schematic: schematic.to_owned(),
+            });
+        }
+        let result = self.loader(&ast, layout).and_then(|loader| {
+            Module::with_temp_heap(|module| {
+                self.start(&module);
+                for name in bound.keys() {
+                    if let Ok((value, _)) = scope.get_any_visibility(name) {
+                        // SAFETY: the value is kept alive by the reference
+                        // to its heap that this adds to the module's own.
+                        let value = unsafe { value.owned_frozen_value(module.frozen_heap()) };
+                        module.set(name, value.to_value());
+                    }
+                }
+                let mut eval = Evaluator::new(&module);
+                eval.extra = Some(self);
+                eval.set_loader(&loader);
+                eval.eval_module(ast, &self.globals)
+                    .map(|_| ())
+                    .map_err(|e| EvalError::starlark(e, &filename))
+            })
+        });
+        let mut contexts = self.contexts.borrow_mut();
+        contexts.last_mut().expect("an instance is open").layout = None;
+        result
+    }
+    /// What a call made while a layout sheet is evaluated may not do: make
+    /// a net or put a port on one. `refusal` says why, given the schematic
+    /// the layout sheet belongs to.
+    fn schematic_only(&self, refusal: impl FnOnce(&str) -> String) -> anyhow::Result<()> {
+        let contexts = self.contexts.borrow();
+        if let Some(reading) = contexts.last().and_then(|c| c.layout.as_ref()) {
+            anyhow::bail!(refusal(&reading.schematic));
+        }
+        Ok(())
     }
     /// The variable the call being evaluated is assigned to, when the call is
     /// the whole right-hand side of a top-level assignment in the module.
@@ -1022,6 +1127,7 @@ impl Store {
             diagnostics,
             aspect_sites,
             sheets,
+            layouts,
             written,
         } = self.state.into_inner();
         let joins = build.joins();
@@ -1054,6 +1160,7 @@ impl Store {
             design,
             diagnostics,
             sheets,
+            layouts,
             order,
             written,
         })

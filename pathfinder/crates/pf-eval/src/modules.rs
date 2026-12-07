@@ -76,6 +76,9 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
         let result = (|| -> anyhow::Result<_> {
             let store = globals::store(eval)?;
             store.require_instance()?;
+            store.schematic_only(|schematic| {
+                format!("a module is made in the schematic, {schematic}: a layout sheet places and wires what its schematic makes")
+            })?;
             let mut params = BTreeMap::new();
             // A module instance takes an explicit name, first or as `name =`:
             // its children need their paths while it is being evaluated, so
@@ -250,13 +253,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// ```
     fn Module(path: &str, eval: &mut Evaluator) -> anyhow::Result<ModuleCallable> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!("Module is the schematic's, {schematic}: a layout sheet places and wires what its schematic makes")
+        })?;
         let origin = eval
             .call_stack_top_location()
             .map(|span| absolute(Path::new(span.filename())))
             .unwrap_or_else(|| store.contexts.borrow().last().unwrap().path.clone());
-        Ok(ModuleCallable {
-            path: store.resolve(path, &origin)?,
-        })
+        let path = store.resolve(path, &origin)?;
+        ensure!(
+            !crate::layout::is_layout_sheet(&path),
+            "{}",
+            crate::layout::not_a_sheet(&path)
+        );
+        Ok(ModuleCallable { path })
     }
 
     /// The type of a config parameter that takes an interface, as in
@@ -300,6 +310,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator,
     ) -> anyhow::Result<InterfaceValue> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!(
+                "an interface is defined in the schematic, {schematic}, or in a library it loads"
+            )
+        })?;
         let mut fields = BTreeMap::new();
         let mut field_order = Vec::new();
         let mut attrs = Attributes::new();
@@ -433,6 +448,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!("io is declared in the schematic, {schematic}: a layout sheet says what of it the outside reaches with expose(...)")
+        })?;
         let (name, ty, at) = declared("io", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
         // A conductor's end, or a termination on one: the end leaves this
@@ -588,6 +606,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!("config is declared in the schematic, {schematic}, and read here by its name")
+        })?;
         let (name, ty, _) = declared("config", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
         let path = store.state.borrow().build.current().path.clone();

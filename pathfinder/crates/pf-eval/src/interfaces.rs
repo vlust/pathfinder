@@ -478,6 +478,9 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let result = (|| -> anyhow::Result<_> {
+            globals::store(eval)?.schematic_only(|schematic| {
+                format!("an interface instance is made in the schematic, {schematic}: its fields are nets")
+            })?;
             let positions = args
                 .positions(eval.heap())
                 .map_err(|e| e.into_anyhow())?

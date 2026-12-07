@@ -79,6 +79,9 @@ pub(crate) fn classify(net: &NetValue, class: &str, eval: &Evaluator) -> anyhow:
 pub(crate) fn net(domain: &str, name: Option<Value>, eval: &Evaluator) -> anyhow::Result<NetValue> {
     let store = store(eval)?;
     store.require_instance()?;
+    store.schematic_only(|schematic| {
+        format!("a net is made in the schematic, {schematic}: a layout sheet connects nothing")
+    })?;
     let name = name.filter(|v| !v.is_none());
     let assigned = if name.is_none() {
         Some(store.assigned_name(eval).ok_or_else(|| {
@@ -899,6 +902,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let nets = own_nets(nets)?;
         let store = store(eval)?;
         store.require_instance()?;
+        if !port_nets.is_empty() {
+            store.schematic_only(|schematic| {
+                format!("{name} has ports: a part with ports is made in the schematic, {schematic}, and placed and wired in its layout sheet")
+            })?;
+        }
         let at = sheet_line(eval);
         let mut state = store.state.borrow_mut();
         // A parameter over several ports given one value puts its net on
@@ -1167,6 +1175,17 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let store = store(eval)?;
         store.require_instance()?;
         check_aspect_name(name)?;
+        // What a reader is shown of the schematic is stated with it.
+        if let Some(call) = match name {
+            "presentation" => Some("Presentation"),
+            "functions" => Some("Function"),
+            "device" => Some("Channel"),
+            _ => None,
+        } {
+            store.schematic_only(|schematic| {
+                format!("{call} is the schematic's, {schematic}: it says what the parts are and do, not how they are built")
+            })?;
+        }
         let value = metadata(value, 0, true)
             .with_context(|| format!("aspect {name:?} must be JSON data"))?;
         // The statement in the sheet, not the std helper it went through.
