@@ -249,6 +249,8 @@ pub(crate) struct Build {
     /// Terminations a layout sheet stated on ports, by application id, with
     /// the ports: one given to no conductor finishes what is derived there.
     at_ports: Vec<(Applied, Vec<String>)>,
+    /// The modules whose layout sheet says what they expose, by path.
+    exposing: BTreeSet<String>,
 }
 
 fn check_name(what: &str, value: &str) -> anyhow::Result<()> {
@@ -288,6 +290,7 @@ impl Build {
             applied: vec![],
             calls: BTreeMap::new(),
             at_ports: vec![],
+            exposing: BTreeSet::new(),
         })
     }
 
@@ -503,6 +506,10 @@ impl Build {
     /// The sheet reads in that order too: the strip a field arrives on is
     /// written before the parts it feeds.
     fn record_entries(&mut self) {
+        // An assembly says where each field enters it: what it exposes.
+        if self.exposing.contains(&self.current().path) {
+            return;
+        }
         let here = self.current().path.clone();
         let io = self.current().io.clone();
         let mut entries = serde_json::Map::new();
@@ -738,6 +745,147 @@ impl Build {
             });
         }
         Ok(Built { path, ports })
+    }
+}
+
+/// What a layout sheet exposes, `expose(...)`: what the outside of its
+/// assembly may land on or mate with.
+#[derive(Debug, Clone)]
+pub(crate) enum Exposed {
+    /// A part, by path: its ports on the assembly's io nets.
+    Part(String),
+    /// A port, or the ports of a parameter one net goes on.
+    Ports(Vec<String>),
+    /// A conductor, by its connection's id: its free end.
+    Conductor(String),
+}
+
+/// What an assembly exposes, checked against its io: the rules of
+/// [`crate::layout`]'s `expose`.
+impl Build {
+    /// Check what the layout sheet of the module being evaluated exposes,
+    /// each with the line that exposed it, and record where each io field
+    /// enters it: the first port exposed on its net. `sheet` is where an
+    /// error about the whole of it stands. Returns the ports and the
+    /// conductors exposed.
+    pub fn expose(
+        &mut self,
+        exposed: &[(Exposed, String)],
+        sheet: &str,
+    ) -> Result<(Vec<String>, Vec<String>), crate::EvalError> {
+        let here = self.current().path.clone();
+        self.exposing.insert(here.clone());
+        let fail = |at: &str, message: String| crate::EvalError::new(at, message);
+        let io: Vec<(String, String)> = (self.current().io.iter())
+            .map(|(field, net)| (field.clone(), self.resolve(net)))
+            .collect();
+        let on_io = |net: &str| io.iter().any(|(_, id)| id == net);
+        let net_of = |port: &str| {
+            (self.design.ports.iter())
+                .find(|p| p.id == port)
+                .map(|p| self.resolve(&p.net))
+                .unwrap_or_default()
+        };
+        let mut ports: Vec<String> = vec![];
+        let mut conductors: Vec<String> = vec![];
+        for (item, at) in exposed {
+            match item {
+                Exposed::Part(path) => {
+                    let found: Vec<String> = (self.design.ports.iter())
+                        .filter(|p| p.instance == *path && on_io(&self.resolve(&p.net)))
+                        .map(|p| p.id.clone())
+                        .collect();
+                    if found.is_empty() {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "{} is on no io net of {here}: expose what the outside lands on or mates with",
+                                self.port_name(path)
+                            ),
+                        ));
+                    }
+                    ports.extend(found);
+                }
+                Exposed::Ports(several) => {
+                    for port in several {
+                        let net = net_of(port);
+                        if !on_io(&net) {
+                            return Err(fail(
+                                at,
+                                format!(
+                                    "{} is on net {}, which no io of {here} is: expose what the outside lands on or mates with",
+                                    self.port_name(port),
+                                    self.net_name(&net)
+                                ),
+                            ));
+                        }
+                        ports.push(port.clone());
+                    }
+                }
+                Exposed::Conductor(id) => {
+                    let record = (self.design.connections.iter())
+                        .find(|c| c.id == *id)
+                        .ok_or_else(|| fail(at, format!("{id} is no conductor of {here}")))?;
+                    let shown = record
+                        .designator
+                        .clone()
+                        .unwrap_or_else(|| record.name().to_owned());
+                    let net = self.resolve(&record.net);
+                    if !on_io(&net) {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "{shown} is on net {}, which no io of {here} is: expose what the outside lands on or mates with",
+                                self.net_name(&net)
+                            ),
+                        ));
+                    }
+                    if ![&record.a, &record.b]
+                        .iter()
+                        .any(|end| **end == pf_ir::End::Free)
+                    {
+                        return Err(fail(
+                            at,
+                            format!("{shown} has no free end for the outside to land"),
+                        ));
+                    }
+                    conductors.push(id.clone());
+                }
+            }
+        }
+        // Every io net that reaches a port inside is reached at something
+        // exposed.
+        let first = exposed.first().map_or(sheet, |(_, at)| at.as_str());
+        let mut entries = serde_json::Map::new();
+        for (field, net) in &io {
+            let inside: Vec<&Port> = (self.design.ports.iter())
+                .filter(|p| self.resolve(&p.net) == *net && pf_ir::within(&p.instance, &here))
+                .collect();
+            if let Some(port) = ports.iter().find(|p| net_of(p) == *net) {
+                entries.insert(field.clone(), Value::String(port.clone()));
+                continue;
+            }
+            let reached = (conductors.iter()).any(|id| {
+                (self.design.connections.iter())
+                    .any(|c| c.id == *id && self.resolve(&c.net) == *net)
+            });
+            if reached || inside.is_empty() {
+                continue;
+            }
+            return Err(fail(
+                first,
+                format!(
+                    "io {field} reaches {} inside {here}, and nothing on it is exposed: expose the part or the port the outside lands on",
+                    (inside.iter().map(|p| self.port_name(&p.id)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+        }
+        if !entries.is_empty() {
+            (self.current_mut().aspects).insert(ENTRIES.into(), Value::Object(entries));
+        }
+        Ok((ports, conductors))
     }
 }
 

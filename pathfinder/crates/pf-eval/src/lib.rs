@@ -253,6 +253,8 @@ struct Context {
     called_at: String,
     /// Set while the instance's layout sheet is evaluated.
     layout: Option<layout::Reading>,
+    /// What its layout sheet exposes, each with the line that says so.
+    exposed: Vec<(build::Exposed, String)>,
 }
 #[derive(ProvidesStaticType)]
 struct Store {
@@ -516,6 +518,7 @@ pub fn globals() -> Globals {
     GlobalsBuilder::standard()
         .with(globals::definitions)
         .with(modules::definitions)
+        .with(layout::definitions)
         .with(units::definitions)
         .build()
 }
@@ -886,6 +889,7 @@ impl Store {
             assignments: BTreeMap::new(),
             called_at: called_at.into(),
             layout: None,
+            exposed: vec![],
         })?;
         let result = (|| {
             let loader = self.loader(&ast, path)?;
@@ -927,6 +931,7 @@ impl Store {
             assignments: assignments(&ast),
             called_at: called_at.into(),
             layout: None,
+            exposed: vec![],
         })?;
         let result = (|| {
             // A module instance's type is the file it was made from, and the
@@ -1039,11 +1044,18 @@ impl Store {
                     .map_err(|e| EvalError::starlark(e, &filename))
             })
         });
-        let mut contexts = self.contexts.borrow_mut();
-        contexts.last_mut().expect("an instance is open").layout = None;
+        let exposed = {
+            let mut contexts = self.contexts.borrow_mut();
+            let context = contexts.last_mut().expect("an instance is open");
+            context.layout = None;
+            std::mem::take(&mut context.exposed)
+        };
         result?;
-        (self.state.borrow_mut().build.finish_layout())
-            .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))
+        let mut state = self.state.borrow_mut();
+        (state.build.finish_layout())
+            .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))?;
+        state.build.expose(&exposed, &format!("{filename}:1:1"))?;
+        Ok(())
     }
     /// The layout sheet being evaluated, if one is.
     fn reading_layout(&self) -> Option<layout::Reading> {

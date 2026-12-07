@@ -570,7 +570,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', part = {})", "extra named parameter"),
         ("Component('X', links = [])", "extra named parameter"),
         ("link('a', 'b')", "not found"),
-        ("expose('x')", "not found"),
+        ("expose('x')", "expose is stated in a layout sheet"),
         ("mate(None, 'male')", "not found"),
         ("Layout()", "not found"),
         (

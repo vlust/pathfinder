@@ -428,3 +428,107 @@ fn a_layout_sheet_names_ports_and_a_schematic_passes_conductors() {
         "cabinet.star:13",
     );
 }
+
+/// A cabinet whose field arrives on two blocks, X1 first, and whose
+/// supply stays inside; the plant lands a wire of its own on the field.
+fn exposing(layout: &str) -> Project {
+    Project::new(&[
+        (
+            "plant.star",
+            r#""""A plant."""
+load("types.star", "Block", "Wire")
+Cab = Module("cabinet.star")
+w9 = Wire("W9")
+Block("X9", p1 = w9)
+Cab(name = "CAB-1", field = w9)
+"#,
+        ),
+        ("types.star", TYPES),
+        (
+            "cabinet.star",
+            r#""""A cabinet."""
+load("types.star", "Block")
+field = io(Net)
+supply = Net()
+x1 = Block("X1", p1 = field, p2 = supply)
+x2 = Block("X2", p1 = field)
+x3 = Block("X3", p = supply)
+"#,
+        ),
+        (
+            "cabinet.layout.star",
+            &format!("\"\"\"How CAB-1 is built.\"\"\"\nload(\"types.star\", \"Wire\")\n{layout}"),
+        ),
+    ])
+}
+
+#[test]
+fn a_conductor_from_outside_lands_on_the_port_its_assembly_exposes() {
+    // Its schematic passes the field into X1 first; what is exposed is X2.
+    let design = exposing("expose(x2)\n").design();
+    let cab = design.instance("plant/CAB-1").unwrap();
+    assert_eq!(
+        cab.aspects["pf.entries"],
+        serde_json::json!({"field": "plant/CAB-1/X2:1"})
+    );
+    let w9 = (design.connections.iter())
+        .find(|c| c.id == "plant/connection:W9")
+        .unwrap();
+    assert_eq!(
+        (w9.a.port(), w9.b.port()),
+        (Some("plant/X9:1"), Some("plant/CAB-1/X2:1"))
+    );
+    // A port exposes itself.
+    let design = exposing("expose(x1.p1)\n").design();
+    let cab = design.instance("plant/CAB-1").unwrap();
+    assert_eq!(
+        cab.aspects["pf.entries"],
+        serde_json::json!({"field": "plant/CAB-1/X1:1"})
+    );
+}
+
+#[test]
+fn every_io_net_is_exposed_and_everything_exposed_is_on_an_io_net() {
+    exposing("\nCabinet(name = \"CAB-1\")\n").fails(
+        "io field reaches X1:1, X2:1 inside plant/CAB-1, and nothing on it is exposed",
+        "cabinet.layout.star:1",
+    );
+    exposing("\nexpose(x2, x3)\n")
+        .fails("X3 is on no io net of plant/CAB-1", "cabinet.layout.star:4");
+    exposing("\nexpose(x2, x1.p2)\n").fails(
+        "X1:2 is on net supply, which no io of plant/CAB-1 is",
+        "cabinet.layout.star:4",
+    );
+    exposing("\nexpose(supply)\n").fails(
+        "expose takes the parts, ports and conductors with a free end",
+        "cabinet.layout.star:4",
+    );
+}
+
+#[test]
+fn a_conductor_with_a_free_end_on_an_io_net_is_exposed_by_that_end() {
+    // A plant that passes the field as a net, and lands nothing on it.
+    let lead = |layout: &str| {
+        let project = exposing(layout);
+        let plant = "\"\"\"A plant.\"\"\"\nfield = Net()\nModule(\"cabinet.star\")(name = \"CAB-1\", field = field)\n";
+        fs::write(project.0.join("plant.star"), plant).unwrap();
+        project
+    };
+    lead("w5 = Wire(\"W5\", x1.p1)\nexpose(w5)\n").design();
+    lead("w5 = Wire(\"W5\", x1.p1, x2.p1)\nexpose(w5)\n").fails(
+        "W5 has no free end for the outside to land",
+        "cabinet.layout.star:4",
+    );
+}
+
+#[test]
+fn expose_is_stated_in_a_layout_sheet() {
+    let project = Project::new(&[
+        ("plant.star", PLANT),
+        ("cabinet.star", &format!("{CABINET}expose(x1)\n")),
+    ]);
+    project.fails(
+        "expose is stated in a layout sheet, cabinet.layout.star",
+        "cabinet.star:6",
+    );
+}

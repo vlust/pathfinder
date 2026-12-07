@@ -31,9 +31,20 @@
 //! `Presentation`, `Function` and `Channel` refuse too. What is left is how
 //! the schematic is built: conductors, cables and pipes between its ports,
 //! the terminations on their ends, parts without ports, the panel and the
-//! enclosure, the policies and the kind call. A refusal names the call
-//! rather than leaving it undefined, so the message can say where it
-//! belongs.
+//! enclosure, the policies, the kind call and `expose`. A refusal names
+//! the call rather than leaving it undefined, so the message can say where
+//! it belongs.
+//!
+//! # What an assembly exposes
+//!
+//! `expose(...)` is the layout twin of `io`: the parts, ports and free
+//! conductor ends of this assembly that the outside may land on or mate
+//! with. Every io net that reaches a port inside needs something exposed on
+//! it, and everything exposed is on an io net; both are errors at the
+//! layout sheet. A conductor from outside that arrives through an io field
+//! lands on the first port exposed on its net, which replaces, for a
+//! module with a layout sheet, the rule that it lands on the first port
+//! its schematic passed the field into.
 //!
 //! A conductor names the ports its ends land on, which the schematic put on
 //! one net, and nothing it can be given puts a port on a net
@@ -49,12 +60,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use starlark::syntax::{
-    ast::{AssignTargetP, AstAssignTarget, AstStmt, Stmt},
-    AstModule,
+use anyhow::{anyhow, bail};
+use starlark::{
+    environment::GlobalsBuilder,
+    eval::Evaluator,
+    starlark_module,
+    syntax::{
+        ast::{AssignTargetP, AstAssignTarget, AstStmt, Stmt},
+        AstModule,
+    },
+    values::{none::NoneType, Value, ValueLike},
 };
 
-use crate::EvalError;
+use crate::{
+    build::Exposed,
+    globals,
+    values::{ComponentValue, ConductorValue, EndValue, ParameterValue, PortValue},
+    EvalError,
+};
 
 /// What a layout sheet's name ends in: `cabinet.layout.star` lies beside
 /// `cabinet.star`.
@@ -221,4 +244,81 @@ pub(crate) fn rebinds(
         ));
     }
     Ok(())
+}
+
+/// What one value given to `expose` exposes.
+fn exposed(value: Value) -> anyhow::Result<Exposed> {
+    if let Some(part) = value.downcast_ref::<ComponentValue>() {
+        return Ok(Exposed::Part(part.path.clone()));
+    }
+    if let Some(port) = value.downcast_ref::<PortValue>() {
+        return Ok(Exposed::Ports(vec![port.id.clone()]));
+    }
+    if let Some(parameter) = value.downcast_ref::<ParameterValue>() {
+        return Ok(Exposed::Ports(
+            parameter.ports.iter().map(|p| p.id.clone()).collect(),
+        ));
+    }
+    if let Some(conductor) = value.downcast_ref::<ConductorValue>() {
+        return Ok(Exposed::Conductor(conductor.id.clone()));
+    }
+    if let Some(end) = value.downcast_ref::<EndValue>() {
+        return Ok(Exposed::Conductor(end.id.clone()));
+    }
+    bail!(
+        "expose takes the parts, ports and conductors with a free end that the outside lands on or mates with; got {}",
+        value.get_type()
+    )
+}
+
+#[starlark_module]
+pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
+    /// Say what of this assembly the outside may land on or mate with: the
+    /// layout twin of `io`, stated in a layout sheet.
+    ///
+    /// A part exposes its ports on the module's io nets; a port or a
+    /// parameter over ports exposes those; a conductor exposes its free end.
+    /// Every io net that reaches a port inside needs something exposed on
+    /// it, and everything exposed has to be on an io net. A conductor from
+    /// outside that arrives through an io field lands on the first port
+    /// exposed on its net, and the wiring policy wires onward from there.
+    /// A layout sheet above an assembly reaches only what it exposes.
+    ///
+    /// # Arguments
+    ///
+    /// * `items`: parts, ports, parameters over ports, or conductors with a
+    ///   free end, of this module.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// expose(x0_l, x0_n, x0_pe, x2_1.p1, x2_2.p1)
+    /// ```
+    fn expose<'v>(
+        #[starlark(args)] items: starlark::values::tuple::UnpackTuple<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        if store.reading_layout().is_none() {
+            let layout = (store.contexts.borrow().last())
+                .and_then(|c| layout_sheet_of(&c.path))
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "its layout sheet".into());
+            bail!("expose is stated in a layout sheet, {layout}: what of an assembly the outside reaches is how it is built");
+        }
+        let at = globals::sheet_line(eval);
+        let items = (items.items.into_iter())
+            .map(exposed)
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        if items.is_empty() {
+            return Err(anyhow!("expose takes at least one part, port or conductor"));
+        }
+        let mut contexts = store.contexts.borrow_mut();
+        let context = contexts.last_mut().expect("an instance is open");
+        context
+            .exposed
+            .extend(items.into_iter().map(|item| (item, at.clone())));
+        Ok(NoneType)
+    }
 }
