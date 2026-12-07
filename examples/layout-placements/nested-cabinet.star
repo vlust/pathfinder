@@ -4,4 +4,3 @@ nested-cabinet.layout.json places BANK/X1 and says nothing of BANK/X2.
 """
 Bank = Module("terminal-bank.star")
 Bank(name = "BANK")
-Cabinet()
