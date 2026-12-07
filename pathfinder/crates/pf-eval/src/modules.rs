@@ -123,9 +123,7 @@ impl<'v> StarlarkValue<'v> for ModuleValue {
     /// anything else a value that is the error saying so. In a schematic,
     /// nothing: it reads nothing off a child.
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        if !crate::layout::reading() {
-            return None;
-        }
+        crate::layout::reading()?;
         if let Some(part) = self.parts.get(attribute) {
             return Some(part.alloc(heap));
         }
@@ -144,7 +142,7 @@ impl<'v> StarlarkValue<'v> for ModuleValue {
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        if !crate::layout::reading() {
+        if crate::layout::reading().is_none() {
             return vec![];
         }
         self.parts.keys().cloned().collect()

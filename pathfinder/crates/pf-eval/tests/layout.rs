@@ -247,6 +247,30 @@ fn a_layout_sheet_makes_no_net_and_puts_no_port_on_one() {
     }
 }
 
+#[test]
+fn a_file_a_layout_sheet_loads_is_neither_sheet_s() {
+    // A library that defines a module and a net type is read for its
+    // definitions, whoever loads it; only what the layout sheet itself
+    // calls is refused there.
+    let project = Project::new(&[
+        ("plant.star", PLANT),
+        ("cabinet.star", CABINET),
+        ("sub.star", "x = Component(\"X\", ports = {\"1\": None})\n"),
+        (
+            "lib.star",
+            "Sub = Module(\"sub.star\")\nSupply = net(Net, netclass = \"dc24v\")\nNAME = \"CAB-1\"\n",
+        ),
+        (
+            "cabinet.layout.star",
+            "load(\"lib.star\", \"NAME\", \"Sub\")\nCabinet(name = NAME)\n\nSub(name = \"M1\")\n",
+        ),
+    ]);
+    project.fails(
+        "a module is made in the schematic, cabinet.star",
+        "cabinet.layout.star:4",
+    );
+}
+
 /// A library: a wire, a pipe, a two-conductor cable, a ferrule, and parts a
 /// conductor lands on.
 const TYPES: &str = r#"

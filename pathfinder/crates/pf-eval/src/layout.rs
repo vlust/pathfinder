@@ -120,26 +120,34 @@ pub fn schematic_of(layout: &Path) -> Option<PathBuf> {
 }
 
 thread_local! {
-    /// Whether a layout sheet is being evaluated on this thread: what a
-    /// module's attributes, read without an evaluator, depend on.
-    static READING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The layout sheet being evaluated on this thread, if one is: the one
+    /// place a build keeps it. It is a thread-local rather than a field of
+    /// the evaluation because one reader has no evaluator to find that
+    /// through: starlark asks a value for an attribute, `cab.x0_l`, with
+    /// the attribute and a heap only, and a module's attributes are what
+    /// a layout sheet reads and a schematic does not. Every other reader
+    /// asks here too, so the answer is one.
+    static READING: std::cell::RefCell<Option<Reading>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Whether a layout sheet is being evaluated.
-pub(crate) fn reading() -> bool {
-    READING.with(std::cell::Cell::get)
+/// The layout sheet being evaluated, if one is.
+pub(crate) fn reading() -> Option<Reading> {
+    READING.with(|reading| reading.borrow().clone())
 }
 
-/// While it lives, a layout sheet is being evaluated.
-pub(crate) struct Guard(bool);
+/// While it lives, `reading` is what is being evaluated: a layout sheet,
+/// or, with none, a file loaded for its definitions, which is neither
+/// sheet's.
+pub(crate) struct Guard(Option<Reading>);
 impl Guard {
-    pub fn enter() -> Self {
-        Self(READING.with(|reading| reading.replace(true)))
+    pub fn enter(reading: Option<Reading>) -> Self {
+        Self(READING.with(|current| current.replace(reading)))
     }
 }
 impl Drop for Guard {
     fn drop(&mut self) {
-        READING.with(|reading| reading.set(self.0));
+        let previous = self.0.take();
+        READING.with(|current| *current.borrow_mut() = previous);
     }
 }
 
@@ -370,7 +378,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        if store.reading_layout().is_none() {
+        if reading().is_none() {
             let layout = (store.contexts.borrow().last())
                 .and_then(|c| layout_sheet_of(&c.path))
                 .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))

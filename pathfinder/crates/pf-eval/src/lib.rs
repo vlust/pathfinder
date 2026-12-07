@@ -251,8 +251,6 @@ struct Context {
     /// variable, and that variable's name: what naming by assignment reads.
     assignments: BTreeMap<String, String>,
     called_at: String,
-    /// Set while the instance's layout sheet is evaluated.
-    layout: Option<layout::Reading>,
     /// What its layout sheet exposes, each with the line that says so.
     exposed: Vec<(build::Exposed, String)>,
 }
@@ -888,9 +886,11 @@ impl Store {
             exports: BTreeMap::new(),
             assignments: BTreeMap::new(),
             called_at: called_at.into(),
-            layout: None,
             exposed: vec![],
         })?;
+        // A file loaded for its definitions is neither sheet's, even when a
+        // layout sheet loads it.
+        let _definitions = layout::Guard::enter(None);
         let result = (|| {
             let loader = self.loader(&ast, path)?;
             Module::with_temp_heap(|module| {
@@ -930,7 +930,6 @@ impl Store {
             exports: BTreeMap::new(),
             assignments: assignments(&ast),
             called_at: called_at.into(),
-            layout: None,
             exposed: vec![],
         })?;
         let result = (|| {
@@ -1039,11 +1038,10 @@ impl Store {
             let mut contexts = self.contexts.borrow_mut();
             let context = contexts.last_mut().expect("an instance is open");
             context.assignments.extend(assignments(&ast));
-            context.layout = Some(layout::Reading {
-                schematic: schematic.to_owned(),
-            });
         }
-        let guard = layout::Guard::enter();
+        let guard = layout::Guard::enter(Some(layout::Reading {
+            schematic: schematic.to_owned(),
+        }));
         let result = self.loader(&ast, layout).and_then(|loader| {
             Module::with_temp_heap(|module| {
                 self.start(&module);
@@ -1067,7 +1065,6 @@ impl Store {
         let exposed = {
             let mut contexts = self.contexts.borrow_mut();
             let context = contexts.last_mut().expect("an instance is open");
-            context.layout = None;
             std::mem::take(&mut context.exposed)
         };
         result?;
@@ -1078,14 +1075,13 @@ impl Store {
     }
     /// The layout sheet being evaluated, if one is.
     fn reading_layout(&self) -> Option<layout::Reading> {
-        self.contexts.borrow().last().and_then(|c| c.layout.clone())
+        layout::reading()
     }
     /// What a call made while a layout sheet is evaluated may not do: make
     /// a net or put a port on one. `refusal` says why, given the schematic
     /// the layout sheet belongs to.
     fn schematic_only(&self, refusal: impl FnOnce(&str) -> String) -> anyhow::Result<()> {
-        let contexts = self.contexts.borrow();
-        if let Some(reading) = contexts.last().and_then(|c| c.layout.as_ref()) {
+        if let Some(reading) = layout::reading() {
             anyhow::bail!(refusal(&reading.schematic));
         }
         Ok(())
