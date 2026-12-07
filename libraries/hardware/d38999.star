@@ -230,7 +230,7 @@ def D38999(name, style, arrangement, contacts, key, cls = CLASS_F, backshell = N
             contacts = "pins" if gender == "male" else "sockets", key = polarization["letter"],
             finish = finish["finish"], datasheet = _38999),
         parts = [{"role": "backshell", "part": backshell["part"]}] if backshell != None else [],
-        shell_label = "shell %d, %s" % (size, layout["name"]), purpose = purpose, tag = tag, **given)
+        purpose = purpose, tag = tag, **given)
 
 # --- Insert arrangements, MIL-STD-1560C ----------------------------------------
 A_9_35 = Arrangement("9-35", shell = 9, source = _figure(1), cavities = [
@@ -349,5 +349,5 @@ def device_face(style, arrangement, contacts, key, cls = CLASS_F):
         "connector": pn,
         "representations": insert_faces("d38999.%s" % pn.replace("D38999/", "D38999_"),
             [(c["id"], c["x"], c["y"]) for c in layout["cavities"]], mating_port = "face.",
-            label = "shell %d, %s" % (layout["shell"], layout["name"]), source = layout["source"])[:1],
+            source = layout["source"])[:1],
     }

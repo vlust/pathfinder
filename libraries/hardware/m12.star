@@ -177,7 +177,7 @@ def m12_face(coding, positions, gender, role, size = "M12", prefix = "face.", on
         # The symbol draws the face to scale inside its rim.
         "glyph": ([(x / (rim / 2), y / (rim / 2)) for _, x, y in contacts], gender, drawn["key"]),
         "representations": [circular_face("iec.%s-%s.%d.%s.%s" % (size, coding, positions, gender, prefix.rstrip(".")),
-            contacts, gender, rim, key = drawn["key"], prefix = prefix, label = title,
+            contacts, gender, rim, key = drawn["key"], prefix = prefix,
             contact = 0.75 if size == "M12" else 0.45, region = 1.05 if size == "M12" else 0.6,
             source = drawn["source"],
             doc = "The %s face, looking at it, its key at the top: each contact where it stands." % title)],
