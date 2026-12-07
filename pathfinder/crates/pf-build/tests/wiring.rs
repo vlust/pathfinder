@@ -457,3 +457,54 @@ Cabinet(name = "CAB", wiring = Policy)
     realize(&mut design).unwrap();
     assert!(open(&design).is_empty(), "{:?}", open(&design));
 }
+
+#[test]
+fn wire_designators_are_unique_per_assembly() {
+    // Two plain modules inside one cabinet, each with a net of two blocks:
+    // their wires are numbered with the cabinet's, not each from W1.
+    let root = std::env::temp_dir().join(format!("pf-wiring-units-{}", std::process::id()));
+    let files = [
+        ("parts.star", PARTS.to_owned()),
+        (
+            "plant.star",
+            "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n".to_owned(),
+        ),
+        (
+            "cabinet.star",
+            "\"\"\"A cabinet.\"\"\"\nSub = Module(\"sub.star\")\nSub(name = \"M1\")\nSub(name = \"M2\")\n"
+                .to_owned(),
+        ),
+        (
+            "cabinet.layout.star",
+            "load(\"parts.star\", \"Wire\")\nload(\"@pf/wiring.star\", \"WiringPolicy\")\n\
+             Cabinet(name = \"CAB\", wiring = WiringPolicy(conductor = Wire, gauge = mm2(0.75)))\n"
+                .to_owned(),
+        ),
+        (
+            "sub.star",
+            "\"\"\"A plain module.\"\"\"\nload(\"parts.star\", \"Block\")\nrail = Net()\n\
+             Block(\"X1\", p1 = rail)\nBlock(\"X2\", p1 = rail)\n"
+                .to_owned(),
+        ),
+    ];
+    for (path, source) in &files {
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(path), source).unwrap();
+    }
+    let mut design = pf_eval::evaluate(&root.join("plant.star"))
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design;
+    std::fs::remove_dir_all(&root).unwrap();
+    realize(&mut design).unwrap();
+    let mut named: Vec<(String, String)> = (design.connections.iter())
+        .map(|c| (c.owner.clone(), c.name().to_owned()))
+        .collect();
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            ("plant/CAB/M1".to_owned(), "W1".to_owned()),
+            ("plant/CAB/M2".to_owned(), "W2".to_owned())
+        ]
+    );
+}

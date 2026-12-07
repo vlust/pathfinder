@@ -46,6 +46,16 @@
 //! module with a layout sheet, the rule that it lands on the first port
 //! its schematic passed the field into.
 //!
+//! # A module in the layout sheet above it
+//!
+//! A module that has a layout sheet is an assembly, built as one unit. A
+//! layout sheet above it sees it as one component: it places it whole, and
+//! reads off it only what it exposes, `cab.x0_l`, with only its exposed
+//! ports; anything else, `cab.k1`, is a value that is the error naming what
+//! the assembly exposes, wherever it is used. A module without a layout
+//! sheet is transparent: `m1.q1` is a part the layout sheet above places
+//! and wires as its own. A schematic still reads nothing off a child.
+//!
 //! A conductor names the ports its ends land on, which the schematic put on
 //! one net, and nothing it can be given puts a port on a net
 //! ([`crate::build`], "What a layout sheet states"). What a layout sheet
@@ -60,16 +70,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use allocative::Allocative;
 use anyhow::{anyhow, bail};
 use starlark::{
     environment::GlobalsBuilder,
     eval::Evaluator,
-    starlark_module,
+    starlark_module, starlark_simple_value,
     syntax::{
         ast::{AssignTargetP, AstAssignTarget, AstStmt, Stmt},
         AstModule,
     },
-    values::{none::NoneType, Value, ValueLike},
+    values::{
+        none::NoneType, starlark_value, Heap, NoSerialize, ProvidesStaticType,
+        StarlarkPagablePanic, StarlarkValue, Value, ValueLike,
+    },
 };
 
 use crate::{
@@ -103,6 +117,61 @@ pub fn schematic_of(layout: &Path) -> Option<PathBuf> {
     let name = layout.file_name()?.to_string_lossy();
     let stem = name.strip_suffix(SUFFIX)?;
     Some(layout.with_file_name(format!("{stem}.star")))
+}
+
+thread_local! {
+    /// Whether a layout sheet is being evaluated on this thread: what a
+    /// module's attributes, read without an evaluator, depend on.
+    static READING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a layout sheet is being evaluated.
+pub(crate) fn reading() -> bool {
+    READING.with(std::cell::Cell::get)
+}
+
+/// While it lives, a layout sheet is being evaluated.
+pub(crate) struct Guard(bool);
+impl Guard {
+    pub fn enter() -> Self {
+        Self(READING.with(|reading| reading.replace(true)))
+    }
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        READING.with(|reading| reading.set(self.0));
+    }
+}
+
+/// What a layout sheet reads off an assembly that the assembly does not
+/// expose: a value that is the error saying so, wherever it is used, since
+/// reading an attribute cannot fail with a message of its own.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct Hidden {
+    pub message: String,
+}
+starlark_simple_value!(Hidden);
+
+impl std::fmt::Display for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+#[starlark_value(type = "hidden")]
+impl<'v> StarlarkValue<'v> for Hidden {
+    // Whatever is read off it is not reached either.
+    fn get_attr(&self, _attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        Some(heap.alloc(self.clone()))
+    }
+}
+
+/// The error `value` is, when it is what an assembly does not expose.
+pub(crate) fn unreached(value: Value) -> anyhow::Result<()> {
+    match value.downcast_ref::<Hidden>() {
+        Some(hidden) => bail!("{}", hidden.message),
+        None => Ok(()),
+    }
 }
 
 /// A layout sheet being evaluated: the schematic it reads, as messages
@@ -248,6 +317,7 @@ pub(crate) fn rebinds(
 
 /// What one value given to `expose` exposes.
 fn exposed(value: Value) -> anyhow::Result<Exposed> {
+    unreached(value)?;
     if let Some(part) = value.downcast_ref::<ComponentValue>() {
         return Ok(Exposed::Part(part.path.clone()));
     }

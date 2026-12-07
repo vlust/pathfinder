@@ -98,6 +98,9 @@ RIGHT = {"pf": "ends", "ends": "right"}
 
 def _parts(items, into):
     for item in items:
+        # What an assembly does not expose is the error that says so.
+        if type(item) == "hidden":
+            fail(str(item))
         if type(item) in ["list", "tuple"]:
             _parts(item, into)
         elif type(item) in ["component", "module_instance"]:
@@ -151,6 +154,8 @@ def Face(*items):
     """
     rows = []
     for item in items:
+        if type(item) == "hidden":
+            fail(str(item))
         if type(item) == "dict" and item.get("pf") in ["row", "gap"]:
             rows.append(item)
         elif type(item) in ["component", "module_instance", "list", "tuple"]:
@@ -223,6 +228,8 @@ def Rail(*items):
     """
     contents = []
     for item in items:
+        if type(item) == "hidden":
+            fail(str(item))
         if type(item) in ["component", "module_instance", "list", "tuple"]:
             contents.append(Row(item))
         elif type(item) == "dict" and item.get("pf") in ["row", "gap"]:

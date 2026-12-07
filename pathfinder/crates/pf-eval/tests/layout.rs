@@ -532,3 +532,96 @@ fn expose_is_stated_in_a_layout_sheet() {
         "cabinet.star:6",
     );
 }
+
+/// A plant with a block on the field, a cabinet that exposes X1, and a
+/// plain module M1 inside the cabinet; `plant` and `cabinet` are the two
+/// layout sheets' statements.
+fn nested(plant: &str, cabinet: &str) -> Project {
+    Project::new(&[
+        (
+            "plant.star",
+            r#""""A plant."""
+load("types.star", "Block")
+Cab = Module("cabinet.star")
+field = Net()
+x9 = Block("X9", p = field)
+cab = Cab(name = "CAB-1", field = field)
+"#,
+        ),
+        ("plant.layout.star", &format!("load(\"types.star\", \"Wire\")\n\n{plant}")),
+        ("types.star", TYPES),
+        (
+            "cabinet.star",
+            r#""""A cabinet."""
+load("types.star", "Block")
+Sub = Module("sub.star")
+field = io(Net)
+supply = Net()
+x1 = Block("X1", p1 = field, p2 = supply)
+x2 = Block("X2", p = supply)
+m1 = Sub(name = "M1", rail = supply)
+"#,
+        ),
+        (
+            "cabinet.layout.star",
+            &format!("load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nload(\"types.star\", \"Wire\")\nexpose(x1)\n{cabinet}"),
+        ),
+        (
+            "sub.star",
+            "\"\"\"A plain module.\"\"\"\nload(\"types.star\", \"Block\")\nrail = io(Net)\nq1 = Block(\"Q1\", p = rail)\n",
+        ),
+    ])
+}
+
+#[test]
+fn a_plain_module_is_transparent_to_the_layout_sheet_above_it() {
+    let design = nested(
+        "",
+        "Panel(Rail(Row(x1, x2, m1.q1)))\nWire(\"W1\", x2.p1, m1.q1.p1)\n",
+    )
+    .design();
+    let cab = design.instance("plant/CAB-1").unwrap();
+    assert_eq!(
+        cab.aspects["requirements"][0]["at"],
+        serde_json::json!(["plant/CAB-1/X1", "plant/CAB-1/X2", "plant/CAB-1/M1/Q1"])
+    );
+    let w1 = connection(&design, "W1");
+    assert_eq!(
+        (w1.a.port(), w1.b.port()),
+        (Some("plant/CAB-1/X2:1"), Some("plant/CAB-1/M1/Q1:1"))
+    );
+}
+
+#[test]
+fn an_assembly_is_one_component_to_the_layout_sheet_above_it() {
+    // The plant reaches what CAB-1 exposes, and lands its own wire there.
+    let design = nested("Wire(\"W1\", x9.p2, cab.x1.p1)\n", "").design();
+    let w1 = (design.connections.iter())
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert_eq!(
+        (w1.a.port(), w1.b.port()),
+        (Some("plant/X9:2"), Some("plant/CAB-1/X1:1"))
+    );
+    // Nothing else of it.
+    let unreached =
+        "x2 of CAB-1 is not reached: CAB-1 is an assembly, and a layout sheet above it places it whole and reaches only what it exposes, x1";
+    nested("Wire(\"W1\", x9.p2, cab.x2.p1)\n", "").fails(unreached, "plant.layout.star:3");
+    nested("Wire(\"W1\", x9.p2, cab.m1.q1.p1)\n", "")
+        .fails("m1 of CAB-1 is not reached", "plant.layout.star:3");
+    // A port of an exposed part that is on no io net is not exposed.
+    let error = nested("Wire(\"W1\", x9.p2, cab.x1.p2)\n", "").build("plant.star");
+    assert!(error
+        .unwrap_err()
+        .diagnostic
+        .message
+        .contains("has no attribute `p2`"));
+}
+
+#[test]
+fn a_schematic_reads_nothing_off_a_child() {
+    let project = nested("", "");
+    let plant = fs::read_to_string(project.0.join("plant.star")).unwrap();
+    fs::write(project.0.join("plant.star"), format!("{plant}cab.x1\n")).unwrap();
+    project.fails("has no attribute `x1`", "plant.star:7");
+}

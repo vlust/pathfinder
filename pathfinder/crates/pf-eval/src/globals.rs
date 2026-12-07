@@ -237,6 +237,7 @@ pub(crate) fn hand_on(
 /// The ports a layout sheet names where an end lands: a port, or the ports
 /// of a parameter one net goes on. None for anything else.
 pub(crate) fn ports_of(value: Value) -> anyhow::Result<Option<Vec<String>>> {
+    crate::layout::unreached(value)?;
     if let Some(port) = value.downcast_ref::<PortValue>() {
         return Ok(Some(vec![port.id.clone()]));
     }
@@ -304,6 +305,7 @@ pub(crate) fn metadata(
         depth < 64,
         "metadata is cyclic or exceeds 64 nesting levels"
     );
+    crate::layout::unreached(value)?;
     if matches!(value.get_type(), "int" | "float") {
         let number = value.to_json_value()?;
         ensure!(number.is_number(), "metadata numbers must be finite");

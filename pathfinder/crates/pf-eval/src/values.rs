@@ -437,7 +437,7 @@ impl<'v> StarlarkValue<'v> for PortGroupValue {
     }
 }
 
-#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct ComponentValue {
     pub path: String,
     pub pins: BTreeMap<String, PortValue>,

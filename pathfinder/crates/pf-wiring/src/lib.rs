@@ -10,6 +10,11 @@
 //! sheet changes a net: the policy lands only on ports already on the net,
 //! and the net stays exactly as the sheet stated it.
 //!
+//! A derived conductor is named by the policy's designators, skipping every
+//! name already taken in its assembly: a module inside an assembly that is
+//! no assembly of its own numbers its wires with the assembly's, so a
+//! designator names one wire of the unit as built.
+//!
 //! A net that crosses an assembly's edge, one its `io` names, is wired as
 //! any other inside it: its ports inside the assembly are joined by derived
 //! conductors the assembly owns. The conductor from outside is not the
@@ -709,7 +714,37 @@ pub fn realize_locked(
         };
         plans.push(Plan(net.id.clone(), module.clone(), wires, policy, rule));
     }
+    // Wire designators are unique per assembly: a module inside one that is
+    // no assembly of its own numbers its wires with the assembly's.
+    let unit_of = |path: &str| -> String {
+        let mut at = Some(path);
+        while let Some(here) = at {
+            if assembly(here) {
+                return here.to_owned();
+            }
+            at = index.instance(here).and_then(|i| i.parent.as_deref());
+        }
+        path.to_owned()
+    };
+    let units: BTreeMap<String, String> = (design.instances.iter())
+        .filter(|i| i.kind == InstanceKind::Module)
+        .map(|i| (i.path.clone(), unit_of(&i.path)))
+        .collect();
     drop(index);
+    let unit = |module: &str| {
+        units
+            .get(module)
+            .cloned()
+            .unwrap_or_else(|| module.to_owned())
+    };
+    let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for connection in &design.connections {
+        let shown = (connection.designator.clone()).unwrap_or_else(|| connection.name().to_owned());
+        names
+            .entry(unit(&connection.owner))
+            .or_default()
+            .insert(shown);
+    }
 
     // Write the plans: the connections.
     let mut taken: BTreeSet<String> = (design.connections.iter()).map(|c| c.id.clone()).collect();
@@ -719,6 +754,10 @@ pub fn realize_locked(
     for (module, (_, lock)) in locks {
         for locked in &lock.conductors {
             taken.insert(format!("{module}/connection:{}", locked.name));
+            names
+                .entry(unit(module))
+                .or_default()
+                .insert(locked.name.clone());
             claims
                 .entry((module.clone(), (locked.a.clone(), locked.b.clone())))
                 .or_default()
@@ -752,14 +791,19 @@ pub fn realize_locked(
             let name = match &locked {
                 Some(locked) => locked.name.clone(),
                 None => {
+                    let used = names.entry(unit(&module)).or_default();
                     let mut n = 1;
-                    loop {
+                    let name = loop {
                         let name = policy.designators.replace("{n}", &n.to_string());
-                        if !taken.contains(&format!("{module}/connection:{name}")) {
+                        if !taken.contains(&format!("{module}/connection:{name}"))
+                            && !used.contains(&name)
+                        {
                             break name;
                         }
                         n += 1;
-                    }
+                    };
+                    used.insert(name.clone());
+                    name
                 }
             };
             let mut connection = Connection::new(

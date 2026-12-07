@@ -956,7 +956,7 @@ impl Store {
             let layout = layout::layout_sheet_of(path).filter(|p| p.is_file());
             let bound = layout::bindings(&ast, false);
             let loader = self.loader(&ast, path)?;
-            let scope = Module::with_temp_heap(|module| {
+            let (mut parts, scope) = Module::with_temp_heap(|module| {
                 self.start(&module);
                 {
                     let mut eval = Evaluator::new(&module);
@@ -965,16 +965,31 @@ impl Store {
                     eval.eval_module(ast, &self.globals)
                         .map_err(|e| EvalError::starlark(e, filename))?;
                 }
+                // What a layout sheet above reaches through this module.
+                let parts: BTreeMap<String, modules::Reached> = (bound.keys())
+                    .filter_map(|name| {
+                        Some((name.clone(), modules::Reached::of(module.get(name)?)?))
+                    })
+                    .collect();
                 if layout.is_none() {
-                    return Ok(None);
+                    return Ok((parts, None));
                 }
                 module
                     .freeze()
-                    .map(Some)
+                    .map(|scope| (parts, Some(scope)))
                     .map_err(|e| EvalError::new(filename, format!("{e:?}")))
             })?;
+            // An assembly is one component to the layout above it: what it
+            // exposes is all that is reached through it.
+            let mut assembly = None;
             if let (Some(layout), Some(scope)) = (&layout, &scope) {
-                self.evaluate_layout(layout, &label, scope, &bound)?;
+                let (ports, conductors) = self.evaluate_layout(layout, &label, scope, &bound)?;
+                parts = (parts.iter())
+                    .filter_map(|(name, part)| {
+                        Some((name.clone(), part.exposed(&ports, &conductors)?))
+                    })
+                    .collect();
+                assembly = Some(self.state.borrow().build.current().name().to_owned());
             }
             let contexts = self.contexts.borrow();
             let context = contexts.last().unwrap();
@@ -991,6 +1006,8 @@ impl Store {
             Ok(ModuleValue {
                 path: self.state.borrow().build.current().path.clone(),
                 io: context.exports.clone(),
+                parts,
+                assembly,
             })
         })();
         self.contexts.borrow_mut().pop();
@@ -999,13 +1016,14 @@ impl Store {
     /// Evaluate `layout`, the layout sheet of the instance being evaluated,
     /// in its schematic's scope: `scope`, the schematic frozen, whose own
     /// top-level names are `bound`. `schematic` names it in messages.
+    /// Returns the ports and the conductors it exposes.
     fn evaluate_layout(
         &self,
         layout: &Path,
         schematic: &str,
         scope: &FrozenModule,
         bound: &BTreeMap<String, String>,
-    ) -> Result<(), EvalError> {
+    ) -> Result<(Vec<String>, Vec<String>), EvalError> {
         let filename = layout.to_string_lossy();
         let source = fs::read_to_string(layout)
             .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
@@ -1025,6 +1043,7 @@ impl Store {
                 schematic: schematic.to_owned(),
             });
         }
+        let guard = layout::Guard::enter();
         let result = self.loader(&ast, layout).and_then(|loader| {
             Module::with_temp_heap(|module| {
                 self.start(&module);
@@ -1044,6 +1063,7 @@ impl Store {
                     .map_err(|e| EvalError::starlark(e, &filename))
             })
         });
+        drop(guard);
         let exposed = {
             let mut contexts = self.contexts.borrow_mut();
             let context = contexts.last_mut().expect("an instance is open");
@@ -1054,8 +1074,7 @@ impl Store {
         let mut state = self.state.borrow_mut();
         (state.build.finish_layout())
             .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))?;
-        state.build.expose(&exposed, &format!("{filename}:1:1"))?;
-        Ok(())
+        state.build.expose(&exposed, &format!("{filename}:1:1"))
     }
     /// The layout sheet being evaluated, if one is.
     fn reading_layout(&self) -> Option<layout::Reading> {

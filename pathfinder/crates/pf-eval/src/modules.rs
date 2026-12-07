@@ -5,6 +5,7 @@ use crate::{
     interfaces::{
         Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
     },
+    values::{CableValue, ComponentValue, ConductorValue, PortValue},
     EvalError, Store,
 };
 use allocative::Allocative;
@@ -35,8 +36,78 @@ pub(crate) struct ModuleValue {
     pub path: String,
     #[allocative(skip)]
     pub io: BTreeMap<String, IoValue>,
+    /// What a layout sheet above reaches through it, by the name the
+    /// module's schematic binds: every part of a plain module; of an
+    /// assembly, what its layout sheet exposes, with only its exposed ports.
+    #[allocative(skip)]
+    pub parts: BTreeMap<String, Reached>,
+    /// The assembly's name, where the module has a layout sheet: a layout
+    /// sheet above places it whole and reaches only `parts`.
+    pub assembly: Option<String>,
 }
 starlark_simple_value!(ModuleValue);
+
+/// A part of a module, as a layout sheet above it reaches it.
+#[derive(Debug, Clone)]
+pub(crate) enum Reached {
+    Component(ComponentValue),
+    Cable(CableValue),
+    Conductor(ConductorValue),
+    Module(ModuleValue),
+}
+
+impl Reached {
+    /// The part `value` is, if it is one.
+    pub fn of(value: Value) -> Option<Self> {
+        if let Some(part) = value.downcast_ref::<ComponentValue>() {
+            return Some(Self::Component(part.clone()));
+        }
+        if let Some(cable) = value.downcast_ref::<CableValue>() {
+            return Some(Self::Cable(cable.clone()));
+        }
+        if let Some(conductor) = value.downcast_ref::<ConductorValue>() {
+            return Some(Self::Conductor(conductor.clone()));
+        }
+        value
+            .downcast_ref::<ModuleValue>()
+            .map(|module| Self::Module(module.clone()))
+    }
+
+    /// What of it an assembly exposes: a part with the ports among
+    /// `ports`, a conductor among `conductors`. None when nothing is.
+    pub fn exposed(&self, ports: &[String], conductors: &[String]) -> Option<Self> {
+        match self {
+            Self::Component(part) => {
+                let pins: BTreeMap<String, PortValue> = (part.pins.iter())
+                    .filter(|(_, port)| ports.contains(&port.id))
+                    .map(|(name, port)| (name.clone(), port.clone()))
+                    .collect();
+                let parameters = (part.parameters.iter())
+                    .filter(|(_, markings)| markings.iter().all(|m| pins.contains_key(m)))
+                    .map(|(name, markings)| (name.clone(), markings.clone()))
+                    .collect();
+                (!pins.is_empty()).then(|| {
+                    Self::Component(ComponentValue {
+                        path: part.path.clone(),
+                        pins,
+                        parameters,
+                    })
+                })
+            }
+            Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
+            Self::Cable(_) | Self::Module(_) => None,
+        }
+    }
+
+    fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
+        match self {
+            Self::Component(part) => heap.alloc(part.clone()),
+            Self::Cable(cable) => heap.alloc(cable.clone()),
+            Self::Conductor(conductor) => heap.alloc(conductor.clone()),
+            Self::Module(module) => heap.alloc(module.clone()),
+        }
+    }
+}
 impl fmt::Display for ModuleValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "module({})", self.path)
@@ -47,6 +118,38 @@ impl fmt::Display for ModuleValue {
 /// net and passes it, so it already holds what the child is on.
 #[starlark_value(type = "module_instance")]
 impl<'v> StarlarkValue<'v> for ModuleValue {
+    /// In a layout sheet, a part of a plain module, `m1.q1`, which that
+    /// sheet places and wires; of an assembly, only what it exposes, and
+    /// anything else a value that is the error saying so. In a schematic,
+    /// nothing: it reads nothing off a child.
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        if !crate::layout::reading() {
+            return None;
+        }
+        if let Some(part) = self.parts.get(attribute) {
+            return Some(part.alloc(heap));
+        }
+        let assembly = self.assembly.as_ref()?;
+        let exposes: Vec<&str> = self.parts.keys().map(String::as_str).collect();
+        Some(heap.alloc(crate::layout::Hidden {
+            message: format!(
+                "{attribute} of {assembly} is not reached: {assembly} is an assembly, and a layout sheet above it places it whole and reaches only what it exposes, {}",
+                if exposes.is_empty() {
+                    "which is nothing".to_owned()
+                } else {
+                    exposes.join(", ")
+                }
+            ),
+        }))
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        if !crate::layout::reading() {
+            return vec![];
+        }
+        self.parts.keys().cloned().collect()
+    }
+
     fn at(&self, index: Value<'v>, _heap: Heap<'v>) -> starlark::Result<Value<'v>> {
         Err(starlark::Error::new_other(anyhow!(
             "{index} is not read off {}: the sheet that makes a module makes the net and passes it",
