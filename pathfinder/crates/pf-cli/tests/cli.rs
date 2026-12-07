@@ -1704,7 +1704,7 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     .unwrap();
     fs::write(
         library.0.join("boxes.star"),
-        "load(\"@pf/components.star\", \"ComponentType\", \"Solid\")\nBox = ComponentType(\"acme.Box\", pins = [\"1\"], solid = Solid(\"solids/box.step\"))\n",
+        "load(\"@pf/components.star\", \"ComponentType\", \"OnWall\", \"Solid\")\nBox = ComponentType(\"acme.Box\", pins = [\"1\"], solid = Solid(\"solids/box.step\"), mount = OnWall())\n",
     )
     .unwrap();
     let errors = library.0.join("errors.log");
@@ -1785,10 +1785,13 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         .iter()
         .any(|item| item["kind"] == "part"));
 
-    // A solid is seen alone, in its own frame.
-    let solid = &catalogue["solids"]["@parts/solids/box.step"];
+    // A type's solid is seen on what carries it: this one on a plate.
+    let solid = &catalogue["solids"]["boxes.star:Box"];
     let (_, read) = get(&format!("/{}", solid["file"].as_str().unwrap()));
-    assert_eq!(read["scene"]["items"][0]["kind"], "part");
+    let kinds: Vec<&Value> = (read["scene"]["items"].as_array().unwrap().iter())
+        .map(|item| &item["kind"])
+        .collect();
+    assert_eq!(kinds, [&json!("body"), &json!("part")]);
 
     // A kept datasheet is served, and nothing outside datasheets/ is.
     let (head, body) = request(&address, "/datasheets/R-24/source.md");

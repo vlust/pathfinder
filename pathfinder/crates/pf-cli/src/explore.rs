@@ -259,41 +259,64 @@ fn footprints(
     Ok(Value::Object(found))
 }
 
-/// The solid of each type that names one in this library, by the file's
-/// label: the file beside the page holding its scene, the model alone in
-/// its own frame, or why there is none. A model is tessellated again only
-/// when its file changed.
+/// The scene of each type in this library that names a solid, by the
+/// type's key, `file.star:Name`: the file beside the page holding the
+/// model placed on what the type's `mount` says carries it, or why there is
+/// none. The file is named by the model file as it is now and by what
+/// places it, so types that share both share one, and a model is
+/// tessellated again only when one of them changed.
 fn solids(
     root: &Path,
     output: &Path,
     library: &Library,
     kept: &mut std::collections::BTreeSet<String>,
 ) -> Result<Value, Box<dyn Error>> {
+    let prefix = format!("{}/", library.name);
     let mut found = serde_json::Map::new();
-    for label in named(library, "solid") {
-        let path = root.join(&label[library.name.len() + 1..]);
-        let file = match fs::metadata(&path) {
-            Ok(meta) => beside("solid", label, &meta),
-            Err(error) => {
-                found.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+    for file in &library.files {
+        for defined in &file.defines {
+            let Some(aspects) = defined.record.as_ref().map(|r| &r["aspects"]) else {
                 continue;
-            }
-        };
-        if !output.join(&file).exists() {
-            let name = label.rsplit('/').next().unwrap_or(label);
-            let made = fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|step| pf_build::solid_scene(name, &step));
-            match made {
-                Ok(scene) => write(&output.join(&file), &json!({"scene": scene}))?,
+            };
+            let Some(label) = aspects["solid"]["file"].as_str() else {
+                continue;
+            };
+            let key = format!("{}:{}", file.path, defined.name);
+            let Some(inside) = label.strip_prefix(&prefix) else {
+                let error = format!("{label} is not in {}", library.name);
+                found.insert(key, json!({"error": error}));
+                continue;
+            };
+            let path = root.join(inside);
+            let meta = match fs::metadata(&path) {
+                Ok(meta) => meta,
                 Err(error) => {
-                    found.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+                    found.insert(key, json!({"error": format!("{label}: {error}")}));
                     continue;
                 }
+            };
+            let placing = [
+                &aspects["solid"],
+                &aspects["mount"],
+                &aspects["part"]["width"],
+                &aspects["part"]["height"],
+            ];
+            let made = beside("solid", &format!("{label} {placing:?}"), &meta);
+            if !output.join(&made).exists() {
+                let scene = fs::read(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|step| pf_build::part_scene(&defined.name, aspects, &step));
+                match scene {
+                    Ok(scene) => write(&output.join(&made), &json!({"scene": scene}))?,
+                    Err(error) => {
+                        found.insert(key, json!({"error": format!("{label}: {error}")}));
+                        continue;
+                    }
+                }
             }
+            found.insert(key, json!({"file": made}));
+            kept.insert(made);
         }
-        found.insert(label.into(), json!({"file": file}));
-        kept.insert(file);
     }
     Ok(Value::Object(found))
 }

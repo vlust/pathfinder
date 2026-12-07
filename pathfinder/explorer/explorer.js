@@ -81,14 +81,15 @@ const PFExplorer = (() => {
   // The footprint a type names in this library: the file beside the page
   // with its layout and scene, and whether it carries a model.
   const footprintOf = type => library.footprints?.[record(type).aspects?.footprint?.file] || null;
-  // The maker's model of a part no footprint carries one for, alone.
-  const solidOf = type => library.solids?.[record(type).aspects?.solid?.file] || null;
+  // The maker's model of a part no footprint carries one for, placed on
+  // what carries it.
+  const solidOf = (file, type) => library.solids?.[key(file, type)] || null;
   function offered(found, name) {
     const footprint = footprintOf(found.type);
     return {
       symbol: () => symbolsOf(found.type).length > 0,
       layout: () => !!footprint || facesOf(found.type).length > 0,
-      scene: () => !!footprint?.solid || !!solidOf(found.type),
+      scene: () => !!footprint?.solid || !!solidOf(found.file, found.type),
       source: () => !!sources[label(found.file.path)],
     }[name]();
   }
@@ -330,7 +331,7 @@ const PFExplorer = (() => {
     let footprint = footprintOf(found.type);
     if (view === "layout" && !footprint) return drawFaces(found);
     // In 3D, the footprint's model on its pads, else the part's solid.
-    if (view === "scene" && !footprint?.solid) footprint = solidOf(found.type);
+    if (view === "scene" && !footprint?.solid) footprint = solidOf(found.file, found.type);
     if (footprint.error) { framing.clear(); return note(found.type.name, footprint.error); }
     const read = await loadFootprint(footprint).catch(error => ({error: String(error)}));
     if (mine !== ticket) return;

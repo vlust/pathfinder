@@ -518,9 +518,31 @@ def _check_kicad(type_name, use, electrical, parameters):
         fail("%s: symbol %s has pin%s %s, which the type has no pin for" % (
             type_name, where, "s" if len(extra) > 1 else "", ", ".join(extra)))
 
-def Solid(file):
+def _direction(value, what):
+    if type(value) not in ["tuple", "list"] or len(value) != 3 or not all([type(c) in ["int", "float"] for c in value]):
+        fail("a solid's %s is a direction of its model, three numbers such as (0, 0, 1); got %r" % (what, value))
+    if abs(value[0] * value[0] + value[1] * value[1] + value[2] * value[2] - 1) > 1e-6:
+        fail("a solid's %s is a unit direction, such as (0, 0, 1); %r is not one long" % (what, value))
+    return [float(c) for c in value]
+
+def _length(value, what):
+    if not hasattr(value, "unit") or value.unit != "mm":
+        fail("%s is a length, mm(36.2); got %r" % (what, value))
+    return value
+
+def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0))):
     """The maker's 3D model of a part, a STEP file, for a part no footprint
-    carries one for: a cabinet's or a harness's.
+    carries one for: a cabinet's or a harness's, and how it lies.
+
+    A part has a frame of its own. Seen from the front, x runs right along
+    its width, y up along its height and z out of the wall along its depth.
+    The origin is its bottom left corner on the plane it is mounted at:
+    the rail's front face on a rail, the wall's face on a wall (`mount`).
+    Behind that plane is only what reaches into what carries it, such as
+    the hooks that hold it on a rail. A maker draws a model in axes of its
+    own, so the solid states which of them are the part's right and up,
+    and which point of the model is the part's origin. The defaults fit a
+    model drawn in the part's frame.
 
     Named as `load()` names a file, from the file that states it, and
     checked to exist there. A board part's model is in its footprint,
@@ -530,19 +552,71 @@ def Solid(file):
     Args:
       file: the `.step` or `.stp` file: relative to the file that states
         it, `//...` from the root sheet's directory, or `@library/...`.
+      right: the model's direction that is the part's right, along its
+        width, as a unit vector: `(0, 0, 1)` is the model's z.
+      up: the model's direction that is the part's up, along its height,
+        at right angles to `right`. Out of the wall is right × up.
+      origin: the model point at the part's origin, in the model's axes:
+        three lengths.
 
     Examples:
 
     ```python
-    QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
-        pins = {"L": "L", "N": "N", "PE": "PE", "p": "+", "n": "-"},
-        part = Part(kind = "power-supply", manufacturer = "Phoenix Contact", mpn = "2904600"),
-        solid = Solid("solids/2904600.step"))
+    # The model stands on its height axis, x, its width along z, and puts
+    # its origin on the rail's centre line, 36.2 mm above its bottom.
+    EL1008 = ComponentType("beckhoff.EL1008",
+        pins = {...},
+        part = Part(kind = "digital-input-terminal", width = mm(12), height = mm(100)),
+        solid = Solid("solids/el1008.stp", right = (0, 0, 1), up = (1, 0, 0),
+                      origin = (mm(-36.2), mm(0), mm(0))),
+        mount = OnRail(mm(36.2)))
     ```
     """
     if type(file) != "string" or not (file.lower().endswith(".step") or file.lower().endswith(".stp")):
         fail("a solid is a STEP file, .step or .stp; got %r" % (file,))
-    return {"pf": "solid", "file": File(file)}
+    right, up = _direction(right, "right"), _direction(up, "up")
+    if abs(right[0] * up[0] + right[1] * up[1] + right[2] * up[2]) > 1e-6:
+        fail("a solid's right %r and up %r are not at right angles" % (right, up))
+    if type(origin) not in ["tuple", "list"] or len(origin) != 3:
+        fail("a solid's origin is a point of its model, three lengths; got %r" % (origin,))
+    origin = [_length(c, "each coordinate of a solid's origin") for c in origin]
+    return {"pf": "solid", "file": File(file), "right": right, "up": up, "origin": origin}
+
+def OnRail(line):
+    """A part that snaps onto a mounting rail, a DIN rail, and where the
+    rail runs across it: its `mount`.
+
+    A cabinet's layout seats it on its rail at that line, and its 3D scene
+    shows it on the rail.
+
+    Args:
+      line: the height of the rail's centre line above the part's bottom
+        edge, seen from the front, in mm. A maker's dimensional drawing
+        gives it, or its model does: where the hooks are.
+
+    Examples:
+
+    ```python
+    mount = OnRail(mm(36.2))
+    ```
+    """
+    if not hasattr(line, "unit") or line.unit != "mm" or line.value < 0:
+        fail("a rail's line is the height of its centre above the part's bottom, mm(36.2); got %r" % (line,))
+    return {"pf": "mount", "on": "rail", "line": line}
+
+def OnWall():
+    """A part screwed flat to a wall, its back on the wall's face: a
+    cabinet's mounting plate, or a wall of the plant. Its `mount`. A
+    cabinet's layout places it where its `placements` say, never on a
+    rail.
+
+    Examples:
+
+    ```python
+    mount = OnWall()
+    ```
+    """
+    return {"pf": "mount", "on": "wall"}
 
 def Datasheet(url, read = None, unread = {}):
     """Where a type's values were read, on which day, and what that source
@@ -619,7 +693,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [],
-                  landing = {}, accessories = {}, footprint = None, solid = None, shown = []):
+                  landing = {}, accessories = {}, footprint = None, solid = None, mount = None, shown = []):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -681,6 +755,9 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       solid: the maker's 3D model of it, the `solid` aspect every instance
         carries: `Solid(...)`, a STEP file. A board part's is in its
         footprint.
+      mount: what carries it, the `mount` aspect every instance carries:
+        `OnRail(...)`, a rail across it at a line, or `OnWall()`, a
+        plate or a wall behind it.
       shown: the attributes a drawing writes beside a part, in order, as
         its value: `["value", "tolerance"]` reads `14.7 kΩ 1%`. With none,
         a part shows its part number.
@@ -876,7 +953,11 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     if solid != None:
         if type(solid) != "dict" or solid.get("pf") != "solid":
             fail(type_name + ": solid takes Solid(...), a STEP file")
-        fixed["solid"] = {"file": solid["file"]}
+        fixed["solid"] = {key: solid[key] for key in ["file", "right", "up", "origin"]}
+    if mount != None:
+        if type(mount) != "dict" or mount.get("pf") != "mount":
+            fail(type_name + ": mount takes OnRail(...) or OnWall()")
+        fixed["mount"] = {key: value for key, value in mount.items() if key != "pf"}
     fixed = fixed | _copy(aspects)
     if footprint != None:
         _check_footprint(type_name, footprint, declared_ports, attributes)

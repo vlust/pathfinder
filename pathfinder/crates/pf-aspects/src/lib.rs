@@ -12,7 +12,8 @@
 //! without a conductor, what each port takes
 //! ([`landings`]), how conductor ends are finished ([`terminations`]), the
 //! [`signals`] parts state, the channels devices state and what each pin
-//! carries, and the
+//! carries, what carries a part and how its maker's model lies on it
+//! ([`Mount`], [`Solid`]), and the
 //! shape every check answers in ([`Finding`]), and what each domain calls a
 //! port, a net and what builds a connection ([`words`]), from the standard
 //! library's one table, compiled in.
@@ -25,6 +26,7 @@ mod findings;
 mod joining;
 mod landing;
 mod mating;
+mod mounting;
 mod signals;
 mod terminations;
 mod words;
@@ -43,6 +45,7 @@ pub use landing::{landings, Contact, Form, Insulation, Landing, Offer, Size, Unl
 pub use mating::{
     mate_connections, mates, Face, Gender, HousingRole, Mate, Mating, Quantity, MATING,
 };
+pub use mounting::{Mount, Solid};
 pub use signals::{
     circuits, module_channels, signals, Carried, Channel, Circuit, Device, Field, Role, Signal,
     Signals, StatedChannel,
@@ -357,6 +360,8 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
             .on(&instance.path));
         }
         aspect::<Requirements>(instance, "requirements")?;
+        aspect::<Solid>(instance, "solid")?;
+        aspect::<Mount>(instance, "mount")?;
         module_channels(instance)?;
     }
     circuits(design)?;

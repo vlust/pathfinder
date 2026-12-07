@@ -41,12 +41,32 @@ pub use files::{
 };
 pub use html::{render_explorer, render_html, render_html_against};
 
-/// The scene of a part's solid, the maker's STEP model a type names with
-/// `Solid(...)`, alone and in its own frame, as the library explorer shows
-/// it: `assembly` names it. A model that cannot be tessellated is an error
-/// in words.
-pub fn solid_scene(assembly: &str, step: &[u8]) -> Result<pf_scene::Scene, String> {
-    pf_scene::alone(assembly, step)
+/// The scene of one part a type describes, as the library explorer shows
+/// it: the maker's model its `solid` names, `step`, placed in the part's
+/// frame on what its `mount` says carries it, a rail or a plate. `aspects`
+/// are what the type gives each part it makes; `name` names the scene. A
+/// solid or a mount that does not read, or a model that cannot be
+/// tessellated, is an error in words.
+pub fn part_scene(name: &str, aspects: &Value, step: &[u8]) -> Result<pf_scene::Scene, String> {
+    let solid = pf_aspects::Solid::try_from(&aspects["solid"]).map_err(|e| e.to_string())?;
+    let mount = match aspects.get("mount") {
+        Some(mount) => Some(pf_aspects::Mount::try_from(mount).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let length = |name: &str| {
+        let value = &aspects["part"][name];
+        (value["unit"] == "mm")
+            .then(|| value["value"].as_f64())
+            .flatten()
+            .filter(|v| *v > 0.0)
+    };
+    pf_cabinet::scene::part(
+        name,
+        step,
+        &solid,
+        mount,
+        [length("width"), length("height")],
+    )
 }
 pub use reports::{
     bench, bom, cables, check_library, connections, cutlist, find, label_lists, library, netlist,

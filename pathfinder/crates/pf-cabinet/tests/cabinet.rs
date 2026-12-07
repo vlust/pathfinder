@@ -954,3 +954,54 @@ fn a_face_its_parts_do_not_fit_is_a_finding_and_they_are_still_drawn() {
     );
     assert_eq!(cab.enclosure.unwrap().faces["bottom"].items.len(), 2);
 }
+
+/// Give a part of the cabinet a `mount`.
+fn mount(design: &mut Design, path: &str, mount: Value) {
+    let instance = (design.instances.iter_mut())
+        .find(|i| i.path == format!("{CAB}/{path}"))
+        .unwrap();
+    instance.aspects.insert("mount".into(), mount);
+}
+
+#[test]
+fn a_part_sits_on_its_rail_at_its_line_and_one_on_a_wall_is_never_on_a_rail() {
+    // K2 is 60 mm tall and its rail runs across it 20 mm above its bottom:
+    // it reaches 40 mm above the rail and 20 mm below, so its middle is
+    // 10 mm above the rail. K1 states no mount and is centred on it.
+    let mut design = cabinet();
+    mount(
+        &mut design,
+        "K2",
+        json!({"on": "rail", "line": {"value": 20, "unit": "mm"}}),
+    );
+    let (cab, _) = arranged(&design, &file(&|_| {}).unwrap());
+    assert_eq!(cab.placed["plant/CAB/K1"].at[1], 100.0);
+    assert_eq!(cab.placed["plant/CAB/K2"].at[1], 90.0);
+
+    // A solved panel keeps the rail as far below the duct above it as the
+    // part reaching farthest above the rail needs: K2's 40 mm, not 30.
+    let rails = json!([{"rail": [{"row": ["plant/CAB/K1", "plant/CAB/K2"], "ends": "none"}]}]);
+    let mut panel = with_panel(rails, None);
+    mount(
+        &mut panel,
+        "K2",
+        json!({"on": "rail", "line": {"value": 20, "unit": "mm"}}),
+    );
+    let (cab, _, _) = solved(&panel);
+    assert_eq!(cab.rails["R1"].at[1], 40.0 + 10.0 + 40.0);
+
+    // A part screwed to a wall cannot be listed on a rail.
+    mount(&mut design, "K1", json!({"on": "wall"}));
+    let refused = arrange(
+        &design,
+        &conductors(&design).unwrap(),
+        CAB,
+        &file(&|_| {}).unwrap(),
+        &parts(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused.0,
+        "K1 is on rail R1, and it mounts on a wall; place it off the rail"
+    );
+}

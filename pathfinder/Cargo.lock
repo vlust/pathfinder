@@ -1447,6 +1447,7 @@ version = "0.1.0"
 dependencies = [
  "pf-aspects",
  "pf-ir",
+ "pf-scene",
  "serde",
  "serde_json",
 ]
