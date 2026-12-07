@@ -14,6 +14,16 @@
         "assembly": {
           "kind": "system",
           "name": "STAND-1"
+        },
+        "pf.lands": {
+          "plant/W-FIELD-1/connection:W1.1#b": "plant/JB-1/X2/1:a",
+          "plant/W-FIELD-1/connection:W1.2#b": "plant/JB-1/X2/2:a",
+          "plant/W-FIELD-1/connection:W1.3#b": "plant/JB-1/X2/3:a",
+          "plant/W-FIELD-1/connection:W1.4#b": "plant/JB-1/X2/4:a",
+          "plant/W-FIELD-1/connection:W1.5#b": "plant/JB-1/X2/5:a",
+          "plant/W-FIELD-1/connection:W1.6#b": "plant/JB-1/X2/6:a",
+          "plant/W-FIELD-1/connection:W1.7#b": "plant/JB-1/X2/7:a",
+          "plant/W-FIELD-1/connection:W1.8#b": "plant/JB-1/X2/8:a"
         }
       }
     },
@@ -63,6 +73,16 @@
         "assembly": {
           "kind": "cabinet",
           "name": "CAB-1"
+        },
+        "pf.entries": {
+          "x10.fill_out": "plant/CAB-1/X10:face.3",
+          "x10.fill_ret": "plant/CAB-1/X10:face.4",
+          "x10.loop_n": "plant/CAB-1/X10:face.2",
+          "x10.loop_p": "plant/CAB-1/X10:face.1",
+          "x10.rtd1_n": "plant/CAB-1/X10:face.8",
+          "x10.rtd1_p": "plant/CAB-1/X10:face.7",
+          "x10.vent_out": "plant/CAB-1/X10:face.5",
+          "x10.vent_ret": "plant/CAB-1/X10:face.6"
         },
         "pf.io": {
           "x10": {
@@ -167,6 +187,37 @@
         }
       },
       "aspects": {
+        "assembly": {
+          "kind": "rail-unit",
+          "parts": [
+            "plant/CAB-1/X1/1",
+            "plant/CAB-1/X1/2",
+            "plant/CAB-1/X1/3",
+            "plant/CAB-1/X1/4",
+            "plant/CAB-1/X1/5",
+            "plant/CAB-1/X1/6",
+            "plant/CAB-1/X1/7",
+            "plant/CAB-1/X1/8"
+          ]
+        },
+        "pf.entries": {
+          "a.fill_out": "plant/CAB-1/X1/3:a",
+          "a.fill_ret": "plant/CAB-1/X1/4:a",
+          "a.loop_n": "plant/CAB-1/X1/2:a",
+          "a.loop_p": "plant/CAB-1/X1/1:a",
+          "a.rtd1_n": "plant/CAB-1/X1/8:a",
+          "a.rtd1_p": "plant/CAB-1/X1/7:a",
+          "a.vent_out": "plant/CAB-1/X1/5:a",
+          "a.vent_ret": "plant/CAB-1/X1/6:a",
+          "b.fill_out": "plant/CAB-1/X1/3:b",
+          "b.fill_ret": "plant/CAB-1/X1/4:b",
+          "b.loop_n": "plant/CAB-1/X1/2:b",
+          "b.loop_p": "plant/CAB-1/X1/1:b",
+          "b.rtd1_n": "plant/CAB-1/X1/8:b",
+          "b.rtd1_p": "plant/CAB-1/X1/7:b",
+          "b.vent_out": "plant/CAB-1/X1/5:b",
+          "b.vent_ret": "plant/CAB-1/X1/6:b"
+        },
         "pf.io": {
           "a": {
             "at": 0,
@@ -746,6 +797,24 @@
           "kind": "cabinet",
           "name": "JB-1"
         },
+        "pf.entries": {
+          "do[0].out": "plant/JB-1/X2/3:b",
+          "do[0].ret": "plant/JB-1/X2/4:b",
+          "do[1].out": "plant/JB-1/X2/5:b",
+          "do[1].ret": "plant/JB-1/X2/6:b",
+          "field.fill_out": "plant/JB-1/X2/3:a",
+          "field.fill_ret": "plant/JB-1/X2/4:a",
+          "field.loop_n": "plant/JB-1/X2/2:a",
+          "field.loop_p": "plant/JB-1/X2/1:a",
+          "field.rtd1_n": "plant/JB-1/X2/8:a",
+          "field.rtd1_p": "plant/JB-1/X2/7:a",
+          "field.vent_out": "plant/JB-1/X2/5:a",
+          "field.vent_ret": "plant/JB-1/X2/6:a",
+          "loop.n": "plant/JB-1/X2/2:b",
+          "loop.p": "plant/JB-1/X2/1:b",
+          "rtd[0].n": "plant/JB-1/X2/8:b",
+          "rtd[0].p": "plant/JB-1/X2/7:b"
+        },
         "pf.io": {
           "do": {
             "at": 3,
@@ -841,6 +910,37 @@
         }
       },
       "aspects": {
+        "assembly": {
+          "kind": "rail-unit",
+          "parts": [
+            "plant/JB-1/X2/1",
+            "plant/JB-1/X2/2",
+            "plant/JB-1/X2/3",
+            "plant/JB-1/X2/4",
+            "plant/JB-1/X2/5",
+            "plant/JB-1/X2/6",
+            "plant/JB-1/X2/7",
+            "plant/JB-1/X2/8"
+          ]
+        },
+        "pf.entries": {
+          "a.fill_out": "plant/JB-1/X2/3:a",
+          "a.fill_ret": "plant/JB-1/X2/4:a",
+          "a.loop_n": "plant/JB-1/X2/2:a",
+          "a.loop_p": "plant/JB-1/X2/1:a",
+          "a.rtd1_n": "plant/JB-1/X2/8:a",
+          "a.rtd1_p": "plant/JB-1/X2/7:a",
+          "a.vent_out": "plant/JB-1/X2/5:a",
+          "a.vent_ret": "plant/JB-1/X2/6:a",
+          "b.fill_out": "plant/JB-1/X2/3:b",
+          "b.fill_ret": "plant/JB-1/X2/4:b",
+          "b.loop_n": "plant/JB-1/X2/2:b",
+          "b.loop_p": "plant/JB-1/X2/1:b",
+          "b.rtd1_n": "plant/JB-1/X2/8:b",
+          "b.rtd1_p": "plant/JB-1/X2/7:b",
+          "b.vent_out": "plant/JB-1/X2/5:b",
+          "b.vent_ret": "plant/JB-1/X2/6:b"
+        },
         "pf.io": {
           "a": {
             "at": 0,
@@ -1299,6 +1399,16 @@
         "assembly": {
           "kind": "harness",
           "name": "W-FIELD-1"
+        },
+        "pf.entries": {
+          "cab.fill_out": "plant/W-FIELD-1/X1:face.3",
+          "cab.fill_ret": "plant/W-FIELD-1/X1:face.4",
+          "cab.loop_n": "plant/W-FIELD-1/X1:face.2",
+          "cab.loop_p": "plant/W-FIELD-1/X1:face.1",
+          "cab.rtd1_n": "plant/W-FIELD-1/X1:face.8",
+          "cab.rtd1_p": "plant/W-FIELD-1/X1:face.7",
+          "cab.vent_out": "plant/W-FIELD-1/X1:face.5",
+          "cab.vent_ret": "plant/W-FIELD-1/X1:face.6"
         },
         "pf.io": {
           "cab": {
@@ -4112,10 +4222,10 @@
   ],
   "types": {
     "@hardware/TerminalStrip.star": {
-      "doc": "Terminal strip: one spring terminal per circuit, plus unused spares.\n\nA terminal joins two separate connections into one node. The wire arriving on\nside a and the wire leaving on side b keep their own identity and their own\nnames; the terminal gives them the same node."
+      "doc": "Terminal strip: one spring terminal per circuit, plus unused spares.\n\nA terminal joins two separate connections into one node. The wire arriving on\nside a and the wire leaving on side b keep their own identity and their own\nnames; the terminal gives them the same node. How it stands on a rail is\nTerminalStrip.layout.star."
     },
     "cabinet.star": {
-      "doc": "Control cabinet: field connector, terminal strip, and IO cards.\n\nField circuits arrive on connector X10, cross terminal strip X1, and continue\nto the card pins. Each crossing keeps two named connections at one node."
+      "doc": "Control cabinet: field connector, terminal strip, and IO cards.\n\nField circuits arrive on connector X10, cross terminal strip X1, and continue\nto the card pins. Each crossing keeps two named connections at one node. How\nit is built is cabinet.layout.star."
     },
     "hardware.CabinetEnclosure": {
       "port_order": [],
@@ -4965,10 +5075,10 @@
       }
     },
     "harness.star": {
-      "doc": "Field harness between the cabinet and the junction box.\n\nThe cabinet end is a male connector, so the harness can be unplugged without\ndisturbing the cabinet wiring. The junction-box end is flying leads: every\nconductor is crimped into a ferrule and lands on its own terminal. Each\nconductor runs from the connector's back to its lead; the connector only mates\nits face to its back, and a ferrule is how an end is finished, not a\nconnection."
+      "doc": "Field harness between the cabinet and the junction box.\n\nThe cabinet end is a male connector, so the harness can be unplugged without\ndisturbing the cabinet wiring. The junction-box end is flying leads: every\nconductor is crimped into a ferrule and lands on its own terminal. Each\ncircuit mates on the connector's face and leaves its back for the junction\nbox; the cable that carries it, and its leads, are harness.layout.star."
     },
     "junction.star": {
-      "doc": "Junction box: the field harness lands on terminal strip X2.\n\nThe harness arrives as flying leads rather than a plug, so each core lands on\nits own terminal. Probe, transmitter, and valve cables leave from the other\nside of the same terminals, at the same node under different names."
+      "doc": "Junction box: the field harness lands on terminal strip X2.\n\nThe harness arrives as flying leads rather than a plug, so each core lands on\nits own terminal. Probe, transmitter, and valve cables leave from the other\nside of the same terminals, at the same node under different names. How it\nis built is junction.layout.star."
     },
     "pf.Connector8": {
       "doc": "One mating face and its back connections.\n\n`face.*` ports mate, `back.*` ports are wired inside the assembly, and one net\nper port joins each pair. Two connectors whose faces sit on the same nets\nare a mated pair; whether they are one male and one female is a check's\nquestion, not a rule of the drawing.",
@@ -5008,7 +5118,7 @@
       }
     },
     "plant.star": {
-      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1, and the second of a pair: stand-1 is the\nexplicit sheet, written out first, and this is its abstraction, which pays for\nthe number of probes as a parameter with loops over the interface and its\nmaps. Both build to the same ports and nodes. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares."
+      "doc": "Reduced GN2 stand: process equipment and physical wiring in one graph.\n\nGN2 -> HV-001 -> PR-100 -> FV-201 -> TK-100 -> VV-202 -> VENT\n                                      | PT-101 and TT-101 (plus extra probes)\n\nValves, the regulator, and tank declare ports, not unconditional continuity.\nOnly tubes, wires, terminals, and connector contacts join nodes.\n\nThe parameterised twin of stand-1, and the second of a pair: stand-1 is the\nexplicit sheet, written out first, and this is its abstraction, which pays for\nthe number of probes as a parameter with loops over the interface and its\nmaps. Both build to the same ports and nodes. `n_probes` (1 to 8) adds, per probe, a\nprobe and its field cable, two terminals in each strip, two harness lead\nends, a tank well and two RTD card pins, allocated by\n`field_allocation()` in `lib/interfaces.star`. Existing probes keep their\nidentities and their nodes, so a build with `--config n_probes=2 --against`\nthe default shows only the added hardware.\n\n`--config n_probes=2 --config CAB-1.n_terminals=8` reports the strip's\nshortage at its source line; 12 gives the ten allocated terminals and two\nspares.\n\nThis sheet says what the stand is and which ports share a net; how it is\nbuilt, the tubes, the field cables and where the harness's leads land, is\nplant.layout.star."
     }
   },
   "derived": {

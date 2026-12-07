@@ -298,10 +298,12 @@ test('vendored ELK routes projected edges without network access',async()=>{
 
 test('identity uses authored metadata and never borrows a wrapper child type',()=>{
   assert.equal(PF.identity(idx.instances.get('plant/FV-201')).type,'Solenoid valve');
-  // A wrapper module with its presentation cleared is a module, whatever its
-  // children are.
+  // The strip is a rail unit; with its presentation and its assembly
+  // cleared, a wrapper module is a module, whatever its children are.
   const strip=structuredClone(idx.instances.get('plant/CAB-1/X1'));
   delete strip.aspects.presentation;
+  assert.equal(PF.identity(strip).type,'Rail unit');
+  delete strip.aspects.assembly;
   assert.equal(PF.identity(strip).type,'Module');
   strip.aspects.presentation={kind:'connector',purpose:'Male field connector'};
   assert.deepEqual(PF.identity(strip),{type:'Connector',purpose:'Male field connector'});

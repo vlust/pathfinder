@@ -312,7 +312,9 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
             .iter()
             .filter(|i| i.aspects.contains_key("assembly"))
             .count(),
-        4
+        // The plant, the cabinet, the junction box, the harness, and each
+        // box's terminal strip, a rail unit.
+        6
     );
     for name in ["W101", "W102", "W103", "W104"] {
         assert!(before.design.instance(&format!("plant/{name}")).is_some());
@@ -403,7 +405,7 @@ fn check_and_exports_share_validation_and_config() {
     assert!(result.status.success());
     let bom: Value = serde_json::from_slice(&result.stdout).unwrap();
     let groups = bom.as_array().unwrap();
-    assert_eq!(groups.len(), 4);
+    assert_eq!(groups.len(), 6);
     let mut counted = Vec::new();
     for group in groups {
         for item in group["items"].as_array().unwrap() {
@@ -419,10 +421,11 @@ fn check_and_exports_share_validation_and_config() {
                 assert_eq!(group["assembly"], "plant");
                 assert_eq!(item["quantity"], 2);
             }
+            // A strip is a rail unit, billed as the unit it is built as.
             if item["part"]["kind"] == "spring-terminal" {
                 assert!(matches!(
                     group["assembly"].as_str().unwrap(),
-                    "plant/CAB-1" | "plant/JB-1"
+                    "plant/CAB-1/X1" | "plant/JB-1/X2"
                 ));
                 assert_eq!(item["quantity"], 8);
             }

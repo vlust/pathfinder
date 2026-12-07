@@ -13,6 +13,10 @@ strip terminal, connector contact, harness conductor end and card pin is
 written out where it is passed. These are design assignments on generic
 hardware, not a manufacturer's pinout.
 
+This sheet says what the stand is and which ports share a net; how it is
+built, the tubes, the field cables and where the harness's leads land, is
+plant.layout.star.
+
 This stand and `examples/stand-1-configurable` are a pair: this explicit
 sheet first, and the same stand with the number of probes as a parameter,
 paid for with loops over the interface and its maps, second. Both build to
@@ -26,9 +30,7 @@ no plug, so the harness arrives as ferruled lead ends on strip X2.
 """
 load("//lib/interfaces.star", "Field", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/process.star", "GasSupply", "IsolationValve", "PressureRegulator", "NormallyClosedSolenoid",
-    "tank_type", "VentBoundary", "PressureTransmitter", "Pt100Probe", "Tube")
-load("@hardware/mechanical.star", "Frame")
-load("@hardware/cables.star", "TwoCore05")
+    "tank_type", "VentBoundary", "PressureTransmitter", "Pt100Probe")
 
 CabinetModule = Module("cabinet.star")
 JunctionBox = Module("junction.star")
@@ -40,18 +42,13 @@ vent_coil = DigitalOut24V("vent_coil")
 pressure = Loop420("pressure")
 temperature = Rtd2Wire("rtd1")
 
-# Every short cable and every circuit-to-conductor assignment is named here.
-w101 = TwoCore05("W101", c1 = temperature.p, c2 = temperature.n, length = mm(2500))
-w102 = TwoCore05("W102", c1 = pressure.p, c2 = pressure.n, length = mm(2000))
-w103 = TwoCore05("W103", c1 = fill.out, c2 = fill.ret, length = mm(2000))
-w104 = TwoCore05("W104", c1 = vent_coil.out, c2 = vent_coil.ret, length = mm(3000))
-
-l001 = Tube("L-001", length = mm(1500), pn = bar(250))
-l002 = Tube("L-002", length = mm(400), pn = bar(250))
-l003 = Tube("L-003", length = mm(600), pn = bar(40))
-l004 = Tube("L-004", length = mm(800), pn = bar(40))
-l005 = Tube("L-005", length = mm(500), pn = bar(40))
-l006 = Tube("L-006", length = mm(3000), pn = bar(40), dn = DN(10))
+# The process lines, by their line numbers.
+l001 = Line("L-001")
+l002 = Line("L-002")
+l003 = Line("L-003")
+l004 = Line("L-004")
+l005 = Line("L-005")
+l006 = Line("L-006")
 
 gn2 = GasSupply("GN2-SUPPLY", port = l001, pressure = bar(200))
 hv = IsolationValve("HV-001", a = l001, b = l002)
@@ -60,8 +57,8 @@ fv = NormallyClosedSolenoid(
     "FV-201",
     a = l003,
     b = l004,
-    A1 = w103.a1,
-    A2 = w103.a2,
+    A1 = fill.out,
+    A2 = fill.ret,
     tag = "FV-201",
 )
 Tank = tank_type(1)
@@ -76,23 +73,23 @@ vv = NormallyClosedSolenoid(
     "VV-202",
     a = l005,
     b = l006,
-    A1 = w104.a1,
-    A2 = w104.a2,
+    A1 = vent_coil.out,
+    A2 = vent_coil.ret,
     tag = "VV-202",
 )
 vent = VentBoundary("VENT", port = l006)
-PressureTransmitter(
+pt = PressureTransmitter(
     "PT-101",
     process = tank.N2,
-    p = w102.a1,
-    n = w102.a2,
+    p = pressure.p,
+    n = pressure.n,
     tag = "PT-101",
 )
-Pt100Probe(
+tt = Pt100Probe(
     "TT-101",
     tag = "TT-101",
-    p = w101.a1,
-    n = w101.a2,
+    p = temperature.p,
+    n = temperature.n,
     well = tank.well1,
 )
 
@@ -101,12 +98,7 @@ Pt100Probe(
 # to each module on them.
 x10 = Field("x10")
 field = Field("field")
-CabinetModule(name = "CAB-1", x10 = x10)
-JunctionBox(name = "JB-1", field = field,
-    temperature = Rtd2Wire(p = w101.b1, n = w101.b2),
-    pressure = Loop420(p = w102.b1, n = w102.b2),
-    fill = DigitalOut24V(out = w103.b1, ret = w103.b2),
-    vent = DigitalOut24V(out = w104.b1, ret = w104.b2))
-FieldHarness(name = "W-FIELD-1", cab = x10, jb = field)
-Frame("FRAME")
-System(name = "STAND-1")
+cab = CabinetModule(name = "CAB-1", x10 = x10)
+jb = JunctionBox(name = "JB-1", field = field,
+    temperature = temperature, pressure = pressure, fill = fill, vent = vent_coil)
+harness = FieldHarness(name = "W-FIELD-1", cab = x10, jb = field)

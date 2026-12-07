@@ -1,10 +1,10 @@
 """Control cabinet: field connector, terminal strip, and IO cards.
 
 Field circuits arrive on connector X10, cross terminal strip X1, and continue
-to the card pins. Each crossing keeps two named connections at one node.
+to the card pins. Each crossing keeps two named connections at one node. How
+it is built is cabinet.layout.star.
 """
 load("@hardware/electrical.star", "CurrentInput", "DigitalOutput", "rtd_input")
-load("@hardware/mechanical.star", "CabinetEnclosure")
 ITF = config("ITF", Interface)
 pinout = config("pinout", dict)
 positions = config("positions", dict)
@@ -23,5 +23,3 @@ RtdInput("A_RTD", pins = {str(2 * i + offset + 1): card["rtd%d_%s" % (i + 1, pol
     for i in range(n_probes) for offset, pole in enumerate(["p", "n"])})
 CurrentInput("A_AI", pins = {"1": card.loop_p, "2": card.loop_n})
 DigitalOutput("A_DO", pins = {"1": card.fill_out, "2": card.fill_ret, "3": card.vent_out, "4": card.vent_ret})
-CabinetEnclosure("ENCLOSURE")
-Cabinet(name = "CAB-1")
