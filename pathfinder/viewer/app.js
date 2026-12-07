@@ -485,12 +485,16 @@
     for (const one of highlightConnections) reach(idx.conductors.get(one)?.cable);
     followed = id; followedKind = "signals";
   }
-  // Pressing a signal follows it and selects the part that states it.
+  // Pressing a signal follows it, selects the part that states it and opens
+  // its trace: a signal is pressed far from its part, in a harness or a
+  // cabinet, and the trace draws all of it, from that part to its channel,
+  // whatever sheet the main view shows. The main view stays where it is.
   function followSignal(id) {
     const idx = current.signals.has(id) ? current : old?.signals.has(id) ? old : null;
     if (!idx) return;
     signalHighlight(idx, id);
     select("instances", idx.signals.get(id).instance);
+    $("trace").show(); renderTrace();
   }
   // What a pick follows: the wire picked, else the one node the thing is on.
   // Nothing is followed for a thing on several nodes, or on none.
@@ -874,12 +878,12 @@
     renderCanvas();
   }
   $("stop").addEventListener("click",stopFollowing);
-  // The trace, the only place it is listed: a table, every port on the
-  // followed node as a port table, a port's name selecting its part; or a
-  // drawing of only what is on it. Which one is shown is the reader's, and
-  // kept as the theme is.
-  let traceShows = "table";
-  try { if (localStorage.getItem("pf-trace") === "drawing") traceShows = "drawing"; } catch (_) { /* Storage is optional. */ }
+  // The trace, the only place it is listed: a drawing of only what is on
+  // it; or a table, every port on the followed node as a port table, a
+  // port's name selecting its part. The drawing is shown first; which one
+  // is shown after that is the reader's, and kept as the theme is.
+  let traceShows = "drawing";
+  try { if (localStorage.getItem("pf-trace") === "table") traceShows = "table"; } catch (_) { /* Storage is optional. */ }
   const traceFraming = PFUI.framed($("trace-drawing"));
   let traceTicket = 0;
   function renderTrace() {

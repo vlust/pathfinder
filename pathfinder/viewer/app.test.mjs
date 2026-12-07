@@ -696,6 +696,20 @@ test('pressing a signal follows it in every view and selects the part that state
   // The part that states it is selected, and the signal is followed.
   assert.deepEqual(await state(page),{...await state(page),selected:'plant/STATION/SKID-1/PT-301',followed:SIGNAL});
   assert.equal((await sidebar(page)).name,'PT-301');
+  // Its trace opens as a drawing: the signal from the transmitter that
+  // states it to the terminal whose channel shows it, with only the pins
+  // that carry it. The main view stays on the sheet it showed.
+  assert.equal((await state(page)).scope,'plant');
+  assert(await page.locator('#trace').evaluate(dialog=>dialog.open),'the trace opens');
+  assert.equal(await page.locator('#trace-name').textContent(),'PT-301');
+  assert.equal(await page.locator('#trace-drawing').isVisible(),true);
+  assert.equal(await page.locator('#trace-table').isVisible(),false);
+  await page.waitForFunction(()=>document.getElementById('trace-canvas').dataset.render &&
+    document.querySelector('#trace-canvas g[data-instance="plant/STATION/SKID-1/PT-301"]') &&
+    document.querySelector('#trace-canvas g[data-instance="plant/STATION/CAB-1/K4"]'));
+  assert.deepEqual((await page.locator('#trace-canvas .socket[data-port-id]').evaluateAll(pins=>pins.map(one=>one.dataset.portId))).sort(),
+    [...ports].sort());
+  await page.locator('#trace-close').click();
   // The bottom bar names the signal, beside its controls, and nothing else.
   assert.equal(await page.locator('#followed-name').textContent(),'PT-301');
   assert.deepEqual(await page.locator('#followed button').allTextContents(),['Trace','Stop']);
@@ -976,6 +990,7 @@ test('a click anywhere in a row of a table highlights its node and marks the row
   assert.equal(await page.locator('#trace').isVisible(),false);
   await page.locator('#trace-open').click();
   assert.equal(await page.locator('#trace').isVisible(),true);
+  await page.locator('#trace-shows [data-shows="table"]').click();
   const rows=await page.locator('#trace tbody tr').count();
   assert(rows>=2,`the trace table lists the node, got ${rows} rows`);
   // It is a port table like a part's: Pin · Signal · Via · To · Net · Description.
@@ -1013,7 +1028,10 @@ test('the trace is also a drawing: only what is on it, in the modules it crosses
   const before=await state(page);
   assert.notEqual(before.followed,'');
   await page.locator('#trace-open').click();
-  assert.equal(await page.locator('#trace-table').isVisible(),true,'the table is shown first');
+  assert.equal(await page.locator('#trace-drawing').isVisible(),true,'the drawing is shown first');
+  assert.deepEqual(await page.locator('#trace-shows [role=tab]').allTextContents(),['Drawing','Table']);
+  await page.locator('#trace-shows [data-shows="table"]').click();
+  assert.equal(await page.locator('#trace-table').isVisible(),true);
   assert.equal(await page.locator('#trace-fit').isVisible(),false);
   const listed=await page.locator('#trace tbody td[data-column="Pin"] [data-select]').evaluateAll(links=>
     links.map(one=>({part:one.dataset.select,port:one.dataset.port})));
@@ -1066,14 +1084,15 @@ test('the trace is also a drawing: only what is on it, in the modules it crosses
   await page.locator(`#trace-canvas g[data-connections="${wire}"] .edge-hit`).first().dispatchEvent('click');await ready(page);
   assert.deepEqual(await state(page),{...before,selected:`connections:${wire}`,followed:wire});
   await drawing(2);
-  // The reader's choice is kept: the trace opens again as a drawing, and
-  // the table is one tab away.
+  // The reader's choice is kept: once the table is chosen, the trace opens
+  // again as the table, and the drawing is one tab away.
+  await page.locator('#trace-shows [data-shows="table"]').click();
   await page.locator('#trace-close').click();
   await page.locator('#trace-open').click();
-  assert.equal(await page.locator('#trace-drawing').isVisible(),true);
-  await page.locator('#trace-shows [data-shows="table"]').click();
   assert.equal(await page.locator('#trace-table').isVisible(),true);
   assert.equal(await page.locator('#trace-drawing').isVisible(),false);
+  await page.locator('#trace-shows [data-shows="drawing"]').click();
+  assert.equal(await page.locator('#trace-drawing').isVisible(),true);
   assert.deepEqual(errors,[]);await page.close();
 });
 
