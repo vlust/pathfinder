@@ -7,9 +7,10 @@ Colours are left out on purpose: the DIN and the French colour codes give
 the same size different colours, and a colour belongs to the product chosen
 later. A twin ferrule takes two conductors of one size into one sleeve.
 
-A sheet applies one to the end it goes on, `FERRULE_05(w2.a1)`, or to a net
-for a crate to finish what it derives there. A terminal type names them in
-its forms, `Form(FERRULES, stranding = "fine", ...)`, and a conductor passed
+A layout sheet states one on the port an end lands on, `FERRULE_05(x2.p1)`:
+as a conductor's end it finishes that end, and alone it finishes whatever a
+crate derives there. A terminal type names them in its forms,
+`Form(FERRULES, stranding = "fine", ...)`, and a conductor that names a port
 alone gets the one of its size.
 """
 load("@pf/terminations.star", "Ferrule", "TwinFerrule")

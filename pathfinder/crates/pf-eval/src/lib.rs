@@ -38,12 +38,19 @@
 //! public name of both carries a doc comment with its parameters and an
 //! example, and a test holds them to it ([`docs`]).
 //!
-//! # Layout sheets
+//! # Two sheets
 //!
-//! A sheet may have a layout sheet beside it, `cabinet.layout.star` for
-//! `cabinet.star`, which says how the sheet is built and connects nothing.
-//! It is evaluated in the sheet's scope once for each instance, right after
-//! the sheet; what it can call and see is [`layout`]'s.
+//! A sheet is two files. The schematic, `cabinet.star`, makes the parts that
+//! have ports and the nets, and puts each port on its net: it alone says
+//! what is connected, so it can make the whole net list. Its layout sheet
+//! beside it, `cabinet.layout.star`, says how that is built and connects
+//! nothing: the conductors, cables and tubes between the ports a net joins,
+//! the terminations on their ends, the panel and enclosure, the policies,
+//! the kind call, what the outside reaches (`expose`) and where a lead lands
+//! (`land`). Stated in a schematic, each of these stops at its line and
+//! names the layout sheet. The layout sheet is evaluated in the schematic's
+//! scope once for each instance, right after it; what it can call and see
+//! is [`layout`]'s.
 //!
 //! # Loading
 //!
@@ -414,20 +421,6 @@ pub fn library_values(
         values.insert(reference.clone(), json);
     }
     Ok(values)
-}
-
-/// Every string in `value` that is a key of `joins`, replaced by its value.
-fn rename(value: &mut serde_json::Value, joins: &BTreeMap<String, String>) {
-    match value {
-        serde_json::Value::String(text) => {
-            if let Some(now) = joins.get(text.as_str()) {
-                *text = now.clone();
-            }
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| rename(v, joins)),
-        serde_json::Value::Object(map) => map.values_mut().for_each(|v| rename(v, joins)),
-        _ => {}
-    }
 }
 
 /// The file whose names every other file starts with, when std has one.
@@ -1091,16 +1084,25 @@ impl Store {
         let (ports, conductors) = state.build.expose(&exposed, &format!("{filename}:1:1"))?;
         Ok((ports, conductors, own))
     }
-    /// The layout sheet being evaluated, if one is.
-    fn reading_layout(&self) -> Option<layout::Reading> {
-        layout::reading()
-    }
     /// What a call made while a layout sheet is evaluated may not do: make
     /// a net or put a port on one. `refusal` says why, given the schematic
     /// the layout sheet belongs to.
     fn schematic_only(&self, refusal: impl FnOnce(&str) -> String) -> anyhow::Result<()> {
         if let Some(reading) = layout::reading() {
             anyhow::bail!(refusal(&reading.schematic));
+        }
+        Ok(())
+    }
+    /// What a call made while a schematic is evaluated may not do: state
+    /// how its parts are built. `refusal` says where it goes instead, given
+    /// the layout sheet beside the schematic, by its file name.
+    fn layout_only(&self, refusal: impl FnOnce(&str) -> String) -> anyhow::Result<()> {
+        if layout::reading().is_none() {
+            let sheet = (self.contexts.borrow().last())
+                .and_then(|c| layout::layout_sheet_of(&c.path))
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "its layout sheet".into());
+            anyhow::bail!(refusal(&sheet));
         }
         Ok(())
     }
@@ -1181,20 +1183,10 @@ impl Store {
             layouts,
             written,
         } = self.state.into_inner();
-        let joins = build.joins();
         let mut design = build.design;
         let order = (design.instances.iter().map(|i| i.path.clone()))
             .chain(design.nets.iter().map(|n| n.id.clone()))
             .collect();
-        // An aspect names a net by its id, and may have named one that a
-        // conductor later joined to another.
-        if !joins.is_empty() {
-            for instance in &mut design.instances {
-                for value in instance.aspects.values_mut() {
-                    rename(value, &joins);
-                }
-            }
-        }
         design.canonicalize();
         design
             .validate()

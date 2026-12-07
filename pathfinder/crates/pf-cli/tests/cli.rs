@@ -2543,9 +2543,12 @@ fn a_formboard_that_does_not_read_fails_by_name_and_a_missing_instance_is_a_warn
     let root = project.0.join("plant.star");
     fs::write(
         &root,
-        "load(\"@pf/components.star\", \"ConductorType\")\n\
-        w1 = ConductorType(\"t.Wire\")(\"W1\")\n\
-        x = Component(\"X1\", type = {\"name\": \"t.X\", \"landing\": {\"1\": {\"conductors\": 1}}}, ports = {\"1\": w1})\nHarness()",
+        "x = Component(\"X1\", type = {\"name\": \"t.X\", \"landing\": {\"1\": {\"conductors\": 1}}}, ports = {\"1\": Net(\"W1\")})\n",
+    )
+    .unwrap();
+    fs::write(
+        project.0.join("plant.layout.star"),
+        "load(\"@pf/components.star\", \"ConductorType\")\nConductorType(\"t.Wire\")(\"W1\", x[\"1\"])\nHarness()\n",
     )
     .unwrap();
     let board = project.0.join("plant.formboard.json");
@@ -2700,7 +2703,8 @@ fn a_layout_beside_a_sheet_whose_kind_has_no_crate_fails_the_build() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
-    fs::write(&root, "Board()\n").unwrap();
+    fs::write(&root, "").unwrap();
+    fs::write(project.0.join("plant.layout.star"), "Board()\n").unwrap();
     fs::write(project.0.join("plant.layout.json"), r#"{"units": "mm"}"#).unwrap();
     let output = cli(&["check"], &root);
     let said = String::from_utf8_lossy(&output.stderr);
@@ -2714,7 +2718,7 @@ fn a_layout_beside_a_sheet_whose_kind_has_no_crate_fails_the_build() {
     );
     // A formboard beside a cabinet is the wrong file for its crate.
     fs::remove_file(project.0.join("plant.layout.json")).unwrap();
-    fs::write(&root, "Cabinet()\n").unwrap();
+    fs::write(project.0.join("plant.layout.star"), "Cabinet()\n").unwrap();
     fs::write(project.0.join("plant.formboard.json"), "{}").unwrap();
     let said = String::from_utf8_lossy(&cli(&["check"], &root).stderr).into_owned();
     assert!(
@@ -2728,9 +2732,10 @@ fn a_panel_stated_outside_a_cabinet_is_not_verified() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
+    fs::write(&root, "k = Component(\"K1\")\n").unwrap();
     fs::write(
-        &root,
-        "load(\"@pf/layout.star\", \"Panel\", \"Rail\")\nk = Component(\"K1\")\nPanel(Rail(k))\nBoard()\n",
+        project.0.join("plant.layout.star"),
+        "load(\"@pf/layout.star\", \"Panel\", \"Rail\")\nPanel(Rail(k))\nBoard()\n",
     )
     .unwrap();
     let graph = built(&root, &[]);
@@ -2759,8 +2764,12 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Attribute\")\n\
         Block = ComponentType(\"t.Block\", pins = [\"p\"], part = Part(kind = \"block\", width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
         Wire = ConductorType(\"t.Wire\", attributes = {\"length\": Attribute(mm)}, part = Part(kind = \"wire\"))\n\
-        w1 = Wire(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n\
-        Cabinet()").unwrap();
+        w1 = Net(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n").unwrap();
+    fs::write(
+        project.0.join("plant.layout.star"),
+        "Wire(\"W1\", a.p, b.p)\nCabinet()\n",
+    )
+    .unwrap();
     fs::write(
         project.0.join("plant.layout.json"),
         r#"{"units": "mm",

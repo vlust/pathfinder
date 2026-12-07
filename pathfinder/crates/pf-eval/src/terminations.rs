@@ -2,13 +2,11 @@
 //! that type applied to the end or ends it goes on.
 //!
 //! A termination is not a component and adds nothing to connectivity: it is
-//! said of the end of a connection where the end is passed into a port or
-//! an io, and recorded on that end. Applied to a net instead, it says how
-//! whatever conductor a crate derives to the port it is passed to ends.
-//!
-//! In a layout sheet it is applied to the port an end lands on,
-//! `FERRULE_075(f1.p2)`: given as a conductor's end it finishes that end,
-//! and stated on its own it finishes what is derived to the port.
+//! said of a conductor's end, and recorded on it. It is stated in a layout
+//! sheet, on the port an end lands on, `FERRULE_075(f1.p2)`: given as a
+//! conductor's end it finishes that end, and stated on its own it says how
+//! whatever conductor a crate derives to that port ends. On a lead's free
+//! end, `FERRULE_05(w1.b1)`, it finishes the lead where it is built.
 use std::fmt;
 
 use allocative::Allocative;
@@ -30,7 +28,7 @@ use crate::{
 
 /// A termination type: a form, the parts it puts on, how many ends it takes
 /// and the conductor sizes it is for. Called with the end or ends it goes
-/// on, or with a net, it is applied.
+/// on, or with the port an end lands on, it is applied.
 #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
 pub(crate) struct TerminationType {
     /// Where it was defined, which names it once it is assigned.
@@ -112,73 +110,49 @@ impl<'v> StarlarkValue<'v> for TerminationType {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let result = (|| -> anyhow::Result<TerminationValue> {
-            args.no_named_args().map_err(|e| e.into_anyhow())?;
             let name = self.name(eval);
-            // In a layout sheet, a termination is stated on the port an end
-            // lands on, or on the free ends of leads, which land where the
-            // sheet above says.
-            let mut at_ports = vec![];
-            let mut free = false;
-            if globals::store(eval)?.reading_layout().is_some() {
-                let positions: Vec<Value> = (args.positions(eval.heap()))
-                    .map_err(|e| e.into_anyhow())?
-                    .collect();
-                let leads = |value: &Value| globals::item(*value).is_some_and(|item| item.leads());
-                free = !positions.is_empty() && positions.iter().all(leads);
-                if !free {
-                    at_ports = match positions[..] {
-                        [one] => globals::ports_of(one)?.ok_or_else(|| {
-                            anyhow!(
-                                "{name} is stated on a port in a layout sheet, {name}(x1.p1), or on a lead's free end, {name}(w1.b1); got {}",
-                                one.get_type()
-                            )
-                        })?,
-                        _ => bail!(
-                            "{name} is stated on one port in a layout sheet, {name}(x1.p1), or on the free ends of leads; it is given {}",
-                            positions.len()
-                        ),
-                    };
-                }
-            }
-            let targets: Vec<Item> = args
-                .positions(eval.heap())
-                .map_err(|e| e.into_anyhow())?
-                .map(|value| match globals::item(value) {
-                    Some(Item::Termination(_)) => {
-                        bail!("{name} is applied to a termination; apply it to the end itself")
-                    }
-                    Some(item) => Ok(item),
-                    None => bail!(
-                        "{name} is applied to an end of a conductor, or to a net; got {}",
-                        value.get_type()
-                    ),
-                })
-                .collect::<anyhow::Result<_>>()?;
-            let leads = targets.iter().filter(|t| t.leads()).count();
-            let nets = targets.len() - leads;
-            let ends = |n: usize| format!("{n} end{}", if n == 1 { "" } else { "s" });
-            ensure!(!targets.is_empty(), "{name} is applied to nothing");
-            ensure!(
-                nets == 0 || (nets == 1 && leads == 0),
-                "{name} is applied to {} and {}; it goes on the ends of conductors, or on one net for a crate to derive them",
-                ends(leads),
-                if nets == 1 { "a net".into() } else { format!("{nets} nets") }
-            );
-            ensure!(
-                leads == 0 || leads == self.takes,
-                "{name} takes {}, and is given {}",
-                ends(self.takes),
-                leads
-            );
             let store = globals::store(eval)?;
+            store.layout_only(|layout| {
+                format!("{name} is how an end is finished: it is stated in the layout sheet, {layout}, on the port the end lands on, {name}(x1.p1)")
+            })?;
+            args.no_named_args().map_err(|e| e.into_anyhow())?;
             store.require_instance()?;
-            let at = globals::sheet_line(eval);
+            let positions: Vec<Value> = (args.positions(eval.heap()))
+                .map_err(|e| e.into_anyhow())?
+                .collect();
+            ensure!(!positions.is_empty(), "{name} is applied to nothing");
+            // On the free ends of leads, which land where the sheet above
+            // says; or on the one port an end lands on.
+            let ends: Vec<(String, Option<usize>)> = positions
+                .iter()
+                .filter_map(|v| globals::end_of(*v))
+                .collect();
+            let free = ends.len() == positions.len();
+            let mut at_ports = vec![];
+            if !free {
+                at_ports = match positions[..] {
+                    [one] => globals::ports_of(one)?.ok_or_else(|| {
+                        anyhow!(
+                            "{name} is stated on a port in a layout sheet, {name}(x1.p1), or on a lead's free end, {name}(w1.b1); got {}",
+                            one.get_type()
+                        )
+                    })?,
+                    _ => bail!(
+                        "{name} is stated on one port in a layout sheet, {name}(x1.p1), or on the free ends of leads; it is given {}",
+                        positions.len()
+                    ),
+                };
+            }
+            let ends_word = |n: usize| format!("{n} end{}", if n == 1 { "" } else { "s" });
+            ensure!(
+                !free || ends.len() == self.takes,
+                "{name} takes {}, and is given {}",
+                ends_word(self.takes),
+                ends.len()
+            );
             let mut state = store.state.borrow_mut();
             if !self.gauge.is_empty() {
-                for target in &targets {
-                    let (Item::Conductor(id) | Item::End(id, _)) = target else {
-                        continue;
-                    };
+                for (id, _) in &ends {
                     let Some(gauge) = state.build.gauge_of(id) else {
                         continue;
                     };
@@ -194,30 +168,28 @@ impl<'v> StarlarkValue<'v> for TerminationType {
                     );
                 }
             }
-            let id = state.build.applied_at(&at);
             let applied = Applied {
-                id,
+                id: state.build.applied_at(),
                 name: name.clone(),
                 form: self.form.clone(),
                 parts: self.parts.clone(),
                 takes: self.takes,
                 sizes: self.gauge.clone(),
-                targets,
+                targets: ends
+                    .into_iter()
+                    .map(|(id, end)| match end {
+                        Some(end) => Item::End(id, end),
+                        None => Item::Conductor(id),
+                    })
+                    .collect(),
             };
-            if !at_ports.is_empty() {
-                (state.build).stated_at_ports(applied.clone(), at_ports.clone());
-            }
             if free {
                 state.build.finish_free(&applied)?;
+            } else {
+                (state.build).stated_at_ports(applied.clone(), at_ports.clone());
             }
-            // Every value is one net: the ends it goes on are made one, and
-            // two different nets a sheet stated are refused here.
-            let net = state
-                .build
-                .unite_items(&[Item::Termination(Box::new(applied.clone()))], &name)?;
             Ok(TerminationValue {
                 applied,
-                domain: net.domain,
                 at: at_ports,
             })
         })();
@@ -227,17 +199,16 @@ impl<'v> StarlarkValue<'v> for TerminationType {
     }
 }
 
-/// A termination type applied to the ends it goes on, or to a net: passed
-/// into a port or an io like the ends themselves, and one net like them.
+/// A termination type applied in a layout sheet: to the port an end lands
+/// on, which a conductor is given as that end, or to the free ends of
+/// leads.
 #[derive(
     Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic,
 )]
 pub(crate) struct TerminationValue {
     #[allocative(skip)]
     pub applied: Applied,
-    /// The domain of the net it is on.
-    pub domain: String,
-    /// In a layout sheet, the ports it is stated on: one, or a parameter's.
+    /// The ports it is stated on: one, or a parameter's; none on free ends.
     pub at: Vec<String>,
 }
 starlark_simple_value!(TerminationValue);
@@ -253,12 +224,11 @@ impl<'v> StarlarkValue<'v> for TerminationValue {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         match attribute {
             "form" => Some(heap.alloc(self.applied.form.as_str())),
-            "domain" => Some(heap.alloc(self.domain.as_str())),
             _ => None,
         }
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        vec!["form".into(), "domain".into()]
+        vec!["form".into()]
     }
 }

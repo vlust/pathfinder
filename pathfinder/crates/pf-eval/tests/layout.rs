@@ -463,37 +463,73 @@ fn a_pipe_is_stated_between_ports_as_a_conductor_is() {
 }
 
 #[test]
-fn a_layout_sheet_names_ports_and_a_schematic_passes_conductors() {
+fn a_layout_sheet_names_ports_and_gives_a_conductor_no_net() {
     blocks("\nWire(\"W1\", supply)\n").fails(
         "W1 is given a net: in a layout sheet a conductor names the two ports it joins",
         "cabinet.layout.star:4",
     );
-    let project = Project::new(&[
-        ("plant.star", PLANT),
-        ("types.star", TYPES),
+}
+
+/// Everything that says how a module is built is refused in its schematic,
+/// at the line, with the layout sheet it goes in; the refusal comes before
+/// anything else the line gets wrong, so it never steers back to the old way.
+#[test]
+fn a_schematic_states_nothing_of_how_it_is_built() {
+    for (statement, expected) in [
         (
-            "cabinet.star",
-            &format!("{BLOCKS}load(\"types.star\", \"Wire\")\nWire(\"W1\", x1.p1, x2.p1)\n"),
+            "Wire(\"W1\", x1.p1, colour = 1)",
+            "W1 is a conductor: it is stated in the layout sheet, cabinet.layout.star, between the ports it joins",
         ),
-    ]);
-    project.fails(
-        "W1 names the ports it joins, which a conductor does in a layout sheet, cabinet.layout.star",
-        "cabinet.star:13",
+        ("Pipe(\"L1\")", "L1 is a pipe: it is stated in the layout sheet, cabinet.layout.star"),
+        ("Pair(\"W2\")", "W2 is a cable: it is stated in the layout sheet, cabinet.layout.star"),
+        (
+            "FERRULE_075(supply, other)",
+            "FERRULE_075 is how an end is finished: it is stated in the layout sheet, cabinet.layout.star",
+        ),
+        ("Panel(1)", "Panel(...) says how the cabinet is built: it is stated in the layout sheet, cabinet.layout.star"),
+        ("Enclosure(1)", "Enclosure(...) says how the cabinet is built"),
+        ("Cabinet(name = 1, wiring = 2)", "Cabinet(...) says how the module is built"),
+        ("Harness()", "Harness(...) says how the module is built"),
+        ("Section(1, 2, 3)", "Section(...) says how the harness is built"),
+        ("Labels()", "Labels(...) says how the harness is built"),
+        ("aspect(\"wiring\", {})", "aspect \"wiring\" says how the module is built"),
+    ] {
+        let project = Project::new(&[
+            ("plant.star", PLANT),
+            ("types.star", TYPES),
+            (
+                "cabinet.star",
+                &format!(
+                    "{BLOCKS}load(\"types.star\", \"Wire\", \"Pipe\", \"Pair\", \"FERRULE_075\"); \
+                     load(\"@pf/layout.star\", \"Panel\", \"Enclosure\"); \
+                     load(\"@pf/harness.star\", \"Section\", \"Labels\")\n{statement}\n"
+                ),
+            ),
+        ]);
+        project.fails(expected, "cabinet.star:13");
+    }
+    // In the layout sheet, the kind's crate reads what it is given.
+    let error = blocks("aspect(\"assembly\", {\"kind\": \"rack\"})\n")
+        .build("plant.star")
+        .unwrap_err();
+    assert!(
+        error.diagnostic.message.contains("unknown variant `rack`"),
+        "{error}"
     );
 }
 
 /// A cabinet whose field arrives on two blocks, X1 first, and whose
-/// supply stays inside; the plant lands a wire of its own on the field.
+/// supply stays inside; the plant has a block of its own on the field.
 fn exposing(layout: &str) -> Project {
     Project::new(&[
         (
             "plant.star",
             r#""""A plant."""
-load("types.star", "Block", "Wire")
+load("types.star", "Block")
 Cab = Module("cabinet.star")
-w9 = Wire("W9")
-Block("X9", p1 = w9)
-Cab(name = "CAB-1", field = w9)
+field = Net()
+Block("X9", p1 = field)
+Cab(name = "CAB-1", field = field)
 "#,
         ),
         ("types.star", TYPES),
@@ -517,19 +553,13 @@ x3 = Block("X3", p = supply)
 
 #[test]
 fn a_conductor_from_outside_lands_on_the_port_its_assembly_exposes() {
-    // Its schematic passes the field into X1 first; what is exposed is X2.
+    // Its schematic passes the field into X1 first; what is exposed is X2,
+    // where a conductor the policy derives from outside lands.
     let design = exposing("expose(x2)\n").design();
     let cab = design.instance("plant/CAB-1").unwrap();
     assert_eq!(
         cab.aspects["pf.entries"],
         serde_json::json!({"field": "plant/CAB-1/X2:1"})
-    );
-    let w9 = (design.connections.iter())
-        .find(|c| c.id == "plant/connection:W9")
-        .unwrap();
-    assert_eq!(
-        (w9.a.port(), w9.b.port()),
-        (Some("plant/X9:1"), Some("plant/CAB-1/X2:1"))
     );
     // A port exposes itself.
     let design = exposing("expose(x1.p1)\n").design();

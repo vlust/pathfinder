@@ -5,7 +5,6 @@ use pf_ir::{diff, Design, End, InstanceKind};
 use serde_json::json;
 
 const VALVE: &str = include_str!("../../../tests/fixtures/parts/SolenoidValve.star");
-const WIRE: &str = include_str!("../../../tests/fixtures/parts/Wire.star");
 
 fn build(source: &str) -> Evaluation {
     evaluate_source("plant.star", source).unwrap_or_else(|error| panic!("{error}"))
@@ -64,7 +63,8 @@ fn valve_has_four_separate_ports_in_two_domains() {
 
 #[test]
 fn a_conductor_between_two_parts_is_a_connection_and_makes_no_component() {
-    let graph = evaluate_source("Wire.star", WIRE).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/parts");
+    let graph = evaluate(&fixtures.join("Wire.star")).unwrap();
     // The root and the two connectors; a conductor has no ports of its own.
     assert_eq!(graph.instances.len(), 3);
     assert_eq!(graph.ports.len(), 4);
@@ -79,7 +79,7 @@ fn a_conductor_between_two_parts_is_a_connection_and_makes_no_component() {
         one.attributes["gauge"],
         json!({"value": 0.5, "unit": "mm2"})
     );
-    // A port nobody joined to a net joins the net at the other end.
+    // The schematic put both ports on one net; the conductor is a span of it.
     assert_eq!(net_of(&graph, "Wire/X2:1"), net_of(&graph, "Wire/X1:1"));
     assert_eq!(one.net, net_of(&graph, "Wire/X1:1"));
     let nodes = graph.nodes().unwrap();
@@ -436,9 +436,10 @@ aspect("acme.log", {"second": 2}, append = True)
     );
     // An aspect the crate that owns it cannot read is refused when the
     // design is finished, by that crate and not by the kernel.
+    // How a module is built is its layout sheet's to state.
     fails(
         "aspect('assembly', {'kind': 'rack'})",
-        "unknown variant `rack`",
+        "aspect \"assembly\" says how the module is built: it is stated in its layout sheet, plant.layout.star",
     );
     fails(
         "Component('X', aspects = {'assembly': {'kind': 'board'}})",
@@ -553,7 +554,7 @@ fn invalid_declarations_fail_instead_of_silently_disappearing() {
         ("Component('X', ports = {'a:b': None})", "port name"),
         (
             "Component('X', ports = {'a': 'net'})",
-            "expected a net, a port, a conductor, a conductor end or a termination; got string",
+            "X port a: expected a net or a port; got string",
         ),
         (
             "Component('X', attributes = [1])",

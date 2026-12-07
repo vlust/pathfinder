@@ -1,28 +1,31 @@
-"""Terminations: how a conductor's end is finished, said where the end is
-passed into a port.
+"""Terminations: how a conductor's end is finished, stated in a layout
+sheet on the port the end lands on.
 
-A termination is a type the library defines once and a sheet applies by
-calling it with the end it goes on. It is an attribute of that end at the
-port it is passed to, not a component: nothing else can connect to a
-ferrule, and a termination adds no instance, port or net. A splice, which
-something can connect to, stays a part with a port.
+A termination is a type the library defines once and a layout sheet applies
+by calling it with the port it is on. It is an attribute of the end that
+lands there, not a component: nothing else can connect to a ferrule, and a
+termination adds no instance, port or net. A splice, which something can
+connect to, stays a part with a port.
 
     load("@hardware/ferrules.star", "FERRULE_075", "TWIN_FERRULE_05")
 
-    x2 = MSTB4("X2", back1 = FERRULE_075(w2.a1))
-    k1 = EK1100("K1", us_p = TWIN_FERRULE_05(w1, w2))
-    x1 = TopJobS("X1", p1 = Bare(w1.b1))
+    Wire("W2", FERRULE_075(x2.back1), k1.in1)
+    us = TWIN_FERRULE_05(k1.us_p)
+    Wire("W3", us, x1.p2)
+    Wire("W4", us, x3.p2)
+    Wire("W5", Bare(x1.p1), k2.in1)
 
-Most ends need none: a conductor passed alone gets what its port's type
-states, the connector's own contact or the first of the forms the port takes,
-`Form(FERRULES, ...)`. A sheet states a termination where the port cannot
-know it, or to choose differently, and the port refuses one it does not take.
+Most ends need none: a conductor that names a port alone gets what the
+port's type states, the connector's own contact or the first of the forms
+the port takes, `Form(FERRULES, ...)`. A layout sheet states a termination
+where the port cannot know it, or to choose differently, and the port
+refuses one it does not take.
 
-A termination is one net, as every value passed into a port is: the ends it
-goes on are made one net, and two conductors on two different nets a sheet
-stated are an error. Applied to a net instead of ends, `back1 =
-FERRULE_05(valve.out)`, it puts the port on the net and says that whatever
-conductor a crate derives to the port ends in it.
+Given as a conductor's end, a termination finishes that end; a twin ferrule
+is given as the end of each conductor it takes. Stated on its own,
+`FERRULE_05(x2.back1)`, it says that whatever conductor a crate derives to
+the port ends in it. On a lead's free end, `FERRULE_05(w1.b)`, it finishes
+the lead where it is built.
 
 Every type below is `Termination(form, ...)` with its form filled in:
 `bare`, `ferrule`, `twin-ferrule`, `crimp`, `lug`. A landing names these
@@ -47,7 +50,7 @@ def Ferrule(size, length, **part):
 
     ```python
     FERRULE_05 = Ferrule(size = mm2(0.5), length = mm(8), standard = "DIN 46228-4")
-    x2 = MSTB4("X2", back1 = FERRULE_05(w2.a1))
+    Wire("W2", FERRULE_05(x2.back1), k1.in1)
     ```
     """
     _size(size, "a ferrule's size")
@@ -55,8 +58,8 @@ def Ferrule(size, length, **part):
         gauge = size, length = length, spec = "%s %s" % (size.value, size.unit), **part)])
 
 def TwinFerrule(size, length, **part):
-    """A twin ferrule type: two ends of one size in one sleeve. It is applied
-    to two ends, `TWIN_FERRULE_05(w1, w2)`, which are then one net.
+    """A twin ferrule type: two ends of one size in one sleeve. It is stated
+    on the port they land on, and given as the end of each conductor.
 
     Args:
       size: the cross-section of each of the two conductors, `mm2(0.5)`.
@@ -67,7 +70,9 @@ def TwinFerrule(size, length, **part):
 
     ```python
     TWIN_FERRULE_05 = TwinFerrule(size = mm2(0.5), length = mm(8))
-    k1 = EK1100("K1", us_p = TWIN_FERRULE_05(w1, w2))
+    us = TWIN_FERRULE_05(k1.us_p)
+    Wire("W1", us, x1.p2)
+    Wire("W2", us, x3.p2)
     ```
     """
     _size(size, "a twin ferrule's size")
@@ -87,7 +92,7 @@ def Crimp(*parts, gauge = []):
 
     ```python
     CONTACT_M8 = Crimp(Part(kind = "contact", mpn = "1-1"), gauge = [(awg(26), awg(22))])
-    x1 = Housing("X1", c1 = CONTACT_M8(w1.a1))
+    Wire("W1", CONTACT_M8(x1.c1), k1.in1)
     ```
     """
     return Termination("crimp", parts = list(parts), gauge = gauge)
@@ -104,12 +109,12 @@ def Lug(part, gauge = []):
 
     ```python
     RING_LUG_M5 = Lug(Part(kind = "ring-lug", spec = "M5"), gauge = [(mm2(0.1), mm2(0.5))])
-    stud = EarthStud("PE1", PE = RING_LUG_M5(w1.aS))
+    Wire("W-PE", RING_LUG_M5(stud.PE), x1.pe)
     ```
     """
     return Termination("lug", parts = [part], gauge = gauge)
 
 """Nothing on the end, on purpose: stripped and landed as it is, as a solid
-conductor goes into a push-in clamp. `Bare(w1.a1)`.
+conductor goes into a push-in clamp. `Bare(x1.p1)`.
 """
 Bare = Termination("bare", doc = "Nothing on the end, on purpose: stripped and landed as it is.")

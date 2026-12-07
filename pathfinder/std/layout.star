@@ -199,6 +199,7 @@ def Enclosure(part, door = None, back = None, left = None, right = None, top = N
     Enclosure(C_S6_A_600X600X210, door = Face(Row(s1, h1)), bottom = Face(Row(x10, x11)))
     ```
     """
+    layout_only("Enclosure(...) says how the cabinet is built")
     if type(part) != "dict" or "kind" not in part:
         fail("Enclosure takes the enclosure's part from a library, such as C_S6_A_600X600X210")
     faces = {}
@@ -267,6 +268,7 @@ def Panel(*items, plate = None):
         plate = (mm(400), mm(520)))
     ```
     """
+    layout_only("Panel(...) says how the cabinet is built")
     rails = []
     subjects = []
     for item in items:

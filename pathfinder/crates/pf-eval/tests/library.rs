@@ -22,6 +22,39 @@ fn fails(source: &str, expected: &str) -> String {
     error.diagnostic.at
 }
 
+static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A plant of two sheets: `schematic`, and its layout sheet `layout`,
+/// which is in the schematic's scope.
+fn sheets(schematic: &str, layout: &str) -> Result<Evaluation, pf_eval::EvalError> {
+    // Under the workspace, where the libraries `@hardware` names are found.
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "pf-library-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("plant.star"), schematic).unwrap();
+    std::fs::write(root.join("plant.layout.star"), layout).unwrap();
+    let built = evaluate(&root.join("plant.star"));
+    std::fs::remove_dir_all(&root).unwrap();
+    built
+}
+
+fn built(schematic: &str, layout: &str) -> Evaluation {
+    sheets(schematic, layout).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The error the layout sheet stops at, checked to say `expected`; where.
+fn layout_fails(schematic: &str, layout: &str, expected: &str) -> String {
+    let error = sheets(schematic, layout).unwrap_err();
+    assert!(
+        error.diagnostic.message.contains(expected),
+        "expected {expected:?} in: {error}"
+    );
+    error.diagnostic.at
+}
+
 fn net_of<'a>(design: &'a Design, port: &str) -> &'a str {
     &design.ports.iter().find(|p| p.id == port).unwrap().net
 }
@@ -376,15 +409,19 @@ def Open(name, ports, **given):
 "#;
 
 #[test]
-fn a_cable_is_given_a_net_for_a_conductor_as_a_single_conductor_is() {
+fn a_generic_cable_is_a_cable_type_whose_ends_name_the_ports_they_land_on() {
     // A generic cable is a cable type too: numbered and coloured by its
     // library, never by the sheet.
-    let graph = build(&format!(
-        "{FIELD}\nload(\"@hardware/cables.star\", \"din_cable\")\nCable3 = din_cable(3)\n\
-         w1 = Cable3(\"W1\", c1 = back.loop_p, c2 = back.loop_n, length = mm(1800), tag = \"W-1\")\n\
-         Open(\"B1\", ports = {{\"1\": w1.a1, \"2\": w1.a2, \"3\": w1.a3}})\n\
-         f1 = Open(\"F1\", ports = {{\"1\": w1.b1, \"2\": w1.b2, \"3\": w1.b3}})"
-    ))
+    let schematic = format!(
+        "{FIELD}\nleft = Open(\"B1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n, \"3\": back.rtd_p}})\n\
+         right = Open(\"F1\", ports = {{\"1\": back.loop_p, \"2\": back.loop_n, \"3\": back.rtd_p}})\n"
+    );
+    let graph = built(
+        &schematic,
+        "load(\"@hardware/cables.star\", \"din_cable\")\nCable3 = din_cable(3)\n\
+         Cable3(\"W1\", length = mm(1800), tag = \"W-1\", a1 = left[\"1\"], a2 = left[\"2\"], a3 = left[\"3\"],\n\
+             b1 = right[\"1\"], b2 = right[\"2\"], b3 = right[\"3\"])\n",
+    )
     .design;
     let cable = graph.instance("plant/W1").unwrap();
     assert_eq!(cable.kind, pf_ir::InstanceKind::Component);
@@ -393,53 +430,44 @@ fn a_cable_is_given_a_net_for_a_conductor_as_a_single_conductor_is() {
     assert_eq!(cable.attributes["tag"], "W-1");
     assert_eq!(cable.aspects["part"]["kind"], "cable");
     assert_eq!(cable.aspects["part"]["colour_scheme"], "DIN 47100");
-    // Given a net, a conductor is a span of it: end a on side A, end b on B.
+    // Each conductor is a span of the net its ports are on: end a on side
+    // A, end b on B.
     let two = connection(&graph, "plant/connection:W1.2");
     assert_eq!(two.designator.as_deref(), Some("W1/2"));
     assert_eq!(two.attributes["colour"], "BN");
     assert_eq!(two.net, "plant/net:back.loop_n");
     assert_eq!(two.a.port(), Some("plant/B1:2"));
     assert_eq!(two.b.port(), Some("plant/F1:2"));
-    // Given none, it makes its own, named after it.
-    let three = connection(&graph, "plant/connection:W1.3");
-    assert_eq!(three.net, "plant/net:W1.3");
 
-    for (call, expected) in [
-        (
-            "load(\"@hardware/cables.star\", \"TwoCore05\")\nTwoCore05(\"W\", length = mm(1), c3 = back.loop_p)",
-            "unknown parameter c3; expected length, tag, a1, a2, b1, b2, c1, c2",
-        ),
-        (
-            "load(\"@hardware/cables.star\", \"TwoCore05\")\nTwoCore05(\"W\", length = mm(1), c1 = 3)",
-            "c1 is the net conductor 1 is a span of; it is given int",
-        ),
-    ] {
-        fails(&format!("{FIELD}\n{call}"), expected);
-    }
+    layout_fails(
+        &schematic,
+        "load(\"@hardware/cables.star\", \"TwoCore05\")\nTwoCore05(\"W\", length = mm(1), c1 = left[\"1\"])",
+        "unknown parameter c1; expected length, tag, a1, a2, b1, b2",
+    );
 }
-
 #[test]
 fn a_cables_side_gives_a_conductors_end_by_the_name_its_cable_type_states() {
     // A sheet that has a conductor's name from its configuration takes the
-    // end from the side, `w1.a[number]`; one that knows it writes `w1.a1`.
-    let head = format!(
-        "{FIELD}\nload(\"@hardware/cables.star\", \"din_cable\")\n\
-         w1 = din_cable(3)(\"W1\", length = mm(1800))\n\
-         MAP = {{\"loop_p\": \"2\", \"loop_n\": \"1\", \"rtd_p\": \"3\"}}"
-    );
-    let graph = build(&format!(
-        "{head}\n\
-         def ensure(ok, what):\n    if not ok:\n        fail(what)\n\
-         ensure(w1.a[\"2\"] == w1.a2, \"by name\")\n\
-         ensure(len(w1.b) == 3, \"len\")\n\
-         ensure(\"3\" in w1.a and not (\"S\" in w1.a), \"in\")\n\
-         Open(\"B1\", ports = {{\"1\": w1.a[MAP[\"loop_p\"]], \"2\": w1.a[MAP[\"loop_n\"]], \"3\": w1.a3}})\n\
-         Open(\"F1\", ports = {{\"1\": w1.b[MAP[\"loop_p\"]], \"2\": w1.b1, \"3\": w1.b[\"3\"]}})"
-    ))
+    // end from the side, `w1.b[number]`; one that knows it writes `w1.b1`.
+    let schematic = format!("{FIELD}\nx = Open(\"X\", ports = {{\"1\": face.loop_p, \"2\": face.loop_n, \"3\": face.rtd_p}})\n");
+    let head = "load(\"@hardware/cables.star\", \"din_cable\")\n\
+         load(\"@pf/terminations.star\", \"Bare\")\n\
+         w1 = din_cable(3)(\"W1\", length = mm(1800), a1 = x[\"1\"], a2 = x[\"2\"], a3 = x[\"3\"])\n\
+         MAP = {\"loop_p\": \"2\", \"loop_n\": \"1\", \"rtd_p\": \"3\"}\n";
+    let graph = built(
+        &schematic,
+        &format!(
+            "{head}\
+             def ensure(ok, what):\n    if not ok:\n        fail(what)\n\
+             ensure(w1.a[\"2\"] == w1.a2, \"by name\")\n\
+             ensure(len(w1.b) == 3, \"len\")\n\
+             ensure(\"3\" in w1.a and not (\"S\" in w1.a), \"in\")\n\
+             Bare(w1.b[MAP[\"loop_p\"]])\n"
+        ),
+    )
     .design;
     let two = connection(&graph, "plant/connection:W1.2");
-    assert_eq!(two.a.port(), Some("plant/B1:1"));
-    assert_eq!(two.b.port(), Some("plant/F1:1"));
+    assert_eq!(two.aspects["terminations"]["b"]["form"], "bare");
 
     // A name the cable type does not have stops at its line, listing the
     // names it has.
@@ -453,13 +481,12 @@ fn a_cables_side_gives_a_conductors_end_by_the_name_its_cable_type_states() {
             "W1.b[2]: a conductor is named by a string, as its cable type states it; its conductors are 1, 2, 3",
         ),
     ] {
-        let source = format!("{head}\n{call}");
-        let at = fails(&source, expected);
-        let line = source.lines().count();
-        assert!(at.contains(&format!("plant.star:{line}:")), "{call}: {at}");
+        let layout = format!("{head}{call}\n");
+        let at = layout_fails(&schematic, &layout, expected);
+        let line = layout.lines().count();
+        assert!(at.contains(&format!("plant.layout.star:{line}:")), "{call}: {at}");
     }
 }
-
 #[test]
 fn a_connector_is_one_component_with_a_net_per_contact_and_mates_by_wiring() {
     let graph = build(&format!(
@@ -541,11 +568,15 @@ def Open(name, ports, **given):
 
 #[test]
 fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
-    let graph = build(&format!(
-        "{CABLES}\nw = Pair(\"W1\", length = mm(2500))\n\
-         x = Open(\"X\", ports = {{\"1\": w.a1, \"2\": w.b2, \"pe\": w.aS}})\n\
-         y = Open(\"Y\", ports = {{\"far\": w.b1, \"screen\": w.bS}})"
-    ))
+    let schematic = format!(
+        "{CABLES}\nfar = Net(\"far\")\nscreen = Net(\"screen\")\n\
+         x = Open(\"X\", ports = {{\"1\": far, \"2\": None, \"pe\": screen}})\n\
+         y = Open(\"Y\", ports = {{\"far\": far, \"screen\": screen}})"
+    );
+    let graph = built(
+        &schematic,
+        "w = Pair(\"W1\", length = mm(2500), a1 = x[\"1\"], b1 = y.far, b2 = x[\"2\"], aS = x.pe, bS = y.screen)\n",
+    )
     .design;
     let cable = graph.instance("plant/W1").unwrap();
     assert_eq!(cable.aspects["part"]["type"], "test.Pair");
@@ -558,8 +589,8 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
         cable.aspects["presentation"]["purpose"],
         "2 conductors, screened, PVC jacket"
     );
-    // One connection per conductor passed anywhere; the drain is no
-    // connection of its own: it is landed as its screen.
+    // One connection per conductor that lands; the drain is no connection
+    // of its own: it is landed as its screen.
     let names: Vec<_> = graph.connections.iter().map(|c| c.name()).collect();
     assert_eq!(names, ["W1.1", "W1.2", "W1.S"]);
     let two = connection(&graph, "plant/connection:W1.2");
@@ -569,7 +600,7 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
         json!({"value": 1.2, "unit": "mm"})
     );
     assert_eq!(two.attributes["gauge"], json!({"value": 24, "unit": "AWG"}));
-    // End A of conductor 2 was passed nowhere: a free end.
+    // End A of conductor 2 lands nowhere: a free end.
     assert_eq!(two.a, pf_ir::End::Free);
     assert_eq!(two.b.port(), Some("plant/X:2"));
     let screen = connection(&graph, "plant/connection:W1.S");
@@ -578,8 +609,7 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
         screen.attributes["gauge"],
         json!({"value": 24, "unit": "AWG"})
     );
-    // Given no net, the screen makes its own.
-    assert_eq!(screen.net, "plant/net:W1.S");
+    assert_eq!(screen.net, "plant/net:screen");
     assert_eq!(
         node_of(&graph, "plant/X:pe"),
         ["plant/X:pe", "plant/Y:screen"]
@@ -587,24 +617,27 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
     // The pairs are insulated from each other.
     assert_eq!(node_of(&graph, "plant/X:1"), ["plant/X:1", "plant/Y:far"]);
 
-    // A conductor neither of whose ends is passed is a spare: no
-    // connection.
-    let graph = build(&format!(
-        "{CABLES}\nw = Pair(\"W1\", length = mm(10))\nx = Open(\"X\", ports = {{\"1\": w.a1}})"
-    ));
+    // A conductor neither of whose ends lands is a spare: no connection.
+    let graph = built(
+        &schematic,
+        "w = Pair(\"W1\", length = mm(10), a1 = x[\"1\"])\n",
+    );
     let names: Vec<_> = graph.connections.iter().map(|c| c.name()).collect();
     assert_eq!(names, ["W1.1"]);
 
     for (call, expected) in [
-        ("Pair(\"W\", length = mm(0))", "length must be positive mm, or left out for the harness to derive"),
         (
-            "Open(\"Z\", ports = {\"1\": Pair(\"W\", length = mm(1)).aD})",
+            "Pair(\"W\", length = mm(0))",
+            "length must be positive mm, or left out for the harness to derive",
+        ),
+        (
+            "NotConnected(Pair(\"W\", length = mm(1)).aD)",
             "has no attribute `aD`",
         ),
-        (
-            "w = Pair(\"W\", length = mm(1))\nOpen(\"Z\", ports = {\"1\": w.a1, \"2\": w.a1})",
-            "W/1 end a is passed twice; it is already at plant/Z:1",
-        ),
+    ] {
+        layout_fails(&schematic, call, expected);
+    }
+    for (call, expected) in [
         ("CableType(\"T\", conductors = {})", "a cable needs at least one conductor"),
         ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1))}, pairs = {\"P\": [\"1\", \"1\"]})", "two distinct conductors"),
         ("CableType(\"T\", conductors = {\"1\": Conductor(\"RD\", mm2(1)), \"2\": Conductor(\"BK\", mm2(1))}, screens = {\"S\": {\"encloses\": [\"9\"], \"layers\": [\"foil\"]}})", "must identify the conductors it encloses"),
@@ -617,13 +650,15 @@ fn a_cable_product_is_a_part_and_its_screen_lands_by_its_drain() {
         fails(&format!("{CABLES}\n{call}"), expected);
     }
 }
-
 #[test]
 fn a_single_conductor_is_one_connection_and_no_part() {
-    let graph = build(&format!(
-        "{CABLES}\nw = Wire(\"W5\", length = mm(900), tag = \"5\")\nw6 = Wire(\"W6\", length = mm(100))\n\
-         x = Open(\"X\", ports = {{\"1\": w, \"2\": w, \"pe\": w6}})"
-    ));
+    let schematic = format!(
+        "{CABLES}\nn = Net(\"n\")\nx = Open(\"X\", ports = {{\"1\": n, \"2\": n, \"pe\": None}})"
+    );
+    let graph = built(
+        &schematic,
+        "w = Wire(\"W5\", x[\"1\"], x[\"2\"], length = mm(900), tag = \"5\")\nw6 = Wire(\"W6\", x.pe, length = mm(100))\n",
+    );
     assert!(graph.instance("plant/W5").is_none());
     let wire = connection(&graph, "plant/connection:W5");
     assert_eq!(wire.ty.as_deref(), Some("test.Wire"));
@@ -639,20 +674,21 @@ fn a_single_conductor_is_one_connection_and_no_part() {
         connection(&graph, "plant/connection:W6").b,
         pf_ir::End::Free
     );
-    fails(
-        &format!("{CABLES}\nWire(\"W\", length = mm(1), colour = \"BK\")"),
+    layout_fails(
+        &schematic,
+        "Wire(\"W\", x.pe, length = mm(1), colour = \"BK\")",
         "extra named parameter",
     );
     fails(&format!("{CABLES}\nCableType(\"T\", conductors = {{\"1\": Conductor(\"RD\", mm2(1))}}, parameters = {{\"x\": \"A.1\"}})"), "Found `parameters` extra named parameter");
 }
-
 #[test]
 fn a_module_states_requirements_and_nobody_passes_one_unchecked() {
-    let graph = build(&format!(
-        "{CABLES}\nw = Wire(\"W1\", length = mm(10))\nx = Open(\"X\", ports = {{\"1\": w, \"2\": None}})\n\
+    let graph = built(
+        &format!("{CABLES}\nx = Open(\"X\", ports = {{\"1\": None, \"2\": None}})\n"),
+        "w = Wire(\"W1\", x[\"1\"], length = mm(10))\n\
          require(\"max-length\", at = [w, [x]], limit = mm(5000))\nrequire(\"isolated\", at = [x[\"1\"], x[\"2\"].net])\n\
-         require(\"voltage-drop\", at = w, max_percent = 3)"
-    ));
+         require(\"voltage-drop\", at = w, max_percent = 3)\n",
+    );
     let stated: Requirements = aspect(graph.instance("plant").unwrap(), "requirements")
         .unwrap()
         .unwrap();
@@ -685,7 +721,6 @@ fn a_module_states_requirements_and_nobody_passes_one_unchecked() {
         fails(&format!("{CABLES}\n{call}"), expected);
     }
 }
-
 #[test]
 fn the_mating_helpers_write_the_aspect_and_drop_what_the_contact_net_already_says() {
     let graph = build(
@@ -1119,8 +1154,7 @@ fn a_connector_for_a_count_is_the_one_for_pins_one_to_n_written_out() {
 #[test]
 fn a_field_device_takes_its_circuit_in_one_argument() {
     let head = "load(\"@hardware/process.star\", \"NormallyClosedSolenoid\", \"PressureTransmitter\")\n\
-                load(\"@hardware/interfaces.star\", \"DigitalOut24V\", \"Loop420\", \"DigitalIn24V\")\n\
-                load(\"@hardware/cables.star\", \"TwoCore05\")\n";
+                load(\"@hardware/interfaces.star\", \"DigitalOut24V\", \"Loop420\", \"DigitalIn24V\")\n";
     // The circuit itself: each field lands on its pin.
     let design = build(&format!(
         "{head}fill = DigitalOut24V(\"fill\")\nNormallyClosedSolenoid(\"FV-1\", coil = fill)\n\
@@ -1135,16 +1169,6 @@ fn a_field_device_takes_its_circuit_in_one_argument() {
         net_of(&design, "plant/FV-1:A2"),
         net_of(&design, "plant/K:r")
     );
-    // An instance whose fields are ends: each end lands on its pin.
-    let design = build(&format!(
-        "{head}w = TwoCore05(\"W103\", length = mm(2000))\n\
-         NormallyClosedSolenoid(\"FV-1\", coil = DigitalOut24V(out = w.a1, ret = w.a2))\n\
-         load(\"@hardware/electrical.star\", \"SpringTerminal\")\n\
-         SpringTerminal(\"X1\", a = w.b1)\nSpringTerminal(\"X2\", a = w.b2)"
-    ))
-    .design;
-    let w1 = connection(&design, "plant/connection:W103.1");
-    assert_eq!(w1.a.port(), Some("plant/FV-1:A1"));
     let record = &design.types["hardware.NormallyClosedSolenoid"];
     assert_eq!(
         record["circuits"]["coil"]["fields"],
@@ -1160,7 +1184,7 @@ fn a_field_device_takes_its_circuit_in_one_argument() {
         ),
         "coil takes one DigitalOut24V, fields out, ret; it is given an instance of another interface with fields feed, sig",
     );
-    assert!(at.starts_with("plant.star:5:"), "{at}");
+    assert!(at.starts_with("plant.star:4:"), "{at}");
     // A net is not a circuit; a pin given twice is refused.
     fails(
         &format!("{head}NormallyClosedSolenoid(\"FV-1\", coil = Net(\"x\"))"),

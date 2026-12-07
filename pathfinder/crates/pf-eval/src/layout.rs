@@ -574,9 +574,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        if reading().is_none() {
-            bail!("land is stated in a layout sheet: where a lead lands is how the assemblies are built");
-        }
+        store.layout_only(|layout| {
+            format!("land is stated in a layout sheet, {layout}: where a lead lands is how the assemblies are built")
+        })?;
         unreached(lead)?;
         let (id, which) = if let Some(end) = lead.downcast_ref::<EndValue>() {
             (end.id.clone(), Some(end.end))
@@ -622,13 +622,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<NoneType> {
         let store = globals::store(eval)?;
         store.require_instance()?;
-        if reading().is_none() {
-            let layout = (store.contexts.borrow().last())
-                .and_then(|c| layout_sheet_of(&c.path))
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .unwrap_or_else(|| "its layout sheet".into());
-            bail!("expose is stated in a layout sheet, {layout}: what of an assembly the outside reaches is how it is built");
-        }
+        store.layout_only(|layout| {
+            format!("expose is stated in a layout sheet, {layout}: what of an assembly the outside reaches is how it is built")
+        })?;
         let at = globals::sheet_line(eval);
         let items = (items.items.into_iter())
             .map(exposed)

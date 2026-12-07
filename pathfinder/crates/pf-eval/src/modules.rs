@@ -1,10 +1,6 @@
 use crate::{
-    absolute,
-    build::To,
-    globals,
-    interfaces::{
-        Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
-    },
+    absolute, globals,
+    interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
     values::{CableValue, ComponentValue, ConductorValue, PortValue},
     EvalError, Store,
 };
@@ -294,25 +290,12 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                 }
             }
             let name = name.ok_or_else(|| anyhow!("a module instance needs a name"))?;
-            // Where an end handed to it lands: inside the child.
-            let child = format!("{}/{name}", store.state.borrow().build.current().path);
             for (key, value) in named {
                 if key.as_str() == "name" {
                     continue;
                 }
-                globals::no_list_of_ends(value, &format!("parameter {key}"))?;
-                if let Some(items) = globals::leads(value) {
-                    // A parameter takes what a port takes: a conductor's end
-                    // arriving is one net to the child, which lands it on
-                    // its port on that net.
-                    let net = globals::hand_on(&items, &format!("parameter {key}"), &child, eval)?;
-                    params.insert(key.as_str().to_owned(), Argument::Io(IoValue::Net(net)));
-                } else {
-                    // An interface instance given ends hands them on too.
-                    let captured =
-                        Argument::capture(value, &store.globals, 0)?.hand_on(&child, eval)?;
-                    params.insert(key.as_str().to_owned(), captured);
-                }
+                let captured = Argument::capture(value, &store.globals, 0)?;
+                params.insert(key.as_str().to_owned(), captured);
             }
             let at = globals::location(eval);
             let source = fs::read_to_string(&self.path)
@@ -595,11 +578,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
 
     /// Declare a connection of this module: what it shows the outside.
     ///
-    /// It takes a type, or what leaves the module on a net from outside: a
-    /// conductor's end, a termination on one, or an interface instance whose
-    /// fields are those, one lead per field, `jb = io(Field(rtd1_p =
-    /// Bare(w1.b1), ...))`. Each end leaves at its field, on the net the
-    /// parent supplies for it.
+    /// It takes a type: `Net`, `Line`, an interface or an array of one. What
+    /// of the module the outside lands on is said in its layout sheet, with
+    /// `expose(...)`.
     ///
     /// Each field is a net. The caller passes it, and the field is that net,
     /// checked against the declared type. An io the caller does not pass
@@ -634,38 +615,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })?;
         let (name, ty, at) = declared("io", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
-        // A conductor's end, or a termination on one: the end leaves this
-        // module at this io, on the net the parent supplies for it.
-        globals::no_list_of_ends(ty, &format!("io {name}"))?;
-        let lead = globals::leads(ty);
-        // An interface whose fields are ends: each field a lead, leaving at
-        // that field on the net the parent supplies for it.
-        let leads_of: Vec<(String, Vec<crate::build::Item>)> = ty
-            .downcast_ref::<BundleValue>()
-            .map(|bundle| {
-                let mut out = vec![];
-                IoValue::Bundle(bundle.clone()).leads(&name, &mut out);
-                out
-            })
-            .unwrap_or_default();
-        let ty = match &lead {
-            None if !leads_of.is_empty() => {
-                let bundle = ty.downcast_ref::<BundleValue>().expect("found above");
-                TypeSpec::Interface(Box::new(bundle.spec.clone()))
-            }
-            Some(items) => {
-                let domain = (store.state.borrow_mut().build)
-                    .unite_items(items, &format!("io {name}"))?
-                    .domain;
-                TypeSpec::Net(domain, None)
-            }
-            None => TypeSpec::from_value(ty, &store.globals).map_err(|_| {
-                anyhow!(
-                    "io takes a type (Net, Line, an interface or an array), a conductor's end, or a termination on one; got {}",
-                    ty.get_type()
-                )
-            })?,
-        };
+        let ty = TypeSpec::from_value(ty, &store.globals).map_err(|_| {
+            anyhow!(
+                "io takes a type: Net, Line, an interface or an array; got {}",
+                ty.get_type()
+            )
+        })?;
         ensure!(ty.is_io(), "io requires Net, Line, interface, or array");
         let value = if let Some(value) = &supplied {
             let value = IoValue::from_value(value.alloc(eval.heap(), &store.globals))?;
@@ -705,12 +660,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let label = ty.label(store);
             let order: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
             let mut state = store.state.borrow_mut();
-            // A net the caller holds may since have been joined to another.
-            let fields: Vec<(String, String)> = (fields.into_iter())
-                .map(|(field, net)| (field, state.build.resolve(&net.id)))
-                .collect();
             let instance = state.build.current_mut();
             for (field, net) in fields {
+                let net = net.id;
                 // Each io field is a door to a net of its own outside: what
                 // leaves at one side lands on that net's ports, so two
                 // fields on one net would leave nowhere to tell them apart.
@@ -740,14 +692,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             if optional {
                 declared[&name]["optional"] = true.into();
             }
-        }
-        if let Some(items) = &lead {
-            let line = globals::sheet_line(eval);
-            (store.state.borrow_mut().build).place(items, &To::Io(name.clone()), &line)?;
-        }
-        for (field, items) in &leads_of {
-            let line = globals::sheet_line(eval);
-            (store.state.borrow_mut().build).place(items, &To::Io(field.clone()), &line)?;
         }
         store
             .contexts

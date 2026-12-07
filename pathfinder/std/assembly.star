@@ -45,6 +45,7 @@ def Board(layers = None):
     Board(layers = 4)
     ```
     """
+    layout_only("Board(...) says how the module is built")
     if layers != None and layers not in [2, 4, 6, 8, 10]:
         fail("a board has 2, 4, 6, 8 or 10 copper layers; got %r" % (layers,))
     _assembly("board", {"layers": layers} if layers != None else {})
@@ -67,6 +68,7 @@ def Cabinet(**attrs):
     Cabinet(name = "CAB-1", wiring = ControlWiring, layout = ControlLayout)
     ```
     """
+    layout_only("Cabinet(...) says how the module is built")
     _assembly("cabinet", attrs)
 
 def Harness(**attrs):
@@ -86,6 +88,7 @@ def Harness(**attrs):
     Harness(name = "W-FIELD-1")
     ```
     """
+    layout_only("Harness(...) says how the module is built")
     _assembly("harness", attrs)
 
 def RailUnit(*parts, **attrs):
@@ -113,6 +116,7 @@ def RailUnit(*parts, **attrs):
     RailUnit(q1, k1, x1)
     ```
     """
+    layout_only("RailUnit(...) says how the module is built")
     found = []
     for part in parts:
         for one in (part if type(part) in ["list", "tuple"] else [part]):
@@ -138,6 +142,7 @@ def Skid(**attrs):
     Skid(name = "FRAME-1")
     ```
     """
+    layout_only("Skid(...) says how the module is built")
     _assembly("skid", attrs)
 
 def System(**attrs):
@@ -158,6 +163,7 @@ def System(**attrs):
     System(name = "STAND-1")
     ```
     """
+    layout_only("System(...) says how the module is built")
     _assembly("system", attrs)
 
 """The drawing a module opens on: its overview, its electrical schematic

@@ -20,10 +20,8 @@ use starlark::{
 };
 
 use crate::{
-    build::Item,
     globals,
-    terminations::TerminationValue,
-    values::{ConductorValue, EndValue, NetType, NetValue, PortValue},
+    values::{NetType, NetValue, PortValue},
     Store,
 };
 
@@ -49,71 +47,6 @@ pub(crate) enum IoValue {
     Net(NetValue),
     Bundle(BundleValue),
     Array(Vec<IoValue>),
-    /// An interface field given a conductor, an end or a termination: the
-    /// net it is, and the values themselves, which reading the field gives
-    /// back. Passed to a module, each end is handed on.
-    Lead {
-        net: NetValue,
-        values: Vec<Lead>,
-        list: bool,
-    },
-}
-
-/// One value an interface field was given that carries an end.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Lead {
-    Net(NetValue),
-    Conductor(ConductorValue),
-    End(EndValue),
-    Termination(TerminationValue),
-}
-
-impl Lead {
-    pub fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
-        match self {
-            Self::Net(v) => heap.alloc(v.clone()),
-            Self::Conductor(v) => heap.alloc(v.clone()),
-            Self::End(v) => heap.alloc(v.clone()),
-            Self::Termination(v) => heap.alloc(v.clone()),
-        }
-    }
-
-    fn from_value(value: Value) -> Option<Self> {
-        if let Some(v) = value.downcast_ref::<ConductorValue>() {
-            return Some(Self::Conductor(v.clone()));
-        }
-        if let Some(v) = value.downcast_ref::<EndValue>() {
-            return Some(Self::End(v.clone()));
-        }
-        if let Some(v) = value.downcast_ref::<TerminationValue>() {
-            return Some(Self::Termination(v.clone()));
-        }
-        globals::net_value(value).ok().map(Self::Net)
-    }
-
-    /// What it carries, as the evaluator places it.
-    pub fn item(&self) -> Item {
-        match self {
-            Self::Net(v) => Item::Net(v.id.clone()),
-            Self::Conductor(v) => Item::Conductor(v.id.clone()),
-            Self::End(v) => Item::End(v.id.clone(), v.end),
-            Self::Termination(v) => Item::Termination(Box::new(v.applied.clone())),
-        }
-    }
-
-    /// A value, or a list of them, that carries an end: the values, and
-    /// whether they were a list. None for anything else.
-    pub fn values(value: Value) -> Option<(Vec<Self>, bool)> {
-        let (values, list) = (vec![value], false);
-        let leads: Vec<Self> = values
-            .into_iter()
-            .map(Self::from_value)
-            .collect::<Option<_>>()?;
-        leads
-            .iter()
-            .any(|l| l.item().leads())
-            .then_some((leads, list))
-    }
 }
 
 impl IoValue {
@@ -124,58 +57,7 @@ impl IoValue {
             Self::Array(values) => {
                 heap.alloc(values.iter().map(|v| v.alloc(heap)).collect::<Vec<_>>())
             }
-            Self::Lead { values, list, .. } => match (&values[..], list) {
-                ([one], false) => one.alloc(heap),
-                _ => heap.alloc(values.iter().map(|v| v.alloc(heap)).collect::<Vec<_>>()),
-            },
         }
-    }
-
-    /// Every field that carries ends, by its field path under `name`, with
-    /// what it carries: the leads of an io that is an interface of ends.
-    pub fn leads(&self, name: &str, out: &mut Vec<(String, Vec<Item>)>) {
-        match self {
-            Self::Net(_) => {}
-            Self::Lead { values, .. } => {
-                out.push((name.to_owned(), values.iter().map(Lead::item).collect()))
-            }
-            Self::Bundle(bundle) => {
-                for field in &bundle.spec.field_order {
-                    if let Some(value) = bundle.fields.get(field) {
-                        value.leads(&format!("{name}.{field}"), out);
-                    }
-                }
-            }
-            Self::Array(values) => {
-                for (i, value) in values.iter().enumerate() {
-                    value.leads(&format!("{name}[{i}]"), out);
-                }
-            }
-        }
-    }
-
-    /// The same, with every end it carries handed on as the net it is: what
-    /// a child module is given.
-    pub fn hand_on(self, child: &str, eval: &Evaluator) -> anyhow::Result<Self> {
-        Ok(match self {
-            Self::Lead { values, .. } => {
-                let items: Vec<Item> = values.iter().map(Lead::item).collect();
-                Self::Net(globals::hand_on(&items, "an interface field", child, eval)?)
-            }
-            Self::Bundle(mut bundle) => {
-                for value in bundle.fields.values_mut() {
-                    *value = value.clone().hand_on(child, eval)?;
-                }
-                Self::Bundle(bundle)
-            }
-            Self::Array(values) => Self::Array(
-                values
-                    .into_iter()
-                    .map(|v| v.hand_on(child, eval))
-                    .collect::<anyhow::Result<_>>()?,
-            ),
-            net @ Self::Net(_) => net,
-        })
     }
 
     /// Every net this connection is made of, by its field path under `name`:
@@ -184,7 +66,7 @@ impl IoValue {
     /// Every field's net, in the order the interface declares its fields.
     pub fn fields(&self, name: &str, out: &mut Vec<(String, NetValue)>) {
         match self {
-            Self::Net(net) | Self::Lead { net, .. } => out.push((name.to_owned(), net.clone())),
+            Self::Net(net) => out.push((name.to_owned(), net.clone())),
             Self::Bundle(bundle) => {
                 for field in &bundle.spec.field_order {
                     if let Some(value) = bundle.fields.get(field) {
@@ -204,7 +86,7 @@ impl IoValue {
     /// its fields, an array as a list.
     pub fn json(&self) -> serde_json::Value {
         match self {
-            Self::Net(net) | Self::Lead { net, .. } => net.id.clone().into(),
+            Self::Net(net) => net.id.clone().into(),
             Self::Bundle(bundle) => serde_json::Value::Object(
                 bundle
                     .fields
@@ -301,9 +183,7 @@ impl TypeSpec {
 
     pub fn matches_io(&self, value: &IoValue) -> bool {
         match (self, value) {
-            (Self::Net(domain, _), IoValue::Net(net) | IoValue::Lead { net, .. }) => {
-                *domain == net.domain
-            }
+            (Self::Net(domain, _), IoValue::Net(net)) => *domain == net.domain,
             (Self::Interface(expected), IoValue::Bundle(bundle)) => **expected == bundle.spec,
             (Self::Array(element, len), IoValue::Array(values)) => {
                 values.len() == *len && values.iter().all(|v| element.matches_io(v))
@@ -317,9 +197,7 @@ impl TypeSpec {
     /// caller passed one or the field made its own.
     pub fn classify(&self, value: &IoValue, eval: &Evaluator) -> anyhow::Result<()> {
         match (self, value) {
-            (Self::Net(_, Some(class)), IoValue::Net(net) | IoValue::Lead { net, .. }) => {
-                globals::classify(net, class, eval)
-            }
+            (Self::Net(_, Some(class)), IoValue::Net(net)) => globals::classify(net, class, eval),
             (Self::Interface(spec), IoValue::Bundle(bundle)) => {
                 for (field, ty) in &spec.fields {
                     if let Some(value) = bundle.fields.get(field) {
@@ -516,21 +394,7 @@ impl<'v> StarlarkValue<'v> for InterfaceValue {
                 .transpose()?;
             let mut fields = BTreeMap::new();
             for (key, value) in args.names_map().map_err(|e| e.into_anyhow())? {
-                // A field takes what a port takes: a conductor's end given
-                // for a field is the net it is, handed on.
-                globals::no_list_of_ends(value, &format!("field {}", key.as_str()))?;
-                let field = match Lead::values(value) {
-                    Some((values, list)) => {
-                        let items: Vec<Item> = values.iter().map(Lead::item).collect();
-                        let store = globals::store(eval)?;
-                        store.require_instance()?;
-                        let net = (store.state.borrow_mut().build)
-                            .unite_items(&items, &format!("field {}", key.as_str()))?;
-                        IoValue::Lead { net, values, list }
-                    }
-                    None => IoValue::from_value(value)?,
-                };
-                fields.insert(key.as_str().to_owned(), field);
+                fields.insert(key.as_str().to_owned(), IoValue::from_value(value)?);
             }
             let store = globals::store(eval)?;
             store.require_instance()?;
@@ -626,20 +490,6 @@ impl Argument {
                 .map(Self::Struct);
         }
         Ok(Self::Json(globals::metadata(value, depth, false)?))
-    }
-
-    /// The same, with every end an interface instance in it carries handed
-    /// on to `child` as the net it is.
-    pub fn hand_on(self, child: &str, eval: &Evaluator) -> anyhow::Result<Self> {
-        let all = |values: Vec<Self>| -> anyhow::Result<Vec<Self>> {
-            values.into_iter().map(|v| v.hand_on(child, eval)).collect()
-        };
-        Ok(match self {
-            Self::Io(io) => Self::Io(io.hand_on(child, eval)?),
-            Self::List(values) => Self::List(all(values)?),
-            Self::Tuple(values) => Self::Tuple(all(values)?),
-            other => other,
-        })
     }
 
     pub fn alloc<'v>(&self, heap: Heap<'v>, globals: &Globals) -> Value<'v> {

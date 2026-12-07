@@ -2,73 +2,36 @@
 //! rule of the kernel: `Design::validate` checks the result. These are the
 //! authoring rules, reported where the author can fix them.
 //!
-//! # What a sheet passes
+//! # What a schematic passes
 //!
-//! A sheet connects in one way: it passes a value where a net is wanted, into
-//! a component's port, an io of its module, a child module's parameter or an
-//! interface field. The value is a net, a conductor (or one end of a cable's
-//! conductor), or a termination applied to ends; each is exactly one net,
-//! and a port takes one. Two ends reach one port only as one termination
-//! over both, a twin ferrule.
-//!
-//! - **A net** puts the port on it. A port stands for the net it is on.
-//! - **A conductor** puts one of its ends there and the port on its net. A
-//!   conductor stated on a net is a span of it; one stated on none makes
-//!   its own, owned by the module that states it and named after it, the
-//!   first time it is passed. Its ends are interchangeable: the first place
-//!   gets end a, the second end b, and a third is an error naming the two
-//!   places that have them. A cable's conductor is passed by end, `w.a1`,
-//!   since the cable cannot be turned round conductor by conductor; passing
-//!   one end twice is an error.
-//! - **A termination** on ends places those ends, and is recorded on each of
-//!   them, with the port when it was passed into one. On a net it says how
-//!   whatever a crate derives to that port ends: a statement of the module.
-//!
-//! The nets of one value are made one: conductors given no net share one, a
-//! conductor given none joins one the sheet stated, and two nets the sheet
-//! stated are an error naming both. A net that is joined to another is
-//! gone, and every port, io field and connection on it moves to the other.
-//!
-//! An end passed to an io leaves the module there. An end handed to a child
-//! or into an interface field lands, when the module closes, on the one port
-//! of that net inside the module, as a lead lands. Where the child's sheet
-//! passes the field into several ports, the end lands on the first: each
-//! module records, under `pf.entries`, where each such io field enters it,
-//! and a lead from outside lands there too.
+//! A schematic connects in one way: it passes a net where a net is wanted,
+//! into a component's port, an io of its module, a child module's parameter
+//! or an interface field. A port stands for the net it is on. A port takes
+//! one net, and nothing else; how a net is built is its layout sheet's to
+//! say.
 //!
 //! # What a layout sheet states
 //!
 //! A layout sheet connects nothing ([`crate::layout`]). A conductor it
 //! states names the ports its two ends land on, end a first: both must be
 //! on one net already, and the conductor is a span of it; two ports on two
-//! nets stop the build at that line. An end given no port is free, as one
-//! passed nowhere is. Where the sheet names a parameter over several ports
-//! one net goes on, the end takes the first of them no conductor lands on
-//! yet. A termination on a port, `FERRULE_075(f1.p2)`, given as an end,
-//! finishes that end there; stated on its own, it finishes whatever the
-//! wiring policy derives to that port, as one on a net passed into a port
-//! does. One of several ends, a twin ferrule, is given as an end to each
-//! conductor it takes, and is placed once all have: one left short when
-//! the sheet is done holds an end that lands nowhere, an error at the
-//! line of the first.
+//! nets stop the build at that line, and so does a conductor that names
+//! no port at all, a cable's spare excepted. An end given no port is free:
+//! a lead, when the sheet exposes it. Where the sheet names a parameter
+//! over several ports one net goes on, the end takes the first of them no
+//! conductor lands on yet. A termination on a port, `FERRULE_075(f1.p2)`,
+//! given as an end, finishes that end there; stated on its own, it finishes
+//! whatever the wiring policy derives to that port. One of several ends, a
+//! twin ferrule, is given as an end to each conductor it takes, and is
+//! placed once all have: one left short when the sheet is done holds an end
+//! that lands nowhere, an error at the line of the first.
 //!
 //! # When a module closes
 //!
-//! Every conductor it states is checked: one passed nowhere is an error, a
-//! cable's spare excepted; one passed once has a free end, which the open
-//! check reports.
-//! Then each net its conductors leave at io fields: a net nobody stated that
-//! reaches one field is the net outside; a net the sheet stated names the
-//! fields it reaches and joins them inside, while each keeps its own net
-//! outside, and two stated nets outside reached through it are a short and
-//! an error naming both. A net nobody stated that reaches two fields is one
-//! only where a cable's two sides leave with no port on it; from a port it
-//! is an error that says to state the net. A single conductor with
-//! both ends at io fields belongs in the sheet above, and is an error. Two
-//! conductor ends that meet on a net of the module with no port are an
-//! error at the line that made the child they come from: they need a part
-//! between them. A termination applied and passed nowhere finishes nothing,
-//! and is an error at the line that applied it.
+//! A cable's conductor that lands nowhere is a spare, and no connection.
+//! Two leads that meet on a net of the module with no port are an error at
+//! the line that made the child they come from: they need a part between
+//! them.
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure};
@@ -123,14 +86,11 @@ pub(crate) struct Built {
     pub ports: BTreeMap<String, (String, NetValue)>,
 }
 
-/// What a sheet passes where a net is wanted, one value of it: a net, a
-/// conductor, one end of a cable's conductor, or a termination applied to
-/// one or more of those. Each is exactly one net.
+/// What a layout sheet places at a port or finishes: a conductor, one end
+/// of a cable's conductor, or a termination applied to those.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Item {
-    /// A net, by id: a port stands for the net it is on.
-    Net(String),
-    /// A conductor: its next free end goes where it is passed.
+    /// A conductor: its next free end.
     Conductor(String),
     /// One end of a cable's conductor: the connection's id and 0 for a, 1
     /// for b.
@@ -138,8 +98,8 @@ pub(crate) enum Item {
     Termination(Box<Applied>),
 }
 
-/// A termination type applied in a sheet to the ends it goes on, or to a
-/// net, where it says how whatever a crate derives to the port ends.
+/// A termination type applied in a layout sheet to the ends it goes on, or
+/// to a port, where it says how whatever a crate derives there ends.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Applied {
     /// Which application this is, so one passed nowhere is found.
@@ -164,63 +124,36 @@ pub(crate) struct EndAt {
     pub termination: Option<Applied>,
 }
 
-impl Item {
-    /// Whether it puts a conductor's end where it is passed.
-    pub fn leads(&self) -> bool {
-        match self {
-            Item::Net(_) => false,
-            Item::Conductor(_) | Item::End(..) => true,
-            Item::Termination(applied) => applied.targets.iter().any(Item::leads),
-        }
-    }
-}
-
 /// Where a conductor's end is placed.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum To {
     /// A port of a component, by id.
     Port(String),
-    /// An io field of the module that states the conductor: the end leaves
-    /// the module there.
+    /// An io field of the module that states the conductor: a lead, which
+    /// leaves the module there.
     Io(String),
-    /// A net handed to a child module, by the child's path: the end lands
-    /// on the one port of that net inside the child.
-    Net(String, String),
     /// Nowhere, on purpose: `NotConnected(end)`.
     Open,
 }
 
-/// One end of a stated conductor, once it is passed somewhere.
-#[derive(Debug, Clone)]
-pub(crate) struct Placement {
-    pub to: To,
-    /// The sheet line that passed it.
-    pub at: String,
-}
-
-/// A conductor or pipe a sheet stated, while the module that states it is
-/// open: its connection is in the design from the start, and its ends are
-/// filled in as it is passed.
+/// A conductor or pipe a layout sheet stated, while the module that states
+/// it is open: its connection is in the design from the start, and where
+/// each end is placed is filled in as the sheet goes.
 #[derive(Debug, Clone)]
 pub(crate) struct Stated {
     pub id: String,
     pub shown: String,
-    /// Its own name, composed: the net it makes when given none is named so.
-    pub name: String,
     pub owner: String,
     pub domain: String,
-    /// The sheet line that stated it.
-    pub at: String,
-    /// The cable it is one conductor of: its ends are on sides, and one
-    /// whose ends are never passed is a spare.
+    /// The cable it is one conductor of: one whose ends land nowhere is a
+    /// spare.
     pub cable: Option<String>,
-    pub ends: [Option<Placement>; 2],
+    pub ends: [Option<To>; 2],
 }
 
-/// What a sheet states about a conductor or pipe.
+/// What a layout sheet states about a conductor or pipe.
 pub(crate) struct ConductorSpec {
     pub name: String,
-    pub net: Option<String>,
     pub domain: String,
     pub by: String,
     pub designator: Option<String>,
@@ -237,16 +170,10 @@ pub(crate) struct Build {
     paths: BTreeSet<String>,
     net_ids: BTreeSet<String>,
     connection_ids: BTreeSet<String>,
-    /// Nets nobody wrote: a port's own when it was given nothing, and an io
-    /// field's when the parent passed none.
-    unstated: BTreeSet<String>,
-    /// Where each net that was joined to another went. A value a sheet holds
-    /// still names the old one, and is read through this.
-    joined: BTreeMap<String, String>,
     /// The conductors of the modules still open.
     stated: Vec<Stated>,
-    /// Each termination applied, by id: where, and whether it was passed.
-    applied: Vec<(String, String, bool)>,
+    /// Each termination applied, by id: whether it finishes an end yet.
+    applied: Vec<bool>,
     /// Where each module instance was made, by path.
     calls: BTreeMap<String, String>,
     /// Terminations a layout sheet stated on ports, by application id, with
@@ -295,8 +222,6 @@ impl Build {
             paths: BTreeSet::from([root.to_owned()]),
             net_ids: BTreeSet::new(),
             connection_ids: BTreeSet::new(),
-            unstated: BTreeSet::new(),
-            joined: BTreeMap::new(),
             stated: vec![],
             applied: vec![],
             calls: BTreeMap::new(),
@@ -395,9 +320,8 @@ impl Build {
     /// different one later is refused with the class it already has, which
     /// the caller reports on the line that stated it.
     pub fn classify(&mut self, net: &str, class: &str) -> Result<(), String> {
-        let net = &self.resolve(net);
         let record = (self.design.nets.iter_mut().rev())
-            .find(|n| n.id == *net)
+            .find(|n| n.id == net)
             .expect("a net value always names a net of the design");
         match &record.class {
             None => {
@@ -429,86 +353,13 @@ impl Build {
         }
         let owner = self.outer().path.clone();
         let child = escape(self.current().name());
-        let net = self.net(&owner, domain, &format!("{child}.{field}"), true)?;
-        self.unstated.insert(net.id.clone());
-        Ok(net)
-    }
-
-    /// The net a value names now: itself, or the net it was joined to.
-    pub fn resolve(&self, net: &str) -> String {
-        let mut at = net;
-        while let Some(next) = self.joined.get(at) {
-            at = next;
-        }
-        at.to_owned()
-    }
-
-    /// Every net that was joined to another, and the one it is now.
-    pub fn joins(&self) -> BTreeMap<String, String> {
-        (self.joined.keys())
-            .map(|net| (net.clone(), self.resolve(net)))
-            .collect()
-    }
-
-    /// Whether `net` is one nobody wrote, as seen from the module being
-    /// evaluated: that module's own io is its interface, and stated.
-    fn unstated_here(&self, net: &str) -> bool {
-        self.unstated.contains(net) && !self.current().io.values().any(|id| id == net)
-    }
-
-    /// Move everything on `from` to `into`, and forget `from`.
-    fn join(&mut self, from: &str, into: &str) -> anyhow::Result<()> {
-        let class_of = |id: &str| {
-            (self.design.nets.iter())
-                .find(|n| n.id == id)
-                .and_then(|n| n.class.clone())
-        };
-        match (class_of(from), class_of(into)) {
-            (Some(a), Some(b)) if a != b => bail!(
-                "{} carries {a} and {} carries {b}; one net carries one class",
-                self.net_name(from),
-                self.net_name(into)
-            ),
-            (Some(class), None) => {
-                self.classify(into, &class).expect("the net had no class");
-            }
-            _ => {}
-        }
-        for port in &mut self.design.ports {
-            if port.net == from {
-                port.net = into.to_owned();
-            }
-        }
-        for instance in &mut self.design.instances {
-            for id in instance.io.values_mut() {
-                if id == from {
-                    *id = into.to_owned();
-                }
-            }
-        }
-        for connection in &mut self.design.connections {
-            if connection.net == from {
-                connection.net = into.to_owned();
-            }
-        }
-        self.design.nets.retain(|n| n.id != from);
-        self.unstated.remove(from);
-        // The id stays taken, so no later net is mistaken for the old one.
-        self.joined.insert(from.to_owned(), into.to_owned());
-        Ok(())
+        self.net(&owner, domain, &format!("{child}.{field}"), true)
     }
 
     fn net_name(&self, id: &str) -> String {
         (self.design.nets.iter())
             .find(|n| n.id == id)
             .map_or_else(|| id.to_owned(), |n| n.name.clone())
-    }
-
-    fn owner_of(&self, net: &str) -> String {
-        (self.design.nets.iter())
-            .find(|n| n.id == net)
-            .map(|n| n.owner.clone())
-            .unwrap_or_default()
     }
 
     /// Record where each io field of the module being closed enters it: the
@@ -526,7 +377,6 @@ impl Build {
         let io = self.current().io.clone();
         let mut entries = serde_json::Map::new();
         for (field, net) in io {
-            let net = self.resolve(&net);
             // Ports are in the design in the order the sheets made them.
             let inside: Vec<&Port> = (self.design.ports.iter())
                 .filter(|p| p.net == net && pf_ir::within(&p.instance, &here))
@@ -538,93 +388,6 @@ impl Build {
         if !entries.is_empty() {
             (self.current_mut().aspects).insert(ENTRIES.into(), Value::Object(entries));
         }
-    }
-
-    /// Where an end handed to `child` as `net` lands: on the one port of
-    /// that net inside the child, as a lead lands, or where the child's
-    /// sheet has the net enter when it has several.
-    fn land(&self, shown: &str, which: &str, net: &str, child: &str) -> anyhow::Result<pf_ir::End> {
-        let net = self.resolve(net);
-        let inside: Vec<&Port> = (self.design.ports.iter())
-            .filter(|p| p.net == net && pf_ir::within(&p.instance, child))
-            .collect();
-        let entry = (self.design.instances.iter())
-            .find(|i| i.path == child)
-            .and_then(|i| i.aspects.get(ENTRIES))
-            .and_then(Value::as_object)
-            .and_then(|entries| {
-                (entries.values().filter_map(Value::as_str))
-                    .find(|port| inside.iter().any(|p| p.id == *port))
-            });
-        if let Some(entry) = entry {
-            return Ok(pf_ir::End::Port(entry.to_owned()));
-        }
-        match inside[..] {
-            [one] => Ok(pf_ir::End::Port(one.id.clone())),
-            [] => bail!(
-                "{shown} end {which} is handed to {child} on net {}, and nothing in {child} is on it to land on",
-                self.net_name(&net)
-            ),
-            _ => bail!(
-                "{shown} end {which} is handed to {child} on net {}, which has {} ports there ({}); an end lands on one",
-                self.net_name(&net),
-                inside.len(),
-                inside.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(", ")
-            ),
-        }
-    }
-
-    /// Make a net of the module being evaluated name one of its io fields.
-    /// Two stated nets outside, reached through it, are a short across it.
-    fn name_field(&mut self, shown: &str, net: &str, field: &str) -> anyhow::Result<()> {
-        let io = self.current().io.clone();
-        let outside = |f: &str| io.get(f).cloned().unwrap_or_default();
-        let named = (self.design.nets.iter())
-            .find(|n| n.id == net)
-            .map(|n| n.io.clone())
-            .unwrap_or_default();
-        if named.iter().any(|f| f == field) {
-            return Ok(());
-        }
-        let this = outside(field);
-        let domain = |id: &str| {
-            (self.design.nets.iter())
-                .find(|n| n.id == id)
-                .map(|n| n.domain.clone())
-                .unwrap_or_default()
-        };
-        ensure!(
-            domain(net) == domain(&this),
-            "{shown}: joins {} net {} to io {field}, which is {}",
-            domain(net),
-            self.net_name(net),
-            domain(&this)
-        );
-        // The nets the parent passes for the two sides are two nets, joined
-        // through this one as a harness joins them. Two that carry different
-        // classes are a short.
-        let class = |id: &str| {
-            let id = self.resolve(id);
-            (self.design.nets.iter())
-                .find(|n| n.id == id)
-                .and_then(|n| n.class.clone())
-        };
-        for other in &named {
-            let there = outside(other);
-            if let (Some(a), Some(b)) = (class(&there), class(&this)) {
-                ensure!(
-                    a == b,
-                    "{shown}: it joins net {} ({a}) and net {} ({b}) through {}; a conductor between two nets of different classes is a short",
-                    self.net_name(&there),
-                    self.net_name(&this),
-                    self.net_name(net)
-                );
-            }
-        }
-        if let Some(found) = self.design.nets.iter_mut().find(|n| n.id == net) {
-            found.io.push(field.to_owned());
-        }
-        Ok(())
     }
 
     /// Register a library record once. One name is one record: a second
@@ -719,10 +482,7 @@ impl Build {
         let mut ports = BTreeMap::new();
         for (pin, on) in pins {
             let net = match on {
-                PortNet::On(net) => NetValue {
-                    id: self.resolve(&net.id),
-                    domain: net.domain,
-                },
+                PortNet::On(net) => net,
                 PortNet::Fresh { domain, class, .. } => {
                     let net =
                         self.composed_net(&domain, &format!("{}.{}", escape(&name), escape(&pin)))?;
@@ -730,7 +490,6 @@ impl Build {
                         self.classify(&net.id, &class)
                             .expect("a fresh net has no class yet");
                     }
-                    self.unstated.insert(net.id.clone());
                     net
                 }
             };
@@ -794,13 +553,13 @@ impl Build {
         self.exposing.insert(here.clone());
         let fail = |at: &str, message: String| crate::EvalError::new(at, message);
         let io: Vec<(String, String)> = (self.current().io.iter())
-            .map(|(field, net)| (field.clone(), self.resolve(net)))
+            .map(|(field, net)| (field.clone(), net.clone()))
             .collect();
         let on_io = |net: &str| io.iter().any(|(_, id)| id == net);
         let net_of = |port: &str| {
             (self.design.ports.iter())
                 .find(|p| p.id == port)
-                .map(|p| self.resolve(&p.net))
+                .map(|p| p.net.clone())
                 .unwrap_or_default()
         };
         let mut ports: Vec<String> = vec![];
@@ -842,7 +601,7 @@ impl Build {
                 Exposed::Cable(..) => unreachable!("read as its conductors above"),
                 Exposed::Part(path) => {
                     let found: Vec<String> = (self.design.ports.iter())
-                        .filter(|p| p.instance == *path && on_io(&self.resolve(&p.net)))
+                        .filter(|p| p.instance == *path && on_io(&p.net))
                         .map(|p| p.id.clone())
                         .collect();
                     if found.is_empty() {
@@ -896,7 +655,7 @@ impl Build {
                         .designator
                         .clone()
                         .unwrap_or_else(|| record.name().to_owned());
-                    let net = self.resolve(&record.net);
+                    let net = record.net.clone();
                     if !on_io(&net) {
                         return Err(fail(
                             at,
@@ -933,16 +692,14 @@ impl Build {
         let mut entries = serde_json::Map::new();
         for (field, net) in &io {
             let inside: Vec<&Port> = (self.design.ports.iter())
-                .filter(|p| self.resolve(&p.net) == *net && pf_ir::within(&p.instance, &here))
+                .filter(|p| p.net == *net && pf_ir::within(&p.instance, &here))
                 .collect();
             if let Some(port) = ports.iter().find(|p| net_of(p) == *net) {
                 entries.insert(field.clone(), Value::String(port.clone()));
                 continue;
             }
-            let reached = (conductors.iter()).any(|id| {
-                (self.design.connections.iter())
-                    .any(|c| c.id == *id && self.resolve(&c.net) == *net)
-            });
+            let reached = (conductors.iter())
+                .any(|id| (self.design.connections.iter()).any(|c| c.id == *id && c.net == *net));
             if reached || inside.is_empty() {
                 continue;
             }
@@ -960,7 +717,7 @@ impl Build {
             (self.current_mut().aspects).insert(ENTRIES.into(), Value::Object(entries));
         }
         for (id, field, at) in leads {
-            self.place_end(&id, None, &To::Io(field), &at)
+            self.place_end(&id, None, &To::Io(field))
                 .map_err(|e| fail(&at, e.to_string()))?;
         }
         Ok((ports, conductors))
@@ -1031,7 +788,7 @@ impl Build {
         let outside = (self.design.instances.iter())
             .find(|i| i.path == owner)
             .and_then(|i| i.io.get(&field))
-            .map(|net| self.resolve(net))
+            .cloned()
             .unwrap_or_default();
         let taken = |port: &String| landed.iter().any(|(_, p)| p == port);
         let port = (ports.iter())
@@ -1043,7 +800,7 @@ impl Build {
             .find(|p| p.id == port)
             .ok_or_else(|| anyhow::anyhow!("{port} is no port of this design"))?
             .clone();
-        let net = self.resolve(&record_port.net);
+        let net = record_port.net.clone();
         ensure!(
             net == outside,
             "{shown} end {} leaves {owner} on net {}, and {} is on net {}: a layout sheet connects nothing, and these are two nets",
@@ -1064,7 +821,7 @@ impl Build {
             &self.port_name(&record_port.instance),
             ty.as_deref(),
             &record_port.name,
-            &[Item::End(id.to_owned(), end)],
+            &Item::End(id.to_owned(), end),
         )?;
         let lands = (self.current_mut().aspects)
             .entry(pf_aspects::LANDS.to_owned())
@@ -1079,16 +836,20 @@ pub(crate) fn side(end: usize) -> &'static str {
     ["a", "b"][end]
 }
 
-/// Passing a conductor, an end or a termination: the rules this file's doc
-/// comment gives under "What a sheet passes".
+/// Stating a conductor, its ends and its terminations: the rules this
+/// file's doc gives under "What a layout sheet states".
 impl Build {
-    /// State a conductor or a pipe of the module being evaluated. Its
-    /// connection is in the design from here on; where its ends are is
-    /// filled in as the sheet passes it, and checked when the module closes.
-    pub fn state(&mut self, spec: ConductorSpec, at: &str) -> anyhow::Result<(String, String)> {
+    /// State a conductor or a pipe of the module being evaluated, a span of
+    /// `net`, or of none yet for a cable's conductor that lands nowhere.
+    /// Its connection is in the design from here on; where its ends are is
+    /// filled in as they are placed.
+    fn state(
+        &mut self,
+        spec: ConductorSpec,
+        net: Option<String>,
+    ) -> anyhow::Result<(String, String)> {
         let ConductorSpec {
             name,
-            net,
             domain,
             by,
             designator,
@@ -1108,23 +869,24 @@ impl Build {
             self.connection_ids.insert(id.clone()),
             "{owner} already has a connection named {name}"
         );
-        let net = match net {
-            Some(net) => {
-                let net = self.resolve(&net);
-                let on = self.domain_of(&net);
-                ensure!(
-                    on == domain,
-                    "{shown} is a {} {}, and net {} is {on}",
-                    domain,
-                    pf_aspects::words(&domain).built(),
-                    self.net_name(&net)
-                );
-                net
-            }
-            None => String::new(),
-        };
-        let mut connection =
-            pf_ir::Connection::new(&owner, &name, &net, &by, pf_ir::End::Free, pf_ir::End::Free);
+        if let Some(net) = &net {
+            let on = self.domain_of(net);
+            ensure!(
+                on == domain,
+                "{shown} is a {} {}, and net {} is {on}",
+                domain,
+                pf_aspects::words(&domain).built(),
+                self.net_name(net)
+            );
+        }
+        let mut connection = pf_ir::Connection::new(
+            &owner,
+            &name,
+            net.as_deref().unwrap_or_default(),
+            &by,
+            pf_ir::End::Free,
+            pf_ir::End::Free,
+        );
         connection.designator = designator;
         connection.ty = ty;
         connection.cable = cable.clone();
@@ -1134,10 +896,8 @@ impl Build {
         self.stated.push(Stated {
             id: id.clone(),
             shown: shown.clone(),
-            name,
             owner,
             domain,
-            at: at.to_owned(),
             cable,
             ends: [None, None],
         });
@@ -1163,115 +923,42 @@ impl Build {
             .expect("a stated conductor's connection is in the design")
     }
 
-    /// The net a conductor is on: the one it was stated on, or the one it
-    /// makes for itself the first time it is needed, named after it.
-    fn conductor_net(&mut self, id: &str) -> anyhow::Result<String> {
-        let held = self.record_of(id).net.clone();
-        if !held.is_empty() {
-            return Ok(self.resolve(&held));
-        }
-        let stated = self.stated(id)?.clone();
-        let made = self.net(&stated.owner, &stated.domain, &stated.name, true)?;
-        self.unstated.insert(made.id.clone());
-        self.record_of(id).net = made.id.clone();
-        Ok(made.id)
-    }
-
-    /// The net one item is on.
-    fn net_of(&mut self, item: &Item, what: &str) -> anyhow::Result<String> {
-        match item {
-            Item::Net(id) => Ok(self.resolve(id)),
-            Item::Conductor(id) | Item::End(id, _) => self.conductor_net(id),
-            Item::Termination(applied) => {
-                let mut net: Option<String> = None;
-                for target in &applied.targets {
-                    let here = self.net_of(target, what)?;
-                    net = Some(match net {
-                        None => here,
-                        Some(before) => self.unite(&before, &here, what)?,
-                    });
-                }
-                net.ok_or_else(|| anyhow::anyhow!("{} is applied to nothing", applied.name))
-            }
-        }
-    }
-
-    /// The one net a value given to `what` is: every item's, made one.
-    /// Conductors given no net share one; a conductor given none joins a
-    /// net that was; two nets the sheet stated are an error naming both.
-    pub fn unite_items(&mut self, items: &[Item], what: &str) -> anyhow::Result<NetValue> {
-        let mut net: Option<String> = None;
-        for item in items {
-            let here = self.net_of(item, what)?;
-            net = Some(match net {
-                None => here,
-                Some(before) => self.unite(&before, &here, what)?,
-            });
-        }
-        let id = net.ok_or_else(|| anyhow::anyhow!("{what} is given an empty list"))?;
-        let id = self.resolve(&id);
-        Ok(NetValue {
-            domain: self.domain_of(&id),
-            id,
-        })
-    }
-
-    /// Make `a` and `b` one net, as one value says they are.
-    fn unite(&mut self, a: &str, b: &str, what: &str) -> anyhow::Result<String> {
-        let (a, b) = (self.resolve(a), self.resolve(b));
-        if a == b {
-            return Ok(a);
-        }
-        let (domain_a, domain_b) = (self.domain_of(&a), self.domain_of(&b));
-        ensure!(
-            domain_a == domain_b,
-            "{what} is given {domain_a} net {} and {domain_b} net {}",
-            self.net_name(&a),
-            self.net_name(&b)
-        );
-        let (free_a, free_b) = (self.unstated_here(&a), self.unstated_here(&b));
-        let (owner_a, owner_b) = (self.owner_of(&a), self.owner_of(&b));
-        let (from, into) = match (free_a, free_b) {
-            (false, false) => bail!(
-                "{what} is given net {} and net {}; a value is one net, and these are two",
-                self.net_name(&a),
-                self.net_name(&b)
-            ),
-            (true, false) => (a, b),
-            (false, true) => (b, a),
-            // The one owned further out keeps everything; else the first.
-            (true, true) if pf_ir::within(&owner_b, &owner_a) && owner_a != owner_b => (b, a),
-            (true, true) if pf_ir::within(&owner_a, &owner_b) && owner_a != owner_b => (a, b),
-            (true, true) => (b, a),
-        };
-        self.join(&from, &into)?;
-        Ok(into)
-    }
-
     /// How a place reads in a message.
     fn place_name(&self, to: &To) -> String {
         match to {
-            To::Port(id) => id.clone(),
+            To::Port(id) => self.port_name(id),
             To::Io(field) => format!("io {field}"),
-            To::Net(net, child) => format!("net {} in {child}", self.net_name(&self.resolve(net))),
             To::Open => "NotConnected()".into(),
         }
     }
 
-    /// Put every end `items` carries at `to`, and record each termination on
-    /// the ends it finishes. `at` is the sheet line that passed them.
-    pub fn place(&mut self, items: &[Item], to: &To, at: &str) -> anyhow::Result<()> {
-        for item in items {
-            self.place_item(item, to, at)?;
-        }
-        Ok(())
-    }
-
-    /// `place`, for ends the evaluator put on one of the ports of a
-    /// parameter over several: each connection says which end it chose.
-    pub fn place_chosen(&mut self, items: &[Item], to: &To, at: &str) -> anyhow::Result<()> {
-        for item in items {
-            for key in self.place_item(item, to, at)? {
+    /// Put the end `item` is at `to`, and record a termination on the ends
+    /// it finishes; with `chosen`, the connection says which end the
+    /// evaluator put on one of the ports of a parameter over several.
+    fn place(&mut self, item: &Item, to: &To, chosen: bool) -> anyhow::Result<()> {
+        let keys = match item {
+            Item::Conductor(id) => vec![self.place_end(id, None, to)?],
+            Item::End(id, end) => vec![self.place_end(id, Some(*end), to)?],
+            Item::Termination(applied) => {
+                self.applied[applied.id] = true;
+                let mut keys = vec![];
+                for target in &applied.targets {
+                    match target {
+                        Item::Conductor(id) => keys.push(self.place_end(id, None, to)?),
+                        Item::End(id, end) => keys.push(self.place_end(id, Some(*end), to)?),
+                        Item::Termination(_) => unreachable!("a termination goes on ends"),
+                    }
+                }
+                let port = match to {
+                    To::Port(port) => Some(port.clone()),
+                    _ => None,
+                };
+                self.record_termination(applied, &keys, port)?;
+                keys
+            }
+        };
+        if chosen {
+            for key in keys {
                 let (id, end) = key.rsplit_once('#').expect("an end key names its end");
                 let record = self.record_of(id);
                 match (record.aspects)
@@ -1284,32 +971,6 @@ impl Build {
             }
         }
         Ok(())
-    }
-
-    fn place_item(&mut self, item: &Item, to: &To, at: &str) -> anyhow::Result<Vec<String>> {
-        match item {
-            Item::Net(_) => Ok(vec![]),
-            Item::Conductor(id) => Ok(vec![self.place_end(id, None, to, at)?]),
-            Item::End(id, end) => Ok(vec![self.place_end(id, Some(*end), to, at)?]),
-            Item::Termination(applied) => {
-                if let Some(slot) = self.applied.get_mut(applied.id) {
-                    slot.2 = true;
-                }
-                if !applied.targets.iter().any(Item::leads) {
-                    return self.constrain(applied, to).map(|()| vec![]);
-                }
-                let mut keys = vec![];
-                for target in &applied.targets {
-                    keys.extend(self.place_item(target, to, at)?);
-                }
-                let port = match to {
-                    To::Port(port) => Some(port.clone()),
-                    _ => None,
-                };
-                self.record_termination(applied, &keys, port)?;
-                Ok(keys)
-            }
-        }
     }
 
     /// Record `applied` on each of the ends `keys` names, `<id>#a`, with
@@ -1351,17 +1012,16 @@ impl Build {
         Ok(())
     }
 
-    /// Finish the free ends `applied` goes on, in a layout sheet: a lead
-    /// crimped where it is built, `FERRULE_05(w1.b1)`, which lands where
-    /// the sheet above says. An end that lands here is finished where it
-    /// lands instead.
+    /// Finish the free ends `applied` goes on: a lead crimped where it is
+    /// built, `FERRULE_05(w1.b1)`, which lands where the sheet above says.
+    /// An end that lands here is finished where it lands instead.
     pub fn finish_free(&mut self, applied: &Applied) -> anyhow::Result<()> {
         let mut keys = vec![];
         for target in &applied.targets {
             let (id, which) = match target {
                 Item::End(id, end) => (id, Some(*end)),
                 Item::Conductor(id) => (id, None),
-                _ => bail!("{} goes on the free ends of conductors here", applied.name),
+                Item::Termination(_) => unreachable!("a termination goes on ends"),
             };
             let stated = self.stated(id)?.clone();
             let end = match which {
@@ -1375,29 +1035,20 @@ impl Build {
                     "{} end {} lands at {}: a termination there is given as that end, {}({})",
                     stated.shown,
                     side(end),
-                    self.place_name(&there.to),
+                    self.place_name(there),
                     applied.name,
-                    self.place_name(&there.to)
+                    self.place_name(there)
                 );
             }
             keys.push(format!("{id}#{}", side(end)));
         }
-        if let Some(slot) = self.applied.get_mut(applied.id) {
-            slot.2 = true;
-        }
+        self.applied[applied.id] = true;
         self.record_termination(applied, &keys, None)
     }
 
-    /// A termination on a net: what every conductor a crate derives to
-    /// this port ends in, stated for the module's crate to keep.
-    fn constrain(&mut self, applied: &Applied, to: &To) -> anyhow::Result<()> {
-        let To::Port(port) = to else {
-            bail!(
-                "{} is applied to a net and passed to {}; a termination on a net is made at a port",
-                applied.name,
-                self.place_name(to)
-            );
-        };
+    /// A termination on a port: what every conductor a crate derives to
+    /// that port ends in, stated for the module's crate to keep.
+    fn constrain(&mut self, applied: &Applied, port: &str) -> anyhow::Result<()> {
         let mut statement = serde_json::json!({
             "form": applied.form,
             "at": port,
@@ -1420,23 +1071,17 @@ impl Build {
     }
 
     /// Put one end of conductor `id` at `to`: end `which`, or the next free
-    /// one of a conductor whose ends are interchangeable. Its key, `id#a`.
-    fn place_end(
-        &mut self,
-        id: &str,
-        which: Option<usize>,
-        to: &To,
-        at: &str,
-    ) -> anyhow::Result<String> {
+    /// one. Its key, `id#a`.
+    fn place_end(&mut self, id: &str, which: Option<usize>, to: &To) -> anyhow::Result<String> {
         let stated = self.stated(id)?.clone();
         let shown = &stated.shown;
         let end = match which {
             Some(end) => {
                 if let Some(there) = &stated.ends[end] {
                     bail!(
-                        "{shown} end {} is passed twice; it is already at {}",
+                        "{shown} end {} is at {} already",
                         side(end),
-                        self.place_name(&there.to)
+                        self.place_name(there)
                     );
                 }
                 end
@@ -1448,46 +1093,28 @@ impl Build {
                         unreachable!("both ends are placed")
                     };
                     bail!(
-                        "{shown} is passed a third time; it already ends at {} and at {}, and a {} has two ends",
-                        self.place_name(&a.to),
-                        self.place_name(&b.to),
-                        pf_aspects::words(&stated.domain).built()
+                        "{shown} has no free end: it ends at {} and at {}",
+                        self.place_name(a),
+                        self.place_name(b),
                     );
                 }
             },
         };
-        if let (To::Io(x), Some(Placement { to: To::Io(y), .. })) = (to, &stated.ends[1 - end]) {
-            ensure!(
-                stated.cable.is_some(),
-                "{shown}: both ends leave {}, at io {y} and io {x}; a single {} between two io fields belongs in the sheet above",
-                stated.owner,
-                pf_aspects::words(&stated.domain).built()
-            );
-        }
-        if let (
-            To::Port(x),
-            Some(Placement {
-                to: To::Port(y), ..
-            }),
-        ) = (to, &stated.ends[1 - end])
-        {
+        if let (To::Port(x), Some(To::Port(y))) = (to, &stated.ends[1 - end]) {
             ensure!(
                 x != y,
-                "{shown}: both ends are at {x}; a connection joins two different ends"
+                "{shown}: both ends are at {}; a connection joins two different ends",
+                self.port_name(x)
             );
         }
-        let place = Placement {
-            to: to.clone(),
-            at: at.to_owned(),
-        };
         let index = (self.stated.iter())
             .position(|s| s.id == id)
             .expect("found above");
-        self.stated[index].ends[end] = Some(place);
+        self.stated[index].ends[end] = Some(to.clone());
         let record_end = match to {
             To::Port(port) => pf_ir::End::Port(port.clone()),
             To::Io(field) => pf_ir::End::Io(field.clone()),
-            To::Net(..) | To::Open => pf_ir::End::Free,
+            To::Open => pf_ir::End::Free,
         };
         let record = self.record_of(id);
         if end == 0 {
@@ -1501,8 +1128,8 @@ impl Build {
     /// Leave an end of conductor `id` free on purpose: end `which`, or the
     /// next free one. The connection says so, and the open check does not
     /// report it.
-    pub fn leave_open(&mut self, id: &str, which: Option<usize>, at: &str) -> anyhow::Result<()> {
-        let key = self.place_end(id, which, &To::Open, at)?;
+    pub fn leave_open(&mut self, id: &str, which: Option<usize>) -> anyhow::Result<()> {
+        let key = self.place_end(id, which, &To::Open)?;
         let (_, end) = key.rsplit_once('#').expect("an end key names its end");
         let record = self.record_of(id);
         match (record.aspects)
@@ -1515,10 +1142,9 @@ impl Build {
         Ok(())
     }
 
-    /// Record that `at` applied a termination, and give it its id.
-    pub fn applied_at(&mut self, at: &str) -> usize {
-        let module = self.current().path.clone();
-        self.applied.push((module, at.to_owned(), false));
+    /// Give a termination applied in a layout sheet its id.
+    pub fn applied_at(&mut self) -> usize {
+        self.applied.push(false);
         self.applied.len() - 1
     }
 
@@ -1533,11 +1159,16 @@ impl Build {
     /// the rules this file's doc gives under "What a layout sheet states".
     pub fn state_between(
         &mut self,
-        mut spec: ConductorSpec,
+        spec: ConductorSpec,
         ends: [Option<EndAt>; 2],
         at: &str,
     ) -> anyhow::Result<(String, String)> {
         let shown = spec.designator.clone().unwrap_or_else(|| spec.name.clone());
+        ensure!(
+            ends.iter().any(Option::is_some) || spec.cable.is_some(),
+            "{shown} lands on no port: a {} names the port each of its ends lands on, and an end it leaves free is a lead it exposes",
+            pf_aspects::words(&spec.domain).built()
+        );
         // Each end's port: of several, the first no conductor lands on yet.
         let landed = |port: &str| {
             (self.design.connections.iter())
@@ -1559,7 +1190,7 @@ impl Build {
             };
             let net = (self.design.ports.iter())
                 .find(|p| p.id == port)
-                .map(|p| self.resolve(&p.net))
+                .map(|p| p.net.clone())
                 .ok_or_else(|| anyhow::anyhow!("{port} is no port of this design"))?;
             chosen[k] = Some((port, net));
         }
@@ -1573,9 +1204,8 @@ impl Build {
                 self.net_name(y)
             );
         }
-        spec.net = chosen.iter().flatten().next().map(|(_, net)| net.clone());
-        let sizes_of = |applied: &Applied| applied.sizes.clone();
-        let (id, shown) = self.state(spec, at)?;
+        let net = chosen.iter().flatten().next().map(|(_, net)| net.clone());
+        let (id, shown) = self.state(spec, net)?;
         for (k, end) in ends.into_iter().enumerate() {
             let (Some(end), Some((port, _))) = (end, chosen[k].clone()) else {
                 continue;
@@ -1583,15 +1213,14 @@ impl Build {
             let item = match end.termination {
                 None => Item::End(id.clone(), k),
                 Some(applied) => {
-                    let sizes = sizes_of(&applied);
-                    if let (false, Some(gauge)) = (sizes.is_empty(), self.gauge_of(&id)) {
+                    if let (false, Some(gauge)) = (applied.sizes.is_empty(), self.gauge_of(&id)) {
                         let size: pf_aspects::Quantity = serde_json::from_value(gauge)
                             .map_err(|e| anyhow::anyhow!("the gauge of {shown} is no size: {e}"))?;
                         ensure!(
-                            sizes.iter().any(|s| s.accepts(&size)),
+                            applied.sizes.iter().any(|s| s.accepts(&size)),
                             "{} is for {}; {shown} is {} {}, which it does not state it takes",
                             applied.name,
-                            (sizes.iter().map(ToString::to_string))
+                            (applied.sizes.iter().map(ToString::to_string))
                                 .collect::<Vec<_>>()
                                 .join(" or "),
                             size.value,
@@ -1601,16 +1230,16 @@ impl Build {
                     // A termination of several ends, a twin ferrule, is
                     // placed once every conductor it takes has given it one.
                     if applied.takes > 1 {
-                        let (.., ends) = (self.shared)
+                        let (.., given) = (self.shared)
                             .entry(applied.id)
                             .or_insert_with(|| (port.clone(), applied.name.clone(), vec![]));
-                        ends.push((Item::End(id.clone(), k), at.to_owned()));
-                        if ends.len() < applied.takes {
+                        given.push((Item::End(id.clone(), k), at.to_owned()));
+                        if given.len() < applied.takes {
                             continue;
                         }
-                        let (.., ends) = self.shared.remove(&applied.id).expect("just filled");
+                        let (.., given) = self.shared.remove(&applied.id).expect("just filled");
                         Item::Termination(Box::new(Applied {
-                            targets: ends.into_iter().map(|(item, _)| item).collect(),
+                            targets: given.into_iter().map(|(item, _)| item).collect(),
                             ..applied
                         }))
                     } else {
@@ -1632,13 +1261,9 @@ impl Build {
                 &self.port_name(&record.instance),
                 ty.as_deref(),
                 &record.name,
-                std::slice::from_ref(&item),
+                &item,
             )?;
-            if end.ports.len() > 1 {
-                self.place_chosen(&[item], &To::Port(port), at)?;
-            } else {
-                self.place(&[item], &To::Port(port), at)?;
-            }
+            self.place(&item, &To::Port(port), end.ports.len() > 1)?;
         }
         Ok((id, shown))
     }
@@ -1678,32 +1303,29 @@ impl Build {
     /// what a crate derives to that port.
     pub fn finish_layout(&mut self) -> anyhow::Result<()> {
         for (applied, ports) in std::mem::take(&mut self.at_ports) {
-            let unused = self.applied.get(applied.id).is_some_and(|slot| !slot.2);
-            if !unused {
+            if self.applied[applied.id] {
                 continue;
             }
-            self.applied[applied.id].2 = true;
+            self.applied[applied.id] = true;
             for port in ports {
-                self.constrain(&applied, &To::Port(port))?;
+                self.constrain(&applied, &port)?;
             }
         }
         Ok(())
     }
 
-    /// The gauge a stated conductor declares, if any.
-    /// Whether a port takes what a sheet passes into it, by the landing its
-    /// type states there. A port with no landing takes a net only, as a
-    /// mating face does: nothing a conductor could land on is stated. A
-    /// landing with a contact takes a net or a conductor, and refuses a
-    /// termination, because the connector brings its own. Anything else
-    /// takes a termination too. A pipe is not a conductor that lands, so it
-    /// is never asked.
+    /// Whether a port takes a conductor's end, by the landing its type
+    /// states there. A port with no landing takes a net only, as a mating
+    /// face does: nothing a conductor could land on is stated. A landing
+    /// with a contact takes a conductor, and refuses a termination, because
+    /// the connector brings its own. Anything else takes a termination too.
+    /// A pipe is not a conductor that lands, so it is never asked.
     pub fn admits(
         &self,
         component: &str,
         ty: Option<&str>,
         port: &str,
-        items: &[Item],
+        item: &Item,
     ) -> anyhow::Result<()> {
         let electrical = |id: &str| match self.stated(id) {
             Ok(stated) => stated.domain == pf_aspects::Domain::Electrical.as_str(),
@@ -1711,49 +1333,47 @@ impl Build {
                 .find(|c| c.id == id)
                 .is_none_or(|c| c.by == "conductor"),
         };
+        let termination = match item {
+            Item::Conductor(id) | Item::End(id, _) if !electrical(id) => return Ok(()),
+            Item::Conductor(_) | Item::End(..) => None,
+            Item::Termination(applied) => Some(applied),
+        };
         let landing = ty
             .and_then(|ty| self.design.types.get(ty))
             .and_then(|record| record.get("landing"))
             .and_then(|table| table.get(port));
-        for item in items {
-            let termination = match item {
-                Item::Net(_) => continue,
-                Item::Conductor(id) | Item::End(id, _) if !electrical(id) => continue,
-                Item::Conductor(_) | Item::End(..) => None,
-                Item::Termination(applied) => Some(applied),
-            };
-            let Some(landing) = landing else {
-                match ty {
-                    Some(ty) => bail!(
-                        "{component}: port {port} takes a net only: {ty} states nothing a conductor could land on there"
-                    ),
-                    None => bail!(
-                        "{component}: port {port} takes a net only: {component} has no type to state that a conductor could land on it"
-                    ),
-                }
-            };
-            if let (Some(applied), Some(contact)) = (termination, landing.get("contact")) {
-                let part = (contact.get("parts").and_then(|p| p.get(0)))
-                    .and_then(|p| {
-                        ["mpn", "spec", "kind"]
-                            .iter()
-                            .find_map(|k| p.get(*k)?.as_str())
-                    })
-                    .map(|p| format!(" ({p})"))
-                    .unwrap_or_default();
-                let form = contact
-                    .get("termination")
-                    .and_then(Value::as_str)
-                    .unwrap_or("contact");
-                bail!(
-                    "{component}: port {port} brings its own {form}{part}, so it takes no {}: pass the conductor alone",
-                    applied.name
-                );
+        let Some(landing) = landing else {
+            match ty {
+                Some(ty) => bail!(
+                    "{component}: port {port} takes a net only: {ty} states nothing a conductor could land on there"
+                ),
+                None => bail!(
+                    "{component}: port {port} takes a net only: {component} has no type to state that a conductor could land on it"
+                ),
             }
+        };
+        if let (Some(applied), Some(contact)) = (termination, landing.get("contact")) {
+            let part = (contact.get("parts").and_then(|p| p.get(0)))
+                .and_then(|p| {
+                    ["mpn", "spec", "kind"]
+                        .iter()
+                        .find_map(|k| p.get(*k)?.as_str())
+                })
+                .map(|p| format!(" ({p})"))
+                .unwrap_or_default();
+            let form = contact
+                .get("termination")
+                .and_then(Value::as_str)
+                .unwrap_or("contact");
+            bail!(
+                "{component}: port {port} brings its own {form}{part}, so it takes no {}: land the conductor there alone",
+                applied.name
+            );
         }
         Ok(())
     }
 
+    /// The gauge a stated conductor declares, if any.
     pub fn gauge_of(&self, id: &str) -> Option<Value> {
         (self.design.connections.iter())
             .find(|c| c.id == id)
@@ -1767,147 +1387,26 @@ impl Build {
             .unwrap_or_else(|_| id.to_owned())
     }
 
-    /// Close the module being evaluated: each end handed on as a net lands,
-    /// each conductor's ends are counted, the nets its ends leave on are
-    /// joined to the io fields, and what was applied and never passed is
-    /// reported. Errors point at the sheet line they are about.
+    /// Close the module being evaluated: where each io field enters it is
+    /// recorded, a cable's conductor that lands nowhere is dropped as a
+    /// spare, and two leads that meet with no port between them are an
+    /// error at the line that made the child they come from.
     pub fn close(&mut self) -> Result<(), crate::EvalError> {
         let here = self.current().path.clone();
         self.record_entries();
-        let fail = |at: &str, message: String| crate::EvalError::new(at, message);
         let (mine, rest): (Vec<Stated>, Vec<Stated>) = std::mem::take(&mut self.stated)
             .into_iter()
             .partition(|s| s.owner == here);
         self.stated = rest;
-        // An end handed to a child or into an interface instance lands on
-        // the one port of that net inside, as a net given for an end did.
         for stated in &mine {
-            for end in 0..2 {
-                let Some(Placement {
-                    to: To::Net(net, child),
-                    at,
-                }) = &stated.ends[end]
-                else {
-                    continue;
-                };
-                let landed = self
-                    .land(&stated.shown, side(end), net, child)
-                    .map_err(|e| fail(at, e.to_string()))?;
-                let record = self.record_of(&stated.id);
-                if end == 0 {
-                    record.a = landed;
-                } else {
-                    record.b = landed;
-                }
+            let lands = (stated.ends.iter().flatten()).any(|to| *to != To::Open);
+            if !lands && stated.cable.is_some() {
+                // A spare: no connection; the cable's record lists it.
+                self.design.connections.retain(|c| c.id != stated.id);
             }
         }
-        for stated in &mine {
-            // An end left open on purpose is passed nowhere.
-            let placed: Vec<&Placement> = (stated.ends.iter().flatten())
-                .filter(|p| p.to != To::Open)
-                .collect();
-            match placed[..] {
-                [] if stated.cable.is_some() => {
-                    // A spare: no connection; the cable's record lists it.
-                    self.design.connections.retain(|c| c.id != stated.id);
-                }
-                [] => {
-                    return Err(fail(
-                        &stated.at,
-                        format!(
-                        "{} is passed nowhere; pass it into a port, or into an io to leave {here}",
-                        stated.shown
-                    ),
-                    ))
-                }
-                // One end free: the open check reports it.
-                _ => {}
-            }
-        }
-        // The io fields each net's conductor ends leave at.
-        let mut leaving: BTreeMap<String, Vec<(String, String, String)>> = BTreeMap::new();
-        for stated in &mine {
-            let Some(record) = self.design.connections.iter().find(|c| c.id == stated.id) else {
-                continue;
-            };
-            let net = self.resolve(&record.net);
-            for placement in stated.ends.iter().flatten() {
-                if let To::Io(field) = &placement.to {
-                    leaving.entry(net.clone()).or_default().push((
-                        field.clone(),
-                        stated.shown.clone(),
-                        placement.at.clone(),
-                    ));
-                }
-            }
-        }
-        for (net, leaves) in leaving {
-            let net = self.resolve(&net);
-            let io = self.current().io.clone();
-            let mut fields: Vec<&str> = leaves.iter().map(|(f, _, _)| f.as_str()).collect();
-            fields.sort();
-            fields.dedup();
-            if self.owner_of(&net) != here {
-                // Its net is the one outside: it can leave only at a field
-                // on that net.
-                for (field, shown, at) in &leaves {
-                    let outside = self.resolve(io.get(field).map_or("", String::as_str));
-                    if outside != net {
-                        return Err(fail(
-                            at,
-                            format!(
-                                "{shown} is on net {} and leaves at io {field}, which is net {}; these are two nets",
-                                self.net_name(&net),
-                                self.net_name(&outside)
-                            ),
-                        ));
-                    }
-                }
-                continue;
-            }
-            let (_, shown, at) = &leaves[0];
-            if self.unstated.contains(&net) && fields.len() == 1 {
-                // A net nobody stated, reaching one field: it is the net
-                // outside, as a lead is.
-                let outside = self.resolve(io.get(fields[0]).map_or("", String::as_str));
-                let (inside, there) = (self.domain_of(&net), self.domain_of(&outside));
-                if inside != there {
-                    return Err(fail(
-                        at,
-                        format!(
-                            "{shown}: joins {inside} net {} to io {}, which is {there}",
-                            self.net_name(&net),
-                            fields[0]
-                        ),
-                    ));
-                }
-                self.join(&net, &outside)
-                    .map_err(|e| fail(at, format!("{shown}: {e}")))?;
-                continue;
-            }
-            // A port on a net nobody stated, reaching two fields: which of
-            // the two nets outside it is on is the sheet's to say. A cable's
-            // two sides leaving with no port between them are a net of this
-            // module that names both fields.
-            if self.unstated.contains(&net) && self.design.ports.iter().any(|p| p.net == net) {
-                let (_, shown, at) = leaves.last().expect("two fields");
-                return Err(fail(
-                    at,
-                    format!(
-                        "{shown}: this reaches io {} and io {} of {here} from a port on no net this \
-                         sheet states; state a net here, put the port on it, and run each conductor \
-                         from that net",
-                        fields[0], fields[1]
-                    ),
-                ));
-            }
-            for (field, shown, at) in &leaves {
-                self.name_field(shown, &net, field)
-                    .map_err(|e| fail(at, e.to_string()))?;
-            }
-        }
-        // Two conductor ends that meet on a net of this module with no port
-        // between them: a lead from each of two children, say.
+        // Two leads that meet on a net of this module with no port between
+        // them: one from each of two children, say.
         let owned: Vec<String> = (self.design.nets.iter())
             .filter(|n| n.owner == here)
             .map(|n| n.id.clone())
@@ -1947,7 +1446,7 @@ impl Build {
                     .unwrap_or_else(|| here.clone());
                 let name =
                     |c: &pf_ir::Connection| c.designator.clone().unwrap_or_else(|| c.id.clone());
-                return Err(fail(
+                return Err(crate::EvalError::new(
                     &at,
                     format!(
                         "{} and {} meet on net {} with no port; two {} ends need a part between them, such as a terminal or a splice",
@@ -1958,17 +1457,6 @@ impl Build {
                     ),
                 ));
             }
-        }
-        // A termination applied here is on a port or an io, or it is on
-        // nothing.
-        if let Some((_, at, _)) =
-            (self.applied.iter()).find(|(module, _, used)| *module == here && !used)
-        {
-            return Err(fail(
-                at,
-                "this termination is passed nowhere: it is on no port and no io, so it finishes nothing"
-                    .into(),
-            ));
         }
         Ok(())
     }

@@ -42,10 +42,10 @@ _CAVITIES = ["1", "2", "3", "4"]
 # ferrules in one cavity. Sizes are never converted, so the AWG range
 # stands beside the mm2 one: a 24 AWG conductor goes in bare, since no
 # ferrule here is for an AWG size.
-# A conductor passed alone gets the first form that takes it. The order is
-# this library's convention, not the datasheet's: a fine-stranded end takes
-# a ferrule where one fits, and goes in bare only where none does; a solid
-# end goes in bare.
+# A conductor that names a port alone gets the first form that takes it.
+# The order is this library's convention, not the datasheet's: a
+# fine-stranded end takes a ferrule where one fits, and goes in bare only
+# where none does; a solid end goes in bare.
 _FORMS = [
     Form(Bare, stranding = "solid", gauge = [(mm2(0.2), mm2(2.5)), (awg(24), awg(12))]),
     Form(FERRULES, stranding = "fine", gauge = [(mm2(0.25), mm2(2.5))]),

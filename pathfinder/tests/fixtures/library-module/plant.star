@@ -12,5 +12,3 @@ ret = Net("ret")
 
 Board(name = "B1", signal = signal, ret = ret)
 Card("K1", sig = signal, ret = ret)
-
-System(name = "LIB-1")

@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use pf_aspects::Outcome;
 use pf_eval::evaluate_source;
 use pf_ir::{Design, Provenance};
@@ -22,15 +24,39 @@ Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
 Dc24 = net(Net, netclass = "dc24v")
 "#;
 
-fn sheet(body: &str, strategy: &str) -> Design {
-    let source = format!(
-        "{PARTS}\nPolicy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{Dc24: RD}}, \
-         default_colour = WH, strategy = {strategy})\n{body}"
-    );
-    evaluate_source("plant.star", &source)
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// A plant of a schematic and its layout sheet, over the parts above and
+/// [`RAIL`]; its layout sheet has `Policy`, which wires by `strategy`.
+fn sheet(schematic: &str, layout: &str, strategy: &str) -> Design {
+    let root = std::env::temp_dir().join(format!(
+        "pf-wiring-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("parts.star"), format!("{PARTS}{RAIL}")).unwrap();
+    let parts = "load('parts.star', 'Block', 'Card', 'Wire', 'Dc24', 'Bus', 'Bridge')\n";
+    std::fs::write(root.join("plant.star"), format!("{parts}{schematic}")).unwrap();
+    std::fs::write(
+        root.join("plant.layout.star"),
+        format!(
+            "load('parts.star', 'Wire', 'Dc24')\n\
+             load('@pf/wiring.star', 'Chain', 'Star', 'WiringPolicy')\nload('@pf/colours.star', 'RD', 'WH')\n\
+             Policy = WiringPolicy(conductor = Wire, gauge = mm2(0.75), colour = {{Dc24: RD}}, \
+             default_colour = WH, strategy = {strategy})\n{layout}"
+        ),
+    )
+    .unwrap();
+    let design = pf_eval::evaluate(&root.join("plant.star"))
         .unwrap_or_else(|e| panic!("{e}"))
-        .design
+        .design;
+    std::fs::remove_dir_all(&root).unwrap();
+    design
 }
+
+/// What a layout sheet says to have its cabinet wired by the policy.
+const CABINET: &str = "Cabinet(name = \"CAB\", wiring = Policy)\n";
 
 /// The conductors the policy derived: the pins of each end, and its colour.
 fn wires(design: &Design) -> Vec<(String, String, String)> {
@@ -73,8 +99,8 @@ rail = Dc24("rail")
 Block("X1", p1 = rail, p2 = rail)
 Card("K1", a = rail)
 Card("K2", a = rail)
-Cabinet(name = "CAB", wiring = Policy)
 "#,
+        CABINET,
         "Star()",
     );
     let sheet_nets = nets(&design);
@@ -139,8 +165,8 @@ s = Net("s")
 Card("K1", a = s)
 Card("K2", a = s)
 Card("K3", a = s)
-Cabinet(name = "CAB", wiring = Policy)
 "#,
+        CABINET,
         "Chain()",
     );
     let findings = realize(&mut design).unwrap();
@@ -162,8 +188,8 @@ Cabinet(name = "CAB", wiring = Policy)
 s = Net("s")
 Card("K1", a = s)
 Card("K2", a = s)
-Cabinet(name = "CAB", wiring = Policy)
 "#,
+        CABINET,
         "Chain()",
     );
     assert!(realize(&mut design).unwrap().is_empty());
@@ -177,22 +203,20 @@ Cabinet(name = "CAB", wiring = Policy)
 fn a_net_already_wired_or_outside_a_policy_is_left_alone() {
     let body = r#"
 s = Net("s")
-w1 = Wire("W-1", colour = "BK", gauge = mm2(1))
-k1 = Card("K1", a = s, b = w1)
+w = Net("W-1")
+k1 = Card("K1", a = s, b = w)
 Card("K2", a = s)
-k3 = Card("K3", a = w1)
+k3 = Card("K3", a = w)
 "#;
+    let wire = "Wire(\"W-1\", k1.b, k3.a, colour = \"BK\", gauge = mm2(1))\n";
     // No policy: nothing changes at all.
-    let mut design = sheet(body, "Star()");
+    let mut design = sheet(body, wire, "Star()");
     let unchanged = design.clone();
     assert!(realize(&mut design).unwrap().is_empty());
     assert_eq!(design, unchanged);
     // A policy: s gets a conductor; the net W-1 implies is built by it,
     // and keeps only that.
-    let mut design = sheet(
-        &format!("{body}\nCabinet(name = \"CAB\", wiring = Policy)"),
-        "Star()",
-    );
+    let mut design = sheet(body, &format!("{wire}{CABINET}"), "Star()");
     realize(&mut design).unwrap();
     assert_eq!(
         wires(&design),
@@ -208,12 +232,11 @@ fn a_partly_stated_net_is_finished_by_the_policy() {
     let mut design = sheet(
         r#"
 rail = Dc24("rail")
-w1 = Wire("W1", rail, colour = "BK", gauge = mm2(1.5))
-Block("X1", p1 = w1, p2 = rail)
-Card("K1", a = w1)
+x1 = Block("X1", p1 = rail, p2 = rail)
+k1 = Card("K1", a = rail)
 Card("K2", a = rail)
-Cabinet(name = "CAB", wiring = Policy)
 "#,
+        &format!("Wire(\"W1\", x1.p1, k1.a, colour = \"BK\", gauge = mm2(1.5))\n{CABINET}"),
         "Star()",
     );
     realize(&mut design).unwrap();
@@ -239,11 +262,10 @@ rail = Dc24("rail")
 Block("X1", p1 = rail, p2 = rail)
 Card("K1", a = rail)
 {third}
-Cabinet(name = "CAB", wiring = Policy)
 "#
         )
     };
-    let mut design = sheet(&body("Card(\"K2\", a = rail)"), "Star()");
+    let mut design = sheet(&body("Card(\"K2\", a = rail)"), CABINET, "Star()");
     realize(&mut design).unwrap();
     let lock: Lock = lock_of(&design, "plant");
     assert_eq!(lock.conductors.len(), 2);
@@ -257,7 +279,7 @@ Cabinet(name = "CAB", wiring = Policy)
     )]);
     // Built again unchanged: the same conductors, under their locked names,
     // with their values as inputs, and nothing to report.
-    let mut again = sheet(&body("Card(\"K2\", a = rail)"), "Star()");
+    let mut again = sheet(&body("Card(\"K2\", a = rail)"), CABINET, "Star()");
     assert!(realize_locked(&mut again, &BTreeMap::new(), &locks)
         .unwrap()
         .is_empty());
@@ -287,7 +309,7 @@ Cabinet(name = "CAB", wiring = Policy)
     );
     // K2 moves to its other point: the wire to K1 keeps X1 point 1, and the
     // change is two findings, one gone and one new.
-    let mut moved = sheet(&body("Card(\"K2\", b = rail)"), "Star()");
+    let mut moved = sheet(&body("Card(\"K2\", b = rail)"), CABINET, "Star()");
     let findings = realize_locked(&mut moved, &BTreeMap::new(), &locks).unwrap();
     let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
     assert_eq!(
@@ -317,8 +339,7 @@ Bridge = ComponentType("t.Bridge", pins = ["a", "b"], nets = [["a", "b"]],
 #[test]
 fn a_bridged_block_left_off_the_net_gets_no_conductor_and_is_named() {
     let mut design = sheet(
-        &format!(
-            r#"{RAIL}
+        r#"
 rail = Dc24("rail")
 x1 = Bus("X1", p = rail)
 x2 = Bus("X2")
@@ -326,9 +347,8 @@ Bridge("B1", a = x1.bridge, b = x2.bridge)
 Card("K1", a = rail)
 Card("K2", a = rail)
 Card("K3", a = rail)
-Cabinet(name = "CAB", wiring = Policy)
-"#
-        ),
+"#,
+        CABINET,
         "Star()",
     );
     let findings = realize(&mut design).unwrap();
@@ -348,8 +368,7 @@ Cabinet(name = "CAB", wiring = Policy)
     );
     // Put on the net with one argument, it takes the third.
     let mut design = sheet(
-        &format!(
-            r#"{RAIL}
+        r#"
 rail = Dc24("rail")
 x1 = Bus("X1", p = rail)
 x2 = Bus("X2", p = rail)
@@ -357,9 +376,8 @@ Bridge("B1", a = x1.bridge, b = x2.bridge)
 Card("K1", a = rail)
 Card("K2", a = rail)
 Card("K3", a = rail)
-Cabinet(name = "CAB", wiring = Policy)
-"#
-        ),
+"#,
+        CABINET,
         "Star()",
     );
     let sheet_nets = nets(&design);
@@ -385,21 +403,21 @@ fn a_port_is_given_through_one_parameter_and_a_conductor_lands_on_a_free_one() {
     );
     assert!(error.diagnostic.at.contains("plant.star:"), "{error}");
 
-    // A conductor given to its port lands where it says; one given to the
-    // parameter over both clamps lands on the first, the net goes on both,
-    // and the connection says the evaluator chose it.
+    // A conductor stated at a port lands where it says; one stated at the
+    // parameter over both clamps lands on the first free one, and the
+    // connection says the evaluator chose it.
     let design = sheet(
-        &format!(
-            r#"{RAIL}
+        r#"
 rail = Dc24("rail")
-w1 = Wire("W1", rail, colour = "RD", gauge = mm2(0.75))
-w2 = Wire("W2", rail, colour = "RD", gauge = mm2(0.75))
-x1 = Bus("X1", p1 = w1, p2 = rail)
-x2 = Bus("X2", p = w2)
-k1 = Card("K1", a = w1)
-k2 = Card("K2", a = w2)
-"#
-        ),
+x1 = Bus("X1", p1 = rail, p2 = rail)
+x2 = Bus("X2", p = rail)
+k1 = Card("K1", a = rail)
+k2 = Card("K2", a = rail)
+"#,
+        r#"
+Wire("W1", x1.p1, k1.a, colour = "RD", gauge = mm2(0.75))
+Wire("W2", x2.p, k2.a, colour = "RD", gauge = mm2(0.75))
+"#,
         "Star()",
     );
     let connection = |id: &str| design.connections.iter().find(|c| c.id == id).unwrap();
@@ -434,8 +452,8 @@ rail = Dc24("rail")
 Block("X1", p1 = rail, p2 = rail)
 Card("K1", a = rail)
 Card("K2", a = rail)
-Cabinet(name = "CAB", wiring = Policy)
 "#,
+        CABINET,
         "Star()",
     );
     let open = |design: &Design| {
