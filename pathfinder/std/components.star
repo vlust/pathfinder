@@ -7,6 +7,7 @@ the design's types table, whatever number of instances reference it.
 load("@pf/drawing.star", "symbol_uses")
 load("@pf/text.star", "clean")
 load("@pf/domains.star", "GROUPS", "words")
+load("@pf/colours.star", _colour = "colour")
 
 # The two domains as net types, as the prelude has them: the prelude loads
 # this file for `Channel`, so it does not read the prelude's names.
@@ -1163,6 +1164,10 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         b = ends[1] if len(ends) > 1 else None
         if net != None and type(net) not in ["net", "port"]:
             fail("%s: %s is a span of a %s; it is given %s" % (type_name, name, words(domain.domain)["net"], type(net)))
+        # A colour is stated as a value, `RD`, as a wiring policy states it,
+        # and recorded as its code.
+        if values.get("colour") != None and type(values["colour"]) == "dict":
+            values["colour"] = _colour(values["colour"])
         resolved = _resolve(type_name, attributes, values)
         stated = dict(aspects)
         if type(part) == "dict":

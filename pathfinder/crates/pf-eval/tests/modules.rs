@@ -849,9 +849,10 @@ fb = Ferrule("FB", tip = B, crimp = w)
 
 #[test]
 fn a_conductor_is_a_connection_and_no_component() {
-    let plant = "load('types.star', 'Open', 'Wire')\nLead = Module('lead.star')\n\
+    let plant = "load('types.star', 'Open', 'Wire')\nload('@pf/colours.star', 'RD')\n\
+        Lead = Module('lead.star')\n\
         n1 = Net()\nn2 = Net()\n\
-        w2 = Wire('W2', n2, length = mm(50), colour = 'RD')\n\
+        w2 = Wire('W2', n2, length = mm(50), colour = RD)\n\
         x2 = Open('X2', ports = {'1': w2})\n\
         x1 = Open('X1', ports = {'1': n1, '2': w2}, nets = [['1', '2']])\n\
         Lead('W1', A = n1, B = n2, length = mm(300))\n";
