@@ -2890,7 +2890,9 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
     fs::create_dir_all(sheet.join("lib")).unwrap();
     for file in [
         "plant.star",
+        "plant.layout.star",
         "cabinet.star",
+        "cabinet.layout.star",
         "lib/interfaces.star",
         "lib/wiring.star",
         "lib/layout.star",
