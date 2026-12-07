@@ -5,6 +5,10 @@
 //! said of the end of a connection where the end is passed into a port or
 //! an io, and recorded on that end. Applied to a net instead, it says how
 //! whatever conductor a crate derives to the port it is passed to ends.
+//!
+//! In a layout sheet it is applied to the port an end lands on,
+//! `FERRULE_075(f1.p2)`: given as a conductor's end it finishes that end,
+//! and stated on its own it finishes what is derived to the port.
 use std::fmt;
 
 use allocative::Allocative;
@@ -110,6 +114,26 @@ impl<'v> StarlarkValue<'v> for TerminationType {
         let result = (|| -> anyhow::Result<TerminationValue> {
             args.no_named_args().map_err(|e| e.into_anyhow())?;
             let name = self.name(eval);
+            // In a layout sheet, a termination is stated on the port an end
+            // lands on.
+            let mut at_ports = vec![];
+            if globals::store(eval)?.reading_layout().is_some() {
+                let positions: Vec<Value> = (args.positions(eval.heap()))
+                    .map_err(|e| e.into_anyhow())?
+                    .collect();
+                at_ports = match positions[..] {
+                    [one] => globals::ports_of(one)?.ok_or_else(|| {
+                        anyhow!(
+                            "{name} is stated on a port in a layout sheet, {name}(x1.p1); got {}",
+                            one.get_type()
+                        )
+                    })?,
+                    _ => bail!(
+                        "{name} is stated on one port in a layout sheet, {name}(x1.p1); it is given {}",
+                        positions.len()
+                    ),
+                };
+            }
             let targets: Vec<Item> = args
                 .positions(eval.heap())
                 .map_err(|e| e.into_anyhow())?
@@ -171,8 +195,12 @@ impl<'v> StarlarkValue<'v> for TerminationType {
                 form: self.form.clone(),
                 parts: self.parts.clone(),
                 takes: self.takes,
+                sizes: self.gauge.clone(),
                 targets,
             };
+            if !at_ports.is_empty() {
+                (state.build).stated_at_ports(applied.clone(), at_ports.clone());
+            }
             // Every value is one net: the ends it goes on are made one, and
             // two different nets a sheet stated are refused here.
             let net = state
@@ -181,6 +209,7 @@ impl<'v> StarlarkValue<'v> for TerminationType {
             Ok(TerminationValue {
                 applied,
                 domain: net.domain,
+                at: at_ports,
             })
         })();
         result
@@ -199,6 +228,8 @@ pub(crate) struct TerminationValue {
     pub applied: Applied,
     /// The domain of the net it is on.
     pub domain: String,
+    /// In a layout sheet, the ports it is stated on: one, or a parameter's.
+    pub at: Vec<String>,
 }
 starlark_simple_value!(TerminationValue);
 

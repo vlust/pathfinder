@@ -29,10 +29,18 @@
 //! `config`, `Module`, an interface or an instance of one, and a part with
 //! ports. Nor is what a reader is shown of the schematic stated there:
 //! `Presentation`, `Function` and `Channel` refuse too. What is left is how
-//! the schematic is built: parts without ports, the panel and the
+//! the schematic is built: conductors, cables and pipes between its ports,
+//! the terminations on their ends, parts without ports, the panel and the
 //! enclosure, the policies and the kind call. A refusal names the call
 //! rather than leaving it undefined, so the message can say where it
 //! belongs.
+//!
+//! A conductor names the ports its ends land on, which the schematic put on
+//! one net, and nothing it can be given puts a port on a net
+//! ([`crate::build`], "What a layout sheet states"). What a layout sheet
+//! does not state, the wiring policy derives, and what it states wins: a
+//! stated conductor joins the groups of its ends, and the policy wires the
+//! rest of its net.
 //!
 //! A layout sheet with no schematic beside it is an error at that file,
 //! and so is a layout sheet built, made a module or loaded as a sheet.

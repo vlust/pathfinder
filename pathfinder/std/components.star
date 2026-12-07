@@ -1083,13 +1083,16 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
 
     Calling the result states one connection, built by a conductor for `Net`
     and by a pipe for `Line`, and makes no component: a conductor has no
-    ports of its own. It is a value a sheet passes into ports, as it passes a
-    net: the first port it is passed to gets one end, the second the other,
-    and a third is an error. The ends are interchangeable, so nothing names
-    them. Given a net, it is one span of that net; given none, it makes its
-    own. Its values are the connection's attributes, and its designator is
-    its name. A cable carries several conductors and is a part of its own:
-    `CableType`.
+    ports of its own. In a layout sheet it names the two ports it joins,
+    `HookupWire("W1", f1.p2, x1_p1.p1)`, which its schematic put on one net:
+    a port, a parameter over ports one net goes on, or a termination stated
+    on a port, `FERRULE_075(f1.p2)`; an end given none is free. In a
+    schematic it is a value a sheet passes into ports, as it passes a net:
+    the first port it is passed to gets one end, the second the other, and
+    a third is an error. Given a net there, it is one span of that net;
+    given none, it makes its own. Its values are the connection's
+    attributes, and its designator is its name. A cable carries several
+    conductors and is a part of its own: `CableType`.
 
     Args:
       type_name: the type's name, `library.Name`.
@@ -1107,10 +1110,8 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
     ```python
     Wire = ConductorType("company.Wire", attributes = {"length": Attribute(mm)},
         part = Part(kind = "conductor"))
-    w1 = Wire("W1", length = mm(250))
-    x1 = Terminal("X1", a = w1)
-    k1 = Relay("K1", a1 = w1)
-    w2 = Wire("W2", fused, length = mm(300))
+    w1 = Wire("W1", f1.p2, x1.p1, length = mm(250))
+    w2 = Wire("W2", FERRULE_075(k1.a1), x1.p2)
     ```
     """
     attributes = _copy(attributes)
@@ -1140,7 +1141,7 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         record["doc"] = text
     aspects = {"part": part} if type(part) == "dict" else {}
 
-    def instantiate(name, net = None, tag = None, describe = False, **values):
+    def instantiate(name, *ends, net = None, tag = None, describe = False, **values):
         # A type can be described without being stated: a wiring policy
         # carries the record and aspects of the conductors it will derive.
         if describe:
@@ -1151,13 +1152,22 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
                 ", ".join(sorted(["net", "tag"] + list(attributes))))
         if tag != None and type(tag) != "string":
             fail(type_name + ": tag must be a string")
+        # A schematic states a conductor on the net it is a span of, after
+        # its name, where a layout sheet names the ports its two ends land
+        # on. The two ends are interchangeable, so neither is named.
+        if len(ends) == 1 and type(ends[0]) == "net" and net == None:
+            net, ends = ends[0], ()
+        if len(ends) > 2:
+            fail("%s: %s has two ends; it is given %d ports" % (type_name, name, len(ends)))
+        a = ends[0] if len(ends) > 0 else None
+        b = ends[1] if len(ends) > 1 else None
         if net != None and type(net) not in ["net", "port"]:
             fail("%s: %s is a span of a %s; it is given %s" % (type_name, name, words(domain.domain)["net"], type(net)))
         resolved = _resolve(type_name, attributes, values)
         stated = dict(aspects)
         if type(part) == "dict":
             stated["part"] = part | {key: resolved[field] for key, field in part_attributes.items() if field in resolved}
-        return Connection(name, net, by = by, domain = domain, type = record,
+        return Connection(name, net, a = a, b = b, by = by, domain = domain, type = record,
             attributes = resolved | ({"tag": tag} if tag != None else {}), aspects = stated)
 
     return instantiate

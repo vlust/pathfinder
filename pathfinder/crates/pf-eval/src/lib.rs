@@ -1041,7 +1041,13 @@ impl Store {
         });
         let mut contexts = self.contexts.borrow_mut();
         contexts.last_mut().expect("an instance is open").layout = None;
-        result
+        result?;
+        (self.state.borrow_mut().build.finish_layout())
+            .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))
+    }
+    /// The layout sheet being evaluated, if one is.
+    fn reading_layout(&self) -> Option<layout::Reading> {
+        self.contexts.borrow().last().and_then(|c| c.layout.clone())
     }
     /// What a call made while a layout sheet is evaluated may not do: make
     /// a net or put a port on one. `refusal` says why, given the schematic

@@ -407,7 +407,7 @@ fn a_cable_is_given_a_net_for_a_conductor_as_a_single_conductor_is() {
     for (call, expected) in [
         (
             "load(\"@hardware/cables.star\", \"TwoCore05\")\nTwoCore05(\"W\", length = mm(1), c3 = back.loop_p)",
-            "unknown parameter c3; expected length, tag, c1, c2",
+            "unknown parameter c3; expected length, tag, a1, a2, b1, b2, c1, c2",
         ),
         (
             "load(\"@hardware/cables.star\", \"TwoCore05\")\nTwoCore05(\"W\", length = mm(1), c1 = 3)",

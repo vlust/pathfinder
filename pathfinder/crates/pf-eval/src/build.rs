@@ -36,6 +36,19 @@
 //! module records, under `pf.entries`, where each such io field enters it,
 //! and a lead from outside lands there too.
 //!
+//! # What a layout sheet states
+//!
+//! A layout sheet connects nothing ([`crate::layout`]). A conductor it
+//! states names the ports its two ends land on, end a first: both must be
+//! on one net already, and the conductor is a span of it; two ports on two
+//! nets stop the build at that line. An end given no port is free, as one
+//! passed nowhere is. Where the sheet names a parameter over several ports
+//! one net goes on, the end takes the first of them no conductor lands on
+//! yet. A termination on a port, `FERRULE_075(f1.p2)`, given as an end,
+//! finishes that end there; stated on its own, it finishes whatever the
+//! wiring policy derives to that port, as one on a net passed into a port
+//! does.
+//!
 //! # When a module closes
 //!
 //! Every conductor it states is checked: one passed nowhere is an error, a
@@ -134,7 +147,18 @@ pub(crate) struct Applied {
     pub parts: Vec<Value>,
     /// How many ends it takes: one, or two for a twin ferrule.
     pub takes: usize,
+    /// The conductor sizes it is for; none when its type states none.
+    pub sizes: Vec<pf_aspects::Size>,
     pub targets: Vec<Item>,
+}
+
+/// One end of a conductor a layout sheet states: the ports it may land on,
+/// one, or the ports of a parameter one net goes on, and the termination
+/// stated on it.
+#[derive(Debug, Clone)]
+pub(crate) struct EndAt {
+    pub ports: Vec<String>,
+    pub termination: Option<Applied>,
 }
 
 impl Item {
@@ -222,6 +246,9 @@ pub(crate) struct Build {
     applied: Vec<(String, String, bool)>,
     /// Where each module instance was made, by path.
     calls: BTreeMap<String, String>,
+    /// Terminations a layout sheet stated on ports, by application id, with
+    /// the ports: one given to no conductor finishes what is derived there.
+    at_ports: Vec<(Applied, Vec<String>)>,
 }
 
 fn check_name(what: &str, value: &str) -> anyhow::Result<()> {
@@ -260,6 +287,7 @@ impl Build {
             stated: vec![],
             applied: vec![],
             calls: BTreeMap::new(),
+            at_ports: vec![],
         })
     }
 
@@ -1110,6 +1138,136 @@ impl Build {
         let module = self.current().path.clone();
         self.applied.push((module, at.to_owned(), false));
         self.applied.len() - 1
+    }
+
+    /// A port as a message names it: its id below the module being
+    /// evaluated, `F1:2`.
+    fn port_name(&self, port: &str) -> String {
+        let here = format!("{}/", self.current().path);
+        port.strip_prefix(&here).unwrap_or(port).to_owned()
+    }
+
+    /// State a conductor of a layout sheet between the ports its ends name:
+    /// the rules this file's doc gives under "What a layout sheet states".
+    pub fn state_between(
+        &mut self,
+        mut spec: ConductorSpec,
+        ends: [Option<EndAt>; 2],
+        at: &str,
+    ) -> anyhow::Result<(String, String)> {
+        let shown = spec.designator.clone().unwrap_or_else(|| spec.name.clone());
+        // Each end's port: of several, the first no conductor lands on yet.
+        let landed = |port: &str| {
+            (self.design.connections.iter())
+                .any(|c| [&c.a, &c.b].into_iter().any(|end| end.port() == Some(port)))
+        };
+        let mut chosen: [Option<(String, String)>; 2] = [None, None];
+        for (k, end) in ends.iter().enumerate() {
+            let Some(end) = end else { continue };
+            let port = (end.ports.iter())
+                .find(|port| !landed(port))
+                .or(end.ports.first())
+                .ok_or_else(|| anyhow::anyhow!("{shown} end {} names no port", side(k)))?
+                .clone();
+            let net = (self.design.ports.iter())
+                .find(|p| p.id == port)
+                .map(|p| self.resolve(&p.net))
+                .ok_or_else(|| anyhow::anyhow!("{port} is no port of this design"))?;
+            chosen[k] = Some((port, net));
+        }
+        if let [Some((a, x)), Some((b, y))] = &chosen {
+            ensure!(
+                x == y,
+                "{shown} joins {} on net {} and {} on net {}: a layout sheet connects nothing, and these are two nets",
+                self.port_name(a),
+                self.net_name(x),
+                self.port_name(b),
+                self.net_name(y)
+            );
+        }
+        spec.net = chosen.iter().flatten().next().map(|(_, net)| net.clone());
+        let sizes_of = |applied: &Applied| applied.sizes.clone();
+        let (id, shown) = self.state(spec, at)?;
+        for (k, end) in ends.into_iter().enumerate() {
+            let (Some(end), Some((port, _))) = (end, chosen[k].clone()) else {
+                continue;
+            };
+            let item = match end.termination {
+                None => Item::End(id.clone(), k),
+                Some(applied) => {
+                    ensure!(
+                        applied.takes == 1,
+                        "{} takes {} ends: state it on its own at the port, {}({}), and the policy lands that many there",
+                        applied.name,
+                        applied.takes,
+                        applied.name,
+                        self.port_name(&port)
+                    );
+                    let sizes = sizes_of(&applied);
+                    if let (false, Some(gauge)) = (sizes.is_empty(), self.gauge_of(&id)) {
+                        let size: pf_aspects::Quantity = serde_json::from_value(gauge)
+                            .map_err(|e| anyhow::anyhow!("the gauge of {shown} is no size: {e}"))?;
+                        ensure!(
+                            sizes.iter().any(|s| s.accepts(&size)),
+                            "{} is for {}; {shown} is {} {}, which it does not state it takes",
+                            applied.name,
+                            (sizes.iter().map(ToString::to_string))
+                                .collect::<Vec<_>>()
+                                .join(" or "),
+                            size.value,
+                            size.unit
+                        );
+                    }
+                    Item::Termination(Box::new(Applied {
+                        targets: vec![Item::End(id.clone(), k)],
+                        ..applied
+                    }))
+                }
+            };
+            let record = (self.design.ports.iter())
+                .find(|p| p.id == port)
+                .expect("chosen from the design's ports")
+                .clone();
+            let ty = (self.design.instances.iter())
+                .find(|i| i.path == record.instance)
+                .and_then(|i| i.ty.clone());
+            self.admits(
+                &self.port_name(&record.instance),
+                ty.as_deref(),
+                &record.name,
+                std::slice::from_ref(&item),
+            )?;
+            if end.ports.len() > 1 {
+                self.place_chosen(&[item], &To::Port(port), at)?;
+            } else {
+                self.place(&[item], &To::Port(port), at)?;
+            }
+        }
+        Ok((id, shown))
+    }
+
+    /// Keep a termination a layout sheet stated on `ports`: given to a
+    /// conductor it finishes that end, and given to none, what is derived
+    /// to the ports when the layout sheet is done.
+    pub fn stated_at_ports(&mut self, applied: Applied, ports: Vec<String>) {
+        self.at_ports.push((applied, ports));
+    }
+
+    /// The layout sheet of the module being evaluated is done: each
+    /// termination it stated on a port and gave to no conductor finishes
+    /// what a crate derives to that port.
+    pub fn finish_layout(&mut self) -> anyhow::Result<()> {
+        for (applied, ports) in std::mem::take(&mut self.at_ports) {
+            let unused = self.applied.get(applied.id).is_some_and(|slot| !slot.2);
+            if !unused {
+                continue;
+            }
+            self.applied[applied.id].2 = true;
+            for port in ports {
+                self.constrain(&applied, &To::Port(port))?;
+            }
+        }
+        Ok(())
     }
 
     /// The gauge a stated conductor declares, if any.

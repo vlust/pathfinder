@@ -246,3 +246,185 @@ fn a_layout_sheet_makes_no_net_and_puts_no_port_on_one() {
         project.fails(expected, "cabinet.layout.star:2");
     }
 }
+
+/// A library: a wire, a pipe, a two-conductor cable, a ferrule, and parts a
+/// conductor lands on.
+const TYPES: &str = r#"
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
+load("@pf/harness.star", "CableType", "Conductor")
+load("@pf/specs.star", "Landing", "UNLIMITED")
+load("@pf/terminations.star", "Ferrule", "TwinFerrule")
+point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
+Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]},
+    nets = [["1", "2"]], landing = {"p1": point, "p2": point})
+Face = ComponentType("t.Face", pins = ["1"])
+Wire = ConductorType("t.Wire", attributes = {"gauge": Attribute(mm2, default = mm2(0.75))})
+Pipe = ConductorType("t.Pipe", domain = Line)
+Pair = CableType("t.Pair", conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))})
+FERRULE_075 = Ferrule(size = mm2(0.75), length = mm(8))
+TWIN_05 = TwinFerrule(size = mm2(0.5), length = mm(8))
+"#;
+
+/// A cabinet of three blocks: X1 and X2 on `supply`, X3 on `other`, and a
+/// face that takes a net only; and a tank and a valve on one line.
+const BLOCKS: &str = r#""""A cabinet."""
+load("types.star", "Block", "Face")
+supply = Net()
+other = Net()
+x1 = Block("X1", p = supply)
+x2 = Block("X2", p = supply)
+x3 = Block("X3", p = other)
+f1 = Face("F1", pins = {"1": supply})
+line = Line()
+tank = Component("TK", ports = {"out": line})
+valve = Component("V1", ports = {"in": line})
+"#;
+
+/// A plant of one cabinet of `BLOCKS`, whose layout sheet is `layout`.
+fn blocks(layout: &str) -> Project {
+    Project::new(&[
+        ("plant.star", PLANT),
+        ("types.star", TYPES),
+        ("cabinet.star", BLOCKS),
+        (
+            "cabinet.layout.star",
+            &format!("\"\"\"How CAB-1 is built.\"\"\"\nload(\"types.star\", \"FERRULE_075\", \"Pair\", \"Pipe\", \"TWIN_05\", \"Wire\")\n{layout}"),
+        ),
+    ])
+}
+
+fn connection<'a>(design: &'a Evaluation, name: &str) -> &'a pf_ir::Connection {
+    let id = format!("plant/CAB-1/connection:{name}");
+    (design.connections.iter())
+        .find(|c| c.id == id)
+        .unwrap_or_else(|| panic!("no {id}"))
+}
+
+#[test]
+fn a_conductor_in_a_layout_sheet_names_the_two_ports_it_joins() {
+    let design = blocks("w1 = Wire(\"W1\", x1.p1, x2.p2, gauge = mm2(1.5))\n").design();
+    let w1 = connection(&design, "W1");
+    assert_eq!(
+        (w1.a.port(), w1.b.port()),
+        (Some("plant/CAB-1/X1:1"), Some("plant/CAB-1/X2:2"))
+    );
+    // It is a span of the net its schematic put both ports on, and joins
+    // nothing.
+    assert_eq!(w1.net, "plant/CAB-1/net:supply");
+    assert_eq!(w1.attributes["gauge"]["value"], 1.5);
+    let supply = (design.ports.iter()).filter(|p| p.net == "plant/CAB-1/net:supply");
+    assert_eq!(supply.count(), 5);
+}
+
+#[test]
+fn a_conductor_between_two_nets_stops_the_build_at_its_line() {
+    blocks("\nWire(\"W1\", x1.p1, x3.p1)\n").fails(
+        "W1 joins X1:1 on net supply and X3:1 on net other: a layout sheet connects nothing, and these are two nets",
+        "cabinet.layout.star:4",
+    );
+}
+
+#[test]
+fn a_conductor_lands_only_where_a_port_takes_one() {
+    blocks("Wire(\"W1\", x1.p1, f1[\"1\"])\n").fails(
+        "F1: port 1 takes a net only: t.Face states nothing a conductor could land on there",
+        "cabinet.layout.star:3",
+    );
+}
+
+#[test]
+fn an_end_given_no_port_is_free_and_one_of_several_ports_is_the_first_free() {
+    let design = blocks(
+        "Wire(\"W1\", x1.p)\nw3 = Wire(\"W3\", x2.p1)\nNotConnected(w3)\nWire(\"W2\", x1.p, x2.p)\n",
+    )
+    .design();
+    let w1 = connection(&design, "W1");
+    assert_eq!((w1.a.port(), w1.b.port()), (Some("plant/CAB-1/X1:1"), None));
+    assert_eq!(w1.net, "plant/CAB-1/net:supply");
+    // X1's point 1 has W1, so W2 takes point 2; X2's point 1 has W3.
+    let w2 = connection(&design, "W2");
+    assert_eq!(
+        (w2.a.port(), w2.b.port()),
+        (Some("plant/CAB-1/X1:2"), Some("plant/CAB-1/X2:2"))
+    );
+    let w3 = connection(&design, "W3");
+    assert_eq!(w3.aspects["pf.not_connected"], serde_json::json!(["b"]));
+}
+
+#[test]
+fn a_termination_on_a_port_finishes_the_end_there_or_what_is_derived_there() {
+    let design = blocks("Wire(\"W1\", FERRULE_075(x1.p1), x2.p1)\nTWIN_05(x2.p2)\n").design();
+    let w1 = connection(&design, "W1");
+    let on = &w1.aspects["terminations"]["a"];
+    assert_eq!(on["form"], "ferrule");
+    assert_eq!(on["at"], "plant/CAB-1/X1:1");
+    // Stated on its own, it says how whatever is derived there ends: a twin
+    // ferrule takes two conductors.
+    let cab = design.instance("plant/CAB-1").unwrap();
+    let stated = &cab.aspects["terminations"][0];
+    assert_eq!(
+        (&stated["at"], &stated["conductors"]),
+        (
+            &serde_json::json!("plant/CAB-1/X2:2"),
+            &serde_json::json!(2)
+        )
+    );
+    // A termination is for the sizes its type states.
+    blocks("\nWire(\"W1\", FERRULE_075(x1.p1), x2.p1, gauge = mm2(1.5))\n")
+        .fails("is for 0.75 mm2; W1 is 1.5 mm2", "cabinet.layout.star:4");
+    blocks("\nWire(\"W1\", FERRULE_075(supply), x2.p1)\n").fails(
+        "is stated on a port in a layout sheet",
+        "cabinet.layout.star:4",
+    );
+}
+
+#[test]
+fn a_cable_in_a_layout_sheet_names_a_port_for_each_end_that_lands() {
+    let design = blocks("Pair(\"W2\", a1 = x1.p1, b1 = x2.p1)\n").design();
+    let core = connection(&design, "W2.1");
+    assert_eq!(
+        (core.a.port(), core.b.port(), core.cable.as_deref()),
+        (
+            Some("plant/CAB-1/X1:1"),
+            Some("plant/CAB-1/X2:1"),
+            Some("plant/CAB-1/W2")
+        )
+    );
+    // Conductor 2 lands nowhere: a spare, no connection.
+    assert!(!design.connections.iter().any(|c| c.id.ends_with("W2.2")));
+}
+
+#[test]
+fn a_pipe_is_stated_between_ports_as_a_conductor_is() {
+    let design = blocks("Pipe(\"L1\", tank.out, valve[\"in\"])\n").design();
+    let l1 = connection(&design, "L1");
+    assert_eq!(l1.by, "pipe");
+    assert_eq!(
+        (l1.a.port(), l1.b.port(), l1.net.as_str()),
+        (
+            Some("plant/CAB-1/TK:out"),
+            Some("plant/CAB-1/V1:in"),
+            "plant/CAB-1/net:line"
+        )
+    );
+}
+
+#[test]
+fn a_layout_sheet_names_ports_and_a_schematic_passes_conductors() {
+    blocks("\nWire(\"W1\", supply)\n").fails(
+        "W1 is given a net: in a layout sheet a conductor names the two ports it joins",
+        "cabinet.layout.star:4",
+    );
+    let project = Project::new(&[
+        ("plant.star", PLANT),
+        ("types.star", TYPES),
+        (
+            "cabinet.star",
+            &format!("{BLOCKS}load(\"types.star\", \"Wire\")\nWire(\"W1\", x1.p1, x2.p1)\n"),
+        ),
+    ]);
+    project.fails(
+        "W1 names the ports it joins, which a conductor does in a layout sheet, cabinet.layout.star",
+        "cabinet.star:13",
+    );
+}

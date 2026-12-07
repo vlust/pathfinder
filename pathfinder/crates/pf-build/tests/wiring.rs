@@ -201,6 +201,34 @@ k3 = Card("K3", a = w1)
 }
 
 #[test]
+fn a_partly_stated_net_is_finished_by_the_policy() {
+    // Three groups on one net, and one conductor the sheet states between
+    // two of them: it joins those two and takes its points, and the policy
+    // wires the third from the hub's free point.
+    let mut design = sheet(
+        r#"
+rail = Dc24("rail")
+w1 = Wire("W1", rail, colour = "BK", gauge = mm2(1.5))
+Block("X1", p1 = w1, p2 = rail)
+Card("K1", a = w1)
+Card("K2", a = rail)
+Cabinet(name = "CAB", wiring = Policy)
+"#,
+        "Star()",
+    );
+    realize(&mut design).unwrap();
+    assert_eq!(
+        wires(&design),
+        [("plant/X1:2".into(), "plant/K2:a".into(), "RD".into())]
+    );
+    // The stated one keeps what the sheet gave it.
+    let w1 = (design.connections.iter())
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert_eq!(w1.attributes["colour"], "BK");
+}
+
+#[test]
 fn a_lock_keeps_built_wires_and_reports_every_difference_the_rule_makes() {
     use pf_wiring::{lock_of, realize_locked, Lock};
     use std::collections::BTreeMap;
