@@ -14,12 +14,10 @@ positive and one for the return, take the lugs that meet there.
 The bus leaves on 20 AWG in size 20 cavities, as far as the avionics,
 whose receptacle has no larger; the charge current on 16 AWG in size 16.
 The vehicle's sheet draws the box open, so the pack is read there with the
-harness that reaches it.
+harness that reaches it. The conductors are battery.layout.star.
 """
 load("@hardware/battery.star", "LEV200_24V", "PC925")
 load("@hardware/d38999.star", "D38999", "WALL_MOUNT", "PINS", "KEY_N", "A_15_97")
-load("@hardware/milspec.star", "M22759_16_16_2", "M22759_16_16_6", "M22759_16_16_9", "M22759_16_20_2",
-    "M22759_16_20_3", "M22759_16_20_6")
 load("//lib/interfaces.star", "BatteryAtBox")
 load("//lib/parts.star", "BusStud")
 
@@ -27,20 +25,9 @@ battery = io(BatteryAtBox)
 
 Presentation(kind = "battery box", draw = FRAME)
 
-# --- The conductors ----------------------------------------------------------------
-# Coloured by what they carry, as the vehicle's harnesses are: the positive
-# red, the return blue, the contactor's switched coil feed orange; the link
-# between the two batteries, which is neither, white.
-w1 = M22759_16_16_2("W1", length = mm(250))
-w2 = M22759_16_16_2("W2", length = mm(150))
-w3 = M22759_16_16_9("W3", length = mm(200))
-w4 = M22759_16_16_6("W4", length = mm(300))
-w5 = M22759_16_20_2("W5", length = mm(200))
-w6 = M22759_16_16_2("W6", length = mm(200))
-w7 = M22759_16_20_6("W7", length = mm(200))
-w8 = M22759_16_16_6("W8", length = mm(200))
-w9 = M22759_16_20_3("W9", length = mm(250))
-w10 = M22759_16_20_6("W10", length = mm(250))
+# --- Circuits ----------------------------------------------------------------------
+# Each named for the conductor that makes it.
+w1, w2, w3, w4, w5, w6, w7, w8, w9, w10 = [Net("W%d" % n) for n in range(1, 11)]
 
 # --- The pack ----------------------------------------------------------------------
 bt1 = PC925("BT1", p = w1, n = w3, purpose = "pack, upper battery")
