@@ -1197,8 +1197,12 @@ pub fn arrange(
         .filter(|i| owner(&index, &i.path) == Some(path))
         .filter(|i| i.kind == InstanceKind::Component || i.aspects.contains_key("assembly"))
         .filter(|i| {
+            // A rail unit is placed where its parts are.
+            let unit = solve::unit(design, &i.path).is_some()
+                && placed.keys().any(|at| within(at, &i.path));
             !cables.contains(i.path.as_str())
                 && !placed.keys().any(|at| within(&i.path, at))
+                && !unit
                 && !on_face(&i.path)
         })
         .map(|i| i.path.clone())

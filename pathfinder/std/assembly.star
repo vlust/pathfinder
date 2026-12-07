@@ -88,6 +88,41 @@ def Harness(**attrs):
     """
     _assembly("harness", attrs)
 
+def RailUnit(*parts, **attrs):
+    """This module is built as one unit that stands on a rail: its parts
+    side by side, in this order.
+
+    A cabinet's layout sheet places it whole, as one item of a row,
+    `Row(m1, m2)`, and `pf-cabinet` derives its width from its parts' and
+    closes it with its last part's end cover; the row's end brackets are
+    the row's. Its own layout sheet states the conductors between its
+    parts once, for every place it is fitted, and what of it the cabinet
+    lands on, `expose(...)`. What it does not state, the cabinet's wiring
+    policy derives.
+
+    Args:
+      *parts: its components, or rail units inside it, from the left, or
+        lists of them.
+      **attrs: what the module's own sheet says about the unit, such as its
+        `name`; `wiring = WiringPolicy(...)` is the policy it follows
+        instead of its cabinet's.
+
+    Examples:
+
+    ```python
+    RailUnit(q1, k1, x1)
+    ```
+    """
+    found = []
+    for part in parts:
+        for one in (part if type(part) in ["list", "tuple"] else [part]):
+            if type(one) not in ["component", "module_instance"]:
+                fail("RailUnit takes this module's components and the rail units inside it, from the left; got " + type(one))
+            found.append(one)
+    if not found:
+        fail("a RailUnit needs at least one part")
+    _assembly("rail-unit", attrs | {"parts": found})
+
 def Skid(**attrs):
     """This module is built as one skid or stand. No crate builds a skid yet.
 

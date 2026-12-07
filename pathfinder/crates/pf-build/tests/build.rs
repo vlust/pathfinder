@@ -181,3 +181,151 @@ fn two_designs_differ_by_record_and_field_and_a_record_one_has_alone() {
     );
     assert!(differences(&old, &old).is_empty());
 }
+
+/// A directory of its own holding `files`, for a design of a few sheets.
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("pf-build-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for (path, source) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    root
+}
+
+/// A motor feeder: a protection switch, a contactor and a motor terminal
+/// with its end cover, wired inside by its own layout sheet.
+const FEEDER: [(&str, &str); 4] = [
+    (
+        "types.star",
+        r#"
+load("@pf/components.star", "Attribute", "ComponentType", "ConductorType")
+load("@pf/specs.star", "Landing", "UNLIMITED")
+point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
+Switch = ComponentType("t.Switch", pins = {"l": "1", "t": "2"},
+    part = Part(kind = "motor protection switch", width = mm(45), height = mm(90)),
+    landing = {"l": point, "t": point})
+Contactor = ComponentType("t.Contactor", pins = {"a": "1", "b": "2"},
+    part = Part(kind = "contactor", width = mm(45), height = mm(80)),
+    landing = {"a": point, "b": point})
+Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]}, nets = [["1", "2"]],
+    part = Part(kind = "through-terminal-block", width = mm(5), height = mm(60)),
+    accessories = {"end-cover": Part(kind = "end cover", width = mm(2))},
+    landing = {"p1": point, "p2": point})
+Wire = ConductorType("t.Wire", part = {"kind": "conductor"},
+    attributes = {"colour": Attribute(str, required = True), "gauge": Attribute(mm2, required = True)})
+"#,
+    ),
+    (
+        "feeder.star",
+        r#""""A motor feeder."""
+load("types.star", "Block", "Contactor", "Switch")
+supply = io(Net)
+motor = io(Net)
+fed = Net()
+q1 = Switch("Q1", l = supply, t = fed)
+k1 = Contactor("K1", a = fed, b = motor)
+x1 = Block("X1", p = motor)
+"#,
+    ),
+    (
+        "feeder.layout.star",
+        r#""""How a feeder is built, wherever it is fitted."""
+load("@pf/colours.star", "BK")
+load("types.star", "Wire")
+w1 = Wire("W1", q1.t, k1.a, colour = BK, gauge = mm2(2.5))
+w2 = Wire("W2", k1.b, x1.p1, colour = BK, gauge = mm2(2.5))
+expose(q1.l, x1.p2)
+RailUnit(q1, k1, x1)
+"#,
+    ),
+    (
+        "plant.star",
+        "\"\"\"A plant.\"\"\"\nModule(\"cabinet.star\")(name = \"CAB\")\n",
+    ),
+];
+
+#[test]
+fn a_rail_unit_fitted_twice_is_placed_whole_in_its_row_and_wired_inside_once() {
+    let cabinet = r#""""A cabinet of two feeders."""
+load("types.star", "Block")
+Feeder = Module("feeder.star")
+mains = Net()
+motor1 = Net()
+motor2 = Net()
+x0 = Block("X0", p = mains)
+m1 = Feeder(name = "M1", supply = mains, motor = motor1)
+m2 = Feeder(name = "M2", supply = mains, motor = motor2)
+"#;
+    let layout = r#""""How CAB is built."""
+load("@pf/colours.star", "BK", "WH")
+load("@pf/layout.star", "Panel", "Rail", "Row")
+load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("types.star", "Wire")
+Panel(Rail(Row(x0), Row(m1, m2)))
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
+"#;
+    let mut files = FEEDER.to_vec();
+    files.extend([("cabinet.star", cabinet), ("cabinet.layout.star", layout)]);
+    let root = project("feeders", &files);
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    // Each feeder stands whole in the row, its parts in its own order and
+    // closed by its terminal's cover; its width is theirs.
+    let cab = (built.derived.arrangements.iter())
+        .find(|a| a.assembly == "plant/CAB")
+        .unwrap();
+    let r1: Vec<String> = cab.rails["R1"].holds.clone();
+    let at = |name: &str| r1.iter().position(|h| h == &format!("plant/CAB/{name}"));
+    let order: Vec<Option<usize>> = ["X0", "M1/Q1", "M1/K1", "M1/X1", "M2/Q1", "M2/K1", "M2/X1"]
+        .iter()
+        .map(|name| at(name))
+        .collect();
+    assert!(order.iter().all(Option::is_some), "{r1:?}");
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{r1:?}");
+    assert!(cab.unplaced.is_empty(), "{:?}", cab.unplaced);
+    // X0 and its cover, the gap between rows, then each feeder's 45 mm
+    // switch, 45 mm contactor, 5 mm terminal and its 2 mm cover, between
+    // the two feeders too.
+    assert_eq!(r1[5], "R1.2");
+    assert_eq!(cab.rails["R1"].length, 5.0 + 2.0 + 10.0 + 2.0 * (45.0 + 45.0 + 5.0 + 2.0));
+    let panel = (built.derived.findings.iter())
+        .find(|f| f.check == "panel")
+        .unwrap();
+    assert_eq!(panel.outcome, pf_build::Outcome::Pass);
+    // Its wires are stated once and built in each, numbered in each.
+    let connection = |id: &str| (built.design.connections.iter()).find(|c| c.id == id);
+    for unit in ["M1", "M2"] {
+        let w1 = connection(&format!("plant/CAB/{unit}/connection:W1")).unwrap();
+        assert_eq!(
+            (w1.a.port(), w1.b.port()),
+            (
+                Some(format!("plant/CAB/{unit}/Q1:2").as_str()),
+                Some(format!("plant/CAB/{unit}/K1:1").as_str())
+            )
+        );
+    }
+    // The cabinet's policy wires its own nets to what each feeder exposes.
+    let derived: Vec<(Option<&str>, Option<&str>)> = (built.design.connections.iter())
+        .filter(|c| c.origin.is_some())
+        .map(|c| (c.a.port(), c.b.port()))
+        .collect();
+    for unit in ["M1", "M2"] {
+        let supply = format!("plant/CAB/{unit}/Q1:1");
+        assert!(
+            derived
+                .iter()
+                .any(|(a, b)| *a == Some(supply.as_str()) || *b == Some(supply.as_str())),
+            "{derived:?}"
+        );
+    }
+    // A feeder is built on its cabinet's panel: the open check holds the
+    // cabinet's wires and the feeder's together, and finds nothing open.
+    let open: Vec<&str> = (built.derived.findings.iter())
+        .filter(|f| f.check == "open")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert!(open.is_empty(), "{open:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -85,15 +85,14 @@ impl fmt::Display for AspectError {
 
 impl std::error::Error for AspectError {}
 
-/// A closed set of words, serialised lowercase: the kernel stores the word
-/// and a Rust consumer gets the variant.
+/// A closed set of words, serialised as the words: the kernel stores the
+/// word and a Rust consumer gets the variant.
 macro_rules! words {
     ($(#[$doc:meta])* $name:ident, $what:literal { $($variant:ident => $word:literal),+ $(,)? }) => {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-        #[serde(rename_all = "lowercase")]
         #[non_exhaustive]
-        pub enum $name { $($variant),+ }
+        pub enum $name { $(#[serde(rename = $word)] $variant),+ }
 
         impl $name {
             pub const ALL: &'static [$name] = &[$($name::$variant),+];
@@ -127,8 +126,8 @@ macro_rules! words {
 words! {
     /// Which physical unit a module is built as.
     AssemblyKind, "assembly kind" {
-        Board => "board", Cabinet => "cabinet", Harness => "harness", Skid => "skid",
-        System => "system",
+        Board => "board", Cabinet => "cabinet", Harness => "harness",
+        RailUnit => "rail-unit", Skid => "skid", System => "system",
     }
 }
 
