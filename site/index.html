@@ -82,7 +82,7 @@
     <p class="kicker"><span class="num">02</span>Derived</p>
     <h2>The workshop gets documents. You never draw them.</h2>
     <p>The signal that opens FV-201 starts at an output card in a cabinet, crosses a harness, lands in a junction box and ends on the coil. One net, three assemblies.</p>
-    <p>Each kind of assembly has a crate that turns the design into what a workshop needs: a cabinet, a harness, a circuit board. The sheet describes the layout in values. The crate derives every millimetre.</p>
+    <p>Each kind of assembly has a crate that turns the design into what a workshop needs: a cabinet, a harness, a circuit board. A layout sheet beside the design says how each one is built, in values. The crate derives every millimetre.</p>
   </header>
   <figure class="fig" id="fig-derive">
     <div class="fig-bar"><span>One net, three assemblies</span><span class="grow"></span><span class="hint">Pick an assembly</span></div>
@@ -103,24 +103,28 @@
   <header class="step-head">
     <p class="kicker"><span class="num">03</span>Full control</p>
     <h2>Say as much as you want. The crate does the rest.</h2>
-    <p>You connect things by passing a value into a port. How much that value says is up to you. Pass a net and the crate builds the wire. Pass a conductor and that wire is yours. Put a termination on it and the end is yours too.</p>
+    <p>The design says what is connected: one net, passed into two ports. How it is built is written beside it, in a layout sheet that knows every name of the design and can connect nothing.</p>
+    <p>How much that sheet says is up to you. Say nothing and the crate builds the wire. State the conductor and that wire is yours. Put a termination on its end and the end is yours too.</p>
   </header>
   <figure class="fig" id="fig-control">
-    <div class="fig-bar"><span>cabinet.star · the wire from K4 to X1.5</span><span class="grow"></span>
-      <div class="seg" id="level" role="group" aria-label="How much the sheet states">
-        <button type="button" data-level="0" aria-pressed="true">A net</button>
+    <div class="fig-bar"><span>The wire from K4 to X1.5</span><span class="grow"></span>
+      <div class="seg" id="level" role="group" aria-label="How much the layout sheet states">
+        <button type="button" data-level="0" aria-pressed="true">Nothing</button>
         <button type="button" data-level="1">A conductor</button>
         <button type="button" data-level="2">A termination</button>
       </div></div>
     <div class="fig-body split">
-      <pre class="code" id="control-code"></pre>
+      <div class="pair">
+        <div class="file"><p class="file-name">cabinet.star<span>what is connected</span></p><pre class="code" id="control-design"></pre></div>
+        <div class="file"><p class="file-name">cabinet.layout.star<span>how it is built</span></p><pre class="code" id="control-code"></pre></div>
+      </div>
       <div class="pad" id="control-side">
         <div class="grid" id="control-draw"></div>
         <table class="decide" id="control-table"></table>
       </div>
     </div>
   </figure>
-  <p class="after big">Define every wire if you want to. As the crates get better you don't need to anymore. But you always can. What the sheet states always wins.</p>
+  <p class="after big">Define every wire if you want to. As the crates get better you don't need to anymore. But you always can. What the layout sheet states always wins.</p>
 </section>
 
 <!-- ───────────────────────────── 04 ───────────────────────────── -->
@@ -224,7 +228,7 @@
     <div class="pr">
       <div class="pr-head">
         <p class="pr-title">Add purge valve PV-203 <span class="pr-state" id="pr-state">Open</span></p>
-        <p class="pr-sub"><code>dev</code> into <code>main</code> · 2 files changed</p>
+        <p class="pr-sub"><code>dev</code> into <code>main</code> · 4 files changed</p>
         <div class="seg" id="pr-view" role="group" aria-label="View">
           <button type="button" data-view="code" aria-pressed="true">Code diff</button>
           <button type="button" data-view="tech">For the technician</button>
@@ -294,7 +298,10 @@
         <button type="button" data-soft="0" aria-pressed="true">As built</button>
         <button type="button" data-soft="1">Add a load cell</button>
       </div></div>
-    <div class="file"><p class="file-name">cabinet.star<span>the design</span></p><pre class="code" id="soft-sheet"></pre></div>
+    <div class="files split">
+      <div class="file"><p class="file-name">cabinet.star<span>the design</span></p><pre class="code" id="soft-sheet"></pre></div>
+      <div class="file"><p class="file-name">cabinet.layout.star<span>where it stands</span></p><pre class="code" id="soft-layout"></pre></div>
+    </div>
     <div class="fig-body grid scroll-x" id="soft-chain"></div>
     <div class="fig-body split">
       <div class="file"><p class="file-name">hal.rs<span>generated</span></p><pre class="code" id="soft-hal"></pre></div>
