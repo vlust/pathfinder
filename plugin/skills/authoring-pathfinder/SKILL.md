@@ -269,6 +269,10 @@ A module is one of two things to the layout above it:
 To fit a layout again, make the job a sub-assembly with its own layout
 sheet; a plain module never carries a layout of its own.
 
+What a module still costs, until the language closes it: two io of one
+module cannot be on one net. Where a terminal block inside it joins two of
+them, give each side its own net.
+
 **Why:** split into one module per block, the reference cabinet's top level
 was "a big blob of a lot of wires" between eight boxes, and every block
 needed its own interface types and boundary nets. The board schematic,
