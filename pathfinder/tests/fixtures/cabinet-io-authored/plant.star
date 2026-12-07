@@ -13,7 +13,6 @@ load("//lib/interfaces.star", "Dc24V", "DigitalIn24V")
 load("@hardware/interfaces.star", "Rtd2Wire", "Loop420", "DigitalOut24V")
 load("@hardware/process.star", "Pt100Probe", "PressureTransmitter", "NormallyClosedSolenoid", "LimitSwitch")
 load("@hardware/electrical.star", "ControlSupply")
-load("@hardware/mechanical.star", "Frame")
 load("@hardware/cables.star", "TwoCore05")
 
 CabinetModule = Module("cabinet.star")
@@ -58,5 +57,3 @@ require("max-length", at = [W101, W102, W103, W104], limit = mm(5000))
 require("isolated", at = [temperature.p, coil.out])
 require("voltage-drop", at = W103, max_percent = 3)
 
-Frame("FRAME")
-System(name = "IO-STAND")

@@ -15,7 +15,6 @@ load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL3204"
 load("@hardware/wago.star", "TopJobS_2002_1201", "TopJobS_2002_1204", "TopJobS_2002_1207",
      "TopJobS_2002_1401", "TopJobS_2002_1611", "TopJobS_2002_405")
 load("@hardware/cables.star", "hookup_wire")
-load("@hardware/mechanical.star", "CabinetEnclosure")
 
 supply = io(Dc24V)
 temperature = io(Rtd2Wire)
@@ -83,7 +82,7 @@ valve_out = TopJobS_2002_1201("X1.5", p1 = valve.out, p2 = w_v1)
 valve_ret = TopJobS_2002_1204("X1.6", p1 = valve.ret, p2 = w_v2)
 switch_feed = TopJobS_2002_1201("X1.7", p1 = position.feed, p2 = w_s1)
 switch_sig = TopJobS_2002_1201("X1.8", p1 = position.sig, p2 = w_s2)
-TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
+x1_pe = TopJobS_2002_1207("X1.PE", p1 = supply.pe, rail = pe_rail)
 
 # Five blue blocks made into one 0 V rail by the jumper bar that spans them.
 # Without the bar these are five separate blocks; the bar is the part that
@@ -112,5 +111,3 @@ inputs = EL1008("K5", in1 = w_s2, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rai
 returns = EL9187("K6", p1 = w_v2, pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)
 EL9011("K7")
 
-CabinetEnclosure("ENCLOSURE")
-Cabinet(name = "CAB-IO")

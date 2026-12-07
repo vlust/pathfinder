@@ -13,6 +13,21 @@ load("@hardware/d38999.star", "D38999", "PLUG", "JAM_NUT", "A_9_35", "A_11_98", 
 load("@hardware/cables.star", "TwoCore05", "Belden9842")
 "#;
 
+/// A harness of two sheets: `schematic`, which follows HEAD, and `layout`,
+/// its layout sheet; written where the project's libraries are found.
+fn harness(schematic: &str, layout: &str) -> Design {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("connectors-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("plant.star"), format!("{HEAD}{schematic}")).unwrap();
+    std::fs::write(root.join("plant.layout.star"), format!("{HEAD}{layout}")).unwrap();
+    pf_eval::evaluate(&root.join("plant.star"))
+        .unwrap_or_else(|e| panic!("{e}"))
+        .design
+}
+
+static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn sheet(body: &str) -> Design {
     evaluate_source("plant.star", &format!("{HEAD}{body}"))
         .unwrap_or_else(|e| panic!("{e}"))
@@ -173,20 +188,17 @@ fn a_mate_pairs_cavities_by_position_and_every_cavity_is_connected_or_spare() {
 
 #[test]
 fn a_harness_states_its_sections_and_the_crate_derives_its_board_and_its_lengths() {
-    let source = format!(
-        "{HEAD}load('@pf/harness.star', 'Breakout', 'Section')\n\
-         a = Net('a')\nb = Net('b')\nc = Net('c')\n\
-         w1 = TwoCore05('W1')\nw2 = TwoCore05('W2', length = mm(500))\n\
-         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, face1 = a, face2 = b, face3 = c,\n\
-             back1 = w1.a1, back2 = w1.a2, back3 = w2.a1)\n\
+    let design = harness(
+        "a = Net('a')\nb = Net('b')\nc = Net('c')\n\
+         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, face1 = a, face2 = b, face3 = c)\n",
+        "load('@pf/harness.star', 'Breakout', 'Section')\n\
+         w1 = TwoCore05('W1', a1 = x1.back1, a2 = x1.back2)\n\
+         w2 = TwoCore05('W2', length = mm(500), a1 = x1.back3)\n\
          b1 = Breakout('B1')\n\
          Section(x1, b1, mm(800))\nSection(b1, w1.b, mm(300))\nSection(b1, w2.b, mm(450))\n\
          NotConnected(w2.a2)\nNotConnected(w2.b2)\n\
-         Harness(name = 'H1')\n"
+         Harness(name = 'H1')\n",
     );
-    let design = evaluate_source("plant.star", &source)
-        .unwrap_or_else(|e| panic!("{e}"))
-        .design;
     let built = pf_build::derive(design, vec![]).unwrap();
     let harness = &built.derived.harnesses[0];
     // A node per point, a segment per section, in sheet order.
@@ -220,13 +232,12 @@ fn a_harness_states_its_sections_and_the_crate_derives_its_board_and_its_lengths
 
 #[test]
 fn a_formboard_file_beside_sections_only_pins_the_nodes_someone_moved() {
-    let source = format!(
-        "{HEAD}load('@pf/harness.star', 'Breakout', 'Section')\n\
-         w1 = TwoCore05('W1')\n\
-         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1.a1, back2 = w1.a2)\n\
-         b1 = Breakout('B1')\nSection(x1, b1, mm(800))\nSection(b1, w1.b, mm(300))\nHarness(name = 'H1')\n"
+    let design = harness(
+        "x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M)\n",
+        "load('@pf/harness.star', 'Breakout', 'Section')\n\
+         w1 = TwoCore05('W1', a1 = x1.back1, a2 = x1.back2)\n\
+         b1 = Breakout('B1')\nSection(x1, b1, mm(800))\nSection(b1, w1.b, mm(300))\nHarness(name = 'H1')\n",
     );
-    let design = evaluate_source("plant.star", &source).unwrap().design;
     let pins =
         pf_harness::Formboard::parse(r#"{"units": "mm", "nodes": {"B1": {"at": [700, 120]}}}"#)
             .unwrap();
@@ -259,22 +270,21 @@ fn a_formboard_file_beside_sections_only_pins_the_nodes_someone_moved() {
 
 #[test]
 fn a_harness_names_its_markers_once_and_every_label_text_is_derived_from_designators() {
-    let source = format!(
-        "{HEAD}load('@pf/harness.star', 'Breakout', 'Labels', 'Section')\n\
+    let design = harness(
+        "w1 = Net('W1')\nw2 = Net('W2')\nw3 = [Net(['W3', n]) for n in ['1', '2']]\n\
+         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1, back2 = w2,\n\
+             back3 = w3[0], back4 = w3[1])\n\
+         x2 = Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1, back2 = w2,\n\
+             back3 = w3[0], back4 = w3[1])\n",
+        "load('@pf/harness.star', 'Labels', 'Section')\n\
          load('@hardware/cables.star', 'ThinWire', 'ThickWire')\n\
          load('@hardware/markers.star', 'TMS_SCE_1_4', 'TMS_SCE_1_8')\n\
-         w1 = ThinWire('W1')\nw2 = ThickWire('W2')\nw3 = TwoCore05('W3')\n\
-         x1 = Heavycon('X1', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1, back2 = w2,\n\
-             back3 = w3.a1, back4 = w3.a2)\n\
-         x2 = Heavycon('X2', housing = HC_STA_B10_HLFD, insert = HC_B10_I_CT_M, back1 = w1, back2 = w2,\n\
-             back3 = w3.b1, back4 = w3.b2)\n\
+         ThinWire('W1', x1.back1, x2.back1)\nThickWire('W2', x1.back2, x2.back2)\n\
+         TwoCore05('W3', a1 = x1.back3, a2 = x1.back4, b1 = x2.back3, b2 = x2.back4)\n\
          Section(x1, x2, mm(600))\n\
          Labels(conductor = TMS_SCE_1_8, cable = TMS_SCE_1_4)\n\
-         Harness(name = 'H1')\n"
+         Harness(name = 'H1')\n",
     );
-    let design = evaluate_source("plant.star", &source)
-        .unwrap_or_else(|e| panic!("{e}"))
-        .design;
     let built = pf_build::derive(design, vec![]).unwrap();
     let harness = &built.derived.harnesses[0];
     let texts: Vec<&str> = harness.labels.iter().map(|l| l.text.as_str()).collect();

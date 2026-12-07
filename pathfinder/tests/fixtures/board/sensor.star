@@ -31,5 +31,3 @@ Channel("LED2", drive = spi.clk, gnd = gnd, color = RED)
 
 # Its mounting.
 h1 = MountingHole("H1", thread = M3, p1 = gnd)
-
-Board(layers = 4)
