@@ -16,6 +16,8 @@
 //!   named by the file's label and its size and time, so one is made again
 //!   only when its file changed; `library.json` names each with whether it
 //!   has a model to see;
+//! - `solid-<hash>.json`, the same for each STEP model a type names as its
+//!   `solid`: the model alone, in its own frame;
 //! - `library-status.json`, written last, whose `version` changes whenever
 //!   the others did, and what the library holds as counts.
 //!
@@ -131,12 +133,15 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 fn publish(root: &Path, output: &Path, version: u64) -> Result<(), Box<dyn Error>> {
     let status = match pf_eval::catalogue::library(root) {
         Ok(library) => {
+            let mut kept = std::collections::BTreeSet::new();
             let page = json!({
                 "name": library.name,
                 "files": library.files,
                 "datasheets": datasheets(root),
-                "footprints": footprints(root, output, &library)?,
+                "footprints": footprints(root, output, &library, &mut kept)?,
+                "solids": solids(root, output, &library, &mut kept)?,
             });
+            sweep(output, &kept)?;
             write(&output.join("library.json"), &page)?;
             write(&output.join("sources.json"), &sources(root, &library))?;
             json!({"version": version, "state": "ready", "counts": counts(&library)})
@@ -184,48 +189,61 @@ fn sources(root: &Path, library: &Library) -> Value {
     Value::Object(sheets)
 }
 
+/// The files of this library a type names in one of its aspects (`footprint`
+/// or `solid`), by label.
+fn named<'a>(library: &'a Library, aspect: &str) -> std::collections::BTreeSet<&'a str> {
+    let prefix = format!("{}/", library.name);
+    (library.files.iter())
+        .flat_map(|file| &file.defines)
+        .filter_map(|defined| defined.record.as_ref()?["aspects"][aspect]["file"].as_str())
+        .filter(|label| label.starts_with(&prefix))
+        .collect()
+}
+
+/// The file beside the page for what is made of the file at `label` as it
+/// is now: named by its label, size and time, so it is made again only
+/// when the file changed.
+fn beside(kind: &str, label: &str, meta: &fs::Metadata) -> String {
+    let mut hash = DefaultHasher::new();
+    (label, meta.len(), meta.modified().ok()).hash(&mut hash);
+    format!("{kind}-{:016x}.json", hash.finish())
+}
+
 /// The footprint of each type that names one in this library, by the
 /// file's label: the file beside the page holding its layout and scene and
 /// whether it has a solid to see, or why there is none. Reading a footprint
 /// is quick and its model's triangles are not, so the scene is made again
-/// only for a file that changed; a scene for no file any longer is removed.
-fn footprints(root: &Path, output: &Path, library: &Library) -> Result<Value, Box<dyn Error>> {
-    let prefix = format!("{}/", library.name);
-    let labels: std::collections::BTreeSet<&str> = (library.files.iter())
-        .flat_map(|file| &file.defines)
-        .filter_map(|defined| defined.record.as_ref()?["aspects"]["footprint"]["file"].as_str())
-        .filter(|label| label.starts_with(&prefix))
-        .collect();
-    let mut named = serde_json::Map::new();
-    let mut kept = std::collections::BTreeSet::new();
-    for label in labels {
-        let path = root.join(&label[prefix.len()..]);
-        let read = fs::read_to_string(&path)
+/// only for a file that changed.
+fn footprints(
+    root: &Path,
+    output: &Path,
+    library: &Library,
+    kept: &mut std::collections::BTreeSet<String>,
+) -> Result<Value, Box<dyn Error>> {
+    let mut found = serde_json::Map::new();
+    for label in named(library, "footprint") {
+        let path = root.join(&label[library.name.len() + 1..]);
+        let read = fs::metadata(&path)
             .map_err(|e| e.to_string())
-            .and_then(|text| pf_board::layout::footprint(label, &text).map_err(|e| e.to_string()));
-        let (layout, meta) = match (read, fs::metadata(&path)) {
-            (Ok(layout), Ok(meta)) => (layout, meta),
-            (Err(error), _) => {
-                named.insert(label.into(), json!({"error": format!("{label}: {error}")}));
-                continue;
-            }
-            (_, Err(error)) => {
-                named.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+            .and_then(|meta| {
+                let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                let layout =
+                    pf_board::layout::footprint(label, &text).map_err(|e| e.to_string())?;
+                Ok((layout, meta))
+            });
+        let (layout, meta) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                found.insert(label.into(), json!({"error": format!("{label}: {error}")}));
                 continue;
             }
         };
-        let file = format!("footprint-{:016x}.json", {
-            let mut hash = DefaultHasher::new();
-            (label, meta.len(), meta.modified().ok()).hash(&mut hash);
-            hash.finish()
-        });
+        let file = beside("footprint", label, &meta);
         let solid = (layout.footprints.iter())
             .flat_map(|footprint| &footprint.models)
             .any(|model| {
                 !model.hidden
-                    && model
-                        .embedded
-                        .as_ref()
+                    && (model.embedded.as_ref())
                         .is_some_and(|name| layout.models.contains_key(name))
             });
         if !output.join(&file).exists() {
@@ -235,16 +253,62 @@ fn footprints(root: &Path, output: &Path, library: &Library) -> Result<Value, Bo
                 &json!({"layout": layout, "scene": scene}),
             )?;
         }
-        named.insert(label.into(), json!({"file": file, "solid": solid}));
+        found.insert(label.into(), json!({"file": file, "solid": solid}));
         kept.insert(file);
     }
+    Ok(Value::Object(found))
+}
+
+/// The solid of each type that names one in this library, by the file's
+/// label: the file beside the page holding its scene, the model alone in
+/// its own frame, or why there is none. A model is tessellated again only
+/// when its file changed.
+fn solids(
+    root: &Path,
+    output: &Path,
+    library: &Library,
+    kept: &mut std::collections::BTreeSet<String>,
+) -> Result<Value, Box<dyn Error>> {
+    let mut found = serde_json::Map::new();
+    for label in named(library, "solid") {
+        let path = root.join(&label[library.name.len() + 1..]);
+        let file = match fs::metadata(&path) {
+            Ok(meta) => beside("solid", label, &meta),
+            Err(error) => {
+                found.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+                continue;
+            }
+        };
+        if !output.join(&file).exists() {
+            let name = label.rsplit('/').next().unwrap_or(label);
+            let made = fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|step| pf_build::solid_scene(name, &step));
+            match made {
+                Ok(scene) => write(&output.join(&file), &json!({"scene": scene}))?,
+                Err(error) => {
+                    found.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+                    continue;
+                }
+            }
+        }
+        found.insert(label.into(), json!({"file": file}));
+        kept.insert(file);
+    }
+    Ok(Value::Object(found))
+}
+
+/// Remove what was written beside the page for a file no type names any
+/// longer, or for one that changed since.
+fn sweep(output: &Path, kept: &std::collections::BTreeSet<String>) -> Result<(), Box<dyn Error>> {
     for entry in fs::read_dir(output)?.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
-        if file.starts_with("footprint-") && file.ends_with(".json") && !kept.contains(&file) {
+        let made = file.starts_with("footprint-") || file.starts_with("solid-");
+        if made && file.ends_with(".json") && !kept.contains(&file) {
             let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(Value::Object(named))
+    Ok(())
 }
 
 /// What the status line counts: the types, those whose day of reading is

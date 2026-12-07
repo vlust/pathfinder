@@ -121,7 +121,7 @@ def Attribute(ty, default = None, required = False, allowed = None, doc = ""):
 
 # Python/Starlark keywords and constructor metadata cannot be port parameters.
 _RESERVED = ["name", "pins", "ports", "nets", "tag", "purpose", "datasheet", "part", "attributes",
-    "aspects", "symbol", "representations", "mating", "model",
+    "aspects", "symbol", "representations", "mating", "model", "solid",
     "parameters", "type", "accessories", "fitted"]
 _KEYWORDS = ["and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
@@ -518,6 +518,32 @@ def _check_kicad(type_name, use, electrical, parameters):
         fail("%s: symbol %s has pin%s %s, which the type has no pin for" % (
             type_name, where, "s" if len(extra) > 1 else "", ", ".join(extra)))
 
+def Solid(file):
+    """The maker's 3D model of a part, a STEP file, for a part no footprint
+    carries one for: a cabinet's or a harness's.
+
+    Named as `load()` names a file, from the file that states it, and
+    checked to exist there. A board part's model is in its footprint,
+    which places it on its pads. This is not `model`, which is what a
+    simulation puts in a part's place.
+
+    Args:
+      file: the `.step` or `.stp` file: relative to the file that states
+        it, `//...` from the root sheet's directory, or `@library/...`.
+
+    Examples:
+
+    ```python
+    QUINT4_PS_1AC_24DC_5 = ComponentType("phoenix.QUINT4_PS_1AC_24DC_5",
+        pins = {"L": "L", "N": "N", "PE": "PE", "p": "+", "n": "-"},
+        part = Part(kind = "power-supply", manufacturer = "Phoenix Contact", mpn = "2904600"),
+        solid = Solid("solids/2904600.step"))
+    ```
+    """
+    if type(file) != "string" or not (file.lower().endswith(".step") or file.lower().endswith(".stp")):
+        fail("a solid is a STEP file, .step or .stp; got %r" % (file,))
+    return {"pf": "solid", "file": File(file)}
+
 def Datasheet(url, read = None, unread = {}):
     """Where a type's values were read, on which day, and what that source
     does not state.
@@ -593,7 +619,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, draw = None,
                   aspects = {}, construction = [],
-                  landing = {}, accessories = {}, footprint = None, shown = []):
+                  landing = {}, accessories = {}, footprint = None, solid = None, shown = []):
     """Define a component type: a library record and the constructor that makes
     one component of it.
 
@@ -652,6 +678,9 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         whose pads are the markings of its pins, or `Generic(...)`, a Zener
         module that makes it from the instance's attributes
         (`@pf/board.star`).
+      solid: the maker's 3D model of it, the `solid` aspect every instance
+        carries: `Solid(...)`, a STEP file. A board part's is in its
+        footprint.
       shown: the attributes a drawing writes beside a part, in order, as
         its value: `["value", "tolerance"]` reads `14.7 kΩ 1%`. With none,
         a part shows its part number.
@@ -844,6 +873,10 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     for key, value in [("mating", mating), ("model", model)]:
         if value != None:
             fixed[key] = _copy(value)
+    if solid != None:
+        if type(solid) != "dict" or solid.get("pf") != "solid":
+            fail(type_name + ": solid takes Solid(...), a STEP file")
+        fixed["solid"] = {"file": solid["file"]}
     fixed = fixed | _copy(aspects)
     if footprint != None:
         _check_footprint(type_name, footprint, declared_ports, attributes)

@@ -7,15 +7,17 @@
  * the datasheets it keeps and the footprints its types name);
  * `sources.json`, every file's text and names by label, as a build keeps a
  * sheet for the viewer's Source view; `footprint-<hash>.json`, a
- * footprint's layout and 3D scene; and `library-status.json`, whose
+ * footprint's layout and 3D scene; `solid-<hash>.json`, the scene of a
+ * part's own STEP model; and `library-status.json`, whose
  * `version` says when the others changed. The page asks for the status
  * every second, so a part a session is writing appears as it is written.
  *
  * The catalogue at the left lists the types by file. The toolbar's views
  * show the type chosen, each by the viewer's own module where it has one:
  * its symbols; its layout, the faces of a cabinet or harness part to scale
- * or a board part's footprint (`PFBoard`); its footprint's model in 3D
- * (`PFScene`); and its file (`PFSource`), at its lines. A view the type has
+ * or a board part's footprint (`PFBoard`); in 3D its footprint's model
+ * on its pads or, for a part no footprint carries, its solid (`PFScene`);
+ * and its file (`PFSource`), at its lines. A view the type has
  * nothing for is dimmed. The sidebar is the inspector's: identity, then
  * the type's pins, documentation, part fields and datasheet.
  *
@@ -79,12 +81,14 @@ const PFExplorer = (() => {
   // The footprint a type names in this library: the file beside the page
   // with its layout and scene, and whether it carries a model.
   const footprintOf = type => library.footprints?.[record(type).aspects?.footprint?.file] || null;
+  // The maker's model of a part no footprint carries one for, alone.
+  const solidOf = type => library.solids?.[record(type).aspects?.solid?.file] || null;
   function offered(found, name) {
     const footprint = footprintOf(found.type);
     return {
       symbol: () => symbolsOf(found.type).length > 0,
       layout: () => !!footprint || facesOf(found.type).length > 0,
-      scene: () => !!footprint?.solid,
+      scene: () => !!footprint?.solid || !!solidOf(found.type),
       source: () => !!sources[label(found.file.path)],
     }[name]();
   }
@@ -323,9 +327,11 @@ const PFExplorer = (() => {
     if (!offered(found, view)) { framing.clear(); return; }
     if (view === "symbol") return drawSymbols(found);
     if (view === "source") return PFSource.render(context(found, null, mine), mine);
-    const footprint = footprintOf(found.type);
+    let footprint = footprintOf(found.type);
     if (view === "layout" && !footprint) return drawFaces(found);
-    if (footprint.error) { framing.clear(); return note(record(found.type).aspects.footprint.file, footprint.error); }
+    // In 3D, the footprint's model on its pads, else the part's solid.
+    if (view === "scene" && !footprint?.solid) footprint = solidOf(found.type);
+    if (footprint.error) { framing.clear(); return note(found.type.name, footprint.error); }
     const read = await loadFootprint(footprint).catch(error => ({error: String(error)}));
     if (mine !== ticket) return;
     if (read.error) { framing.clear(); return note(footprint.file, read.error); }

@@ -40,6 +40,14 @@ pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
 pub use html::{render_explorer, render_html, render_html_against};
+
+/// The scene of a part's solid, the maker's STEP model a type names with
+/// `Solid(...)`, alone and in its own frame, as the library explorer shows
+/// it: `assembly` names it. A model that cannot be tessellated is an error
+/// in words.
+pub fn solid_scene(assembly: &str, step: &[u8]) -> Result<pf_scene::Scene, String> {
+    pf_scene::alone(assembly, step)
+}
 pub use reports::{
     bench, bom, cables, check_library, connections, cutlist, find, label_lists, library, netlist,
     summary, termination_tables, verdict,

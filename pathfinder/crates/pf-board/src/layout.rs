@@ -1751,6 +1751,13 @@ mod tests {
             .items
             .iter()
             .any(|item| item.kind == pf_scene::ItemKind::Body));
+
+        // The same model alone, as a part's solid is seen: one part, in its
+        // own frame.
+        let alone = pf_scene::alone("SOT-23.step", &layout.models["SOT-23.step"]).unwrap();
+        assert_eq!(alone.items.len(), 1);
+        assert_eq!(alone.items[0].kind, pf_scene::ItemKind::Part);
+        assert!(alone.bounds[1][0] > alone.bounds[0][0]);
     }
 
     #[test]

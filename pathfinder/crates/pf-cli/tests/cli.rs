@@ -1692,6 +1692,21 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         "load(\"@pf/board.star\", \"Footprint\")\nload(\"@pf/components.star\", \"ComponentType\")\nTvs = ComponentType(\"acme.Tvs\", pins = {\"a\": \"1\", \"b\": \"2\", \"c\": \"3\"},\n    footprint = Footprint(\"@parts/footprints/SOT-23.kicad_mod\"))\n",
     )
     .unwrap();
+    // A cabinet part with the maker's model as its solid: here the model
+    // the footprint embeds, taken out of it.
+    let footprint = fs::read_to_string(library.0.join("footprints/SOT-23.kicad_mod")).unwrap();
+    let layout = pf_board::layout::footprint("SOT-23.kicad_mod", &footprint).unwrap();
+    fs::create_dir_all(library.0.join("solids")).unwrap();
+    fs::write(
+        library.0.join("solids/box.step"),
+        &layout.models["SOT-23.step"],
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("boxes.star"),
+        "load(\"@pf/components.star\", \"ComponentType\", \"Solid\")\nBox = ComponentType(\"acme.Box\", pins = [\"1\"], solid = Solid(\"solids/box.step\"))\n",
+    )
+    .unwrap();
     let errors = library.0.join("errors.log");
     let _server = Watcher(
         Command::new(env!("CARGO_BIN_EXE_pf"))
@@ -1733,11 +1748,11 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     assert_eq!(status["state"], "ready");
     assert_eq!(
         status["counts"],
-        json!({"types": 2, "read": 1, "unread": 0, "missing": 0, "failed": 0})
+        json!({"types": 3, "read": 1, "unread": 0, "missing": 0, "failed": 0})
     );
     let (_, catalogue) = get("/library.json");
     assert_eq!(catalogue["name"], "@parts");
-    assert_eq!(catalogue["files"][0]["defines"][0]["name"], "Relay");
+    assert_eq!(catalogue["files"][1]["defines"][0]["name"], "Relay");
     assert_eq!(catalogue["datasheets"], json!({"R-24": ["source.md"]}));
     // Each file as the viewer's Source view reads a sheet: its text, and
     // where its names lead, the standard library's files among them.
@@ -1770,6 +1785,11 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         .iter()
         .any(|item| item["kind"] == "part"));
 
+    // A solid is seen alone, in its own frame.
+    let solid = &catalogue["solids"]["@parts/solids/box.step"];
+    let (_, read) = get(&format!("/{}", solid["file"].as_str().unwrap()));
+    assert_eq!(read["scene"]["items"][0]["kind"], "part");
+
     // A kept datasheet is served, and nothing outside datasheets/ is.
     let (head, body) = request(&address, "/datasheets/R-24/source.md");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
@@ -1796,7 +1816,7 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     // A file that does not read is a file with an error, and the page stays up.
     fs::write(library.0.join("relays.star"), "Relay = (\n").unwrap();
     wait_until(|| get("/library-status.json").1["counts"]["failed"] == 1);
-    assert!(get("/library.json").1["files"][0]["error"].is_string());
+    assert!(get("/library.json").1["files"][1]["error"].is_string());
 }
 
 #[test]
