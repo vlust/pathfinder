@@ -143,6 +143,41 @@ pub struct Diagnostic {
     pub message: String,
 }
 
+impl Diagnostic {
+    /// Name the file it is at as the project names it, `station/cabinet.star`
+    /// or `@hardware/cables.star`, rather than by the path it was read by,
+    /// whether a schematic or a layout sheet, the root or a module's. Where
+    /// it was raised inside a library, the library's file is named the same
+    /// way; inside the standard library it is left out, since std's own
+    /// messages are written to the sheet's author.
+    fn name_files(&mut self, roots: &ModuleRoots) {
+        let named = |at: &str| -> Option<String> {
+            // `file:line:column`: the file is what comes before the first
+            // `:` that a digit follows.
+            let split = (at.char_indices())
+                .find(|(i, c)| *c == ':' && at[i + 1..].starts_with(|d: char| d.is_ascii_digit()))
+                .map(|(i, _)| i)?;
+            let file = absolute(Path::new(&at[..split]));
+            file.is_file()
+                .then(|| format!("{}{}", roots.label(&file), &at[split..]))
+        };
+        if let Some(at) = named(&self.at) {
+            self.at = at;
+        }
+        let raised = " (raised at ";
+        if let (Some(start), true) = (self.message.rfind(raised), self.message.ends_with(')')) {
+            let inside = &self.message[start + raised.len()..self.message.len() - 1];
+            if let Some(at) = named(inside) {
+                self.message = if at.starts_with("@pf/") {
+                    self.message[..start].to_owned()
+                } else {
+                    format!("{}{raised}{at})", &self.message[..start])
+                };
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Error)]
 #[error("{}: {}", diagnostic.at, diagnostic.message)]
 pub struct EvalError {
@@ -453,16 +488,33 @@ fn run(filename: &str, source: &str, options: &EvaluateOptions) -> Result<Evalua
         std_root,
         libraries: library_roots(&path, options)?,
     };
-    let store = Store::new(build, roots, options.config.clone(), filename)?;
-    store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
-    store.state.borrow_mut().build.close()?;
-    if let Some(name) = store.config_overrides.borrow().keys().next() {
-        return Err(EvalError::new(
-            filename,
-            format!("unknown root config or instance config {name:?}"),
-        ));
+    // What is said about the sheets leaves here naming each file as the
+    // project does, whichever path it was read by.
+    let names = roots.clone();
+    let evaluated = (|| {
+        let store = Store::new(build, roots, options.config.clone(), filename)?;
+        store.evaluate_instance(&path, filename, source, BTreeMap::new(), filename)?;
+        store.state.borrow_mut().build.close()?;
+        if let Some(name) = store.config_overrides.borrow().keys().next() {
+            return Err(EvalError::new(
+                filename,
+                format!("unknown root config or instance config {name:?}"),
+            ));
+        }
+        store.finish(filename)
+    })();
+    match evaluated {
+        Ok(mut evaluation) => {
+            for diagnostic in &mut evaluation.diagnostics {
+                diagnostic.name_files(&names);
+            }
+            Ok(evaluation)
+        }
+        Err(mut error) => {
+            error.diagnostic.name_files(&names);
+            Err(error)
+        }
     }
-    store.finish(filename)
 }
 
 /// Every top-level statement of the form `name = call(...)`, by where the

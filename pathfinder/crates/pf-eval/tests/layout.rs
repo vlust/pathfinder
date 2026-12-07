@@ -605,6 +605,53 @@ fn a_conductor_with_a_free_end_on_an_io_net_is_exposed_by_that_end() {
 }
 
 #[test]
+fn an_error_in_a_layout_sheet_reads_as_one_in_a_schematic() {
+    // Built by its absolute path, a module's layout sheet is named as the
+    // project names it, and a refusal std raises is said at the sheet line
+    // alone.
+    let error = exposing("\nWire(\"W1\", x1.p1, bad = 1)\n")
+        .build("plant.star")
+        .unwrap_err();
+    assert!(
+        error.diagnostic.at.starts_with("cabinet.layout.star:4:"),
+        "{error}"
+    );
+    assert!(!error.diagnostic.message.contains("raised at"), "{error}");
+    // So is the schematic's.
+    let project = exposing("\n");
+    fs::write(
+        project.0.join("cabinet.star"),
+        "load(\"types.star\", \"Wire\")\nfield = io(Net)\nWire(\"W1\")\n",
+    )
+    .unwrap();
+    let error = project.build("plant.star").unwrap_err();
+    assert!(
+        error.diagnostic.at.starts_with("cabinet.star:3:"),
+        "{error}"
+    );
+    assert!(!error.diagnostic.message.contains("raised at"), "{error}");
+    // One a project's own file raises keeps where, by that file's name.
+    let project = exposing("load(\"lib.star\", \"broken\")\nbroken()\n");
+    fs::write(
+        project.0.join("lib.star"),
+        "def broken():\n    fail(\"broken here\")\n",
+    )
+    .unwrap();
+    let error = project.build("plant.star").unwrap_err();
+    assert!(
+        error.diagnostic.at.starts_with("cabinet.layout.star:4:"),
+        "{error}"
+    );
+    assert!(
+        error
+            .diagnostic
+            .message
+            .ends_with("(raised at lib.star:2:5-24)"),
+        "{error}"
+    );
+}
+
+#[test]
 fn expose_is_stated_in_a_layout_sheet() {
     let project = Project::new(&[
         ("plant.star", PLANT),
