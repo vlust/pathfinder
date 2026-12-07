@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, comments, editor, publish_status, serve, Watch};
+use crate::{baseline, build_against, comments, editor, publish_status, serve, sessions, Watch};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 pub(crate) fn snapshot(
@@ -101,7 +101,7 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     if !watch.no_serve {
         let comments = comments::Store::new(
             &root,
-            comments::Sessions {
+            sessions::Sessions {
                 t3: watch.t3,
                 agent: watch.agent.clone(),
             },
@@ -111,6 +111,7 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
             comments: Some(comments),
             editor,
             library: None,
+            requests: None,
         };
         match serve::serve(&serve::address(&watch.serve), &output, Some(local)) {
             Ok(address) => eprintln!("serving http://{address}/ from {}", output.display()),

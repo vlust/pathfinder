@@ -18,38 +18,15 @@ use std::{
     error::Error,
     fmt::Write as _,
     fs,
-    io::Write as _,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use clap::ValueEnum;
 use pf_build::Commit;
+
+use crate::sessions::{self, Session, Sessions, Via};
 use serde::{Deserialize, Serialize};
-
-/// Where a T3 Code thread started from comments works.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum T3 {
-    /// In the folder `pf watch` watches, so its edits rebuild in the viewer
-    /// as they are saved.
-    Here,
-    /// In a new git worktree from the branch checked out, so threads started
-    /// side by side do not edit the same files.
-    Worktree,
-}
-
-/// How sessions are started from this server's comments.
-#[derive(Clone, Debug)]
-pub struct Sessions {
-    /// T3 Code threads, where enabled.
-    pub t3: Option<T3>,
-    /// The command a copied command starts, given the prompt as its one
-    /// argument: `claude`, `codex`, or anything else that takes one.
-    pub agent: String,
-}
 
 /// What a comment is about, by what it names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -162,20 +139,6 @@ pub enum State {
     Resolved,
 }
 
-/// The session a comment was given to.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "via", rename_all = "lowercase", deny_unknown_fields)]
-pub enum Session {
-    /// A T3 Code thread, and where it is opened.
-    T3 {
-        thread: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        link: Option<String>,
-    },
-    /// A command the reader copied, to start in a terminal.
-    Command,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Comment {
@@ -224,13 +187,6 @@ pub struct Change {
 pub struct Start {
     pub comments: Vec<u32>,
     pub via: Via,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Via {
-    T3,
-    Command,
 }
 
 /// A request the store refuses, and the HTTP status that says why.
@@ -445,19 +401,15 @@ impl Store {
                     }
                     [] => unreachable!("chosen is never empty"),
                 };
-                let (thread, link) = self.t3(place, &title, &self.prompt_of(&chosen))?;
+                let (thread, link) =
+                    sessions::start_t3(place, &self.project, &title, &self.prompt_of(&chosen))?;
                 let reply = serde_json::json!({"thread": thread, "link": link});
                 (Session::T3 { thread, link }, reply)
             }
             Via::Command => {
                 let ids: Vec<_> = start.comments.iter().map(u32::to_string).collect();
                 let url = format!("{origin}/comments/prompt?ids={}", ids.join(","));
-                let command = format!(
-                    "cd {} && {} \"$(curl -fsS {})\"",
-                    shell_quote(&self.project.to_string_lossy()),
-                    self.sessions.agent,
-                    shell_quote(&url)
-                );
+                let command = sessions::command(&self.project, &self.sessions.agent, &url);
                 (Session::Command, serde_json::json!({"command": command}))
             }
         };
@@ -470,71 +422,6 @@ impl Store {
             Ok(())
         })?;
         Ok(reply)
-    }
-
-    /// Start a T3 Code thread on `prompt`, and return its id and link.
-    fn t3(
-        &self,
-        place: T3,
-        title: &str,
-        prompt: &str,
-    ) -> Result<(String, Option<String>), Refused> {
-        let mut command = Command::new("t3");
-        command
-            .args(["thread", "start", "--json", "--title", title])
-            .current_dir(&self.project);
-        if place == T3::Worktree {
-            let base = branch(&self.project).ok_or_else(|| {
-                Refused::new(
-                    409,
-                    "a worktree needs the project to be in a git repository",
-                )
-            })?;
-            command.args(["--worktree", &base]);
-        }
-        command
-            .arg(&self.project)
-            .arg("-")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = command
-            .spawn()
-            .map_err(|error| Refused::new(502, format!("cannot run t3: {error}")))?;
-        child
-            .stdin
-            .take()
-            .expect("stdin is piped")
-            .write_all(prompt.as_bytes())?;
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
-            return Err(Refused::new(
-                502,
-                format!(
-                    "t3 thread start failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ),
-            ));
-        }
-        let launched: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|error| {
-            Refused::new(502, format!("t3 thread start printed no thread: {error}"))
-        })?;
-        let thread = launched["threadId"]
-            .as_str()
-            .ok_or_else(|| Refused::new(502, "t3 thread start printed no thread id"))?;
-        // A thread just launched is not yet given its link; the thread as
-        // shown is. Without one the comment still names its thread.
-        let link = launched["link"].as_str().map(str::to_owned).or_else(|| {
-            let shown = Command::new("t3")
-                .args(["thread", "show", "--json", "--messages", "0", thread])
-                .current_dir(&self.project)
-                .stdin(Stdio::null())
-                .output()
-                .ok()?;
-            let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).ok()?;
-            shown["thread"]["link"].as_str().map(str::to_owned)
-        });
-        Ok((thread.to_owned(), link))
     }
 }
 
@@ -575,27 +462,6 @@ fn chosen<'a>(comments: &'a [Comment], ids: &[u32]) -> Result<Vec<&'a Comment>, 
         }
     }
     Ok(out)
-}
-
-/// The branch the project has checked out, or its commit when none is.
-fn branch(project: &Path) -> Option<String> {
-    let git = |args: &[&str]| {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(project)
-            .args(args)
-            .output()
-            .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    git(&["symbolic-ref", "--quiet", "--short", "HEAD"]).or_else(|| git(&["rev-parse", "HEAD"]))
-}
-
-/// A word for a POSIX shell, in single quotes.
-fn shell_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 #[cfg(test)]
@@ -789,7 +655,7 @@ mod tests {
                 "http://127.0.0.1:8000",
             )
             .unwrap();
-        let project = shell_quote(&dir.to_string_lossy());
+        let project = sessions::shell_quote(&dir.to_string_lossy());
         assert_eq!(
             reply["command"],
             format!("cd {project} && claude \"$(curl -fsS 'http://127.0.0.1:8000/comments/prompt?ids=1')\"")
@@ -812,10 +678,5 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused.status, 409);
         fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_word_in_single_quotes_keeps_its_own_quotes() {
-        assert_eq!(shell_quote("it's"), r"'it'\''s'");
     }
 }

@@ -11,6 +11,7 @@ use std::{
 use crate::{
     comments::{Refused, Store},
     editor::{Editor, Open},
+    requests,
 };
 
 /// What a server on this machine does for its reader beyond serving the
@@ -22,6 +23,9 @@ pub struct Local {
     /// A library whose `datasheets/` is served read-only, under the same
     /// path: the library explorer's links to the copies it keeps.
     pub library: Option<PathBuf>,
+    /// The library explorer's requests: parts to add or repair, each given
+    /// to a session.
+    pub requests: Option<requests::Store>,
 }
 
 /// Serve the build output over HTTP so the viewer can poll `design.json`,
@@ -140,14 +144,19 @@ fn answer(mut stream: TcpStream, root: &Path, local: Option<&Local>) -> std::io:
     let request = read_request(&stream)?;
     let head = request.method == "HEAD";
     let path = request.target.split(['?', '#']).next().unwrap_or_default();
-    let comments = path == "/comments" || path.starts_with("/comments/");
-    if let (Some(local), true) = (local, comments || path == "/editor") {
+    let under = |root: &str| path == root || path.starts_with(&format!("{root}/"));
+    let (comments, requests) = (under("/comments"), under("/requests"));
+    if let (Some(local), true) = (local, comments || requests || path == "/editor") {
         let here = stream.peer_addr()?.ip().is_loopback();
         let answered = guard(&request, here).and_then(|()| {
             if comments {
                 let store = (local.comments.as_ref())
                     .ok_or_else(|| Refused::new(404, "this page keeps no comments"))?;
                 api(store, &request, path)
+            } else if requests {
+                let store = (local.requests.as_ref())
+                    .ok_or_else(|| Refused::new(404, "this page takes no requests"))?;
+                asked(store, &request, path)
             } else {
                 editor(local.editor.as_ref(), &request)
             }
@@ -277,6 +286,34 @@ fn api(store: &Store, request: &Request, path: &str) -> Answer {
                 _ => Err(Refused::new(405, format!("{method} {path} is not served"))),
             }
         }
+    }
+}
+
+/// A request under `/requests`, answered from the library's store.
+fn asked(store: &requests::Store, request: &Request, path: &str) -> Answer {
+    let origin = format!("http://{}", request.host.as_deref().unwrap_or_default());
+    let rest = path.trim_start_matches("/requests").trim_start_matches('/');
+    let id = |text: &str| {
+        text.parse::<u32>()
+            .map_err(|_| Refused::new(404, format!("there is no {path}")))
+    };
+    match (request.method.as_str(), rest) {
+        ("GET" | "HEAD", "") => json(store.list()?),
+        ("GET" | "HEAD", "prompt") => {
+            let query = request.target.split_once('?').map_or("", |(_, q)| q);
+            let asked = query.split('&').find_map(|pair| pair.strip_prefix("id="));
+            Ok((
+                "text/plain; charset=utf-8",
+                store.prompt(id(asked.unwrap_or_default())?)?.into_bytes(),
+            ))
+        }
+        ("POST", "") => json(store.add(body(request)?, &origin)?),
+        ("DELETE", rest) => {
+            let id = id(rest)?;
+            store.remove(id)?;
+            json(serde_json::json!({"removed": id}))
+        }
+        (method, _) => Err(Refused::new(405, format!("{method} {path} is not served"))),
     }
 }
 

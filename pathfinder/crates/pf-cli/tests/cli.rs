@@ -1682,6 +1682,8 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         Command::new(env!("CARGO_BIN_EXE_pf"))
             .args(["library", "serve"])
             .arg(&library.0)
+            // Its pages are written under the test's own folder, removed with it.
+            .env("TMPDIR", &library.0)
             .args(["--serve", "127.0.0.1:0"])
             .env_remove("VISUAL")
             .env_remove("EDITOR")
@@ -1755,6 +1757,135 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     fs::write(library.0.join("relays.star"), "Relay = (\n").unwrap();
     wait_until(|| get("/library-status.json").1["counts"]["failed"] == 1);
     assert!(get("/library.json").1["files"][0]["error"].is_string());
+}
+
+#[test]
+fn the_library_explorer_starts_a_session_to_add_a_part() {
+    use std::os::unix::fs::PermissionsExt;
+    let library = Output::new();
+    let bin = library.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(library.0.join("relays.star"), "load(\"@pf/components.star\", \"ComponentType\")\nRelay = ComponentType(\"acme.Relay\", pins = [\"A1\"])\n").unwrap();
+    // A stand-in for T3 Code's CLI: it keeps how it was called and the prompt.
+    let t3 = bin.join("t3");
+    fs::write(
+        &t3,
+        format!(
+            "#!/bin/sh\nif [ \"$2\" = show ]; then printf '{{\"thread\":{{\"link\":\"https://t3.example/thread-7\"}}}}\\n'; exit; fi\nprintf '%s\\n' \"$@\" > '{log}.args'\ncat > '{log}.prompt'\nprintf '{{\"threadId\":\"thread-7\"}}\\n'\n",
+            log = library.0.join("t3").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&t3, fs::Permissions::from_mode(0o755)).unwrap();
+    let errors = library.0.join("errors.log");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let _server = Watcher(
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(["library", "serve"])
+            .arg(&library.0)
+            // Its pages are written under the test's own folder, removed with it.
+            .env("TMPDIR", &library.0)
+            .args(["--serve", "127.0.0.1:0", "--t3", "here", "--agent", "codex"])
+            .env("PATH", path)
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| fs::read_to_string(&errors).unwrap().contains("at http://"));
+    let log = fs::read_to_string(&errors).unwrap();
+    let address = log
+        .split("at http://")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let origin = format!("Origin: http://{address}");
+    let json_type = "Content-Type: application/json";
+
+    let (_, listed) = send(&address, "GET", "/requests", &[], "");
+    assert_eq!(
+        listed,
+        json!({"requests": [], "sessions": {"t3": "here", "agent": "codex"}})
+    );
+    // Only this machine's page asks.
+    let add = r#"{"text": "https://example.com/r-24\nthe 24 V coil", "via": "t3"}"#;
+    let (head, _) = send(
+        &address,
+        "POST",
+        "/requests",
+        &["Origin: http://evil.example", json_type],
+        add,
+    );
+    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+
+    let (head, started) = send(&address, "POST", "/requests", &[&origin, json_type], add);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        (started["thread"].as_str(), started["link"].as_str()),
+        (Some("thread-7"), Some("https://t3.example/thread-7"))
+    );
+    let args = fs::read_to_string(library.0.join("t3.args")).unwrap();
+    assert!(
+        args.contains("Add to @parts: https://example.com/r-24"),
+        "{args}"
+    );
+    let prompt = fs::read_to_string(library.0.join("t3.prompt")).unwrap();
+    assert!(
+        prompt.starts_with("Add a part to the Pathfinder library @parts"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("Use the adding-parts skill.") && prompt.contains("> the 24 V coil"),
+        "{prompt}"
+    );
+
+    // A repair by copied command; its prompt is read back from the server.
+    let repair = r#"{"text": "the coil voltage looks wrong", "repair": {"file": "relays.star", "name": "Relay"}, "via": "command"}"#;
+    let (_, copied) = send(&address, "POST", "/requests", &[&origin, json_type], repair);
+    assert!(
+        copied["command"].as_str().unwrap().contains(&format!(
+            "codex \"$(curl -fsS 'http://{address}/requests/prompt?id=2')\""
+        )),
+        "{copied}"
+    );
+    let (_, body) = request(&address, "/requests/prompt?id=2");
+    assert!(String::from_utf8(body)
+        .unwrap()
+        .starts_with("Repair `Relay` in the Pathfinder library @parts"));
+
+    // Kept beside the library, each with its session.
+    let kept: Value =
+        serde_json::from_str(&fs::read_to_string(library.0.join("requests.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        kept["requests"][0]["session"],
+        json!({"via": "t3", "thread": "thread-7", "link": "https://t3.example/thread-7"})
+    );
+    assert_eq!(
+        kept["requests"][1]["repair"],
+        json!({"file": "relays.star", "name": "Relay"})
+    );
+    let (head, _) = send(&address, "DELETE", "/requests/1", &[&origin, json_type], "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        send(&address, "GET", "/requests", &[], "").1["requests"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

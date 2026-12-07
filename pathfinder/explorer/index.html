@@ -91,6 +91,22 @@
     .sourced a { color:var(--ink); }
     .files { display:flex; gap:10px; margin-top:6px; }
     .files a { font:500 11px var(--mono); color:var(--ink); }
+    /* Asking for a part: a card over the right of the page, under the
+       head, with the registration marks of what floats above the panes. */
+    #asking { position:fixed; top:calc(var(--head) + 8px); right:12px; z-index:5; width:min(460px,calc(100vw - 24px));
+      display:flex; flex-direction:column; gap:10px; padding:14px; background:var(--paper); border:1px solid var(--line); background-image:var(--ticks); }
+    .ask-head { display:flex; align-items:center; gap:8px; }
+    #ask-repair { font:600 12px var(--mono); }
+    #ask-text { width:100%; resize:vertical; padding:8px 10px; color:var(--ink); background:var(--paper); border:1px solid var(--control-line); font:500 11px/1.5 var(--mono); }
+    .ask-actions { display:flex; align-items:center; gap:8px; }
+    #ask-said { font:500 11px var(--mono); color:var(--muted); }
+    #ask-said a,.asked a { color:var(--ink); }
+    #ask-list { display:flex; flex-direction:column; max-height:40vh; overflow:auto; }
+    .asked { display:grid; grid-template-columns:1fr auto auto; gap:10px; align-items:center; min-height:28px; border-top:1px solid var(--line); font:500 11px var(--mono); }
+    .asked-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .asked-text.repair { color:var(--warn); }
+    .asked-via { color:var(--muted); }
+    .asked button.icon { border:0; height:24px; width:24px; }
     pre.code { margin:0; padding:10px 0; border:1px solid var(--line); overflow:auto; font:500 11px/1.5 var(--mono); counter-reset:ln var(--from); }
     pre.code span { display:block; padding:0 12px 0 0; }
     pre.code span::before { counter-increment:ln; content:counter(ln); display:inline-block; width:4.5ch; margin-right:14px; text-align:right; color:var(--muted); }
@@ -109,6 +125,12 @@
     <span class="grow"></span>
     <span id="actions"></span>
   </header>
+  <div id="asking" hidden>
+    <div class="ask-head"><span id="ask-repair" hidden></span><span class="grow"></span><button id="ask-close" type="button">Close</button></div>
+    <textarea id="ask-text" rows="5" placeholder="Link, part number, notes" spellcheck="false"></textarea>
+    <div class="ask-actions"><button id="ask-t3" type="button" hidden>Start in T3 Code</button><button id="ask-copy" type="button">Copy command</button><span id="ask-said"></span></div>
+    <div id="ask-list"></div>
+  </div>
   <div class="workspace">
     <nav id="list" aria-label="Types"></nav>
     <main id="part"></main>

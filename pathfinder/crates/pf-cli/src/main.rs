@@ -12,7 +12,9 @@ use pf_build::{Built, Domain};
 mod comments;
 mod editor;
 mod explore;
+mod requests;
 mod serve;
+mod sessions;
 mod watch;
 
 #[derive(Parser)]
@@ -63,7 +65,7 @@ struct Watch {
     /// Let the viewer start a T3 Code thread from comments: `here` in this
     /// folder, so its edits rebuild live, or `worktree` in a new git worktree
     #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
-    t3: Option<comments::T3>,
+    t3: Option<sessions::T3>,
     /// The agent a copied command starts on the comments' prompt
     #[arg(
         long,
@@ -140,6 +142,19 @@ enum LibraryCommand {
         /// $VISUAL or $EDITOR when that is a known editor
         #[arg(long, env = "PF_EDITOR", value_name = "COMMAND")]
         editor: Option<String>,
+        /// Let the explorer start a T3 Code thread to add or repair a part:
+        /// `here` in the library's folder, so its edits show as they are
+        /// saved, or `worktree` in a new git worktree of it
+        #[arg(long, value_enum, env = "PF_T3", value_name = "WHERE")]
+        t3: Option<sessions::T3>,
+        /// The agent a copied command starts on a request's prompt
+        #[arg(
+            long,
+            env = "PF_AGENT",
+            default_value = "claude",
+            value_name = "COMMAND"
+        )]
+        agent: String,
     },
     /// Check one library: every file reads; list each bought part with no
     /// datasheet and each value its source does not state. Fails when a
@@ -564,9 +579,16 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     library,
                     serve,
                     editor,
+                    t3,
+                    agent,
                 }),
             ..
-        }) => explore::serve(&library, &serve, editor.as_deref())?,
+        }) => explore::serve(
+            &library,
+            &serve,
+            editor.as_deref(),
+            sessions::Sessions { t3, agent },
+        )?,
         Command::Library(Library {
             command: Some(LibraryCommand::Check { library }),
             ..

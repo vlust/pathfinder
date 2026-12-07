@@ -9,14 +9,23 @@
  * The page asks for the status every second, so a part a session is
  * writing appears as it is written.
  *
+ * Add asks for a part to be added, from what the reader pastes: a link, a
+ * part number, notes. Repair asks for the part shown to be read again. Each
+ * starts a session at once, a T3 Code thread where the server allows it or
+ * a command the reader copies, with the `adding-parts` skill named in its
+ * prompt; the server keeps each request with its thread (`/requests`).
+ *
  * State is a mark beside a type, the same everywhere: amber where its
  * source does not state a value, a red outline where a bought part has no
  * datasheet, red where its file does not read, a green outline where the
  * day its values were read is recorded.
  */
 const PFExplorer = (() => {
-  const {$, el, svg, icon, paint, paintView} = PFUI;
+  const {$, el, svg, icon, button, paint, paintView} = PFUI;
   let library = null, sources = {}, version = null, editor = null;
+  // What the server says about requests: whether it takes them, the
+  // sessions it can start, and the requests made so far.
+  let asking = null, repairing = null;
 
   // --- What a type is -------------------------------------------------------
   const record = type => type.record || {};
@@ -209,6 +218,7 @@ const PFExplorer = (() => {
     const title = el("div", undefined, "title");
     title.append(el("h2", type.name), el("span", type.kind, "kind"));
     if (type.id && type.id !== type.name) title.append(el("span", type.id, "id"));
+    if (asking) title.append(button("Repair", () => ask({file: file.path, name: type.name})));
     if (editor && type.line) title.append(icon("editor", `Open ${file.path}:${type.line} in ${editor}`,
       () => fetch("editor", {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({file: label(file.path), line: type.line})})));
@@ -226,6 +236,58 @@ const PFExplorer = (() => {
     const fieldTable = fields(type); if (fieldTable) zone.append(section("Part", fieldTable));
     const read = source(type); if (read) zone.append(section("Source", ...read));
     const lines = code(file, type); if (lines) zone.append(section(`${file.path}:${type.line}`, lines));
+  }
+
+  // --- Asking for a part -----------------------------------------------------
+  // One panel under the head: what to repair when it is a repair, the text,
+  // the two ways to start, and every request so far with its thread.
+  async function requests() {
+    const answer = await fetch("requests", {cache: "no-store"}).catch(() => null);
+    asking = answer?.ok ? await answer.json() : null;
+    $("add").hidden = !asking;
+    if (asking && !$("asking").hidden) drawAsking();
+  }
+  function ask(repair = null) {
+    repairing = repair;
+    $("asking").hidden = false;
+    drawAsking();
+    $("ask-text").focus();
+  }
+  async function start(via) {
+    const text = $("ask-text").value;
+    const answer = await fetch("requests", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text, repair: repairing, via})});
+    const said = await answer.json();
+    if (!answer.ok) { $("ask-said").textContent = said.error; return; }
+    if (said.command) await navigator.clipboard?.writeText(said.command).catch(() => {});
+    $("ask-text").value = ""; repairing = null;
+    await requests();
+    $("ask-said").replaceChildren(said.link ? Object.assign(el("a", said.thread), {href: said.link, target: "_blank", rel: "noopener noreferrer"})
+      : el("span", said.command ? "Copied" : said.thread || ""));
+  }
+  function drawAsking() {
+    $("ask-repair").textContent = repairing ? repairing.name : "";
+    $("ask-repair").hidden = !repairing;
+    $("ask-t3").hidden = !asking.sessions?.t3;
+    $("ask-t3").title = asking.sessions?.t3 === "worktree" ? "A new thread, in a new worktree of the library" : "A new thread, in the library's folder";
+    $("ask-copy").title = `A command that starts ${asking.sessions?.agent || "an agent"} on this request`;
+    const list = $("ask-list");
+    list.replaceChildren(...[...asking.requests].reverse().map(request => {
+      const line = el("div", undefined, "asked");
+      const what = request.repair ? `${request.repair.name}  ${request.text.split("\n")[0]}` : request.text.split("\n")[0];
+      line.append(el("span", what, request.repair ? "asked-text repair" : "asked-text"));
+      const session = request.session;
+      if (session?.via === "t3") {
+        const link = el("a", session.thread);
+        if (session.link) { link.href = session.link; link.target = "_blank"; link.rel = "noopener noreferrer"; }
+        line.append(link);
+      } else line.append(el("span", session?.via || "", "asked-via"));
+      line.append(icon("clear", "Remove this request", async () => {
+        await fetch(`requests/${request.id}`, {method: "DELETE", headers: {"Content-Type": "application/json"}});
+        await requests();
+      }));
+      return line;
+    }));
   }
 
   // --- Live -----------------------------------------------------------------
@@ -269,6 +331,19 @@ const PFExplorer = (() => {
       document.documentElement.dataset.theme = light ? "light" : "dark";
       try { localStorage.setItem("pf-theme", light ? "light" : "dark"); } catch (_) {}
     });
+    $("actions").append(Object.assign(icon("plus", "Add a part", () => {
+      if ($("asking").hidden || repairing) ask(); else $("asking").hidden = true;
+    }), {id: "add", hidden: true}));
+    $("ask-t3").addEventListener("click", () => start("t3"));
+    $("ask-copy").addEventListener("click", () => start("command"));
+    $("ask-close").addEventListener("click", () => { $("asking").hidden = true; repairing = null; });
+    $("ask-text").addEventListener("keydown", event => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault(); start(asking?.sessions?.t3 ? "t3" : "command");
+      }
+      if (event.key === "Escape") $("ask-close").click();
+    });
+    requests().then(() => { if (library) show(); });
     fetch("editor", {cache: "no-store"}).then(answer => answer.ok ? answer.json() : null)
       .then(said => { editor = said?.name || null; if (library) show(); }).catch(() => {});
     poll();

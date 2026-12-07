@@ -14,11 +14,13 @@
 //!   the others did, and what the library holds as counts.
 //!
 //! The library is read again whenever one of its files changes, so a part
-//! a session is writing appears as it is saved.
+//! a session is writing appears as it is saved. The page's Add and Repair
+//! start those sessions ([`crate::requests`]).
 use std::{
     collections::BTreeMap,
     error::Error,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     thread,
     time::Duration,
@@ -27,25 +29,39 @@ use std::{
 use pf_eval::catalogue::{Kind, Library};
 use serde_json::{json, Value};
 
-use crate::{editor::Editor, serve, watch};
+use crate::{editor::Editor, requests, serve, sessions::Sessions, watch};
 
 /// Read the library at `library`, serve its explorer at `address`, and
 /// keep both current until stopped.
-pub fn serve(library: &Path, address: &str, editor: Option<&str>) -> Result<(), Box<dyn Error>> {
+pub fn serve(
+    library: &Path,
+    address: &str,
+    editor: Option<&str>,
+    sessions: Sessions,
+) -> Result<(), Box<dyn Error>> {
     let root = library
         .canonicalize()
         .map_err(|e| format!("{}: {e}", library.display()))?;
-    let output = std::env::temp_dir().join(format!("pf-library-{}", std::process::id()));
+    // One folder per library, the same on every run, so runs leave nothing
+    // behind but it.
+    let output = std::env::temp_dir().join(format!("pf-library-{:016x}", {
+        let mut hash = DefaultHasher::new();
+        root.hash(&mut hash);
+        hash.finish()
+    }));
     fs::create_dir_all(&output)?;
     fs::write(output.join("index.html"), pf_build::render_explorer())?;
     let mut version = 0u64;
     publish(&root, &output, version)?;
     // The editor finds a file as a sheet in the library's directory would.
     let editor = Editor::find(editor, &root.join("_"), &output);
+    let name = pf_eval::catalogue::library(&root)
+        .map_or_else(|_| "the library".to_owned(), |library| library.name);
     let local = serve::Local {
         comments: None,
         editor,
         library: Some(root.clone()),
+        requests: Some(requests::Store::new(&root, &name, sessions)),
     };
     let bound = serve::serve(&serve::address(address), &output, Some(local))?;
     eprintln!(
