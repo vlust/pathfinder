@@ -41,8 +41,8 @@ pub use files::{
 };
 pub use html::{render_html, render_html_against};
 pub use reports::{
-    bench, bom, cables, connections, cutlist, label_lists, library, netlist, summary,
-    termination_tables, verdict,
+    bench, bom, cables, check_library, connections, cutlist, find, label_lists, library, netlist,
+    summary, termination_tables, verdict,
 };
 
 // What a reader of a build names: its records, its words and its findings,

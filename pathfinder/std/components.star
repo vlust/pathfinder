@@ -518,6 +518,77 @@ def _check_kicad(type_name, use, electrical, parameters):
         fail("%s: symbol %s has pin%s %s, which the type has no pin for" % (
             type_name, where, "s" if len(extra) > 1 else "", ", ".join(extra)))
 
+def Datasheet(url, read = None, unread = {}):
+    """Where a type's values were read, on which day, and what that source
+    does not state.
+
+    A type's `datasheet` takes this, or a bare link where nothing more is
+    known. What it says is data, not a comment beside the type: the library
+    explorer marks a type with values left unread, and `pf library check`
+    counts them.
+
+    Args:
+      url: an http(s) link to the manufacturer's datasheet or product page.
+      read: the day the values were read from it, as "YYYY-MM-DD".
+      unread: each value a reader would look for that the source does not
+        state, by what it is, with why, and where the type takes it from
+        instead if it has it at all: `{"height": "the page gives no
+        height"}`. Never a guess written as if it were read.
+
+    Examples:
+
+    ```python
+    PSU = ComponentType("company.PSU", pins = {"l": "L", "n": "N"},
+        datasheet = Datasheet("https://example.com/psu", read = "2026-11-14",
+            unread = {"markings": "the page names no terminal markings"}))
+    ```
+    """
+    if type(url) != "string" or not (url.startswith("https://") or url.startswith("http://")):
+        fail("Datasheet: the url is an HTTP(S) link, not %r" % (url,))
+    if read != None and not _day(read):
+        fail("Datasheet: read is the day the values were read, \"YYYY-MM-DD\", not %r" % (read,))
+    if type(unread) != "dict" or not all([type(k) == "string" and k.strip() and type(v) == "string" and v.strip()
+                                          for k, v in unread.items()]):
+        fail("Datasheet: unread maps each value the source does not state to why: {\"height\": \"the page gives no height\"}")
+    return {"pf": "datasheet", "url": url, "read": read, "unread": dict(unread)}
+
+def _day(text):
+    if type(text) != "string" or len(text) != 10 or text[4] != "-" or text[7] != "-":
+        return False
+    return all([c.isdigit() for c in (text[:4] + text[5:7] + text[8:]).elems()]) and \
+        1 <= int(text[5:7]) and int(text[5:7]) <= 12 and 1 <= int(text[8:]) and int(text[8:]) <= 31
+
+def datasheet_fields(type_name, datasheet):
+    """The fields a type's record takes from its `datasheet`: `datasheet`,
+    the link, and `sourced`, the day it was read and what it does not state,
+    when `Datasheet(...)` says so. For a library that writes its own type
+    constructor; `ComponentType` and `ConductorType` call it.
+
+    Args:
+      type_name: the type's name, for the error.
+      datasheet: None, an http(s) link, or `Datasheet(...)`.
+
+    Examples:
+
+    ```python
+    record = {"name": "company.Thing"} | datasheet_fields("company.Thing", "https://example.com/thing")
+    ```
+    """
+    if datasheet == None:
+        return {}
+    if type(datasheet) == "string":
+        if not (datasheet.startswith("https://") or datasheet.startswith("http://")):
+            fail("%s: datasheet must be an HTTP(S) URL or Datasheet(...)" % type_name)
+        return {"datasheet": datasheet}
+    if type(datasheet) != "dict" or datasheet.get("pf") != "datasheet":
+        fail("%s: datasheet must be an HTTP(S) URL or Datasheet(...)" % type_name)
+    sourced = {}
+    if datasheet["read"] != None:
+        sourced["read"] = datasheet["read"]
+    if datasheet["unread"]:
+        sourced["unread"] = datasheet["unread"]
+    return {"datasheet": datasheet["url"]} | ({"sourced": sourced} if sourced else {})
+
 def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None, datasheet = None,
                   symbol = None, doc = None, nets = [], purpose = None, part_attributes = {},
                   representations = [], mating = None, model = None, draw = None,
@@ -549,7 +620,9 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
       ports: the fluidic ports, the same way, with `Port(...)`.
       attributes: name to `Attribute(...)`.
       part: the `part` aspect every instance carries, as `Part(...)`.
-      datasheet: an http(s) link to the manufacturer's page.
+      datasheet: an http(s) link to the manufacturer's page, or
+        `Datasheet(...)`: the link, the day its values were read, and what
+        it does not state.
       symbol: how a schematic draws it: one `symbol`, one per lens, or
         `symbol_by(...)`, chosen by an attribute. A symbol read from KiCad,
         `KicadSymbol(...)`, has a pin for each of the type's pins and none
@@ -598,8 +671,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
     part_attributes = _copy(part_attributes)
     if type(type_name) != "string" or not type_name.strip():
         fail("component type needs a name")
-    if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
-        fail("datasheet must be an HTTP(S) URL")
+    sources = datasheet_fields(type_name, datasheet)
     declared_ports = {}
     declared = {}
     parameters = {}
@@ -751,8 +823,7 @@ def ComponentType(type_name, pins = {}, ports = {}, attributes = {}, part = None
         record["accessories"] = _copy(accessories)
     if schema:
         record["attributes"] = schema
-    if datasheet != None:
-        record["datasheet"] = datasheet
+    record.update(sources)
     if text != None:
         record["doc"] = text
     if used:
@@ -911,7 +982,8 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
       domain: `Net` for a conductor, `Line` for a pipe.
       attributes: name to `Attribute(...)`; `length`, `colour`, `gauge`.
       part: the `part` aspect each one carries, as `Part(...)`.
-      datasheet: an http(s) link to the manufacturer's page.
+      datasheet: an http(s) link to the manufacturer's page, or
+        `Datasheet(...)`.
       doc: what the type is.
       part_attributes: part field to attribute name, so a value reaches the
         part and the bill groups it apart.
@@ -938,8 +1010,7 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
         fail("part_attributes must reference declared attributes")
     if domain not in [_NET, _LINE]:
         fail(type_name + ": domain must be Net or Line")
-    if datasheet != None and (type(datasheet) != "string" or not (datasheet.startswith("https://") or datasheet.startswith("http://"))):
-        fail("datasheet must be an HTTP(S) URL")
+    sources = datasheet_fields(type_name, datasheet)
     for key in attributes:
         if key in ["name", "net", "tag", "describe"]:
             fail(type_name + ": reserved conductor attribute " + key)
@@ -950,8 +1021,7 @@ def ConductorType(type_name, domain = _NET, attributes = {}, part = None, datash
     record = {"name": type_name, "by": by, "domain": domain.domain}
     if attributes:
         record["attributes"] = _schema(attributes)
-    if datasheet != None:
-        record["datasheet"] = datasheet
+    record.update(sources)
     if text != None:
         record["doc"] = text
     aspects = {"part": part} if type(part) == "dict" else {}

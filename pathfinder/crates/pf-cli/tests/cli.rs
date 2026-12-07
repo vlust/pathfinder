@@ -1567,6 +1567,101 @@ fn a_library_from_another_repository_is_pinned_to_a_commit() {
 }
 
 #[test]
+fn a_library_says_what_each_part_was_read_from_and_what_it_does_not_state() {
+    let library = Output::new();
+    fs::create_dir_all(&library.0).unwrap();
+    fs::write(
+        library.0.join("pathfinder.json"),
+        r#"{"libraries": {"parts": "."}}"#,
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("relays.star"),
+        r#"load("@pf/components.star", "ComponentType", "Datasheet")
+Relay = ComponentType("acme.Relay", pins = {"a1": "A1", "a2": "A2"},
+    part = Part(kind = "relay", manufacturer = "Acme", mpn = "R-24"),
+    datasheet = Datasheet("https://example.com/r-24", read = "2026-11-14",
+        unread = {"height": "the page gives none"}),
+    doc = "A relay.")
+Fuse = ComponentType("acme.Fuse", pins = ["1", "2"],
+    part = Part(kind = "fuse", manufacturer = "Acme", mpn = "F-3"), doc = "A fuse.")
+"#,
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .current_dir(&library.0)
+            .output()
+            .unwrap()
+    };
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains(
+            "@parts/relays.star:2: Relay: its source does not state height: the page gives none"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("@parts/relays.star:7: Fuse has a part number and no datasheet"),
+        "{text}"
+    );
+    assert!(
+        text.contains("2 types, 1 with a datasheet, 1 with the day it was read, 1 values unread"),
+        "{text}"
+    );
+
+    // Search reads makers and part numbers, every word at once.
+    let text = String::from_utf8(pf(&["library", "find", "acme", "r-24"]).stdout).unwrap();
+    assert!(
+        text.starts_with("@parts/relays.star:2  Relay  component  Acme R-24  A relay."),
+        "{text}"
+    );
+    assert!(!text.contains("Fuse"), "{text}");
+
+    // The catalogue carries the record: link, day, and what was not read.
+    let json: Value = serde_json::from_slice(&pf(&["library", "--json"]).stdout).unwrap();
+    let parts = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "@parts")
+        .unwrap();
+    let relay = &parts["files"][0]["defines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Relay")
+        .unwrap();
+    assert_eq!(relay["line"], 2);
+    assert_eq!(
+        relay["record"]["type"]["datasheet"],
+        "https://example.com/r-24"
+    );
+    assert_eq!(
+        relay["record"]["type"]["sourced"],
+        json!({"read": "2026-11-14", "unread": {"height": "the page gives none"}})
+    );
+
+    // A day that is no day is refused where it is written, and the file fails the check.
+    let source = fs::read_to_string(library.0.join("relays.star")).unwrap();
+    fs::write(
+        library.0.join("relays.star"),
+        source.replace("2026-11-14", "14.11.2026"),
+    )
+    .unwrap();
+    let out = pf(&["library", "check"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("read is the day the values were read, \"YYYY-MM-DD\""),
+        "{text}"
+    );
+}
+
+#[test]
 fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     // A requirement nobody checks is never a pass.
     let source = example("cabinet-io/plant.star");

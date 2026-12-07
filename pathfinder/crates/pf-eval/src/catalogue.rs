@@ -65,6 +65,10 @@ pub struct Defined {
     pub kind: Kind,
     /// The first line of its doc; none when it has no doc.
     pub doc: Option<String>,
+    /// The line of its file that defines it, counted from 1; none for a
+    /// sheet, which is the whole file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
     /// What a design that uses it calls it: a component's or a cable's
     /// type name, `hardware.IC4`, or a module's sheet, `@hardware/X.star`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,17 +106,8 @@ pub struct Library {
 /// reader looks for them: `@pf`, the named libraries, then `//lib`.
 pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     let project = absolute(project);
-    let std_root = absolute(&standard_root());
-    let named = library_roots(&project.join("_"), &EvaluateOptions::default())?;
-    let roots = ModuleRoots {
-        project_root: project.clone(),
-        std_root: std_root.clone(),
-        libraries: named.clone(),
-    };
-    let build =
-        Build::new("library", "library").map_err(|e| EvalError::new("library", e.to_string()))?;
-    let store = Store::new(build, roots, Default::default(), "library")?;
-    let mut found = vec![("@pf".to_owned(), std_root)];
+    let (store, named) = store(&project)?;
+    let mut found = vec![("@pf".to_owned(), absolute(&standard_root()))];
     found.extend(
         named
             .into_iter()
@@ -124,30 +119,71 @@ pub fn libraries(project: &Path) -> Result<Vec<Library>, EvalError> {
     }
     Ok(found
         .into_iter()
-        .map(|(name, root)| Library {
-            files: files(&root)
-                .into_iter()
-                .map(|path| {
-                    let mut file = read(&store, &root, &path);
-                    // A sheet in a library is used by its label.
-                    for defined in (file.defines.iter_mut())
-                        .filter(|d| d.kind == Kind::Module && d.id.is_none())
-                    {
-                        if name != "//lib"
-                            && path
-                                .file_stem()
-                                .is_some_and(|stem| stem.to_string_lossy() == defined.name)
-                        {
-                            defined.id = Some(format!("{name}/{}", file.path));
-                        }
-                    }
-                    file
-                })
-                .collect(),
-            name,
-            root,
-        })
+        .map(|(name, root)| library_at(&store, name, root))
         .collect())
+}
+
+/// The one library whose directory is `root`, read as a project that uses
+/// it reads it: by the name its own `pathfinder.json` gives it, as
+/// `{"libraries": {"pf-library": "."}}` in the library's directory.
+pub fn library(root: &Path) -> Result<Library, EvalError> {
+    let root = absolute(root);
+    let (store, named) = store(&root)?;
+    let same = |path: &Path| path.canonicalize().ok() == root.canonicalize().ok();
+    let name = (named.iter())
+        .find(|(_, path)| same(path))
+        .map(|(name, _)| format!("@{name}"))
+        .ok_or_else(|| {
+            EvalError::new(
+                root.display().to_string(),
+                "no pathfinder.json names this directory as a library: a library names \
+                 itself in its own, {\"libraries\": {\"<name>\": \".\"}}",
+            )
+        })?;
+    Ok(library_at(&store, name, root))
+}
+
+/// A store that loads files as a project in `project` would, and the
+/// libraries that project names.
+fn store(project: &Path) -> Result<(Store, BTreeMap<String, PathBuf>), EvalError> {
+    let named = library_roots(&project.join("_"), &EvaluateOptions::default())?;
+    let roots = ModuleRoots {
+        project_root: project.to_owned(),
+        std_root: absolute(&standard_root()),
+        libraries: named.clone(),
+    };
+    let build =
+        Build::new("library", "library").map_err(|e| EvalError::new("library", e.to_string()))?;
+    Ok((
+        Store::new(build, roots, Default::default(), "library")?,
+        named,
+    ))
+}
+
+fn library_at(store: &Store, name: String, root: PathBuf) -> Library {
+    Library {
+        files: files(&root)
+            .into_iter()
+            .map(|path| {
+                let mut file = read(store, &root, &path);
+                // A sheet in a library is used by its label.
+                for defined in
+                    (file.defines.iter_mut()).filter(|d| d.kind == Kind::Module && d.id.is_none())
+                {
+                    if name != "//lib"
+                        && path
+                            .file_stem()
+                            .is_some_and(|stem| stem.to_string_lossy() == defined.name)
+                    {
+                        defined.id = Some(format!("{name}/{}", file.path));
+                    }
+                }
+                file
+            })
+            .collect(),
+        name,
+        root,
+    }
 }
 
 /// Every `.star` file under `root`, sorted.
@@ -209,6 +245,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 name: stem.into_owned(),
                 kind: Kind::Module,
                 doc: module_docstring(&ast).as_deref().and_then(first_line),
+                line: None,
                 id: None,
                 record: None,
             }],
@@ -228,8 +265,10 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
         .collect();
     names.sort();
     // A name the file only loaded is the other file's, not this one's.
-    let own: Vec<&String> = names.iter().filter(|n| assigns(&ast, n)).collect();
-    for name in own {
+    let own: Vec<(&String, u32)> = (names.iter())
+        .filter_map(|n| assigned_at(&ast, n).map(|line| (n, line)))
+        .collect();
+    for (name, line) in own {
         let Ok(value) = module.get(name) else {
             continue;
         };
@@ -242,6 +281,7 @@ fn read(store: &Store, root: &Path, path: &Path) -> File {
                 name: name.clone(),
                 kind,
                 doc: doc.or(written),
+                line: Some(line),
                 id: None,
                 record: None,
             });
@@ -301,22 +341,26 @@ fn declares(ast: &AstModule) -> bool {
     })
 }
 
-/// Whether a file assigns or defines `name` at its top level.
-fn assigns(ast: &AstModule, name: &str) -> bool {
+/// The line, counted from 1, where a file first assigns or defines `name`
+/// at its top level; none when it does not.
+fn assigned_at(ast: &AstModule, name: &str) -> Option<u32> {
     let Stmt::Statements(stmts) = &ast.statement().node else {
-        return false;
+        return None;
     };
-    stmts.iter().any(|stmt| match &stmt.node {
-        Stmt::Assign(assign) => {
-            let mut found = false;
-            assign
-                .lhs
-                .visit_lvalue(|ident| found |= ident.ident == name);
-            found
-        }
-        Stmt::Def(def) => def.name.ident == name,
-        _ => false,
-    })
+    stmts
+        .iter()
+        .find(|stmt| match &stmt.node {
+            Stmt::Assign(assign) => {
+                let mut found = false;
+                assign
+                    .lhs
+                    .visit_lvalue(|ident| found |= ident.ident == name);
+                found
+            }
+            Stmt::Def(def) => def.name.ident == name,
+            _ => false,
+        })
+        .map(|stmt| ast.file_span(stmt.span).resolve_span().begin.line as u32 + 1)
 }
 
 /// What a value is, as a library type, and the first line of its own doc.

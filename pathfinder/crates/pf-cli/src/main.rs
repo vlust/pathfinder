@@ -106,10 +106,33 @@ struct Library {
     /// The project's directory; the current one by default
     #[arg(default_value = ".")]
     project: PathBuf,
+    /// Print the catalogue as JSON: per type its record as it describes
+    /// itself, and the line that defines it
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Subcommand)]
 enum LibraryCommand {
+    /// Print each type of every library the project can load whose names,
+    /// doc, maker, part number, kind or datasheet hold every word
+    Find {
+        /// Words to search for, all of which must match: an MPN, a maker,
+        /// a kind such as terminal
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Check one library: every file reads; list each bought part with no
+    /// datasheet and each value its source does not state. Fails when a
+    /// file cannot be read
+    Check {
+        /// The library's directory, which its own pathfinder.json names
+        #[arg(default_value = ".")]
+        library: PathBuf,
+    },
     /// Pin a git library of the nearest pathfinder.json to a commit, and
     /// fetch it: the remote's HEAD, or what --rev names
     Update {
@@ -504,8 +527,30 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Library(Library {
             command: None,
             project,
+            json,
         }) => {
-            print!("{}", pf_build::library(&project)?)
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&pf_build::catalogue(&project)?)?
+                );
+            } else {
+                print!("{}", pf_build::library(&project)?)
+            }
+        }
+        Command::Library(Library {
+            command: Some(LibraryCommand::Find { words, project }),
+            ..
+        }) => print!("{}", pf_build::find(&project, &words)?),
+        Command::Library(Library {
+            command: Some(LibraryCommand::Check { library }),
+            ..
+        }) => {
+            let (report, read) = pf_build::check_library(&library)?;
+            print!("{report}");
+            if !read {
+                return Ok(ExitCode::FAILURE);
+            }
         }
         Command::Library(Library {
             command: Some(LibraryCommand::Update { name, rev, project }),

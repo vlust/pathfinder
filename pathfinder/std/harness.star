@@ -8,7 +8,7 @@ cable too, foil or braid around the others, with no colour of its own; its
 drain lies against it for the whole length, so landing the drain is landing
 the screen, and the cable has one screen end per side.
 """
-load("@pf/components.star", "ConductorType", "Attribute")
+load("@pf/components.star", "ConductorType", "Attribute", "datasheet_fields")
 load("@pf/colours.star", _colour = "colour")
 load("@pf/text.star", "clean")
 load("@pf/domains.star", "words")
@@ -161,7 +161,7 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
         "drain": id, "drain_gauge": awg(24)}`.
       jacket: the jacket material.
       part: the cable's part record.
-      datasheet: an http(s) link to the product's page.
+      datasheet: an http(s) link to the product's page, or `Datasheet(...)`.
       doc: what the product is.
       diameter: its outside diameter, `mm(...)`, as its datasheet states
         it: what a harness section and a gland are sized by.
@@ -222,16 +222,16 @@ def CableType(type_name, conductors, pairs = {}, screens = {}, jacket = "", part
         fail(type_name + ": moulded is True for a cordset bought made, else False")
     spec = {"conductors": conductors, "pairs": pairs, "screens": screens, "jacket": jacket}
     part = dict(part) | ({"diameter": diameter} if diameter != None else {}) | ({"moulded": True} if moulded else {})
+    sources = datasheet_fields(type_name, datasheet)
     stated = {"type": type_name, "spec": spec} | part | \
-             ({"datasheet": datasheet} if datasheet != None else {}) | \
+             ({"datasheet": sources["datasheet"]} if sources else {}) | \
              ({"doc": clean(doc)} if clean(doc) != None else {})
     if len(records) == 1 and not screens:
         return _single(type_name, list(conductors.values())[0], {"spec": spec} | part, datasheet, doc)
 
     if not all([_end_name(id) for id in records]):
         fail("cable {built} ids are letters, digits and underscores, so each end is a sheet's name".format(built = _BUILT))
-    record = {"name": type_name, "by": "conductor"} | ({"doc": clean(doc)} if clean(doc) != None else {}) | \
-             ({"datasheet": datasheet} if datasheet != None else {})
+    record = {"name": type_name, "by": "conductor"} | ({"doc": clean(doc)} if clean(doc) != None else {}) | sources
 
     def instantiate(name, length = None, tag = None, describe = False, **nets):
         # A type can be described without being instantiated: the library
