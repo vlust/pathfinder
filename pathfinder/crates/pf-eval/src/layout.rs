@@ -39,9 +39,20 @@
 //!
 //! `expose(...)` is the layout twin of `io`: the parts, ports and free
 //! conductor ends of this assembly that the outside may land on or mate
-//! with. Every io net that reaches a port inside needs something exposed on
-//! it, and everything exposed is on an io net; both are errors at the
-//! layout sheet. A conductor from outside that arrives through an io field
+//! with. What each exposes is a set of ports on the assembly's io nets:
+//!
+//! - a part, `x0_l`: its ports that are on an io net, and no other;
+//! - a module inside, `m1`: the ports it reaches on an io net, every part's
+//!   of a plain module, what its own layout sheet exposes of an assembly;
+//! - a group of ports, `x10.face`: those of the group on an io net;
+//! - a port, `x1.p1`, or a parameter over ports, `x1.p`: those, each of
+//!   which has to be on an io net;
+//! - a conductor, `w1`, or a cable: its free end, or each conductor's.
+//!
+//! Every io net that reaches a port inside needs something exposed on it,
+//! and each item exposed has to expose something: a part, module or group
+//! with nothing on an io net is an error at its line, as is a port on no
+//! io net or a conductor with no free end. A conductor from outside that arrives through an io field
 //! lands on the first port exposed on its net, which replaces, for a
 //! module with a layout sheet, the rule that it lands on the first port
 //! its schematic passed the field into.
@@ -598,23 +609,28 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Say what of this assembly the outside may land on or mate with: the
     /// layout twin of `io`, stated in a layout sheet.
     ///
-    /// A part exposes its ports on the module's io nets; a port or a
-    /// parameter over ports exposes those; a conductor exposes its free end.
-    /// Every io net that reaches a port inside needs something exposed on
-    /// it, and everything exposed has to be on an io net. A conductor from
+    /// A part exposes its ports on the module's io nets, and no other. A
+    /// module inside exposes the ports it reaches on them: every part's of
+    /// a plain module, what its own layout sheet exposes of an assembly. A
+    /// group of ports, `x10.face`, exposes those of it on an io net. A port,
+    /// or a parameter over ports, exposes itself, and has to be on an io
+    /// net. A conductor or a cable exposes its free ends, as leads. A part,
+    /// module or group with nothing on an io net exposes nothing, and is an
+    /// error at its line; so is a conductor with no free end. Every io net
+    /// that reaches a port inside needs something exposed on it. A conductor from
     /// outside that arrives through an io field lands on the first port
     /// exposed on its net, and the wiring policy wires onward from there.
     /// A layout sheet above an assembly reaches only what it exposes.
     ///
     /// # Arguments
     ///
-    /// * `items`: parts, ports, parameters over ports, or conductors with a
-    ///   free end, of this module.
+    /// * `items`: parts, modules, groups of ports, ports, parameters over
+    ///   ports, or conductors and cables with a free end, of this module.
     ///
     /// Examples:
     ///
     /// ```python
-    /// expose(x0_l, x0_n, x0_pe, x2_1.p1, x2_2.p1)
+    /// expose(x0_l, x0_n, x0_pe, x2_1.p1, x10.face, w1)
     /// ```
     fn expose<'v>(
         #[starlark(args)] items: starlark::values::tuple::UnpackTuple<Value<'v>>,

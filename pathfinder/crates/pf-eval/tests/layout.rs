@@ -840,7 +840,8 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
             ("types.star", TYPES),
             (
                 "cabinet.star",
-                "\"\"\"A cabinet.\"\"\"\nfield = io(Net)\nm1 = Module(\"sub.star\")(name = \"M1\", rail = field)\n",
+                "\"\"\"A cabinet.\"\"\"\nfield = io(Net)\nm1 = Module(\"sub.star\")(name = \"M1\", rail = field)\n\
+                 m2 = Module(\"sub.star\")(name = \"M2\", rail = Net(\"own\"))\n",
             ),
             ("cabinet.layout.star", cabinet),
             (
@@ -868,6 +869,12 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
     project("\nPanel(Rail(Row(cab.m1)))\n", "expose(m1)\n").fails(
         "M1 of CAB-1 is placed with its assembly",
         "plant.layout.star:4",
+    );
+    // A module that reaches nothing on an io net exposes nothing, and
+    // saying it does is an error.
+    project("", "expose(m1, m2)\n").fails(
+        "M2 reaches nothing on an io net of plant/CAB-1",
+        "cabinet.layout.star:1",
     );
 }
 
