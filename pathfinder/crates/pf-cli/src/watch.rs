@@ -61,11 +61,14 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
             snapshot(root, &output, &mut files)?;
         }
         if let Some(manifest) = pf_eval::library_manifest(&root) {
-            let mut hash = DefaultHasher::new();
-            fs::read(&manifest)
-                .map_err(|error| error.kind())
-                .hash(&mut hash);
-            files.insert(manifest, hash.finish());
+            let local = manifest.with_file_name(pf_eval::sources::LOCAL_MANIFEST);
+            for manifest in [manifest, local] {
+                let mut hash = DefaultHasher::new();
+                fs::read(&manifest)
+                    .map_err(|error| error.kind())
+                    .hash(&mut hash);
+                files.insert(manifest, hash.finish());
+            }
         }
         // Invalid manifests still change the snapshot and trigger a build
         // diagnostic. A repaired manifest restores library watching next scan.

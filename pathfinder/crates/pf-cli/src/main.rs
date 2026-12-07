@@ -98,6 +98,32 @@ enum DomainArg {
     Fluidic,
 }
 
+#[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
+struct Library {
+    #[command(subcommand)]
+    command: Option<LibraryCommand>,
+    /// The project's directory; the current one by default
+    #[arg(default_value = ".")]
+    project: PathBuf,
+}
+
+#[derive(Subcommand)]
+enum LibraryCommand {
+    /// Pin a git library of the nearest pathfinder.json to a commit, and
+    /// fetch it: the remote's HEAD, or what --rev names
+    Update {
+        /// The library's name, as `@name/` loads it
+        name: String,
+        /// A branch, tag or commit of its repository
+        #[arg(long)]
+        rev: Option<String>,
+        /// The project's directory; the current one by default
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Write design.json and a self-contained index.html
@@ -137,11 +163,7 @@ enum Command {
     Watch(Watch),
     /// Print what a project can use: each library, its files, and the types
     /// each file defines with their kind and the first line of their doc
-    Library {
-        /// The project's directory; the current one by default
-        #[arg(default_value = ".")]
-        project: PathBuf,
-    },
+    Library(Library),
     /// Serve the language server on stdio, for editor navigation and hover
     Lsp,
     /// Compare two designs record by record and print every difference, by
@@ -479,7 +501,27 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Lock(source) => lock(&source)?,
         Command::Zen(args) => return zen(&args),
         Command::Watch(args) => watch::watch(&args)?,
-        Command::Library { project } => print!("{}", pf_build::library(&project)?),
+        Command::Library(Library {
+            command: None,
+            project,
+        }) => {
+            print!("{}", pf_build::library(&project)?)
+        }
+        Command::Library(Library {
+            command: Some(LibraryCommand::Update { name, rev, project }),
+            ..
+        }) => {
+            let manifest = pf_eval::library_manifest(&project.join("_")).ok_or_else(|| {
+                format!("no pathfinder.json in {} or above it", project.display())
+            })?;
+            let (old, new) = pf_eval::sources::update(&manifest, &name, rev.as_deref())
+                .map_err(|refused| format!("{}: {}", refused.at, refused.message))?;
+            if old == new {
+                println!("@{name} stays at {new}");
+            } else {
+                println!("@{name}: {old} -> {new}");
+            }
+        }
         Command::Lsp => pf_cli::lsp::serve()?,
         Command::Diff { old, new } => {
             let found = pf_build::differences(&design(&old)?, &design(&new)?);

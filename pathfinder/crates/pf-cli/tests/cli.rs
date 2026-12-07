@@ -1447,6 +1447,126 @@ fn watch_rebuilds_when_a_shared_library_changes() {
 }
 
 #[test]
+fn a_library_from_another_repository_is_pinned_to_a_commit() {
+    let project = Output::new();
+    let (repo, cache) = (project.0.join("repo"), project.0.join("cache"));
+    fs::create_dir_all(repo.join("lib")).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let definition = |kind: &str| {
+        format!("load(\"@pf/components.star\", \"ComponentType\")\nDevice = ComponentType(\"Device\", part = Part(kind = \"{kind}\"))")
+    };
+    let commit = |kind: &str| {
+        fs::write(repo.join("lib/parts.star"), definition(kind)).unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            kind,
+        ]);
+        git(&["rev-parse", "HEAD"])
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let first = commit("first");
+    let second = commit("second");
+
+    let design = project.0.join("design");
+    fs::create_dir_all(&design).unwrap();
+    let url = format!("file://{}", repo.display());
+    let manifest = design.join("pathfinder.json");
+    fs::write(
+        &manifest,
+        format!("{{\"libraries\": {{\"parts\": {{\"git\": \"{url}\", \"rev\": \"{first}\", \"path\": \"lib\"}}}}}}"),
+    )
+    .unwrap();
+    let source = design.join("plant.star");
+    fs::write(
+        &source,
+        "load(\"@parts/parts.star\", \"Device\")\nDevice(\"D\")",
+    )
+    .unwrap();
+    let pf = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pf"))
+            .args(args)
+            .env("PF_CACHE", &cache)
+            .current_dir(&design)
+            .output()
+            .unwrap()
+    };
+    let kind = || {
+        let out = pf(&["bom", source.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        ["first", "second"]
+            .into_iter()
+            .find(|kind| text.contains(&format!("\"{kind}\"")))
+            .unwrap()
+    };
+
+    // The pinned commit is built, not the repository's latest.
+    assert_eq!(kind(), "first");
+    assert!(
+        cache.join("git").read_dir().unwrap().next().is_some(),
+        "checked out into the cache"
+    );
+
+    // Update moves the pin to the remote's HEAD, and rewrites only the rev.
+    let out = pf(&["library", "update", "parts"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(fs::read_to_string(&manifest).unwrap().contains(&second));
+    assert_eq!(kind(), "second");
+
+    // A working copy named locally wins, and is read as it is on disk.
+    fs::write(
+        design.join("pathfinder.local.json"),
+        r#"{"libraries": {"parts": "../repo/lib"}}"#,
+    )
+    .unwrap();
+    fs::write(repo.join("lib/parts.star"), definition("first")).unwrap();
+    assert_eq!(kind(), "first");
+    fs::remove_file(design.join("pathfinder.local.json")).unwrap();
+
+    // A repository this machine cannot read is named at the manifest line.
+    fs::write(
+        &manifest,
+        format!("{{\"libraries\": {{\n  \"parts\": {{\"git\": \"file:///nowhere/at/all\", \"rev\": \"{first}\"}}}}}}"),
+    )
+    .unwrap();
+    let out = pf(&["check", source.to_str().unwrap()]);
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr) + String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("pathfinder.json:2:"), "{said}");
+    assert!(
+        said.contains("cannot read file:///nowhere/at/all"),
+        "{said}"
+    );
+    assert!(said.contains("pathfinder.local.json"), "{said}");
+}
+
+#[test]
 fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     // A requirement nobody checks is never a pass.
     let source = example("cabinet-io/plant.star");
