@@ -174,6 +174,74 @@ impl<'v> StarlarkValue<'v> for Hidden {
     }
 }
 
+/// A part of an assembly that its layout sheet exposes, as a layout sheet
+/// above reaches it: its exposed ports, to land on, and nothing else. It
+/// is not placed there: an assembly is placed whole.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct ExposedPart {
+    /// The part with only its exposed ports, and the parameters over them.
+    pub part: ComponentValue,
+    /// The assembly's name, as messages give it.
+    pub assembly: String,
+}
+starlark_simple_value!(ExposedPart);
+
+impl ExposedPart {
+    fn name(&self) -> &str {
+        self.part.path.rsplit('/').next().unwrap_or(&self.part.path)
+    }
+
+    /// What it exposes, by the names a sheet reads them by.
+    fn exposes(&self) -> Vec<String> {
+        let mut names = self.part.parameters.keys().cloned().collect::<Vec<_>>();
+        // A pin a parameter already names is shown by that name.
+        let named: Vec<&String> = self.part.parameters.values().flatten().collect();
+        names.extend((self.part.pins.keys()).filter(|pin| !named.contains(pin)).cloned());
+        names
+    }
+
+    fn hidden(&self, attribute: &str) -> Hidden {
+        Hidden {
+            message: format!(
+                "{attribute} of {self} is not reached: {} exposes {}'s {} only",
+                self.assembly,
+                self.name(),
+                self.exposes().join(", ")
+            ),
+        }
+    }
+}
+
+/// `X1 of CAB-1`.
+impl std::fmt::Display for ExposedPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} of {}", self.name(), self.assembly)
+    }
+}
+
+#[starlark_value(type = "exposed_part")]
+impl<'v> StarlarkValue<'v> for ExposedPart {
+    /// An exposed port, or the error naming what is exposed.
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        Some(
+            self.part
+                .get_attr(attribute, heap)
+                .unwrap_or_else(|| heap.alloc(self.hidden(attribute))),
+        )
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        self.exposes()
+    }
+
+    fn at(&self, index: Value<'v>, heap: Heap<'v>) -> starlark::Result<Value<'v>> {
+        let pin = index.unpack_str().unwrap_or_default();
+        self.part
+            .get_attr(pin, heap)
+            .ok_or_else(|| starlark::Error::new_other(anyhow!("{}", self.hidden(pin))))
+    }
+}
+
 /// The error `value` is, when it is what an assembly does not expose.
 pub(crate) fn unreached(value: Value) -> anyhow::Result<()> {
     match value.downcast_ref::<Hidden>() {
@@ -328,6 +396,12 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
     unreached(value)?;
     if let Some(part) = value.downcast_ref::<ComponentValue>() {
         return Ok(Exposed::Part(part.path.clone()));
+    }
+    // A part a child assembly exposes is exposed again by its ports.
+    if let Some(part) = value.downcast_ref::<ExposedPart>() {
+        return Ok(Exposed::Ports(
+            part.part.pins.values().map(|p| p.id.clone()).collect(),
+        ));
     }
     if let Some(port) = value.downcast_ref::<PortValue>() {
         return Ok(Exposed::Ports(vec![port.id.clone()]));

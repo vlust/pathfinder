@@ -634,12 +634,12 @@ fn an_assembly_is_one_component_to_the_layout_sheet_above_it() {
     nested("Wire(\"W1\", x9.p2, cab.m1.q1.p1)\n", "")
         .fails("m1 of CAB-1 is not reached", "plant.layout.star:3");
     // A port of an exposed part that is on no io net is not exposed.
-    let error = nested("Wire(\"W1\", x9.p2, cab.x1.p2)\n", "").build("plant.star");
-    assert!(error
-        .unwrap_err()
-        .diagnostic
-        .message
-        .contains("has no attribute `p2`"));
+    nested("\nWire(\"W1\", x9.p2, cab.x1.p2)\n", "").fails(
+        "p2 of X1 of CAB-1 is not reached: CAB-1 exposes X1's p1 only",
+        "plant.layout.star:4",
+    );
+    nested("\nWire(\"W1\", x9.p2, cab.x1[\"2\"])\n", "")
+        .fails("2 of X1 of CAB-1 is not reached", "plant.layout.star:4");
 }
 
 #[test]

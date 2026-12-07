@@ -983,12 +983,13 @@ impl Store {
             let mut assembly = None;
             if let (Some(layout), Some(scope)) = (&layout, &scope) {
                 let (ports, conductors) = self.evaluate_layout(layout, &label, scope, &bound)?;
+                let name = self.state.borrow().build.current().name().to_owned();
                 parts = (parts.iter())
-                    .filter_map(|(name, part)| {
-                        Some((name.clone(), part.exposed(&ports, &conductors)?))
+                    .filter_map(|(part_name, part)| {
+                        Some((part_name.clone(), part.exposed(&name, &ports, &conductors)?))
                     })
                     .collect();
-                assembly = Some(self.state.borrow().build.current().name().to_owned());
+                assembly = Some(name);
             }
             let contexts = self.contexts.borrow();
             let context = contexts.last().unwrap();

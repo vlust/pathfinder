@@ -51,6 +51,8 @@ starlark_simple_value!(ModuleValue);
 #[derive(Debug, Clone)]
 pub(crate) enum Reached {
     Component(ComponentValue),
+    /// A part of an assembly, with what it exposes.
+    Exposed(crate::layout::ExposedPart),
     Cable(CableValue),
     Conductor(ConductorValue),
     Module(ModuleValue),
@@ -61,6 +63,9 @@ impl Reached {
     pub fn of(value: Value) -> Option<Self> {
         if let Some(part) = value.downcast_ref::<ComponentValue>() {
             return Some(Self::Component(part.clone()));
+        }
+        if let Some(part) = value.downcast_ref::<crate::layout::ExposedPart>() {
+            return Some(Self::Exposed(part.clone()));
         }
         if let Some(cable) = value.downcast_ref::<CableValue>() {
             return Some(Self::Cable(cable.clone()));
@@ -73,9 +78,9 @@ impl Reached {
             .map(|module| Self::Module(module.clone()))
     }
 
-    /// What of it an assembly exposes: a part with the ports among
-    /// `ports`, a conductor among `conductors`. None when nothing is.
-    pub fn exposed(&self, ports: &[String], conductors: &[String]) -> Option<Self> {
+    /// What of it the assembly `assembly` exposes: a part with the ports
+    /// among `ports`, a conductor among `conductors`. None when nothing is.
+    pub fn exposed(&self, assembly: &str, ports: &[String], conductors: &[String]) -> Option<Self> {
         match self {
             Self::Component(part) => {
                 let pins: BTreeMap<String, PortValue> = (part.pins.iter())
@@ -87,13 +92,20 @@ impl Reached {
                     .map(|(name, markings)| (name.clone(), markings.clone()))
                     .collect();
                 (!pins.is_empty()).then(|| {
-                    Self::Component(ComponentValue {
-                        path: part.path.clone(),
-                        pins,
-                        parameters,
+                    Self::Exposed(crate::layout::ExposedPart {
+                        part: ComponentValue {
+                            path: part.path.clone(),
+                            pins,
+                            parameters,
+                        },
+                        assembly: assembly.to_owned(),
                     })
                 })
             }
+            // What a child assembly exposes, this one exposes again only
+            // where its own layout sheet says so.
+            Self::Exposed(exposed) => Self::Component(exposed.part.clone())
+                .exposed(assembly, ports, conductors),
             Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
             Self::Cable(_) | Self::Module(_) => None,
         }
@@ -102,6 +114,7 @@ impl Reached {
     fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
         match self {
             Self::Component(part) => heap.alloc(part.clone()),
+            Self::Exposed(part) => heap.alloc(part.clone()),
             Self::Cable(cable) => heap.alloc(cable.clone()),
             Self::Conductor(conductor) => heap.alloc(conductor.clone()),
             Self::Module(module) => heap.alloc(module.clone()),
