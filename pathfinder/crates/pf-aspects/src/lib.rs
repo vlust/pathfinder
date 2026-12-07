@@ -38,7 +38,7 @@ use pf_ir::{Attributes, Design, Instance};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use conductor::{conductors, entries, Conductor, End, BUILT, ENTRIES};
+pub use conductor::{conductors, entries, landed, Conductor, End, BUILT, ENTRIES, LANDS};
 pub use findings::{unverified, Finding, Outcome, Requirement, Requirements};
 pub use joining::{classes, groups, joining, Group, Joining};
 pub use landing::{landings, Contact, Form, Insulation, Landing, Offer, Size, Unlimited};

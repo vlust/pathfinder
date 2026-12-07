@@ -689,3 +689,86 @@ fn a_schematic_reads_nothing_off_a_child() {
     fs::write(project.0.join("plant.star"), format!("{plant}cab.x1\n")).unwrap();
     project.fails("has no attribute `x1`", "plant.star:7");
 }
+
+/// A harness whose lead W1 leaves on `far`, and a junction box beside it
+/// whose X1 is on the same net; `plant`, `harness` and `junction` are the
+/// three layout sheets' statements.
+fn siblings(plant: &str, harness: &str, junction: &str) -> Project {
+    Project::new(&[
+        (
+            "plant.star",
+            r#""""A plant."""
+H = Module("harness.star")
+J = Module("junction.star")
+field = Net()
+aux = Net()
+h = H(name = "W-1", far = field)
+j = J(name = "JB-1", field = field, aux = aux)
+"#,
+        ),
+        ("plant.layout.star", &format!("\n{plant}")),
+        ("types.star", TYPES),
+        (
+            "harness.star",
+            r#""""A harness."""
+load("types.star", "Block")
+far = io(Net)
+x1 = Block("X1", p1 = far)
+"#,
+        ),
+        (
+            "harness.layout.star",
+            &format!("load(\"types.star\", \"FERRULE_075\", \"Pair\", \"Wire\")\nw1 = Wire(\"W1\", x1.p1)\n{harness}"),
+        ),
+        (
+            "junction.star",
+            r#""""A junction box."""
+load("types.star", "Block")
+field = io(Net)
+aux = io(Net)
+x1 = Block("X1", p1 = field)
+x2 = Block("X2", p1 = aux)
+"#,
+        ),
+        ("junction.layout.star", &format!("expose(x1, x2)\n{junction}")),
+    ])
+}
+
+#[test]
+fn a_lead_an_assembly_exposes_is_landed_by_the_sheet_above() {
+    let design = siblings("land(h.w1, j.x1.p1)\n", "FERRULE_075(w1)\nexpose(w1)\n", "").design();
+    // The lead leaves the harness at its io field, crimped where it is
+    // built, and lands where the plant says.
+    let w1 = (design.connections.iter())
+        .find(|c| c.id == "plant/W-1/connection:W1")
+        .unwrap();
+    assert_eq!(w1.b, pf_ir::End::Io("far".into()));
+    assert_eq!(w1.aspects["terminations"]["b"]["form"], "ferrule");
+    let plant = design.instance("plant").unwrap();
+    assert_eq!(
+        plant.aspects["pf.lands"],
+        serde_json::json!({"plant/W-1/connection:W1#b": "plant/JB-1/X1:1"})
+    );
+    let found = pf_aspects::conductors(&design).unwrap();
+    let lead = found.iter().find(|c| c.id == w1.id).unwrap();
+    assert_eq!(lead.b.lands, ["plant/JB-1/X1:1"]);
+}
+
+#[test]
+fn a_lead_lands_on_its_own_net_once_and_only_where_it_is_exposed() {
+    let exposed = "FERRULE_075(w1)\nexpose(w1)\n";
+    siblings("land(h.w1, j.x2.p1)\n", exposed, "").fails(
+        "W1 end b leaves plant/W-1 on net field, and JB-1/X2:1 is on net aux: a layout sheet connects nothing",
+        "plant.layout.star:2",
+    );
+    siblings("land(h.w1, j.x1.p1)\nland(h.w1, j.x1.p1)\n", exposed, "")
+        .fails("W1 end b already lands on JB-1/X1:1", "plant.layout.star:3");
+    // A lead its harness does not expose is not reached.
+    siblings("land(h.w1, j.x1.p1)\n", "expose(x1)\n", "")
+        .fails("w1 of W-1 is not reached", "plant.layout.star:2");
+    // A free end is finished once, where it is built.
+    siblings("", "FERRULE_075(w1)\nFERRULE_075(w1)\nexpose(w1)\n", "")
+        .fails("already has a termination", "harness.layout.star:4");
+    let error = siblings("", exposed, "").build("plant.star");
+    assert!(error.is_ok(), "a lead nobody lands lands where its net is reached");
+}

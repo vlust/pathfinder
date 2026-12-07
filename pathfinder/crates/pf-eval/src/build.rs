@@ -770,6 +770,9 @@ pub(crate) enum Exposed {
     Ports(Vec<String>),
     /// A conductor, by its connection's id: its free end.
     Conductor(String),
+    /// A cable, by its path and its conductors' ids: the free end of each
+    /// that has one.
+    Cable(String, Vec<String>),
 }
 
 /// What an assembly exposes, checked against its io: the rules of
@@ -800,8 +803,40 @@ impl Build {
         };
         let mut ports: Vec<String> = vec![];
         let mut conductors: Vec<String> = vec![];
+        let mut leads: Vec<(String, String, String)> = vec![];
+        // A cable exposes each of its conductors that has a free end.
+        let free = |id: &String| {
+            (self.design.connections.iter())
+                .any(|c| c.id == *id && [&c.a, &c.b].contains(&&pf_ir::End::Free))
+        };
+        let exposed: Vec<(Exposed, String)> = (exposed.iter())
+            .map(|(item, at)| match item {
+                Exposed::Cable(path, ids) => {
+                    let with: Vec<String> = ids.iter().filter(|id| free(id)).cloned().collect();
+                    if with.is_empty() {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "{} has no free end for the outside to land",
+                                self.port_name(path)
+                            ),
+                        ));
+                    }
+                    Ok(with
+                        .into_iter()
+                        .map(|id| (Exposed::Conductor(id), at.clone()))
+                        .collect())
+                }
+                _ => Ok(vec![(item.clone(), at.clone())]),
+            })
+            .collect::<Result<Vec<Vec<_>>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        let exposed = &exposed[..];
         for (item, at) in exposed {
             match item {
+                Exposed::Cable(..) => unreachable!("read as its conductors above"),
                 Exposed::Part(path) => {
                     let found: Vec<String> = (self.design.ports.iter())
                         .filter(|p| p.instance == *path && on_io(&self.resolve(&p.net)))
@@ -861,6 +896,14 @@ impl Build {
                             format!("{shown} has no free end for the outside to land"),
                         ));
                     }
+                    // Its free end is a lead: it leaves the assembly at the
+                    // io field its net is, and lands where the sheet above
+                    // says, or where the net is reached outside.
+                    let field = (io.iter())
+                        .find(|(_, id)| *id == net)
+                        .map(|(field, _)| field.clone())
+                        .expect("on an io net");
+                    leads.push((id.clone(), field, at.clone()));
                     conductors.push(id.clone());
                 }
             }
@@ -897,7 +940,114 @@ impl Build {
         if !entries.is_empty() {
             (self.current_mut().aspects).insert(ENTRIES.into(), Value::Object(entries));
         }
+        for (id, field, at) in leads {
+            self.place_end(&id, None, &To::Io(field), &at)
+                .map_err(|e| fail(&at, e.to_string()))?;
+        }
         Ok((ports, conductors))
+    }
+}
+
+/// Where a lead of an assembly below lands, `land(...)`: stated in the
+/// layout sheet above both, since the assemblies it joins are siblings.
+impl Build {
+    /// Land the lead end `which` of the conductor `id`, or its one lead end,
+    /// on the first of `ports` nothing lands on yet: a lead an assembly
+    /// inside the module being evaluated exposes, onto a port this module
+    /// reaches on the net the lead leaves on.
+    pub fn land_lead(
+        &mut self,
+        id: &str,
+        which: Option<usize>,
+        ports: &[String],
+    ) -> anyhow::Result<()> {
+        let here = self.current().path.clone();
+        let record = (self.design.connections.iter())
+            .find(|c| c.id == id)
+            .ok_or_else(|| anyhow::anyhow!("{id} is no conductor of this design"))?
+            .clone();
+        let shown = record
+            .designator
+            .clone()
+            .unwrap_or_else(|| record.name().to_owned());
+        let owner = record.owner.clone();
+        ensure!(
+            owner != here && pf_ir::within(&owner, &here),
+            "{shown} is this sheet's own conductor: name the port it lands on as its end"
+        );
+        let ends = [&record.a, &record.b];
+        let end = match which {
+            Some(end) => end,
+            None => (ends.iter())
+                .position(|end| matches!(end, pf_ir::End::Io(_)))
+                .ok_or_else(|| anyhow::anyhow!("{shown} has no lead that leaves {owner}"))?,
+        };
+        let field = match ends[end] {
+            pf_ir::End::Io(field) => field.clone(),
+            pf_ir::End::Free => bail!(
+                "{shown} end {} is free inside {owner}, and not exposed: its layout sheet exposes it, expose(...), for the sheet above to land it",
+                side(end)
+            ),
+            pf_ir::End::Port(port) => bail!(
+                "{shown} end {} lands on {port} inside {owner}; it is no lead",
+                side(end)
+            ),
+        };
+        let key = format!("{id}#{}", side(end));
+        let lands = |build: &Build| -> Vec<(String, String)> {
+            (build.design.instances.iter())
+                .filter_map(|i| Some((i, i.aspects.get(pf_aspects::LANDS)?.as_object()?)))
+                .flat_map(|(_, lands)| lands.iter())
+                .map(|(end, port)| (end.clone(), port.as_str().unwrap_or_default().to_owned()))
+                .collect()
+        };
+        let landed = lands(self);
+        if let Some((_, port)) = landed.iter().find(|(end, _)| *end == key) {
+            bail!("{shown} end {} already lands on {}", side(end), self.port_name(port));
+        }
+        let outside = (self.design.instances.iter())
+            .find(|i| i.path == owner)
+            .and_then(|i| i.io.get(&field))
+            .map(|net| self.resolve(net))
+            .unwrap_or_default();
+        let taken = |port: &String| landed.iter().any(|(_, p)| p == port);
+        let port = (ports.iter())
+            .find(|port| !taken(port))
+            .or(ports.first())
+            .ok_or_else(|| anyhow::anyhow!("{shown} is landed on no port"))?
+            .clone();
+        let record_port = (self.design.ports.iter())
+            .find(|p| p.id == port)
+            .ok_or_else(|| anyhow::anyhow!("{port} is no port of this design"))?
+            .clone();
+        let net = self.resolve(&record_port.net);
+        ensure!(
+            net == outside,
+            "{shown} end {} leaves {owner} on net {}, and {} is on net {}: a layout sheet connects nothing, and these are two nets",
+            side(end),
+            self.net_name(&outside),
+            self.port_name(&port),
+            self.net_name(&net)
+        );
+        ensure!(
+            !pf_ir::within(&record_port.instance, &owner),
+            "{} is inside {owner}, where {shown} is built: a lead lands outside the assembly it leaves",
+            self.port_name(&port)
+        );
+        let ty = (self.design.instances.iter())
+            .find(|i| i.path == record_port.instance)
+            .and_then(|i| i.ty.clone());
+        self.admits(
+            &self.port_name(&record_port.instance),
+            ty.as_deref(),
+            &record_port.name,
+            &[Item::End(id.to_owned(), end)],
+        )?;
+        let lands = (self.current_mut().aspects)
+            .entry(pf_aspects::LANDS.to_owned())
+            .or_insert_with(|| serde_json::json!({}));
+        lands[&key] = Value::String(port);
+        Ok(())
     }
 }
 
@@ -1129,41 +1279,90 @@ impl Build {
                 for target in &applied.targets {
                     keys.extend(self.place_item(target, to, at)?);
                 }
-                let module = self.current().path.clone();
                 let port = match to {
                     To::Port(port) => Some(port.clone()),
                     _ => None,
                 };
-                for key in &keys {
-                    let (id, end) = key.rsplit_once('#').expect("an end key names its end");
-                    let mut on = serde_json::json!({
-                        "form": applied.form,
-                        "origin": "authored",
-                        "module": module,
-                    });
-                    if !applied.parts.is_empty() {
-                        on["parts"] = Value::Array(applied.parts.clone());
-                    }
-                    if let Some(port) = &port {
-                        on["at"] = port.clone().into();
-                    }
-                    let with: Vec<&String> = keys.iter().filter(|k| *k != key).collect();
-                    if !with.is_empty() {
-                        on["with"] = serde_json::json!(with);
-                    }
-                    let record = self.record_of(id);
-                    let slot = (record.aspects)
-                        .entry("terminations".to_owned())
-                        .or_insert_with(|| serde_json::json!({}));
-                    ensure!(
-                        slot.get(end).is_none(),
-                        "{key} already has a termination; an end is in one termination"
-                    );
-                    slot[end] = on;
-                }
+                self.record_termination(applied, &keys, port)?;
                 Ok(keys)
             }
         }
+    }
+
+    /// Record `applied` on each of the ends `keys` names, `<id>#a`, with
+    /// the port they are on when they are on one.
+    fn record_termination(
+        &mut self,
+        applied: &Applied,
+        keys: &[String],
+        port: Option<String>,
+    ) -> anyhow::Result<()> {
+        let module = self.current().path.clone();
+        for key in keys {
+            let (id, end) = key.rsplit_once('#').expect("an end key names its end");
+            let mut on = serde_json::json!({
+                "form": applied.form,
+                "origin": "authored",
+                "module": module,
+            });
+            if !applied.parts.is_empty() {
+                on["parts"] = Value::Array(applied.parts.clone());
+            }
+            if let Some(port) = &port {
+                on["at"] = port.clone().into();
+            }
+            let with: Vec<&String> = keys.iter().filter(|k| *k != key).collect();
+            if !with.is_empty() {
+                on["with"] = serde_json::json!(with);
+            }
+            let record = self.record_of(id);
+            let slot = (record.aspects)
+                .entry("terminations".to_owned())
+                .or_insert_with(|| serde_json::json!({}));
+            ensure!(
+                slot.get(end).is_none(),
+                "{key} already has a termination; an end is in one termination"
+            );
+            slot[end] = on;
+        }
+        Ok(())
+    }
+
+    /// Finish the free ends `applied` goes on, in a layout sheet: a lead
+    /// crimped where it is built, `FERRULE_05(w1.b1)`, which lands where
+    /// the sheet above says. An end that lands here is finished where it
+    /// lands instead.
+    pub fn finish_free(&mut self, applied: &Applied) -> anyhow::Result<()> {
+        let mut keys = vec![];
+        for target in &applied.targets {
+            let (id, which) = match target {
+                Item::End(id, end) => (id, Some(*end)),
+                Item::Conductor(id) => (id, None),
+                _ => bail!("{} goes on the free ends of conductors here", applied.name),
+            };
+            let stated = self.stated(id)?.clone();
+            let end = match which {
+                Some(end) => end,
+                None => (stated.ends.iter())
+                    .position(Option::is_none)
+                    .ok_or_else(|| anyhow::anyhow!("{} has no free end", stated.shown))?,
+            };
+            if let Some(there) = &stated.ends[end] {
+                bail!(
+                    "{} end {} lands at {}: a termination there is given as that end, {}({})",
+                    stated.shown,
+                    side(end),
+                    self.place_name(&there.to),
+                    applied.name,
+                    self.place_name(&there.to)
+                );
+            }
+            keys.push(format!("{id}#{}", side(end)));
+        }
+        if let Some(slot) = self.applied.get_mut(applied.id) {
+            slot.2 = true;
+        }
+        self.record_termination(applied, &keys, None)
     }
 
     /// A termination on a net: what every conductor a crate derives to

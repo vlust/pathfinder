@@ -107,7 +107,11 @@ impl Reached {
             Self::Exposed(exposed) => Self::Component(exposed.part.clone())
                 .exposed(assembly, ports, conductors),
             Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
-            Self::Cable(_) | Self::Module(_) => None,
+            // A cable is reached for the leads it exposes.
+            Self::Cable(cable) => (cable.conductors.iter())
+                .any(|(id, _)| conductors.contains(id))
+                .then(|| self.clone()),
+            Self::Module(_) => None,
         }
     }
 

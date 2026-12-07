@@ -115,24 +115,30 @@ impl<'v> StarlarkValue<'v> for TerminationType {
             args.no_named_args().map_err(|e| e.into_anyhow())?;
             let name = self.name(eval);
             // In a layout sheet, a termination is stated on the port an end
-            // lands on.
+            // lands on, or on the free ends of leads, which land where the
+            // sheet above says.
             let mut at_ports = vec![];
+            let mut free = false;
             if globals::store(eval)?.reading_layout().is_some() {
                 let positions: Vec<Value> = (args.positions(eval.heap()))
                     .map_err(|e| e.into_anyhow())?
                     .collect();
-                at_ports = match positions[..] {
-                    [one] => globals::ports_of(one)?.ok_or_else(|| {
-                        anyhow!(
-                            "{name} is stated on a port in a layout sheet, {name}(x1.p1); got {}",
-                            one.get_type()
-                        )
-                    })?,
-                    _ => bail!(
-                        "{name} is stated on one port in a layout sheet, {name}(x1.p1); it is given {}",
-                        positions.len()
-                    ),
-                };
+                let leads = |value: &Value| globals::item(*value).is_some_and(|item| item.leads());
+                free = !positions.is_empty() && positions.iter().all(leads);
+                if !free {
+                    at_ports = match positions[..] {
+                        [one] => globals::ports_of(one)?.ok_or_else(|| {
+                            anyhow!(
+                                "{name} is stated on a port in a layout sheet, {name}(x1.p1), or on a lead's free end, {name}(w1.b1); got {}",
+                                one.get_type()
+                            )
+                        })?,
+                        _ => bail!(
+                            "{name} is stated on one port in a layout sheet, {name}(x1.p1), or on the free ends of leads; it is given {}",
+                            positions.len()
+                        ),
+                    };
+                }
             }
             let targets: Vec<Item> = args
                 .positions(eval.heap())
@@ -200,6 +206,9 @@ impl<'v> StarlarkValue<'v> for TerminationType {
             };
             if !at_ports.is_empty() {
                 (state.build).stated_at_ports(applied.clone(), at_ports.clone());
+            }
+            if free {
+                state.build.finish_free(&applied)?;
             }
             // Every value is one net: the ends it goes on are made one, and
             // two different nets a sheet stated are refused here.

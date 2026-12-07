@@ -982,7 +982,11 @@ impl Store {
             // exposes is all that is reached through it.
             let mut assembly = None;
             if let (Some(layout), Some(scope)) = (&layout, &scope) {
-                let (ports, conductors) = self.evaluate_layout(layout, &label, scope, &bound)?;
+                let (ports, conductors, own) =
+                    self.evaluate_layout(layout, &label, scope, &bound)?;
+                // What the layout sheet itself binds, its conductors and
+                // cables, is reached as the schematic's parts are.
+                parts.extend(own);
                 let name = self.state.borrow().build.current().name().to_owned();
                 parts = (parts.iter())
                     .filter_map(|(part_name, part)| {
@@ -1016,20 +1020,23 @@ impl Store {
     /// Evaluate `layout`, the layout sheet of the instance being evaluated,
     /// in its schematic's scope: `scope`, the schematic frozen, whose own
     /// top-level names are `bound`. `schematic` names it in messages.
-    /// Returns the ports and the conductors it exposes.
+    /// Returns the ports and the conductors it exposes, and the parts it
+    /// binds at its top level.
+    #[allow(clippy::type_complexity)]
     fn evaluate_layout(
         &self,
         layout: &Path,
         schematic: &str,
         scope: &FrozenModule,
         bound: &BTreeMap<String, String>,
-    ) -> Result<(Vec<String>, Vec<String>), EvalError> {
+    ) -> Result<(Vec<String>, Vec<String>, BTreeMap<String, modules::Reached>), EvalError> {
         let filename = layout.to_string_lossy();
         let source = fs::read_to_string(layout)
             .map_err(|e| EvalError::new(filename.as_ref(), format!("cannot read source: {e}")))?;
         let ast = AstModule::parse(&filename, source, &Dialect::Standard)
             .map_err(|e| EvalError::starlark(e, &filename))?;
         layout::rebinds(&ast, bound, schematic)?;
+        let own = layout::bindings(&ast, false);
         {
             let mut state = self.state.borrow_mut();
             let ty = state.build.current().ty.clone().unwrap_or_default();
@@ -1054,12 +1061,18 @@ impl Store {
                         module.set(name, value.to_value());
                     }
                 }
-                let mut eval = Evaluator::new(&module);
-                eval.extra = Some(self);
-                eval.set_loader(&loader);
-                eval.eval_module(ast, &self.globals)
-                    .map(|_| ())
-                    .map_err(|e| EvalError::starlark(e, &filename))
+                {
+                    let mut eval = Evaluator::new(&module);
+                    eval.extra = Some(self);
+                    eval.set_loader(&loader);
+                    eval.eval_module(ast, &self.globals)
+                        .map_err(|e| EvalError::starlark(e, &filename))?;
+                }
+                Ok((own.keys())
+                    .filter_map(|name| {
+                        Some((name.clone(), modules::Reached::of(module.get(name)?)?))
+                    })
+                    .collect::<BTreeMap<_, _>>())
             })
         });
         drop(guard);
@@ -1068,14 +1081,15 @@ impl Store {
             let context = contexts.last_mut().expect("an instance is open");
             std::mem::take(&mut context.exposed)
         };
-        result?;
+        let own = result?;
         let mut state = self.state.borrow_mut();
         if let Some((at, message)) = state.build.unfilled() {
             return Err(EvalError::new(at, message));
         }
         (state.build.finish_layout())
             .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))?;
-        state.build.expose(&exposed, &format!("{filename}:1:1"))
+        let (ports, conductors) = state.build.expose(&exposed, &format!("{filename}:1:1"))?;
+        Ok((ports, conductors, own))
     }
     /// The layout sheet being evaluated, if one is.
     fn reading_layout(&self) -> Option<layout::Reading> {

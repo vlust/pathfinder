@@ -78,10 +78,15 @@ fn end(
     at: &pf_ir::End,
     on: &HashMap<&str, Vec<&Port>>,
     entries: &[(String, String)],
+    landed: &HashMap<String, String>,
     index: &pf_ir::Index<'_>,
 ) -> End {
+    let key = format!("{}#{name}", connection.id);
     let lands = match at {
         pf_ir::End::Port(pin) => vec![pin.clone()],
+        // A lead lands where the sheet above says, else where its net is
+        // reached outside.
+        pf_ir::End::Io(_) if landed.contains_key(&key) => vec![landed[&key].clone()],
         pf_ir::End::Io(field) => lead(&connection.owner, field, on, entries, index),
         pf_ir::End::Free => vec![],
     };
@@ -142,6 +147,22 @@ pub fn entries(design: &Design) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The aspect a module records, by lead end, `<connection id>#b`, the port
+/// a lead of an assembly inside it lands on, where its layout sheet says:
+/// the two assemblies are siblings, and neither sees the other. The
+/// evaluator writes it.
+pub const LANDS: &str = "pf.lands";
+
+/// Every lead end a sheet says where it lands, with the port.
+pub fn landed(design: &Design) -> HashMap<String, String> {
+    (design.instances.iter())
+        .filter_map(|i| i.aspects.get(LANDS)?.as_object())
+        .flat_map(|lands| {
+            (lands.iter()).filter_map(|(end, port)| Some((end.clone(), port.as_str()?.to_owned())))
+        })
+        .collect()
+}
+
 /// Every conductor and pipe of a design, in id order, with what each end
 /// lands on. The viewer, `pf connections`, the harness and cabinet crates
 /// and the checks all read this. A design that validates has nothing here to
@@ -152,6 +173,7 @@ pub fn conductors(design: &Design) -> Result<Vec<Conductor>, AspectError> {
         on.entry(port.net.as_str()).or_default().push(port);
     }
     let entries = entries(design);
+    let landed = landed(design);
     let index = design.index();
     let mut found: Vec<Conductor> = (design.connections.iter())
         .filter(|c| BUILT.contains(&c.by.as_str()))
@@ -161,8 +183,8 @@ pub fn conductors(design: &Design) -> Result<Vec<Conductor>, AspectError> {
             designator: c.designator.clone().unwrap_or_else(|| c.name().to_owned()),
             by: c.by.clone(),
             cable: c.cable.clone(),
-            a: end(c, "a", &c.a, &on, &entries, &index),
-            b: end(c, "b", &c.b, &on, &entries, &index),
+            a: end(c, "a", &c.a, &on, &entries, &landed, &index),
+            b: end(c, "b", &c.b, &on, &entries, &landed, &index),
             attributes: c.attributes.clone(),
         })
         .collect();

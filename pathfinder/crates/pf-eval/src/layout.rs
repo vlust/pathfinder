@@ -31,7 +31,7 @@
 //! `Presentation`, `Function` and `Channel` refuse too. What is left is how
 //! the schematic is built: conductors, cables and pipes between its ports,
 //! the terminations on their ends, parts without ports, the panel and the
-//! enclosure, the policies, the kind call and `expose`. A refusal names
+//! enclosure, the policies, the kind call, `expose` and `land`. A refusal names
 //! the call rather than leaving it undefined, so the message can say where
 //! it belongs.
 //!
@@ -45,6 +45,13 @@
 //! lands on the first port exposed on its net, which replaces, for a
 //! module with a layout sheet, the rule that it lands on the first port
 //! its schematic passed the field into.
+//!
+//! A conductor's free end exposed on an io net is a lead: it leaves the
+//! assembly at that field, finished where it is built, `FERRULE_05(w1.b1)`.
+//! Where it lands is said in the layout sheet above, `land(h.w1.b1,
+//! jb.x2.a)`, since the assembly it leaves and the one it lands in are
+//! siblings and neither sees the other; a lead nobody lands lands where its
+//! net is reached outside.
 //!
 //! # A module in the layout sheet above it
 //!
@@ -89,7 +96,7 @@ use starlark::{
 use crate::{
     build::Exposed,
     globals,
-    values::{ComponentValue, ConductorValue, EndValue, ParameterValue, PortValue},
+    values::{CableValue, ComponentValue, ConductorValue, EndValue, ParameterValue, PortValue},
     EvalError,
 };
 
@@ -417,6 +424,12 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
     if let Some(end) = value.downcast_ref::<EndValue>() {
         return Ok(Exposed::Conductor(end.id.clone()));
     }
+    if let Some(cable) = value.downcast_ref::<CableValue>() {
+        return Ok(Exposed::Cable(
+            cable.path.clone(),
+            cable.conductors.iter().map(|(id, _)| id.clone()).collect(),
+        ));
+    }
     bail!(
         "expose takes the parts, ports and conductors with a free end that the outside lands on or mates with; got {}",
         value.get_type()
@@ -425,6 +438,60 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
 
 #[starlark_module]
 pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
+    /// Land a lead of an assembly below this one on a port: stated in the
+    /// layout sheet above both, since the assembly the lead leaves and the
+    /// one it lands in are siblings, and neither sees the other.
+    ///
+    /// The lead is a conductor's free end its own assembly exposes; it
+    /// leaves that assembly on an io net, and the port has to be on the
+    /// same net, outside it: a layout sheet connects nothing. A lead no
+    /// sheet lands lands where its net is reached outside, as a wiring
+    /// policy finds it.
+    ///
+    /// # Arguments
+    ///
+    /// * `lead`: a lead's end, `harness.w1.b1`, or a conductor whose one
+    ///   end is a lead.
+    /// * `on`: a port, or a parameter over ports one net goes on: the first
+    ///   of them no lead lands on yet.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// land(w_field.w1.b1, jb.x2.t1.a)
+    /// ```
+    fn land<'v>(
+        #[starlark(require = pos)] lead: Value<'v>,
+        #[starlark(require = pos)] on: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let store = globals::store(eval)?;
+        store.require_instance()?;
+        if reading().is_none() {
+            bail!("land is stated in a layout sheet: where a lead lands is how the assemblies are built");
+        }
+        unreached(lead)?;
+        let (id, which) = if let Some(end) = lead.downcast_ref::<EndValue>() {
+            (end.id.clone(), Some(end.end))
+        } else if let Some(conductor) = lead.downcast_ref::<ConductorValue>() {
+            (conductor.id.clone(), None)
+        } else {
+            bail!(
+                "land takes a lead, a conductor's end an assembly below exposes, w1.b1; got {}",
+                lead.get_type()
+            )
+        };
+        let ports = globals::ports_of(on)?.ok_or_else(|| {
+            anyhow!(
+                "a lead lands on a port, x1.p1; got {}",
+                on.get_type()
+            )
+        })?;
+        let mut state = store.state.borrow_mut();
+        state.build.land_lead(&id, which, &ports)?;
+        Ok(NoneType)
+    }
+
     /// Say what of this assembly the outside may land on or mate with: the
     /// layout twin of `io`, stated in a layout sheet.
     ///
