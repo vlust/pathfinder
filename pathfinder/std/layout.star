@@ -96,11 +96,18 @@ LEFT = {"pf": "ends", "ends": "left"}
 """A row closed by an end bracket at its right end only."""
 RIGHT = {"pf": "ends", "ends": "right"}
 
+def _whole(item):
+    """Refuse a part of an assembly, which a layout sheet above it reaches
+    to land on and never places: the assembly is placed whole. What it does
+    not expose is the error that says so."""
+    if type(item) == "hidden":
+        fail(str(item))
+    if type(item) == "exposed_part":
+        fail("%s is placed with its assembly: an assembly is placed whole, so the layout sheet above it places the assembly and lands on what it exposes" % item)
+
 def _parts(items, into):
     for item in items:
-        # What an assembly does not expose is the error that says so.
-        if type(item) == "hidden":
-            fail(str(item))
+        _whole(item)
         if type(item) in ["list", "tuple"]:
             _parts(item, into)
         elif type(item) in ["component", "module_instance"]:
@@ -154,8 +161,7 @@ def Face(*items):
     """
     rows = []
     for item in items:
-        if type(item) == "hidden":
-            fail(str(item))
+        _whole(item)
         if type(item) == "dict" and item.get("pf") in ["row", "gap"]:
             rows.append(item)
         elif type(item) in ["component", "module_instance", "list", "tuple"]:
@@ -228,8 +234,7 @@ def Rail(*items):
     """
     contents = []
     for item in items:
-        if type(item) == "hidden":
-            fail(str(item))
+        _whole(item)
         if type(item) in ["component", "module_instance", "list", "tuple"]:
             contents.append(Row(item))
         elif type(item) == "dict" and item.get("pf") in ["row", "gap"]:

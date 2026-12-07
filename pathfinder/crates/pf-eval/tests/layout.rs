@@ -643,6 +643,21 @@ fn an_assembly_is_one_component_to_the_layout_sheet_above_it() {
 }
 
 #[test]
+fn an_assembly_is_placed_whole() {
+    // The plant may land on X1, and places CAB-1, never X1 itself.
+    let placed = "load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nPanel(Rail(Row(x9, cab)))\n";
+    nested(placed, "").design();
+    nested(
+        "load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nPanel(Rail(\n    Row(x9, cab.x1)))\n",
+        "",
+    )
+    .fails(
+        "X1 of CAB-1 is placed with its assembly: an assembly is placed whole",
+        "plant.layout.star:5",
+    );
+}
+
+#[test]
 fn a_schematic_reads_nothing_off_a_child() {
     let project = nested("", "");
     let plant = fs::read_to_string(project.0.join("plant.star")).unwrap();
