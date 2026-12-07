@@ -308,8 +308,8 @@ A_15_97 = Arrangement("15-97", shell = 15, source = _figure(4), cavities = [
 def device_face(style, arrangement, contacts, key, cls = CLASS_F):
     """The D38999 receptacle a device brings as its own face, for the
     device's type: its pins, one per cavity, `face1` to `face6`, and its
-    mating record. A device's type adds a circuit over them,
-    `"loop": Pins(Loop420, p = "face.1", n = "face.2")`, and the connector's
+    mating record. A device's type adds its signal over them,
+    `"loop": Signal(Loop420, p = "face.1", n = "face.2")`, and the connector's
     part number to its part.
 
     Args:

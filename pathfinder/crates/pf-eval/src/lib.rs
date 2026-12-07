@@ -1034,6 +1034,7 @@ impl Store {
         Ok(BundleValue {
             spec: spec.clone(),
             fields,
+            interface: self.interface_names.borrow().get(&spec.key).cloned(),
         })
     }
     fn finish(self, filename: &str) -> Result<Evaluation, EvalError> {

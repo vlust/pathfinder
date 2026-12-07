@@ -1007,8 +1007,10 @@ fn a_field_device_takes_its_circuit_in_one_argument() {
     let record = &design.types["hardware.NormallyClosedSolenoid"];
     assert_eq!(
         record["circuits"]["coil"]["fields"],
-        json!({"out": "A1", "ret": "A2"})
+        json!([["out", "A1"], ["ret", "A2"]])
     );
+    assert_eq!(record["circuits"]["coil"]["role"], "signal");
+    assert_eq!(record["circuits"]["coil"]["interface"], "DigitalOut24V");
     // Another interface, even one with the same fields, stops at the line.
     let at = fails(
         &format!(

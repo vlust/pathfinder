@@ -31,6 +31,8 @@ reading = io(Net)
 logic = io(Net)
 ground = io(Net)
 
+Channel(loop, doc = "reads 4 to 20 mA as 0.4 to 2.0 V on reading")
+
 # --- Nets ----------------------------------------------------------------------------
 limit = Net("LIMIT")
 

@@ -4294,12 +4294,20 @@
     "hardware.NormallyClosedSolenoid": {
       "circuits": {
         "coil": {
+          "declared": "@hardware/interfaces.star:14:17-48",
           "doc": "the 24 V coil, in one argument",
-          "fields": {
-            "out": "A1",
-            "ret": "A2"
-          },
-          "interface": "DigitalOut24V"
+          "fields": [
+            [
+              "out",
+              "A1"
+            ],
+            [
+              "ret",
+              "A2"
+            ]
+          ],
+          "interface": "DigitalOut24V",
+          "role": "signal"
         }
       },
       "doc": "Normally closed solenoid valve, energize to open.\n\nPorts a and b are the process line; A1 and A2 are the 24 V coil. The\ntwo domains share one physical valve but never join: the coil is not\npart of the process path. The seat joins nothing in the design, so a\ntrace along the line stops at it; that it opens is a state.",
@@ -4481,11 +4489,19 @@
     "hardware.PressureTransmitter": {
       "circuits": {
         "loop": {
-          "fields": {
-            "n": "2",
-            "p": "1"
-          },
-          "interface": "Loop420"
+          "declared": "@hardware/interfaces.star:12:11-38",
+          "fields": [
+            [
+              "p",
+              "1"
+            ],
+            [
+              "n",
+              "2"
+            ]
+          ],
+          "interface": "Loop420",
+          "role": "signal"
         }
       },
       "landing": {
@@ -4592,11 +4608,19 @@
     "hardware.Pt100Probe": {
       "circuits": {
         "rtd": {
-          "fields": {
-            "n": "2",
-            "p": "1"
-          },
-          "interface": "Rtd2Wire"
+          "declared": "@hardware/interfaces.star:10:12-39",
+          "fields": [
+            [
+              "p",
+              "1"
+            ],
+            [
+              "n",
+              "2"
+            ]
+          ],
+          "interface": "Rtd2Wire",
+          "role": "signal"
         }
       },
       "doc": "Temperature measurement at the tank well.",
@@ -7014,6 +7038,504 @@
         ]
       }
     ],
+    "signals": [
+      {
+        "id": "plant/FV-201#coil",
+        "name": "FV-201",
+        "interface": "DigitalOut24V",
+        "instance": "plant/FV-201",
+        "parameter": "coil",
+        "doc": "the 24 V coil, in one argument",
+        "fields": [
+          {
+            "field": "out",
+            "port": "plant/FV-201:A1",
+            "node": "node:plant/CAB-1/net:back.fill_out"
+          },
+          {
+            "field": "ret",
+            "port": "plant/FV-201:A2",
+            "node": "node:plant/CAB-1/net:back.fill_ret"
+          }
+        ]
+      },
+      {
+        "id": "plant/PT-101#loop",
+        "name": "PT-101",
+        "interface": "Loop420",
+        "instance": "plant/PT-101",
+        "parameter": "loop",
+        "fields": [
+          {
+            "field": "p",
+            "port": "plant/PT-101:1",
+            "node": "node:plant/CAB-1/net:back.loop_p"
+          },
+          {
+            "field": "n",
+            "port": "plant/PT-101:2",
+            "node": "node:plant/CAB-1/net:back.loop_n"
+          }
+        ]
+      },
+      {
+        "id": "plant/TT-101#rtd",
+        "name": "TT-101",
+        "interface": "Rtd2Wire",
+        "instance": "plant/TT-101",
+        "parameter": "rtd",
+        "fields": [
+          {
+            "field": "p",
+            "port": "plant/TT-101:1",
+            "node": "node:plant/CAB-1/net:back.rtd1_p"
+          },
+          {
+            "field": "n",
+            "port": "plant/TT-101:2",
+            "node": "node:plant/CAB-1/net:back.rtd1_n"
+          }
+        ]
+      },
+      {
+        "id": "plant/VV-202#coil",
+        "name": "VV-202",
+        "interface": "DigitalOut24V",
+        "instance": "plant/VV-202",
+        "parameter": "coil",
+        "doc": "the 24 V coil, in one argument",
+        "fields": [
+          {
+            "field": "out",
+            "port": "plant/VV-202:A1",
+            "node": "node:plant/CAB-1/net:back.vent_out"
+          },
+          {
+            "field": "ret",
+            "port": "plant/VV-202:A2",
+            "node": "node:plant/CAB-1/net:back.vent_ret"
+          }
+        ]
+      }
+    ],
+    "carried": {
+      "plant/CAB-1/A_AI:1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/CAB-1/A_AI:2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/CAB-1/A_DO:1": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/A_DO:2": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/A_DO:3": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/A_DO:4": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/A_RTD:1": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/CAB-1/A_RTD:2": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/CAB-1/X1/1:a": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/CAB-1/X1/1:b": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/CAB-1/X1/2:a": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/CAB-1/X1/2:b": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/CAB-1/X1/3:a": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X1/3:b": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X1/4:a": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X1/4:b": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X1/5:a": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X1/5:b": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X1/6:a": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X1/6:b": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X1/7:a": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/CAB-1/X1/7:b": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/CAB-1/X1/8:a": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/CAB-1/X1/8:b": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/CAB-1/X10:back.1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/CAB-1/X10:back.2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/CAB-1/X10:back.3": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X10:back.4": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X10:back.5": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X10:back.6": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X10:back.7": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/CAB-1/X10:back.8": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/CAB-1/X10:face.1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/CAB-1/X10:face.2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/CAB-1/X10:face.3": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X10:face.4": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X10:face.5": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/CAB-1/X10:face.6": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/CAB-1/X10:face.7": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/CAB-1/X10:face.8": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/FV-201:A1": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/FV-201:A2": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/JB-1/X2/1:a": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/JB-1/X2/1:b": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/JB-1/X2/2:a": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/JB-1/X2/2:b": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/JB-1/X2/3:a": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/JB-1/X2/3:b": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/JB-1/X2/4:a": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/JB-1/X2/4:b": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/JB-1/X2/5:a": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/JB-1/X2/5:b": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/JB-1/X2/6:a": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/JB-1/X2/6:b": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/JB-1/X2/7:a": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/JB-1/X2/7:b": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/JB-1/X2/8:a": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/JB-1/X2/8:b": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/PT-101:1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/PT-101:2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/TT-101:1": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/TT-101:2": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/VV-202:A1": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/VV-202:A2": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/X1:back.1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/W-FIELD-1/X1:back.2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/W-FIELD-1/X1:back.3": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/W-FIELD-1/X1:back.4": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/X1:back.5": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/W-FIELD-1/X1:back.6": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/X1:back.7": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/W-FIELD-1/X1:back.8": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/W-FIELD-1/X1:face.1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/W-FIELD-1/X1:face.2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/W-FIELD-1/X1:face.3": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/W-FIELD-1/X1:face.4": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/X1:face.5": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/W-FIELD-1/X1:face.6": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/X1:face.7": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/W-FIELD-1/X1:face.8": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/W-FIELD-1/connection:W1.1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/W-FIELD-1/connection:W1.2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/W-FIELD-1/connection:W1.3": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/W-FIELD-1/connection:W1.4": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/connection:W1.5": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/W-FIELD-1/connection:W1.6": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/W-FIELD-1/connection:W1.7": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/W-FIELD-1/connection:W1.8": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/connection:W101.1": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/connection:W101.2": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      },
+      "plant/connection:W102.1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/connection:W102.2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/connection:W103.1": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/connection:W103.2": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/connection:W104.1": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/connection:W104.2": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E1": {
+        "signal": "plant/PT-101#loop",
+        "field": "p"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E2": {
+        "signal": "plant/PT-101#loop",
+        "field": "n"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E3": {
+        "signal": "plant/FV-201#coil",
+        "field": "out"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E4": {
+        "signal": "plant/FV-201#coil",
+        "field": "ret"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E5": {
+        "signal": "plant/VV-202#coil",
+        "field": "out"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E6": {
+        "signal": "plant/VV-202#coil",
+        "field": "ret"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E7": {
+        "signal": "plant/TT-101#rtd",
+        "field": "p"
+      },
+      "plant/connection:mate.CAB-1.X10.face%2E8": {
+        "signal": "plant/TT-101#rtd",
+        "field": "n"
+      }
+    },
     "terminations": [
       {
         "module": "plant/W-FIELD-1",

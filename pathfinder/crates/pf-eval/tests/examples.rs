@@ -130,7 +130,7 @@ fn a_fuse_joins_nothing_so_the_supply_and_the_fused_rail_are_two_nodes() {
 }
 
 /// The projects whose sheets name nothing in a string: every string a call
-/// is given there is a name being given, a purpose or a tag.
+/// is given there is a name being given, a purpose, a doc or a tag.
 const NO_NAMES_IN_STRINGS: [&str; 2] = ["explicit-panel", "methalox"];
 
 /// Where a string literal stands in a call: as the keyword argument it
@@ -243,9 +243,9 @@ fn strings(source: &str) -> Vec<(usize, String, Stands)> {
 fn a_sheet_names_nothing_in_a_string() {
     // A string in a sheet is a name being given (the first argument of a
     // part, a net, a module, an assembly's name, a net class where it is
-    // declared, the kind of thing a module is), a purpose, or a tag.
+    // declared, the kind of thing a module is), a purpose, a doc, or a tag.
     // Everything else is a value, so a wrong one fails at the sheet line.
-    const ALLOWED: [&str; 5] = ["name", "purpose", "tag", "kind", "netclass"];
+    const ALLOWED: [&str; 6] = ["name", "purpose", "doc", "tag", "kind", "netclass"];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
     let mut found = vec![];
     for project in NO_NAMES_IN_STRINGS {

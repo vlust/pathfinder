@@ -10,7 +10,7 @@ so: a D38999 shell 9, 9-35 receptacle with pins, keyed A so that no
 pressure transmitter's plug fits it, the element on pins 1 and 2. That
 order is this library's, not the sheet's, and says so in its part.
 """
-load("@pf/components.star", "ComponentType", "Pins")
+load("@pf/components.star", "ComponentType", "Signal")
 load("@pf/symbols.star", "Rtd", "Well")
 load("@hardware/interfaces.star", "Rtd2Wire")
 load("@hardware/d38999.star", "A_9_35", "CLASS_F", "KEY_A", "PINS", "WALL_MOUNT", "device_face")
@@ -21,7 +21,7 @@ _FACE = device_face(WALL_MOUNT, A_9_35, PINS, KEY_A, cls = CLASS_F)
 """TS1000 PT100 class B, ordered with a D38999 9-35 receptacle keyed A,
 the element on pins 1 and 2."""
 TS1000_PT100 = ComponentType("cpi.TS1000-PT100B",
-    pins = _FACE["pins"] | {"rtd": Pins(Rtd2Wire, p = "face.1", n = "face.2",
+    pins = _FACE["pins"] | {"rtd": Signal(Rtd2Wire, p = "face.1", n = "face.2",
         doc = "the PT100 element, two-wire, on the pins this library orders")},
     ports = ["well"],
     mating = _FACE["mating"], representations = _FACE["representations"],

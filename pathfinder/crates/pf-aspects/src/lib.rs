@@ -10,7 +10,9 @@
 //! of a design and what their ends land on, the mated pairs ([`mates`]), the
 //! class each node carries ([`classes`]) and the [`groups`] of ports joined
 //! without a conductor, what each port takes
-//! ([`landings`]), how conductor ends are finished ([`terminations`]), and the
+//! ([`landings`]), how conductor ends are finished ([`terminations`]), the
+//! [`signals`] parts state, the channels devices state and what each pin
+//! carries, and the
 //! shape every check answers in ([`Finding`]), and what each domain calls a
 //! port, a net and what builds a connection ([`words`]), from the standard
 //! library's one table, compiled in.
@@ -23,6 +25,7 @@ mod findings;
 mod joining;
 mod landing;
 mod mating;
+mod signals;
 mod terminations;
 mod words;
 
@@ -39,6 +42,10 @@ pub use joining::{classes, groups, joining, Group, Joining};
 pub use landing::{landings, Contact, Form, Insulation, Landing, Offer, Size, Unlimited};
 pub use mating::{
     mate_connections, mates, Face, Gender, HousingRole, Mate, Mating, Quantity, MATING,
+};
+pub use signals::{
+    circuits, module_channels, signals, Carried, Channel, Circuit, Device, Field, Role, Signal,
+    Signals, StatedChannel,
 };
 pub use terminations::{
     assembly_of, forget, record, resolve, terminations, OnEnd, Stated, Termination, Terminations,
@@ -350,7 +357,9 @@ pub fn check(design: &Design) -> Result<(), AspectError> {
             .on(&instance.path));
         }
         aspect::<Requirements>(instance, "requirements")?;
+        module_channels(instance)?;
     }
+    circuits(design)?;
     functions(design)?;
     conductors(design)?;
     joining(design)?;

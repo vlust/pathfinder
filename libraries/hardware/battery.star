@@ -1,7 +1,7 @@
 """Batteries and contactors for a 24 V nominal, 28 V charged bus, as the
 pages linked from each type state them.
 """
-load("@pf/components.star", "ComponentType", "Pin", "Pins")
+load("@pf/components.star", "ComponentType", "Pin", "Signal")
 load("@pf/specs.star", "Landing")
 load("@pf/symbols.star", "Battery", "Contactor")
 load("@hardware/interfaces.star", "DigitalOut24V")
@@ -44,7 +44,7 @@ LEV200_24V = ComponentType("te.LEV200_24V",
     pins = {"main1": Pin("1", doc = "main contact, normally open, 500 A, stud"),
             "main2": Pin("2", doc = "main contact, normally open, 500 A, stud"),
             "x1": Pin("X1", doc = "coil, 24 V DC, 40 ohm"), "x2": Pin("X2", doc = "coil, 24 V DC, 40 ohm"),
-            "coil": Pins(DigitalOut24V, out = "X1", ret = "X2", doc = "the 24 V DC coil")},
+            "coil": Signal(DigitalOut24V, out = "X1", ret = "X2", doc = "the 24 V DC coil")},
     landing = {"1": _STUD, "2": _STUD, "X1": _COIL, "X2": _COIL},
     symbol = Contactor(a = "1", b = "2", x1 = "X1", x2 = "X2"),
     part = Part(kind = "contactor", manufacturer = "TE Connectivity", mpn = "7-1618387-1",
