@@ -10,12 +10,16 @@
  * a part with nothing to draw shows the empty frame. What a selection lacks
  * is said by dimming and emptiness, never by a sentence.
  *
- * Two tables, and no third, and which one a selection gets depends only on
- * what it is. A thing with ports, a component or a module, gets Port ·
- * Connection · To, one row per connection at a port. A thing made of
- * connections, a cable, a net or a harness section, gets Connection · From ·
- * To, one row per connection. Every row is read from the connections the
- * build recorded: no far end is ever found by walking nets.
+ * Two kinds of table, and which one a selection gets depends only on what
+ * it is. A thing with pins, a part or a module, gets its pinout: one table
+ * per domain under its band, Pin · Signal · Via · To · Net · Description
+ * (Port · Via · To · Line · Description where fluidic), its rows grouped by
+ * the interfaces it states. A thing made of connections, a cable, a net or
+ * a harness section, gets Connection · Signal · From · To. Every row is one
+ * line, never wrapped, and the sidebar's width says which columns show.
+ * What is at a pin is a mark, what it carries a chip that follows the
+ * signal. Every row is read from what the build recorded: no far end is
+ * ever found by walking nets, and no signal is concluded here.
  *
  * Everything here reads the selection and the built design; selecting and
  * following are the shell's, so a click here arrives the same way as one on
@@ -23,11 +27,7 @@
  */
 const PFInspector = (() => {
   const {$, el, button, svg, activate, localName, quantity, domainLabel} = PFUI;
-  // The first heading of a table of ports is what the face's domain calls a
-  // port, from the table of words; a module's are its io fields.
   const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
-  const portTable = domain => [capital(PF.words(domain).port), "Connection", "To"];
-  const IO_TABLE = ["Io", "Connection", "To"], CONNECTION_TABLE = ["Connection", "From", "To"];
   // Which face of a part the reader chose, per part. It is the reader's, not
   // the selection's, so it survives selecting something else and coming back.
   const faceChoice = new Map();
@@ -65,10 +65,20 @@ const PFInspector = (() => {
   }
   // A port named the way a reader finds it: its part and its port. Following
   // it opens the face of the part that port is on.
-  function portLink(ctx, idx, id, net = null) {
+  // A path as read from a module: from where the two part ways, so a part
+  // in the module is its name, and one further off its module too.
+  function readFrom(path, module) {
+    const a = path.split("/"), b = module.split("/");
+    let n = 0;
+    while (n < a.length - 1 && n < b.length && a[n] === b[n]) n++;
+    return a.slice(n).join("/");
+  }
+  // Read from a module, a port is named as its part marks it: a contact
+  // by its name, `face.1` as 1 where no other pin is a 1.
+  function portLink(ctx, idx, id, net = null, from = null) {
     const port = idx.ports.get(id);
     if (!port) return el("span", id);
-    const item = button(`${relative(port.instance, ctx.scope)}.${port.name}`, event => {
+    const item = button(`${from ? readFrom(port.instance, from) : relative(port.instance, ctx.scope)}.${from ? markOf(idx, port) : port.name}`, event => {
       event.stopPropagation();
       const face = facesOf(idx, idx.instances.get(port.instance))?.find(one => one.ports.some(p => p.id === id));
       if (face) faceChoice.set(port.instance, face.id);
@@ -83,67 +93,173 @@ const PFInspector = (() => {
     item.dataset.net = net; item.title = net;
     return item;
   }
-  // A connection by what is built: its designator and colour, or mated.
-  function connectionLink(ctx, idx, id) {
-    const net = idx.connections.get(id)?.net || null;
-    const item = button(PF.connectionLabel(idx, id), event => { event.stopPropagation(); ctx.select("connections", id, net); },
-      "link connection-link");
-    item.dataset.connection = id; item.title = id;
-    // A conductor with a colour shows it, as the line in the drawing does.
-    const stated = idx.conductors.get(id)?.attributes?.colour, colour = stated && PF.wireColour(stated);
-    if (colour?.colours.length) {
-      const swatch = el("span", undefined, "wire-swatch");
-      swatch.dataset.wireColour = colour.label;
-      swatch.style.background = colour.inks.length > 1
-        ? `linear-gradient(135deg, ${colour.inks[0]} 0 55%, ${colour.inks[1]} 55% 100%)` : colour.inks[0];
-      item.prepend(swatch);
-    }
-    return item;
-  }
   // Where one end of a connection is: the ports it lands on, else the io it
   // names, else free.
-  function endCell(ctx, idx, one, end, net) {
+  function endCell(ctx, idx, one, end, net, from = null) {
     const at = one?.[end];
-    if (at?.lands?.length) return joined(at.lands.map(id => portLink(ctx, idx, id, net)));
-    if (at?.at?.io) return el("span", `${relative(one.owner, ctx.scope)}.${at.at.io}`, "io-end");
+    if (at?.lands?.length) return joined(at.lands.map(id => portLink(ctx, idx, id, net, from)));
+    if (at?.at?.io) return el("span", `${from ? readFrom(one.owner, from) : relative(one.owner, ctx.scope)}.${at.at.io}`, "io-end");
     return at?.at === "free" ? el("span", "free", "free-end") : "";
   }
-  // A table whose rows may each be on one node. Clicking anywhere in such a
-  // row highlights that node; the row, and every other row on the
-  // highlighted node, is marked.
-  // Whether a row is on what is followed: on its node, or, where one wire
-  // is followed, that wire's row.
-  const onTrace = (ctx, net, connection) => ctx.highlight.kind === "connections"
-    ? !!connection && ctx.highlight.connections.has(connection) : ctx.highlight.nets.has(net);
-  function table(columns, rows, className = "", ctx = null) {
-    const node = el("table", undefined, `pin-table ${className}`), head = el("thead"), line = el("tr");
-    for (const name of columns) { const cell = el("th", name); cell.scope = "col"; line.appendChild(cell); }
-    head.appendChild(line); node.appendChild(head);
-    const body = el("tbody");
-    for (const row of rows) {
-      const tr = el("tr");
-      if (row.attrs) Object.assign(tr.dataset, row.attrs);
-      row.cells.forEach((value, n) => {
-        const cell = el("td");
-        cell.dataset.column = columns[n];
-        for (const part of [value].flat()) if (part !== null && part !== undefined)
-          cell.append(typeof part === "string" ? document.createTextNode(part) : part);
-        tr.appendChild(cell);
-      });
-      if (row.className) tr.className = row.className;
-      if (ctx && row.net) {
-        tr.dataset.net = row.net;
-        tr.classList.add("net-row");
-        tr.classList.toggle("highlight", onTrace(ctx, row.net, row.attrs?.connection));
-        PFUI.activate(tr, () => ctx.followNet(row.net));
-        tr.removeAttribute("role");
-      }
-      body.appendChild(tr);
+  // Whether a row is on what is followed: where a signal is followed, the
+  // row that carries it; where one wire is, that wire's row; else a row on
+  // the followed node.
+  function lit(ctx, {net, connection, signal}) {
+    const {kind, followed} = ctx.highlight;
+    if (kind === "signals") return !!signal && signal === followed;
+    if (kind === "connections") return !!connection && ctx.highlight.connections.has(connection);
+    return !!net && ctx.highlight.nets.has(net);
+  }
+  // A table of the sidebar: one line per row, never wrapped, its columns
+  // keyed so the sidebar's width says which of them show (the stylesheet
+  // holds the order of importance). Each column is `[key, heading]`. Rows
+  // come in sections: a section with a `bar` is a group under it, its rows
+  // tied by a rail, and the group closes from its bar. A row is
+  // `{cells: {key: content}, attrs, net, signal, className, after}`; one on
+  // a node highlights that node when clicked anywhere but on a control.
+  function grid(ctx, columns, sections, className = "") {
+    const node = el("table", undefined, `pin-table grid ${className}`), head = el("thead"), line = el("tr");
+    node.setAttribute("role", "table"); line.setAttribute("role", "row");
+    for (const [key, name] of columns) {
+      // The via column's heading names a column of marks and goes with
+      // the names beside them.
+      const cell = el("th", key === "via" ? undefined : name); cell.scope = "col";
+      if (key === "via") cell.appendChild(el("span", name, "via-name"));
+      cell.dataset.col = key; cell.dataset.column = name; cell.setAttribute("role", "columnheader");
+      line.appendChild(cell);
     }
-    node.appendChild(body);
+    head.appendChild(line); node.appendChild(head);
+    for (const section of sections) {
+      const body = el("tbody");
+      body.setAttribute("role", "rowgroup");
+      if (section.bar) {
+        body.className = "group"; body.dataset.group = section.bar.key;
+        body.appendChild(section.bar.row);
+        body.classList.toggle("closed", !!section.closed);
+      }
+      if (!section.closed) for (const row of section.rows) {
+        const tr = el("tr");
+        tr.setAttribute("role", "row");
+        if (row.attrs) Object.assign(tr.dataset, row.attrs);
+        if (row.className) tr.className = row.className;
+        if (section.bar) tr.classList.add("in");
+        for (const [key, name] of columns) {
+          const cell = el("td");
+          cell.dataset.col = key; cell.dataset.column = name; cell.setAttribute("role", "cell");
+          for (const part of [row.cells[key]].flat()) if (part !== null && part !== undefined && part !== "")
+            cell.append(typeof part === "string" ? document.createTextNode(part) : part);
+          // The whole of what a cell holds is its hover text, as a cell
+          // never wraps and may be cut short.
+          if (cell.textContent) cell.title = cell.textContent;
+          tr.appendChild(cell);
+        }
+        if (row.net) tr.dataset.net = row.net;
+        if (row.signal) tr.dataset.signal = row.signal;
+        if (row.net || row.signal) tr.classList.toggle("highlight", lit(ctx, {net: row.net, connection: row.attrs?.connection, signal: row.signal}));
+        if (row.net) {
+          tr.classList.add("net-row");
+          PFUI.activate(tr, () => ctx.followNet(row.net));
+          tr.removeAttribute("role"); tr.setAttribute("role", "row");
+        }
+        body.appendChild(tr);
+        for (const after of row.after || []) body.appendChild(after);
+      }
+      node.appendChild(body);
+    }
     return node;
   }
   const joined = parts => parts.flatMap((part, n) => n ? [", ", part] : [part]);
+
+  // --- Marks ---------------------------------------------------------------------
+  // What is at a pin, drawn: a line in the wire's colours with its
+  // designator and colour code; two short bars face to face, a mate; a
+  // thick line in the fluidic colour, a pipe; a dashed line in the warning
+  // colour, a net that says the pin goes somewhere where nothing is built;
+  // a cross, NotConnected(). Where nothing was stated nothing is drawn.
+  const VIA_SAYS = {wire: "conductor", pipe: "pipe", mate: "mate", open: "net, nothing built", nc: "NotConnected()"};
+  function viaMark(via) {
+    const mark = svg("svg", {viewBox: "0 0 28 12", class: "via-mark", "aria-label": VIA_SAYS[via.kind]});
+    mark.dataset.via = via.kind;
+    const line = (stroke, more = {}) => svg("path", {d: "M1 6 H27", stroke, "stroke-width": 2, fill: "none", ...more});
+    if (via.kind === "wire") {
+      const inks = via.inks?.length ? via.inks : ["var(--wire-unknown)"];
+      mark.appendChild(line(inks[0]));
+      if (inks[1]) mark.appendChild(line(inks[1], {"stroke-dasharray": "4 4"}));
+    } else if (via.kind === "pipe") mark.appendChild(svg("path", {d: "M1 6 H27", stroke: "var(--fluidic)", "stroke-width": 4, fill: "none"}));
+    else if (via.kind === "open") mark.appendChild(line("var(--warn)", {"stroke-dasharray": "3 3"}));
+    else if (via.kind === "mate") mark.appendChild(svg("path", {d: "M1 6 H11 M11 1.5 V10.5 M17 1.5 V10.5 M17 6 H27",
+      stroke: "var(--ink)", "stroke-width": 1.6, fill: "none"}));
+    else mark.appendChild(svg("path", {d: "M9.5 1.5 L18.5 10.5 M18.5 1.5 L9.5 10.5", stroke: "var(--ink)", "stroke-width": 1.6, fill: "none"}));
+    return mark;
+  }
+  // What builds a connection, as a mark: a conductor in its colours, a
+  // pipe, or a mate.
+  function viaOf(idx, id) {
+    const one = idx.conductors.get(id) || idx.connections.get(id);
+    if (one?.by === "mate") return {kind: "mate", connection: id};
+    if (one?.by === "pipe") return {kind: "pipe", connection: id};
+    const colour = PF.wireColour(one?.attributes?.colour);
+    return {kind: "wire", connection: id, inks: colour.inks || [], code: colour.colours.length ? colour.label.replace(/\//g, "") : ""};
+  }
+  // The via cell: the mark, and beside it the connection's designator as a
+  // link and its colour code, where the sidebar has room for them.
+  function viaCell(ctx, idx, via, named = false) {
+    if (!via) return null;
+    const parts = [viaMark(via)];
+    if (via.connection && via.kind !== "mate") {
+      const net = idx.connections.get(via.connection)?.net || null;
+      const name = el("span", undefined, `via-name${named ? " always" : ""}`);
+      const pick = button(PF.connectionName(idx, via.connection), event => { event.stopPropagation(); ctx.select("connections", via.connection, net); },
+        "link connection-link");
+      pick.dataset.connection = via.connection; pick.title = via.connection;
+      name.appendChild(pick);
+      if (via.code) name.append(" ", el("span", via.code, "via-code"));
+      parts.push(name);
+    }
+    return parts;
+  }
+  // A signal, as a chip: its name, then the field of it this is. Pressed,
+  // it follows the whole signal and selects the part that states it.
+  function chip(ctx, signal, field = "") {
+    const item = button(signal.name, event => { event.stopPropagation(); ctx.followSignal(signal.id); }, "sig");
+    if (field) item.appendChild(el("i", field));
+    item.dataset.signal = signal.id;
+    item.classList.toggle("on", ctx.highlight.kind === "signals" && ctx.highlight.followed === signal.id);
+    return item;
+  }
+  // Which rows' other signals are open, and which groups are closed: the
+  // reader's, kept per selection while the page is open.
+  const opened = new Set(), closed = new Set();
+  let refill = () => {};
+  // The signal cell of a pin or a connection: the signal it carries, and
+  // where its node has others, their count, which opens into their chips
+  // on a line of their own under the row. `columns` is how many columns the
+  // table has, which that line spans.
+  function signalCell(ctx, idx, {carried, net, key}) {
+    const on = net ? PF.signalsOnNode(idx, net) : [];
+    const others = on.filter(one => one.signal.id !== carried?.signal.id);
+    const cell = el("span", undefined, "sigs"), after = [];
+    if (carried) cell.appendChild(chip(ctx, carried.signal, carried.field));
+    if (others.length) {
+      const open = opened.has(key);
+      const more = button(open ? "−" : `+${others.length}`, event => {
+        event.stopPropagation();
+        if (opened.has(key)) opened.delete(key); else opened.add(key);
+        refill();
+      }, "more");
+      more.setAttribute("aria-expanded", String(open));
+      cell.appendChild(more);
+      if (open) {
+        const line = el("tr", undefined, "also"), all = el("td");
+        line.dataset.also = key;
+        all.append(...[...(carried ? [{signal: carried.signal, field: carried.field}] : []), ...others]
+          .map(one => chip(ctx, one.signal, one.field)));
+        line.appendChild(all);
+        after.push(line);
+      }
+    }
+    return {cell: cell.childNodes.length ? cell : null, after};
+  }
   // A number of things, by the word for one.
   const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -379,12 +495,15 @@ const PFInspector = (() => {
     }));
     panel.replaceChildren();
     shown.fill?.(panel);
+    // Opening a row's signals or closing a group fills the same tab again,
+    // where the reader was in it.
+    refill = () => { const top = panel.scrollTop; tabs(key, list); panel.scrollTop = top; };
   }
-  // A part's and a module's four tabs. Channels is filled from the build's
-  // channels in a later step; until then it is in its place, dimmed.
-  const partTabs = (key, first, about, findings, io = false) =>
-    tabs(key, [{id: FIRST, name: "Pinout", label: io ? "IO" : "Pinout", fill: first},
-      {id: "Channels", name: "Channels"}, about, findings]);
+  // A part's and a module's four tabs. Channels is the channels the part
+  // states, or those of everything in the module, counted.
+  const NO_CHANNELS = {id: "Channels", name: "Channels"};
+  const partTabs = (key, first, about, findings, io = false, channels = NO_CHANNELS) =>
+    tabs(key, [{id: FIRST, name: "Pinout", label: io ? "IO" : "Pinout", fill: first}, channels, about, findings]);
   // Any other selection: the table of what it is made of, under a name for
   // what it lists, then About and Findings.
   const otherTabs = (key, name, first, about, findings) => tabs(key, [{id: FIRST, name, fill: first}, about, findings]);
@@ -495,79 +614,332 @@ const PFInspector = (() => {
     return list;
   }
 
-  // --- The two tables ----------------------------------------------------------
-  // Port · Connection · To: one row per connection at a port, in the type's
-  // port order. Where nothing is built at a port its row names the net, and
-  // the other port on it, or how many ports it has, as a link to the net. A
-  // port that is the only one on its net keeps its row, empty.
-  function unbuilt(ctx, idx, name, net, others, attrs) {
-    if (!others.length) return {attrs, net, cells: [name, "", ""]};
-    const to = others.length === 1 ? portLink(ctx, idx, others[0], net) : netLink(ctx, idx, net, `${others.length} ports`);
-    return {attrs: {...attrs, unbuilt: "true"}, net, cells: [name, netLink(ctx, idx, net), to]};
-  }
+  // --- The tables ------------------------------------------------------------------
   const portsOnNet = (idx, net) => idx.design.ports.filter(port => port.net === net).map(port => port.id);
-  // A face names its ports the way the face is marked: `back.1` on the
-  // wire entry is port 1 there.
-  function shortNames(ports) {
-    const prefix = ports[0]?.name.includes(".") ? ports[0].name.slice(0, ports[0].name.indexOf(".") + 1) : "";
-    return prefix && ports.every(port => port.name.startsWith(prefix)) ? name => name.slice(prefix.length) : name => name;
-  }
   // What a pin does, as its type states it. It is the type's and stays
-  // with the part: no other table and no trace carries it.
+  // with the part: no other table carries it.
   const portDoc = (idx, port) => idx.design.types?.[idx.instances.get(port.instance)?.type]?.ports?.[port.name]?.doc || "";
-  function portRows(ctx, idx, ports, named = name => name, described = false) {
-    const head = port => described ? [named(port.name, port), portDoc(idx, port)] : [named(port.name, port)];
-    return ports.flatMap(port => {
-      const at = idx.atPort.get(port.id) || [];
-      if (!at.length) {
-        const row = unbuilt(ctx, idx, named(port.name, port), port.net,
-          portsOnNet(idx, port.net).filter(id => id !== port.id), {portId: port.id});
-        return [{...row, cells: [...head(port), ...row.cells.slice(1)]}];
-      }
-      return at.map(({id, other}) => ({attrs: {portId: port.id, connection: id}, net: port.net,
-        cells: [...head(port), connectionLink(ctx, idx, id), endCell(ctx, idx, idx.conductors.get(id), other, port.net)]}));
+  // Whether the sheet passed a port NotConnected(): free on purpose.
+  const notConnected = (idx, port) => (idx.instances.get(port.instance)?.aspects?.["pf.not_connected"] || []).includes(port.name);
+  // Which domains have a Signal column: those a signal is carried in.
+  const SIGNALLED = new Set(["electrical"]);
+  // The columns of a domain's table, in their order of importance as the
+  // stylesheet shows them: Pin, Signal, Via, To, Net, Description; a fluidic
+  // table says Port and Line, and has no Signal.
+  const portColumns = (domain, first = capital(PF.words(domain).port)) => [["pin", first],
+    ...(SIGNALLED.has(domain) ? [["signal", "Signal"]] : []), ["via", "Via"], ["to", "To"],
+    ["net", capital(PF.words(domain).net)], ["note", "Description"]];
+  const CONNECTION_COLUMNS = [["via", "Connection"], ["signal", "Signal"], ["from", "From"], ["to", "To"]];
+
+  // What is at a pin, one entry per thing: each connection that lands on
+  // it, with the end it runs to; else its mate and the port it meets; else
+  // NotConnected(); else, where its net has other ports, the net with
+  // nothing built, and those ports; else nothing.
+  function atPin(ctx, idx, port, from) {
+    const at = idx.atPort.get(port.id) || [];
+    if (at.length) return at.map(({id, other}) => ({via: viaOf(idx, id), connection: id,
+      to: endCell(ctx, idx, idx.conductors.get(id), other, port.net, from)}));
+    const mate = idx.matedTo.get(port.id);
+    if (mate) return [{via: {kind: "mate"}, to: portLink(ctx, idx, mate, port.net, from)}];
+    if (notConnected(idx, port)) return [{via: {kind: "nc"}}];
+    const others = port.net ? portsOnNet(idx, port.net).filter(id => id !== port.id) : [];
+    if (others.length) return [{via: {kind: "open"}, unbuilt: true, to: others.length === 1 ? portLink(ctx, idx, others[0], port.net, from)
+      : netLink(ctx, idx, port.net, `${others.length} ${PF.words(port.domain).port}s`)}];
+    return [{via: null}];
+  }
+  // A pin's name in its row: bold, and after it, quieter, which side of a
+  // contact it is or which field of its group. The back of a contact hangs
+  // under its face, tied to it, and does not repeat the contact's name.
+  function pinName(name, side, sub) {
+    const cell = el("span", undefined, "pin-name");
+    if (sub) cell.appendChild(el("span", "└", "tie"));
+    else if (name) cell.appendChild(el("b", name));
+    if (side) cell.appendChild(el("i", side));
+    return cell;
+  }
+  // The rows of one pin: one per thing at it, the first naming the pin and
+  // saying what it carries and what the type says of it, the next ones tied
+  // under it. A pin with nothing at it, or NotConnected(), is dimmed.
+  function pinRows(ctx, idx, port, {label, from, key, quiet = false}) {
+    const carried = PF.carriedBy(idx, port.id), signalled = SIGNALLED.has(port.domain) && !quiet;
+    return atPin(ctx, idx, port, from).map((one, n, all) => {
+      const {cell, after} = signalled && !n ? signalCell(ctx, idx, {carried, net: port.net, key}) : {cell: null, after: []};
+      return {attrs: {portId: port.id, ...(one.connection ? {connection: one.connection} : {}), ...(one.unbuilt ? {unbuilt: "true"} : {})},
+        net: port.net, signal: carried?.signal.id, domain: port.domain, after,
+        className: [!one.via || one.via.kind === "nc" ? "off" : "", n < all.length - 1 ? "joined" : "", n ? "sub again" : ""].filter(Boolean).join(" "),
+        cells: {pin: n ? null : label(), signal: cell, via: viaCell(ctx, idx, one.via), to: one.to,
+          net: one.via && one.via.kind !== "nc" && port.net ? netLink(ctx, idx, port.net) : null, note: n ? "" : portDoc(idx, port)}};
     });
   }
-  // The trace: every port on the followed node, in a port table like a
-  // part's, its first cell naming the part and port, which selects the part.
-  // A node is in one domain, so the table says Pin or Port as that domain does.
+  // A part's contacts: a net of its own that joins two of its ports named
+  // alike after their side, `face.A` and `back.A`, is contact A.
+  function contactsOf(idx, record) {
+    const contacts = new Map(), split = name => name.includes(".") ? [name.slice(0, name.indexOf(".")), name.slice(name.indexOf(".") + 1)] : null;
+    for (const net of idx.design.nets) {
+      if (net.owner !== record.path || (net.ports || []).length !== 2) continue;
+      const [a, b] = net.ports.map(id => idx.ports.get(id));
+      const [x, y] = [a, b].map(port => port && split(port.name));
+      if (!x || !y || x[1] !== y[1] || x[0] === y[0]) continue;
+      contacts.set(a.id, {name: x[1], side: x[0], partner: b.id});
+      contacts.set(b.id, {name: y[1], side: y[0], partner: a.id});
+    }
+    return contacts;
+  }
+  // The name a part marks a port with, per index and part.
+  const marks = new WeakMap();
+  function markOf(idx, port) {
+    if (!marks.has(idx)) marks.set(idx, new Map());
+    const parts = marks.get(idx);
+    if (!parts.has(port.instance)) {
+      const record = idx.instances.get(port.instance), contacts = record ? contactsOf(idx, record) : new Map();
+      const marked = markedNames(idx.instancePorts.get(port.instance) || []);
+      parts.set(port.instance, one => contacts.get(one.id)?.name ?? marked(one));
+    }
+    return parts.get(port.instance)(port);
+  }
+  // A pin by the name it is marked with: `face.1` is pin 1 where no other
+  // pin of the part is a 1.
+  function markedNames(ports) {
+    const suffix = name => name.includes(".") ? name.slice(name.indexOf(".") + 1) : name;
+    const seen = new Map();
+    for (const port of ports) seen.set(suffix(port.name), (seen.get(suffix(port.name)) || 0) + 1);
+    const names = new Set(ports.map(port => port.name));
+    return port => {
+      const short = suffix(port.name);
+      return short !== port.name && seen.get(short) === 1 && !names.has(short) ? short : port.name;
+    };
+  }
+  // A group's bar: a caret that closes it, its name, its interface, and at
+  // the right the signal it is or the one its channel shows. A free
+  // channel's bar is dimmed.
+  function groupBar(ctx, group, shut, span) {
+    const row = el("tr", undefined, `group-bar${group.free ? " off" : ""}`), cell = el("th");
+    cell.colSpan = span; cell.scope = "rowgroup";
+    const right = el("span", undefined, "group-right");
+    if (group.signal) right.appendChild(chip(ctx, group.signal));
+    cell.append(el("span", shut ? "▸" : "▾", "caret"), el("span", group.title, "group-title"),
+      ...(group.iface ? [el("span", group.iface, "group-iface")] : []), right);
+    row.appendChild(cell);
+    row.dataset.group = group.key;
+    row.setAttribute("aria-expanded", String(!shut));
+    row.addEventListener("click", () => { if (closed.has(group.state)) closed.delete(group.state); else closed.add(group.state); refill(); });
+    return row;
+  }
+  // One table per domain, each under its band, electrical over fluidic. A
+  // domain the selection has nothing in keeps its band, dimmed, and no
+  // table. In a table the groups come first, each under its bar, then the
+  // pins in none.
+  function domainTables(ctx, panel, {groups, loose, first}) {
+    for (const domain of PF.DOMAINS) {
+      const columns = portColumns(domain, first);
+      const sections = [...groups.map(group => {
+        const rows = group.rows.filter(row => row.domain === domain);
+        const shut = closed.has(group.state);
+        return rows.length ? {bar: {key: group.key, row: groupBar(ctx, group, shut, columns.length)}, closed: shut, rows} : null;
+      }).filter(Boolean), {rows: loose.filter(row => row.domain === domain)}].filter(section => section.bar || section.rows.length);
+      const band = el("div", undefined, `domain-band ${domain}${sections.length ? "" : " off"}`);
+      band.dataset.domain = domain;
+      band.append(el("i"), el("span", domainLabel(domain)));
+      panel.appendChild(band);
+      if (sections.length) {
+        const node = grid(ctx, columns, sections, `connections ports ${domain}`);
+        node.dataset.domain = domain;
+        panel.appendChild(node);
+      }
+    }
+  }
+  // A part's pinout: the groups its type states, a circuit or a channel,
+  // each its interface's fields on their pins, and then every pin in none,
+  // a contact's face and back together. A pin that is a field of several
+  // groups is a row in each.
+  function partPinout(ctx, idx, record) {
+    const path = record.path, ports = portsOf(idx, record);
+    if (!ports.length) return null;
+    const from = record.parent || path, contacts = contactsOf(idx, record), marked = markedNames(ports);
+    const byName = new Map(ports.map(port => [port.name, port]));
+    const nameOf = port => contacts.get(port.id)?.name ?? marked(port);
+    return panel => {
+      const grouped = new Set();
+      const groups = Object.entries(idx.design.types?.[record.type]?.circuits || {}).map(([parameter, circuit]) => {
+        const id = `${path}#${parameter}`, channel = circuit.role === "channel" ? idx.channels.get(id) : null;
+        const signal = circuit.role === "signal" ? idx.signals.get(id) : channel?.signal ? idx.signals.get(channel.signal) : null;
+        const members = (circuit.fields || []).map(([field, marking]) => [field, byName.get(marking)]).filter(([, port]) => port);
+        for (const [, port] of members) grouped.add(port.id);
+        return {key: parameter, state: `${path}|${parameter}`, title: parameter, iface: circuit.interface, signal,
+          free: !!channel && !signal,
+          rows: members.flatMap(([field, port]) => pinRows(ctx, idx, port,
+            {label: () => pinName(nameOf(port), field), from, key: `${path}|${parameter}|${port.id}`}))};
+      }).filter(group => group.rows.length);
+      const loose = [], done = new Set();
+      for (const port of ports) {
+        if (grouped.has(port.id) || done.has(port.id)) continue;
+        const contact = contacts.get(port.id), partner = contact && idx.ports.get(contact.partner);
+        done.add(port.id);
+        const rows = pinRows(ctx, idx, port, {label: () => pinName(nameOf(port), contact?.side), from, key: `${path}||${port.id}`});
+        loose.push(...rows);
+        if (partner && !grouped.has(partner.id) && !done.has(partner.id)) {
+          done.add(partner.id);
+          rows.at(-1).className += " joined";
+          // The back of a contact carries what its face does: its chip is
+          // on the face's row, once.
+          const same = PF.carriedBy(idx, partner.id)?.signal.id === PF.carriedBy(idx, port.id)?.signal.id;
+          loose.push(...pinRows(ctx, idx, partner, {label: () => pinName("", contacts.get(partner.id).side, true), from,
+            key: `${path}||${partner.id}`, quiet: same}).map(row => ({...row, className: `${row.className} sub`})));
+        }
+      }
+      domainTables(ctx, panel, {groups, loose});
+    };
+  }
+  // A module's io, as a part's pinout: each io that is an interface a
+  // group, its fields under it, then the io that is one net. A field's row
+  // says what is built where it crosses the module's edge, and what that
+  // carries.
+  function moduleIo(ctx, idx, record) {
+    const path = record.path;
+    const declared = Object.entries(record.aspects?.["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
+    const fieldsOf = (name, io) => io.fields || Object.keys(record.io || {}).filter(field =>
+      field === name || field.startsWith(name + ".") || field.startsWith(name + "["));
+    if (!declared.some(([name, io]) => fieldsOf(name, io).length)) return null;
+    const inside = port => PF.within(idx.ports.get(port)?.instance || "", path);
+    // What is built at a field is a conductor on its net, or one that leaves
+    // its own module at an io field on that net: a lead on a net of the
+    // harness's own reaches the field through that io, not through the net.
+    const leaves = net => [...idx.conductors.values()].filter(one => ["a", "b"].some(end =>
+      one[end]?.at?.io && idx.instances.get(one.owner)?.io?.[one[end].at.io] === net)).map(one => one.id);
+    // What is at a field: each connection that crosses there and what it
+    // runs to outside; else the mate an inside port meets an outside one
+    // at; else the net, with nothing built, and its ports outside.
+    function atField(field, net) {
+      const seen = new Set(), found = [];
+      const add = (id, to) => { seen.add(id); found.push({via: viaOf(idx, id), connection: id, to}); };
+      for (const id of new Set([...(idx.netConnections.get(net) || []), ...leaves(net)])) {
+        const one = idx.conductors.get(id);
+        for (const [end, other] of [["a", "b"], ["b", "a"]]) {
+          if (seen.has(id)) continue;
+          // A conductor of this module that leaves it at this field: it runs
+          // to what its end there lands on, outside.
+          if (one.owner === path && one[end].at?.io === field) {
+            add(id, joined((one[end].lands || []).filter(port => !inside(port)).map(port => portLink(ctx, idx, port, net, path))));
+            continue;
+          }
+          // One that lands here and runs on outside, or comes from outside
+          // this module and ends free there, cut back.
+          if (!one[end].lands?.some(inside)) continue;
+          const outside = (one[other].lands || []).filter(port => !inside(port));
+          if (outside.length) add(id, joined(outside.map(port => portLink(ctx, idx, port, net, path))));
+          else if (!PF.within(one.owner, path) && one[other].at === "free") add(id, endCell(ctx, idx, one, other, net, path));
+        }
+      }
+      if (found.length) return found;
+      const own = portsOnNet(idx, net).filter(inside);
+      const mated = own.find(port => idx.matedTo.has(port) && !inside(idx.matedTo.get(port)));
+      if (mated) return [{via: {kind: "mate"}, to: portLink(ctx, idx, idx.matedTo.get(mated), net, path)}];
+      const others = portsOnNet(idx, net).filter(port => !inside(port));
+      if (others.length) return [{via: {kind: "open"}, unbuilt: true, to: others.length === 1 ? portLink(ctx, idx, others[0], net, path)
+        : netLink(ctx, idx, net, `${others.length} ${PF.words(idx.nets.get(net)?.domain).port}s`)}];
+      return [{via: null}];
+    }
+    // What a field carries: the connection built there, else the port
+    // inside that is on it.
+    const carriedAt = (net, connection) => (connection && PF.carriedBy(idx, connection)) ||
+      portsOnNet(idx, net).filter(inside).map(port => PF.carriedBy(idx, port)).find(Boolean) || null;
+    const rowsOf = (field, name, key) => {
+      const net = record.io[field], domain = idx.nets.get(net)?.domain || "electrical";
+      return atField(field, net).map((one, n, all) => {
+        const carried = carriedAt(net, one.connection);
+        const {cell, after} = SIGNALLED.has(domain) ? signalCell(ctx, idx, {carried, net, key: `${key}|${n}`}) : {cell: null, after: []};
+        return {attrs: {io: field, ...(one.connection ? {connection: one.connection} : {}), ...(one.unbuilt ? {unbuilt: "true"} : {})},
+          net, signal: carried?.signal.id, domain, after,
+          className: [!one.via ? "off" : "", n < all.length - 1 ? "joined" : "", n ? "sub again" : ""].filter(Boolean).join(" "),
+          cells: {pin: n ? null : pinName(name), signal: cell, via: viaCell(ctx, idx, one.via), to: one.to,
+            net: one.via ? netLink(ctx, idx, net) : null, note: ""}};
+      });
+    };
+    return panel => {
+      const groups = [], loose = [];
+      for (const [name, io] of declared) {
+        const fields = fieldsOf(name, io);
+        // An io that is one net is a pin in no group; one whose fields are
+        // named under it is an interface, a group.
+        if (fields.every(field => field === name)) { for (const field of fields) loose.push(...rowsOf(field, field, `${path}||${field}`)); continue; }
+        const channel = idx.channels.get(`${path}#${name}`), signal = channel?.signal ? idx.signals.get(channel.signal) : null;
+        groups.push({key: name, state: `${path}|${name}`, title: name, iface: io.type, signal, free: !!channel && !signal,
+          rows: fields.flatMap(field => rowsOf(field, field.startsWith(name + ".") ? field.slice(name.length + 1) : field.slice(name.length) || field,
+            `${path}|${name}|${field}`))});
+      }
+      domainTables(ctx, panel, {groups, loose, first: "Io"});
+    };
+  }
+  // The Channels tab: Channel · Signal · Pins · Interface, one channel a
+  // line, a module's named from it down. A channel's name selects its part
+  // or module; a channel that shows no signal is dimmed.
+  function channelsTab(ctx, idx, record) {
+    const path = record.path, list = PF.channelsIn(idx, path);
+    if (!list.length) return NO_CHANNELS;
+    const own = record.kind === "component" ? markedNames(portsOf(idx, record)) : null;
+    // What an io of the module carries: the first port inside on its net
+    // that carries anything.
+    const ioCarries = net => idx.design.ports.filter(port => port.net === net && PF.within(port.instance, path))
+      .map(port => PF.carriedBy(idx, port.id)).find(Boolean)?.signal.id || null;
+    // A channel's pins as the selection is reached at them: a part's own
+    // pins; or the module's io on each field's node, those that carry the
+    // signal the channel shows where several share the node, a rail.
+    const pinsOf = channel => {
+      const names = channel.fields.flatMap(field => {
+        if (own && field.port) return [own(idx.ports.get(field.port) || {name: field.port})];
+        const on = Object.entries(record.io || {}).filter(([, net]) => idx.netNode.get(net)?.id === field.node);
+        return (on.length > 1 ? on.filter(([, net]) => channel.signal && ioCarries(net) === channel.signal) : on).map(([name]) => name);
+      });
+      const stem = name => name.includes(".") ? name.slice(0, name.lastIndexOf(".") + 1) : "";
+      return names.map((name, n) => n && stem(name) && stem(name) === stem(names[0]) ? name.slice(stem(name).length) : name).join(" · ");
+    };
+    const columns = [["channel", "Channel"], ["signal", "Signal"], ["pins", "Pins"], ["iface", "Interface"]];
+    return {id: "Channels", name: "Channels", count: list.length, fill: panel => {
+      const rows = list.map(channel => {
+        const signal = channel.signal ? idx.signals.get(channel.signal) : null;
+        const name = channel.instance === path ? channel.name : `${relative(channel.instance, path)} · ${channel.name}`;
+        const pick = link(ctx, channel.instance, name);
+        return {attrs: {channel: channel.id}, signal: signal?.id, className: signal ? "" : "off",
+          cells: {channel: pick, signal: signal ? chip(ctx, signal) : null, pins: pinsOf(channel), iface: channel.interface}};
+      });
+      panel.appendChild(grid(ctx, columns, [{rows}], "channels"));
+    }};
+  }
+  // The trace: every port on the followed node, or every pin a followed
+  // signal is carried on, in a table like a part's pinout, its first cell
+  // naming the part and port, which selects the part.
   function traceTable(ctx, ids) {
     const idx = ctx.merged;
     const ports = ids.map(id => idx.ports.get(id)).filter(Boolean)
       .sort((a, b) => a.instance.localeCompare(b.instance, undefined, {numeric: true}) ||
         a.name.localeCompare(b.name, undefined, {numeric: true}));
-    return table(portTable(ports[0]?.domain || "electrical"),
-      portRows(ctx, idx, ports, (name, port) => portLink(ctx, idx, port.id)), "connections trace-table", ctx);
+    const domain = ports[0]?.domain || "electrical";
+    return grid(ctx, portColumns(domain), [{rows: ports.flatMap(port => pinRows(ctx, idx, port,
+      {label: () => portLink(ctx, idx, port.id), key: `trace|${port.id}`}))}], `connections ports trace-table ${domain}`);
   }
-  // Connection · From · To: one row per connection, its ends as recorded.
-  function connectionRow(ctx, idx, id, {member, ...extra} = {}) {
+  // Connection · Signal · From · To: one row per connection, what it is
+  // built as, what it carries, and its ends as recorded.
+  function connectionRow(ctx, idx, id, {member, className, from} = {}) {
     const one = idx.conductors.get(id), net = idx.connections.get(id)?.net || null;
-    return {attrs: {connection: id, ...(member ? {member} : {})}, net, ...extra,
-      cells: [connectionLink(ctx, idx, id), endCell(ctx, idx, one, "a", net), endCell(ctx, idx, one, "b", net)]};
+    const carried = PF.carriedBy(idx, id);
+    const {cell, after} = signalCell(ctx, idx, {carried, net, key: `connection|${id}`});
+    return {attrs: {connection: id, ...(member ? {member} : {})}, net, signal: carried?.signal.id, className, after,
+      cells: {via: viaCell(ctx, idx, viaOf(idx, id)), signal: cell, from: endCell(ctx, idx, one, "a", net, from), to: endCell(ctx, idx, one, "b", net, from)}};
   }
+  const connectionTable = (ctx, rows, className = "connections") => grid(ctx, CONNECTION_COLUMNS, [{rows}], `conn ${className}`);
   // A cable's conductors in the cable's own order: by designator, a screen
   // after the cores it encloses.
   const byDesignator = idx => (x, y) => PF.connectionName(idx, x).localeCompare(PF.connectionName(idx, y), undefined, {numeric: true});
 
   // --- One renderer per kind of selection --------------------------------------
+  // A part: its pinout, the same tables whichever face the view shows.
   function component(ctx, record) {
     const idx = ctx.merged, path = record.path;
     identity({name: localName(path), type: typeLine(record), where: where(record.parent), purpose: PF.identity(record).purpose});
     picture(ctx, record);
-    const face = faceOf(idx, record), ports = face ? face.ports : portsOf(idx, record);
-    const pinout = !ports.length ? null : panel => {
-      // A face is in one domain, so a table never mixes them.
-      const domain = face?.domain || ports[0].domain;
-      // A Description column where the type says what any of these pins do.
-      const described = ports.some(port => portDoc(idx, port));
-      const columns = portTable(domain);
-      const node = table(described ? [columns[0], "Description", ...columns.slice(1)] : columns,
-        portRows(ctx, idx, ports, face?.view ? shortNames(ports) : undefined, described), "connections", ctx);
-      if (face) node.dataset.face = face.id;
-      panel.appendChild(node);
-    };
-    partTabs(`instances:${path}`, pinout,
-      aboutTab({project: projectOf(record), attributes: attributeRows(record), part: partOf(idx, record)}), findingsTab(ctx, path));
+    partTabs(`instances:${path}`, partPinout(ctx, idx, record),
+      aboutTab({project: projectOf(record), attributes: attributeRows(record), part: partOf(idx, record)}), findingsTab(ctx, path),
+      false, channelsTab(ctx, idx, record));
   }
 
   // What a module holds, counted: its parts, and its conductors and cables.
@@ -591,42 +963,9 @@ const PFInspector = (() => {
     identity({name: localName(path), type: typeLine(record), where: where(record.parent), purpose: PF.identity(record).purpose});
     frameToggle(ctx, record);
     picture(ctx, null);
-    const declared = Object.entries(record.aspects?.["pf.io"] || {}).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
-    const fields = declared.flatMap(([name, io]) => io.fields || Object.keys(record.io || {}).filter(field =>
-      field === name || field.startsWith(name + ".") || field.startsWith(name + "[")));
-    const inside = port => PF.within(idx.ports.get(port)?.instance || "", path);
-    // What is built at a field is a conductor on its net, or one that leaves
-    // its own module at an io field on that net: a lead on a net of the
-    // harness's own reaches the field through that io, not through the net.
-    const leaves = net => [...idx.conductors.values()].filter(one => ["a", "b"].some(end =>
-      one[end]?.at?.io && idx.instances.get(one.owner)?.io?.[one[end].at.io] === net)).map(one => one.id);
-    const rows = fields.flatMap(field => {
-      const net = record.io[field], seen = new Set(), rows = [];
-      const row = (id, to) => { seen.add(id); rows.push({attrs: {io: field, connection: id}, net, cells: [field, connectionLink(ctx, idx, id), to]}); };
-      for (const id of new Set([...(idx.netConnections.get(net) || []), ...leaves(net)])) {
-        const one = idx.conductors.get(id);
-        for (const [end, other] of [["a", "b"], ["b", "a"]]) {
-          if (seen.has(id)) continue;
-          // A conductor of this module that leaves it at this field: it runs
-          // to what its end there lands on, outside.
-          if (one.owner === path && one[end].at?.io === field) {
-            row(id, joined((one[end].lands || []).filter(port => !inside(port)).map(port => portLink(ctx, idx, port, net))));
-            continue;
-          }
-          // One that lands here and runs on outside, or comes from outside
-          // this module and ends free there, cut back.
-          if (!one[end].lands?.some(inside)) continue;
-          const outside = (one[other].lands || []).filter(port => !inside(port));
-          if (outside.length) row(id, joined(outside.map(port => portLink(ctx, idx, port, net))));
-          else if (!PF.within(one.owner, path) && one[other].at === "free") row(id, endCell(ctx, idx, one, other, net));
-        }
-      }
-      return rows.length ? rows : [unbuilt(ctx, idx, field, net,
-        portsOnNet(idx, net).filter(port => !inside(port)), {io: field})];
-    });
-    const io = rows.length ? panel => panel.appendChild(table(IO_TABLE, rows, "connections", ctx)) : null;
-    partTabs(`instances:${path}`, io, aboutTab({project: {...projectOf(record), rows: contents(idx, path)},
-      attributes: attributeRows(record), part: partOf(idx, record), partTitle: "The sheet"}), findingsTab(ctx, path), true);
+    partTabs(`instances:${path}`, moduleIo(ctx, idx, record), aboutTab({project: {...projectOf(record), rows: contents(idx, path)},
+      attributes: attributeRows(record), part: partOf(idx, record), partTitle: "The sheet"}), findingsTab(ctx, path), true,
+      channelsTab(ctx, idx, record));
   }
 
   // A connection: what is built, the net it builds as a link, its ends, how
@@ -656,7 +995,7 @@ const PFInspector = (() => {
         return pick;
       })));
       panel.appendChild(about);
-      panel.appendChild(table(CONNECTION_TABLE, [connectionRow(ctx, idx, id)], "connections", ctx));
+      panel.appendChild(connectionTable(ctx, [connectionRow(ctx, idx, id, {from: record.owner})]));
     };
     otherTabs(`connections:${id}`, "Ends", fill,
       aboutTab({attributes: attributeRows({attributes: one?.attributes || record.attributes}), part: partOf(idx, record)}),
@@ -669,8 +1008,8 @@ const PFInspector = (() => {
     identity({name: localName(path), type: typeLine(record, "Cable"), where: where(record.parent), purpose: PF.identity(record).purpose});
     picture(ctx, null);
     const ids = [...(idx.cables.get(path) || [])].sort(byDesignator(idx));
-    const conductors = ids.length ? panel => panel.appendChild(table(CONNECTION_TABLE,
-      ids.map(id => connectionRow(ctx, idx, id)), "connections", ctx)) : null;
+    const conductors = ids.length ? panel => panel.appendChild(connectionTable(ctx,
+      ids.map(id => connectionRow(ctx, idx, id, {from: record.parent})))) : null;
     otherTabs(`instances:${path}`, capital(`${PF.words("electrical").built}s`), conductors,
       aboutTab({project: projectOf(record), attributes: attributeRows(record), part: partOf(idx, record)}), findingsTab(ctx, path));
   }
@@ -685,10 +1024,17 @@ const PFInspector = (() => {
     identity({name: ctx.netLabel(id), type: `${humanDomain(record.domain)} net`, where: where(record.owner),
       purpose: record.class ? `class ${record.class}` : ""});
     picture(ctx, null);
-    const rows = [...ids.map(one => connectionRow(ctx, idx, one)),
-      ...ports.filter(port => !reached.has(port)).map(port => ({attrs: {portId: port, unbuilt: "true"}, net: id,
-        cells: [el("span", ctx.netLabel(id), "net-name"), portLink(ctx, idx, port, id), ""]}))];
-    const connections = rows.length ? panel => panel.appendChild(table(CONNECTION_TABLE, rows, "connections", ctx)) : null;
+    const connections = ids.length || ports.length ? panel => {
+      const rows = [...ids.map(one => connectionRow(ctx, idx, one, {from: record.owner})),
+        ...ports.filter(port => !reached.has(port)).map(port => {
+          const carried = PF.carriedBy(idx, port);
+          const {cell, after} = signalCell(ctx, idx, {carried, net: id, key: `net|${port}`});
+          return {attrs: {portId: port, unbuilt: "true"}, net: id, signal: carried?.signal.id, after,
+            cells: {via: [viaMark({kind: "open"}), el("span", ctx.netLabel(id), "via-name net-name")], signal: cell,
+              from: portLink(ctx, idx, port, id, record.owner), to: ""}};
+        })];
+      panel.appendChild(connectionTable(ctx, rows));
+    } : null;
     otherTabs(`nets:${id}`, "Connections", connections,
       aboutTab({project: {rows: [["ports", String(ports.length)], ["connections", String(ids.length)]]}}), findingsTab(ctx, id));
   }
@@ -703,14 +1049,14 @@ const PFInspector = (() => {
     identity({name: id, type: "Harness section", where: where(harness), purpose: segment?.label});
     picture(ctx, null);
     const members = segment?.members || [];
-    otherTabs(`section:${harness}:${id}`, "Carries", members.length ? panel => carriesTable(ctx, panel, members) : null,
+    otherTabs(`section:${harness}:${id}`, "Carries", members.length ? panel => carriesTable(ctx, panel, members, harness) : null,
       aboutTab({project: {rows: segment ? [["from", end(segment.from)], ["to", end(segment.to)]] : []},
         attributes: typeof segment?.length === "number" ? [["length", `${segment.length} mm`]] : []}),
       NO_FINDINGS);
   }
   // What one would see cutting the harness here: the build's ordered
   // members, a cable with its conductors under it, then the loose conductors.
-  function carriesTable(ctx, panel, members) {
+  function carriesTable(ctx, panel, members, harness) {
     const idx = ctx.merged;
     const cables = members.filter(one => one.kind === "cable"), loose = members.filter(one => one.kind !== "cable");
     const conductors = cables.reduce((sum, one) => sum + (one.conductors || []).length, 0) + loose.length;
@@ -721,11 +1067,11 @@ const PFInspector = (() => {
     const rows = [];
     for (const one of cables) {
       rows.push({attrs: {member: one.path}, className: "member-row",
-        cells: [link(ctx, one.path, relative(one.path, ctx.selected.scope)), "", ""]});
-      for (const id of one.conductors || []) rows.push(connectionRow(ctx, idx, id, {className: "member-row core", member: id}));
+        cells: {via: link(ctx, one.path, relative(one.path, ctx.selected.scope))}});
+      for (const id of one.conductors || []) rows.push(connectionRow(ctx, idx, id, {className: "member-row core", member: id, from: harness}));
     }
-    for (const one of loose) rows.push(connectionRow(ctx, idx, one.path, {className: "member-row", member: one.path}));
-    panel.appendChild(table(CONNECTION_TABLE, rows, "carries", ctx));
+    for (const one of loose) rows.push(connectionRow(ctx, idx, one.path, {className: "member-row", member: one.path, from: harness}));
+    panel.appendChild(connectionTable(ctx, rows, "carries"));
   }
 
   // Mounting hardware, a rail or a duct: a part, so it has a part's tabs,
@@ -762,8 +1108,10 @@ const PFInspector = (() => {
   // Highlighting changes nothing in the sidebar but which rows are marked
   // and which ports on the picture are.
   function refreshHighlight(ctx) {
-    for (const row of document.querySelectorAll("#tab-panel tr[data-net]"))
-      row.classList.toggle("highlight", onTrace(ctx, row.dataset.net, row.dataset.connection));
+    for (const row of document.querySelectorAll("#tab-panel tr:is([data-net],[data-signal])"))
+      row.classList.toggle("highlight", lit(ctx, {net: row.dataset.net, connection: row.dataset.connection, signal: row.dataset.signal}));
+    for (const one of document.querySelectorAll("#tab-panel .sig[data-signal]"))
+      one.classList.toggle("on", ctx.highlight.kind === "signals" && ctx.highlight.followed === one.dataset.signal);
     const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
     for (const region of document.querySelectorAll("#picture .pin-region[data-port-id]"))
       region.classList.toggle("highlight", ctx.highlight.ports.has(region.dataset.portId) && !!traced);

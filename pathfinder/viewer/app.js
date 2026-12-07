@@ -189,7 +189,7 @@
       instances: highlightInstances, followed, kind: followedKind, snapshot: highlightSnapshot}; },
     mark, link, badge, netLabel, stateOf, edgeState, assemblyWithLayout,
     projection: viewProjection, snapshotFor,
-    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, enter, setView, toggleFrame, drawnOpen,
+    select, pick, selectAspect, selectSection, selectAccess, clearSelection, followNet, followSignal, enter, setView, toggleFrame, drawnOpen,
     reportState, updateReport, selectFinding,
     // Draw the view again from the same state: what a drawing's own
     // controls (a board's layers, its side) do once they have changed.
@@ -472,6 +472,26 @@
     reach(one.cable);
     followed = id; followedKind = "connections";
   }
+  // Following a signal: every pin and connection that carries it, any
+  // field of it, and the nets wholly on it, so every view lights it as it
+  // lights a node. The rail its return meets the others on stays dark.
+  function signalHighlight(idx, id) {
+    highlightSnapshot = idx === old ? "previous" : "current";
+    const members = PF.signalMembers(idx, id);
+    highlightNets = members.nets; highlightPorts = members.ports; highlightConnections = members.connections;
+    highlightInstances = new Set();
+    const reach = path => { while (path) { highlightInstances.add(path); path = idx.instances.get(path)?.parent; } };
+    for (const port of highlightPorts) reach(idx.ports.get(port)?.instance);
+    for (const one of highlightConnections) reach(idx.conductors.get(one)?.cable);
+    followed = id; followedKind = "signals";
+  }
+  // Pressing a signal follows it and selects the part that states it.
+  function followSignal(id) {
+    const idx = current.signals.has(id) ? current : old?.signals.has(id) ? old : null;
+    if (!idx) return;
+    signalHighlight(idx, id);
+    select("instances", idx.signals.get(id).instance);
+  }
   // What a pick follows: the wire picked, else the one node the thing is on.
   // Nothing is followed for a thing on several nodes, or on none.
   function follow(idx, kind, id, net = null) {
@@ -482,7 +502,8 @@
   }
   // The followed thing by name: a node by its net, a wire by its designator
   // and colour.
-  const followedLabel = () => followedKind === "connections" ? PF.connectionLabel(merged, followed) : netLabel(followed);
+  const followedLabel = () => followedKind === "connections" ? PF.connectionLabel(merged, followed)
+    : followedKind === "signals" ? merged.signals.get(followed)?.name || followed : netLabel(followed);
   // A selection names one thing, and changes what the sidebar shows and
   // which thing the drawing marks. It never moves the drawing: the scope,
   // the view and the domain stay as they are. A link in a table row selects
