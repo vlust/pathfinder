@@ -809,9 +809,8 @@ impl Build {
         // A cable exposes each of its conductors with one free end; a core
         // free at both is a spare, which leads nowhere.
         let free = |id: &String| {
-            (self.design.connections.iter()).any(|c| {
-                c.id == *id && ((c.a == pf_ir::End::Free) != (c.b == pf_ir::End::Free))
-            })
+            (self.design.connections.iter())
+                .any(|c| c.id == *id && ((c.a == pf_ir::End::Free) != (c.b == pf_ir::End::Free)))
         };
         let exposed: Vec<(Exposed, String)> = (exposed.iter())
             .map(|(item, at)| match item {
@@ -1023,7 +1022,11 @@ impl Build {
         };
         let landed = lands(self);
         if let Some((_, port)) = landed.iter().find(|(end, _)| *end == key) {
-            bail!("{shown} end {} already lands on {}", side(end), self.port_name(port));
+            bail!(
+                "{shown} end {} already lands on {}",
+                side(end),
+                self.port_name(port)
+            );
         }
         let outside = (self.design.instances.iter())
             .find(|i| i.path == owner)

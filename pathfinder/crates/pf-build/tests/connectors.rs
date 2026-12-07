@@ -16,8 +16,10 @@ load("@hardware/cables.star", "TwoCore05", "Belden9842")
 /// A harness of two sheets: `schematic`, which follows HEAD, and `layout`,
 /// its layout sheet; written where the project's libraries are found.
 fn harness(schematic: &str, layout: &str) -> Design {
-    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("connectors-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "connectors-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("plant.star"), format!("{HEAD}{schematic}")).unwrap();
     std::fs::write(root.join("plant.layout.star"), format!("{HEAD}{layout}")).unwrap();

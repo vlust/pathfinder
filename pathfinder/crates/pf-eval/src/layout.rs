@@ -97,7 +97,8 @@ use crate::{
     build::Exposed,
     globals,
     values::{
-        CableValue, ComponentValue, ConductorValue, EndValue, ParameterValue, PortGroupValue, PortValue,
+        CableValue, ComponentValue, ConductorValue, EndValue, ParameterValue, PortGroupValue,
+        PortValue,
     },
     EvalError,
 };
@@ -205,7 +206,11 @@ impl ExposedPart {
         let mut names = self.part.parameters.keys().cloned().collect::<Vec<_>>();
         // A pin a parameter already names is shown by that name.
         let named: Vec<&String> = self.part.parameters.values().flatten().collect();
-        names.extend((self.part.pins.keys()).filter(|pin| !named.contains(pin)).cloned());
+        names.extend(
+            (self.part.pins.keys())
+                .filter(|pin| !named.contains(pin))
+                .cloned(),
+        );
         names
     }
 
@@ -265,7 +270,11 @@ starlark_simple_value!(ExposedModule);
 
 impl ExposedModule {
     fn name(&self) -> &str {
-        self.module.path.rsplit('/').next().unwrap_or(&self.module.path)
+        self.module
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.module.path)
     }
 }
 
@@ -579,12 +588,8 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 lead.get_type()
             )
         };
-        let ports = globals::ports_of(on)?.ok_or_else(|| {
-            anyhow!(
-                "a lead lands on a port, x1.p1; got {}",
-                on.get_type()
-            )
-        })?;
+        let ports = globals::ports_of(on)?
+            .ok_or_else(|| anyhow!("a lead lands on a port, x1.p1; got {}", on.get_type()))?;
         let mut state = store.state.borrow_mut();
         state.build.land_lead(&id, which, &ports)?;
         Ok(NoneType)

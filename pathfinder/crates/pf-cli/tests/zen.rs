@@ -39,7 +39,11 @@ impl Scratch {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let kind = (path.ends_with(".star") && !path.ends_with(".layout.star"))
-            .then(|| text.trim_end().rsplit_once('\n').unwrap_or(("", text.trim_end())))
+            .then(|| {
+                text.trim_end()
+                    .rsplit_once('\n')
+                    .unwrap_or(("", text.trim_end()))
+            })
             .filter(|(_, last)| last.starts_with("Board(") || last.starts_with("System("));
         match kind {
             Some((sheet, last)) => {

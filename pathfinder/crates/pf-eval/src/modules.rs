@@ -123,8 +123,9 @@ impl Reached {
             }
             // What a child assembly exposes, this one exposes again only
             // where its own layout sheet says so.
-            Self::Exposed(exposed) => Self::Component(exposed.part.clone())
-                .exposed(assembly, ports, conductors),
+            Self::Exposed(exposed) => {
+                Self::Component(exposed.part.clone()).exposed(assembly, ports, conductors)
+            }
             Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
             // A cable is reached for the leads it exposes.
             Self::Cable(cable) => (cable.conductors.iter())
@@ -174,7 +175,9 @@ impl Reached {
             Self::Exposed(part) => heap.alloc(part.clone()),
             Self::ExposedModule(module) => heap.alloc(module.clone()),
             Self::Dict(parts) => heap.alloc(starlark::values::dict::AllocDict(
-                parts.iter().map(|(key, part)| (key.as_str(), part.alloc(heap))),
+                parts
+                    .iter()
+                    .map(|(key, part)| (key.as_str(), part.alloc(heap))),
             )),
             Self::List(parts) => heap.alloc(starlark::values::list::AllocList(
                 parts.iter().map(|part| part.alloc(heap)),

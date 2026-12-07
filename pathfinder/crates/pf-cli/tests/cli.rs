@@ -3001,8 +3001,16 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         .unwrap();
     assert_eq!(w1.origin, None);
     assert_eq!(
-        (w1.a.port(), w1.b.port(), w1.attributes["gauge"]["value"].as_f64()),
-        (Some("plant/CAB-EX/F1:2"), Some("plant/CAB-EX/X1.P1:1"), Some(1.5))
+        (
+            w1.a.port(),
+            w1.b.port(),
+            w1.attributes["gauge"]["value"].as_f64()
+        ),
+        (
+            Some("plant/CAB-EX/F1:2"),
+            Some("plant/CAB-EX/X1.P1:1"),
+            Some(1.5)
+        )
     );
     // The policy finishes its net around it and derives the rest, numbered
     // after it: the three where the mains enters land on the strip block the

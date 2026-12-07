@@ -289,7 +289,10 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
     // switch, 45 mm contactor, 5 mm terminal and its 2 mm cover, between
     // the two feeders too.
     assert_eq!(r1[5], "R1.2");
-    assert_eq!(cab.rails["R1"].length, 5.0 + 2.0 + 10.0 + 2.0 * (45.0 + 45.0 + 5.0 + 2.0));
+    assert_eq!(
+        cab.rails["R1"].length,
+        5.0 + 2.0 + 10.0 + 2.0 * (45.0 + 45.0 + 5.0 + 2.0)
+    );
     let panel = (built.derived.findings.iter())
         .find(|f| f.check == "panel")
         .unwrap();

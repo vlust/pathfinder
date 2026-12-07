@@ -417,7 +417,10 @@ fn a_twin_ferrule_is_the_end_of_each_conductor_it_takes() {
     );
     let on = &w1.aspects["terminations"]["a"];
     assert_eq!(on["form"], "twin-ferrule");
-    assert_eq!(on["with"], serde_json::json!(["plant/CAB-1/connection:W2#a"]));
+    assert_eq!(
+        on["with"],
+        serde_json::json!(["plant/CAB-1/connection:W2#a"])
+    );
     // One given a single conductor holds an end that lands nowhere.
     blocks("t = TWIN_05(x1.p)\n\nWire(\"W1\", t, x2.p1, gauge = mm2(0.5))\n").fails(
         "TWIN_05 at X1:1 takes the end of more than one conductor, and only W1 gives it one",
@@ -671,7 +674,8 @@ fn an_assembly_is_one_component_to_the_layout_sheet_above_it() {
 #[test]
 fn an_assembly_is_placed_whole() {
     // The plant may land on X1, and places CAB-1, never X1 itself.
-    let placed = "load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nPanel(Rail(Row(x9, cab)))\n";
+    let placed =
+        "load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nPanel(Rail(Row(x9, cab)))\n";
     nested(placed, "").design();
     nested(
         "load(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\nPanel(Rail(\n    Row(x9, cab.x1)))\n",
@@ -783,7 +787,10 @@ fn a_lead_lands_on_its_own_net_once_and_only_where_it_is_exposed() {
     siblings("", "FERRULE_075(w1)\nFERRULE_075(w1)\nexpose(w1)\n", "")
         .fails("already has a termination", "harness.layout.star:4");
     let error = siblings("", exposed, "").build("plant.star");
-    assert!(error.is_ok(), "a lead nobody lands lands where its net is reached");
+    assert!(
+        error.is_ok(),
+        "a lead nobody lands lands where its net is reached"
+    );
 }
 
 #[test]
@@ -818,7 +825,11 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
         .unwrap();
     assert_eq!(w1.b.port(), Some("plant/CAB-1/M1/Q1:1"));
     // Parts a sheet holds in a dict are reached by key.
-    project("Wire(\"W1\", x9.p2, cab.m1.bank[\"first\"].p1)\n", "expose(m1)\n").design();
+    project(
+        "Wire(\"W1\", x9.p2, cab.m1.bank[\"first\"].p1)\n",
+        "expose(m1)\n",
+    )
+    .design();
     // Q2 is on no io net, so nothing of it is reached; nor is M1 placed.
     project("\nWire(\"W1\", x9.p2, cab.m1.q2.p1)\n", "expose(m1)\n").fails(
         "q2 of M1 of CAB-1 is not reached: CAB-1 exposes M1's bank, q1 only",
