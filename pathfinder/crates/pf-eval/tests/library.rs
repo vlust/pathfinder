@@ -895,6 +895,143 @@ P("P1")
 }
 
 #[test]
+fn switchgear_is_drawn_pole_by_pole_with_every_anchor_on_its_border() {
+    // Each device of a cabinet's power and control circuits: its anchors
+    // are where a wire reaches it, on the drawing's edge, line on the left
+    // and load on the right, and a neutral pole is `aN` and `bN`.
+    let graph = build(
+        r#"
+load("@pf/components.star", "ComponentType")
+load("@pf/symbols.star", "DistributionTerminalBlock", "MotorProtectionSwitch", "Relay", "breaker",
+     "contactor", "electronic_breaker", "residual_current_device", "switch_disconnector")
+def T(name, drawn):
+    return ComponentType("t." + name, pins = list(drawn()["definition"]["anchors"].keys()), symbol = drawn)
+T("B1", breaker(1))("B1")
+T("B1N", breaker(1, neutral = True))("B1N")
+T("B3", breaker(3))("B3")
+T("RCD", residual_current_device(2))("RCD")
+T("Q3", switch_disconnector(3))("Q3")
+T("Q4", switch_disconnector(4))("Q4")
+T("MPS", MotorProtectionSwitch)("MPS")
+T("K", contactor(3, ["no", "nc"]))("K")
+T("KF", Relay)("KF")
+T("ECB", electronic_breaker(4, 3))("ECB")
+T("X", DistributionTerminalBlock)("X")
+"#,
+    );
+    let drawn = |ty: &str, id: &str| graph.types[ty]["symbols"][id].clone();
+    let names = |symbol: &serde_json::Value| {
+        let mut names: Vec<String> = symbol["anchors"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        names.sort();
+        names
+    };
+    for (ty, id, anchors) in [
+        ("t.B1", "pf.breaker.1", vec!["a1", "b1"]),
+        ("t.B1N", "pf.breaker.1n", vec!["a1", "aN", "b1", "bN"]),
+        (
+            "t.B3",
+            "pf.breaker.3",
+            vec!["a1", "a2", "a3", "b1", "b2", "b3"],
+        ),
+        ("t.RCD", "pf.rcd.2", vec!["a1", "aN", "b1", "bN"]),
+        (
+            "t.Q3",
+            "pf.switch-disconnector.3",
+            vec!["a1", "a2", "a3", "b1", "b2", "b3"],
+        ),
+        (
+            "t.Q4",
+            "pf.switch-disconnector.4",
+            vec!["a1", "a2", "a3", "aN", "b1", "b2", "b3", "bN"],
+        ),
+        (
+            "t.MPS",
+            "pf.motor-protection-switch",
+            vec!["a1", "a2", "a3", "b1", "b2", "b3"],
+        ),
+        (
+            "t.K",
+            "pf.contactor.3.no.nc",
+            vec![
+                "A1", "A2", "a1", "a2", "a3", "aux1a", "aux1b", "aux2a", "aux2b", "b1", "b2", "b3",
+            ],
+        ),
+        ("t.KF", "pf.relay.co", vec!["A1", "A2", "com", "nc", "no"]),
+        (
+            "t.ECB",
+            "pf.electronic-breaker.4x3",
+            vec![
+                "out1", "out2", "out3", "out4", "ref", "s1", "s2", "s3", "supply",
+            ],
+        ),
+        (
+            "t.X",
+            "pf.terminal-block.4",
+            vec!["a1", "a2", "b1", "b2", "bridge"],
+        ),
+    ] {
+        let symbol = drawn(ty, id);
+        assert_eq!(names(&symbol), anchors, "{id}");
+        let (width, height) = (
+            symbol["width"].as_f64().unwrap(),
+            symbol["height"].as_f64().unwrap(),
+        );
+        for (anchor, at) in symbol["anchors"].as_object().unwrap() {
+            let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+            assert!(
+                x == 0.0 || x == width || y == 0.0 || y == height,
+                "{id}: anchor {anchor} at ({x}, {y}) is inside the drawing"
+            );
+            // A line side enters at the left and a load side leaves at the right.
+            if anchor.starts_with('a') && anchor != "aux1b" && anchor != "aux2b" {
+                assert_eq!(x, 0.0, "{id}: {anchor}");
+            }
+            if anchor.starts_with('b') && anchor != "bridge" {
+                assert_eq!(x, width, "{id}: {anchor}");
+            }
+        }
+    }
+    // The poles of one device stand one pitch apart, so the poles of the
+    // devices a circuit runs through line up.
+    let q = drawn("t.Q3", "pf.switch-disconnector.3");
+    assert_eq!(
+        q["anchors"]["a2"][1].as_f64().unwrap() - q["anchors"]["a1"][1].as_f64().unwrap(),
+        28.0
+    );
+
+    let load = "load(\"@pf/symbols.star\", \"breaker\", \"contactor\", \"electronic_breaker\", \"residual_current_device\", \"switch_disconnector\")\n";
+    for (source, expected) in [
+        (
+            "breaker(5)",
+            "a breaker takes 1 or 2 or 3 or 4 poles; got 5",
+        ),
+        (
+            "residual_current_device(3)",
+            "a residual current device takes 2 or 4 poles; got 3",
+        ),
+        (
+            "switch_disconnector(2)",
+            "a switch disconnector takes 3 or 4 poles; got 2",
+        ),
+        (
+            "contactor(3, [\"co\"])",
+            "a contactor's aux lists its auxiliary contacts as \"no\" or \"nc\"",
+        ),
+        (
+            "electronic_breaker(0)",
+            "an electronic breaker has 1 or more channels",
+        ),
+    ] {
+        fails(&format!("{load}{source}"), expected);
+    }
+}
+
+#[test]
 fn the_combicon_plug_and_socket_state_the_wire_forms_their_pages_give() {
     // MSTB 2,5/4-ST-5,08 and IC 2,5/4-ST-5,08 give the same connection
     // data: one conductor bare or in a ferrule, two of one size bare or in
