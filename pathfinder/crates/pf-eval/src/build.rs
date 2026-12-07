@@ -534,6 +534,9 @@ pub(crate) enum Exposed {
     Cable(String, Vec<String>),
     /// A module, by its path, and the ports it reaches: those on io nets.
     Within(String, Vec<String>),
+    /// Several parts as one group, `RailUnit(...)`, by the ports they
+    /// reach: those on io nets.
+    Parts(Vec<String>),
 }
 
 /// What an assembly exposes, checked against its io: the rules of
@@ -626,6 +629,21 @@ impl Build {
                             format!(
                                 "{} reaches nothing on an io net of {here}: expose what the outside lands on or mates with",
                                 self.port_name(path)
+                            ),
+                        ));
+                    }
+                    ports.extend(found);
+                }
+                Exposed::Parts(several) => {
+                    let found: Vec<String> = (several.iter())
+                        .filter(|port| on_io(&net_of(port)))
+                        .cloned()
+                        .collect();
+                    if found.is_empty() {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "these parts reach nothing on an io net of {here}: expose what the outside lands on or mates with"
                             ),
                         ));
                     }

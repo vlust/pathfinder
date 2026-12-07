@@ -47,7 +47,10 @@
 //! - a group of ports, `x10.face`: those of the group on an io net;
 //! - a port, `x1.p1`, or a parameter over ports, `x1.p`: those, each of
 //!   which has to be on an io net;
-//! - a conductor, `w1`, or a cable: its free end, or each conductor's.
+//! - a conductor, `w1`, or a cable: its free end, or each conductor's;
+//! - several parts as one group, as `RailUnit(...)` returns its own,
+//!   `expose(RailUnit(t1, t2, t3))`: the ports they have on an io net, a
+//!   spare among them or not.
 //!
 //! Every io net that reaches a port inside needs something exposed on it,
 //! and each item exposed has to expose something: a part, module or group
@@ -99,8 +102,8 @@ use starlark::{
         AstModule,
     },
     values::{
-        none::NoneType, starlark_value, Heap, NoSerialize, ProvidesStaticType,
-        StarlarkPagablePanic, StarlarkValue, Value, ValueLike,
+        list::ListRef, none::NoneType, starlark_value, tuple::TupleRef, Heap, NoSerialize,
+        ProvidesStaticType, StarlarkPagablePanic, StarlarkValue, Value, ValueLike,
     },
 };
 
@@ -548,6 +551,32 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
                 .collect(),
         ));
     }
+    // Several parts as one group, as `RailUnit(...)` returns its own: the
+    // ports they reach on the io nets, a part with none among them or not.
+    let several = ListRef::from_value(value)
+        .map(ListRef::content)
+        .or_else(|| TupleRef::from_value(value).map(TupleRef::content));
+    if let Some(parts) = several {
+        let mut ports = vec![];
+        for part in parts {
+            unreached(*part)?;
+            if let Some(part) = part.downcast_ref::<ComponentValue>() {
+                ports.extend(part.pins.values().map(|p| p.id.clone()));
+            } else if let Some(part) = part.downcast_ref::<ExposedPart>() {
+                ports.extend(part.part.pins.values().map(|p| p.id.clone()));
+            } else if let Some(module) = part.downcast_ref::<crate::modules::ModuleValue>() {
+                ports.extend(ports_within(module));
+            } else if let Some(module) = part.downcast_ref::<ExposedModule>() {
+                ports.extend(ports_within(&module.module));
+            } else {
+                bail!(
+                    "a list given to expose is parts and modules read as one group, RailUnit(...); got {} in it",
+                    part.get_type()
+                )
+            }
+        }
+        return Ok(Exposed::Parts(ports));
+    }
     bail!(
         "expose takes the parts, ports and conductors with a free end that the outside lands on or mates with; got {}",
         value.get_type()
@@ -614,7 +643,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// a plain module, what its own layout sheet exposes of an assembly. A
     /// group of ports, `x10.face`, exposes those of it on an io net. A port,
     /// or a parameter over ports, exposes itself, and has to be on an io
-    /// net. A conductor or a cable exposes its free ends, as leads. A part,
+    /// net. A conductor or a cable exposes its free ends, as leads. A list of
+    /// parts is one group, as `RailUnit(...)` returns its own: the ports they
+    /// have on an io net, whether each part has one or not. A part,
     /// module or group with nothing on an io net exposes nothing, and is an
     /// error at its line; so is a conductor with no free end. Every io net
     /// that reaches a port inside needs something exposed on it. A conductor from
@@ -625,12 +656,14 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// # Arguments
     ///
     /// * `items`: parts, modules, groups of ports, ports, parameters over
-    ///   ports, or conductors and cables with a free end, of this module.
+    ///   ports, conductors and cables with a free end, or lists of parts, of
+    ///   this module.
     ///
     /// Examples:
     ///
     /// ```python
     /// expose(x0_l, x0_n, x0_pe, x2_1.p1, x10.face, w1)
+    /// expose(RailUnit(t1, t2, t3))
     /// ```
     fn expose<'v>(
         #[starlark(args)] items: starlark::values::tuple::UnpackTuple<Value<'v>>,

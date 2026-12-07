@@ -103,6 +103,9 @@ def RailUnit(*parts, **attrs):
     lands on, `expose(...)`. What it does not state, the cabinet's wiring
     policy derives.
 
+    It returns its parts, so a unit whose every part is landed on from
+    outside, a terminal strip, names them once: `expose(RailUnit(...))`.
+
     Args:
       *parts: its components, or rail units inside it, from the left, or
         lists of them.
@@ -114,7 +117,11 @@ def RailUnit(*parts, **attrs):
 
     ```python
     RailUnit(q1, k1, x1)
+    expose(RailUnit(t1, t2, t3))
     ```
+
+    Returns:
+      Its parts, in its order.
     """
     layout_only("RailUnit(...) says how the module is built")
     found = []
@@ -126,6 +133,7 @@ def RailUnit(*parts, **attrs):
     if not found:
         fail("a RailUnit needs at least one part")
     _assembly("rail-unit", attrs | {"parts": found})
+    return found
 
 def Skid(**attrs):
     """This module is built as one skid or stand. No crate builds a skid yet.

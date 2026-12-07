@@ -589,6 +589,32 @@ fn every_io_net_is_exposed_and_everything_exposed_is_on_an_io_net() {
 }
 
 #[test]
+fn a_rail_unit_returns_its_parts_and_they_are_exposed_as_one_group() {
+    // The unit names its parts once: each is exposed by what it has on an
+    // io net, and X3, wholly inside, exposes nothing and is no error. The
+    // field enters at the first of them, X2.
+    let design = exposing("expose(RailUnit(x2, x1, x3))\n").design();
+    let cab = design.instance("plant/CAB-1").unwrap();
+    assert_eq!(
+        cab.aspects["pf.entries"],
+        serde_json::json!({"field": "plant/CAB-1/X2:1"})
+    );
+    assert_eq!(
+        cab.aspects["assembly"]["parts"],
+        serde_json::json!(["plant/CAB-1/X2", "plant/CAB-1/X1", "plant/CAB-1/X3"])
+    );
+    // What is not exposed is still not reached: X1's side on the supply.
+    exposing("expose([x3])\n").fails(
+        "these parts reach nothing on an io net of plant/CAB-1",
+        "cabinet.layout.star:3",
+    );
+    exposing("expose([x2, x1.p1])\n").fails(
+        "a list given to expose is parts and modules read as one group, RailUnit(...); got port in it",
+        "cabinet.layout.star:3",
+    );
+}
+
+#[test]
 fn a_conductor_with_a_free_end_on_an_io_net_is_exposed_by_that_end() {
     // A plant that passes the field as a net, and lands nothing on it.
     let lead = |layout: &str| {
