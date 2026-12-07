@@ -143,7 +143,12 @@ pub(crate) enum To {
 pub(crate) struct Stated {
     pub id: String,
     pub shown: String,
-    pub owner: String,
+    /// The name it was stated under, one per sheet.
+    pub name: String,
+    /// The module whose layout sheet stated it, which is open as long as
+    /// that sheet is. Its connection's owner is another where its net is a
+    /// plain module's below.
+    pub by: String,
     pub domain: String,
     /// The cable it is one conductor of: one whose ends land nowhere is a
     /// spare.
@@ -881,11 +886,21 @@ impl Build {
             check_aspect_name(aspect)?;
         }
         let shown = designator.clone().unwrap_or_else(|| name.clone());
-        let owner = self.current().path.clone();
+        let here = self.current().path.clone();
+        // A connection builds a net of its owner or of an ancestor. A net
+        // of a plain module below, between two of its parts, `m1.q1.t1` to
+        // `m1.k1.l1`, is built in that module, as a conductor the policy
+        // derives on it is; the sheet that states it still names it, once.
+        let owner = (net.as_ref())
+            .and_then(|net| self.design.nets.iter().find(|n| n.id == *net))
+            .map(|net| net.owner.clone())
+            .filter(|owner| *owner != here && pf_ir::within(owner, &here))
+            .unwrap_or_else(|| here.clone());
         let id = format!("{owner}/connection:{name}");
         ensure!(
-            self.connection_ids.insert(id.clone()),
-            "{owner} already has a connection named {name}"
+            self.connection_ids.insert(id.clone())
+                && !(self.stated.iter()).any(|s| s.by == here && s.name == name),
+            "{here} already has a connection named {name}"
         );
         if let Some(net) = &net {
             let on = self.domain_of(net);
@@ -914,7 +929,8 @@ impl Build {
         self.stated.push(Stated {
             id: id.clone(),
             shown: shown.clone(),
-            owner,
+            name,
+            by: here,
             domain,
             cable,
             ends: [None, None],
@@ -1414,7 +1430,7 @@ impl Build {
         self.record_entries();
         let (mine, rest): (Vec<Stated>, Vec<Stated>) = std::mem::take(&mut self.stated)
             .into_iter()
-            .partition(|s| s.owner == here);
+            .partition(|s| s.by == here);
         self.stated = rest;
         for stated in &mine {
             let lands = (stated.ends.iter().flatten()).any(|to| *to != To::Open);

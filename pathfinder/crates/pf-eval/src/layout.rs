@@ -75,7 +75,10 @@
 //! ports; anything else, `cab.k1`, is a value that is the error naming what
 //! the assembly exposes, wherever it is used. A module without a layout
 //! sheet is transparent: `m1.q1` is a part the layout sheet above places
-//! and wires as its own. A schematic still reads nothing off a child.
+//! and wires as its own, a wire between two of the module's own parts too,
+//! `Wire("W21", m1.q1.t1, m1.k1.l1)`: the sheet that states it names it,
+//! and it is built in the module its net is. A schematic still reads
+//! nothing off a child.
 //!
 //! A conductor names the ports its ends land on, which the schematic put on
 //! one net, and nothing it can be given puts a port on a net

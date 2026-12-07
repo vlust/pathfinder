@@ -724,7 +724,7 @@ m1 = Sub(name = "M1", rail = supply)
         ),
         (
             "sub.star",
-            "\"\"\"A plain module.\"\"\"\nload(\"types.star\", \"Block\")\nrail = io(Net)\nq1 = Block(\"Q1\", p = rail)\n",
+            "\"\"\"A plain module.\"\"\"\nload(\"types.star\", \"Block\")\nrail = io(Net)\ninner = Net()\nq1 = Block(\"Q1\", p = rail)\nk1 = Block(\"K1\", p = inner)\nk2 = Block(\"K2\", p = inner)\n",
         ),
     ])
 }
@@ -745,6 +745,30 @@ fn a_plain_module_is_transparent_to_the_layout_sheet_above_it() {
     assert_eq!(
         (w1.a.port(), w1.b.port()),
         (Some("plant/CAB-1/X2:1"), Some("plant/CAB-1/M1/Q1:1"))
+    );
+}
+
+#[test]
+fn a_layout_sheet_states_a_wire_between_two_parts_of_a_plain_module_below_it() {
+    // The net is M1's own, so the wire is built in M1, as one the policy
+    // derives there is; the cabinet's sheet states it and names it.
+    let design = nested("", "Wire(\"W7\", m1.k1.p1, m1.k2.p1)\n").design();
+    let w7 = (design.connections.iter())
+        .find(|c| c.id == "plant/CAB-1/M1/connection:W7")
+        .unwrap();
+    assert_eq!(w7.net, "plant/CAB-1/M1/net:inner");
+    assert_eq!(
+        (w7.a.port(), w7.b.port()),
+        (Some("plant/CAB-1/M1/K1:1"), Some("plant/CAB-1/M1/K2:1"))
+    );
+    // One sheet names a wire once, whichever module builds it.
+    nested(
+        "",
+        "Wire(\"W7\", x2.p1, m1.q1.p1)\nWire(\"W7\", m1.k1.p1, m1.k2.p1)\n",
+    )
+    .fails(
+        "plant/CAB-1 already has a connection named W7",
+        "cabinet.layout.star:5",
     );
 }
 
