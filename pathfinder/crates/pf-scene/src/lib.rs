@@ -85,6 +85,12 @@ pub struct Item {
     /// Where the meshes stand: a 4 by 4 matrix, column-major, from the
     /// meshes' frame into the scene's.
     pub transform: [f64; 16],
+    /// Where the meshes stand in a part's own frame, for a part placed on a
+    /// carrier: on its footprint's origin, unturned, its top up, as a view
+    /// of the part alone shows it. [`Item::transform`] is this, then the
+    /// placing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own: Option<[f64; 16]>,
     /// The instance it is, by path: selecting it selects that instance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance: Option<String>,
@@ -103,6 +109,7 @@ impl Item {
             kind,
             meshes,
             transform: transform::IDENTITY,
+            own: None,
             instance: None,
             node: None,
             layer: None,

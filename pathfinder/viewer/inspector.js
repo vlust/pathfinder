@@ -382,19 +382,51 @@ const PFInspector = (() => {
   // nothing above it moves between selections. Layout draws the face of a
   // part shown now; where the part has more than one face, a stack of chips
   // in the frame's corner chooses among them by their short names, and the
-  // choice changes the drawing and the Pinout table together. A view with
-  // nothing to draw is an empty frame, and its tab is dimmed. 3D is empty
-  // until a part has a model. The reader frames the drawing: the wheel zooms
-  // about the pointer, a drag pans, and Fit shows the whole face again. A
-  // different face opens whole; the same face redrawn keeps its framing.
-  const framing = PFUI.framed($("picture-frame"));
+  // choice changes the drawing and the Pinout table together. A part placed
+  // on a board is drawn as it is placed, its footprint alone, and a board as
+  // it is laid out, each by what draws the board in the main view; each pad
+  // is the pin it is, as a connector's cavity is. 3D draws the part's own
+  // model, or the board's scene, by what draws the main 3D view. A view
+  // with nothing to draw is an empty frame, and its tab is dimmed. The
+  // reader frames the drawing: the wheel zooms about the pointer, a drag
+  // pans (turns, in 3D), and Fit shows the whole of it again. A different
+  // face opens whole; the same face redrawn keeps its framing.
+  const framing = PFUI.framed($("picture-frame"), () => legible());
   const VIEWS = [["layout", "Layout"], ["3d", "3D"]];
-  function picture(ctx, record) {
+  // The zone's 3D canvas: one, kept from one selection to the next, made
+  // the first time a model is shown.
+  let solidView = null;
+  function solidZone() {
+    if (!solidView) {
+      const canvas = el("canvas", undefined, "picture-solid");
+      canvas.id = "picture-solid"; canvas.tabIndex = 0;
+      solidView = PFScene.viewport(canvas);
+    }
+    return solidView;
+  }
+  // A pad's number is drawn only where it can be read at the framing shown,
+  // one smaller left out rather than crowded, and none larger than a
+  // heading, however large its pad: sizes in px on the screen.
+  const READABLE = 8, LARGEST = 13;
+  function legible() {
+    const canvas = $("preview-canvas"), at = canvas?.getScreenCTM?.();
+    if (!at) return;
+    const px = Math.hypot(at.a, at.b);
+    for (const label of canvas.querySelectorAll(".pad-number")) {
+      const size = Number(label.dataset.size);
+      label.setAttribute("font-size", String(Math.min(size, LARGEST / px)));
+      label.classList.toggle("unread", size * px < READABLE);
+    }
+  }
+  function picture(ctx, record, {views = true} = {}) {
     const zone = $("picture"), path = record?.path || null, idx = ctx.snapshotFor("instances", path);
-    const faces = record ? facesOf(idx, record) : null, face = record ? faceOf(idx, record) : null;
-    const available = path ? PF.views(idx, path).filter(view => !view.missing) : [];
+    // What is laid out on a board: the board itself, or a part placed on it.
+    const laid = !path ? null : idx.boards?.has(path) ? {board: idx.boards.get(path), footprint: null} : PFBoard.placed(idx, path);
+    const faces = record && views && !laid ? facesOf(idx, record) : null, face = faces ? faceOf(idx, record) : null;
+    const available = path && views ? PF.views(idx, path).filter(view => !view.missing) : [];
     const chosen = face ? face.view : available[0] || null;
-    const has = {layout: available.length > 0, "3d": false};
+    const solid = path ? PFScene.ownScene(idx, path) : null;
+    const has = {layout: !!laid || available.length > 0, "3d": !!solid};
     const tabs = $("picture-tabs"), frame = $("picture-frame");
     tabs.replaceChildren(...VIEWS.map(([id, label]) => {
       const choice = button(label, () => { viewChoice = id; render(ctx); }, "picture-tab");
@@ -404,9 +436,9 @@ const PFInspector = (() => {
       return choice;
     }));
     frame.replaceChildren();
-    const drawing = viewChoice === "layout" ? chosen : null;
-    zone.classList.toggle("empty", !drawing);
-    $("picture-fit").disabled = !drawing;
+    const drawing = viewChoice === "layout" ? laid || chosen : null, model = viewChoice === "3d" ? solid : null;
+    zone.classList.toggle("empty", !drawing && !model);
+    $("picture-fit").disabled = !drawing && !model;
     if (viewChoice === "layout" && faces) {
       const chips = el("div", undefined, "picture-faces");
       chips.id = "picture-faces"; chips.setAttribute("role", "tablist");
@@ -419,9 +451,28 @@ const PFInspector = (() => {
       }
       frame.appendChild(chips);
     }
+    if (!model) solidView?.hide();
+    if (model) {
+      framing.clear();
+      const solids = solidZone();
+      solids.canvas.setAttribute("aria-label", `3D of ${path}`);
+      frame.appendChild(solids.canvas);
+      if (solids.show(model.scene, {items: model.items, key: path})) solids.draw();
+      else solids.canvas.remove();
+      return;
+    }
     if (!drawing) { framing.clear(); return; }
     const canvas = svg("svg", {id: "preview-canvas", role: "img",
-      preserveAspectRatio: "xMidYMid meet", "aria-label": `${drawing.label} of ${path}`});
+      preserveAspectRatio: "xMidYMid meet", "aria-label": `${laid ? laid.footprint ? "Footprint" : "Layout" : drawing.label} of ${path}`});
+    if (laid) {
+      canvas.dataset.face = laid.footprint ? "footprint" : "board";
+      const box = laid.footprint ? PFBoard.drawPart(canvas, laid.board, laid.footprint, {pad: (element, one) => padControl(ctx, idx, element, one)})
+        : PFBoard.drawBoard(canvas, laid.board, {pad: (element, one) => padControl(ctx, idx, element, one)});
+      frame.appendChild(canvas);
+      frame.style.setProperty("--faces", "0px");
+      framing.show(`${path}|${canvas.dataset.face}`, box);
+      return;
+    }
     canvas.dataset.face = face?.id || drawing.id;
     drawPhysical(ctx, canvas, drawing, path, {domain: face?.domain || null, onPort: port => ctx.followNet(port.net)});
     frame.appendChild(canvas);
@@ -431,8 +482,23 @@ const PFInspector = (() => {
     frame.style.setProperty("--faces", chips ? `${chips.offsetLeft + chips.offsetWidth}px` : "0px");
     framing.show(`${path}|${drawing.id}|${face?.domain || ""}`, [0, 0, drawing.width, drawing.height]);
   }
+  // A pad drawn in the zone is the pin it is, as a connector's cavity is:
+  // it carries its port, is marked while that port is on what is followed,
+  // and pressed it follows its node. A pad that is no port, a mechanical
+  // one, is copper and nothing more.
+  function padControl(ctx, idx, element, one) {
+    const port = one.pad.port ? idx.ports.get(one.pad.port) : null;
+    if (!port) return;
+    const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
+    element.dataset.portId = port.id;
+    element.classList.toggle("highlight", traced === idx && ctx.highlight.ports.has(port.id));
+    if (port.net) {
+      activate(element, event => { event?.stopPropagation(); ctx.followNet(port.net); });
+      element.setAttribute("aria-label", `${capital(PF.words(port.domain).port)} ${port.name}`);
+    }
+  }
   {
-    $("picture-fit").addEventListener("click", () => framing.fit());
+    $("picture-fit").addEventListener("click", () => viewChoice === "3d" ? solidView?.fit() : framing.fit());
     // The view's height: its upper edge is dragged, and the height is kept
     // for every selection after. The tabs keep room over it.
     PFUI.sizeBy($("picture-edge"), {key: "pf-picture-height", property: "--picture-height", axis: "y", sign: -1,
@@ -962,7 +1028,7 @@ const PFInspector = (() => {
     // last call names, is its type: what the workshop builds it as.
     identity({name: localName(path), type: typeLine(record), where: where(record.parent), purpose: PF.identity(record).purpose});
     frameToggle(ctx, record);
-    picture(ctx, null);
+    picture(ctx, record, {views: false});
     partTabs(`instances:${path}`, moduleIo(ctx, idx, record), aboutTab({project: {...projectOf(record), rows: contents(idx, path)},
       attributes: attributeRows(record), part: partOf(idx, record), partTitle: "The sheet"}), findingsTab(ctx, path), true,
       channelsTab(ctx, idx, record));
@@ -1113,9 +1179,12 @@ const PFInspector = (() => {
     for (const one of document.querySelectorAll("#tab-panel .sig[data-signal]"))
       one.classList.toggle("on", ctx.highlight.kind === "signals" && ctx.highlight.followed === one.dataset.signal);
     const traced = ctx.highlight.snapshot === "previous" ? ctx.old : ctx.current;
-    for (const region of document.querySelectorAll("#picture .pin-region[data-port-id]"))
+    for (const region of document.querySelectorAll("#picture :is(.pin-region,.pad)[data-port-id]"))
       region.classList.toggle("highlight", ctx.highlight.ports.has(region.dataset.portId) && !!traced);
   }
-  return {render, drawPhysical, refreshHighlight, kindOf, facesOf, traceTable};
+  // Where an instance's model stands on the screen in the view's 3D, as the
+  // main view's `PFScene.locate` says it for its own: what a test turns.
+  const locateSolid = instance => solidView?.locate(item => item.instance === instance) || null;
+  return {render, drawPhysical, refreshHighlight, kindOf, facesOf, traceTable, locateSolid};
 })();
 if (typeof module !== "undefined") module.exports = PFInspector;

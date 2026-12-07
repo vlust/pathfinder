@@ -166,11 +166,12 @@ const PFUI = (() => {
   // the whole drawing again. Zoomed all the way out the drawing is whole;
   // zoomed in, a fortieth of it fills the window. `show` frames the drawing
   // just put in the window: whole when it is a different drawing, as it was
-  // framed when `key` says it is the same one redrawn.
-  function framed(frame) {
+  // framed when `key` says it is the same one redrawn. `changed` is told
+  // each time the framing changes.
+  function framed(frame, changed = () => {}) {
     let key = null, box = null, whole = null;
     const canvas = () => frame.querySelector("svg");
-    const to = next => { box = next; canvas()?.setAttribute("viewBox", next.join(" ")); };
+    const to = next => { box = next; canvas()?.setAttribute("viewBox", next.join(" ")); changed(); };
     // The point of the drawing under a point of the screen.
     const under = (svg, x, y) => {
       const point = svg.createSVGPoint(); point.x = x; point.y = y;

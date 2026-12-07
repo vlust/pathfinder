@@ -327,6 +327,102 @@ const PFBoard = (() => {
     return padPath({shape: "oval", at: drill.at, size: [w, h], rotation});
   }
 
+  // The board as it is laid out, in mm, into `mm`: the body, the copper of
+  // the shown layers from the farthest to the nearest, the vias and every
+  // hole, the parts' own drawings on the side being read, and the edge. The
+  // main view draws a whole board with it, and the sidebar a board or one
+  // part, so a pad looks the same wherever it is. `lit(node, port)` says
+  // what is on the trace; `pad(element, one)` makes a pad more than copper
+  // where it is drawn to be pressed. `lettering` false leaves the silkscreen's
+  // text out.
+  function paint(mm, model, {side, shown, lit = () => false, pad = null, lettering = true}) {
+    const {svg} = PFUI, board = model.board;
+    // The body: the outline with its holes, on the paper.
+    const outline = board.outline.map(one => ring(one.points)).join("");
+    if (outline) mm.appendChild(svg("path", {d: outline, class: "board-body", "fill-rule": "evenodd"}));
+
+    // Copper, the farthest layer first.
+    const order = stack(board, side).filter(layer => shown.has(layer));
+    const nearest = order.at(-1);
+    for (const layer of order) {
+      const {role, inner} = copperRole(board, layer);
+      const group = svg("g", {class: `board-cu ${role} ${role === "inner" ? `inner-${inner % 2}` : ""} ${layer === nearest ? "near" : "far"}`,
+        "data-layer": layer});
+      // Zones under the tracks, quiet, one path per node.
+      for (const one of model.fills.filter(fill => fill.layer === layer))
+        group.appendChild(svg("path", {d: ring(one.points), class: `fill ${lit(one.node) ? "on-trace" : ""}`,
+          "fill-rule": "evenodd", ...(one.node ? {"data-node": one.node} : {})}));
+      // Tracks: one path per node and width.
+      const runs = new Map();
+      for (const one of model.tracks.filter(track => track.track.layer === layer)) {
+        const key = `${one.node || ""}|${one.track.width}`;
+        if (!runs.has(key)) runs.set(key, {node: one.node, width: one.track.width, d: []});
+        runs.get(key).d.push(`M${one.points.map(pt).join("L")}`);
+      }
+      for (const run of runs.values())
+        group.appendChild(svg("path", {d: run.d.join(""), "stroke-width": run.width, class: `track ${lit(run.node) ? "on-trace" : ""}`,
+          ...(run.node ? {"data-node": run.node} : {})}));
+      // A pad is drawn on the nearest shown layer it is on, once.
+      for (const one of model.pads) {
+        const on = one.copper.filter(name => shown.has(name)).sort((a, b) => depth(board, side, a) - depth(board, side, b))[0];
+        if (on !== layer) continue;
+        const element = svg("path", {d: padPath(one.pad), class: `pad ${lit(one.node, one.pad.port) ? "on-trace" : ""}`,
+          ...(one.pad.port ? {"data-port": one.pad.port} : {}), ...(one.node ? {"data-node": one.node} : {})});
+        pad?.(element, one);
+        group.appendChild(element);
+      }
+      mm.appendChild(group);
+    }
+    // Vias over the copper, each where one of its layers is shown, and every
+    // hole through the board, which shows the paper.
+    const vias = svg("g", {class: "board-vias"});
+    for (const one of model.vias) {
+      if (!one.copper.some(layer => shown.has(layer))) continue;
+      vias.appendChild(svg("circle", {cx: one.via.at[0], cy: one.via.at[1], r: one.via.diameter / 2,
+        class: `via ${lit(one.node) ? "on-trace" : ""}`, ...(one.node ? {"data-node": one.node} : {})}));
+    }
+    const holes = [...model.vias.map(one => pathOf({shape: "circle", centre: one.via.at, radius: one.via.drill / 2})),
+      ...model.pads.filter(one => one.pad.drill).map(one => holePath(one.pad.drill, one.pad.rotation))];
+    if (holes.length) vias.appendChild(svg("path", {d: holes.join(""), class: "board-hole"}));
+    mm.appendChild(vias);
+
+    // The parts' own drawings, on the side being read.
+    const drawings = [["silkscreen", "board-silk"], ["fabrication", "board-fab"], ["courtyard", "board-courtyard"]];
+    for (const [kind, className] of drawings) {
+      const layer = layerOf(board, kind, side);
+      if (!shown.has(kind) || !layer) continue;
+      const group = svg("g", {class: className, "data-layer": layer});
+      const strokes = [], fills = [];
+      const own = board.footprints.flatMap(footprint => footprint.graphics.filter(one => one.layer === layer));
+      const all = [...board.graphics.filter(one => one.layer === layer), ...own];
+      // A footprint's text is kept upright, as KiCad prints it.
+      const upright = new Set(own);
+      for (const one of all) {
+        // Text on the fabrication drawing is KiCad's reference, which the
+        // part names say better; silkscreen text is what is printed.
+        if (one.shape === "text") {
+          if (kind === "silkscreen" && lettering) group.appendChild(text(svg, upright.has(one) ? readable(one) : one));
+          continue;
+        }
+        (one.fill ? fills : strokes).push(one);
+      }
+      // Silkscreen is drawn as wide as it is printed; a drawing's lines are
+      // hairlines, as on a sheet.
+      const widths = new Map();
+      for (const one of strokes) {
+        const width = kind === "silkscreen" ? one.width : 0;
+        if (!widths.has(width)) widths.set(width, []);
+        widths.get(width).push(pathOf(one));
+      }
+      for (const [width, d] of widths)
+        group.appendChild(svg("path", {d: d.join(""), class: width ? "stroke" : "stroke hairline", ...(width ? {"stroke-width": width} : {})}));
+      if (fills.length) group.appendChild(svg("path", {d: fills.map(pathOf).join(""), class: "solid"}));
+      mm.appendChild(group);
+    }
+    // The edge, a hairline over everything on the board.
+    if (outline) mm.appendChild(svg("path", {d: outline, class: "board-edge"}));
+  }
+
   // How the reader is looking at each board: which side, and which layers.
   // It is the reader's and is kept nowhere: a reload shows the defaults.
   const views = new Map();
@@ -359,93 +455,13 @@ const PFBoard = (() => {
     const place = ([x, y]) => [frame[0] * x + frame[4], frame[3] * y + frame[5]];
     const idx = ctx.merged;
     const traced = PF.followedNodes(idx, ctx.highlight), tracedPorts = ctx.highlight.ports;
-    const lit = node => node && traced.has(node);
     const marked = selectedParts(board, ctx.selected, idx);
     const selectedPort = ctx.selected.kind === "ports" ? ctx.selected.id : null;
 
     const sheet = svg("g", {class: `board-sheet ${back ? "from-back" : ""}`, "data-board": board.assembly});
     const mm = svg("g", {id: "board-mm", transform: `matrix(${frame.join(" ")})`});
     sheet.appendChild(mm);
-    // The body: the outline with its holes, on the paper.
-    const outline = board.outline.map(one => ring(one.points)).join("");
-    if (outline) mm.appendChild(svg("path", {d: outline, class: "board-body", "fill-rule": "evenodd"}));
-
-    // Copper, the farthest layer first.
-    const order = stack(board, side).filter(layer => shown.has(layer));
-    const nearest = order.at(-1);
-    for (const layer of order) {
-      const {role, inner} = copperRole(board, layer);
-      const group = svg("g", {class: `board-cu ${role} ${role === "inner" ? `inner-${inner % 2}` : ""} ${layer === nearest ? "near" : "far"}`,
-        "data-layer": layer});
-      // Zones under the tracks, quiet, one path per node.
-      for (const one of model.fills.filter(fill => fill.layer === layer))
-        group.appendChild(svg("path", {d: ring(one.points), class: `fill ${lit(one.node) ? "on-trace" : ""}`,
-          "fill-rule": "evenodd", ...(one.node ? {"data-node": one.node} : {})}));
-      // Tracks: one path per node and width.
-      const runs = new Map();
-      for (const one of model.tracks.filter(track => track.track.layer === layer)) {
-        const key = `${one.node || ""}|${one.track.width}`;
-        if (!runs.has(key)) runs.set(key, {node: one.node, width: one.track.width, d: []});
-        runs.get(key).d.push(`M${one.points.map(pt).join("L")}`);
-      }
-      for (const run of runs.values())
-        group.appendChild(svg("path", {d: run.d.join(""), "stroke-width": run.width, class: `track ${lit(run.node) ? "on-trace" : ""}`,
-          ...(run.node ? {"data-node": run.node} : {})}));
-      // A pad is drawn on the nearest shown layer it is on, once.
-      for (const one of model.pads) {
-        const on = one.copper.filter(name => shown.has(name)).sort((a, b) => depth(board, side, a) - depth(board, side, b))[0];
-        if (on !== layer) continue;
-        const traceIt = lit(one.node) || tracedPorts.has(one.pad.port);
-        group.appendChild(svg("path", {d: padPath(one.pad), class: `pad ${traceIt ? "on-trace" : ""}`,
-          ...(one.pad.port ? {"data-port": one.pad.port} : {}), ...(one.node ? {"data-node": one.node} : {})}));
-      }
-      mm.appendChild(group);
-    }
-    // Vias over the copper, each where one of its layers is shown, and every
-    // hole through the board, which shows the paper.
-    const vias = svg("g", {class: "board-vias"});
-    for (const one of model.vias) {
-      if (!one.copper.some(layer => shown.has(layer))) continue;
-      vias.appendChild(svg("circle", {cx: one.via.at[0], cy: one.via.at[1], r: one.via.diameter / 2,
-        class: `via ${lit(one.node) ? "on-trace" : ""}`, ...(one.node ? {"data-node": one.node} : {})}));
-    }
-    const holes = [...model.vias.map(one => pathOf({shape: "circle", centre: one.via.at, radius: one.via.drill / 2})),
-      ...model.pads.filter(one => one.pad.drill).map(one => holePath(one.pad.drill, one.pad.rotation))];
-    if (holes.length) vias.appendChild(svg("path", {d: holes.join(""), class: "board-hole"}));
-    mm.appendChild(vias);
-
-    // The parts' own drawings, on the side being read.
-    const drawings = [["silkscreen", "board-silk"], ["fabrication", "board-fab"], ["courtyard", "board-courtyard"]];
-    for (const [kind, className] of drawings) {
-      const layer = layerOf(board, kind, side);
-      if (!shown.has(kind) || !layer) continue;
-      const group = svg("g", {class: className, "data-layer": layer});
-      const strokes = [], fills = [];
-      const own = board.footprints.flatMap(footprint => footprint.graphics.filter(one => one.layer === layer));
-      const all = [...board.graphics.filter(one => one.layer === layer), ...own];
-      // A footprint's text is kept upright, as KiCad prints it.
-      const upright = new Set(own);
-      for (const one of all) {
-        // Text on the fabrication drawing is KiCad's reference, which the
-        // part names say better; silkscreen text is what is printed.
-        if (one.shape === "text") { if (kind === "silkscreen") group.appendChild(text(svg, upright.has(one) ? readable(one) : one)); continue; }
-        (one.fill ? fills : strokes).push(one);
-      }
-      // Silkscreen is drawn as wide as it is printed; a drawing's lines are
-      // hairlines, as on a sheet.
-      const widths = new Map();
-      for (const one of strokes) {
-        const width = kind === "silkscreen" ? one.width : 0;
-        if (!widths.has(width)) widths.set(width, []);
-        widths.get(width).push(pathOf(one));
-      }
-      for (const [width, d] of widths)
-        group.appendChild(svg("path", {d: d.join(""), class: width ? "stroke" : "stroke hairline", ...(width ? {"stroke-width": width} : {})}));
-      if (fills.length) group.appendChild(svg("path", {d: fills.map(pathOf).join(""), class: "solid"}));
-      mm.appendChild(group);
-    }
-    // The edge, a hairline over everything on the board.
-    if (outline) mm.appendChild(svg("path", {d: outline, class: "board-edge"}));
+    paint(mm, model, {side, shown, lit: (node, port) => !!(node && traced.has(node)) || tracedPorts.has(port)});
     // What copper has yet to join: a dashed line between the two pads, in
     // the ink of what needs a look.
     if (shown.has("ratsnest") && board.ratsnest?.length)
@@ -681,7 +697,99 @@ const PFBoard = (() => {
     canvas.addEventListener("pointerleave", () => { pending = null; hideTip(); document.getElementById("board-hover")?.replaceChildren(); });
   }
 
+  // --- Alone, in the sidebar: a board, or one part of it ------------------
+
+  // The board a part is placed on, and its footprint there.
+  function placed(idx, path) {
+    for (const board of idx.boards?.values() || []) {
+      const footprint = board.footprints.find(one => one.instance === path);
+      if (footprint) return {board, footprint};
+    }
+    return null;
+  }
+  // From the board's frame into a part's own, as an SVG matrix: its origin
+  // at the part's, unturned, and seen from the side it is on, so a part on
+  // the back is mirrored as the board turned over is.
+  function ownFrame(footprint) {
+    const a = footprint.rotation * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), [x, y] = footprint.at;
+    const m = footprint.side === "back" ? -1 : 1;
+    return [m * c, s, -m * s, c, m * (-c * x + s * y), -s * x - c * y];
+  }
+  const apply = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  // A part alone is a board of its footprint and nothing else, so it is
+  // drawn by what draws a board.
+  const parts = new WeakMap();
+  function partModel(board, footprint) {
+    if (!parts.has(footprint)) parts.set(footprint, prepare({...board, footprints: [footprint], graphics: [], outline: [],
+      tracks: [], vias: [], zones: []}));
+    return parts.get(footprint);
+  }
+  const DRAWINGS = ["silkscreen", "fabrication", "courtyard"];
+  // Each pad's number, in the drawing's frame: in the middle of its copper,
+  // along its longer side and as large as the pad leaves room for, its
+  // digits as tall as the pad is wide. Each keeps that size in mm, so a view
+  // can leave out those too small to read and hold the large ones down.
+  function numbers(model, toFrame) {
+    const {svg} = PFUI;
+    const group = svg("g", {class: "pad-numbers"}), said = new Set();
+    // A pad stacked on another of its number, a mounting hole's copper on
+    // each side, is numbered once, in the hole where there is one.
+    for (const one of [...model.pads].sort((a, b) => (b.pad.drill ? 1 : 0) - (a.pad.drill ? 1 : 0))) {
+      const number = String(one.pad.number ?? "");
+      const at = `${number}|${toFrame(one.pad.at).map(n).join(",")}`;
+      if (!number || said.has(at)) continue;
+      said.add(at);
+      // A drilled pad's number is in its hole, which shows the paper.
+      const drill = one.pad.drill;
+      const [x0, y0, x1, y1] = drill ? boxOf(padCorners({at: drill.at, size: drill.size, rotation: one.pad.rotation}).map(toFrame))
+        : boxOf(padCorners(one.pad).map(toFrame));
+      const w = x1 - x0, h = y1 - y0, upright = !drill && h > w * 1.15;
+      const along = upright ? h : w, across = upright ? w : h;
+      const size = drill ? Math.min(w, h) * .9 / Math.max(1, .6 * number.length + .2)
+        : Math.min(across / .8, along * .85 / (.6 * number.length));
+      const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+      const label = svg("text", {x: n(x), y: n(y), "font-size": n(size), class: `pad-number ${drill ? "in-hole" : ""}`,
+        ...(upright ? {transform: `rotate(-90 ${n(x)} ${n(y)})`} : {})}, number);
+      label.dataset.size = n(size);
+      if (one.pad.port) label.dataset.port = one.pad.port;
+      group.appendChild(label);
+    }
+    return group;
+  }
+  // What a drawing takes up, in its frame: its copper and its lines.
+  function extent(model, layers, toFrame) {
+    const graphics = [...model.board.graphics, ...model.board.footprints.flatMap(one => one.graphics)].filter(one => layers.has(one.layer));
+    const points = [...model.pads.flatMap(one => padCorners(one.pad)), ...model.tracks.flatMap(one => one.points),
+      ...model.board.outline.flatMap(one => one.points),
+      ...graphics.filter(one => one.shape !== "text").flatMap(shapePoints)].map(toFrame);
+    const [x0, y0, x1, y1] = points.length ? boxOf(points) : [-1, -1, 1, 1];
+    return [x0, y0, Math.max(x1 - x0, .1), Math.max(y1 - y0, .1)];
+  }
+  // One part, into `root` in mm: its footprint unturned and seen from its
+  // side, its pads numbered, and its silkscreen, fabrication drawing and
+  // courtyard. The silkscreen's text is left out: on a part it is the
+  // reference KiCad renumbered, which is not the part's name. Returns the
+  // box it takes up, to fit.
+  function drawPart(root, board, footprint, {pad = null} = {}) {
+    const {svg} = PFUI, model = partModel(board, footprint), frame = ownFrame(footprint);
+    const group = svg("g", {class: "board-sheet", transform: `matrix(${frame.map(n).join(" ")})`});
+    paint(group, model, {side: footprint.side, shown: new Set([...board.copper, ...DRAWINGS]), pad, lettering: false});
+    root.append(group, numbers(model, point => apply(frame, point)));
+    return extent(model, new Set(DRAWINGS.map(kind => layerOf(board, kind, footprint.side))), point => apply(frame, point));
+  }
+  // A whole board, into `root` in mm, as the main view shows it now: from
+  // the side and with the layers the reader chose there.
+  function drawBoard(root, board, {pad = null} = {}) {
+    const {svg} = PFUI, model = modelOf(board), view = viewOf(board);
+    const [x0, , x1] = model.extent, frame = view.side === "back" ? [-1, 0, 0, 1, x0 + x1, 0] : [1, 0, 0, 1, 0, 0];
+    const group = svg("g", {class: "board-sheet", transform: `matrix(${frame.map(n).join(" ")})`});
+    paint(group, model, {side: view.side, shown: view.shown, pad});
+    root.append(group, numbers(model, point => apply(frame, point)));
+    const [a, b, c, d] = model.extent;
+    return [a, b, c - a, d - b];
+  }
+
   return {render, prepare, hit, switches, defaults, partName, copperRole, stack, selectedParts,
-    describe, readable, arcPoints, onPad, padToBoard, inside, SCALE};
+    describe, readable, arcPoints, onPad, padToBoard, inside, placed, ownFrame, drawPart, drawBoard, SCALE};
 })();
 if (typeof module !== "undefined") module.exports = PFBoard;

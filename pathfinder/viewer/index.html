@@ -915,6 +915,21 @@
     .board-hover-shape.track { stroke-opacity:.5; vector-effect:none; stroke-linecap:round; }
     .board-hover-shape.part { stroke-dasharray:4 3; stroke-width:1; }
     .board-caption { fill:var(--ink); font-family:var(--mono); font-weight:500; letter-spacing:.06em; text-transform:uppercase; }
+    /* The sidebar's view of a board, or of one part of it alone: drawn as
+       the main view draws the board, each pad the pin it is, pressed and
+       marked as a connector's cavity is, its number on its copper where it
+       can be read. */
+    #picture .board-body { fill:var(--board); }
+    #picture .board-edge { fill:none; stroke:var(--frame); stroke-width:1; vector-effect:non-scaling-stroke; }
+    #picture .board-cu .pad[data-port-id] { cursor:pointer; outline:none; }
+    #picture .board-cu .pad[data-port-id]:is(:hover,:focus-visible) { stroke:var(--ink-strong); stroke-width:2; vector-effect:non-scaling-stroke; }
+    #picture .board-cu .pad.highlight { fill:var(--run); }
+    .pad-number { fill:var(--paper); font-family:var(--mono); font-weight:600; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+    .pad-number.in-hole { fill:var(--ink); }
+    .pad-number.unread { display:none; }
+    #picture-solid { position:absolute; inset:0; width:100%; height:100%; display:block; background:var(--paper); outline:none; touch-action:none; cursor:grab; }
+    #picture-solid:active { cursor:grabbing; }
+    #picture-solid:focus-visible { box-shadow:inset 0 0 0 2px var(--run); }
     /* The 3D view fills the drawing; its ground is the page's. */
     #scene { flex:1; min-height:0; width:100%; display:block; background:var(--paper); touch-action:none; cursor:grab; outline:none; }
     #scene:active { cursor:grabbing; }

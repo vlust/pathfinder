@@ -4981,6 +4981,263 @@ test('3D is offered only where the build made a scene, and the toolbar moves its
   assert.deepEqual(errors,[]);await page.close();
 });
 
+// The sidebar's view of a part on a board: its footprint alone and its
+// model alone, drawn by what draws the main view's board and its 3D.
+const zoneTabs=page=>page.locator('#picture-tabs .picture-tab').evaluateAll(tabs=>tabs.map(tab=>
+  [tab.dataset.view,tab.classList.contains('nil'),tab.getAttribute('aria-selected')]));
+// What the frame holds: its drawing's boxes, each pad's port and number,
+// and whatever text is in it that is not a pad's number.
+const zoneDrawing=page=>page.evaluate(()=>{
+  const frame=document.getElementById('picture-frame'), canvas=document.getElementById('preview-canvas');
+  const box=node=>{const r=node.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
+  return {frame:box(frame), svg:canvas&&box(canvas), sheet:canvas&&box(canvas.querySelector('.board-sheet')),
+    face:canvas?.dataset.face||null, solid:frame.querySelectorAll('canvas').length,
+    pads:[...frame.querySelectorAll('.pad')].map(pad=>({port:pad.dataset.portId||null,lit:pad.classList.contains('highlight'),
+      control:pad.getAttribute('role')==='button',layer:pad.closest('.board-cu').dataset.layer,...box(pad)})),
+    // A number's type size is its size on the screen, in px.
+    numbers:[...frame.querySelectorAll('.pad-number:not(.unread)')].map(label=>({number:label.textContent,port:label.dataset.port||null,
+      px:Number(label.getAttribute('font-size'))*Math.hypot(label.getScreenCTM().a,label.getScreenCTM().b),...box(label)})),
+    hidden:frame.querySelectorAll('.pad-number.unread').length,
+    drawings:Object.fromEntries(['board-silk','board-fab','board-courtyard'].map(kind=>[kind,
+      [...frame.querySelectorAll(`.${kind}`)].map(group=>group.dataset.layer+':'+group.querySelectorAll('path').length).join()])),
+    text:[...frame.querySelectorAll('text:not(.pad-number)')].map(one=>one.textContent)};
+});
+
+test('a part on a board is drawn in the view as its footprint alone: each pad the pin it is, numbered, with its drawings, fitted',async()=>{
+  const {page,errors}=await open('methalox');
+  const board=JSON.parse(readFileSync(artifact('methalox','design.json'),'utf8')).derived.boards.find(one=>one.assembly===FC);
+  const footprint=path=>board.footprints.find(one=>one.instance===path);
+  await pick(page,`${FC}/U2`);
+  assert.deepEqual(await zoneTabs(page),[['layout',false,'true'],['3d',false,'false']]);
+  const u2=await zoneDrawing(page);
+  assert.equal(u2.face,'footprint');
+  assert.equal(await page.locator('#preview-canvas').getAttribute('aria-label'),`Footprint of ${FC}/U2`);
+  // Each of its 32 pads is drawn on the front copper, carries the port it
+  // is, and is pressed as a cavity is; each is numbered, the number on the
+  // pad of its port.
+  const pads=footprint(`${FC}/U2`).pads;
+  assert.equal(pads.length,32);
+  assert.deepEqual(u2.pads.map(one=>one.port).sort(),pads.map(one=>one.port).sort());
+  assert(u2.pads.every(one=>one.control&&one.layer==='F.Cu'&&!one.lit));
+  assert.equal(u2.hidden,0,'at 360 px every number of a 0.8 mm pitch is read');
+  assert.deepEqual(u2.numbers.map(one=>[one.number,one.port]).sort((a,b)=>a[0]-b[0]),
+    pads.map(one=>[one.number,one.port]).sort((a,b)=>a[0]-b[0]));
+  for (const label of u2.numbers) {
+    const pad=u2.pads.find(one=>one.port===label.port);
+    const [x,y]=[(label.left+label.right)/2,(label.top+label.bottom)/2];
+    assert(x>pad.left&&x<pad.right&&y>pad.top&&y<pad.bottom,`${label.number} is on its pad`);
+    assert(label.px>=8,`${label.number} is ${label.px} px`);
+    // Its digits fit inside its pad, along the pad's longer side, and pads
+    // never overlap, so neither do numbers. (A text's box is its line's,
+    // taller than its digits, so boxes are no measure of that.)
+    const across=Math.min(pad.width,pad.height), along=Math.max(pad.width,pad.height);
+    assert(.73*label.px<=across+1&&.6*label.number.length*label.px<=along+1,`${label.number} fits its pad`);
+  }
+  // Its silkscreen, fabrication drawing and courtyard, on its side; the
+  // silkscreen's text is KiCad's reference, which is not its name, and is
+  // left out.
+  assert.deepEqual(Object.keys(u2.drawings).map(kind=>u2.drawings[kind].split(':')[0]),['F.SilkS','F.Fab','F.CrtYd']);
+  assert(Object.values(u2.drawings).every(one=>Number(one.split(':')[1])>0),JSON.stringify(u2.drawings));
+  assert.deepEqual(u2.text,[]);
+  // Fitted with the zone's margin: the drawing fills the frame's height
+  // less its margins, and keeps 16 px clear of every edge.
+  const margins=[u2.sheet.left-u2.frame.left,u2.sheet.top-u2.frame.top,u2.frame.right-u2.sheet.right,u2.frame.bottom-u2.sheet.bottom];
+  assert(margins.every(one=>one>=15.5),`margins ${margins}`);
+  assert(Math.abs(u2.sheet.height-(u2.frame.height-32))<2||Math.abs(u2.sheet.width-(u2.frame.width-32))<2,'it fills the frame');
+  // The view is the part's own: C7 stands turned a quarter on the board,
+  // and alone its pads lie side by side, as its footprint is drawn.
+  assert.equal(footprint(`${FC}/C7`).rotation,90);
+  await pick(page,`${FC}/C7`);
+  const [a,b]=(await zoneDrawing(page)).pads.map(one=>[(one.left+one.right)/2,(one.top+one.bottom)/2]);
+  assert(Math.abs(a[1]-b[1])<1&&Math.abs(a[0]-b[0])>20,`pads at ${a} and ${b}`);
+  // A large pad's number is held to a heading's size, and a drilled pad's
+  // is in its hole: a connector's.
+  await pick(page,`${FC}/LOX-P/U1`);
+  const u1=await zoneDrawing(page);
+  assert.deepEqual(u1.numbers.map(one=>one.number),['1','2','2','3']);
+  assert(u1.numbers.every(one=>Math.abs(one.px-13)<.01),u1.numbers.map(one=>one.px).join());
+  await pick(page,`${FC}/J1`);
+  assert.deepEqual((await zoneDrawing(page)).numbers.map(one=>one.number),['1','2','3','4','5','6','7']);
+  assert.equal(await page.locator('#preview-canvas .pad-number.in-hole').count(),7);
+  // A mounting hole is one pad on each side and one through: it is
+  // numbered once.
+  await pick(page,`${FC}/H2`);
+  assert.deepEqual((await zoneDrawing(page)).numbers.map(one=>one.number),['1']);
+  // The light theme: pads keep the copper's ink and their numbers read on it.
+  await theme(page,'light');
+  await pick(page,`${FC}/U2`);
+  const inks=await page.locator('#preview-canvas .pad').first().evaluate(pad=>[getComputedStyle(pad).fill,
+    getComputedStyle(document.querySelector('#preview-canvas .pad-number')).fill,getComputedStyle(document.getElementById('picture-frame')).backgroundColor]);
+  assert.notEqual(inks[0],inks[1]);assert.equal(inks[1],inks[2],'a number is in the paper\'s ink');
+  await theme(page,'dark');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('a part on the back of a board is drawn alone as seen from its own side',async()=>{
+  const {page,errors}=await open('board');
+  await pick(page,'plant/N1/S1/C1');
+  const c1=await zoneDrawing(page);
+  assert.equal(c1.face,'footprint');
+  assert(c1.pads.every(one=>one.layer==='B.Cu'));
+  assert.deepEqual(Object.values(c1.drawings).map(one=>one.split(':')[0]),['B.SilkS','B.Fab','B.CrtYd']);
+  // Seen from the back it is mirrored, as the board turned over is: pad 1
+  // is on the right.
+  const at=port=>c1.pads.find(one=>one.port===port);
+  assert(at('plant/N1/S1/C1:1').left>at('plant/N1/S1/C1:2').right);
+  // On the front, an 0603 reads the other way.
+  await pick(page,'plant/N1/R1');
+  const r1=await zoneDrawing(page), on=port=>r1.pads.find(one=>one.port===port);
+  assert(on('plant/N1/R1:1').right<on('plant/N1/R1:2').left);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('pressing a pad in the view follows its node and marks its row, and a followed signal lights the pads that carry it',async()=>{
+  const {page,errors}=await open('methalox');
+  const design=JSON.parse(readFileSync(artifact('methalox','design.json'),'utf8'));
+  const port=`${FC}/LOX-P/U1:3`, net=design.ports.find(one=>one.id===port).net;
+  await pick(page,`${FC}/LOX-P/U1`);
+  await page.locator(`#picture .pad[data-port-id="${port}"]`).click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-followed'),net);
+  // The pad is marked, and so is its row in the Pinout, and nothing else.
+  assert.deepEqual((await zoneDrawing(page)).pads.filter(one=>one.lit).map(one=>one.port),[port]);
+  assert.deepEqual(await page.locator('#tab-panel tr.highlight').evaluateAll(rows=>rows.map(row=>row.dataset.portId)),[port]);
+  // The sidebar still shows the part.
+  assert.equal((await sidebar(page)).name,'U1');
+  // From the keyboard too.
+  await page.locator(`#picture .pad[data-port-id="${FC}/LOX-P/U1:2"]`).first().focus();await page.keyboard.press('Enter');await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-followed'),design.ports.find(one=>one.id===`${FC}/LOX-P/U1:2`).net);
+  assert.deepEqual([...new Set((await zoneDrawing(page)).pads.filter(one=>one.lit).map(one=>one.port))],[`${FC}/LOX-P/U1:2`]);
+  // A signal followed lights, on each part it reaches, the pads that carry
+  // it: PT-101's loop is carried through LOX-P.
+  const SIGNAL='plant/VEHICLE/PT-101#loop';
+  const carries=part=>Object.entries(design.derived.carried).filter(([id,one])=>one.signal===SIGNAL&&id.startsWith(part+':')).map(([id])=>id).sort();
+  await pick(page,`${FC}/LOX-P/R1`);
+  await page.locator(`#tab-panel tr[data-port-id="${FC}/LOX-P/R1:2"] .sig`).first().click();await ready(page);
+  await page.locator('#trace-close').click();
+  assert.equal(await page.locator('#canvas').getAttribute('data-followed'),SIGNAL);
+  for (const part of [`${FC}/LOX-P/U1`,`${FC}/LOX-P/R1`,`${FC}/LOX-P/R2`]) {
+    await pick(page,part);
+    assert(carries(part).length>0,part);
+    assert.deepEqual((await zoneDrawing(page)).pads.filter(one=>one.lit).map(one=>one.port).sort(),carries(part),part);
+  }
+  // Stop clears them.
+  await page.locator('#stop').click();await ready(page);
+  assert.equal(await page.locator('#picture .pad.highlight').count(),0);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the view draws a part\'s own model in 3D, turned and zoomed as the 3D view is, and the choice of 3D carries from part to part',async()=>{
+  const {page,errors}=await open('methalox');
+  const scene=JSON.parse(readFileSync(artifact('methalox','design.json'),'utf8')).derived.scenes.find(one=>one.assembly===FC);
+  const zone=()=>page.evaluate(()=>Object.fromEntries(['picture','picture-frame'].map(id=>{
+    const box=document.getElementById(id).getBoundingClientRect();return [id,[Math.round(box.top),Math.round(box.height)]];})));
+  const drawn=()=>page.locator('#picture-solid').evaluate(c=>Number(c.dataset.drawn||0));
+  const seen=path=>page.evaluate(path=>PFInspector.locateSolid(path),path);
+  await pick(page,`${FC}/U2`);
+  const height=await zone();
+  await page.locator('#picture-tabs [data-view="3d"]').click();
+  assert.deepEqual(await zoneTabs(page),[['layout',false,'false'],['3d',false,'true']]);
+  // Its canvas fills the frame, and nothing else is in it.
+  const frame=await zoneDrawing(page);
+  assert.deepEqual([frame.solid,frame.svg,frame.pads.length,frame.text],[1,null,0,[]]);
+  assert.deepEqual(await page.locator('#picture-solid').boundingBox(),await page.locator('#picture-frame').boundingBox());
+  assert(await drawn()>0,'a frame is drawn');
+  assert.equal(await page.locator('#picture').evaluate(zone=>zone.classList.contains('empty')),false);
+  assert.equal(await page.locator('#picture-fit').isDisabled(),false);
+  // It is the part's model alone, standing as it does on its own
+  // footprint, and in the middle of the frame.
+  const items=scene.items.filter(one=>one.instance===`${FC}/U2`);
+  const middle=await seen(`${FC}/U2`), box=await page.locator('#picture-frame').boundingBox();
+  assert.ok(middle,'its model is drawn');
+  assert(Math.abs(middle.x-(box.x+box.width/2))<3&&Math.abs(middle.y-(box.y+box.height/2))<box.height*.2,`at ${middle.x},${middle.y}`);
+  assert.equal(await seen(`${FC}/U3`),null,'nothing else on the board is');
+  assert.equal(items.length,1);
+  // The wheel zooms about the pointer, a drag turns it, and Fit frames it
+  // whole again, in the middle.
+  let before=await drawn();
+  await page.mouse.move(box.x+box.width*.8,box.y+box.height*.3);
+  for (let n=0;n<3;n++) await page.mouse.wheel(0,-200);
+  await page.waitForFunction(n=>Number(document.getElementById('picture-solid').dataset.drawn)>n,before);
+  const zoomed=await seen(`${FC}/U2`);
+  assert(Math.hypot(zoomed.x-middle.x,zoomed.y-middle.y)>10,'zoomed towards the pointer');
+  before=await drawn();
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();await page.mouse.move(box.x+box.width/2+60,box.y+box.height/2+20,{steps:5});await page.mouse.up();
+  await page.waitForFunction(n=>Number(document.getElementById('picture-solid').dataset.drawn)>n,before);
+  before=await drawn();
+  await page.locator('#picture-fit').click();
+  await page.waitForFunction(n=>Number(document.getElementById('picture-solid').dataset.drawn)>n,before);
+  const fitted=await seen(`${FC}/U2`);
+  assert(Math.abs(fitted.x-(box.x+box.width/2))<3,`fitted at ${fitted.x}`);
+  // A click on it changes nothing: the view only shows it.
+  const still=await state(page);
+  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  assert.deepEqual(await state(page),still);
+  // The next part opens in 3D, at the same height.
+  await pick(page,`${FC}/LOX-P/U1`);
+  assert.deepEqual(await zoneTabs(page),[['layout',false,'false'],['3d',false,'true']]);
+  assert.ok(await seen(`${FC}/LOX-P/U1`));
+  assert.deepEqual(await zone(),height);
+  // A part the board has no model of keeps 3D dimmed, chosen, and its frame
+  // empty: no canvas and no words.
+  await pick(page,`${FC}/H2`);
+  assert.deepEqual(await zoneTabs(page),[['layout',false,'false'],['3d',true,'true']]);
+  assert.deepEqual(await page.locator('#picture-frame').evaluate(node=>({children:node.children.length,text:node.innerText.trim()})),{children:0,text:''});
+  assert.equal(await page.locator('#picture-fit').isDisabled(),true);
+  assert.deepEqual(await zone(),height);
+  // A module on the board has neither.
+  await pick(page,`${FC}/LOX-P`);
+  assert.deepEqual(await zoneTabs(page),[['layout',true,'false'],['3d',true,'true']]);
+  // Back on a part, 3D again; and the light theme draws it on the light
+  // paper.
+  await pick(page,`${FC}/U2`);
+  assert.ok(await seen(`${FC}/U2`));
+  before=await drawn();
+  await theme(page,'light');
+  await page.waitForFunction(n=>Number(document.getElementById('picture-solid').dataset.drawn)>n,before);
+  await theme(page,'dark');
+  // The main 3D view draws the board as before, beside it.
+  await enter(page,FC);await view(page,'scene');
+  assert.equal(await page.locator('#canvas').getAttribute('data-provider'),'scene');
+  assert.ok(await page.evaluate(path=>PFScene.locate({instance:path}),`${FC}/U2`));
+  assert.ok(await seen(`${FC}/U2`),'and the view keeps its own');
+  // Layout brings the footprint back.
+  await pick(page,`${FC}/U2`);
+  await page.locator('#picture-tabs [data-view="layout"]').click();
+  assert.equal((await zoneDrawing(page)).face,'footprint');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+test('the board itself is drawn in the view as the Layout draws it, and its scene in 3D',async()=>{
+  const {page,errors}=await open('methalox');
+  const design=JSON.parse(readFileSync(artifact('methalox','design.json'),'utf8'));
+  const board=design.derived.boards.find(one=>one.assembly===FC), scene=design.derived.scenes.find(one=>one.assembly===FC);
+  await pick(page,FC);
+  assert.deepEqual(await zoneTabs(page),[['layout',false,'true'],['3d',false,'false']]);
+  const drawing=await zoneDrawing(page);
+  assert.equal(drawing.face,'board');
+  // Every pad of the board, on the layers the Layout shows.
+  const copper=pad=>pad.layers.some(layer=>['F.Cu','B.Cu'].includes(layer));
+  assert.equal(drawing.pads.length,board.footprints.reduce((sum,one)=>sum+one.pads.filter(copper).length,0));
+  assert.equal(await page.locator('#preview-canvas .board-body').count(),1);
+  assert.equal(await page.locator('#preview-canvas .board-cu[data-layer="In1.Cu"]').count(),0,'its planes wait to be asked for, as in the Layout');
+  assert(await page.locator('#preview-canvas .track').count()>0);
+  // Fitted whole: too small to read a pad's number, so none is drawn.
+  assert.equal(drawing.numbers.length,0);
+  const margins=[drawing.sheet.left-drawing.frame.left,drawing.sheet.top-drawing.frame.top,
+    drawing.frame.right-drawing.sheet.right,drawing.frame.bottom-drawing.sheet.bottom];
+  assert(margins.every(one=>one>=15.5),`margins ${margins}`);
+  // Its pads are pins as a part's are.
+  const port=`${FC}/U2:1`;
+  await page.locator(`#picture .pad[data-port-id="${port}"]`).dispatchEvent('click');await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-followed'),design.ports.find(one=>one.id===port).net);
+  await page.locator('#picture-tabs [data-view="3d"]').click();
+  assert.equal(await page.evaluate(()=>document.querySelectorAll('#picture-frame canvas').length),1);
+  for (const path of [`${FC}/U2`,`${FC}/J1`]) assert.ok(await page.evaluate(path=>PFInspector.locateSolid(path),path),path);
+  assert.equal(scene.items.filter(one=>one.kind==='part').length>40,true);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a board reads as a circuit diagram: its parts in their KiCad symbols, named and valued, wired in copper',async()=>{
   const {page,errors}=await open('methalox');
   await enter(page,'plant/VEHICLE/AV-1/A1');

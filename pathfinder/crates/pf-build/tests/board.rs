@@ -581,6 +581,18 @@ fn the_scene_is_the_body_copper_by_node_marking_and_each_part_placed() {
     assert!((u1[12] - 150.0).abs() < 1e-9 && (u1[13] + 104.0).abs() < 1e-9 && u1[14] > 0.0);
     // Its x axis points along the scene's y.
     assert!(u1[0].abs() < 1e-9 && (u1[1] - 1.0).abs() < 1e-9);
+    // Alone, each part stands on its footprint's origin, unturned and its
+    // top up, whichever side of the board it is placed on: its placing is
+    // what turns it, and nothing else carries one.
+    for instance in ["plant/N1/S1/C1", "plant/N1/U1"] {
+        let own = part(instance).own.expect("a placed part has its own frame");
+        assert_eq!(own, pf_scene::transform::IDENTITY, "{instance}");
+    }
+    assert!(scene
+        .items
+        .iter()
+        .filter(|i| i.kind != ItemKind::Part)
+        .all(|i| i.own.is_none()));
 
     let [min, max] = scene.bounds;
     assert_eq!(
