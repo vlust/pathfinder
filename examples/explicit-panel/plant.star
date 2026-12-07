@@ -6,7 +6,8 @@ component, no loops, and its layout stated as values, rail by rail. The
 other examples explore; this one is the style to follow.
 
 Open CAB-EX and choose Layout: everything there was derived from the `Panel`
-in cabinet.star, which names every part and no coordinate.
+in cabinet.layout.star, which names every part and no coordinate. This
+sheet says what the plant is; plant.layout.star says it is one system.
 """
 load("//interfaces.star", "Ac230")
 load("@hardware/interfaces.star", "DigitalIn24V")
@@ -24,5 +25,3 @@ LimitSwitch("ZS-1", tag = "ZS-1", contact = switch1)
 LimitSwitch("ZS-2", tag = "ZS-2", contact = switch2)
 
 CabinetModule(name = "CAB-EX", mains = mains, in1 = switch1, in2 = switch2)
-
-System(name = "EXPLICIT-PANEL")

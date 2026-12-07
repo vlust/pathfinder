@@ -2983,12 +2983,22 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // Only a sheet changes a net: after wiring, every net it stated is there
     // with the same id and the same ports, and the policy added none.
     assert_eq!(ports_of(&graph.design), ports_of(&sheet));
-    // The eleven wires main had, the same far ends, colours and gauges, and
-    // the three where the mains enters: the sheet passes each mains field
-    // into its strip block first, so the outside conductor lands there and
-    // the policy wires onward to the supply. On a bridged rail each wire
-    // takes the nearest free clamp, since the sheet puts every block on its
-    // net.
+    // The layout sheet states one wire, the fuse's feed to the +24 V
+    // distribution, by the two ports it joins and heavier than the rest.
+    let w1 = (graph.design.connections.iter())
+        .find(|c| c.name() == "W1")
+        .unwrap();
+    assert_eq!(w1.origin, None);
+    assert_eq!(
+        (w1.a.port(), w1.b.port(), w1.attributes["gauge"]["value"].as_f64()),
+        (Some("plant/CAB-EX/F1:2"), Some("plant/CAB-EX/X1.P1:1"), Some(1.5))
+    );
+    // The policy finishes its net around it and derives the rest, numbered
+    // after it: the three where the mains enters land on the strip block the
+    // sheet passes each mains field into first, so the outside conductor
+    // lands there and the policy wires onward to the supply. On a bridged
+    // rail each wire takes the nearest free clamp, since the sheet puts
+    // every block on its net.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
         .filter(|c| {
             c.origin
@@ -3009,17 +3019,16 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         .collect();
     wires.sort_by(|x, y| x.0.cmp(&y.0));
     let expected: Vec<(String, String, String, String, f64)> = [
-        ("W1", "F1:1", "G1:+", "RD"),
         ("W10", "X2.2:2", "K2:1", "WH"),
         ("W11", "X2.4:2", "K2:5", "WH"),
         ("W12", "X0.L:1", "G1:L", "BK"),
         ("W13", "X0.N:1", "G1:N", "BU"),
         ("W14", "X0.PE:1", "G1:PE", "GNYE"),
-        ("W2", "X1.P3:1", "F1:2", "RD"),
-        ("W3", "X1.P3:2", "K1:Up +24 V", "RD"),
-        ("W4", "X1.P2:1", "K1:Us +24 V", "RD"),
-        ("W5", "X1.P1:1", "X2.1:2", "RD"),
-        ("W6", "X1.P2:2", "X2.3:2", "RD"),
+        ("W2", "F1:1", "G1:+", "RD"),
+        ("W3", "X1.P3:1", "K1:Up +24 V", "RD"),
+        ("W4", "X1.P3:2", "K1:Us +24 V", "RD"),
+        ("W5", "X1.P1:2", "X2.1:2", "RD"),
+        ("W6", "X1.P2:1", "X2.3:2", "RD"),
         ("W7", "X1.M1:1", "G1:-", "BU"),
         ("W8", "X1.M3:1", "K1:Up 0 V", "BU"),
         ("W9", "X1.M3:2", "K1:Us 0 V", "BU"),
