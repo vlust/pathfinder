@@ -164,7 +164,8 @@ const PFUI = (() => {
   // sidebar's picture of a part and the trace's drawing are: the wheel
   // zooms about the pointer, a drag with any button pans, and `fit` shows
   // the whole drawing again. Zoomed all the way out the drawing is whole;
-  // zoomed in, a fortieth of it fills the window. `show` frames the drawing
+  // zoomed in, a fortieth of it fills the window; `zoom` zooms about the
+  // window's middle. `show` frames the drawing
   // just put in the window: whole when it is a different drawing, as it was
   // framed when `key` says it is the same one redrawn. `changed` is told
   // each time the framing changes.
@@ -219,6 +220,15 @@ const PFUI = (() => {
         to(same ? box : [...size]);
       },
       fit() { if (whole) to([...whole]); },
+      // Zoom about the middle of the window, as a toolbar's buttons do.
+      zoom(factor) {
+        if (!box) return;
+        const [x, y, w, h] = box, [, , W] = whole;
+        const width = Math.min(W, Math.max(W / 40, w * factor));
+        if (width >= W) return to([...whole]);
+        const height = h * width / w;
+        to([x + (w - width) / 2, y + (h - height) / 2, width, height]);
+      },
       clear() { key = box = whole = null; },
     };
   }

@@ -1677,6 +1677,21 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
         )
     };
     fs::write(library.0.join("relays.star"), relay("")).unwrap();
+    // A board part whose footprint the library keeps, with its model.
+    fs::create_dir_all(library.0.join("footprints")).unwrap();
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../libraries/hardware/footprints/SOT-23.kicad_mod"
+        ),
+        library.0.join("footprints/SOT-23.kicad_mod"),
+    )
+    .unwrap();
+    fs::write(
+        library.0.join("tvs.star"),
+        "load(\"@pf/board.star\", \"Footprint\")\nload(\"@pf/components.star\", \"ComponentType\")\nTvs = ComponentType(\"acme.Tvs\", pins = {\"a\": \"1\", \"b\": \"2\", \"c\": \"3\"},\n    footprint = Footprint(\"@parts/footprints/SOT-23.kicad_mod\"))\n",
+    )
+    .unwrap();
     let errors = library.0.join("errors.log");
     let _server = Watcher(
         Command::new(env!("CARGO_BIN_EXE_pf"))
@@ -1718,17 +1733,42 @@ fn the_library_explorer_serves_one_library_and_follows_its_changes() {
     assert_eq!(status["state"], "ready");
     assert_eq!(
         status["counts"],
-        json!({"types": 1, "read": 1, "unread": 0, "missing": 0, "failed": 0})
+        json!({"types": 2, "read": 1, "unread": 0, "missing": 0, "failed": 0})
     );
     let (_, catalogue) = get("/library.json");
     assert_eq!(catalogue["name"], "@parts");
     assert_eq!(catalogue["files"][0]["defines"][0]["name"], "Relay");
     assert_eq!(catalogue["datasheets"], json!({"R-24": ["source.md"]}));
+    // Each file as the viewer's Source view reads a sheet: its text, and
+    // where its names lead, the standard library's files among them.
     let (_, sources) = get("/sources.json");
-    assert!(sources["@parts/relays.star"]
-        .as_str()
+    let relays = &sources["@parts/relays.star"];
+    assert_eq!(relays["file"], "@parts/relays.star");
+    assert!(relays["text"].as_str().unwrap().contains("acme.Relay"));
+    assert!(relays["names"]
+        .as_array()
         .unwrap()
-        .contains("acme.Relay"));
+        .iter()
+        .any(|name| name[3] == "@pf/components.star"));
+    assert!(sources["@pf/components.star"]["text"].is_string());
+
+    // The footprint a type names is read on its own, its layout and its
+    // scene, with the model it embeds as a part.
+    let footprint = &catalogue["footprints"]["@parts/footprints/SOT-23.kicad_mod"];
+    assert_eq!(footprint["solid"], true);
+    let (_, read) = get(&format!("/{}", footprint["file"].as_str().unwrap()));
+    assert_eq!(
+        read["layout"]["footprints"][0]["pads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(read["scene"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["kind"] == "part"));
 
     // A kept datasheet is served, and nothing outside datasheets/ is.
     let (head, body) = request(&address, "/datasheets/R-24/source.md");

@@ -27,6 +27,8 @@
 //! about z, y and x by the negated angles, and its scale, sitting on the
 //! outer copper. A model the board does not embed, or that will not
 //! tessellate, gets no solid, and the scene's notes say so.
+//!
+//! A footprint read on its own is seen the same way, on no board ([`part`]).
 use std::collections::{BTreeMap, BTreeSet};
 
 use pf_scene::{transform, Builder, Item, ItemKind, Region, Scene, Triangles};
@@ -99,6 +101,16 @@ fn hole(at: Point, size: [f64; 2], rotation: f64, slot: bool) -> Vec<Point> {
 
 /// The scene of a board, from its layout and the models it embeds.
 pub fn scene(layout: &BoardLayout) -> Scene {
+    build(layout, true)
+}
+
+/// The scene of one footprint read on its own ([`crate::layout::footprint`]):
+/// its copper and its models, on no board.
+pub fn part(layout: &BoardLayout) -> Scene {
+    build(layout, false)
+}
+
+fn build(layout: &BoardLayout, board: bool) -> Scene {
     let mut scene = Builder::new(&layout.assembly);
     let thickness = layout.thickness;
     let copper_of = |name: &str| {
@@ -136,7 +148,7 @@ pub fn scene(layout: &BoardLayout) -> Scene {
         drills.push(geometry::circle_points(via.at, via.drill / 2.0));
     }
     let rings: Vec<Vec<Point>> = layout.outline.iter().map(|c| c.points.clone()).collect();
-    if rings.is_empty() {
+    if rings.is_empty() && board {
         scene.note(format!(
             "{} has no closed outline, so its body is not drawn",
             layout.assembly
@@ -304,7 +316,8 @@ pub fn scene(layout: &BoardLayout) -> Scene {
     for footprint in &layout.footprints {
         let who = match &footprint.instance {
             Some(path) => format!("{} ({path})", footprint.reference),
-            None => footprint.reference.clone(),
+            None if board => footprint.reference.clone(),
+            None => footprint.library.clone(),
         };
         let shown: Vec<_> = footprint.models.iter().filter(|m| !m.hidden).collect();
         if shown.is_empty() {

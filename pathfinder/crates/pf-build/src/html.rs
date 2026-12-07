@@ -5,6 +5,8 @@ use crate::Built;
 const TEMPLATE: &str = include_str!("../../../viewer/index.html");
 /// The look every page shares, the viewer's and the library explorer's.
 pub(crate) const THEME: &str = include_str!("../../../viewer/theme.css");
+/// The viewer's components, which the library explorer wears too.
+const VIEWER_CSS: &str = include_str!("../../../viewer/viewer.css");
 const APP: &str = include_str!("../../../viewer/app.js");
 const MODEL: &str = include_str!("../../../viewer/model.js");
 const UI: &str = include_str!("../../../viewer/ui.js");
@@ -131,6 +133,7 @@ pub fn render_html_against(
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
         ("__PF_THEME_CSS__", THEME),
+        ("__PF_VIEWER_CSS__", VIEWER_CSS),
         ("__PF_MODEL_JS__", MODEL),
         ("__PF_UI_JS__", UI),
         ("__PF_INSPECTOR_JS__", INSPECTOR),
@@ -171,7 +174,12 @@ pub fn render_explorer() -> String {
         ("__PF_ICON__", icon.as_str()),
         ("__PF_FONTS_CSS__", fonts.as_str()),
         ("__PF_THEME_CSS__", THEME),
+        ("__PF_VIEWER_CSS__", VIEWER_CSS),
+        ("__PF_MODEL_JS__", MODEL),
         ("__PF_UI_JS__", UI),
+        ("__PF_BOARD_JS__", BOARD),
+        ("__PF_SCENE_JS__", SCENE),
+        ("__PF_SOURCE_JS__", SOURCE),
         ("__PF_EXPLORER_JS__", EXPLORER_JS),
     ];
     EXPLORER

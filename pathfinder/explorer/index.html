@@ -6,141 +6,130 @@
   <title>Library</title>
   <link rel="icon" type="image/svg+xml" href="__PF_ICON__">
   <style>
-    /* The library explorer: one library, one part at a time. It wears the
-       viewer's look (theme.css) and lays itself out: the list of the
-       library's files and types at the left, the part chosen at the right,
-       and the status line under both. State is a mark, never a sentence:
-       amber where a value was not read, red where a file does not read or
-       a bought part has no datasheet. */
     __PF_FONTS_CSS__
     __PF_THEME_CSS__
-    body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--line); }
-    .head { display:flex; align-items:center; gap:12px; height:var(--head); flex:none; padding:0 12px; background:var(--paper); margin-bottom:1px; }
-    .head h1 { margin:0; font:600 12px var(--mono); }
+    __PF_VIEWER_CSS__
+    /* The library explorer wears the viewer's components (viewer.css) in
+       the viewer's regions: the toolbar over the drawing, the drawing, the
+       sidebar, the bottom bar. What it adds is the catalogue, a column at
+       the left with the library's files and types, a type a row. */
+    .workspace.explorer { grid-template-columns:var(--catalogue-width,300px) minmax(320px,1fr) var(--sidebar-width,360px); }
+    .catalogue { position:relative; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    .catalogue-head { display:flex; align-items:center; gap:10px; height:var(--head); flex:none; padding:0 6px 0 16px; border-bottom:1px solid var(--line); }
+    .catalogue-head h1 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 13px var(--mono); color:var(--ink-strong); }
     #count { font:500 11px var(--mono); color:var(--muted); }
-    #filter { flex:1; max-width:420px; height:28px; padding:0 10px; color:var(--ink); background:var(--paper); border:1px solid var(--control-line); font:500 11px var(--mono); }
+    #add { margin-left:auto; }
+    #filter { flex:none; height:34px; margin:0; padding:0 16px; border:0; border-bottom:1px solid var(--line); color:var(--ink); background:var(--paper); font:500 11.5px var(--mono); }
+    #filter:focus { outline:none; box-shadow:inset 3px 0 var(--run); }
     #filter::placeholder { color:var(--muted); }
-    .head .grow { flex:1; }
-    .workspace { display:grid; grid-template-columns:minmax(260px,340px) 1fr; gap:1px; flex:1; min-height:0; background:var(--line); }
-    .workspace > * { background:var(--paper); overflow:auto; min-height:0; }
-    .bottom-bar { display:flex; align-items:center; gap:12px; height:28px; flex:none; padding:0 12px; margin-top:1px; background:var(--paper); font:500 11px var(--mono); color:var(--muted); }
-    #state { display:flex; gap:14px; }
-    .count { display:inline-flex; align-items:center; gap:6px; }
-    .count[data-count="0"] { opacity:.45; }
-    #freshness { margin-left:auto; }
-    #freshness[data-state=failed] { color:var(--fault); }
-    #theme { height:22px; padding:0 8px; border:0; color:var(--muted); }
-
-    /* The list: a file is a heading row, its types the rows under it. */
-    .file { font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:14px 12px 4px; display:flex; gap:8px; }
+    #list { flex:1; min-height:0; overflow:auto; padding-bottom:16px; }
+    /* A file is a key over its types; a type is a row: its mark, its name,
+       its part number. */
+    .file { display:flex; gap:8px; padding:14px 16px 4px; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
     .file .error { color:var(--fault); text-transform:none; letter-spacing:0; }
-    .type { display:grid; grid-template-columns:10px 1fr auto; gap:8px; align-items:center; width:100%; height:26px; padding:0 12px;
-      border:0; background:transparent; color:var(--ink); text-align:left; font:500 11px var(--mono); letter-spacing:0; text-transform:none; cursor:pointer; }
-    .type:hover { color:var(--ink); background:var(--hover); }
-    .type[aria-current=true] { background:var(--selection); color:var(--ink-strong); }
+    .type { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:9px; align-items:center; width:100%; height:26px; padding:0 16px;
+      border:0; color:var(--ink); background:transparent; text-align:left; font:500 11.5px var(--mono); letter-spacing:0; text-transform:none; }
+    .type:hover { color:var(--ink-strong); background:var(--hover); }
+    .type[aria-current=true] { color:var(--paper); background:var(--ink); }
+    .type[aria-current=true] .mpn { color:var(--paper); }
     .type .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .type .mpn { color:var(--muted); font-weight:400; }
-    .type[data-kind=function],.type[data-kind=interface],.type[data-kind=termination],.type[data-kind=part],.type[data-kind=module] { color:var(--muted); }
-    /* A mark: a square in the ink of what it says, empty when all is read. */
-    .mark { width:7px; height:7px; }
+    .type:not([data-kind=component],[data-kind=conductor],[data-kind=cable]) .name { color:var(--muted); }
+    /* A type's state is a square in the ink of what it says, the same in
+       the list, the sidebar and the bottom bar. */
+    .mark { width:8px; height:8px; flex:none; box-sizing:border-box; }
     .mark[data-state=unread] { background:var(--warn); }
     .mark[data-state=missing] { border:1px solid var(--fault); }
     .mark[data-state=failed] { background:var(--fault); }
     .mark[data-state=read] { border:1px solid var(--ok); }
-
-    /* The part: the same sections in the same places for every type; a
-       section the type has nothing for stays out. */
-    #part { padding:20px 28px 40px; }
-    #part:empty::before { content:""; }
-    .title { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
-    .title h2 { margin:0; font:600 16px var(--mono); letter-spacing:0; }
-    .title .kind,.title .id { font:500 11px var(--mono); color:var(--muted); }
-    .title button { margin-left:auto; }
-    .made { margin-top:6px; font:500 12px var(--mono); }
-    .doc { max-width:72ch; margin:14px 0 0; font-size:12px; }
-    .doc p { margin:0 0 .6em; }
-    section { margin-top:26px; }
-    section > h3 { margin:0 0 8px; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
-    .drawings { display:flex; flex-wrap:wrap; gap:16px; }
-    figure { margin:0; border:1px solid var(--line); padding:12px; display:flex; flex-direction:column; gap:8px; }
-    figure svg { display:block; width:auto; height:auto; max-width:min(520px,100%); max-height:320px; overflow:visible; }
-    figcaption { font:500 10px var(--mono); color:var(--muted); }
-    .symbol path { fill:none; stroke:var(--symbol); stroke-width:1.4px; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
-    .symbol path.fill-surface { fill:var(--paper); }
-    .symbol path.fill-ink { fill:var(--symbol); }
-    .symbol path.fill-colour { fill:var(--fill); }
-    .symbol-text { fill:var(--ink); stroke:none; font-family:var(--mono); }
-    .symbol-number { fill:var(--ink-2); }
-    .symbol-bar { text-decoration:overline; }
-    .anchor { fill:var(--electrical); }
-    .anchor-label { fill:var(--ink); font:500 9px var(--mono); }
-    .view-art { fill:none; stroke:var(--ink); stroke-width:1.1; vector-effect:non-scaling-stroke; }
-    .view-art.fill-surface { fill:var(--paper); }
-    .view-art.fill-ink { fill:var(--ink); }
-    .pin-region { fill:transparent; stroke:var(--muted); stroke-width:1.1; vector-effect:non-scaling-stroke; }
-    .region-label { fill:var(--muted); text-anchor:middle; dominant-baseline:central; font-family:var(--mono); }
-    .landmark { fill:none; stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; stroke-dasharray:2 2; }
-    table { border-collapse:collapse; font:500 11px var(--mono); }
-    th { text-align:left; font:500 10px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:4px 18px 4px 0; border-bottom:1px solid var(--line); }
-    td { padding:4px 18px 4px 0; border-bottom:1px solid var(--line); vertical-align:top; }
-    td.prose { font:var(--w-text) 12px var(--sans); }
-    td .domain { display:inline-block; width:7px; height:7px; margin-right:6px; }
-    td .domain.electrical { background:var(--electrical); }
-    td .domain.fluidic { background:var(--fluidic); }
-    tr.unread td:first-child { box-shadow:inset 3px 0 var(--warn); padding-left:10px; }
-    .sourced a { color:var(--ink); }
-    .files { display:flex; gap:10px; margin-top:6px; }
-    .files a { font:500 11px var(--mono); color:var(--ink); }
-    /* Asking for a part: a card over the right of the page, under the
-       head, with the registration marks of what floats above the panes. */
-    #asking { position:fixed; top:calc(var(--head) + 8px); right:12px; z-index:5; width:min(460px,calc(100vw - 24px));
-      display:flex; flex-direction:column; gap:10px; padding:14px; background:var(--paper); border:1px solid var(--line); background-image:var(--ticks); }
-    .ask-head { display:flex; align-items:center; gap:8px; }
-    #ask-repair { font:600 12px var(--mono); }
-    #ask-text { width:100%; resize:vertical; padding:8px 10px; color:var(--ink); background:var(--paper); border:1px solid var(--control-line); font:500 11px/1.5 var(--mono); }
-    .ask-actions { display:flex; align-items:center; gap:8px; }
-    #ask-said { font:500 11px var(--mono); color:var(--muted); }
-    #ask-said a,.asked a { color:var(--ink); }
-    #ask-list { display:flex; flex-direction:column; max-height:40vh; overflow:auto; }
-    .asked { display:grid; grid-template-columns:1fr auto auto; gap:10px; align-items:center; min-height:28px; border-top:1px solid var(--line); font:500 11px var(--mono); }
-    .asked-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .asked-text.repair { color:var(--warn); }
-    .asked-via { color:var(--muted); }
-    .asked button.icon { border:0; height:24px; width:24px; }
-    pre.code { margin:0; padding:10px 0; border:1px solid var(--line); overflow:auto; font:500 11px/1.5 var(--mono); counter-reset:ln var(--from); }
-    pre.code span { display:block; padding:0 12px 0 0; }
-    pre.code span::before { counter-increment:ln; content:counter(ln); display:inline-block; width:4.5ch; margin-right:14px; text-align:right; color:var(--muted); }
-    button.icon { display:inline-flex; align-items:center; justify-content:center; width:28px; padding:0; }
-    button.icon svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    #catalogue-edge { right:0; top:0; bottom:0; width:5px; cursor:col-resize; }
+    #catalogue-edge:hover,#catalogue-edge.dragging { background:linear-gradient(var(--run),var(--run)) right/2px 100% no-repeat; }
+    /* The drawing is framed as the sidebar's picture is: the wheel zooms,
+       a drag pans, Fit shows it whole. */
+    #components { overflow:hidden; cursor:grab; touch-action:none; }
+    #components.panning { cursor:grabbing; }
+    #components > #canvas { width:100%; height:100%; }
+    #canvas .symbol path,#canvas .anchor { vector-effect:non-scaling-stroke; }
+    #canvas .anchor { fill:var(--electrical); stroke:none; }
+    #canvas .anchor-label { fill:var(--ink); font-family:var(--mono); }
+    #canvas .figure-caption { fill:var(--muted); font-family:var(--mono); letter-spacing:.04em; }
+    #report { margin-top:0; }
+    /* The bottom bar's counts are of types, each beside the mark it is. */
+    .bottom-bar .count[aria-pressed=true] { color:var(--paper); background:var(--ink); }
+    .bottom-bar .count[aria-pressed=true] .mark[data-state=read] { border-color:var(--paper); }
+    #requests-open:not([data-count="0"]) .status-mark { color:var(--run); }
+    /* The sidebar: identity, then the type's tabs. */
+    .identity-line[data-line=type] .mark { display:inline-block; margin-right:8px; vertical-align:1px; }
+    .tab .mark { display:inline-block; margin-left:8px; vertical-align:0; }
+    .doc-block p { margin:0 0 .6em; font-size:12.5px; }
+    .doc-block a { color:var(--ink-strong); overflow-wrap:anywhere; }
+    .doc-block .kept { display:flex; flex-wrap:wrap; gap:4px 14px; font:500 11px var(--mono); }
+    .pin-table .domain { display:inline-block; width:7px; height:7px; margin-right:8px; }
+    .pin-table .domain.electrical { background:var(--electrical); }
+    .pin-table .domain.fluidic { background:var(--fluidic); }
+    .pin-table tr.unread td:first-child { box-shadow:inset 3px 0 var(--warn); }
+    .pin-table td.prose { font-family:var(--sans); font-size:12px; }
+    #tab-panel .pin-table td:first-child { white-space:nowrap; }
+    /* A request is a comment to an agent: the composer and the list are
+       the viewer's comment dialogs. */
+    #composer-copy { margin-right:0; }
   </style>
   <script>
-    try { if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light"; } catch (_) {}
+    try {
+      if (localStorage.getItem("pf-theme") === "light") document.documentElement.dataset.theme = "light";
+      for (const [key, name] of [["pf-sidebar-width", "--sidebar-width"], ["pf-catalogue-width", "--catalogue-width"]]) {
+        const value = Number(localStorage.getItem(key));
+        if (value > 0) document.documentElement.style.setProperty(name, `${value}px`);
+      }
+    } catch (_) { /* Storage is optional. */ }
   </script>
 </head>
 <body>
-  <header class="head">
-    <h1 id="library"></h1>
-    <span id="count"></span>
-    <input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false">
-    <span class="grow"></span>
-    <span id="actions"></span>
-  </header>
-  <div id="asking" hidden>
-    <div class="ask-head"><span id="ask-repair" hidden></span><span class="grow"></span><button id="ask-close" type="button">Close</button></div>
-    <textarea id="ask-text" rows="5" placeholder="Link, part number, notes" spellcheck="false"></textarea>
-    <div class="ask-actions"><button id="ask-t3" type="button" hidden>Start in T3 Code</button><button id="ask-copy" type="button">Copy command</button><span id="ask-said"></span></div>
-    <div id="ask-list"></div>
+  <div class="workspace explorer">
+    <nav class="catalogue" aria-label="Types">
+      <div class="catalogue-head"><h1 id="library"></h1><span id="count"></span></div>
+      <input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false" aria-label="Filter">
+      <div id="list"></div>
+      <div id="catalogue-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Catalogue width"></div>
+    </nav>
+    <main>
+      <div class="toolbar" data-region="toolbar">
+        <span id="view-choices" class="view-tabs" role="group" aria-label="View"></span>
+        <span id="zoom" class="tools"><button id="zoom-out" class="icon" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button><button id="zoom-in" class="icon" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button><button id="fit" class="icon" type="button" aria-label="Fit" title="Fit the drawing to the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button></span>
+      </div>
+      <div class="drawing" data-region="drawing">
+        <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg></section>
+        <section id="report" aria-label="Source" tabindex="0" hidden></section>
+        <canvas id="scene" tabindex="0" aria-label="3D scene" hidden></canvas>
+        <div id="view-controls" class="view-controls" hidden></div>
+        <div id="view-note" class="view-note" role="status" hidden></div>
+        <div id="view-notes" class="view-notes" hidden></div>
+        <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
+      </div>
+    </main>
+    <aside class="inspector" id="inspector" data-region="sidebar" aria-label="Type">
+      <div id="sidebar-edge" class="edge-handle" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></div>
+      <header id="identity" class="zone" data-zone="identity"></header>
+      <section id="tabs" class="zone" data-zone="tabs"><div id="tab-bar" role="tablist"></div><div id="tab-panel" role="tabpanel"></div></section>
+    </aside>
   </div>
-  <div class="workspace">
-    <nav id="list" aria-label="Types"></nav>
-    <main id="part"></main>
-  </div>
-  <footer class="bottom-bar">
-    <span id="state"></span>
+  <footer class="bottom-bar" data-region="bottom" aria-label="State">
+    <span id="state-counts"></span>
+    <button id="requests-open" class="count" type="button" aria-controls="comments" hidden></button>
     <span id="freshness" data-state="checking"></span>
-    <button id="theme" type="button" aria-label="Theme">Theme</button>
+    <button id="theme" type="button" class="theme-toggle" aria-label="Switch theme" title="Switch theme"><svg class="theme-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="theme-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z"/></svg></button>
   </footer>
+  <dialog id="comments" aria-labelledby="comments-name"><div class="trace-head"><span id="comments-name">Requests</span>
+    <button id="comments-close" type="button">Close</button></div>
+    <ul id="comments-list"></ul></dialog>
+  <dialog id="comment-composer" aria-labelledby="composer-head"><div class="trace-head" id="composer-head"><span id="composer-on"></span></div>
+    <textarea id="composer-text" rows="6" aria-label="Request" placeholder="Link, part number, notes" spellcheck="false"></textarea>
+    <div class="comments-foot"><span id="composer-status" role="status"></span><button id="composer-cancel" type="button">Cancel</button><button id="composer-copy" type="button">Copy command</button><button id="composer-start" class="primary" type="button" hidden>Start in T3</button></div></dialog>
+  <script>__PF_MODEL_JS__</script>
   <script>__PF_UI_JS__</script>
+  <script>__PF_BOARD_JS__</script>
+  <script>__PF_SCENE_JS__</script>
+  <script>__PF_SOURCE_JS__</script>
   <script>__PF_EXPLORER_JS__</script>
 </body>
 </html>

@@ -9,7 +9,13 @@
 //! - `library.json`, the catalogue of this one library and the converted
 //!   datasheets it keeps under `datasheets/<part number>/`;
 //! - `sources.json`, every file's text by the label a load names it with,
-//!   which the page shows a type's lines from and the editor opens;
+//!   and where each name in it is defined, as a build keeps a sheet's for
+//!   the viewer's Source view, which the page shows a type's file with;
+//! - `footprint-<hash>.json`, for each footprint file a type names, the
+//!   layout and the 3D scene of that one part ([`pf_board::layout::footprint`]),
+//!   named by the file's label and its size and time, so one is made again
+//!   only when its file changed; `library.json` names each with whether it
+//!   has a model to see;
 //! - `library-status.json`, written last, whose `version` changes whenever
 //!   the others did, and what the library holds as counts.
 //!
@@ -125,15 +131,14 @@ fn datasheets(root: &Path) -> BTreeMap<String, Vec<String>> {
 fn publish(root: &Path, output: &Path, version: u64) -> Result<(), Box<dyn Error>> {
     let status = match pf_eval::catalogue::library(root) {
         Ok(library) => {
-            let sources: BTreeMap<String, String> = (library.files.iter())
-                .filter_map(|file| {
-                    let text = fs::read_to_string(root.join(&file.path)).ok()?;
-                    Some((format!("{}/{}", library.name, file.path), text))
-                })
-                .collect();
-            let page = json!({"name": library.name, "files": library.files, "datasheets": datasheets(root)});
+            let page = json!({
+                "name": library.name,
+                "files": library.files,
+                "datasheets": datasheets(root),
+                "footprints": footprints(root, output, &library)?,
+            });
             write(&output.join("library.json"), &page)?;
-            write(&output.join("sources.json"), &json!(sources))?;
+            write(&output.join("sources.json"), &sources(root, &library))?;
             json!({"version": version, "state": "ready", "counts": counts(&library)})
         }
         Err(error) => json!({
@@ -143,6 +148,103 @@ fn publish(root: &Path, output: &Path, version: u64) -> Result<(), Box<dyn Error
         }),
     };
     write(&output.join("library-status.json"), &status)
+}
+
+/// Every file of the library, and every file a name in one leads to, as
+/// the viewer's Source view reads a sheet: by label, its text and its names,
+/// each `[line, from, to, file, line, column]`.
+fn sources(root: &Path, library: &Library) -> Value {
+    let Ok(roots) = pf_eval::ModuleRoots::for_file(&root.join("_")) else {
+        return json!({});
+    };
+    let files: Vec<PathBuf> = (library.files.iter())
+        .map(|file| root.join(&file.path))
+        .collect();
+    let read = pf_eval::navigation::files(&roots, &files);
+    let sheets: serde_json::Map<String, Value> = (read.into_iter())
+        .map(|(label, file)| {
+            let names: Vec<Value> = (file.names.into_iter())
+                .map(|n| {
+                    json!([
+                        n.line,
+                        n.from,
+                        n.to,
+                        n.to_place.file,
+                        n.to_place.line,
+                        n.to_place.column
+                    ])
+                })
+                .collect();
+            (
+                label.clone(),
+                json!({"file": label, "text": file.text, "names": names}),
+            )
+        })
+        .collect();
+    Value::Object(sheets)
+}
+
+/// The footprint of each type that names one in this library, by the
+/// file's label: the file beside the page holding its layout and scene and
+/// whether it has a solid to see, or why there is none. Reading a footprint
+/// is quick and its model's triangles are not, so the scene is made again
+/// only for a file that changed; a scene for no file any longer is removed.
+fn footprints(root: &Path, output: &Path, library: &Library) -> Result<Value, Box<dyn Error>> {
+    let prefix = format!("{}/", library.name);
+    let labels: std::collections::BTreeSet<&str> = (library.files.iter())
+        .flat_map(|file| &file.defines)
+        .filter_map(|defined| defined.record.as_ref()?["aspects"]["footprint"]["file"].as_str())
+        .filter(|label| label.starts_with(&prefix))
+        .collect();
+    let mut named = serde_json::Map::new();
+    let mut kept = std::collections::BTreeSet::new();
+    for label in labels {
+        let path = root.join(&label[prefix.len()..]);
+        let read = fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| pf_board::layout::footprint(label, &text).map_err(|e| e.to_string()));
+        let (layout, meta) = match (read, fs::metadata(&path)) {
+            (Ok(layout), Ok(meta)) => (layout, meta),
+            (Err(error), _) => {
+                named.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+                continue;
+            }
+            (_, Err(error)) => {
+                named.insert(label.into(), json!({"error": format!("{label}: {error}")}));
+                continue;
+            }
+        };
+        let file = format!("footprint-{:016x}.json", {
+            let mut hash = DefaultHasher::new();
+            (label, meta.len(), meta.modified().ok()).hash(&mut hash);
+            hash.finish()
+        });
+        let solid = (layout.footprints.iter())
+            .flat_map(|footprint| &footprint.models)
+            .any(|model| {
+                !model.hidden
+                    && model
+                        .embedded
+                        .as_ref()
+                        .is_some_and(|name| layout.models.contains_key(name))
+            });
+        if !output.join(&file).exists() {
+            let scene = pf_board::scene::part(&layout);
+            write(
+                &output.join(&file),
+                &json!({"layout": layout, "scene": scene}),
+            )?;
+        }
+        named.insert(label.into(), json!({"file": file, "solid": solid}));
+        kept.insert(file);
+    }
+    for entry in fs::read_dir(output)?.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if file.starts_with("footprint-") && file.ends_with(".json") && !kept.contains(&file) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(Value::Object(named))
 }
 
 /// What the status line counts: the types, those whose day of reading is
