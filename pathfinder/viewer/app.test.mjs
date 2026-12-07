@@ -193,9 +193,9 @@ before(async()=>{
   const unwired=join(temp,'panel-unwired-source');
   cpSync(join(root,'examples/explicit-panel'),unwired,{recursive:true});
   const policy='Cabinet(name = "CAB-EX", wiring = Wiring, layout = Layout)';
-  const cabinet=readFileSync(join(unwired,'cabinet.star'),'utf8');
+  const cabinet=readFileSync(join(unwired,'cabinet.layout.star'),'utf8');
   assert(cabinet.includes(policy));
-  writeFileSync(join(unwired,'cabinet.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)'));
+  writeFileSync(join(unwired,'cabinet.layout.star'),cabinet.replace(policy,'Cabinet(name = "CAB-EX", layout = Layout)'));
   writeFileSync(join(unwired,'pathfinder.json'),JSON.stringify(manifest));
   execFileSync(pf,['build',join(unwired,'plant.star'),'-o',join(temp,'panel-unwired')]);
   writeFileSync(join(temp,'junction.star'),'signal = Net("signal")\n'+
@@ -3653,7 +3653,8 @@ test('a cabinet terminal names the conductor the wiring policy derived on it, an
   // The derived conductor, by designator and colour, the terminal it runs
   // to, and the net it builds, which is a link.
   const derived=rows.find(row=>row.port==='plant/CAB-EX/X2.1:2');
-  assert.deepEqual(derived.cells,['2','ZS-1feed+1','W5 RD','X1.P1.1','+24V-F','']);
+  // X1.P1's first clamp takes the wire the layout sheet states from F1.
+  assert.deepEqual(derived.cells,['2','ZS-1feed+1','W5 RD','X1.P1.2','+24V-F','']);
   assert.equal(derived.connection,'plant/CAB-EX/connection:W5');
   assert.deepEqual(derived.nets,['plant/CAB-EX/net:+24V-F']);
   assert.equal(await mark(derived.port),'wire');
@@ -3812,7 +3813,7 @@ test('the two clamps of a distribution block on one net are one place in the Sch
     // The table: one row per clamp, each with its own conductor.
     const rows=await tableRows(page);
     assert.deepEqual(rows.map(row=>[row.port,row.cells[2]]),[
-      ['plant/CAB-EX/X1.P3:1','W2 RD'],['plant/CAB-EX/X1.P3:2','W3 RD'],['plant/CAB-EX/X1.P3:bridge','']]);
+      ['plant/CAB-EX/X1.P3:1','W3 RD'],['plant/CAB-EX/X1.P3:2','W4 RD'],['plant/CAB-EX/X1.P3:bridge','']]);
     // The drawing: the two clamps are one place for +24V-F, and both lines
     // end on it.
     const drawn=await page.evaluate(()=>{
@@ -3827,7 +3828,7 @@ test('the two clamps of a distribution block on one net are one place in the Sch
       const place=view.sockets.get('socket:plant/CAB-EX/X1.P3:1');
       return view.edges.filter(edge=>edge.a===place.id||edge.b===place.id).map(edge=>edge.label).sort();
     });
-    assert.deepEqual(projected,['W2','W3']);
+    assert.deepEqual(projected,['W3','W4']);
     assert.deepEqual(errors,[]);await page.close();
     return drawn;
   };
