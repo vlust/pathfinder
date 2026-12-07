@@ -282,6 +282,7 @@ point = Landing(gauge = [(mm2(0.25), mm2(4))], insulation = UNLIMITED)
 Block = ComponentType("t.Block", pins = {"p1": "1", "p2": "2", "p": ["1", "2"]},
     nets = [["1", "2"]], landing = {"p1": point, "p2": point})
 Face = ComponentType("t.Face", pins = ["1"])
+Plug = ComponentType("t.Plug", pins = ["face.1", "face.2"])
 Wire = ConductorType("t.Wire", attributes = {"gauge": Attribute(mm2, default = mm2(0.75))})
 Pipe = ConductorType("t.Pipe", domain = Line)
 Pair = CableType("t.Pair", conductors = {"1": Conductor("WH", mm2(0.5)), "2": Conductor("BN", mm2(0.5))})
@@ -826,5 +827,35 @@ cab = Module("cabinet.star")(name = "CAB-1", field = field)
     project("\nPanel(Rail(Row(cab.m1)))\n", "expose(m1)\n").fails(
         "M1 of CAB-1 is placed with its assembly",
         "plant.layout.star:4",
+    );
+}
+
+#[test]
+fn a_group_of_ports_exposes_those_on_an_io_net() {
+    let project = |cabinet: &str| {
+        Project::new(&[
+            (
+                "plant.star",
+                "\"\"\"A plant.\"\"\"\nfield = Net()\ncab = Module(\"cabinet.star\")(name = \"CAB-1\", field = field)\n",
+            ),
+            ("plant.layout.star", "\n"),
+            ("types.star", TYPES),
+            (
+                "cabinet.star",
+                "\"\"\"A cabinet.\"\"\"\nload(\"types.star\", \"Plug\")\nfield = io(Net)\nx10 = Plug(\"X10\", pins = {\"face.1\": field})\nx11 = Plug(\"X11\")\n",
+            ),
+            ("cabinet.layout.star", cabinet),
+        ])
+    };
+    // A wall connector with one cavity used: its face is exposed by it.
+    let design = project("expose(x10.face)\nCabinet()\n").design();
+    let cab = design.instance("plant/CAB-1").unwrap();
+    assert_eq!(
+        cab.aspects["pf.entries"],
+        serde_json::json!({"field": "plant/CAB-1/X10:face.1"})
+    );
+    project("expose(x10.face, x11.face)\nCabinet()\n").fails(
+        "X11:face reaches nothing on an io net of plant/CAB-1",
+        "cabinet.layout.star:1",
     );
 }

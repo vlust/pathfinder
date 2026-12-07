@@ -501,9 +501,11 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
     if let Some(end) = value.downcast_ref::<EndValue>() {
         return Ok(Exposed::Conductor(end.id.clone()));
     }
-    // A port group exposes its ports, `x10.face`.
+    // A port group exposes those of its ports on the io nets, `x10.face`,
+    // as a part does.
     if let Some(group) = value.downcast_ref::<PortGroupValue>() {
-        return Ok(Exposed::Ports(
+        return Ok(Exposed::Within(
+            format!("{}:{}", group.component, group.prefix),
             group.ports.values().map(|p| p.id.clone()).collect(),
         ));
     }
