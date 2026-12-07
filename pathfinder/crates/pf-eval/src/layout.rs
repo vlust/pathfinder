@@ -96,7 +96,9 @@ use starlark::{
 use crate::{
     build::Exposed,
     globals,
-    values::{CableValue, ComponentValue, ConductorValue, EndValue, ParameterValue, PortValue},
+    values::{
+        CableValue, ComponentValue, ConductorValue, EndValue, ParameterValue, PortGroupValue, PortValue,
+    },
     EvalError,
 };
 
@@ -247,6 +249,71 @@ impl<'v> StarlarkValue<'v> for ExposedPart {
             .get_attr(pin, heap)
             .ok_or_else(|| starlark::Error::new_other(anyhow!("{}", self.hidden(pin))))
     }
+}
+
+/// A module inside an assembly that its layout sheet exposes, as a layout
+/// sheet above reaches it: the parts of it that are exposed, to land on,
+/// and nothing else. It is not placed there: the assembly is placed whole.
+#[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub(crate) struct ExposedModule {
+    /// The module with only its exposed parts.
+    pub module: crate::modules::ModuleValue,
+    /// The assembly's name, as messages give it.
+    pub assembly: String,
+}
+starlark_simple_value!(ExposedModule);
+
+impl ExposedModule {
+    fn name(&self) -> &str {
+        self.module.path.rsplit('/').next().unwrap_or(&self.module.path)
+    }
+}
+
+/// `X2 of JB-1`.
+impl std::fmt::Display for ExposedModule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} of {}", self.name(), self.assembly)
+    }
+}
+
+#[starlark_value(type = "exposed_part")]
+impl<'v> StarlarkValue<'v> for ExposedModule {
+    /// An exposed part of it, or the error naming what is exposed.
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        if let Some(part) = self.module.parts.get(attribute) {
+            return Some(part.alloc(heap));
+        }
+        let exposes: Vec<&str> = self.module.parts.keys().map(String::as_str).collect();
+        Some(heap.alloc(Hidden {
+            message: format!(
+                "{attribute} of {self} is not reached: {} exposes {}'s {} only",
+                self.assembly,
+                self.name(),
+                exposes.join(", ")
+            ),
+        }))
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        self.module.parts.keys().cloned().collect()
+    }
+}
+
+/// The ports of everything a module reaches: its parts', its exposed
+/// parts', and its modules', all the way down.
+fn ports_within(module: &crate::modules::ModuleValue) -> Vec<String> {
+    use crate::modules::Reached;
+    let mut out = vec![];
+    for part in module.parts.values() {
+        match part {
+            Reached::Component(part) => out.extend(part.pins.values().map(|p| p.id.clone())),
+            Reached::Exposed(part) => out.extend(part.part.pins.values().map(|p| p.id.clone())),
+            Reached::Module(inner) => out.extend(ports_within(inner)),
+            Reached::ExposedModule(inner) => out.extend(ports_within(&inner.module)),
+            Reached::Cable(_) | Reached::Conductor(_) => {}
+        }
+    }
+    out
 }
 
 /// The error `value` is, when it is what an assembly does not expose.
@@ -423,6 +490,23 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
     }
     if let Some(end) = value.downcast_ref::<EndValue>() {
         return Ok(Exposed::Conductor(end.id.clone()));
+    }
+    // A port group exposes its ports, `x10.face`.
+    if let Some(group) = value.downcast_ref::<PortGroupValue>() {
+        return Ok(Exposed::Ports(
+            group.ports.values().map(|p| p.id.clone()).collect(),
+        ));
+    }
+    // A module exposes what it reaches that is on the io nets: a plain
+    // module all of its parts, a child assembly what it exposes.
+    if let Some(module) = value.downcast_ref::<crate::modules::ModuleValue>() {
+        return Ok(Exposed::Within(module.path.clone(), ports_within(module)));
+    }
+    if let Some(module) = value.downcast_ref::<ExposedModule>() {
+        return Ok(Exposed::Within(
+            module.module.path.clone(),
+            ports_within(&module.module),
+        ));
     }
     if let Some(cable) = value.downcast_ref::<CableValue>() {
         return Ok(Exposed::Cable(

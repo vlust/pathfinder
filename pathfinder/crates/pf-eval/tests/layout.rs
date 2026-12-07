@@ -772,3 +772,45 @@ fn a_lead_lands_on_its_own_net_once_and_only_where_it_is_exposed() {
     let error = siblings("", exposed, "").build("plant.star");
     assert!(error.is_ok(), "a lead nobody lands lands where its net is reached");
 }
+
+#[test]
+fn an_assembly_exposes_a_module_inside_it_by_what_it_reaches_on_its_io() {
+    let project = |plant: &str, cabinet: &str| {
+        Project::new(&[
+            (
+                "plant.star",
+                r#""""A plant."""
+load("types.star", "Block")
+field = Net()
+x9 = Block("X9", p = field)
+cab = Module("cabinet.star")(name = "CAB-1", field = field)
+"#,
+            ),
+            ("plant.layout.star", &format!("load(\"types.star\", \"Wire\")\nload(\"@pf/layout.star\", \"Panel\", \"Rail\", \"Row\")\n{plant}")),
+            ("types.star", TYPES),
+            (
+                "cabinet.star",
+                "\"\"\"A cabinet.\"\"\"\nfield = io(Net)\nm1 = Module(\"sub.star\")(name = \"M1\", rail = field)\n",
+            ),
+            ("cabinet.layout.star", cabinet),
+            (
+                "sub.star",
+                "\"\"\"A plain module.\"\"\"\nload(\"types.star\", \"Block\")\nrail = io(Net)\nq1 = Block(\"Q1\", p1 = rail)\ninner = Net()\nq2 = Block(\"Q2\", p2 = inner)\n",
+            ),
+        ])
+    };
+    let design = project("Wire(\"W1\", x9.p2, cab.m1.q1.p1)\n", "expose(m1)\n").design();
+    let w1 = (design.connections.iter())
+        .find(|c| c.id == "plant/connection:W1")
+        .unwrap();
+    assert_eq!(w1.b.port(), Some("plant/CAB-1/M1/Q1:1"));
+    // Q2 is on no io net, so nothing of it is reached; nor is M1 placed.
+    project("\nWire(\"W1\", x9.p2, cab.m1.q2.p1)\n", "expose(m1)\n").fails(
+        "q2 of M1 of CAB-1 is not reached: CAB-1 exposes M1's q1 only",
+        "plant.layout.star:4",
+    );
+    project("\nPanel(Rail(Row(cab.m1)))\n", "expose(m1)\n").fails(
+        "M1 of CAB-1 is placed with its assembly",
+        "plant.layout.star:4",
+    );
+}

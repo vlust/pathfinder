@@ -53,6 +53,8 @@ pub(crate) enum Reached {
     Component(ComponentValue),
     /// A part of an assembly, with what it exposes.
     Exposed(crate::layout::ExposedPart),
+    /// A module inside an assembly, with what of it the assembly exposes.
+    ExposedModule(crate::layout::ExposedModule),
     Cable(CableValue),
     Conductor(ConductorValue),
     Module(ModuleValue),
@@ -66,6 +68,9 @@ impl Reached {
         }
         if let Some(part) = value.downcast_ref::<crate::layout::ExposedPart>() {
             return Some(Self::Exposed(part.clone()));
+        }
+        if let Some(module) = value.downcast_ref::<crate::layout::ExposedModule>() {
+            return Some(Self::ExposedModule(module.clone()));
         }
         if let Some(cable) = value.downcast_ref::<CableValue>() {
             return Some(Self::Cable(cable.clone()));
@@ -111,14 +116,34 @@ impl Reached {
             Self::Cable(cable) => (cable.conductors.iter())
                 .any(|(id, _)| conductors.contains(id))
                 .then(|| self.clone()),
-            Self::Module(_) => None,
+            // A module inside it is reached for its parts that are.
+            Self::Module(module) => {
+                let parts: BTreeMap<String, Reached> = (module.parts.iter())
+                    .filter_map(|(name, part)| {
+                        Some((name.clone(), part.exposed(assembly, ports, conductors)?))
+                    })
+                    .collect();
+                (!parts.is_empty()).then(|| {
+                    Self::ExposedModule(crate::layout::ExposedModule {
+                        module: ModuleValue {
+                            parts,
+                            ..module.clone()
+                        },
+                        assembly: assembly.to_owned(),
+                    })
+                })
+            }
+            Self::ExposedModule(exposed) => {
+                Self::Module(exposed.module.clone()).exposed(assembly, ports, conductors)
+            }
         }
     }
 
-    fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
+    pub(crate) fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
         match self {
             Self::Component(part) => heap.alloc(part.clone()),
             Self::Exposed(part) => heap.alloc(part.clone()),
+            Self::ExposedModule(module) => heap.alloc(module.clone()),
             Self::Cable(cable) => heap.alloc(cable.clone()),
             Self::Conductor(conductor) => heap.alloc(conductor.clone()),
             Self::Module(module) => heap.alloc(module.clone()),

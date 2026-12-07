@@ -773,6 +773,8 @@ pub(crate) enum Exposed {
     /// A cable, by its path and its conductors' ids: the free end of each
     /// that has one.
     Cable(String, Vec<String>),
+    /// A module, by its path, and the ports it reaches: those on io nets.
+    Within(String, Vec<String>),
 }
 
 /// What an assembly exposes, checked against its io: the rules of
@@ -847,6 +849,22 @@ impl Build {
                             at,
                             format!(
                                 "{} is on no io net of {here}: expose what the outside lands on or mates with",
+                                self.port_name(path)
+                            ),
+                        ));
+                    }
+                    ports.extend(found);
+                }
+                Exposed::Within(path, several) => {
+                    let found: Vec<String> = (several.iter())
+                        .filter(|port| on_io(&net_of(port)))
+                        .cloned()
+                        .collect();
+                    if found.is_empty() {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "{} reaches nothing on an io net of {here}: expose what the outside lands on or mates with",
                                 self.port_name(path)
                             ),
                         ));
