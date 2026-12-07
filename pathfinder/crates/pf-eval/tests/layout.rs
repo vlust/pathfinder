@@ -403,6 +403,31 @@ fn a_termination_on_a_port_finishes_the_end_there_or_what_is_derived_there() {
 }
 
 #[test]
+fn a_twin_ferrule_is_the_end_of_each_conductor_it_takes() {
+    let design = blocks(
+        "t = TWIN_05(x1.p)\nWire(\"W1\", t, x2.p1, gauge = mm2(0.5))\nWire(\"W2\", t, x2.p2, gauge = mm2(0.5))\n",
+    )
+    .design();
+    let (w1, w2) = (connection(&design, "W1"), connection(&design, "W2"));
+    // Both ends in one ferrule, on one point of X1.
+    assert_eq!(
+        (w1.a.port(), w2.a.port()),
+        (Some("plant/CAB-1/X1:1"), Some("plant/CAB-1/X1:1"))
+    );
+    let on = &w1.aspects["terminations"]["a"];
+    assert_eq!(on["form"], "twin-ferrule");
+    assert_eq!(on["with"], serde_json::json!(["plant/CAB-1/connection:W2#a"]));
+    // One given a single conductor holds an end that lands nowhere.
+    blocks("t = TWIN_05(x1.p)\n\nWire(\"W1\", t, x2.p1, gauge = mm2(0.5))\n").fails(
+        "TWIN_05 at X1:1 takes the end of more than one conductor, and only W1 gives it one",
+        "cabinet.layout.star:5",
+    );
+    // It is for the sizes its type states.
+    blocks("t = TWIN_05(x1.p)\n\nWire(\"W1\", t, x2.p1)\n")
+        .fails("is for 0.5 mm2; W1 is 0.75 mm2", "cabinet.layout.star:5");
+}
+
+#[test]
 fn a_cable_in_a_layout_sheet_names_a_port_for_each_end_that_lands() {
     let design = blocks("Pair(\"W2\", a1 = x1.p1, b1 = x2.p1)\n").design();
     let core = connection(&design, "W2.1");

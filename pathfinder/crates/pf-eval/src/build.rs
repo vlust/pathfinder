@@ -47,7 +47,10 @@
 //! yet. A termination on a port, `FERRULE_075(f1.p2)`, given as an end,
 //! finishes that end there; stated on its own, it finishes whatever the
 //! wiring policy derives to that port, as one on a net passed into a port
-//! does.
+//! does. One of several ends, a twin ferrule, is given as an end to each
+//! conductor it takes, and is placed once all have: one left short when
+//! the sheet is done holds an end that lands nowhere, an error at the
+//! line of the first.
 //!
 //! # When a module closes
 //!
@@ -251,7 +254,15 @@ pub(crate) struct Build {
     at_ports: Vec<(Applied, Vec<String>)>,
     /// The modules whose layout sheet says what they expose, by path.
     exposing: BTreeSet<String>,
+    /// Terminations of several ends a layout sheet gave to conductors as
+    /// an end, by application id: the port they are on, and the ends given
+    /// so far with the line that gave each. They are placed when full.
+    shared: BTreeMap<usize, Shared>,
 }
+
+/// A termination of several ends being given them: its port, its name, and
+/// each end so far with the line that gave it.
+type Shared = (String, String, Vec<(Item, String)>);
 
 fn check_name(what: &str, value: &str) -> anyhow::Result<()> {
     ensure!(
@@ -291,6 +302,7 @@ impl Build {
             calls: BTreeMap::new(),
             at_ports: vec![],
             exposing: BTreeSet::new(),
+            shared: BTreeMap::new(),
         })
     }
 
@@ -1312,11 +1324,17 @@ impl Build {
         let mut chosen: [Option<(String, String)>; 2] = [None, None];
         for (k, end) in ends.iter().enumerate() {
             let Some(end) = end else { continue };
-            let port = (end.ports.iter())
-                .find(|port| !landed(port))
-                .or(end.ports.first())
-                .ok_or_else(|| anyhow::anyhow!("{shown} end {} names no port", side(k)))?
-                .clone();
+            let shared = (end.termination.as_ref())
+                .and_then(|applied| self.shared.get(&applied.id))
+                .map(|(port, ..)| port.clone());
+            let port = match shared {
+                Some(port) => port,
+                None => (end.ports.iter())
+                    .find(|port| !landed(port))
+                    .or(end.ports.first())
+                    .ok_or_else(|| anyhow::anyhow!("{shown} end {} names no port", side(k)))?
+                    .clone(),
+            };
             let net = (self.design.ports.iter())
                 .find(|p| p.id == port)
                 .map(|p| self.resolve(&p.net))
@@ -1343,14 +1361,6 @@ impl Build {
             let item = match end.termination {
                 None => Item::End(id.clone(), k),
                 Some(applied) => {
-                    ensure!(
-                        applied.takes == 1,
-                        "{} takes {} ends: state it on its own at the port, {}({}), and the policy lands that many there",
-                        applied.name,
-                        applied.takes,
-                        applied.name,
-                        self.port_name(&port)
-                    );
                     let sizes = sizes_of(&applied);
                     if let (false, Some(gauge)) = (sizes.is_empty(), self.gauge_of(&id)) {
                         let size: pf_aspects::Quantity = serde_json::from_value(gauge)
@@ -1366,10 +1376,27 @@ impl Build {
                             size.unit
                         );
                     }
-                    Item::Termination(Box::new(Applied {
-                        targets: vec![Item::End(id.clone(), k)],
-                        ..applied
-                    }))
+                    // A termination of several ends, a twin ferrule, is
+                    // placed once every conductor it takes has given it one.
+                    if applied.takes > 1 {
+                        let (.., ends) = (self.shared)
+                            .entry(applied.id)
+                            .or_insert_with(|| (port.clone(), applied.name.clone(), vec![]));
+                        ends.push((Item::End(id.clone(), k), at.to_owned()));
+                        if ends.len() < applied.takes {
+                            continue;
+                        }
+                        let (.., ends) = self.shared.remove(&applied.id).expect("just filled");
+                        Item::Termination(Box::new(Applied {
+                            targets: ends.into_iter().map(|(item, _)| item).collect(),
+                            ..applied
+                        }))
+                    } else {
+                        Item::Termination(Box::new(Applied {
+                            targets: vec![Item::End(id.clone(), k)],
+                            ..applied
+                        }))
+                    }
                 }
             };
             let record = (self.design.ports.iter())
@@ -1399,6 +1426,29 @@ impl Build {
     /// to the ports when the layout sheet is done.
     pub fn stated_at_ports(&mut self, applied: Applied, ports: Vec<String>) {
         self.at_ports.push((applied, ports));
+    }
+
+    /// A termination of several ends that a layout sheet gave fewer
+    /// conductors than it takes, when that sheet is done: the line that gave
+    /// the first, and the error. The end it holds would land nowhere.
+    pub fn unfilled(&mut self) -> Option<(String, String)> {
+        let shared = std::mem::take(&mut self.shared);
+        let (port, name, ends) = shared.into_values().next()?;
+        let given: Vec<String> = (ends.iter())
+            .map(|(item, _)| match item {
+                Item::End(id, _) => self.stated(id).map(|s| s.shown.clone()).unwrap_or_default(),
+                _ => String::new(),
+            })
+            .collect();
+        Some((
+            ends[0].1.clone(),
+            format!(
+                "{name} at {} takes the end of more than one conductor, and only {} gives it one: give it one from each, or state it on its own at the port, {name}({}), and the policy lands them",
+                self.port_name(&port),
+                given.join(", "),
+                self.port_name(&port)
+            ),
+        ))
     }
 
     /// The layout sheet of the module being evaluated is done: each

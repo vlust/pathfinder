@@ -1070,6 +1070,9 @@ impl Store {
         };
         result?;
         let mut state = self.state.borrow_mut();
+        if let Some((at, message)) = state.build.unfilled() {
+            return Err(EvalError::new(at, message));
+        }
         (state.build.finish_layout())
             .map_err(|e| EvalError::new(filename.as_ref(), e.to_string()))?;
         state.build.expose(&exposed, &format!("{filename}:1:1"))
