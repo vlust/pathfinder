@@ -1,0 +1,12 @@
+{
+  "name": "pathfinder",
+  "description": "Pathfinder's Claude Code plugin, from this repository.",
+  "owner": { "name": "Viktor Lust" },
+  "plugins": [
+    {
+      "name": "pathfinder",
+      "source": "./plugin",
+      "description": "Pathfinder's skills: writing a sheet, laying out a board, finding a part in a library and adding one from its datasheet."
+    }
+  ]
+}

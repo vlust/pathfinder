@@ -29,12 +29,26 @@ record or output can change or go without notice. Take from it what is useful.
 ## Development environment
 
 With Nix and flakes, `nix develop` at the repository root gives the pinned
-Rust toolchain and Node.js 22. With direnv, run `direnv allow` once and every
+Rust toolchain, Node.js 22, and the tools a library's datasheets are kept
+with: Python, uv, poppler and git-lfs. With direnv, run `direnv allow` once and every
 shell, and Zed, enters it on its own.
 
 Without Nix, rustup reads `rust-toolchain.toml` (stable with rustfmt, Clippy
 and rust-analyzer) and mise reads `mise.toml` (Node.js 22): run
 `mise trust && mise install` once. `pathfinder/run` finds Cargo in `~/.cargo`.
+
+## Skills for Claude Code
+
+`plugin/` is a Claude Code plugin with this project's skills: writing a
+sheet, laying out a board, finding a part in a library and adding one from
+its datasheet. A session in this repository has them already, through
+`.claude/skills/`; install the plugin once to have them in any project,
+`pf-library` among them:
+
+```sh
+claude plugin marketplace add vlust/pathfinder
+claude plugin install pathfinder@pathfinder
+```
 
 ## Build an example
 
@@ -67,6 +81,7 @@ goldens under `pathfinder/tests/conformance/` after an intended change.
 | `pathfinder/std/` | `@pf`, the Starlark standard library |
 | `pathfinder/viewer/` | the offline viewer and its tests |
 | `libraries/hardware/` | `@hardware`, the shared parts catalogue |
+| `plugin/` | the Claude Code plugin: the skills and the tools beside them |
 | `examples/` | example projects; each `plant.star` says what it shows |
 | `site/` | the page above; CI builds its demo from `examples/methalox` and publishes it |
 
