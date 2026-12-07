@@ -5,6 +5,12 @@
  * for the scope, numbered by line, so what the drawing shows can be read
  * against what was written. It is a reading view: nothing here edits a file.
  *
+ * A sheet is two files, its schematic and its layout sheet; where the scope
+ * has both, the head names the two and the one shown is pressed. A layout
+ * sheet runs in its schematic's scope, so a name it reads from there leads
+ * to the schematic's line, and a line of it that names a part ends in that
+ * part's name, as a line that makes one does.
+ *
  * A name leads to where it is defined: Ctrl-click (Cmd-click on a Mac) on
  * it opens that file at that line, a library's or the standard library's
  * too, which the build kept for this; a load's path and a module's sheet
@@ -13,7 +19,8 @@
  * The two are linked both ways. The build keeps which lines of a sheet make
  * each instance: a line that makes one ends in its name, which shows it in
  * the drawing, and a part selected, or Ctrl-clicked anywhere it is drawn,
- * opens its sheet here at those lines.
+ * opens its sheet here at those lines. A part selected offers the lines of
+ * the layout sheet that name it too, and every line about it is marked.
  *
  * Where `pf watch` serves the page and knows the reader's editor, Alt-click
  * on a line opens the file there, at that line and column.
@@ -68,6 +75,23 @@ const PFSource = (() => {
     return type ? ctx.sources[type] || null : null;
   }
   const available = (ctx, path) => !!sheetOf(ctx, path);
+  // The layout sheet beside a schematic, where the build kept one.
+  const layoutOf = (ctx, sheet) => (sheet?.layout && ctx.sources[sheet.layout]) || null;
+  // The parts of the module each line of its layout sheet names: those
+  // whose name there leads to the lines of the schematic that make them,
+  // after any it makes itself, by line.
+  function named(sheet, layout) {
+    const out = new Map(), add = (line, name) => {
+      const here = out.get(line) || [];
+      if (!here.includes(name)) out.set(line, [...here, name]);
+    };
+    for (const one of layout.writes || []) add(one.from, one.name);
+    for (const [line, , , file, at] of layout.names || []) {
+      if (file !== sheet.file) continue;
+      for (const one of sheet.writes || []) if (at >= one.from && at <= one.to) add(line, one.name);
+    }
+    return out;
+  }
   // The file shown: one a name led to, or else the open module's sheet.
   function shown(ctx) {
     const file = ctx.reportState(ctx.scope, "source").file;
@@ -183,7 +207,21 @@ const PFSource = (() => {
       const control = PFUI.icon("back", `Back to ${label} (Alt+Left)`, () => back(ctx), "source-back");
       head.appendChild(control);
     }
-    head.append(el("span", sheet.file, "source-file"), el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
+    // The schematic and its layout sheet are named side by side, the one
+    // shown pressed; any other file a name led to is named alone.
+    const layout = layoutOf(ctx, own);
+    if (layout && (sheet === own || sheet === layout)) {
+      for (const one of [own, layout]) {
+        const tab = PFUI.button(one.file, () => {
+          if (one === sheet) return;
+          Object.assign(state, {file: one === own ? null : one.file, lines: null, top: 0, left: 0});
+          ctx.redraw();
+        }, one === sheet ? "source-file" : "source-tab");
+        tab.setAttribute("aria-pressed", String(one === sheet));
+        head.appendChild(tab);
+      }
+    } else head.appendChild(el("span", sheet.file, "source-file"));
+    head.appendChild(el("span", `${lines.length} ${lines.length === 1 ? "line" : "lines"}`, "source-count"));
     if (editor) {
       const line = picked?.from || 1;
       const control = PFUI.icon("editor", `Open ${sheet.file} at line ${line} in ${editor.name} (Alt-click a line)`,
@@ -204,6 +242,16 @@ const PFSource = (() => {
     // of the open module only, in its own sheet.
     const writes = new Map();
     for (const one of sheet === own ? sheet.writes || [] : []) writes.set(one.from, [...(writes.get(one.from) || []), one.name]);
+    // In its layout sheet, those each line makes or names.
+    if (layout && sheet === layout) for (const [line, names] of named(own, layout)) writes.set(line, names);
+    // The part selected in the open module, whose lines are marked.
+    const selected = ctx.selected.kind === "instances" && ctx.selected.id.startsWith(`${ctx.scope}/`)
+      ? ctx.selected.id.slice(ctx.scope.length + 1) : null;
+    const about = n => {
+      if (!selected) return false;
+      if (sheet === own) return (own.writes || []).some(one => one.name === selected && n >= one.from && n <= one.to);
+      return !!writes.get(n)?.includes(selected);
+    };
     // The names on each line that lead somewhere.
     const leads = new Map();
     for (const [line, from, to, file, at, column] of sheet.names || [])
@@ -227,6 +275,7 @@ const PFSource = (() => {
       const number = el("span", String(n + 1), "source-number");
       number.setAttribute("aria-hidden", "true");
       if (picked && n + 1 >= picked.from && n + 1 <= picked.to) row.classList.add("picked");
+      if (about(n + 1)) row.classList.add("about");
       if (said.has(n + 1)) { row.classList.add("commented"); number.title = said.get(n + 1).join("\n\n"); }
       if (commenting) {
         number.classList.add("pickable");
@@ -372,8 +421,23 @@ const PFSource = (() => {
     const record = ctx.merged.instances.get(path);
     if (!record?.parent) return null;
     const sheet = sheetOf(ctx, record.parent), name = path.slice(record.parent.length + 1);
-    const at = sheet?.writes?.find(one => one.name === name);
-    return at ? {scope: record.parent, file: sheet.file, from: at.from, to: at.to} : null;
+    for (const one of [sheet, layoutOf(ctx, sheet)]) {
+      const at = one?.writes?.find(written => written.name === name);
+      if (at) return {scope: record.parent, file: one.file, from: at.from, to: at.to};
+    }
+    return null;
+  }
+  // Where an instance its schematic makes is built: the first line of the
+  // layout sheet of the module it is in that names it.
+  function builtAt(ctx, path) {
+    const record = ctx.merged.instances.get(path);
+    if (!record?.parent) return null;
+    const sheet = sheetOf(ctx, record.parent), layout = layoutOf(ctx, sheet), name = path.slice(record.parent.length + 1);
+    if (!layout || layout.writes?.some(one => one.name === name)) return null;
+    const lines = [...named(sheet, layout)].filter(([, names]) => names.includes(name)).map(([line]) => line);
+    if (!lines.length) return null;
+    const first = Math.min(...lines);
+    return {scope: record.parent, file: layout.file, from: first, to: first};
   }
   // Open lines of `at.file`, or of the sheet of the module at `at.scope`,
   // picked and in view, with the module open and `path` still selected
@@ -404,12 +468,15 @@ const PFSource = (() => {
     const control = PFUI.icon("code", `Where it is written: ${at.file}:${at.from} (Ctrl-click it in a drawing)`,
       () => show(ctx, at, path), "identity-source");
     head.appendChild(control);
+    const built = builtAt(ctx, path);
+    if (built) head.appendChild(PFUI.icon("layout", `Where it is built: ${built.file}:${built.from}`,
+      () => show(ctx, built, path), "identity-layout"));
   }
   // The lines picked in the sheet open now, as what a comment is about.
   function pickedOn(ctx) {
     const sheet = shown(ctx), picked = ctx.reportState(ctx.scope, "source").lines;
     return sheet && picked ? PFComments.lines(ctx.scope, sheet.file, sheet.text, picked.from, picked.to) : null;
   }
-  return {start, render, available, tokens, picked: pickedOn, comment, writtenAt, show, identity};
+  return {start, render, available, tokens, picked: pickedOn, comment, writtenAt, builtAt, show, identity};
 })();
 if (typeof module !== "undefined") module.exports = PFSource;

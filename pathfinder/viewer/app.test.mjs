@@ -4505,6 +4505,45 @@ test('a part opens its sheet at the lines that make it, and those lines name it'
   assert.deepEqual(errors,[]);await page.close();
 });
 
+// A sheet is a schematic and a layout sheet: a part reaches its lines in
+// both, and each line the part.
+test('a part opens the lines of its layout sheet that name it, and those lines lead back',async()=>{
+  const {page,errors}=await open('methalox');
+  const at=()=>page.evaluate(()=>{const c=document.getElementById('canvas');return [c.dataset.view,c.dataset.file,c.dataset.selected];});
+  const picked=()=>page.locator('.source-line.picked').evaluateAll(rows=>rows.map(row=>row.dataset.line));
+  const about=()=>page.locator('.source-line.about').evaluateAll(rows=>rows.map(row=>row.dataset.line));
+  const lines=file=>readFileSync(join(root,`examples/methalox/station/${file}`),'utf8').split('\n');
+  const code=line=>line.split('#')[0];
+  const made=lines('cabinet.star').findIndex(line=>line.includes('("G1"'))+1;
+  const named=lines('cabinet.layout.star').findIndex(line=>/\bg1\b/.test(code(line)))+1;
+  const fuse=lines('cabinet.layout.star').findIndex(line=>/\bf1\b/.test(code(line)))+1;
+  await pick(page,'plant/STATION/CAB-1/G1');
+  assert.equal(await page.locator('.identity-layout').getAttribute('title'),`Where it is built: station/cabinet.layout.star:${named}`);
+  await page.locator('.identity-layout').click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='source');
+  assert.deepEqual(await at(),['source','station/cabinet.layout.star','plant/STATION/CAB-1/G1']);
+  assert.deepEqual(await picked(),[String(named)]);
+  // The head names both sheets, the one shown pressed.
+  assert.deepEqual(await page.locator('.source-head [aria-pressed]').evaluateAll(tabs=>tabs.map(tab=>[tab.textContent,tab.getAttribute('aria-pressed')])),
+    [['station/cabinet.star','false'],['station/cabinet.layout.star','true']]);
+  // Each line that names the part is marked, and ends in its name.
+  assert((await about()).includes(String(named)));
+  assert.equal(await page.locator(`.source-line[data-line="${named}"] .source-instance`).textContent(),'G1');
+  // A name read from the schematic leads to the line that makes it there,
+  // where the part is marked too.
+  await page.locator(`.source-line[data-line="${named}"] .source-name`,{hasText:'g1'}).click({modifiers:['Control']});await ready(page);
+  assert.equal(await page.locator('.source-file').textContent(),'station/cabinet.star');
+  assert.deepEqual(await picked(),[String(made)]);
+  assert.equal((await about())[0],String(made));
+  // The other sheet is a click away, and a line of it leads to its part.
+  await page.locator('.source-tab',{hasText:'station/cabinet.layout.star'}).click();await ready(page);
+  assert.equal(await page.locator('.source-file').textContent(),'station/cabinet.layout.star');
+  await page.locator(`.source-line[data-line="${fuse}"] .source-instance[data-instance="plant/STATION/CAB-1/F1"]`).click();
+  await page.waitForFunction(()=>document.getElementById('canvas').dataset.view==='schematic');
+  assert.equal(await page.evaluate(()=>document.getElementById('canvas').dataset.selected),'plant/STATION/CAB-1/F1');
+  assert.deepEqual(errors,[]);await page.close();
+});
+
 test('a name Ctrl-clicked in Source opens where it is defined, and Back returns',async()=>{
   const {page,errors}=await open('methalox');
   await view(page,'source');

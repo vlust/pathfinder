@@ -166,11 +166,15 @@ pub struct Built {
 }
 
 /// One sheet as it was read: its file, from the project's folder, its
-/// text, and the instances it writes.
+/// text, and the instances it writes. A schematic and its layout sheet are
+/// each one, the schematic naming the other.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sheet {
     pub file: String,
     pub text: String,
+    /// The schematic's layout sheet, by the label it is kept under here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
     /// Each instance a statement of this sheet makes, by its name in the
     /// module the sheet defines, in the order of its lines. A module of this
     /// type, wherever it is used, holds an instance of each name.
@@ -729,20 +733,14 @@ pub fn load(
                 .map(|(name, path)| (name, canonical(&path)))
                 .collect(),
         };
-        for (ty, file) in evaluated
-            .sheets
-            .iter()
-            .filter(|(ty, _)| !ty.starts_with('@'))
-        {
-            let text = std::fs::read_to_string(file)?;
-            let sheet = canonical(file);
-            // What a module of this type holds that its own sheet wrote,
-            // rather than a library's function it called.
+        // What a module of type `ty` holds that `sheet` wrote, rather than a
+        // library's function it called.
+        let writes = |ty: &str, sheet: &Path| {
             let mut writes: Vec<Writes> = (evaluated.written.iter())
                 .filter_map(|(path, written)| {
                     let parent = evaluated.instance(path)?.parent.as_deref()?;
                     let name = path.strip_prefix(parent)?.strip_prefix('/')?;
-                    (evaluated.instance(parent)?.ty.as_deref() == Some(ty.as_str())
+                    (evaluated.instance(parent)?.ty.as_deref() == Some(ty)
                         && canonical(&written.file) == sheet)
                         .then(|| Writes {
                             from: written.from,
@@ -753,21 +751,48 @@ pub fn load(
                 .collect();
             writes.sort();
             writes.dedup();
+            writes
+        };
+        let mut sheets: Vec<PathBuf> = vec![];
+        for (ty, file) in evaluated
+            .sheets
+            .iter()
+            .filter(|(ty, _)| !ty.starts_with('@'))
+        {
+            let text = std::fs::read_to_string(file)?;
+            let sheet = canonical(file);
+            sheets.push(file.clone());
+            // Its layout sheet, kept by its own label beside it.
+            let layout = match pf_eval::layout::layout_sheet_of(file).filter(|l| l.is_file()) {
+                Some(path) => {
+                    let label = roots.label(&canonical(&path));
+                    sources.insert(
+                        label.clone(),
+                        Sheet {
+                            file: label.clone(),
+                            text: std::fs::read_to_string(&path)?,
+                            layout: None,
+                            writes: writes(ty, &canonical(&path)),
+                            names: vec![],
+                        },
+                    );
+                    sheets.push(path);
+                    Some(label)
+                }
+                None => None,
+            };
             sources.insert(
                 ty.clone(),
                 Sheet {
                     file: roots.label(&sheet),
                     text,
-                    writes,
+                    layout,
+                    writes: writes(ty, &sheet),
                     names: vec![],
                 },
             );
         }
         // Where each name in them is defined, and the files that leads to.
-        let sheets: Vec<PathBuf> = (evaluated.sheets.iter())
-            .filter(|(ty, _)| !ty.starts_with('@'))
-            .map(|(_, file)| file.clone())
-            .collect();
         for (label, read) in pf_eval::navigation::files(&roots, &sheets) {
             let names = (read.names.into_iter())
                 .map(|n| {
@@ -784,6 +809,7 @@ pub fn load(
             let sheet = sources.entry(label.clone()).or_insert_with(|| Sheet {
                 file: label,
                 text: read.text,
+                layout: None,
                 writes: vec![],
                 names: vec![],
             });

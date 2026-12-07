@@ -1062,6 +1062,57 @@ fn each_sheet_names_the_lines_that_make_each_of_its_instances() {
 }
 
 #[test]
+fn a_layout_sheet_is_kept_beside_its_schematic_and_its_names_lead_into_it() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    fs::write(
+        project.0.join("plant.star"),
+        "a = Net(\"a\")\nx1 = Component(\"X1\", ports = {\"1\": a})\n",
+    )
+    .unwrap();
+    fs::write(
+        project.0.join("plant.layout.star"),
+        "\"\"\"How it is built.\"\"\"\nComponent(\"FRAME\")\nbuilt = [x1]\n",
+    )
+    .unwrap();
+    let output = project.0.join("out");
+    let built = cli(
+        &["build", "-o", output.to_str().unwrap()],
+        &project.0.join("plant.star"),
+    );
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let sources = read(&output.join("sources.json"));
+    // The schematic names its layout sheet, which is kept by its own label
+    // with the instances it makes.
+    assert_eq!(sources["plant.star"]["layout"], "plant.layout.star");
+    let layout = &sources["plant.layout.star"];
+    assert_eq!(layout["file"], "plant.layout.star");
+    assert!(layout["text"].as_str().unwrap().contains("FRAME"));
+    assert_eq!(
+        layout["writes"],
+        json!([{"from": 2, "to": 2, "name": "FRAME"}])
+    );
+    assert_eq!(
+        sources["plant.star"]["writes"],
+        json!([{"from": 2, "to": 2, "name": "X1"}])
+    );
+    // A name it reads from the schematic leads to the line that binds it.
+    assert!(
+        layout["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == &json!([3, 9, 11, "plant.star", 2, 0])),
+        "{}",
+        layout["names"]
+    );
+}
+
+#[test]
 fn watch_without_serving_still_rebuilds() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();

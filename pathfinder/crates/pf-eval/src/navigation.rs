@@ -2,8 +2,9 @@
 //!
 //! A name is resolved the way Starlark scopes it: a parameter or a variable
 //! of the function it is used in, a comprehension's own variable, a name the
-//! file defines at its top level, one it loads, and else one of the names
-//! every sheet starts with, from the standard prelude. A loaded name is
+//! file defines at its top level, one it loads, then, in a layout sheet, one
+//! its schematic binds, since it runs in the schematic's scope, and else one
+//! of the names every sheet starts with, from the standard prelude. A loaded name is
 //! followed through every file that loads it on, and a top-level alias
 //! (`Board = _Board`) through what it names, to where it is written: that is
 //! where a reader wants to land. A builtin of the evaluator itself is
@@ -205,8 +206,14 @@ impl Reader<'_> {
                 Use::Local(_, at) => self.place(path, *at),
                 Use::Global(_, name) => {
                     let defined = self.parse(path).is_some_and(|p| p.top.contains_key(name));
+                    let schematic = crate::layout::schematic_of(path).filter(|schematic| {
+                        self.parse(schematic)
+                            .is_some_and(|p| p.top.contains_key(name))
+                    });
                     if defined {
                         self.definition(path, name, 0)
+                    } else if let Some(schematic) = schematic {
+                        self.definition(&schematic, name, 0)
                     } else if canonical(path) != canonical(prelude) {
                         self.definition(prelude, name, 0)
                     } else {
@@ -672,6 +679,35 @@ mod tests {
                 files.keys().collect::<Vec<_>>()
             );
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_name_in_a_layout_sheet_leads_to_where_its_schematic_binds_it() {
+        let (dir, roots) = project(&[
+            (
+                "cabinet.star",
+                "x1 = Component(\"X1\")\nfeed = Net(\"feed\")\n",
+            ),
+            (
+                "cabinet.layout.star",
+                "load(\"@pf/layout.star\", \"Panel\", \"Rail\")\nPanel(Rail(x1))\nfeed2 = feed\n",
+            ),
+        ]);
+        let files = files(&roots, &[dir.join("cabinet.layout.star")]);
+        let on = on_line(&files, "cabinet.layout.star", 2);
+        assert!(
+            on.contains(&("x1".into(), "cabinet.star:1:0".into())),
+            "{on:?}"
+        );
+        assert_eq!(
+            on_line(&files, "cabinet.layout.star", 3),
+            [("feed".into(), "cabinet.star:2:0".into())]
+        );
+        // What it loads itself is its own.
+        assert!(on_line(&files, "cabinet.layout.star", 2)
+            .iter()
+            .any(|(text, to)| text == "Panel" && to.starts_with("@pf/layout.star:")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
