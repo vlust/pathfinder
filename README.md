@@ -29,7 +29,8 @@ record or output can change or go without notice. Take from it what is useful.
 ## Development environment
 
 With Nix and flakes, `nix develop` at the repository root gives the pinned
-Rust toolchain and Node.js 22. With direnv, run `direnv allow` once and every
+Rust toolchain, Node.js 22, and the tools a library's datasheets are kept
+with: Python, uv, poppler and git-lfs. With direnv, run `direnv allow` once and every
 shell, and Zed, enters it on its own.
 
 Without Nix, rustup reads `rust-toolchain.toml` (stable with rustfmt, Clippy
