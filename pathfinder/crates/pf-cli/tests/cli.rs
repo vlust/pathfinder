@@ -1113,6 +1113,50 @@ fn a_layout_sheet_is_kept_beside_its_schematic_and_its_names_lead_into_it() {
 }
 
 #[test]
+fn a_sheet_built_by_its_bare_name_keeps_where_its_names_lead() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    fs::write(
+        project.0.join("plant.star"),
+        "a = Net(\"a\")\nx1 = Component(\"X1\", ports = {\"1\": a})\n",
+    )
+    .unwrap();
+    // From the project's folder, as `pf watch plant.star` is run there: the
+    // root has no folder in its path.
+    let built = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .current_dir(&project.0)
+        .args(["build", "plant.star", "-o", "out"])
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let sources = read(&project.0.join("out/sources.json"));
+    // The sheet is kept once, by the label its module's type has, with its
+    // names: `a` on line 2 leads to line 1.
+    let names = &sources["plant.star"]["names"];
+    assert!(
+        names
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name[3] == "plant.star" && name[0] == 2 && name[4] == 1),
+        "{names}"
+    );
+    assert!(
+        sources
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|label| !Path::new(label).is_absolute()),
+        "{:?}",
+        sources.as_object().unwrap().keys().collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn watch_without_serving_still_rebuilds() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();

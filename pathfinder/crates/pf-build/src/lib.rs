@@ -719,8 +719,12 @@ pub fn load(
         };
         let evaluated = pf_eval::evaluate_with_options(root, &options)?;
         let layouts = layouts(&evaluated)?;
-        // The project's own sheets; a library's is a leaf nobody opens.
-        let project = root.parent().unwrap_or(Path::new("."));
+        // The project's own sheets; a library's is a leaf nobody opens. A
+        // root given by its bare name, `plant.star`, has an empty folder,
+        // which is where it is run.
+        let project = (root.parent())
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         let project = project
             .canonicalize()
             .unwrap_or_else(|_| project.to_owned());
