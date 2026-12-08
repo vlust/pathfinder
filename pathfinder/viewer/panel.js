@@ -43,11 +43,19 @@ const PFPanel = (() => {
     const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
-    // What a part is called on the plate: its path below the assembly, each
-    // module it is in named before it, M1-K1, as the tables name it. Two
-    // modules of one type hold parts of the same names.
-    const named = path => String(path).startsWith(`${scope}/`)
-      ? String(path).slice(scope.length + 1).replaceAll("/", "-") : localName(path);
+    // What a part is called on the plate, as the tables name it: its path
+    // below the assembly, each module it is in named before it, M1-K1, and
+    // a block of a strip as a terminal of it, X3:1. Two modules of one type
+    // hold parts of the same names.
+    const named = path => {
+      if (!String(path).startsWith(`${scope}/`)) return localName(path);
+      let name = "", at = scope;
+      for (const [level, part] of String(path).slice(scope.length + 1).split("/").entries()) {
+        if (level) name += merged.instances.get(at)?.aspects?.assembly?.kind === "strip" ? ":" : "-";
+        name += part; at += `/${part}`;
+      }
+      return name;
+    };
 
     // The sheet is the plate, or where there is none, everything on it.
     const placed = Object.entries(arranged.placed || {});

@@ -98,12 +98,12 @@ fn accessory(key: &str, part: &Value, holds: &mut Vec<Held>, reaches: &mut Vec<[
     dimension(part, "width").unwrap_or(0.0)
 }
 
-/// The parts a rail unit stands for on a rail, in the order its sheet
-/// states, the rail units inside it by theirs: None for anything else.
+/// The parts a strip stands for on a rail, in the order its sheet
+/// states, the strips inside it by theirs: None for anything else.
 pub(crate) fn unit(design: &Design, path: &str) -> Option<Vec<String>> {
     let index = design.index();
     let assembly = index.instance(path)?.aspects.get("assembly")?;
-    if assembly.get("kind")?.as_str()? != "rail-unit" {
+    if assembly.get("kind")?.as_str()? != "strip" {
         return None;
     }
     let parts = assembly.get("parts")?.as_array()?;
@@ -257,7 +257,7 @@ fn solve_panel(
                     length += accessory(END, end, &mut holds, &mut reaches);
                 }
             }
-            // A rail unit stands for its parts, each run closed by its own
+            // A strip stands for its parts, each run closed by its own
             // last part's cover; the parts between units are one run.
             let mut runs: Vec<Vec<String>> = vec![];
             let mut loose: Vec<String> = vec![];

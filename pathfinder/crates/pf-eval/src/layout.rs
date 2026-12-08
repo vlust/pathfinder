@@ -48,8 +48,8 @@
 //! - a port, `x1.p1`, or a parameter over ports, `x1.p`: those, each of
 //!   which has to be on an io net;
 //! - a conductor, `w1`, or a cable: its free end, or each conductor's;
-//! - several parts as one group, as `RailUnit(...)` returns its own,
-//!   `expose(RailUnit(t1, t2, t3))`: the ports they have on an io net, a
+//! - several parts as one group, as `Strip(...)` returns its own,
+//!   `expose(Strip(t1, t2, t3))`: the ports they have on an io net, a
 //!   spare among them or not.
 //!
 //! Every io net that reaches a port inside needs something exposed on it,
@@ -554,7 +554,7 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
                 .collect(),
         ));
     }
-    // Several parts as one group, as `RailUnit(...)` returns its own: the
+    // Several parts as one group, as `Strip(...)` returns its own: the
     // ports they reach on the io nets, a part with none among them or not.
     let several = ListRef::from_value(value)
         .map(ListRef::content)
@@ -573,7 +573,7 @@ fn exposed(value: Value) -> anyhow::Result<Exposed> {
                 ports.extend(ports_within(&module.module));
             } else {
                 bail!(
-                    "a list given to expose is parts and modules read as one group, RailUnit(...); got {} in it",
+                    "a list given to expose is parts and modules read as one group, Strip(...); got {} in it",
                     part.get_type()
                 )
             }
@@ -647,7 +647,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// group of ports, `x10.face`, exposes those of it on an io net. A port,
     /// or a parameter over ports, exposes itself, and has to be on an io
     /// net. A conductor or a cable exposes its free ends, as leads. A list of
-    /// parts is one group, as `RailUnit(...)` returns its own: the ports they
+    /// parts is one group, as `Strip(...)` returns its own: the ports they
     /// have on an io net, whether each part has one or not. A part,
     /// module or group with nothing on an io net exposes nothing, and is an
     /// error at its line; so is a conductor with no free end. Every io net
@@ -666,7 +666,7 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     ///
     /// ```python
     /// expose(x0_l, x0_n, x0_pe, x2_1.p1, x10.face, w1)
-    /// expose(RailUnit(t1, t2, t3))
+    /// expose(Strip(t1, t2, t3))
     /// ```
     fn expose<'v>(
         #[starlark(args)] items: starlark::values::tuple::UnpackTuple<Value<'v>>,

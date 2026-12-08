@@ -160,7 +160,7 @@ pub fn open(
         .flat_map(|(i, g)| g.ports.iter().map(move |p| (p.as_str(), i)))
         .collect();
     // The nearest assembly a part is in, when it is one that builds its nets.
-    // A rail unit is built in its cabinet, and its ports are the cabinet's
+    // A strip is built in its cabinet, and its ports are the cabinet's
     // to join: the cabinet wires to it, and it to itself, on one panel.
     let builds = |part: &str| -> Option<String> {
         let mut at = index.instance(part).and_then(|i| i.parent.clone());
@@ -169,7 +169,7 @@ pub fn open(
             if let Some(found) = pf_aspects::aspect::<pf_aspects::Assembly>(instance, "assembly")
                 .ok()
                 .flatten()
-                .filter(|found| found.kind != pf_aspects::AssemblyKind::RailUnit)
+                .filter(|found| found.kind != pf_aspects::AssemblyKind::Strip)
             {
                 return BUILT_IN.contains(&found.kind).then_some(path);
             }

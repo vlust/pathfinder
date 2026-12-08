@@ -313,7 +313,7 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
             .filter(|i| i.aspects.contains_key("assembly"))
             .count(),
         // The plant, the cabinet, the junction box, the harness, and each
-        // box's terminal strip, a rail unit.
+        // box's terminal strip.
         6
     );
     for name in ["W101", "W102", "W103", "W104"] {
@@ -421,7 +421,7 @@ fn check_and_exports_share_validation_and_config() {
                 assert_eq!(group["assembly"], "plant");
                 assert_eq!(item["quantity"], 2);
             }
-            // A strip is a rail unit, billed as the unit it is built as.
+            // A strip is billed as the unit it is built as.
             if item["part"]["kind"] == "spring-terminal" {
                 assert!(matches!(
                     group["assembly"].as_str().unwrap(),

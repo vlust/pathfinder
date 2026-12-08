@@ -188,7 +188,7 @@
       },
       "aspects": {
         "assembly": {
-          "kind": "rail-unit",
+          "kind": "strip",
           "parts": [
             "plant/CAB-1/X1/1",
             "plant/CAB-1/X1/2",
@@ -911,7 +911,7 @@
       },
       "aspects": {
         "assembly": {
-          "kind": "rail-unit",
+          "kind": "strip",
           "parts": [
             "plant/JB-1/X2/1",
             "plant/JB-1/X2/2",

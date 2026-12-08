@@ -50,7 +50,7 @@ const PF = (() => {
     const {part, assembly} = aspects(instance);
     return {
       type: humanize(shown(instance).kind) || humanize(part?.kind) ||
-        ({board:"PCB",cabinet:"Cabinet",harness:"Harness","rail-unit":"Rail unit",skid:"Skid",system:"System"}[assembly?.kind]) ||
+        ({board:"PCB",cabinet:"Cabinet",harness:"Harness",strip:"Terminal strip",skid:"Skid",system:"System"}[assembly?.kind]) ||
         (instance?.kind === "module" ? "Module" : "Component"),
       purpose: textValue(shown(instance).purpose),
     };

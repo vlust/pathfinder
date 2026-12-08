@@ -589,11 +589,11 @@ fn every_io_net_is_exposed_and_everything_exposed_is_on_an_io_net() {
 }
 
 #[test]
-fn a_rail_unit_returns_its_parts_and_they_are_exposed_as_one_group() {
+fn a_strip_returns_its_parts_and_they_are_exposed_as_one_group() {
     // The unit names its parts once: each is exposed by what it has on an
     // io net, and X3, wholly inside, exposes nothing and is no error. The
     // field enters at the first of them, X2.
-    let design = exposing("expose(RailUnit(x2, x1, x3))\n").design();
+    let design = exposing("expose(Strip(x2, x1, x3))\n").design();
     let cab = design.instance("plant/CAB-1").unwrap();
     assert_eq!(
         cab.aspects["pf.entries"],
@@ -609,7 +609,7 @@ fn a_rail_unit_returns_its_parts_and_they_are_exposed_as_one_group() {
         "cabinet.layout.star:3",
     );
     exposing("expose([x2, x1.p1])\n").fails(
-        "a list given to expose is parts and modules read as one group, RailUnit(...); got port in it",
+        "a list given to expose is parts and modules read as one group, Strip(...); got port in it",
         "cabinet.layout.star:3",
     );
 }

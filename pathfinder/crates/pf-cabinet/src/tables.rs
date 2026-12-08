@@ -2,9 +2,10 @@
 //! the terminal strip table.
 //!
 //! A strip is what a reader sees on a rail: terminal blocks standing side
-//! by side, between whatever else the rail holds. Its name is the part of
-//! its blocks' designators before the point, `X1` for `X1.1` to `X1.4`,
-//! where they all share one.
+//! by side, between whatever else the rail holds. The blocks of a module
+//! built as a strip, `Strip(...)`, are that strip, `X3`. Of plain blocks,
+//! its name is the part of their designators before the point, `X1` for
+//! `X1.1` to `X1.4`, where they all share one.
 use std::collections::BTreeMap;
 
 use pf_aspects::{aspect, landings, Conductor, End, Part, Termination};
@@ -19,14 +20,35 @@ fn finishes(terminations: &[Termination]) -> BTreeMap<&str, &Termination> {
         .collect()
 }
 
+/// Whether the module at `path` is built as a terminal strip.
+fn strip(design: &Design, path: &str) -> bool {
+    (design.instances.iter())
+        .find(|i| i.path == path)
+        .and_then(|i| i.aspects.get("assembly"))
+        .and_then(|a| a.get("kind"))
+        .and_then(Value::as_str)
+        == Some("strip")
+}
+
 /// What a part is called on the workshop's documents: its path below the
 /// assembly, each module it is in named before it as a drawing nests
-/// designations, `M1-K1`. Two modules of one type hold parts of the same
-/// names, and this tells them apart.
-fn local(path: &str, assembly: &str) -> String {
-    path.strip_prefix(&format!("{assembly}/"))
-        .unwrap_or(path)
-        .replace('/', "-")
+/// designations, `M1-K1`, and a block of a strip as a terminal of it,
+/// `X3:1`. Two modules of one type hold parts of the same names, and this
+/// tells them apart.
+fn local(design: &Design, path: &str, assembly: &str) -> String {
+    let Some(below) = path.strip_prefix(&format!("{assembly}/")) else {
+        return path.to_owned();
+    };
+    let mut name = String::new();
+    let mut at = assembly.to_owned();
+    for (level, part) in below.split('/').enumerate() {
+        if level > 0 {
+            name.push(if strip(design, &at) { ':' } else { '-' });
+        }
+        name.push_str(part);
+        at = format!("{at}/{part}");
+    }
+    name
 }
 
 /// Where an end lands, as the bench reads it: the part, the port, and what
@@ -43,7 +65,7 @@ fn end(
         .collect();
     let finish = finished.get(end.key(&conductor.id).as_str());
     json!({
-        "lands": ports.iter().map(|p| json!({"part": local(&p.instance, assembly), "port": p.name})).collect::<Vec<_>>(),
+        "lands": ports.iter().map(|p| json!({"part": local(design, &p.instance, assembly), "port": p.name})).collect::<Vec<_>>(),
         "form": finish.map(|t| t.form.as_str()),
         "parts": finish.map(|t| t.parts.clone()).unwrap_or_default(),
     })
@@ -140,7 +162,7 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
         };
         (far.lands.iter())
             .filter_map(|id| design.ports.iter().find(|p| &p.id == id))
-            .map(|p| format!("{}:{}", local(&p.instance, assembly), p.name))
+            .map(|p| format!("{}:{}", local(design, &p.instance, assembly), p.name))
             .collect::<Vec<_>>()
     };
     let mut strips = vec![];
@@ -150,9 +172,17 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
             if run.is_empty() {
                 return;
             }
-            let names: Vec<String> = run.iter().map(|p| local(p, assembly)).collect();
+            let names: Vec<String> = run.iter().map(|p| local(design, p, assembly)).collect();
             let prefix = names[0].rsplit_once('.').map(|(s, _)| s.to_owned());
+            // The blocks of one strip are that strip.
+            let of = |path: &str| path.rsplit_once('/').map(|(module, _)| module.to_owned());
+            let module = of(run[0]).filter(|module| {
+                strip(design, module) && run.iter().all(|p| of(p).as_ref() == Some(module))
+            });
             let name = match &prefix {
+                _ if module.is_some() => {
+                    local(design, module.as_deref().unwrap_or_default(), assembly)
+                }
                 Some(p)
                     if names
                         .iter()
@@ -186,7 +216,7 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
                             .filter(|p| {
                                 within(&p.instance, assembly) && !terminal(design, &p.instance)
                             })
-                            .map(|p| format!("{}:{}", local(&p.instance, assembly), p.name))
+                            .map(|p| format!("{}:{}", local(design, &p.instance, assembly), p.name))
                             .collect();
                             (
                                 port,
@@ -206,7 +236,7 @@ pub fn strips(design: &Design, conductors: &[Conductor], arrangement: &Arrangeme
                         .and_then(|i| i.aspects.get("presentation"))
                         .and_then(|p| p.get("purpose"))
                         .cloned();
-                    json!({"block": local(path, assembly), "purpose": purpose, "points": points})
+                    json!({"block": local(design, path, assembly), "purpose": purpose, "points": points})
                 })
                 .collect();
             strips.push(json!({"strip": name, "rail": rail, "blocks": blocks}));

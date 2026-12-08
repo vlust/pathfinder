@@ -127,7 +127,7 @@ words! {
     /// Which physical unit a module is built as.
     AssemblyKind, "assembly kind" {
         Board => "board", Cabinet => "cabinet", Harness => "harness",
-        RailUnit => "rail-unit", Skid => "skid", System => "system",
+        Skid => "skid", Strip => "strip", System => "system",
     }
 }
 

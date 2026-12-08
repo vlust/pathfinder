@@ -539,7 +539,7 @@ pub(crate) enum Exposed {
     Cable(String, Vec<String>),
     /// A module, by its path, and the ports it reaches: those on io nets.
     Within(String, Vec<String>),
-    /// Several parts as one group, `RailUnit(...)`, by the ports they
+    /// Several parts as one group, `Strip(...)`, by the ports they
     /// reach: those on io nets.
     Parts(Vec<String>),
 }

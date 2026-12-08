@@ -237,7 +237,7 @@ load("types.star", "Wire")
 w1 = Wire("W1", q1.t, k1.a, colour = BK, gauge = mm2(2.5))
 w2 = Wire("W2", k1.b, x1.p1, colour = BK, gauge = mm2(2.5))
 expose(q1.l, x1.p2)
-RailUnit(q1, k1, x1)
+Strip(q1, k1, x1)
 "#,
     ),
     (
@@ -246,8 +246,63 @@ RailUnit(q1, k1, x1)
     ),
 ];
 
+/// The parts the wires of `assembly` land on, as its wire list names them.
+fn landed_parts(built: &pf_build::Built, assembly: &str) -> Vec<String> {
+    let bench = pf_build::bench(built);
+    let entry = (bench.as_array().unwrap().iter())
+        .find(|a| a["assembly"] == assembly)
+        .unwrap();
+    (entry["wires"].as_array().unwrap().iter())
+        .flat_map(|w| [&w["from"], &w["to"]])
+        .flat_map(|end| end["lands"].as_array().unwrap().iter())
+        .map(|at| at["part"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 #[test]
-fn a_rail_unit_fitted_twice_is_placed_whole_in_its_row_and_wired_inside_once() {
+fn a_part_of_a_plain_module_is_named_by_its_path_below_the_cabinet() {
+    let cabinet = r#""""A cabinet of two feeders."""
+load("types.star", "Block")
+Feeder = Module("feeder.star")
+mains = Net()
+motor1 = Net()
+motor2 = Net()
+x0 = Block("X0", p = mains)
+m1 = Feeder(name = "M1", supply = mains, motor = motor1)
+m2 = Feeder(name = "M2", supply = mains, motor = motor2)
+"#;
+    // The feeder has no layout sheet: the cabinet places its parts and
+    // states its wires, the one inside each feeder too.
+    let layout = r#""""How CAB is built."""
+load("@pf/colours.star", "BK", "WH")
+load("@pf/layout.star", "Panel", "Rail", "Row")
+load("@pf/wiring.star", "Star", "TERMINAL_BLOCKS", "WiringPolicy")
+load("types.star", "Wire")
+Wire("W1", m1.q1.t, m1.k1.a, colour = BK, gauge = mm2(2.5))
+Wire("W2", m2.q1.t, m2.k1.a, colour = BK, gauge = mm2(2.5))
+Panel(Rail(Row(x0), Row(m1.q1, m1.k1, m2.q1, m2.k1), Row(m1.x1, m2.x1)))
+Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
+    default_colour = WH, strategy = Star(hub = TERMINAL_BLOCKS)))
+"#;
+    let mut files: Vec<(&str, &str)> = (FEEDER.iter().copied())
+        .filter(|(name, _)| *name != "feeder.layout.star")
+        .collect();
+    files.extend([("cabinet.star", cabinet), ("cabinet.layout.star", layout)]);
+    let root = project("plain-feeders", &files);
+    let built = pf_build::load(&root.join("plant.star"), Default::default(), &[]).unwrap();
+    // Two feeders hold a Q1 each: the wire list tells them apart as a
+    // drawing nests designations, and never by a path.
+    let parts = landed_parts(&built, "plant/CAB");
+    assert!(
+        parts.contains(&"M1-Q1".to_owned()) && parts.contains(&"M2-K1".to_owned()),
+        "{parts:?}"
+    );
+    assert!(!parts.iter().any(|part| part.contains('/')), "{parts:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_unit_on_a_rail_fitted_twice_is_placed_whole_in_its_row_and_wired_inside_once() {
     let cabinet = r#""""A cabinet of two feeders."""
 load("types.star", "Block")
 Feeder = Module("feeder.star")
@@ -330,21 +385,12 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
         .map(|f| f.message.as_str())
         .collect();
     assert!(open.is_empty(), "{open:?}");
-    // The wire list names a part by its path below the cabinet, as a
-    // drawing nests designations: two feeders hold a Q1 each.
-    let bench = pf_build::bench(&built);
-    let cab = (bench.as_array().unwrap().iter())
-        .find(|a| a["assembly"] == "plant/CAB")
-        .unwrap();
-    let parts: Vec<&str> = (cab["wires"].as_array().unwrap().iter())
-        .flat_map(|w| [&w["from"], &w["to"]])
-        .flat_map(|end| end["lands"].as_array().unwrap().iter())
-        .map(|at| at["part"].as_str().unwrap())
-        .collect();
+    // The unit is built as a strip, so the wire list names each of its
+    // parts as a terminal of it.
+    let parts = landed_parts(&built, "plant/CAB");
     assert!(
-        parts.contains(&"M1-Q1") && parts.contains(&"M2-Q1"),
+        parts.contains(&"M1:Q1".to_owned()) && parts.contains(&"M2:Q1".to_owned()),
         "{parts:?}"
     );
-    assert!(!parts.iter().any(|part| part.contains('/')), "{parts:?}");
     std::fs::remove_dir_all(root).unwrap();
 }

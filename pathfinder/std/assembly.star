@@ -91,23 +91,23 @@ def Harness(**attrs):
     layout_only("Harness(...) says how the module is built")
     _assembly("harness", attrs)
 
-def RailUnit(*parts, **attrs):
-    """This module is built as one unit that stands on a rail: its parts
-    side by side, in this order.
+def Strip(*parts, **attrs):
+    """This module is built as one terminal strip: its blocks side by side
+    on a rail, in this order.
 
     A cabinet's layout sheet places it whole, as one item of a row,
-    `Row(m1, m2)`, and `pf-cabinet` derives its width from its parts' and
-    closes it with its last part's end cover; the row's end brackets are
-    the row's. Its own layout sheet states the conductors between its
-    parts once, for every place it is fitted, and what of it the cabinet
-    lands on, `expose(...)`. What it does not state, the cabinet's wiring
-    policy derives.
+    `Row(x3)`, and `pf-cabinet` derives its width from its blocks' and
+    closes it with its last block's end cover; the row's end brackets are
+    the row's. Each block is named as a terminal of the strip on the plate
+    and in the tables, `X3:1`. What of it the cabinet lands on is what its
+    layout sheet exposes; what the sheet does not state, the cabinet's
+    wiring policy derives.
 
-    It returns its parts, so a unit whose every part is landed on from
-    outside, a terminal strip, names them once: `expose(RailUnit(...))`.
+    It returns its parts, so a strip whose every block is landed on from
+    outside names them once: `expose(Strip(...))`.
 
     Args:
-      *parts: its components, or rail units inside it, from the left, or
+      *parts: its components, or strips inside it, from the left, or
         lists of them.
       **attrs: what the module's own sheet says about the unit, such as its
         `name`; `wiring = WiringPolicy(...)` is the policy it follows
@@ -116,23 +116,22 @@ def RailUnit(*parts, **attrs):
     Examples:
 
     ```python
-    RailUnit(q1, k1, x1)
-    expose(RailUnit(t1, t2, t3))
+    expose(Strip(t1, t2, t3))
     ```
 
     Returns:
       Its parts, in its order.
     """
-    layout_only("RailUnit(...) says how the module is built")
+    layout_only("Strip(...) says how the module is built")
     found = []
     for part in parts:
         for one in (part if type(part) in ["list", "tuple"] else [part]):
             if type(one) not in ["component", "module_instance"]:
-                fail("RailUnit takes this module's components and the rail units inside it, from the left; got " + type(one))
+                fail("Strip takes this module's components and the strips inside it, from the left; got " + type(one))
             found.append(one)
     if not found:
-        fail("a RailUnit needs at least one part")
-    _assembly("rail-unit", attrs | {"parts": found})
+        fail("a Strip needs at least one part")
+    _assembly("strip", attrs | {"parts": found})
     return found
 
 def Skid(**attrs):
