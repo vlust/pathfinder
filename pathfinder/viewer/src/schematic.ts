@@ -1,4 +1,5 @@
-/* The schematic sheet: what is connected to what, laid out by ELK.
+/* The schematic sheet: what is connected to what, laid out by Pathfinder's
+ * arranger (arrange/), or by ELK with `?layouter=elk`.
  *
  * This drawing answers what is connected to what. Where the hardware physically
  * sits is the layout's subject, and the two never share a coordinate system — they share the
@@ -9,7 +10,6 @@ import type {Direction, Hints, Part, Port} from "./design.gen.ts";
 import type {SelectionKind} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
-import ELK from "../elk.bundled.cjs";
 import * as Arrange from "./arrange/index.ts";
 const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout, CHANGES, said, ticks, paint} =
   PFUI;
@@ -200,16 +200,25 @@ const round = (value: number) => Math.round(value * 100) / 100;
 // A caption stacks a mono name over sans lines; the sans face stands taller
 // above its baseline, so the lines are spaced for it rather than for mono.
 const CAPTION_LINE = 15;
-const elk = new ELK();
-// Which arranger draws the sheets: ELK, or Pathfinder's own with
-// `?layouter=pf` while it still crosses more wires than ELK on dense sheets.
-const LAYOUTER = new URLSearchParams(globalThis.location?.search || "").get("layouter") === "pf" ? "pf" : "elk";
+// Which arranger draws the sheets: Pathfinder's own, or ELK with
+// `?layouter=elk`, kept while a few dense sheets (a microcontroller's many
+// pins, a coil switch's ground) still cross fewer wires under ELK.
+const LAYOUTER = new URLSearchParams(globalThis.location?.search || "").get("layouter") === "elk" ? "elk" : "pf";
 // The arrangement each sheet was last drawn in, so a change to the design
 // moves as little of it as it can.
 const remembered = new Map<string, Arrange.Memory>();
 const shiftBy = (p: Arrange.Point, by: number) => ({x: p.x + by, y: p.y + by});
 // ELK answers the graph it is given with every shape in it placed.
-const layOut = cachedLayout({layout: (graph: GraphNode) => elk.layout(graph) as Promise<LaidNode>});
+// ELK starts only when a sheet asks for it: carried in the page, it is
+// not run until then, so a page drawn by Pathfinder's arranger never pays
+// for starting it.
+let elk: Promise<{layout(graph: GraphNode): Promise<unknown>}> | null = null;
+const layOut = cachedLayout({
+  layout: async (graph: GraphNode) => {
+    elk ||= import("../elk.bundled.cjs").then(one => new one.default());
+    return (await elk).layout(graph) as Promise<LaidNode>;
+  },
+});
 // How wide a line of text is drawn in a class, so the layouter keeps the
 // room the caption takes and no more. A sheet not on screen measures
 // nothing, and a monospace estimate stands in.
