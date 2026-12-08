@@ -289,7 +289,7 @@ fn the_rack_uses_only_the_plate_surface() {
 fn a_rack_stands_in_space_as_its_elevation_places_it() {
     let design = placed();
     let (rack, _) = laid_out(&design);
-    let scene = pf_cabinet::rack::scene(&design, &rack);
+    let scene = pf_cabinet::rack::scene(&design, &rack, &Default::default());
     assert_eq!(scene.assembly, RACK);
     // Every placed part is one box, the instance it is; the scene's frame
     // is z up and y back from the front posts.

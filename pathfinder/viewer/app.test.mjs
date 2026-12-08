@@ -210,6 +210,26 @@ before(async()=>{
   writeFileSync(join(offShelf,'rack.layout.star'),elevation.replace('Stack(m3, m4)','Stack(m3)'));
   writeFileSync(join(offShelf,'pathfinder.json'),JSON.stringify(manifest));
   execFileSync(pf,['build',join(offShelf,'plant.star'),'-o',join(temp,'rack-off-shelf')]);
+  // A cabinet of two blocks whose type names WAGO's model as its solid, and
+  // one whose solid is no model.
+  const solids=join(temp,'solids-source');
+  mkdirSync(solids,{recursive:true});
+  cpSync(join(root,'pathfinder/tests/fixtures/step/2002-1204_HI.stp'),join(solids,'2002-1204.stp'));
+  writeFileSync(join(solids,'broken.stp'),'ISO-10303-21;\nnot a model\n');
+  writeFileSync(join(solids,'parts.star'),[
+    'load("@pf/components.star", "ComponentType", "OnRail", "Solid")',
+    'Block = ComponentType("t.Block", pins = {"p": ["1", "2"]}, nets = [["1", "2"]],',
+    '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
+    '    solid = Solid("2002-1204.stp", right = (0, 0, 1), up = (1, 0, 0), origin = (mm(-28.55), mm(0), mm(0))),',
+    '    mount = OnRail(mm(24)))',
+    'Broken = ComponentType("t.Broken", pins = {"p": "1"},',
+    '    part = Part(kind = "through-terminal-block", width = mm(5.2), height = mm(48.45)),',
+    '    solid = Solid("broken.stp"), mount = OnRail(mm(24)))'].join('\n'));
+  writeFileSync(join(solids,'cabinet.star'),'load("parts.star", "Block", "Broken")\nfeed = Net("FEED")\n'+
+    'x1 = Block("X1", p = feed)\nx2 = Block("X2", p = feed)\nx3 = Broken("X3", p = feed)\n');
+  writeFileSync(join(solids,'cabinet.layout.star'),'load("@pf/layout.star", "Panel", "Rail", "Row")\n'+
+    'Panel(Rail(Row(x1, x2, x3, ends = None)))\nCabinet(name = "CAB")\n');
+  execFileSync(pf,['build',join(solids,'cabinet.star'),'-o',join(temp,'solids')]);
   browser=await chromium.launch({headless:true, ...(process.env.PF_BROWSER ? {executablePath:process.env.PF_BROWSER} : {})});
 });
 after(async()=>{await browser?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
@@ -5440,5 +5460,27 @@ test('a rack stands in 3D as its elevation places it, and a part picked there is
   assert.ok(seen,'G1 is in the scene');
   await page.mouse.click(seen.x,seen.y);await ready(page);
   assert.equal(await canvas.getAttribute('data-selected'),`${RACK}/G1`);
+  assert.deepEqual(errors,[]);await page.close();
+});
+
+// A part whose type has a solid is drawn as its maker's model seen from the
+// front, the outline the build projected, where its body is; one whose
+// model does not read stays its box.
+test('a part with a solid is drawn as its model seen from the front, in its body',async()=>{
+  const {page,errors}=await open('solids');
+  await view(page,'layout');
+  assert.deepEqual(await page.locator('#canvas [data-outline]').evaluateAll(all=>all.map(one=>one.closest('[data-placed]').dataset.placed)),
+    ['cabinet/X1','cabinet/X2']);
+  assert.equal(await page.locator('#canvas [data-placed="cabinet/X3"] [data-outline]').count(),0);
+  assert.match(await page.locator('#canvas [data-placed="cabinet/X1"] rect').getAttribute('class'),/outlined/);
+  // The outline fills the body it stands for: 5.2 by 48.45 mm, both.
+  const boxes=await page.locator('#canvas [data-placed="cabinet/X1"]').evaluate(group=>{
+    const r=group.querySelector('rect').getBoundingClientRect(), p=group.querySelector('[data-outline]').getBoundingClientRect();
+    return {r:[r.left,r.top,r.right,r.bottom],p:[p.left,p.top,p.right,p.bottom],scale:r.height/48.45};
+  });
+  boxes.r.forEach((v,n)=>assert.ok(Math.abs(v-boxes.p[n])<boxes.scale*.1,`${boxes.r} ${boxes.p}`));
+  // It is still the part that is picked.
+  await page.locator('#canvas [data-placed="cabinet/X1"] rect').click();await ready(page);
+  assert.equal(await page.locator('#canvas').getAttribute('data-selected'),'cabinet/X1');
   assert.deepEqual(errors,[]);await page.close();
 });

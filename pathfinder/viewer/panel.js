@@ -12,6 +12,10 @@
  * it. Nothing here is arranged for legibility: a 5.2 mm terminal block is
  * drawn 5.2 mm wide, and zooming in is how its name is read.
  *
+ * A part whose type has a solid is drawn as its maker's model seen from the
+ * front, the edges the build projected from it, over a faint body that is
+ * still what is picked. A part with no solid is its box.
+ *
  * What a part does not state is drawn as not stated. A part with a width and
  * no height stands at a nominal height in a dashed outline, and the sheet says
  * which; a part with no position is listed, never put somewhere.
@@ -267,15 +271,27 @@ const PFPanel = (() => {
         return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
       });
       const selected = chosen("instances", path);
+      // A part whose type has a solid is drawn as its maker's model seen
+      // from the front, as the build projected it, in the part's frame:
+      // its origin the body's bottom left corner, y up.
+      const outline = !fitted && one.width && one.height && instance && merged.design.layouts?.views?.[instance.type];
       // A module placed on the plate is entered by a double click.
       const group = svg("g", {"data-placed": path, ...(instance?.kind === "module" ? {"data-open": path} : {}),
         class: `panel-body ${fitted ? "fitted" : ""} ${followed || selected ? "on-trace" : ""}`});
       const rect = svg("rect", {...box, rx: 0,
         class: `box panel-part ${tint(part)} ${fitted ? "bridge" : ""} ${one.width && one.height || fitted ? "" : "unsized"} ` +
+          `${outline ? "outlined" : ""} ` +
           `${ctx.mark("instances", path)} ${followed ? "highlight" : ""} ${selected ? "selected" : ""}`});
       activate(rect, () => ctx.pick("instances", path));
       rect.setAttribute("aria-label", `${path} · ${identity.type}`);
       group.appendChild(rect);
+      if (outline) {
+        const [cx, cy] = [X(one.at[0]), Y(one.at[1])];
+        group.appendChild(svg("path", {d: outline.path, class: "panel-outline", "data-outline": instance.type,
+          "vector-effect": "non-scaling-stroke",
+          transform: `${one.rotation ? `rotate(${one.rotation} ${cx} ${cy}) ` : ""}` +
+            `translate(${cx - one.width * SCALE / 2} ${cy + one.height * SCALE / 2}) scale(${SCALE} ${-SCALE})`}));
+      }
       // A face drawn to the same size as the body is the body seen from the
       // front, ports where they are: only then is it drawn in place.
       const face = !fitted && PF.views(merged, path).find(view => !view.missing);

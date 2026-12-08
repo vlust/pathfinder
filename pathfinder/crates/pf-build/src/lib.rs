@@ -439,7 +439,7 @@ pub fn build(
     scenes.extend(
         racks
             .iter()
-            .map(|rack| pf_cabinet::rack::scene(&design, rack)),
+            .map(|rack| pf_cabinet::rack::scene(&design, rack, &layouts.models)),
     );
     checked.extend(laid);
     // Which signal each pin carries and each channel shows.
@@ -772,7 +772,7 @@ pub fn load(
             ..Default::default()
         };
         let evaluated = pf_eval::evaluate_with_options(root, &options)?;
-        let layouts = layouts(&evaluated)?;
+        let mut layouts = layouts(&evaluated)?;
         // The project's own sheets; a library's is a leaf nobody opens. A
         // root given by its bare name, `plant.star`, has an empty folder,
         // which is where it is run.
@@ -873,7 +873,13 @@ pub fn load(
             });
             sheet.names = names;
         }
-        (evaluated.design, evaluated.diagnostics, layouts)
+        // Each part type's front view, from the model its solid names.
+        let (views, models, unread) = files::views(&evaluated.design, &roots, root);
+        layouts.views = views;
+        layouts.models = models;
+        let mut diagnostics = evaluated.diagnostics;
+        diagnostics.extend(unread);
+        (evaluated.design, diagnostics, layouts)
     };
     for file in inputs {
         let input = Input::parse(&std::fs::read_to_string(file)?)
