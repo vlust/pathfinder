@@ -28,6 +28,7 @@
 //! workspace opened again starts from where the last left off.
 
 mod git;
+pub mod new;
 mod site;
 mod threads;
 

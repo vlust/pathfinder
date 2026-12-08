@@ -430,6 +430,17 @@ enum LibraryCommand {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Start a project in a new folder: a manifest, a design that builds,
+    /// a library of its own and a first commit; then open it
+    New {
+        /// The folder to start it in, empty or not there yet
+        dir: PathBuf,
+        /// Write the project without opening it
+        #[arg(long)]
+        no_open: bool,
+        #[command(flatten)]
+        open: Opening,
+    },
     /// Develop a project in one workspace in the browser: every design it names
     /// and every library it loads, rebuilt as their files are saved, each
     /// change shown against the last commit, and the threads its comments
@@ -915,6 +926,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Command::Zen(args) => return zen(&args),
         Command::Render(args) => draw(args)?,
         Command::Watch(args) => watch::watch(&args)?,
+        Command::New { dir, no_open, open } => {
+            println!("{}", workspace::new::new(&dir)?);
+            if !no_open {
+                workspace::develop(open.options(dir))?;
+            }
+        }
         Command::Develop { project, open } => workspace::develop(open.options(project))?,
         Command::Library(Library {
             command: None,
