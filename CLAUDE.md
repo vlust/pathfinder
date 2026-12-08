@@ -51,9 +51,14 @@ described layout always wins over a solver's choice.
 - Browser tests need `PF_BROWSER` set to a Chrome.
 - The viewer is TypeScript in `pathfinder/viewer/src/` (Preact, signals,
   UI SDK). Run `npm ci` in `pathfinder/viewer` once; `pf-build`'s build
-  script bundles it into `pf`, so rebuild `pf-cli` after editing it.
-  `npm run check` typechecks and lints, `npm run format` formats, and
-  `npm test` runs the browser suites.
+  script bundles it into `pf`. While working on it, keep `npm run dev`
+  running there and set `PF_VIEWER` to that directory for `pf watch`: the
+  page reloads on every save, with no cargo build.
+- `npm run check` typechecks and lints, `npm run format` formats, and
+  `npm test` bundles the viewer and runs the unit suites and the browser
+  suites (`tests/*.test.mjs`, side by side, about 2 minutes) against that
+  bundle, so only a Rust change needs `pf` rebuilt first. One suite runs
+  alone with `node --test tests/<suite>.test.mjs`.
 - `viewer/src/design.gen.ts` is generated from the Rust types: after
   changing a serialized type, run
   `PF_UPDATE_TYPES=1 cargo test -p pf-cli types -j 2`.

@@ -39,7 +39,9 @@ pub use compare::{differences, Difference, Side};
 pub use files::{
     formboard_name, layout_name, layouts, lock_name, taken, AssemblyCrate, Input, Layouts, READS,
 };
-pub use html::{render_explorer, render_html, render_html_against};
+pub use html::{
+    render_explorer, render_html, render_html_against, viewer_files, viewer_revision, VIEWER_DIR,
+};
 
 /// The scene of one part a type describes, as the library explorer shows
 /// it: the maker's model its `solid` names, `step`, placed in the part's

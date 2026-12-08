@@ -1,17 +1,17 @@
-/* The schematic sheet: what is connected to what, laid out by ELK.
+/* The schematic sheet: what is connected to what, laid out by Pathfinder's
+ * arranger (arrange/).
  *
  * This drawing answers what is connected to what. Where the hardware physically
  * sits is the layout's subject, and the two never share a coordinate system — they share the
  * instances, ports, and conductors they are both drawings of.
  */
 import type {Context} from "./context.ts";
-import type {Direction, Hints, Part, Port} from "./design.gen.ts";
+import type {Hints, Part, Port} from "./design.gen.ts";
 import type {SelectionKind} from "./state.ts";
 import * as PF from "./model.ts";
 import * as PFUI from "./ui.ts";
-import ELK from "../elk.bundled.cjs";
-const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, cachedLayout, CHANGES, said, ticks, paint} =
-  PFUI;
+import * as Arrange from "./arrange/index.ts";
+const {svg, activate, short, localName, domainLabel, wrapText, roundedPath, CHANGES, said, ticks, paint} = PFUI;
 
 /** What a sheet is drawn from. The page hands it the whole context; a
  * module's sheet beside the tree and a trace hand it their own, with the
@@ -52,45 +52,8 @@ export interface Highlight {
 }
 
 type Point = {x: number; y: number};
-type LayoutOptions = Record<string, string>;
-/** A graph as the arranger hands it to ELK: boxes with their ports, the
- * frames they stand in, and the lines between ports. */
-interface GraphLabel {
-  id?: string;
-  text: string;
-  width: number;
-  height: number;
-  layoutOptions?: LayoutOptions;
-}
-interface GraphPort {
-  id: string;
-  width: number;
-  height: number;
-  x?: number;
-  y?: number;
-  layoutOptions?: LayoutOptions;
-}
-interface GraphNode {
-  id: string;
-  width?: number;
-  height?: number;
-  // The module drawn open, or the function, a frame node stands for.
-  frame?: string;
-  function?: boolean;
-  children?: GraphNode[];
-  ports?: GraphPort[];
-  labels?: GraphLabel[];
-  edges?: GraphEdge[];
-  layoutOptions: LayoutOptions;
-}
-interface GraphEdge {
-  id: string;
-  sources: string[];
-  targets: string[];
-  labels?: GraphLabel[];
-}
-/** The same graph as ELK answers it: every shape placed, every line
- * routed as sections of orthogonal points. */
+/** A sheet as it is drawn: every shape placed, every line routed as one
+ * orthogonal polyline. */
 interface LaidLabel {
   id?: string;
   text?: string;
@@ -119,21 +82,14 @@ export interface LaidNode {
   children?: LaidNode[];
   ports?: LaidPort[];
   labels?: LaidLabel[];
-  edges?: LaidEdge[];
-  layoutOptions?: LayoutOptions;
-}
-export interface Section {
-  startPoint: Point;
-  endPoint: Point;
-  bendPoints?: Point[];
 }
 export interface LaidEdge {
   id: string;
-  sources?: string[];
-  targets?: string[];
-  container?: string;
-  sections?: Section[];
+  /** The line's corners, from end to end. */
+  points: Point[];
   labels?: LaidLabel[];
+  /** The bridge a wire is one leg of, which its comb runs along. */
+  bridge?: string;
 }
 /** A laid-out sheet in its own coordinates: the boxes, the frames, and
  * every line. */
@@ -141,6 +97,8 @@ export interface Sheet extends LaidNode {
   children: LaidNode[];
   edges: LaidEdge[];
   frames: LaidNode[];
+  /** Where wires of one net branch. */
+  junctions: (Point & {wire: string})[];
 }
 /** A join inside a part: two of its pins on its own net. */
 interface Join {
@@ -174,16 +132,6 @@ interface Attached {
   label: string | null;
   length: number;
 }
-/** A node that is a frame: a module drawn open, or a function. */
-interface FrameNode {
-  id: string;
-  frame: string;
-  function?: boolean;
-  children: GraphNode[];
-  layoutOptions: LayoutOptions;
-}
-/** A piece of a sheet laid out alone, and the frame it is drawn in. */
-type Piece = Omit<LaidNode, "frame"> & {frame?: FrameNode};
 /** A frame as the arranger reads it: a function's doc, wrapped. */
 type DrawnFrame = PF.Frame & {docLines?: string[]};
 // How far a wire's corner is eased, in drawing units: enough to read as a
@@ -195,9 +143,10 @@ const round = (value: number) => Math.round(value * 100) / 100;
 // A caption stacks a mono name over sans lines; the sans face stands taller
 // above its baseline, so the lines are spaced for it rather than for mono.
 const CAPTION_LINE = 15;
-const elk = new ELK();
-// ELK answers the graph it is given with every shape in it placed.
-const layOut = cachedLayout({layout: (graph: GraphNode) => elk.layout(graph) as Promise<LaidNode>});
+// The arrangement each sheet was last drawn in, so a change to the design
+// moves as little of it as it can.
+const remembered = new Map<string, Arrange.Memory>();
+const shiftBy = (p: Arrange.Point, by: number) => ({x: p.x + by, y: p.y + by});
 // How wide a line of text is drawn in a class, so the layouter keeps the
 // room the caption takes and no more. A sheet not on screen measures
 // nothing, and a monospace estimate stands in.
@@ -228,7 +177,7 @@ const goesOn = (box: PF.Box) =>
 // A function's frame: its name at the top and its doc under it, wrapped to
 // a measure the frame is made wide enough for, before its parts.
 const FUNCTION = {measure: 64, line: 14, head: 40};
-function functionNode(frame: DrawnFrame): FrameNode {
+function functionFrame(frame: DrawnFrame): Arrange.Frame {
   const lines: string[] = [];
   const {name, doc} = frame.function!;
   for (const paragraph of PF.paragraphs(doc || "")) {
@@ -239,15 +188,11 @@ function functionNode(frame: DrawnFrame): FrameNode {
   const top = FUNCTION.head + lines.length * FUNCTION.line + (lines.length ? 18 : 8);
   const width = Math.max(textWidth(name, "node-title"), ...lines.map(line => textWidth(line, "function-doc"))) + 48;
   return {
-    id: `frame:${frame.id}`,
-    frame: frame.id,
-    function: true,
-    children: [],
-    layoutOptions: {
-      "elk.padding": `[top=${top},left=24,bottom=24,right=24]`,
-      "elk.nodeSize.constraints": "MINIMUM_SIZE",
-      "elk.nodeSize.minimum": `(${Math.ceil(width)},${top + 40})`,
-    },
+    id: frame.id,
+    frame: frame.frame,
+    padding: {top, left: 24, bottom: 24, right: 24},
+    minWidth: Math.ceil(width),
+    minHeight: top + 40,
   };
 }
 
@@ -366,79 +311,41 @@ function internalRoutes(box: DrawnBox, placed: LaidNode, inset: (id: string) => 
     }),
   );
 }
-// ELK routes orthogonal polylines, one per wire, and the wires of one
-// authored net (not the transitive node: two wires joined elsewhere still
-// only cross) share their runs. Where the lines of a net leave a point in
-// three or four directions, the net branches there, and a dot says so:
-// where one wire meets another's run, where two cross, and where two that
-// shared a run turn apart. Every other crossing is left as two plain lines:
-// the dot is the only mark, so its absence is already the statement that
-// nothing connects there.
-function crossings<E extends Pick<PF.Edge, "nets" | "domain">>(
+// The arranger routes orthogonal polylines, one per wire, and the wires of
+// one net share their runs on purpose; it says where they part, and a dot
+// stands there. Every other crossing is left as two plain lines: the dot is
+// the only mark, so its absence is already the statement that nothing
+// connects there.
+function crossings<E>(
   routes: readonly LaidEdge[],
   edgeMap: ReadonlyMap<string, E>,
-): {paths: Map<Section, string>; junctions: (Point & {edge: E})[]} {
-  // A straight piece of a route, and the line it is a piece of.
+  known: readonly (Point & {wire: string})[],
+): {paths: Map<LaidEdge, string>; junctions: (Point & {edge: E})[]} {
+  // A straight piece of a route.
   type Span = {a: Point; b: Point; horizontal: boolean; length: number};
-  type Segment = Span & {edge: E};
-  const sections = new Map<Section, Span[]>(),
-    byNet = new Map<string, Segment[]>(),
+  const spansOf = new Map<LaidEdge, Span[]>(),
     junctions = new Map<string, Point & {edge: E}>();
   for (const route of routes)
-    for (const section of route.sections || []) {
-      const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
-      const edge = edgeMap.get(route.id);
-      const spans = points.slice(1).map((b, i): Span => {
-        const a = points[i];
+    spansOf.set(
+      route,
+      route.points.slice(1).map((b, i): Span => {
+        const a = route.points[i];
         return {a, b, horizontal: a.y === b.y, length: Math.hypot(b.x - a.x, b.y - a.y)};
-      });
-      sections.set(section, spans);
-      if (edge)
-        for (const net of edge.nets || []) {
-          const key = `${edge.domain}|${net}`;
-          if (!byNet.has(key)) byNet.set(key, []);
-          byNet.get(key)!.push(...spans.filter(s => s.length).map(s => ({...s, edge})));
-        }
-    }
-  const inside = (n: number, a: number, b: number) => n >= Math.min(a, b) && n <= Math.max(a, b);
-  const on = (s: Span, p: Point) =>
-    s.horizontal ? p.y === s.a.y && inside(p.x, s.a.x, s.b.x) : p.x === s.a.x && inside(p.y, s.a.y, s.b.y);
-  const room = (s: Span, p: Point) =>
-    Math.min(Math.hypot(p.x - s.a.x, p.y - s.a.y), Math.hypot(p.x - s.b.x, p.y - s.b.y));
-  const away = (p: Point, q: Point) => (q.x > p.x ? "E" : q.x < p.x ? "W" : q.y > p.y ? "S" : "N");
-  for (const segments of byNet.values()) {
-    if (new Set(segments.map(s => s.edge)).size < 2) continue;
-    const points = new Map<string, Point>();
-    const add = (p: Point) => points.set(`${p.x},${p.y}`, p);
-    for (const s of segments) {
-      add(s.a);
-      add(s.b);
-    }
-    for (const h of segments.filter(s => s.horizontal))
-      for (const v of segments.filter(s => !s.horizontal)) {
-        const p = {x: v.a.x, y: h.a.y};
-        if (inside(p.x, h.a.x, h.b.x) && inside(p.y, v.a.y, v.b.y)) add(p);
-      }
-    for (const [key, p] of points) {
-      if (junctions.has(key)) continue;
-      const through = segments.filter(s => on(s, p));
-      if (new Set(through.map(s => s.edge)).size < 2) continue;
-      const ways = new Set(
-        through.flatMap(s => [s.a, s.b].filter(q => q.x !== p.x || q.y !== p.y).map(q => away(p, q))),
-      );
-      if (ways.size < 3) continue;
-      // The dot takes the colour of the wire that runs on through it.
-      const edge = through.reduce((best, s) => (room(s, p) > room(best, p) ? s : best)).edge;
-      junctions.set(key, {...p, edge});
-    }
+      }),
+    );
+  for (const junction of known) {
+    const edge = edgeMap.get(junction.wire);
+    if (edge) junctions.set(`${junction.x},${junction.y}`, {x: junction.x, y: junction.y, edge});
   }
   // A route turns on a small arc rather than a mitre, never more than half
   // of either leg, so a jog stays a jog. At a junction it turns square: an
   // eased corner there would leave the dot as a curve that reads as the
   // wire passing it by.
-  const paths = new Map<Section, string>();
-  for (const [section, spans] of sections) {
-    let d = `M${section.startPoint.x},${section.startPoint.y}`;
+  const paths = new Map<LaidEdge, string>();
+  for (const [route, spans] of spansOf) {
+    const [first] = route.points;
+    // Two pins on one point still draw a line, of no length.
+    let d = `M${first.x},${first.y}${spans.length ? "" : ` L${first.x},${first.y}`}`;
     spans.forEach((span, i) => {
       const next = spans[i + 1];
       const r =
@@ -457,7 +364,7 @@ function crossings<E extends Pick<PF.Edge, "nets" | "domain">>(
         outAt = toward(next.a, next.b, r);
       d += ` L${inAt.x},${inAt.y} Q${span.b.x},${span.b.y} ${outAt.x},${outAt.y}`;
     });
-    paths.set(section, d);
+    paths.set(route, d);
   }
   return {paths, junctions: [...junctions.values()]};
 }
@@ -467,15 +374,11 @@ function hintsFor(merged: PF.Index, scope: string, domain: string): Hints | null
   const sheet = merged.instances.get(scope)?.type;
   return merged.design.layouts?.flows?.[sheet as string]?.[domain] || null;
 }
-// Which way a line runs, from its port's side: from west to east.
-const RANK: Partial<Record<PF.Side, number>> = {EAST: 1, WEST: -1};
-const ELK_DIRECTION: Record<Direction, string> = {right: "RIGHT", left: "LEFT", down: "DOWN", up: "UP"};
 // Where everything on one domain's sheet stands: the projection laid out
-// by ELK, from that domain's parts and lines only, in the flow its sheet's
-// hints state. A chain, and a group along the flow, is kept in order by an
-// edge nobody draws from each part to the next; a group across the flow is
-// kept in one layer, each part after the one before it. The Layout of a
-// system stands its process parts where this puts them on the P&ID.
+// by Pathfinder's arranger, from that domain's parts and lines only, in the
+// flow its sheet's hints state: a chain is an order, a group along the flow
+// a row, a group across it a stack in one rank. The Layout of a system
+// stands its process parts where this puts them on the P&ID.
 async function arrange(
   merged: PF.Index,
   projection: PF.Projection & {domain: string},
@@ -483,31 +386,9 @@ async function arrange(
 ): Promise<{layout: Sheet; boxes: DrawnBox[]; edges: PF.Edge[]; sockets: Map<string, PF.Socket>}> {
   const {edges, sockets} = projection;
   const hints = scope ? hintsFor(merged, scope, projection.domain) : null;
-  const direction = (hints?.direction && ELK_DIRECTION[hints.direction]) || "RIGHT";
-  const horizontal = direction === "RIGHT" || direction === "LEFT";
+  const horizontal = !hints?.direction || hints.direction === "right" || hints.direction === "left";
   const boxOf = (name: string) =>
     projection.boxes.find(box => !box.boundary && box.instance?.path === `${scope}/${name}`)?.id;
-  const along = hints ? [...(hints.chains || []), ...((horizontal ? hints.rows : hints.columns) || [])] : [];
-  const across = hints ? (horizontal ? hints.columns : hints.rows) || [] : [];
-  const both = (pair: (string | undefined)[]): pair is [string, string] => !!pair[0] && !!pair[1];
-  const order = along
-    .flatMap(group =>
-      group
-        .map(boxOf)
-        .slice(1)
-        .map((id, n) => [boxOf(group[n]), id]),
-    )
-    .filter(both);
-  const stacked = new Map(
-    across
-      .flatMap(group =>
-        group
-          .map(boxOf)
-          .slice(1)
-          .map((id, n) => [id, boxOf(group[n])]),
-      )
-      .filter(both),
-  );
   const boxes = projection.boxes.map((box): DrawnBox => {
     let identity = box.instance ? PF.identity(box.instance) : null;
     // A cable's box has no head: what it is, its designator and its
@@ -559,23 +440,7 @@ async function arrange(
     if (joins.length) headerHeight += 12;
     return Object.assign(box, {identity, purposeLines, headerHeight, joins});
   });
-  // Ports face the box they connect to, so a wire leaves one side and
-  // arrives on the other instead of doubling back around its own box. Which
-  // side that is depends on placement, so the graph is laid out twice: once to
-  // learn the order of the boxes, once with the ports turned to face it.
-  const partners = new Map<string, string[]>();
-  for (const edge of edges)
-    for (const [own, other] of [
-      [edge.a, edge.b],
-      [edge.b, edge.a],
-    ]) {
-      if (!partners.has(own)) partners.set(own, []);
-      partners.get(own)!.push(sockets.get(other)!.box);
-    }
   const fixedSides = PF.presentationSides(merged, boxes, edges, sockets);
-  // A connector's sides, once the probe has placed what it meets.
-  const facing = new Map<string, PF.Side>();
-  const fixed = (id: string) => facing.get(id) || fixedSides.get(id);
   // A harness's ports are grouped by the connector they are on, a flying
   // lead's by its cable, and a group stands together on the side that
   // faces what it plugs into: an umbilical has one end on each side, a
@@ -640,8 +505,10 @@ async function arrange(
   // label space on the hardware node, then draw a straight lead after layout.
   // Shared parent nets keep their routed branches and junctions, and so does
   // one whose pin has another line: that line arrives where the tag would
-  // stand, and would run through it.
+  // stand, and would run through it. A tee's pins all stand on its one
+  // point, so a tag beside any of them stands on the tee's other lines.
   const boundaryIds = new Set(boxes.filter(box => box.boundary).map(box => box.id));
+  const junctionIds = new Set(boxes.filter(box => box.junction).map(box => box.id));
   const attached = new Map<string, Attached>(),
     attachedSockets = new Set<string>();
   const lines = (id: string) => edges.filter(e => e.a === id || e.b === id).length;
@@ -652,6 +519,7 @@ async function arrange(
     const [parent, pin] = boundaryIds.has(a.box) ? [a, b] : [b, a],
       side = fixedSides.get(pin.id);
     if ((side !== "WEST" && side !== "EAST") || lines(parent.id) !== 1 || lines(pin.id) !== 1) continue;
+    if (junctionIds.has(pin.box)) continue;
     // The tag already names the parent net; a lead whose label names the same
     // field (`x10.fill_out` beside the tag `cab.fill_out`) only repeats it.
     // A core that is itself the lead keeps its label: the tag names the
@@ -666,13 +534,6 @@ async function arrange(
     attached.set(edge.id, {edge, parent, pin, side, label, length});
     attachedSockets.add(parent.id);
   }
-  // The side a tag stands on is the side its pin is drawn on, which a
-  // connector's face can turn after the tags were chosen: a tag always
-  // points out of its box, never across it.
-  const tagSide = (item: Attached) => {
-    const now = fixed(item.pin.id);
-    return now === "WEST" || now === "EAST" ? now : item.side;
-  };
   const mates = new Map<string, string[]>();
   for (const edge of edges)
     for (const [own, other] of [
@@ -682,569 +543,423 @@ async function arrange(
       if (!mates.has(own)) mates.set(own, []);
       mates.get(own)!.push(other);
     }
-  function build(
-    sides: Map<string, PF.Side> | null,
-    tops?: Map<string, number>,
-  ): GraphNode & {children: GraphNode[]; edges: GraphEdge[]} {
-    const graph: GraphNode & {children: GraphNode[]; edges: GraphEdge[]} = {
-      id: "view",
-      layoutOptions: {
-        "elk.algorithm": "layered",
-        "elk.direction": direction,
-        "elk.spacing.nodeNode": "45",
-        "elk.layered.spacing.nodeNodeBetweenLayers": "100",
-        "elk.edgeRouting": "ORTHOGONAL",
-        "elk.padding": "[top=35,left=35,bottom=35,right=35]",
-      },
-      children: [],
-      edges: [],
-    };
-    // Where each pin stands in its box: a sheet's io are stacked in the
-    // order of the pins they meet, so their lines do not cross on the way.
-    const pinY = new Map<string, number>();
-    const meets = (socket: PF.Socket) => {
-      const ys = (mates.get(socket.id) || [])
-        .map(id => {
-          const box = sockets.get(id)?.box;
-          return box !== undefined && tops?.has(box) && pinY.has(id) ? tops.get(box)! + pinY.get(id)! : null;
-        })
-        .filter((y): y is number => y !== null);
-      return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Infinity;
-    };
-    for (const box of [...boxes.filter(one => !one.boundary), ...boxes.filter(one => one.boundary)]) {
-      if (box.boundary && box.sockets.every(socket => attachedSockets.has(socket.id))) continue;
-      // An interruption point is a flag sized to the net's name in it;
-      // where the net goes on is its hover text. Its one port faces the line.
-      if (box.interruption) {
-        const socket = box.sockets[0],
-          side = fixed(socket.id) || sides?.get(socket.id) || "WEST";
-        box.label = short(socket.name, 32);
-        const width = Math.ceil(textWidth(box.label, "net-tag-label")) + 24;
-        box.width = width;
-        box.height = POINT.height;
-        pinY.set(socket.id, POINT.y);
-        graph.children.push({
-          id: box.id,
-          width,
-          height: POINT.height,
-          layoutOptions: {"elk.portConstraints": sides ? "FIXED_POS" : "FREE"},
-          ports: [
-            {
-              id: socket.id,
-              width: 6,
-              height: 6,
-              x: side === "EAST" ? width - 3 : -3,
-              y: POINT.y - 3,
-              layoutOptions: {"elk.port.side": side},
-            },
-          ],
-        });
-        continue;
-      }
-      // A symbol places its own ports: the author fixed them, and the
-      // drawing must not move a connection away from the shape it belongs to.
-      const symbol = box.symbol?.drawn ? box.symbol.def : null;
-      if (symbol) {
-        box.width = symbol.width;
-        box.height = symbol.height;
-        // The caption is a node label so the layouter reserves room for it
-        // above the shape instead of letting it land on a neighbour.
-        // The shape says what the part is, as a symbol on any circuit
-        // diagram does: the caption is its designator, its value as a
-        // circuit diagram writes it (`14.7 kΩ 1%`, or a part number), and
-        // what it is for; its type only where none of those is stated.
-        const instance = box.instance!;
-        const value = instance.kind === "component" ? PF.valueOf(merged, instance) : "";
-        const caption = [
-          short(localName(instance.path), 32),
-          ...(value ? [short(value, 38)] : box.purposeLines.length ? [] : [box.identity!.type]),
-          ...box.purposeLines,
-        ];
-        box.captionLines = caption;
-        const north = box.sockets.some(socket => fixedSides.get(socket.id) === "NORTH");
-        const placement = north ? "OUTSIDE V_TOP H_LEFT" : "OUTSIDE V_TOP H_CENTER";
-        graph.children.push({
-          id: box.id,
-          width: symbol.width,
-          height: symbol.height,
-          layoutOptions: {
-            "elk.portConstraints": "FIXED_POS",
-            "elk.nodeLabels.placement": placement,
-            "elk.spacing.labelNode": "12",
-          },
-          labels: [
-            {
-              id: "caption",
-              text: caption.join("\n"),
-              width:
-                Math.ceil(Math.max(...caption.map((line, i) => textWidth(line, i ? "node-subtitle" : "node-title")))) +
-                6,
-              height: caption.length * CAPTION_LINE + 4,
-            },
-          ],
-          ports: box.sockets.map(socket => {
-            const [x, y] = symbol.anchors[box.symbol!.anchors!.get(socket.id)!];
-            pinY.set(socket.id, y);
-            return {
-              id: socket.id,
-              width: 6,
-              height: 6,
-              x: x - 3,
-              y: y - 3,
-              layoutOptions: {"elk.port.side": anchorSide(symbol, x, y)},
-            };
-          }),
-        });
-        continue;
-      }
-      const side = (socket: PF.Socket) => fixed(socket.id) || sides?.get(socket.id) || "WEST";
-      // The two columns share one grid of rows. A pin on the right joined
-      // inside the part to one on the left takes that pin's row, so the
-      // join runs straight across instead of crossing other rows; the
-      // other pins on the right fill the rows left free, from the top.
-      const order = box.sockets
-        .filter(socket => !attachedSockets.has(socket.id))
-        .sort(
-          (a, b) =>
-            (box.boundary && tops ? meets(a) - meets(b) : 0) ||
-            (a.physicalName || a.name).localeCompare(b.physicalName || b.name, undefined, {numeric: true}),
-        );
-      const rowOf = new Map<string, number>(),
-        used: Record<PF.Side, Set<number>> = {WEST: new Set(), EAST: new Set(), NORTH: new Set(), SOUTH: new Set()};
-      // A cable's rows are its conductors, in its own order, both sides of
-      // a conductor on one row.
-      if (box.cable)
-        for (const socket of order)
-          rowOf.set(
-            socket.id,
-            box.rows!.findIndex(row => row.name === socket.row),
-          );
-      const take = (socket: PF.Socket, row: number) => {
-        rowOf.set(socket.id, row);
-        used[side(socket)].add(row);
-      };
-      // A harness: each side's groups one after another, a row apart.
-      const grouped = !box.cable && order.some(socket => groupOf.has(socket.id));
-      if (grouped)
-        for (const one of ["WEST", "EAST"]) {
-          let row = 0,
-            last: string | null | undefined = null;
-          const mine = order
-            .filter(socket => side(socket) === one)
-            .sort((a, b) =>
-              String(groupOf.get(a.id)).localeCompare(String(groupOf.get(b.id)), undefined, {numeric: true}),
-            );
-          for (const socket of mine) {
-            if (last !== null && groupOf.get(socket.id) !== last) row++;
-            take(socket, row++);
-            last = groupOf.get(socket.id);
-          }
-        }
-      // A sheet's io keep the spacing of the pins they meet, so each line
-      // runs straight where the pins allow it.
-      const level = box.boundary && tops && order.some(socket => meets(socket) !== Infinity);
-      if (level) {
-        let prev = -1,
-          base: number | null = null;
-        for (const socket of order) {
-          const at = meets(socket);
-          if (at !== Infinity && base === null) base = at - 24 * (prev + 1);
-          const row = at === Infinity ? prev + 1 : Math.max(prev + 1, Math.round((at - base!) / 24));
-          take(socket, row);
-          prev = row;
-        }
-      }
-      if (!box.cable && !grouped && !level)
-        order.filter(socket => side(socket) === "WEST").forEach((socket, row) => take(socket, row));
-      const across = (socket: PF.Socket) =>
-        box.joins
-          .map(join => (join.a.id === socket.id ? join.b : join.b.id === socket.id ? join.a : null))
-          .find(
-            other => other && side(other) === "WEST" && rowOf.has(other.id) && !used.EAST.has(rowOf.get(other.id)!),
-          );
-      const east = order.filter(socket => side(socket) === "EAST");
-      if (!box.cable && !grouped && !level)
-        for (const socket of east) {
-          const other = across(socket);
-          if (other) take(socket, rowOf.get(other.id)!);
-        }
-      for (const socket of east.filter(socket => !rowOf.has(socket.id))) {
-        let row = 0;
-        while (used.EAST.has(row)) row++;
-        take(socket, row);
-      }
-      const placed = order.map(socket => ({socket, side: side(socket), row: rowOf.get(socket.id)!}));
-      const rows = Math.max(0, ...placed.map(p => p.row + 1));
-      const labelWidth = (side: PF.Side) =>
-        Math.max(
-          0,
-          ...placed.filter(p => p.side === side).map(p => Math.min((p.socket.label || p.socket.name).length, 28) * 6),
-        );
-      const width = box.boundary
-        ? Math.max(60, ...placed.map(p => p.socket.name.length * 6.5 + 24))
-        : box.junction
-          ? 16
-          : box.cable
-            ? Math.max(96, ...box.rows!.map(row => row.name.length * 7 + 68))
-            : Math.max(
-                200,
-                labelWidth("WEST") +
-                  labelWidth("EAST") +
-                  (box.joins.length ? 36 + Math.max(64, box.joins.length * 12) : 48),
-                ...[box.identity?.type || "", ...box.purposeLines].map(line => line.length * 6 + 24),
-              );
-      const height = box.boundary
-        ? Math.max(24, rows * 24)
-        : box.junction
-          ? 16
-          : box.cable
-            ? rows * 24 + 24
-            : Math.max(92, rows * 24 + box.headerHeight + 8);
-      box.width = width;
-      box.height = height;
-      for (const {socket, row} of placed) pinY.set(socket.id, (box.boundary ? 9 : box.headerHeight) + row * 24);
-      graph.children.push({
-        id: box.id,
-        width,
-        height,
-        layoutOptions: {
-          "elk.portConstraints": sides || box.sockets.some(s => fixedSides.has(s.id)) ? "FIXED_POS" : "FREE",
-        },
-        ports: placed.map(({socket, side, row}) => ({
-          id: socket.id,
-          width: 6,
-          height: 6,
-          x: box.junction ? 5 : side === "EAST" ? width - 3 : -3,
-          y: box.junction ? 5 : (box.boundary ? 9 : box.headerHeight) + row * 24,
-          layoutOptions: {"elk.port.side": side},
-        })),
-      });
+  // --- Pathfinder's arranger ------------------------------------------
+  // Every box as the arranger reads it: its pins, which of them have a
+  // side already, and the shape it takes once all of them do.
+  const graphBoxes: Arrange.Box[] = [];
+  // A tag stands on the side its pin was turned to, where the arranger
+  // has turned it.
+  const tagsOn = (box: string, side: PF.Side, sides?: ReadonlyMap<string, PF.Side>) =>
+    [...attached.values()].filter(item => item.pin.box === box && (sides?.get(item.pin.id) ?? item.side) === side);
+  const tagRoom = (box: string, side: PF.Side, sides?: ReadonlyMap<string, PF.Side>) =>
+    Math.max(0, ...tagsOn(box, side, sides).map(item => item.length + item.parent.name.length * 6.5 + 18));
+  const ioOf = new Map<string, string>();
+  // A side is fixed only where the part itself fixes it: its symbol, its
+  // cable's ends, the nets inside it. Every other pin turns to face what
+  // it meets, which the arranger settles with the ranks.
+  const ownSides = PF.presentationSides(merged, boxes, [], sockets);
+  for (const edge of edges)
+    if (groupOf.has(edge.a) || groupOf.has(edge.b)) {
+      ownSides.delete(edge.a);
+      ownSides.delete(edge.b);
     }
-    for (const child of graph.children)
-      for (const side of ["WEST", "EAST"]) {
-        const pins = [...attached.values()].filter(item => item.pin.box === child.id && tagSide(item) === side);
-        if (!pins.length) continue;
-        const width = Math.max(...pins.map(item => item.length + item.parent.name.length * 6.5 + 18));
-        // ELK ignores empty labels, even with explicit dimensions. This label
-        // only reserves space; the individual net tags are painted below.
-        (child.labels ||= []).push({
-          id: `parent-space-${side}`,
-          text: pins.map(item => item.parent.name).join("\n"),
-          width,
-          height: child.height!,
-          layoutOptions: {"elk.nodeLabels.placement": `OUTSIDE V_CENTER H_${side === "WEST" ? "LEFT" : "RIGHT"}`},
-        });
-      }
-    // The probe pass only needs the order of the boxes; labels are left out
-    // because free port placement with tiny junction nodes trips the layouter.
-    // What the hints keep: an order nobody draws, and a part kept in the
-    // layer of the one before it.
-    order.forEach(([a, b], n) => graph.edges.push({id: `hint:${n}`, sources: [a], targets: [b]}));
-    for (const child of graph.children)
-      if (stacked.has(child.id))
-        child.layoutOptions["elk.layered.crossingMinimization.inLayerSuccOf"] = stacked.get(child.id)!;
-    for (const edge of edges) {
-      if (attached.has(edge.id)) continue;
-      const rank = (id: string) => {
-        const side = fixed(id);
-        return (side && RANK[side]) || 0;
-      };
-      let [source, target] = rank(edge.a) < rank(edge.b) ? [edge.b, edge.a] : [edge.a, edge.b];
-      const own = [edge.a, edge.b].find(id => groupOf.has(id)),
-        other = own === edge.a ? edge.b : edge.a;
-      if (own && !groupOf.has(other)) [source, target] = entered.has(own) ? [other, own] : [own, other];
-      graph.edges.push({
-        id: edge.id,
-        sources: [source],
-        targets: [target],
-        ...(sides && !edge.quiet
-          ? {labels: [{text: short(edge.label), width: Math.min(edge.label.length, 42) * 6, height: 14}]}
-          : {}),
-      });
-    }
-    // The boxes keep the sheet's order: it is what the arranger starts from.
-    const index = new Map(boxes.map((box, n) => [box.id, n]));
-    graph.children.sort((a, b) => index.get(a.id)! - index.get(b.id)!);
-    // A module drawn open is a frame around its children: a node the
-    // layouter lays out with them inside, under a head for its name.
-    const frames = projection.frames || [];
-    if (frames.length) {
-      graph.layoutOptions["elk.hierarchyHandling"] = "INCLUDE_CHILDREN";
-      const nodes = new Map(
-        frames.map((frame): [string, FrameNode] => [
-          frame.id,
-          frame.function
-            ? functionNode(frame)
-            : {
-                id: `frame:${frame.id}`,
-                frame: frame.id,
-                children: [],
-                layoutOptions: {"elk.padding": "[top=52,left=24,bottom=24,right=24]"},
-              },
-        ]),
-      );
-      const into = (id: string | null | undefined) => (id ? nodes.get(id)!.children : null);
-      const top: GraphNode[] = [];
-      for (const child of graph.children) {
-        const box = boxes.find(one => one.id === child.id);
-        (into(box?.frame) || top).push(child);
-      }
-      for (const frame of frames) (into(frame.frame) || top).push(nodes.get(frame.id)!);
-      graph.children = top;
-    }
-    return graph;
-  }
-  {
-    const probe = await inPieces(build(null))
-      .then(flatten)
-      .catch(() => null);
-    const centre = new Map((probe?.children || []).map(child => [child.id, child.x + child.width / 2]));
-    const sides = new Map<string, PF.Side>();
-    for (const box of boxes) {
-      // A group faces together: where its ports' neighbours are on average.
-      const members = (socket: PF.Socket) =>
-        groupOf.has(socket.id) ? box.sockets.filter(one => groupOf.get(one.id) === groupOf.get(socket.id)) : [socket];
+  for (const box of [...boxes.filter(one => !one.boundary), ...boxes.filter(one => one.boundary)]) {
+    // A sheet's io are each a tag of its own, which stands level with
+    // what it meets; the box they are listed in is only a list.
+    if (box.boundary) {
       for (const socket of box.sockets) {
-        const seen = members(socket)
-          .flatMap(one => partners.get(one.id) || [])
-          .map(id => centre.get(id))
-          .filter((x): x is number => x !== undefined);
-        const towards = seen.length ? seen.reduce((a, b) => a + b, 0) / seen.length : Infinity;
-        sides.set(socket.id, towards >= (centre.get(box.id) ?? 0) ? "EAST" : "WEST");
-      }
-    }
-    // A connector is read across: its mating face on one side, its wires
-    // on the other, each face pin on the row of the pin behind it. The face
-    // turns towards what it meets, or away from where its wires go.
-    for (const box of boxes) {
-      if (box.boundary || box.cable || box.symbol?.drawn || box.instance?.kind !== "component") continue;
-      const face = matingPorts(box.instance.path);
-      if (!face.size) continue;
-      const onFace = (socket: PF.Socket) =>
-        socket.ports.some(port => {
-          const name = merged.ports.get(port)?.name;
-          return name !== undefined && face.has(name);
+        if (attachedSockets.has(socket.id)) continue;
+        const id = `io:${socket.id}`;
+        ioOf.set(id, box.id);
+        const width = Math.ceil(socket.name.length * 6.5 + 24);
+        graphBoxes.push({
+          id,
+          frame: box.frame,
+          pins: [{id: socket.id, side: ownSides.get(socket.id)}],
+          // Tags stand as close as the pins they meet.
+          clearance: 6,
+          shape: sides => ({width, height: 18, pins: new Map([[socket.id, {side: sides.get(socket.id)!, at: 9}]])}),
         });
-      const mean = (list: PF.Socket[]) => {
-        const xs = list
-          .flatMap(socket => partners.get(socket.id) || [])
-          .map(id => centre.get(id))
-          .filter((x): x is number => x !== undefined);
-        return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
-      };
-      const own = centre.get(box.id) ?? 0;
-      // A box of sockets, every pin a face, has no wire side to turn from.
-      if (box.sockets.every(onFace) || !box.sockets.some(onFace)) continue;
-      const front = mean(box.sockets.filter(onFace)),
-        back = mean(box.sockets.filter(socket => !onFace(socket)));
-      const west =
-        front !== null && back !== null
-          ? front < back
-          : front !== null
-            ? front < own
-            : back !== null
-              ? back > own
-              : true;
-      for (const socket of box.sockets) facing.set(socket.id, onFace(socket) === west ? "WEST" : "EAST");
-    }
-    // An io faces the connector pin it meets, as a part's pin does.
-    for (const box of boxes)
-      if (box.boundary)
-        for (const socket of box.sockets) {
-          const seen = new Set((mates.get(socket.id) || []).map(id => facing.get(id)).filter(side => !!side));
-          if (seen.size === 1) facing.set(socket.id, [...seen][0] === "WEST" ? "EAST" : "WEST");
-        }
-    const tops = new Map((probe?.children || []).map(child => [child.id, child.y]));
-    const layout = flatten(await inPieces(build(sides, tops)));
-    for (const item of attached.values()) {
-      const {edge, parent, pin, label, length} = item,
-        side = tagSide(item);
-      const node = layout.children.find(node => node.id === pin.box)!,
-        port = node.ports!.find(port => port.id === pin.id)!;
-      const start = {x: node.x + port.x + 3, y: node.y + port.y + 3};
-      const end = {x: start.x + (side === "WEST" ? -length : length), y: start.y};
-      let boundary = layout.children.find(node => node.id === parent.box);
-      if (!boundary) {
-        boundary = {id: parent.box, x: 0, y: 0, width: 0, height: 0, ports: []};
-        layout.children.push(boundary);
       }
-      boundary.ports!.push({id: parent.id, x: end.x - boundary.x - 3, y: end.y - boundary.y - 3, parentSide: side});
-      (layout.edges ||= []).push({
-        id: edge.id,
-        sections: [{startPoint: start, endPoint: end}],
-        labels: label ? [{x: Math.min(start.x, end.x) + 10, y: start.y - 18, text: label}] : [],
-      });
-    }
-    return {layout, boxes, edges, sockets};
-  }
-}
-// No line crosses a function's frame, so each function is a drawing of
-// its own: laid out alone, then the frames are set in rows in the sheet's
-// order, to the proportions of a page, as a circuit diagram's pages are.
-// What stands in no function is one more piece, first. A sheet with no
-// function is laid out whole.
-const PAGE = {gap: 60, margin: 35, ratio: 1.6};
-async function inPieces(graph: GraphNode & {children: GraphNode[]; edges: GraphEdge[]}): Promise<LaidNode> {
-  const framed = graph.children.filter((child): child is FrameNode => !!child.function);
-  if (!framed.length) return layOut(graph);
-  const pieceOf = new Map<string, string>();
-  const mark = (node: GraphNode, piece: string) => {
-    pieceOf.set(node.id, piece);
-    for (const port of node.ports || []) pieceOf.set(port.id, piece);
-    for (const child of node.children || []) mark(child, piece);
-  };
-  const loose = graph.children.filter(child => !child.function);
-  for (const child of loose) mark(child, "loose");
-  for (const frame of framed) for (const child of frame.children) mark(child, frame.id);
-  const edgesOf = (piece: string) =>
-    graph.edges.filter(edge => pieceOf.get(edge.sources[0]) === piece && pieceOf.get(edge.targets[0]) === piece);
-  const jobs: {id: string; children: GraphNode[]; frame?: FrameNode; layoutOptions: LayoutOptions}[] = [
-    ...(loose.length
-      ? [
-          {
-            id: "loose",
-            children: loose,
-            layoutOptions: {...graph.layoutOptions, "elk.padding": "[top=0,left=0,bottom=0,right=0]"},
-          },
-        ]
-      : []),
-    // A frame's least size is kept here, after its layout: given to the
-    // layouter, it would centre the drawing in the frame by a fraction.
-    ...framed.map(frame => ({
-      id: frame.id,
-      children: frame.children,
-      frame,
-      layoutOptions: {...graph.layoutOptions, "elk.padding": frame.layoutOptions["elk.padding"]},
-    })),
-  ];
-  const pieces = await Promise.all(
-    jobs.map(async (piece): Promise<Piece> => {
-      const done = await layOut({
-        id: piece.id,
-        layoutOptions: piece.layoutOptions,
-        children: piece.children,
-        edges: edgesOf(piece.id),
-      });
-      const least = String(piece.frame?.layoutOptions["elk.nodeSize.minimum"] || "(0,0)")
-        .match(/[\d.]+/g)!
-        .map(Number);
-      // Whole units, so a frame's offset adds nothing to the decimals of
-      // the points inside it.
-      return {
-        ...done,
-        frame: piece.frame,
-        width: Math.ceil(Math.max(done.width, least[0])),
-        height: Math.ceil(Math.max(done.height, least[1])),
-      };
-    }),
-  );
-  // Rows as wide as a page of this much drawing would be.
-  const area = pieces.reduce((sum, piece) => sum + piece.width * piece.height, 0);
-  const across = Math.max(...pieces.map(piece => piece.width), Math.sqrt(area * PAGE.ratio));
-  let x = PAGE.margin,
-    y = PAGE.margin,
-    row = 0,
-    width = 0,
-    line: Piece[] = [];
-  // A frame stands in the middle of its row's height, so a short one
-  // beside a tall one does not hang from the top. Whole units still.
-  const centre = () => {
-    for (const one of line) one.y += Math.round((row - one.height) / 2);
-    line = [];
-  };
-  for (const piece of pieces) {
-    if (x > PAGE.margin && x + piece.width > PAGE.margin + across) {
-      centre();
-      x = PAGE.margin;
-      y += row + PAGE.gap;
-      row = 0;
-    }
-    Object.assign(piece, {x, y});
-    line.push(piece);
-    x += piece.width + PAGE.gap;
-    row = Math.max(row, piece.height);
-    width = Math.max(width, x - PAGE.gap);
-  }
-  centre();
-  const shift = <P extends Point>(point: P, dx: number, dy: number) =>
-    point && {...point, x: point.x + dx, y: point.y + dy};
-  const children: LaidNode[] = [],
-    edges: LaidEdge[] = [];
-  for (const piece of pieces) {
-    if (piece.frame) {
-      children.push({
-        ...piece.frame,
-        x: piece.x,
-        y: piece.y,
-        width: piece.width,
-        height: piece.height,
-        children: piece.children,
-      });
-      edges.push(
-        ...(piece.edges || []).map(edge => ({
-          ...edge,
-          container: edge.container === piece.id || !edge.container ? piece.frame!.id : edge.container,
-        })),
-      );
       continue;
     }
-    // What stands in no function keeps the sheet's own coordinates.
-    children.push(...piece.children!.map(child => ({...child, x: child.x + piece.x, y: child.y + piece.y})));
-    edges.push(
-      ...(piece.edges || []).map(edge =>
-        edge.container && edge.container !== piece.id
-          ? edge
-          : {
-              ...edge,
-              container: graph.id,
-              sections: (edge.sections || []).map(section => ({
-                ...section,
-                startPoint: shift(section.startPoint, piece.x, piece.y),
-                endPoint: shift(section.endPoint, piece.x, piece.y),
-                bendPoints: (section.bendPoints || []).map(point => shift(point, piece.x, piece.y)),
-              })),
-              labels: (edge.labels || []).map(label => shift(label, piece.x, piece.y)),
-            },
+    if (box.interruption) {
+      const socket = box.sockets[0];
+      box.label = short(socket.name, 32);
+      const width = Math.ceil(textWidth(box.label, "net-tag-label")) + 24;
+      box.width = width;
+      box.height = POINT.height;
+      graphBoxes.push({
+        id: box.id,
+        frame: box.frame,
+        pins: [{id: socket.id, side: ownSides.get(socket.id)}],
+        clearance: 6,
+        shape: sides => ({
+          width,
+          height: POINT.height,
+          pins: new Map([[socket.id, {side: sides.get(socket.id)!, at: POINT.y}]]),
+        }),
+      });
+      continue;
+    }
+    const symbol = box.symbol?.drawn ? box.symbol.def : null;
+    if (symbol) {
+      box.width = symbol.width;
+      box.height = symbol.height;
+      const instance = box.instance!;
+      const value = instance.kind === "component" ? PF.valueOf(merged, instance) : "";
+      const caption = [
+        short(localName(instance.path), 32),
+        ...(value ? [short(value, 38)] : box.purposeLines.length ? [] : [box.identity!.type]),
+        ...box.purposeLines,
+      ];
+      box.captionLines = caption;
+      const captionWidth =
+        Math.ceil(Math.max(...caption.map((line, i) => textWidth(line, i ? "node-subtitle" : "node-title")))) + 6;
+      const captionHeight = caption.length * CAPTION_LINE + 4;
+      const pins = new Map(
+        box.sockets.map(socket => {
+          const [x, y] = symbol.anchors[box.symbol!.anchors!.get(socket.id)!];
+          const side = anchorSide(symbol, x, y);
+          const along = side === "WEST" || side === "EAST" ? y : x;
+          const depth =
+            side === "WEST" ? x : side === "EAST" ? symbol.width - x : side === "NORTH" ? y : symbol.height - y;
+          return [socket.id, {side, at: along, depth}];
+        }),
+      );
+      const spill = Math.max(0, Math.ceil((captionWidth - symbol.width) / 2));
+      graphBoxes.push({
+        id: box.id,
+        frame: box.frame,
+        pins: box.sockets.map(socket => ({id: socket.id, side: pins.get(socket.id)!.side})),
+        shape: () => ({
+          width: symbol.width,
+          height: symbol.height,
+          pins,
+          margin: {
+            top: captionHeight + 12,
+            left: Math.max(spill, tagRoom(box.id, "WEST")),
+            right: Math.max(spill, tagRoom(box.id, "EAST")),
+          },
+        }),
+      });
+      continue;
+    }
+    // A connector is read across: its mating face on one side, its wires
+    // on the other, each face pin on the row of the pin behind it.
+    const face = box.instance?.kind === "component" && !box.cable ? matingPorts(box.instance.path) : new Set<string>();
+    const onFace = (socket: PF.Socket) =>
+      socket.ports.some(port => {
+        const name = merged.ports.get(port)?.name;
+        return name !== undefined && face.has(name);
+      });
+    const readAcross = face.size > 0 && box.sockets.some(onFace) && !box.sockets.every(onFace);
+    const shown = box.sockets.filter(socket => !attachedSockets.has(socket.id));
+    // A cable reads from end a to end b, and what can turn turns to meet
+    // it. Only a cable between parts that cannot turn, a symbol's pins, a
+    // box's terminals, turns itself where they stand the other way round:
+    // its two ends turn as one, so it never doubles back on itself.
+    const turns = !!box.cable;
+    const ends: [string, string][] = turns ? [["end:a", "end:b"]] : [];
+    graphBoxes.push({
+      id: box.id,
+      frame: box.frame,
+      pins: shown.map(socket => {
+        if (turns)
+          return {
+            id: socket.id,
+            group: `end:${socket.end === "b" ? "b" : "a"}`,
+            prefer: socket.end === "b" ? ("EAST" as const) : ("WEST" as const),
+          };
+        if (readAcross) return {id: socket.id, group: onFace(socket) ? "face" : "wires"};
+        if (groupOf.has(socket.id))
+          return {
+            id: socket.id,
+            group: groupOf.get(socket.id),
+            prefer: entered.has(socket.id) ? ("WEST" as const) : ("EAST" as const),
+          };
+        return {id: socket.id, side: box.junction ? undefined : ownSides.get(socket.id)};
+      }),
+      ...(readAcross ? {apart: [["face", "wires"]] as [string, string][]} : turns ? {apart: ends} : {}),
+      shape: sides => cardShape(box, shown, sides),
+    });
+  }
+  // A cable that meets anything that turns keeps its reading.
+  const fixedPin = new Map(graphBoxes.flatMap(one => one.pins.map(pin => [pin.id, !!pin.side] as const)));
+  for (const one of graphBoxes) {
+    if (!one.apart?.some(([a]) => a === "end:a")) continue;
+    if (one.pins.every(pin => (mates.get(pin.id) || []).every(other => fixedPin.get(other)))) continue;
+    one.pins = one.pins.map(pin => ({id: pin.id, side: ownSides.get(pin.id)}));
+    one.apart = undefined;
+  }
+  // The rows of a card, once each of its pins has a side.
+  function cardShape(box: DrawnBox, shown: PF.Socket[], sides: ReadonlyMap<string, PF.Side>): Arrange.Shape {
+    const side = (socket: PF.Socket) => sides.get(socket.id) || "WEST";
+    const order = [...shown].sort((a, b) =>
+      (a.physicalName || a.name).localeCompare(b.physicalName || b.name, undefined, {numeric: true}),
+    );
+    if (box.junction) {
+      const pins = new Map(order.map(socket => [socket.id, {side: side(socket), at: 8, depth: 8}]));
+      box.width = box.height = 16;
+      return {width: 16, height: 16, pins};
+    }
+    const rowOf = new Map<string, number>(),
+      used: Record<PF.Side, Set<number>> = {WEST: new Set(), EAST: new Set(), NORTH: new Set(), SOUTH: new Set()};
+    if (box.cable)
+      for (const socket of order)
+        rowOf.set(
+          socket.id,
+          box.rows!.findIndex(row => row.name === socket.row),
+        );
+    const take = (socket: PF.Socket, row: number) => {
+      rowOf.set(socket.id, row);
+      used[side(socket)].add(row);
+    };
+    const grouped = !box.cable && order.some(socket => groupOf.has(socket.id));
+    if (grouped)
+      for (const one of ["WEST", "EAST"]) {
+        let row = 0,
+          last: string | null | undefined = null;
+        const mine = order
+          .filter(socket => side(socket) === one)
+          .sort((a, b) =>
+            String(groupOf.get(a.id)).localeCompare(String(groupOf.get(b.id)), undefined, {numeric: true}),
+          );
+        for (const socket of mine) {
+          if (last !== null && groupOf.get(socket.id) !== last) row++;
+          take(socket, row++);
+          last = groupOf.get(socket.id);
+        }
+      }
+    if (!box.cable && !grouped)
+      order.filter(socket => side(socket) === "WEST").forEach((socket, row) => take(socket, row));
+    const across = (socket: PF.Socket) =>
+      box.joins
+        .map(join => (join.a.id === socket.id ? join.b : join.b.id === socket.id ? join.a : null))
+        .find(other => other && side(other) === "WEST" && rowOf.has(other.id) && !used.EAST.has(rowOf.get(other.id)!));
+    const east = order.filter(socket => side(socket) === "EAST");
+    if (!box.cable && !grouped)
+      for (const socket of east) {
+        const other = across(socket);
+        if (other) take(socket, rowOf.get(other.id)!);
+      }
+    for (const socket of east.filter(socket => !rowOf.has(socket.id))) {
+      let row = 0;
+      while (used.EAST.has(row)) row++;
+      take(socket, row);
+    }
+    const placed = order.map(socket => ({socket, side: side(socket), row: rowOf.get(socket.id)!}));
+    const rows = Math.max(0, ...placed.map(p => p.row + 1));
+    const labelWidth = (side: PF.Side) =>
+      Math.max(
+        0,
+        ...placed.filter(p => p.side === side).map(p => Math.min((p.socket.label || p.socket.name).length, 28) * 6),
+      );
+    const width = box.cable
+      ? Math.max(96, ...box.rows!.map(row => row.name.length * 7 + 68))
+      : Math.max(
+          200,
+          labelWidth("WEST") + labelWidth("EAST") + (box.joins.length ? 36 + Math.max(64, box.joins.length * 12) : 48),
+          ...[box.identity?.type || "", ...box.purposeLines].map(line => line.length * 6 + 24),
+        );
+    const height = box.cable ? rows * 24 + 24 : Math.max(92, rows * 24 + box.headerHeight + 8);
+    box.width = width;
+    box.height = height;
+    return {
+      width,
+      height,
+      pins: new Map(placed.map(({socket, side, row}) => [socket.id, {side, at: box.headerHeight + row * 24 + 3}])),
+      margin: {left: tagRoom(box.id, "WEST", sides), right: tagRoom(box.id, "EAST", sides)},
+    };
+  }
+  // A bridge, a jumper bar or a comb pushed into a row of terminals, is
+  // one conductor that plugs into each terminal's bridge slot: the parts
+  // it joins stand side by side on the rail, in the order of its places,
+  // and it is drawn so. They stand in one column, nothing between them,
+  // and its wires are one net, which runs along them as a comb, named
+  // once for the part it is: each wire's own name is only its slot's.
+  const slot = (socket: PF.Socket) =>
+    socket.ports.some(port => {
+      const one = merged.ports.get(port);
+      return !!one && merged.mounted(one);
+    });
+  const edgesAt = new Map<string, PF.Edge[]>();
+  for (const edge of edges)
+    if (!attached.has(edge.id))
+      for (const end of [edge.a, edge.b]) {
+        const box = sockets.get(end)!.box;
+        if (!edgesAt.has(box)) edgesAt.set(box, []);
+        edgesAt.get(box)!.push(edge);
+      }
+  const far = (edge: PF.Edge, box: string) => sockets.get(sockets.get(edge.a)!.box === box ? edge.b : edge.a)!;
+  const near = (edge: PF.Edge, box: string) => sockets.get(sockets.get(edge.a)!.box === box ? edge.a : edge.b)!;
+  const isBridge = (box: DrawnBox) =>
+    !box.boundary &&
+    (box.junction || box.joins.length > 0) &&
+    (edgesAt.get(box.id) || []).length > 1 &&
+    (edgesAt.get(box.id) || []).every(edge => far(edge, box.id).box !== box.id && slot(far(edge, box.id)));
+  const bridges = new Set(boxes.filter(isBridge).map(box => box.id));
+  const bridgeNet = new Map<string, string>();
+  const bridgeName = new Map<string, string>();
+  const strips: string[][] = [];
+  const walked = new Set<string>();
+  const byPlace = (box: string) =>
+    [...(edgesAt.get(box) || [])].sort((a, b) =>
+      (near(a, box).physicalName || near(a, box).name).localeCompare(
+        near(b, box).physicalName || near(b, box).name,
+        undefined,
+        {numeric: true},
       ),
     );
-  }
-  return {id: graph.id, x: 0, y: 0, width: width + PAGE.margin, height: y + row + PAGE.margin, children, edges};
-}
-// What ELK answers for a sheet with frames, in the sheet's own
-// coordinates: every box with its place on the sheet, every frame with
-// its own, and each line where its container puts it.
-function flatten(layout: LaidNode): Sheet {
-  const at = new Map<string, [number, number]>([[layout.id, [0, 0]]]),
-    children: LaidNode[] = [],
-    frames: LaidNode[] = [];
-  const walk = (node: LaidNode, [x, y]: [number, number]) => {
-    for (const child of node.children || []) {
-      const here: [number, number] = [x + child.x, y + child.y];
-      at.set(child.id, here);
-      if (child.frame) {
-        frames.push({...child, x: here[0], y: here[1], children: undefined});
-        walk(child, here);
-      } else children.push({...child, x: here[0], y: here[1]});
-    }
-  };
-  walk(layout, [0, 0]);
-  const shift = <P extends Point>(point: P, [dx, dy]: [number, number]) =>
-    point && {...point, x: point.x + dx, y: point.y + dy};
-  const edges = (layout.edges || []).map(edge => {
-    const by = (edge.container !== undefined && at.get(edge.container)) || [0, 0];
-    if (!by[0] && !by[1]) return edge;
-    return {
-      ...edge,
-      sections: (edge.sections || []).map(section => ({
-        ...section,
-        startPoint: shift(section.startPoint, by),
-        endPoint: shift(section.endPoint, by),
-        bendPoints: (section.bendPoints || []).map(point => shift(point, by)),
-      })),
-      labels: (edge.labels || []).map(label => shift(label, by)),
+  for (const first of bridges) {
+    if (walked.has(first)) continue;
+    const strip: string[] = [];
+    const walk = (bridge: string) => {
+      walked.add(bridge);
+      strip.push(bridge);
+      const ends = byPlace(bridge);
+      for (const edge of ends) bridgeNet.set(edge.id, `bridge|${first}`);
+      const part = boxes.find(box => box.id === bridge);
+      if (part?.junction && part.instance && ends.length) bridgeName.set(ends[0].id, localName(part.instance.path));
+      for (const edge of ends) {
+        const there = far(edge, bridge).box;
+        if (!bridges.has(there) && !strip.includes(there)) strip.push(there);
+      }
+      for (const edge of ends) {
+        const there = far(edge, bridge).box;
+        if (bridges.has(there) && !walked.has(there)) walk(there);
+      }
     };
+    walk(first);
+    if (strip.length > 2) strips.push(strip);
+  }
+  // A bar's places all reach along the strip, so they face one way.
+  for (const one of graphBoxes)
+    if (bridges.has(one.id)) one.pins = one.pins.map(pin => ({id: pin.id, group: "bridge"}));
+  const named = (group: string[]) => group.map(boxOf).filter((id): id is string => !!id);
+  const flowHints = {
+    chains: (hints?.chains || []).map(named),
+    rows: ((horizontal ? hints?.rows : hints?.columns) || []).map(named),
+    stacks: [...((horizontal ? hints?.columns : hints?.rows) || []).map(named), ...strips],
+  };
+  // A module drawn open is a frame under a head for its name.
+  const frames: Arrange.Frame[] = (projection.frames || []).map(frame =>
+    frame.function
+      ? functionFrame(frame)
+      : {id: frame.id, frame: frame.frame, padding: {top: 52, left: 24, bottom: 24, right: 24}},
+  );
+  const memoryKey = `${scope}|${projection.domain}|${frames.map(frame => frame.id).join(",")}`;
+  const drawing = Arrange.arrange({
+    direction: hints?.direction || "right",
+    boxes: graphBoxes,
+    frames,
+    wires: edges
+      .filter(edge => !attached.has(edge.id))
+      .map(edge => ({
+        id: edge.id,
+        a: edge.a,
+        b: edge.b,
+        net:
+          bridgeNet.get(edge.id) ||
+          (edge.nets.length ? `${edge.domain}|${[...edge.nets].sort().join(",")}` : undefined),
+        ...((bridgeNet.has(edge.id) ? !bridgeName.has(edge.id) : edge.quiet)
+          ? {}
+          : {label: {width: Math.min((bridgeName.get(edge.id) || edge.label).length, 42) * 6, height: 14}}),
+      })),
+    hints: flowHints,
+    previous: remembered.get(memoryKey),
   });
-  return {...layout, children, edges, frames};
+  remembered.set(memoryKey, drawing.memory);
+  // The drawing as the sheet is drawn from it, a margin around it.
+  const MARGIN = 35;
+  const children: LaidNode[] = [];
+  const lists = new Map<string, LaidNode>();
+  for (const [id, placed] of drawing.boxes) {
+    const io = ioOf.get(id);
+    if (io) {
+      let list = lists.get(io);
+      if (!list) {
+        list = {id: io, x: 0, y: 0, width: 0, height: 0, ports: []};
+        lists.set(io, list);
+        children.push(list);
+      }
+      for (const [pin, at] of placed.pins)
+        list.ports!.push({
+          id: pin,
+          x: at.x + MARGIN - 3,
+          y: at.y + MARGIN - 3,
+          parentSide: at.side === "EAST" ? "WEST" : "EAST",
+        });
+      continue;
+    }
+    const box = boxes.find(one => one.id === id)!;
+    const node: LaidNode = {
+      id,
+      x: placed.x + MARGIN,
+      y: placed.y + MARGIN,
+      width: placed.width,
+      height: placed.height,
+      ports: [...placed.pins].map(([pin, at]) => ({id: pin, x: at.x - placed.x - 3, y: at.y - placed.y - 3})),
+    };
+    if (box.captionLines) {
+      const width =
+        Math.ceil(Math.max(...box.captionLines.map((line, i) => textWidth(line, i ? "node-subtitle" : "node-title")))) +
+        6;
+      node.labels = [{id: "caption", x: (placed.width - width) / 2, y: -placed.margin.top, width}];
+    }
+    children.push(node);
+  }
+  const layout: Sheet = {
+    id: "view",
+    x: 0,
+    y: 0,
+    width: drawing.width + 2 * MARGIN,
+    height: drawing.height + 2 * MARGIN,
+    children,
+    edges: [...drawing.wires].map(([id, wire]) => ({
+      id,
+      points: wire.points.map(p => shiftBy(p, MARGIN)),
+      labels: wire.label ? [{x: wire.label.x + MARGIN, y: wire.label.y + MARGIN, text: bridgeName.get(id)}] : [],
+      ...(bridgeNet.has(id) ? {bridge: bridgeNet.get(id)!.slice("bridge|".length)} : {}),
+    })),
+    frames: (projection.frames || [])
+      .filter(frame => drawing.frames.has(frame.id))
+      .map(frame => {
+        const r = drawing.frames.get(frame.id)!;
+        return {
+          id: `frame:${frame.id}`,
+          frame: frame.id,
+          function: !!frame.function,
+          x: r.x + MARGIN,
+          y: r.y + MARGIN,
+          width: r.width,
+          height: r.height,
+        };
+      }),
+    junctions: drawing.junctions.map(j => ({...shiftBy(j, MARGIN), wire: j.wire})),
+  };
+  // A parent net with one destination is a tag beside its pin.
+  for (const item of attached.values()) {
+    const {edge, parent, pin, label, length} = item;
+    const node = layout.children.find(one => one.id === pin.box);
+    const port = node?.ports?.find(one => one.id === pin.id);
+    if (!node || !port) continue;
+    const side = drawing.sides.get(pin.id) === "EAST" ? "EAST" : "WEST";
+    const start = {x: node.x + port.x + 3, y: node.y + port.y + 3};
+    const end = {x: start.x + (side === "WEST" ? -length : length), y: start.y};
+    let list = layout.children.find(one => one.id === parent.box);
+    if (!list) {
+      list = {id: parent.box, x: 0, y: 0, width: 0, height: 0, ports: []};
+      layout.children.push(list);
+    }
+    list.ports!.push({id: parent.id, x: end.x - 3, y: end.y - 3, parentSide: side});
+    layout.edges.push({
+      id: edge.id,
+      points: [start, end],
+      labels: label ? [{x: Math.min(start.x, end.x) + 10, y: start.y - 18, text: label}] : [],
+    });
+  }
+  return {layout, boxes, edges, sockets};
 }
 async function render(ctx: SheetContext, ticket: number) {
   // One domain's sheet, laid out from that domain's parts and lines only:
@@ -1257,7 +972,10 @@ async function render(ctx: SheetContext, ticket: number) {
   renderDomainState(ctx);
   const {mark, stateOf, edgeState} = ctx;
   try {
+    // How long the sheet took to lay out, for a profile to read.
+    const started = performance.now();
     const {layout, boxes, edges, sockets} = await arrange(merged, projection, ctx.scope);
+    performance.measure("pf:arrange", {start: started, detail: {scope: ctx.scope, domain}});
     if (ctx.stale(ticket)) return;
     for (const box of boxes) {
       const boundaryNets = box.boundary ? new Set(box.sockets.flatMap(s => s.nets)) : null;
@@ -1342,7 +1060,7 @@ async function render(ctx: SheetContext, ticket: number) {
     ctx.setLayout({width: Math.max(layout.width || 400, 400), height: Math.max(layout.height || 250, 250)});
     const edgeMap = new Map(edges.map(e => [e.id, e]));
     const routes = (layout.edges || []).filter(route => edgeMap.get(route.id)?.domain === domain);
-    const crossing = crossings(routes, edgeMap);
+    const crossing = crossings(routes, edgeMap, layout.junctions);
     // A line is on the focus when it builds one of the followed nets or is
     // one, and it is the subject when it, or the net it is, was chosen.
     const carrying = (edge: PF.Edge) =>
@@ -1362,6 +1080,9 @@ async function render(ctx: SheetContext, ticket: number) {
     // runs over its neighbours instead of under them. Order is the only way
     // to say that on a sheet where every wire is the same kind of object.
     const raised: SVGGElement[] = [];
+    // Wires of one net that leave one pin share where their name is
+    // written: it is written there once.
+    const written = new Set<string>();
     for (const route of routes) {
       const edge = edgeMap.get(route.id)!,
         state = edgeState(edge);
@@ -1370,12 +1091,13 @@ async function render(ctx: SheetContext, ticket: number) {
         "data-edge-id": edge.id,
         "data-connections": edge.connections.join(" "),
         "data-nets": edge.nets.join(" "),
+        ...(route.bridge ? {"data-bridge": route.bridge} : {}),
         class: onFocus ? "on-trace" : "",
       });
       const ink = svg("g");
       group.appendChild(ink);
-      for (const section of route.sections || []) {
-        const d = crossing.paths.get(section)!,
+      {
+        const d = crossing.paths.get(route)!,
           classes = edgeClasses(edge);
         if (edge.domain === "electrical") paintWire(ink, d, classes, PF.edgeColour(merged, edge, ctx.scope));
         else ink.append(svg("path", {d, class: classes}));
@@ -1384,7 +1106,10 @@ async function render(ctx: SheetContext, ticket: number) {
         group.appendChild(hit);
       }
       for (const label of route.labels || []) {
-        const text = svg("text", {x: label.x, y: label.y + 11, class: "edge-label"}, short(edge.label));
+        const place = `${label.text || short(edge.label)}@${Math.round(label.x)},${Math.round(label.y)}`;
+        if (written.has(place)) continue;
+        written.add(place);
+        const text = svg("text", {x: label.x, y: label.y + 11, class: "edge-label"}, label.text || short(edge.label));
         text.addEventListener("click", () => pickEdge(edge));
         group.appendChild(text);
       }
@@ -1772,6 +1497,10 @@ async function render(ctx: SheetContext, ticket: number) {
             ),
           );
       }
+      // The lines of a junction meet on its dot, where its ports are too:
+      // the dot, which selects the part, stays on top of them.
+      const dot = box.junction && group.querySelector(":scope > circle.junction-dot");
+      if (dot) group.appendChild(dot);
       if (opener) group.appendChild(opener);
       canvas.appendChild(group);
     }

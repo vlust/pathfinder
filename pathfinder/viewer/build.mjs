@@ -2,25 +2,29 @@
 // their shared look into one stylesheet: what `pf-build` inlines into the
 // self-contained pages it writes. `node build.mjs [outdir]`, `dist` by
 // default; `cargo build` runs it from pf-build's build script.
+//
+// `node build.mjs --watch` (`npm run dev`) rebundles into `dist` on every
+// save. With `PF_VIEWER` naming this directory, `pf build` and `pf watch`
+// assemble pages from `dist` instead of the viewer built into `pf`, and a
+// page `pf watch` serves reloads itself when the bundle changes.
 import {mkdirSync} from "node:fs";
 import {resolve} from "node:path";
-import {build} from "esbuild";
+import {context} from "esbuild";
 
 const here = import.meta.dirname;
-const out = resolve(process.argv[2] ?? `${here}/dist`);
+const watch = process.argv.includes("--watch");
+const out = resolve(process.argv.slice(2).find(arg => !arg.startsWith("--")) ?? `${here}/dist`);
 mkdirSync(out, {recursive: true});
 
 const shared = {
   bundle: true,
   minify: true,
   target: "es2022",
-  logLevel: "warning",
+  logLevel: watch ? "info" : "warning",
   legalComments: "none",
-  // The vendored ELK bundle is used as it is published.
-  logOverride: {"equals-negative-zero": "silent"},
 };
-await Promise.all([
-  build({
+const builds = await Promise.all([
+  context({
     ...shared,
     entryPoints: {viewer: `${here}/src/app.ts`, explorer: `${here}/src/explorer.ts`},
     outdir: out,
@@ -29,9 +33,17 @@ await Promise.all([
     jsx: "automatic",
     jsxImportSource: "preact",
   }),
-  build({
+  context({
     ...shared,
     stdin: {contents: '@import "./theme.css";\n@import "./viewer.css";\n', resolveDir: here, loader: "css"},
     outfile: `${out}/viewer.css`,
   }),
 ]);
+if (watch) {
+  // A stylesheet read through stdin is not watched by esbuild: its own
+  // imports are, once it has been built from them.
+  await Promise.all(builds.map(one => one.watch()));
+} else {
+  await Promise.all(builds.map(one => one.rebuild()));
+  await Promise.all(builds.map(one => one.dispose()));
+}
