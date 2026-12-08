@@ -187,6 +187,9 @@ window.addEventListener("afterprint", () => {
 // --- A build served live -------------------------------------------------------------
 if (location.protocol === "http:" || location.protocol === "https:") {
   let content = PF.stable(design);
+  // The viewer this page was assembled with. A finished build naming
+  // another one wrote a page with a newer viewer: this one reloads to it.
+  const viewer = document.querySelector<HTMLMetaElement>('meta[name="pf-viewer"]')?.content;
   async function readStatus() {
     const response = await fetch(new URL("build-status.json", location.href), {cache: "no-store"});
     if (response.status === 404) return null; // Static servers and older exporters.
@@ -204,6 +207,10 @@ if (location.protocol === "http:" || location.protocol === "https:") {
   async function poll() {
     try {
       const before = await readStatus();
+      if (viewer && before?.state === "ready" && before.viewer && before.viewer !== viewer) {
+        location.reload();
+        return;
+      }
       const response = await fetch(new URL("design.json", location.href), {cache: "no-store"});
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const next = await response.json();

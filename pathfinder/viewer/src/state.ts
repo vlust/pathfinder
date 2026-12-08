@@ -60,6 +60,8 @@ export interface Freshness {
   state: "offline" | "checking" | "ready" | "unknown" | "building" | "failed" | "unavailable";
   error?: string;
   revision?: string;
+  /** The viewer the build's page is assembled with. */
+  viewer?: string;
 }
 
 /** The sheets the design was written in, by module type. */

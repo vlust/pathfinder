@@ -304,10 +304,10 @@ fn baseline(build: &Build) -> Result<Option<Built>, Box<dyn Error>> {
 
 fn build(build: &Build) -> Result<(), Box<dyn Error>> {
     let previous = baseline(build)?;
-    build_against(build, previous.as_ref())
+    build_against(build, previous.as_ref()).map(drop)
 }
 
-fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn Error>> {
+fn build_against(build: &Build, previous: Option<&Built>) -> Result<Built, Box<dyn Error>> {
     let built = load(&build.source)?;
     if previous.is_some_and(|old| old.design.root != built.design.root) {
         return Err("comparison requires designs with the same root instance".into());
@@ -327,7 +327,7 @@ fn build_against(build: &Build, previous: Option<&Built>) -> Result<(), Box<dyn 
     publish_status(&build.output, "ready", None)?;
     print!("{}", pf_build::summary(&built, previous));
     println!("viewer: {}", build.output.join("index.html").display());
-    Ok(())
+    Ok(built)
 }
 
 /// Published separately from the last good graph so a failed source build can
@@ -338,8 +338,10 @@ fn publish_status(output: &Path, state: &str, error: Option<&str>) -> Result<(),
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos()
         .to_string();
-    let status =
-        serde_json::json!({"version":1, "state":state, "revision":revision, "error":error});
+    // The viewer the page is assembled from: a page served live reloads
+    // itself when it changes, as it does under `PF_VIEWER`.
+    let viewer = pf_build::viewer_revision();
+    let status = serde_json::json!({"version":1, "state":state, "revision":revision, "error":error, "viewer":viewer});
     publish(
         &output.join("build-status.json"),
         &serde_json::to_string(&status)?,

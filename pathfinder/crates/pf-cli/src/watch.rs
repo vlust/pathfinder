@@ -8,7 +8,9 @@ use std::{
     time::Duration,
 };
 
-use crate::{baseline, build_against, comments, editor, publish_status, serve, sessions, Watch};
+use crate::{
+    baseline, build_against, comments, editor, publish, publish_status, serve, sessions, Watch,
+};
 
 // Content hashes detect edits even on filesystems with coarse mtime resolution.
 pub(crate) fn snapshot(
@@ -86,15 +88,35 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
     // Keep the comparison fixed even when --against points at output/design.json.
     let comparison = baseline(args)?;
     let mut previous = scan()?;
-    let rebuild = || -> Result<(), Box<dyn Error>> {
+    // A viewer read from disk (`PF_VIEWER`) is watched apart from the
+    // sheets: when only it changed, the last build's page is written again
+    // with it, without building the design, and the page reloads itself.
+    let viewer = || {
+        pf_build::viewer_files()
+            .into_iter()
+            .map(|file| {
+                let mut hash = DefaultHasher::new();
+                fs::read(&file)
+                    .map_err(|error| error.kind())
+                    .hash(&mut hash);
+                (file, hash.finish())
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let mut viewed = viewer();
+    let mut last = None;
+    let rebuild = |last: &mut Option<pf_build::Built>| -> Result<(), Box<dyn Error>> {
         publish_status(&output, "building", None)?;
-        if let Err(error) = build_against(args, comparison.as_ref()) {
-            publish_status(&output, "failed", Some(&error.to_string()))?;
-            eprintln!("error: {error}");
+        match build_against(args, comparison.as_ref()) {
+            Ok(built) => *last = Some(built),
+            Err(error) => {
+                publish_status(&output, "failed", Some(&error.to_string()))?;
+                eprintln!("error: {error}");
+            }
         }
         Ok(())
     };
-    rebuild()?;
+    rebuild(&mut last)?;
     // The viewer polls design.json over HTTP, so watching without serving would
     // leave the live preview to a second tool. Losing the port must not cost the
     // rebuild loop, so a failed bind is reported and watching continues.
@@ -130,10 +152,25 @@ pub fn watch(watch: &Watch) -> Result<(), Box<dyn Error>> {
         match scan() {
             Ok(current) if current != previous || scan_failed => {
                 previous = current;
-                rebuild()?;
+                viewed = viewer();
+                rebuild(&mut last)?;
                 scan_failed = false;
             }
-            Ok(_) => {}
+            Ok(_) => {
+                let current = viewer();
+                if current != viewed {
+                    viewed = current;
+                    match &last {
+                        Some(built) => {
+                            let html = pf_build::render_html_against(built, comparison.as_ref())?;
+                            publish(&output.join("index.html"), &html)?;
+                            publish_status(&output, "ready", None)?;
+                            eprintln!("viewer changed: page written again");
+                        }
+                        None => rebuild(&mut last)?,
+                    }
+                }
+            }
             Err(error) => {
                 scan_failed = true;
                 publish_status(

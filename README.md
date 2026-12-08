@@ -72,8 +72,11 @@ PF_BROWSER=$(which google-chrome) node --test pathfinder/viewer/model.test.mjs p
 
 The viewer is TypeScript under `pathfinder/viewer/src/`, bundled by
 `pathfinder/viewer/build.mjs` when cargo builds `pf-build`; its packages are
-installed first, and `pf` is rebuilt after editing anything under
-`pathfinder/viewer/`. `PF_UPDATE_GOLDEN=1` regenerates the conformance
+installed first. While working on it, `npm run dev` in `pathfinder/viewer`
+rebundles it into `dist/` on every save, and with `PF_VIEWER` set to that
+directory `pf build` and `pf watch` assemble pages from `dist/` instead of
+the viewer built into `pf`: a page `pf watch` serves reloads itself, and no
+cargo build is needed. `PF_UPDATE_GOLDEN=1` regenerates the conformance
 goldens under `pathfinder/tests/conformance/` after an intended change.
 
 ## Layout
