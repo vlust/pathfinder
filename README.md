@@ -67,7 +67,7 @@ npm ci --ignore-scripts --prefix pathfinder/viewer
 cargo test --locked --manifest-path pathfinder/Cargo.toml --workspace -j 2
 cargo clippy --locked --manifest-path pathfinder/Cargo.toml --workspace --all-targets -- -D warnings
 npm run --prefix pathfinder/viewer check
-PF_BROWSER=$(which google-chrome) node --test pathfinder/viewer/model.test.mjs pathfinder/viewer/app.test.mjs
+npm test --prefix pathfinder/viewer
 ```
 
 The viewer is TypeScript under `pathfinder/viewer/src/`, bundled by

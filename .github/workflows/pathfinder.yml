@@ -41,7 +41,7 @@ jobs:
         working-directory: pathfinder/viewer
         run: npx playwright install --with-deps chromium
       - name: Test viewer and offline demo in Chromium
-        run: node --test viewer/model.test.mjs viewer/app.test.mjs
+        run: npm test --prefix viewer
       - name: Build stand-1
         run: |
           cargo +stable run --locked -p pf-cli -- build ../examples/stand-1/plant.star -o ../out/stand-1

@@ -9,7 +9,7 @@
     "typecheck": "tsc -p .",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "test": "node --test arrange.test.mjs model.test.mjs app.test.mjs"
+    "test": "node build.mjs && PF_VIEWER_BUILT=1 node --test arrange.test.mjs model.test.mjs 'tests/*.test.mjs'"
   },
   "dependencies": {
     "@preact/signals": "2.11.4",
