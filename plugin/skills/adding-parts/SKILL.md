@@ -159,7 +159,11 @@ found (#35) and could not be run again here.
   the owner's own browser, a tab on phoenixcontact.com ran
   `fetch('/en-pc/search?q=<item>')`, landed on the product page and read
   its `<tr>` rows (#35; untested here). The product page is the link a
-  Phoenix type cites.
+  Phoenix type cites. Its Downloads, under CAD data, give the STEP model,
+  a DXF and the PDF drawings without a login, but by a script event, not
+  a link (the owner, 8 Dec 2026). Ask the reader to save them: run
+  `datasheet.py` on a PDF drawing with `--url` set to the product page,
+  and put the STEP file in `solids/phoenix/` for the type's `Solid`.
 - **ABB.** new.abb.com/products/<order code> resets a script's connection
   (tested). In a browser tab on that page, run `browser/abb.js` (tested
   7 Dec 2026, on 1SFA898110R7000: 97 rows), save what it returns as a
