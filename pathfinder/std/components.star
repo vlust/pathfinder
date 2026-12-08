@@ -545,6 +545,13 @@ def Solid(file, right = (1, 0, 0), up = (0, 1, 0), origin = (mm(0), mm(0), mm(0)
     and which point of the model is the part's origin. The defaults fit a
     model drawn in the part's frame.
 
+    The model's axes are the ones the file places it in, as a CAD viewer
+    and pf's library explorer show it. A file that places its part in an
+    assembly (an `ITEM_DEFINED_TRANSFORMATION` near its end, as Phoenix
+    Contact's do) moves it from the coordinates its faces are written in:
+    read the axes and the origin off the placed model, never off the
+    points in the file's text.
+
     A build reads the model and draws each part of the type on a cabinet's
     or a rack's plate as the model is seen from the front: the edges a
     reader sees, projected onto the part's frame, where its body is. A

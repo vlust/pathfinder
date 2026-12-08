@@ -428,6 +428,45 @@ mod tests {
     }
 
     #[test]
+    fn a_part_whose_up_runs_down_a_models_axis_is_seen_from_its_front() {
+        // A body 36 wide (x), 120 deep (y) and 130 tall (z, down from 130),
+        // with a 10 mm knob on its front, y 120, and a 4 mm one on top,
+        // z 130. Its solid: right +x, up -z, origin (0, 0, 130); so the
+        // reader looks along -y, at the front, and the knob is seen.
+        let mut body = block(36.0, 120.0, 130.0);
+        let mut front_knob = block(10.0, 10.0, 10.0);
+        for p in &mut front_knob.positions {
+            *p = [p[0] + 13.0, p[2] + 120.0, p[1] + 60.0];
+        }
+        let mut top_knob = block(4.0, 4.0, 4.0);
+        for p in &mut top_knob.positions {
+            p[0] += 16.0;
+            p[1] += 50.0;
+            p[2] += 130.0;
+        }
+        body.append(&front_knob);
+        body.append(&top_knob);
+        let placing = [
+            1.0, 0.0, 0.0, 0.0, // x is right
+            0.0, 0.0, 1.0, 0.0, // y is out of the wall
+            0.0, -1.0, 0.0, 0.0, // z is down
+            0.0, 130.0, 0.0, 1.0,
+        ];
+        let model = Model {
+            meshes: vec![body],
+            problems: vec![],
+        };
+        let seen = front(&model, &placing).unwrap();
+        // 36 wide and 130 tall, with the top knob 4 mm over it.
+        assert_eq!(seen.bounds, [0.0, -4.0, 36.0, 130.0]);
+        // The front knob's outline, at x 13 to 23 and y 60 to 70 below the
+        // top: 130 - 70 = 60 up to 70.
+        for corner in ["13 60", "23 60", "23 70", "13 70"] {
+            assert!(seen.path.contains(corner), "{corner} in {}", seen.path);
+        }
+    }
+
+    #[test]
     fn the_part_is_seen_in_its_own_frame_as_its_solid_places_it() {
         // A model lying on its side: its z is the part's width.
         let placing = [

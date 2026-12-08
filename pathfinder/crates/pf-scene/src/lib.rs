@@ -380,7 +380,10 @@ pub fn regions(rings: &[Vec<[f64; 2]>]) -> Vec<Region> {
 }
 
 /// A STEP model as triangles: one set per colour the model states, in the
-/// model's own frame and units (millimetres for KiCad's models).
+/// model's own frame and units (millimetres for KiCad's models). Its frame
+/// is the one the file places it in: a part the file places in an assembly
+/// is moved by that placement from the coordinates its faces are written
+/// in, as a CAD viewer shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     pub meshes: Vec<Triangles>,
