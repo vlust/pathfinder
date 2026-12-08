@@ -24,6 +24,7 @@ import {define, dialogById, type OpenChange} from "./dialogs.ts";
 import * as PF from "./model.ts";
 import {Icon} from "./pictures.tsx";
 import * as PFSource from "./source.tsx";
+import "./elements.ts";
 import * as S from "./state.ts";
 import {localName} from "./ui.ts";
 
@@ -249,22 +250,28 @@ function Composer() {
           {about}
         </span>
       </div>
-      <textarea
-        id="composer-text"
-        rows={6}
-        aria-label="Comment"
-        placeholder="What should change, or what do you want to know?"
-        value={S.composerText.value}
-        onInput={event => {
-          S.composerText.value = event.currentTarget.value;
+      <ui-textarea
+        onvaluechange={event => {
+          S.composerText.value = event.detail.value;
         }}
-        onKeyDown={event => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            save(t3());
-          }
-        }}
-      />
+      >
+        <textarea
+          id="composer-text"
+          rows={6}
+          aria-label="Comment"
+          placeholder="What should change, or what do you want to know?"
+          value={S.composerText.value}
+          onInput={event => {
+            S.composerText.value = event.currentTarget.value;
+          }}
+          onKeyDown={event => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault();
+              save(t3());
+            }
+          }}
+        />
+      </ui-textarea>
       <div class="comments-foot">
         <span id="composer-status" role="status">
           {S.composerSaid.value}
@@ -274,7 +281,12 @@ function Composer() {
             Cancel
           </button>
         </pf-dialog-close>
-        <button id="composer-save" type="button" onClick={() => save(false)}>
+        <button
+          id="composer-save"
+          type="button"
+          data-agent-confirm="Saves this comment where pf watch keeps the design's comments"
+          onClick={() => save(false)}
+        >
           Save
         </button>
         <button
@@ -282,6 +294,7 @@ function Composer() {
           class="primary"
           type="button"
           title="Save, and start a T3 Code thread on it (Ctrl+Enter)"
+          data-agent-confirm="Saves this comment and starts a T3 Code thread working on it"
           hidden={!t3()}
           onClick={() => save(true)}
         >
@@ -368,6 +381,7 @@ function CommentActions({comment}: {comment: Comment}) {
         <button
           class="comment-action"
           type="button"
+          data-agent-confirm="Starts a T3 Code thread working on this comment"
           onClick={async () => {
             try {
               await session("t3", [comment.id]);
@@ -383,6 +397,7 @@ function CommentActions({comment}: {comment: Comment}) {
       <button
         class="comment-action"
         type="button"
+        data-agent-confirm={resolved ? "Opens this comment again" : "Marks this comment resolved"}
         onClick={async () => {
           await call("POST", `comments/${comment.id}`, {
             state: resolved ? (comment.session ? "sent" : "open") : "resolved",
@@ -395,6 +410,7 @@ function CommentActions({comment}: {comment: Comment}) {
       <button
         class="comment-action"
         type="button"
+        data-agent-confirm="Deletes this comment for good"
         onClick={async () => {
           await call("DELETE", `comments/${comment.id}`);
           await refresh();
@@ -499,6 +515,7 @@ function CommentsList() {
         <button
           id="comments-t3"
           type="button"
+          data-agent-confirm="Starts a T3 Code thread working on the chosen comments"
           hidden={!sessions?.t3}
           disabled={!n}
           title={
@@ -513,6 +530,7 @@ function CommentsList() {
         <button
           id="comments-copy"
           type="button"
+          data-agent-confirm="Copies a command that starts an agent on the chosen comments"
           disabled={!n}
           title={`A command that starts ${sessions?.agent || "an agent"} on these comments, from any terminal`}
           onClick={() => startChosen("command")}

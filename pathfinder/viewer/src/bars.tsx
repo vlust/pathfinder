@@ -5,6 +5,7 @@
 import * as Actions from "./actions.ts";
 import * as Canvas from "./canvas.ts";
 import * as PFComments from "./comments.tsx";
+import * as Controls from "./controls.ts";
 import {ctx, offered} from "./context.ts";
 import * as PF from "./model.ts";
 import * as S from "./state.ts";
@@ -189,7 +190,7 @@ function Followed() {
       <button id="trace-open" type="button" onClick={Actions.openTrace}>
         Trace
       </button>
-      <button id="stop" type="button" onClick={Actions.stopFollowing}>
+      <button id="stop" type="button" onClick={Controls.stopFollowingThing}>
         Stop
       </button>
     </span>

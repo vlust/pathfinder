@@ -182,6 +182,15 @@ export function clearSelection() {
 export function followNet(id: string) {
   followed.value = nodeTrace(snapshotFor("nets", id), [id]);
 }
+/** Following a connection: a wire alone, else the node it is on. */
+export function followConnection(id: string) {
+  const idx = snapshotFor("connections", id);
+  if (isWire(idx, id)) followed.value = conductorTrace(idx, id);
+  else {
+    const net = idx.connections.get(id)?.net;
+    if (net) followNet(net);
+  }
+}
 /** A signal pressed: followed, its part selected and its trace opened. */
 export function followSignal(id: string) {
   const {current, old} = indexes.value;

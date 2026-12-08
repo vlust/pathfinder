@@ -12,6 +12,7 @@ import {effect, untracked} from "@preact/signals";
 import * as Actions from "./actions.ts";
 import {ctx} from "./context.ts";
 import * as BomReport from "./bom-report.tsx";
+import {applyMarks} from "./marks.tsx";
 import * as PFLayout from "./layout.ts";
 import * as PF from "./model.ts";
 import * as PFScene from "./scene.ts";
@@ -86,6 +87,7 @@ export function install() {
     // the sheet stand back as a whole while the node stands forward.
     if (followed) $("canvas").dataset.following = "true";
     else delete $("canvas").dataset.following;
+    applyMarks($("canvas"));
   };
   wire();
   // Everything a drawing reads: when one of them changes, it is drawn again.

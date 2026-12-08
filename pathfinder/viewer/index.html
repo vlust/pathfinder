@@ -25,7 +25,7 @@
   <pf-split class="workspace">
     <pf-split-pane id="drawing-pane" min-size="320px"><main>
       <ui-toolbar class="toolbar" data-region="toolbar" aria-label="Tools"></ui-toolbar>
-      <div class="drawing" data-region="drawing">
+      <pf-drawing class="drawing" data-region="drawing" aria-label="Drawing">
         <nav id="breadcrumb" aria-label="Scope"></nav>
         <section id="components" aria-label="Drawing"><svg id="canvas" preserveAspectRatio="xMinYMin meet" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing"></svg><div id="zoom-extent" aria-hidden="true"></div></section>
         <section id="report" aria-label="Report" tabindex="0" hidden></section>
@@ -34,7 +34,15 @@
         <div id="view-note" class="view-note" role="status" hidden></div>
         <div id="view-notes" class="view-notes" hidden></div>
         <div id="view-tip" class="view-tip" role="tooltip" hidden></div>
-      </div>
+        <div id="marks" class="marks" hidden></div>
+      </pf-drawing>
+      <ui-alert-dialog id="agent-asks" data-agent-hidden>
+        <ui-alert-dialog-content id="agent-ask" hidden>
+          <ui-alert-dialog-title class="trace-head">Agent</ui-alert-dialog-title>
+          <ui-alert-dialog-description class="agent-ask-text"></ui-alert-dialog-description>
+          <div class="comments-foot"><ui-alert-dialog-close><button id="agent-ask-no" type="button">Refuse</button></ui-alert-dialog-close><ui-alert-dialog-close value="confirm"><button id="agent-ask-yes" class="primary" type="button">Allow</button></ui-alert-dialog-close></div>
+        </ui-alert-dialog-content>
+      </ui-alert-dialog>
     </main></pf-split-pane>
     <pf-split-edge id="sidebar-edge" aria-label="Sidebar width"></pf-split-edge>
     <pf-split-pane id="sidebar-pane" min-size="280px">

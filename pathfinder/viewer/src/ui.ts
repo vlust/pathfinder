@@ -50,6 +50,8 @@ const ICONS = {
   zoomOut: "M3.5 8h9",
   fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
   enter: "M7 2.5h6.5v11H7M2.5 8h7M7 5.5 9.5 8 7 10.5",
+  // A mark set on things to be seen together.
+  mark: "M8 2.5 13.5 8 8 13.5 2.5 8Z",
 };
 // The pictures a control can be.
 export type IconName = keyof typeof ICONS;

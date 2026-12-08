@@ -8,11 +8,14 @@
  */
 import {effect} from "@preact/signals";
 import * as Actions from "./actions.ts";
+import * as Agent from "./agent.ts";
 import * as Browser from "./browser.tsx";
 import * as Canvas from "./canvas.ts";
 import * as PFComments from "./comments.tsx";
+import * as Controls from "./controls.ts";
 import {ctx, offered} from "./context.ts";
 import type {Built} from "./design.gen.ts";
+import * as Marks from "./marks.tsx";
 import * as PF from "./model.ts";
 import * as PFPrint from "./print.ts";
 import * as Shell from "./shell.ts";
@@ -23,6 +26,8 @@ import * as PFUI from "./ui.ts";
 
 const {$} = PFUI;
 const json = (id: string) => JSON.parse($(id).textContent || "null");
+// The controls' elements are defined before anything renders one.
+Controls.define();
 
 // --- The build the page holds ----------------------------------------------------
 const design: Built = json("design");
@@ -60,11 +65,13 @@ function toSource(kind: string, id: string) {
   PFSource.show(ctx, at, id);
   return true;
 }
+// A selection goes through the drawing's control, so it is reported as
+// the reader's.
 ctx.select = (kind, id, net = null) => {
-  if (!toSource(kind, id)) Actions.select(kind, id, net);
+  if (!toSource(kind, id)) Controls.selectThing(kind, id, net);
 };
 ctx.pick = (kind, id) => {
-  if (!toSource(kind, id)) Actions.pick(kind, id);
+  if (!toSource(kind, id)) Controls.selectThing(kind, id, null, true);
 };
 
 // --- The page's parts ------------------------------------------------------------------
@@ -74,6 +81,11 @@ Shell.start();
 PFComments.start(ctx);
 PFSource.start(ctx);
 Canvas.install();
+Controls.bindDrawing();
+Controls.onFit(Canvas.fit);
+Marks.start();
+Agent.bridge();
+Agent.relay();
 
 // --- Keys ----------------------------------------------------------------------------
 // Esc stops the highlighting, as the bottom bar's Stop does.
@@ -81,7 +93,7 @@ document.addEventListener("keydown", event => {
   Canvas.forgetRelease();
   const target = event.target as Element | null;
   // Esc in the browser puts it away (its popover does), and goes no further.
-  if (event.key === "Escape" && !target?.matches?.("input,select,textarea")) Actions.stopFollowing();
+  if (event.key === "Escape" && !target?.matches?.("input,select,textarea")) Controls.stopFollowingThing();
   // A slash opens the browser on its search, as in most editors.
   if (event.key === "/" && !target?.matches?.("input,select,textarea") && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();

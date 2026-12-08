@@ -126,6 +126,10 @@ pf-split.workspace > pf-split-pane > * { flex:1; min-width:0; }
 /* The composer is modal, in the middle of the page dimmed behind it. */
 #comment-composer { position:fixed; inset:0; margin:auto; width:min(560px,90vw); height:fit-content; max-height:calc(100% - 2em - 6px); overflow:auto; padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
 #comment-composer::backdrop { background:#0009; }
+/* The agent asks before it writes: what it wants, in its own words, and
+   the reader's answer. */
+#agent-ask { position:fixed; inset:auto 16px 48px auto; width:min(420px,90vw); margin:0; padding:0; z-index:30; color:var(--ink); background:var(--paper); border:1px solid var(--mark); box-shadow:0 4px 14px #0004; }
+#agent-ask .agent-ask-text { display:block; margin:0; padding:14px 20px; white-space:pre-wrap; }
 #composer-head { gap:0; }
 #composer-on { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; }
 #composer-text { display:block; box-sizing:border-box; width:100%; min-height:120px; margin:0; padding:12px 16px; resize:vertical; border:0; color:var(--ink-strong); background:var(--surface);
@@ -334,11 +338,20 @@ summary { cursor:pointer; }
    nothing in the toolbar, and a press opens the browser under it. */
 #breadcrumb { position:absolute; z-index:5; top:12px; left:12px; display:flex; align-items:center; max-width:calc(100% - 24px); padding:3px;
   background:var(--paper); border:1px solid var(--line); box-shadow:0 4px 14px #0004; }
-#breadcrumb > pf-browser { display:flex; min-width:0; max-width:100%; }
+#breadcrumb pf-browser { display:flex; min-width:0; max-width:100%; }
+#breadcrumb pf-scope { display:flex; min-width:0; max-width:100%; }
 #scope-button { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; height:30px; padding:0 10px; border:1px solid transparent;
   background:transparent; font:400 11.5px var(--mono); letter-spacing:0; text-transform:none; color:var(--muted); }
 #scope-button:hover, #scope-button[aria-expanded=true] { background:var(--hover); color:var(--ink); }
 #scope-button svg { flex:none; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.4; }
+/* What is marked to be seen together: a halo of its own colour over
+   whatever else the thing is, and in the drawing's other corner, how many
+   things carry it and the control that clears them. */
+[data-marked] { filter:drop-shadow(0 0 1.5px var(--mark)) drop-shadow(0 0 3px var(--mark)); }
+#marks { position:absolute; z-index:5; top:12px; right:12px; display:flex; align-items:center; gap:6px; padding:3px 3px 3px 10px;
+  background:var(--paper); border:1px solid var(--mark); box-shadow:0 4px 14px #0004; font:600 11px var(--mono); color:var(--ink-strong); }
+#marks[hidden] { display:none; }
+#marks .status-mark { color:var(--mark); }
 #crumbs { display:flex; align-items:center; min-width:0; overflow:hidden; white-space:nowrap; }
 #crumbs > span { flex:none; }
 #crumbs .crumb-gap { padding:0 6px; opacity:.6; }

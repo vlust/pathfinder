@@ -11,6 +11,7 @@ import {createParts, wrappedButton, wrappedChild} from "@ui-sdk/web";
 import {type HTMLAttributes, render} from "preact";
 import {useLayoutEffect} from "preact/hooks";
 import * as Actions from "./actions.ts";
+import * as Controls from "./controls.ts";
 import {ctx} from "./context.ts";
 import type {Instance} from "./design.gen.ts";
 import * as PF from "./model.ts";
@@ -116,7 +117,7 @@ function onTreeValueChange(event: CustomEvent<{value: string | null}>) {
 }
 function onTreeAction(event: CustomEvent<{value: string}>) {
   closeBrowser();
-  Actions.enter(event.detail.value);
+  Controls.enterScope(event.detail.value, event);
 }
 // A toggle is a button: Space and Enter on it press it, and open or close
 // its branch, rather than choose its row as the tree would.
@@ -349,19 +350,31 @@ function pressed() {
 // The popover's content is the page's own `#browser`, beside the
 // workspace, and names this root with its `for`.
 function Popover() {
+  // The scope is a control an agent reads and sets: every module with a
+  // sheet of its own is one it can enter.
+  const items = S.indexes.value.merged.design.instances
+    .filter(one => one.kind === "module" && !PF.fromLibrary(one))
+    .map(one => ({value: one.path, label: one.path}));
   return (
-    <pf-browser
-      id="browser-popover"
-      open={S.browsing.value}
-      open-on-hover
-      delay={0}
-      close-delay={250}
-      onopenchange={onOpenChange}
+    <pf-scope
+      aria-label="Scope"
+      value={S.scope.value}
+      items={items}
+      onvaluechange={event => Actions.enter(event.detail.value)}
     >
-      <pf-browser-trigger>
-        <Breadcrumb />
-      </pf-browser-trigger>
-    </pf-browser>
+      <pf-browser
+        id="browser-popover"
+        open={S.browsing.value}
+        open-on-hover
+        delay={0}
+        close-delay={250}
+        onopenchange={onOpenChange}
+      >
+        <pf-browser-trigger>
+          <Breadcrumb />
+        </pf-browser-trigger>
+      </pf-browser>
+    </pf-scope>
   );
 }
 
