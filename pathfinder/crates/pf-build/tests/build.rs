@@ -330,5 +330,21 @@ Cabinet(name = "CAB", wiring = WiringPolicy(conductor = Wire, gauge = mm2(1.5),
         .map(|f| f.message.as_str())
         .collect();
     assert!(open.is_empty(), "{open:?}");
+    // The wire list names a part by its path below the cabinet, as a
+    // drawing nests designations: two feeders hold a Q1 each.
+    let bench = pf_build::bench(&built);
+    let cab = (bench.as_array().unwrap().iter())
+        .find(|a| a["assembly"] == "plant/CAB")
+        .unwrap();
+    let parts: Vec<&str> = (cab["wires"].as_array().unwrap().iter())
+        .flat_map(|w| [&w["from"], &w["to"]])
+        .flat_map(|end| end["lands"].as_array().unwrap().iter())
+        .map(|at| at["part"].as_str().unwrap())
+        .collect();
+    assert!(
+        parts.contains(&"M1-Q1") && parts.contains(&"M2-Q1"),
+        "{parts:?}"
+    );
+    assert!(!parts.iter().any(|part| part.contains('/')), "{parts:?}");
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -43,6 +43,11 @@ const PFPanel = (() => {
     const focusedPort = canvas.contains(document.activeElement) ? document.activeElement.dataset.portId : null;
     canvas.replaceChildren();
     canvas.setAttribute("aria-label", `${capability.label} of ${scope}`);
+    // What a part is called on the plate: its path below the assembly, each
+    // module it is in named before it, M1-K1, as the tables name it. Two
+    // modules of one type hold parts of the same names.
+    const named = path => String(path).startsWith(`${scope}/`)
+      ? String(path).slice(scope.length + 1).replaceAll("/", "-") : localName(path);
 
     // The sheet is the plate, or where there is none, everything on it.
     const placed = Object.entries(arranged.placed || {});
@@ -195,7 +200,7 @@ const PFPanel = (() => {
       const box = fitted
         ? {x: X(one.at[0] - one.width / 2), y: Y(one.at[1]) - 6, width: one.width * SCALE, height: 12}
         : bodyRect(one.at, one.width, one.height, one.rotation);
-      if (!fitted && one.width && !one.height) unsized.push(localName(path));
+      if (!fitted && one.width && !one.height) unsized.push(named(path));
       const followed = sameSnapshot && [...ctx.highlight.ports].some(id => {
         const port = traced?.ports.get(id);
         return port && ctx.domains.has(port.domain) && PF.within(port.instance, path);
@@ -228,13 +233,13 @@ const PFPanel = (() => {
         drawn.appendChild(svg("title", {}, face.source || "Authored component representation"));
         group.appendChild(drawn);
         group.appendChild(svg("text", {x: box.x + box.width / 2, y: box.y - 4, "text-anchor": "middle",
-          class: "panel-label"}, short(localName(path), Math.max(3, Math.floor(box.width / 5)))));
-      } else if (!fitted) caption(group, box, localName(path), part?.designation || part?.mpn || identity.type);
+          class: "panel-label"}, short(named(path), Math.max(3, Math.floor(box.width / 5)))));
+      } else if (!fitted) caption(group, box, named(path), part?.designation || part?.mpn || identity.type);
       const size = one.width && one.height ? `${mmText(one.width)} × ${mmText(one.height)}`
         : one.width ? `${mmText(one.width)} wide; no height stated, drawn ${NOMINAL} mm` : `no size stated, drawn ${NOMINAL} mm square`;
       group.appendChild(svg("title", {}, `${path}\n${identity.type}\n${size}` +
         (one.rail ? `\non rail ${one.rail}${one.offset != null ? ` at ${mmText(one.offset)}` : ""}` : "") +
-        (fitted ? `\nfitted into ${one.on.map(localName).join(", ")}` : "") +
+        (fitted ? `\nfitted into ${one.on.map(named).join(", ")}` : "") +
         (CHANGES[ctx.mark("instances", path)] ? `\n${CHANGES[ctx.mark("instances", path)]}` : "")));
       canvas.appendChild(group);
     }
@@ -268,7 +273,7 @@ const PFPanel = (() => {
       const hit = svg("path", {d, class: "edge-hit", "aria-label": `${name}, ${mmText(one.length)}`});
       activate(hit, () => ctx.pick("connections", id));
       group.appendChild(hit);
-      group.appendChild(svg("title", {}, `${name}\n${localName(one.from)} to ${localName(one.to)}, ${mmText(one.length)}` +
+      group.appendChild(svg("title", {}, `${name}\n${named(one.from)} to ${named(one.to)}, ${mmText(one.length)}` +
         (one.ducts?.length ? `\nin duct ${one.ducts.join(", ")}` : "\nalong the rail")));
       canvas.appendChild(group);
     }
@@ -295,7 +300,7 @@ const PFPanel = (() => {
         const box = {x: X(ox + item.at[0] - item.width / 2), y: Y(oy + item.at[1] - item.height / 2),
           width: item.width * SCALE, height: item.height * SCALE};
         const instance = !item.part && merged.instances.get(item.id);
-        const label = instance ? localName(item.id) : partName(item.part);
+        const label = instance ? named(item.id) : partName(item.part);
         // A round front, a push button's ring, is drawn round.
         const rect = svg("rect", {...box, rx: item.round ? box.width / 2 : 0, "data-on-face": item.id,
           class: `box panel-part ${tint(item.part || instance?.aspects?.part)} ${item.nominal ? "unsized" : ""} ` +

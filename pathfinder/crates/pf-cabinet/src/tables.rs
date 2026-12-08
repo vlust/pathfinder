@@ -19,10 +19,14 @@ fn finishes(terminations: &[Termination]) -> BTreeMap<&str, &Termination> {
         .collect()
 }
 
+/// What a part is called on the workshop's documents: its path below the
+/// assembly, each module it is in named before it as a drawing nests
+/// designations, `M1-K1`. Two modules of one type hold parts of the same
+/// names, and this tells them apart.
 fn local(path: &str, assembly: &str) -> String {
     path.strip_prefix(&format!("{assembly}/"))
         .unwrap_or(path)
-        .to_owned()
+        .replace('/', "-")
 }
 
 /// Where an end lands, as the bench reads it: the part, the port, and what
