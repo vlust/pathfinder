@@ -1,10 +1,7 @@
 use crate::{
-    absolute,
-    build::To,
-    globals,
-    interfaces::{
-        Argument, ArrayType, BundleValue, InterfaceSpec, InterfaceValue, IoValue, TypeSpec,
-    },
+    absolute, globals,
+    interfaces::{Argument, ArrayType, InterfaceSpec, InterfaceValue, IoValue, TypeSpec},
+    values::{CableValue, ComponentValue, ConductorValue, PortValue},
     EvalError, Store,
 };
 use allocative::Allocative;
@@ -35,8 +32,158 @@ pub(crate) struct ModuleValue {
     pub path: String,
     #[allocative(skip)]
     pub io: BTreeMap<String, IoValue>,
+    /// What a layout sheet above reaches through it, by the name the
+    /// module's schematic binds: every part of a plain module; of an
+    /// assembly, what its layout sheet exposes, with only its exposed ports.
+    #[allocative(skip)]
+    pub parts: BTreeMap<String, Reached>,
+    /// The assembly's name, where the module has a layout sheet: a layout
+    /// sheet above places it whole and reaches only `parts`.
+    pub assembly: Option<String>,
 }
 starlark_simple_value!(ModuleValue);
+
+/// A part of a module, as a layout sheet above it reaches it.
+#[derive(Debug, Clone)]
+pub(crate) enum Reached {
+    Component(ComponentValue),
+    /// A part of an assembly, with what it exposes.
+    Exposed(crate::layout::ExposedPart),
+    /// A module inside an assembly, with what of it the assembly exposes.
+    ExposedModule(crate::layout::ExposedModule),
+    Cable(CableValue),
+    Conductor(ConductorValue),
+    Module(ModuleValue),
+    /// Parts a sheet holds by key, `terminals["7"]`, or in order.
+    Dict(BTreeMap<String, Reached>),
+    List(Vec<Reached>),
+}
+
+impl Reached {
+    /// The part `value` is, if it is one.
+    pub fn of(value: Value) -> Option<Self> {
+        if let Some(part) = value.downcast_ref::<ComponentValue>() {
+            return Some(Self::Component(part.clone()));
+        }
+        if let Some(part) = value.downcast_ref::<crate::layout::ExposedPart>() {
+            return Some(Self::Exposed(part.clone()));
+        }
+        if let Some(module) = value.downcast_ref::<crate::layout::ExposedModule>() {
+            return Some(Self::ExposedModule(module.clone()));
+        }
+        // A dict or a list of parts, and nothing else, is reached by key.
+        if let Some(dict) = DictRef::from_value(value) {
+            let parts = (dict.iter())
+                .map(|(key, value)| Some((key.unpack_str()?.to_owned(), Self::of(value)?)))
+                .collect::<Option<BTreeMap<_, _>>>()?;
+            return (!parts.is_empty()).then_some(Self::Dict(parts));
+        }
+        if let Some(list) = ListRef::from_value(value) {
+            let parts = (list.iter()).map(Self::of).collect::<Option<Vec<_>>>()?;
+            return (!parts.is_empty()).then_some(Self::List(parts));
+        }
+        if let Some(cable) = value.downcast_ref::<CableValue>() {
+            return Some(Self::Cable(cable.clone()));
+        }
+        if let Some(conductor) = value.downcast_ref::<ConductorValue>() {
+            return Some(Self::Conductor(conductor.clone()));
+        }
+        value
+            .downcast_ref::<ModuleValue>()
+            .map(|module| Self::Module(module.clone()))
+    }
+
+    /// What of it the assembly `assembly` exposes: a part with the ports
+    /// among `ports`, a conductor among `conductors`. None when nothing is.
+    pub fn exposed(&self, assembly: &str, ports: &[String], conductors: &[String]) -> Option<Self> {
+        match self {
+            Self::Component(part) => {
+                let pins: BTreeMap<String, PortValue> = (part.pins.iter())
+                    .filter(|(_, port)| ports.contains(&port.id))
+                    .map(|(name, port)| (name.clone(), port.clone()))
+                    .collect();
+                let parameters = (part.parameters.iter())
+                    .filter(|(_, markings)| markings.iter().all(|m| pins.contains_key(m)))
+                    .map(|(name, markings)| (name.clone(), markings.clone()))
+                    .collect();
+                (!pins.is_empty()).then(|| {
+                    Self::Exposed(crate::layout::ExposedPart {
+                        part: ComponentValue {
+                            path: part.path.clone(),
+                            pins,
+                            parameters,
+                        },
+                        assembly: assembly.to_owned(),
+                    })
+                })
+            }
+            // What a child assembly exposes, this one exposes again only
+            // where its own layout sheet says so.
+            Self::Exposed(exposed) => {
+                Self::Component(exposed.part.clone()).exposed(assembly, ports, conductors)
+            }
+            Self::Conductor(conductor) => conductors.contains(&conductor.id).then(|| self.clone()),
+            // A cable is reached for the leads it exposes.
+            Self::Cable(cable) => (cable.conductors.iter())
+                .any(|(_, [a, _])| conductors.contains(&a.id))
+                .then(|| self.clone()),
+            // A module inside it is reached for its parts that are.
+            Self::Module(module) => {
+                let parts: BTreeMap<String, Reached> = (module.parts.iter())
+                    .filter_map(|(name, part)| {
+                        Some((name.clone(), part.exposed(assembly, ports, conductors)?))
+                    })
+                    .collect();
+                (!parts.is_empty()).then(|| {
+                    Self::ExposedModule(crate::layout::ExposedModule {
+                        module: ModuleValue {
+                            parts,
+                            ..module.clone()
+                        },
+                        assembly: assembly.to_owned(),
+                    })
+                })
+            }
+            Self::ExposedModule(exposed) => {
+                Self::Module(exposed.module.clone()).exposed(assembly, ports, conductors)
+            }
+            // What is exposed of them, under the same keys.
+            Self::Dict(parts) => {
+                let parts: BTreeMap<String, Reached> = (parts.iter())
+                    .filter_map(|(key, part)| {
+                        Some((key.clone(), part.exposed(assembly, ports, conductors)?))
+                    })
+                    .collect();
+                (!parts.is_empty()).then_some(Self::Dict(parts))
+            }
+            Self::List(parts) => {
+                let parts: Vec<Reached> = (parts.iter())
+                    .filter_map(|part| part.exposed(assembly, ports, conductors))
+                    .collect();
+                (!parts.is_empty()).then_some(Self::List(parts))
+            }
+        }
+    }
+
+    pub(crate) fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
+        match self {
+            Self::Component(part) => heap.alloc(part.clone()),
+            Self::Exposed(part) => heap.alloc(part.clone()),
+            Self::ExposedModule(module) => heap.alloc(module.clone()),
+            Self::Dict(parts) => heap.alloc(starlark::values::dict::AllocDict(
+                parts
+                    .iter()
+                    .map(|(key, part)| (key.as_str(), part.alloc(heap))),
+            )),
+            Self::List(parts) => heap.alloc(starlark::values::list::AllocList(
+                parts.iter().map(|part| part.alloc(heap)),
+            )),
+            Self::Cable(cable) => heap.alloc(cable.clone()),
+            Self::Conductor(conductor) => heap.alloc(conductor.clone()),
+            Self::Module(module) => heap.alloc(module.clone()),
+        }
+    }
+}
 impl fmt::Display for ModuleValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "module({})", self.path)
@@ -47,6 +194,36 @@ impl fmt::Display for ModuleValue {
 /// net and passes it, so it already holds what the child is on.
 #[starlark_value(type = "module_instance")]
 impl<'v> StarlarkValue<'v> for ModuleValue {
+    /// In a layout sheet, a part of a plain module, `m1.q1`, which that
+    /// sheet places and wires; of an assembly, only what it exposes, and
+    /// anything else a value that is the error saying so. In a schematic,
+    /// nothing: it reads nothing off a child.
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        crate::layout::reading()?;
+        if let Some(part) = self.parts.get(attribute) {
+            return Some(part.alloc(heap));
+        }
+        let assembly = self.assembly.as_ref()?;
+        let exposes: Vec<&str> = self.parts.keys().map(String::as_str).collect();
+        Some(heap.alloc(crate::layout::Hidden {
+            message: format!(
+                "{attribute} of {assembly} is not reached: {assembly} is an assembly, and a layout sheet above it places it whole and reaches only what it exposes, {}",
+                if exposes.is_empty() {
+                    "which is nothing".to_owned()
+                } else {
+                    exposes.join(", ")
+                }
+            ),
+        }))
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        if crate::layout::reading().is_none() {
+            return vec![];
+        }
+        self.parts.keys().cloned().collect()
+    }
+
     fn at(&self, index: Value<'v>, _heap: Heap<'v>) -> starlark::Result<Value<'v>> {
         Err(starlark::Error::new_other(anyhow!(
             "{index} is not read off {}: the sheet that makes a module makes the net and passes it",
@@ -76,6 +253,9 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
         let result = (|| -> anyhow::Result<_> {
             let store = globals::store(eval)?;
             store.require_instance()?;
+            store.schematic_only(|schematic| {
+                format!("a module is made in the schematic, {schematic}: a layout sheet places and wires what its schematic makes")
+            })?;
             let mut params = BTreeMap::new();
             // A module instance takes an explicit name, first or as `name =`:
             // its children need their paths while it is being evaluated, so
@@ -110,25 +290,12 @@ impl<'v> StarlarkValue<'v> for ModuleCallable {
                 }
             }
             let name = name.ok_or_else(|| anyhow!("a module instance needs a name"))?;
-            // Where an end handed to it lands: inside the child.
-            let child = format!("{}/{name}", store.state.borrow().build.current().path);
             for (key, value) in named {
                 if key.as_str() == "name" {
                     continue;
                 }
-                globals::no_list_of_ends(value, &format!("parameter {key}"))?;
-                if let Some(items) = globals::leads(value) {
-                    // A parameter takes what a port takes: a conductor's end
-                    // arriving is one net to the child, which lands it on
-                    // its port on that net.
-                    let net = globals::hand_on(&items, &format!("parameter {key}"), &child, eval)?;
-                    params.insert(key.as_str().to_owned(), Argument::Io(IoValue::Net(net)));
-                } else {
-                    // An interface instance given ends hands them on too.
-                    let captured =
-                        Argument::capture(value, &store.globals, 0)?.hand_on(&child, eval)?;
-                    params.insert(key.as_str().to_owned(), captured);
-                }
+                let captured = Argument::capture(value, &store.globals, 0)?;
+                params.insert(key.as_str().to_owned(), captured);
             }
             let at = globals::location(eval);
             let source = fs::read_to_string(&self.path)
@@ -250,13 +417,20 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// ```
     fn Module(path: &str, eval: &mut Evaluator) -> anyhow::Result<ModuleCallable> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!("Module is the schematic's, {schematic}: a layout sheet places and wires what its schematic makes")
+        })?;
         let origin = eval
             .call_stack_top_location()
             .map(|span| absolute(Path::new(span.filename())))
             .unwrap_or_else(|| store.contexts.borrow().last().unwrap().path.clone());
-        Ok(ModuleCallable {
-            path: store.resolve(path, &origin)?,
-        })
+        let path = store.resolve(path, &origin)?;
+        ensure!(
+            !crate::layout::is_layout_sheet(&path),
+            "{}",
+            crate::layout::not_a_sheet(&path)
+        );
+        Ok(ModuleCallable { path })
     }
 
     /// The type of a config parameter that takes an interface, as in
@@ -300,6 +474,11 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator,
     ) -> anyhow::Result<InterfaceValue> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!(
+                "an interface is defined in the schematic, {schematic}, or in a library it loads"
+            )
+        })?;
         let mut fields = BTreeMap::new();
         let mut field_order = Vec::new();
         let mut attrs = Attributes::new();
@@ -399,11 +578,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
 
     /// Declare a connection of this module: what it shows the outside.
     ///
-    /// It takes a type, or what leaves the module on a net from outside: a
-    /// conductor's end, a termination on one, or an interface instance whose
-    /// fields are those, one lead per field, `jb = io(Field(rtd1_p =
-    /// Bare(w1.b1), ...))`. Each end leaves at its field, on the net the
-    /// parent supplies for it.
+    /// It takes a type: `Net`, `Line`, an interface or an array of one. What
+    /// of the module the outside lands on is said in its layout sheet, with
+    /// `expose(...)`.
     ///
     /// Each field is a net. The caller passes it, and the field is that net,
     /// checked against the declared type. An io the caller does not pass
@@ -433,40 +610,17 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!("io is declared in the schematic, {schematic}: a layout sheet says what of it the outside reaches with expose(...)")
+        })?;
         let (name, ty, at) = declared("io", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
-        // A conductor's end, or a termination on one: the end leaves this
-        // module at this io, on the net the parent supplies for it.
-        globals::no_list_of_ends(ty, &format!("io {name}"))?;
-        let lead = globals::leads(ty);
-        // An interface whose fields are ends: each field a lead, leaving at
-        // that field on the net the parent supplies for it.
-        let leads_of: Vec<(String, Vec<crate::build::Item>)> = ty
-            .downcast_ref::<BundleValue>()
-            .map(|bundle| {
-                let mut out = vec![];
-                IoValue::Bundle(bundle.clone()).leads(&name, &mut out);
-                out
-            })
-            .unwrap_or_default();
-        let ty = match &lead {
-            None if !leads_of.is_empty() => {
-                let bundle = ty.downcast_ref::<BundleValue>().expect("found above");
-                TypeSpec::Interface(Box::new(bundle.spec.clone()))
-            }
-            Some(items) => {
-                let domain = (store.state.borrow_mut().build)
-                    .unite_items(items, &format!("io {name}"))?
-                    .domain;
-                TypeSpec::Net(domain, None)
-            }
-            None => TypeSpec::from_value(ty, &store.globals).map_err(|_| {
-                anyhow!(
-                    "io takes a type (Net, Line, an interface or an array), a conductor's end, or a termination on one; got {}",
-                    ty.get_type()
-                )
-            })?,
-        };
+        let ty = TypeSpec::from_value(ty, &store.globals).map_err(|_| {
+            anyhow!(
+                "io takes a type: Net, Line, an interface or an array; got {}",
+                ty.get_type()
+            )
+        })?;
         ensure!(ty.is_io(), "io requires Net, Line, interface, or array");
         let value = if let Some(value) = &supplied {
             let value = IoValue::from_value(value.alloc(eval.heap(), &store.globals))?;
@@ -506,27 +660,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             let label = ty.label(store);
             let order: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
             let mut state = store.state.borrow_mut();
-            // A net the caller holds may since have been joined to another.
-            let fields: Vec<(String, String)> = (fields.into_iter())
-                .map(|(field, net)| (field, state.build.resolve(&net.id)))
-                .collect();
             let instance = state.build.current_mut();
             for (field, net) in fields {
-                // Each io field is a door to a net of its own outside: what
-                // leaves at one side lands on that net's ports, so two
-                // fields on one net would leave nowhere to tell them apart.
-                // The caller gave the net twice, so the error is at its line.
-                if let Some((other, _)) = instance.io.iter().find(|(_, id)| **id == net) {
-                    return Err(EvalError::new(
-                        &store.contexts.borrow().last().unwrap().called_at,
-                        format!(
-                            "io {field} and io {other} of {} are both given net {}; each side needs its own landing place",
-                            instance.path,
-                            net.rsplit_once("net:").map_or(net.as_str(), |(_, name)| name)
-                        ),
-                    )
-                    .into());
-                }
+                let net = net.id;
                 instance.io.insert(field, net);
             }
             let declared = instance
@@ -541,14 +677,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             if optional {
                 declared[&name]["optional"] = true.into();
             }
-        }
-        if let Some(items) = &lead {
-            let line = globals::sheet_line(eval);
-            (store.state.borrow_mut().build).place(items, &To::Io(name.clone()), &line)?;
-        }
-        for (field, items) in &leads_of {
-            let line = globals::sheet_line(eval);
-            (store.state.borrow_mut().build).place(items, &To::Io(field.clone()), &line)?;
         }
         store
             .contexts
@@ -588,6 +716,9 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let store = globals::store(eval)?;
+        store.schematic_only(|schematic| {
+            format!("config is declared in the schematic, {schematic}, and read here by its name")
+        })?;
         let (name, ty, _) = declared("config", first, second, store, eval)?;
         let supplied = declare(store, &name)?;
         let path = store.state.borrow().build.current().path.clone();

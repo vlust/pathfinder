@@ -65,7 +65,7 @@ fn the_kernels_words_are_typed_one_layer_above_it() {
     assert_eq!(Domain::Electrical.to_string(), "electrical");
     let error = AssemblyKind::try_from("Cabinet").unwrap_err().to_string();
     assert!(
-        error.contains("expected board, cabinet, harness, skid, system"),
+        error.contains("expected board, cabinet, harness, skid, strip, system"),
         "{error}"
     );
     assert!(Domain::try_from("software").is_err());

@@ -125,10 +125,11 @@ def Landing(gauge = [], insulation = None, strip = None, conductors = 1, forms =
     takes a net only, as a mating face does: nothing lands there. A landing
     with a `contact` is a cavity whose contact the connector brings: it takes
     a net or a conductor, puts its contact on every end that lands, bills it
-    with the connector, and refuses a termination a sheet states. A landing
+    with the connector, and refuses a termination a layout sheet states. A landing
     with `forms`, or with none, takes a net, a conductor or a termination:
-    a conductor passed alone gets the first form that takes it, and with no
-    form the sheet states the termination or a finding says nothing does.
+    a conductor that names it alone gets the first form that takes it, and
+    with no form the layout sheet states the termination or a finding says
+    nothing does.
 
     Args:
       gauge: conductor sizes: a size as listed (`mm2(0.5)`), or a range

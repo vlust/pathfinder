@@ -704,7 +704,7 @@ impl<'a> Emitter<'a> {
         if board.kind != InstanceKind::Module || assembly_kind(board) != Some("board") {
             return Err(ZenError::new(
                 &board.path,
-                "is not a board: its sheet says no Board()",
+                "is not a board: its layout sheet says no Board()",
             ));
         }
         let stem = board_name(board.ty.as_deref().unwrap_or(board.name())).to_owned();

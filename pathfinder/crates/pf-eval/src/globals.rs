@@ -18,7 +18,7 @@ use starlark::{
 
 use crate::{
     absolute,
-    build::{check_aspect_name, ComponentSpec, ConductorSpec, Item, OwnNet, PortNet, To},
+    build::{check_aspect_name, ComponentSpec, ConductorSpec, EndAt, OwnNet, PortNet},
     interfaces::BundleValue,
     modules::ModuleValue,
     terminations::{TerminationType, TerminationValue},
@@ -79,6 +79,9 @@ pub(crate) fn classify(net: &NetValue, class: &str, eval: &Evaluator) -> anyhow:
 pub(crate) fn net(domain: &str, name: Option<Value>, eval: &Evaluator) -> anyhow::Result<NetValue> {
     let store = store(eval)?;
     store.require_instance()?;
+    store.schematic_only(|schematic| {
+        format!("a net is made in the schematic, {schematic}: a layout sheet connects nothing")
+    })?;
     let name = name.filter(|v| !v.is_none());
     let assigned = if name.is_none() {
         Some(store.assigned_name(eval).ok_or_else(|| {
@@ -166,69 +169,58 @@ fn canonical(path: &std::path::Path) -> std::path::PathBuf {
         .unwrap_or_else(|_| absolute(path))
 }
 
-/// One value passed where a net is wanted, as what it carries: a net (a
-/// port stands for its), a conductor, a cable's conductor end, or a
-/// termination. None for a value that is none of these.
-pub(crate) fn item(value: Value) -> Option<Item> {
+/// What a layout sheet gives where it states an end: a conductor, or one
+/// end of a cable's conductor, by its id and the end when it is one. None
+/// for anything else.
+pub(crate) fn end_of(value: Value) -> Option<(String, Option<usize>)> {
     if let Some(conductor) = value.downcast_ref::<ConductorValue>() {
-        return Some(Item::Conductor(conductor.id.clone()));
+        return Some((conductor.id.clone(), None));
     }
-    if let Some(end) = value.downcast_ref::<EndValue>() {
-        return Some(Item::End(end.id.clone(), end.end));
+    value
+        .downcast_ref::<EndValue>()
+        .map(|end| (end.id.clone(), Some(end.end)))
+}
+
+/// The ports a layout sheet names where an end lands: a port, or the ports
+/// of a parameter one net goes on. None for anything else.
+pub(crate) fn ports_of(value: Value) -> anyhow::Result<Option<Vec<String>>> {
+    crate::layout::unreached(value)?;
+    if let Some(port) = value.downcast_ref::<PortValue>() {
+        return Ok(Some(vec![port.id.clone()]));
     }
+    if let Some(parameter) = value.downcast_ref::<ParameterValue>() {
+        return Ok(Some(parameter.ports.iter().map(|p| p.id.clone()).collect()));
+    }
+    Ok(None)
+}
+
+/// One end of a conductor a layout sheet states: a port, a parameter's
+/// ports, or a termination stated on one.
+fn end_at(value: Value, shown: &str, end: &str) -> anyhow::Result<EndAt> {
     if let Some(termination) = value.downcast_ref::<TerminationValue>() {
-        return Some(Item::Termination(Box::new(termination.applied.clone())));
-    }
-    net_value(value).ok().map(|net| Item::Net(net.id))
-}
-
-/// A value passed into a port: one value, which is one net. A list is
-/// refused: a port takes one value, and two ends reach one port only as one
-/// termination over both. None for a value that is no net at all.
-pub(crate) fn items(value: Value, what: &str) -> anyhow::Result<Option<Vec<Item>>> {
-    ensure!(
-        ListRef::from_value(value).is_none() && TupleRef::from_value(value).is_none(),
-        "{what} is given a list; a port takes one value, and two ends reach one port only as one termination over both"
-    );
-    Ok(item(value).map(|item| vec![item]))
-}
-
-/// A value that carries a conductor's end somewhere: a conductor, an end, or
-/// a termination on ends. None for anything else, a plain net included.
-pub(crate) fn leads(value: Value) -> Option<Vec<Item>> {
-    item(value).filter(Item::leads).map(|item| vec![item])
-}
-
-/// Refuse a list that holds a conductor's end: each parameter takes one
-/// value.
-pub(crate) fn no_list_of_ends(value: Value, what: &str) -> anyhow::Result<()> {
-    if let Some(list) = ListRef::from_value(value) {
         ensure!(
-            !list.iter().any(|v| leads(v).is_some()),
-            "{what} is given a list of ends; it takes one value"
+            !termination.at.is_empty(),
+            "{shown} end {end}: {} is stated on no port",
+            termination.applied.name
         );
+        return Ok(EndAt {
+            ports: termination.at.clone(),
+            termination: Some(termination.applied.clone()),
+        });
     }
-    Ok(())
-}
-
-/// Pass `items` on as one net to `child`, a module being made: the net
-/// they are, with each end handed on to land on the one port of that net
-/// inside the child.
-pub(crate) fn hand_on(
-    items: &[Item],
-    what: &str,
-    child: &str,
-    eval: &Evaluator,
-) -> anyhow::Result<NetValue> {
-    let store = store(eval)?;
-    store.require_instance()?;
-    let at = sheet_line(eval);
-    let mut state = store.state.borrow_mut();
-    let net = state.build.unite_items(items, what)?;
-    state
-        .build
-        .place(items, &To::Net(net.id.clone(), child.to_owned()), &at)?;
-    Ok(net)
+    if value.downcast_ref::<NetValue>().is_some() {
+        bail!("{shown} is given a net: in a layout sheet a conductor names the two ports it joins, which the schematic put on one net");
+    }
+    match ports_of(value)? {
+        Some(ports) => Ok(EndAt {
+            ports,
+            termination: None,
+        }),
+        None => bail!(
+            "{shown} end {end} lands on a port, x1.p1, or a termination stated on one, FERRULE_05(x1.p1); got {}",
+            value.get_type()
+        ),
+    }
 }
 
 /// A connection is made to a net, and a port stands for the net it is on.
@@ -263,6 +255,7 @@ pub(crate) fn metadata(
         depth < 64,
         "metadata is cyclic or exceeds 64 nesting levels"
     );
+    crate::layout::unreached(value)?;
     if matches!(value.get_type(), "int" | "float") {
         let number = value.to_json_value()?;
         ensure!(number.is_number(), "metadata numbers must be finite");
@@ -473,10 +466,11 @@ fn connection_name(name: Value) -> anyhow::Result<String> {
         .join("."))
 }
 
-/// `Connection` without ends: a conductor the sheet passes where it goes.
+/// `Connection`: a conductor a layout sheet states between the ports its
+/// ends name.
 fn state_conductor<'v>(
     name: Value<'v>,
-    net: Option<Value<'v>>,
+    ends: [Option<Value<'v>>; 2],
     by: &str,
     domain: Option<Value<'v>>,
     designator: Option<&str>,
@@ -488,50 +482,47 @@ fn state_conductor<'v>(
 ) -> anyhow::Result<Value<'v>> {
     let name = connection_name(name)?;
     let shown = designator.unwrap_or(&name).to_owned();
+    let store = store(eval)?;
+    store.require_instance()?;
+    store.layout_only(|layout| {
+        format!("{shown} is a {by}: it is stated in the layout sheet, {layout}, between the ports it joins; a schematic passes the net it carries")
+    })?;
     ensure!(
         !by.trim().is_empty(),
         "{shown}: by says what builds it, such as {}",
         pf_aspects::words(Domain::Electrical.as_str()).built()
     );
-    let net = match net.filter(|v| !v.is_none()) {
-        None => None,
-        Some(value) => Some(net_value(value).map_err(|_| {
-            anyhow!(
-                "{shown} is a span of a net; it is given {}",
-                value.get_type()
-            )
-        })?),
-    };
-    let domain = match (domain.filter(|v| !v.is_none()), &net) {
-        (_, Some(net)) => net.domain.clone(),
-        (Some(value), None) => value
+    let domain = match domain.filter(|v| !v.is_none()) {
+        Some(value) => value
             .downcast_ref::<NetType>()
             .map(|ty| ty.domain.clone())
             .ok_or_else(|| anyhow!("{shown}: domain is a net type, Net or Line"))?,
-        (None, None) => Domain::Electrical.as_str().into(),
+        None => Domain::Electrical.as_str().into(),
     };
     let cable = cable_path(cable, &name, eval)?;
     let attributes = record(attributes, "attributes", false)?;
     let aspects = record(aspects, "aspects", true)?;
-    let store = store(eval)?;
-    store.require_instance()?;
     let at = sheet_line(eval);
+    let ends = [("a", ends[0]), ("b", ends[1])].map(|(side, end)| {
+        end.filter(|v| !v.is_none())
+            .map(|v| end_at(v, &shown, side))
+            .transpose()
+    });
+    let [a, b] = ends;
+    let ends = [a?, b?];
     let mut state = store.state.borrow_mut();
     let ty = type_name(ty, &mut state.build)?;
-    let (id, shown) = state.build.state(
-        ConductorSpec {
-            name,
-            net: net.map(|n| n.id),
-            domain: domain.clone(),
-            by: by.to_owned(),
-            designator: designator.map(str::to_owned),
-            ty,
-            cable,
-            attributes,
-            aspects,
-        },
-        &at,
-    )?;
+    let spec = ConductorSpec {
+        name,
+        domain: domain.clone(),
+        by: by.to_owned(),
+        designator: designator.map(str::to_owned),
+        ty,
+        cable,
+        attributes,
+        aspects,
+    };
+    let (id, shown) = state.build.state_between(spec, ends, &at)?;
     Ok(eval.heap().alloc(ConductorValue { id, shown, domain }))
 }
 
@@ -627,12 +618,10 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let what = what.filter(|v| !v.is_none());
-        if let Some(Item::Conductor(id) | Item::End(id, _)) = what.and_then(item) {
-            let end = what.and_then(|v| v.downcast_ref::<EndValue>().map(|e| e.end));
+        if let Some((id, end)) = what.and_then(end_of) {
             let store = store(eval)?;
             store.require_instance()?;
-            let at = sheet_line(eval);
-            store.state.borrow_mut().build.leave_open(&id, end, &at)?;
+            store.state.borrow_mut().build.leave_open(&id, end)?;
             return Ok(Value::new_none());
         }
         let domain = what
@@ -810,9 +799,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let attributes = record(attributes, "attributes", false)?;
         let aspects = record(aspects, "aspects", true)?;
         let mut port_nets = BTreeMap::new();
-        // What each port is given that is a net with more said about it:
-        // ends to put there, terminations to record on them.
-        let mut given: BTreeMap<String, Vec<Item>> = BTreeMap::new();
         if let Some(ports) = ports.filter(|v| !v.is_none()) {
             let dict = DictRef::from_value(ports)
                 .ok_or_else(|| anyhow!("ports must be a dictionary of port name to net"))?;
@@ -842,20 +828,16 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                         open: true,
                     }
                 } else {
-                    let what = format!("{name} port {key}");
-                    let items = items(value, &what)?.ok_or_else(|| {
+                    ensure!(
+                        ListRef::from_value(value).is_none() && TupleRef::from_value(value).is_none(),
+                        "{name} port {key} is given a list; a port takes one value, the net it is on"
+                    );
+                    PortNet::On(net_value(value).map_err(|_| {
                         anyhow!(
-                            "port {key}: expected a net, a port, a conductor, a conductor end or a termination; got {}",
+                            "{name} port {key}: expected a net or a port; got {}",
                             value.get_type()
                         )
-                    })?;
-                    given.insert(key.to_owned(), items);
-                    // Filled in once every value is read.
-                    PortNet::Fresh {
-                        domain: String::new(),
-                        class: None,
-                        open: false,
-                    }
+                    })?)
                 };
                 port_nets.insert(key.to_owned(), on);
             }
@@ -899,40 +881,12 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let nets = own_nets(nets)?;
         let store = store(eval)?;
         store.require_instance()?;
-        let at = sheet_line(eval);
+        if !port_nets.is_empty() {
+            store.schematic_only(|schematic| {
+                format!("{name} has ports: a part with ports is made in the schematic, {schematic}, and placed and wired in its layout sheet")
+            })?;
+        }
         let mut state = store.state.borrow_mut();
-        // A parameter over several ports given one value puts its net on
-        // all of them and its ends one to a port, in order; past the last
-        // port the rest share it.
-        let mut chosen: BTreeMap<String, Vec<Item>> = BTreeMap::new();
-        for markings in aliases.values().filter(|m| m.len() > 1) {
-            let values: Vec<Option<&Vec<Item>>> = markings.iter().map(|m| given.get(m)).collect();
-            let Some(Some(first)) = values.first() else {
-                continue;
-            };
-            if !values.iter().all(|v| v.is_some_and(|v| v == *first))
-                || !first.iter().any(Item::leads)
-            {
-                continue;
-            }
-            let first = (*first).clone();
-            let ends: Vec<&Item> = first.iter().filter(|i| i.leads()).collect();
-            for (n, marking) in markings.iter().enumerate() {
-                let share: Vec<Item> = if n + 1 == markings.len() {
-                    ends.iter().skip(n).map(|i| (*i).clone()).collect()
-                } else {
-                    ends.get(n).map(|i| (*i).clone()).into_iter().collect()
-                };
-                given.insert(marking.clone(), first.clone());
-                chosen.insert(marking.clone(), share);
-            }
-        }
-        for (port, items) in &given {
-            let net = state
-                .build
-                .unite_items(items, &format!("{name} port {port}"))?;
-            port_nets.insert(port.clone(), PortNet::On(net));
-        }
         let ty = match r#type.filter(|v| !v.is_none()) {
             None => None,
             Some(value) => Some(match value.unpack_str() {
@@ -950,9 +904,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
                 }
             }),
         };
-        for (port, items) in &given {
-            state.build.admits(name, ty.as_deref(), port, items)?;
-        }
         let built = state.build.component(ComponentSpec {
             name: name.to_owned(),
             pins: port_nets,
@@ -963,15 +914,6 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         })?;
         if let Some(lines) = sheet_lines(eval) {
             state.written.insert(built.path.clone(), lines);
-        }
-        for (port, items) in &given {
-            let (id, _) = &built.ports[port];
-            match chosen.get(port) {
-                Some(share) => state
-                    .build
-                    .place_chosen(share, &To::Port(id.clone()), &at)?,
-                None => state.build.place(items, &To::Port(id.clone()), &at)?,
-            }
         }
         if !ends.is_empty() {
             return Ok(eval.heap().alloc(CableValue {
@@ -999,24 +941,24 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         }))
     }
 
-    /// One built span of one net: a conductor or a pipe. It is a value a
-    /// sheet passes where a net is wanted.
+    /// One built span of one net: a conductor or a pipe, stated in a layout
+    /// sheet. It names the ports its ends land on, `a` and `b`, which the
+    /// schematic put on one net: a layout sheet connects nothing.
     ///
     /// A sheet normally states one through a library type (`ConductorType`,
-    /// `CableType`); this is the primitive under them. Given a net, it is a
-    /// span of that net, which may have more ports and more conductors.
-    /// Given none, it makes its own the first time it is passed, named after
-    /// it. Each place it is passed to gets one of its two ends, which are
-    /// interchangeable: a port, an io of this module, or a child module's
-    /// parameter, where the end lands on the one port of that net. A third
-    /// is an error; an end passed nowhere is free, and a finding says so.
+    /// `CableType`); this is the primitive under them. It is a span of the
+    /// net its ports are on, which may have more ports and more conductors.
+    /// An end given no port is free: a lead, when the layout sheet exposes
+    /// it, and otherwise a finding. A conductor with neither end on a port
+    /// is an error at its line, a cable's spare excepted.
     ///
     /// # Arguments
     ///
     /// * `name`: its name in this module; a composed name is a list of parts.
-    /// * `net`: the net it is a span of, when the sheet states one.
+    /// * `a`: the port its end a lands on, or a termination stated on one.
+    /// * `b`: the port its end b lands on, on the same net as end a's.
     /// * `by`: what builds it: `conductor` or `pipe`.
-    /// * `domain`: its net type, `Net` or `Line`, when no net is given.
+    /// * `domain`: its net type, `Net` or `Line`.
     /// * `designator`: what is printed on it, when that is not its name.
     /// * `type`: the library type's name, or a record with a `name`.
     /// * `cable`: the cable it is one of several in, by its name in this
@@ -1027,13 +969,13 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
     /// Examples:
     ///
     /// ```python
-    /// w1 = Connection("W1", by = "conductor",
+    /// w1 = Connection("W1", a = f1.p2, b = x1.p1, by = "conductor",
     ///     attributes = {"colour": "RD", "gauge": mm2(0.75)})
-    /// Component("X1", ports = {"1": w1})
     /// ```
     fn Connection<'v>(
         name: Value<'v>,
-        net: Option<Value<'v>>,
+        #[starlark(require = named)] a: Option<Value<'v>>,
+        #[starlark(require = named)] b: Option<Value<'v>>,
         #[starlark(require = named)] by: &str,
         #[starlark(require = named)] domain: Option<Value<'v>>,
         #[starlark(require = named)] designator: Option<&str>,
@@ -1044,7 +986,16 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         state_conductor(
-            name, net, by, domain, designator, r#type, cable, attributes, aspects, eval,
+            name,
+            [a, b],
+            by,
+            domain,
+            designator,
+            r#type,
+            cable,
+            attributes,
+            aspects,
+            eval,
         )
     }
 
@@ -1167,8 +1118,35 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
         let store = store(eval)?;
         store.require_instance()?;
         check_aspect_name(name)?;
+        // What a reader is shown of the schematic is stated with it.
+        if let Some(call) = match name {
+            "presentation" => Some("Presentation"),
+            "functions" => Some("Function"),
+            "device" => Some("Channel"),
+            _ => None,
+        } {
+            store.schematic_only(|schematic| {
+                format!("{call} is the schematic's, {schematic}: it says what the parts are and do, not how they are built")
+            })?;
+        }
         let value = metadata(value, 0, true)
             .with_context(|| format!("aspect {name:?} must be JSON data"))?;
+        // How the module is built is stated in its layout sheet; std's
+        // helpers say so before they check anything, and a sheet that
+        // states the aspect itself is told here.
+        let check = value.get("check").and_then(serde_json::Value::as_str);
+        let built = matches!(
+            (name, check),
+            (
+                "assembly" | "wiring" | "layout" | "pf.labels" | "pf.sections",
+                _
+            ) | ("requirements", Some("panel" | "enclosure"))
+        );
+        if built {
+            store.layout_only(|layout| {
+                format!("aspect {name:?} says how the module is built: it is stated in its layout sheet, {layout}")
+            })?;
+        }
         // The statement in the sheet, not the std helper it went through.
         let stack = eval.call_stack();
         let site = (stack.frames.iter())
@@ -1204,6 +1182,33 @@ pub(crate) fn definitions(builder: &mut GlobalsBuilder) {
             }
             (Some(_), false) => bail!("{path} already states its {name:?} aspect"),
         }
+        Ok(NoneType)
+    }
+
+    /// Stop the evaluation unless a layout sheet is being read: what the
+    /// calling helper states is how a module is built, and a schematic
+    /// states only what it is. std calls it first, so that a line written
+    /// in the wrong sheet is told where it goes before anything else about
+    /// it.
+    ///
+    /// # Arguments
+    ///
+    /// * `what`: what the line states, as the error names it.
+    /// * `how`: what follows the layout sheet's name in the error.
+    ///
+    /// Examples:
+    ///
+    /// ```python
+    /// layout_only("W1 is a conductor", ", between the ports it joins")
+    /// ```
+    fn layout_only(
+        what: &str,
+        #[starlark(default = "")] how: &str,
+        eval: &mut Evaluator,
+    ) -> anyhow::Result<NoneType> {
+        store(eval)?.layout_only(|layout| {
+            format!("{what}: it is stated in the layout sheet, {layout}{how}")
+        })?;
         Ok(NoneType)
     }
 

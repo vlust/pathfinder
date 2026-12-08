@@ -13,19 +13,15 @@ cable enters by.
     Rail 3  X1.1 … X1.4 | X2.1 … X2.6 | X3.P1 X3.P2 X3.P3 X3.M1 X3.M2
 
 The wires are derived from the nets by the project's wiring policy; the
-charge current's are stated, since they are larger than the policy's.
+charge current's are stated, since they are larger than the policy's. Both,
+and where everything goes, are cabinet.layout.star.
 """
-load("@pf/layout.star", "Enclosure", "Face", "Gap", "Panel", "RIGHT", "Rail", "Row")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL3054", "EL6021", "EL9011")
 load("@hardware/phoenix.star", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE", "PT_4_HESI", "QUINT4_PS_1AC_24DC_5",
-     "QUINT4_CHARGER_1AC_24DC_10", "FBS_2_5", "PHT22_FR_GN_PT10", "PHT22_PL_GN", "C_S6_A_600X600X210", "G_INS_M20")
+     "QUINT4_CHARGER_1AC_24DC_10", "FBS_2_5", "PHT22_FR_GN_PT10", "PHT22_PL_GN")
 load("@hardware/heavycon.star", "Heavycon", "HC_STA_B10_BWD", "HC_B10_I_UT_F")
-load("@hardware/cables.star", "hookup_wire")
-load("@hardware/ferrules.star", "TWIN_FERRULE_075")
 load("@hardware/interfaces.star", "Loop420")
-load("@pf/colours.star", "BU", "RD")
 load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "Pe", "Umbilical")
-load("//lib/policies.star", "Layout", "Wiring")
 
 mains = io(Ac230)
 # The skid's two pressure loops, on the wall connector to the junction box.
@@ -49,6 +45,9 @@ pt302_in = Loop420("PT-302.in")
 pt301 = Loop420("PT-301")
 pt302 = Loop420("PT-302")
 umb = Umbilical("umbilical.in")
+# The charger's output, on its way to the umbilical's strip.
+charge_p = Net("CHARGE+")
+charge_n = Net("CHARGE-")
 data_a = Net("RS485.A")
 data_b = Net("RS485.B")
 present_sig = Net("PRESENT.sig")
@@ -63,15 +62,7 @@ x0_n = PT_2_5_BU("X0.N", p = mains.N, purpose = "mains N")
 x0_pe = PT_2_5_PE("X0.PE", p = mains.PE, rail = pe_rail, purpose = "protective earth")
 g1 = QUINT4_PS_1AC_24DC_5("G1", L = mains.L, N = mains.N, PE = mains.PE, p = psu_p, n = zero_v,
     purpose = "24 V DC control supply")
-# The charger's output is the vehicle's charge current, on conductors of
-# its own size: the sheet states them.
-charge_out = hookup_wire(RD, gauge = mm2(2.5))
-charge_ret = hookup_wire(BU, gauge = mm2(2.5))
-wc1 = charge_out("WC1", length = mm(700))
-wc2 = charge_ret("WC2", length = mm(700))
-wc3 = charge_out("WC3", length = mm(500))
-wc4 = charge_ret("WC4", length = mm(500))
-g2 = QUINT4_CHARGER_1AC_24DC_10("G2", L = mains.L, N = mains.N, PE = mains.PE, bat_p = wc1, bat_n = wc2,
+g2 = QUINT4_CHARGER_1AC_24DC_10("G2", L = mains.L, N = mains.N, PE = mains.PE, bat_p = charge_p, bat_n = charge_n,
     purpose = "vehicle battery charger")
 f1 = PT_4_HESI("F1", p1 = psu_p, p2 = fused, purpose = "24 V DC control circuit fuse")
 
@@ -93,14 +84,11 @@ x1_1 = PT_2_5("X1.1", p1 = pt301.p, p2 = pt301_in.p, purpose = "PT-301 loop supp
 x1_2 = PT_2_5("X1.2", p1 = pt301.n, p2 = pt301_in.n, purpose = "PT-301 loop return")
 x1_3 = PT_2_5("X1.3", p1 = pt302.p, p2 = pt302_in.p, purpose = "PT-302 loop supply")
 x1_4 = PT_2_5("X1.4", p1 = pt302.n, p2 = pt302_in.n, purpose = "PT-302 loop return")
-# X2: the umbilical's circuits. The charge current's conductors are stated,
-# on both sides of its two blocks.
-x2_1 = PT_2_5("X2.1", p1 = wc1, p2 = wc3, purpose = "charge +")
-x2_2 = PT_2_5_BU("X2.2", p1 = wc2, p2 = wc4, purpose = "charge −")
-# The EL6021 joins its transmit and receive lines in RS485 mode by its
-# wiring: two wires leave each data block's point 1, in one twin ferrule.
-x2_3 = PT_2_5("X2.3", p1 = TWIN_FERRULE_075(data_a), p2 = umb.data_a, purpose = "RS-485 A")
-x2_4 = PT_2_5("X2.4", p1 = TWIN_FERRULE_075(data_b), p2 = umb.data_b, purpose = "RS-485 B")
+# X2: the umbilical's circuits.
+x2_1 = PT_2_5("X2.1", p1 = charge_p, p2 = umb.charge_p, purpose = "charge +")
+x2_2 = PT_2_5_BU("X2.2", p1 = charge_n, p2 = umb.charge_n, purpose = "charge −")
+x2_3 = PT_2_5("X2.3", p1 = data_a, p2 = umb.data_a, purpose = "RS-485 A")
+x2_4 = PT_2_5("X2.4", p1 = data_b, p2 = umb.data_b, purpose = "RS-485 B")
 x2_5 = PT_2_5("X2.5", p1 = fused, p2 = umb.present_feed, purpose = "present loop feed")
 x2_6 = PT_2_5("X2.6", p1 = present_sig, p2 = umb.present_sig, purpose = "present loop return")
 # X3: +24 V and 0 V distribution, bridged.
@@ -128,7 +116,7 @@ x10 = Heavycon("X10", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
 x11 = Heavycon("X11", housing = HC_STA_B10_BWD, insert = HC_B10_I_UT_F,
     face1 = umbilical.charge_p, face2 = umbilical.charge_n, face3 = umbilical.data_a, face4 = umbilical.data_b,
     face5 = umbilical.present_feed, face6 = umbilical.present_sig,
-    back1 = wc3, back2 = wc4, back3 = umb.data_a, back4 = umb.data_b,
+    back1 = umb.charge_p, back2 = umb.charge_n, back3 = umb.data_a, back4 = umb.data_b,
     back5 = umb.present_feed, back6 = umb.present_sig,
     back7 = NotConnected(), back8 = NotConnected(), back9 = NotConnected(), back10 = NotConnected(),
     backPE = NotConnected(), purpose = "to the umbilical")
@@ -146,7 +134,7 @@ Function("24 V supply", g1, f1, x3_p1, x3_p2, x3_p3, x3_m1, x3_m2, x3_bp1, x3_bp
 Function("Vehicle charging", g2, x2_1, x2_2,
     doc = """G2 charges the vehicle's battery through the umbilical. Its
     current is larger than the control circuit's, so its four wires are
-    stated in the sheet, 2.5 mm², and not derived.""")
+    stated in the layout sheet, 2.5 mm², and not derived.""")
 Function("Umbilical", x11, x2_3, x2_4, x2_5, x2_6, k5,
     doc = """X11 is the umbilical's wall connector. The RS-485 pair runs to
     K5, the present loop is fed from +24 V and read back on K2.""")
@@ -160,38 +148,3 @@ Function("Controller", k1, k2, k3, k6,
 Function("Operator door", s1, h1,
     doc = """On the door: S1 starts fuelling, H1 shows the vehicle is
     connected.""")
-
-# --- Where everything goes ------------------------------------------------------
-Panel(
-    Rail(
-        Row(x0_l, x0_n, x0_pe),
-        Gap(mm(10)),
-        Row(g1, ends = None),
-        Gap(mm(10)),
-        Row(g2, ends = None),
-        Gap(mm(10)),
-        Row(f1),
-    ),
-    Rail(
-        Row(k1, k2, k3, k4, k5, k6, ends = RIGHT),
-    ),
-    Rail(
-        Row(x1_1, x1_2, x1_3, x1_4),
-        Gap(mm(10)),
-        Row(x2_1, x2_2, x2_3, x2_4, x2_5, x2_6),
-        Gap(mm(10)),
-        Row(x3_p1, x3_p2, x3_p3, x3_m1, x3_m2),
-    ))
-
-# The enclosure, and what is on its faces: the start button and the lamp on
-# the door; on the bottom, where the field harness and the umbilical plug in
-# and the mains cable enters, the two wall connectors and a gland.
-Enclosure(C_S6_A_600X600X210,
-    door = Face(
-        Row(s1, h1),
-    ),
-    bottom = Face(
-        Row(x10, x11, G_INS_M20),
-    ))
-
-Cabinet(name = "CAB-1", wiring = Wiring, layout = Layout)

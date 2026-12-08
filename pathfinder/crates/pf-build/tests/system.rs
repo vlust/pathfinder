@@ -237,8 +237,11 @@ fn relay_cabinet_and_explicit_panel_build_and_a_system_with_no_harness_has_bodie
     assert!(!(relay.derived.findings.iter()).any(|f| f.check == pf_system::CHECK));
 }
 
-/// A box with one terminal on each of its two io nets.
-const BOX: &str = "x = io(Net)\ny = io(Net)\nComponent('T', ports = {'1': x, '2': y})\n";
+/// A box with one terminal on each of its two io nets, a conductor landing
+/// on each.
+const BOX: &str = "x = io(Net)\ny = io(Net)\n\
+    TERMINAL = {'name': 'test.Terminal', 'landing': {'1': {'conductors': 1}, '2': {'conductors': 1}}}\n\
+    t = Component('T', type = TERMINAL, ports = {'1': x, '2': y})\n";
 /// A conductor type with a length.
 const TYPES: &str = r#"
 load("@pf/components.star", "ConductorType", "Attribute")
@@ -249,22 +252,27 @@ OPEN = {"name": "test.Open", "landing": {"1": {"conductors": 1}}}
 
 #[test]
 fn a_run_end_that_lands_on_no_body_is_a_finding_naming_the_run_and_the_end() {
-    // A harness lead whose far side is passed nothing.
+    // A harness of two leads, the far side of one passed nothing.
     let root = project(&[
         ("types.star", TYPES),
         ("box.star", BOX),
         (
             "h.star",
-            "load('types.star', 'Lead', 'OPEN')\n\
-             v = Lead('V', length = mm(100))\nw = Lead('W', length = mm(100))\n\
-             z = Component('Z', type = OPEN, ports = {'1': v})\ny = Component('Y', type = OPEN, ports = {'1': w})\n\
-             l = io(v)\nr = io(w, optional = True)\nHarness(name = 'H')\n",
+            "load('types.star', 'OPEN')\nl = io(Net)\nr = io(Net, optional = True)\n\
+             z = Component('Z', type = OPEN, ports = {'1': l})\ny = Component('Y', type = OPEN, ports = {'1': r})\n",
+        ),
+        (
+            "h.layout.star",
+            "load('types.star', 'Lead')\n\
+             v = Lead('V', z['1'], length = mm(100))\nw = Lead('W', y['1'], length = mm(100))\n\
+             expose(v, w)\nHarness(name = 'H')\n",
         ),
         (
             "plant.star",
             "Box = Module('box.star')\nH = Module('h.star')\nx = Net('x')\n\
-             Box('L', x = x, y = Net('y'))\nH('H', l = x)\nSystem(name = 'S')\n",
+             Box('L', x = x, y = Net('y'))\nH('H', l = x)\n",
         ),
+        ("plant.layout.star", "System(name = 'S')\n"),
     ]);
     let built = build(&root);
     let found = system(&built);
@@ -416,9 +424,14 @@ Pair = CableType("test.Pair",
         ("box.star", BOX),
         (
             "plant.star",
-            "load('types.star', 'Pair')\nBox = Module('box.star')\n\
-             w1 = Pair('W1', length = mm(1000))\nw2 = Pair('W2', length = mm(1000))\n\
-             left = Box('L', x = w1.a1, y = w2.a1)\nright = Box('R', x = w1.b1, y = w2.b1)\n\
+            "Box = Module('box.star')\nx = Net('x')\ny = Net('y')\n\
+             left = Box('L', x = x, y = y)\nright = Box('R', x = x, y = y)\n",
+        ),
+        (
+            "plant.layout.star",
+            "load('types.star', 'Pair')\n\
+             Pair('W1', length = mm(1000), a1 = left.t['1'], b1 = right.t['1'])\n\
+             Pair('W2', length = mm(1000), a1 = left.t['2'], b1 = right.t['2'])\n\
              System(name = 'S')\n",
         ),
     ]);
@@ -472,15 +485,17 @@ fn a_part_joined_to_another_at_a_port_without_a_pipe_is_attached_to_it() {
     assert_eq!(attached, expected);
     // The rule is general: two parts on one net with nothing built on it,
     // the one with fewer ports on the other; a pipe between two is a run.
-    let root = project(&[(
-        "plant.star",
-        "load('@pf/components.star', 'ComponentType')\n\
+    let root = project(&[
+        (
+            "plant.star",
+            "load('@pf/components.star', 'ComponentType')\n\
              Body = ComponentType('test.Body', ports = ['n1', 'n2', 'n3'])\n\
              Probe = ComponentType('test.Probe', ports = ['p'])\n\
              nozzle = Line('nozzle')\n\
-             Body('B', n1 = nozzle)\nProbe('P', p = nozzle)\n\
-             System(name = 'S')\n",
-    )]);
+             Body('B', n1 = nozzle)\nProbe('P', p = nozzle)\n",
+        ),
+        ("plant.layout.star", "System(name = 'S')\n"),
+    ]);
     let built = build(&root);
     let found = system(&built);
     assert_eq!(found.attached.len(), 1);
@@ -504,9 +519,9 @@ fn hinted(hints: &str) -> Result<Built, String> {
             "load('@pf/components.star', 'ComponentType')\n\
              Valve = ComponentType('test.Valve', ports = ['a', 'b'])\n\
              Switch = ComponentType('test.Switch', pins = ['1'])\n\
-             Valve('A')\nValve('B')\nValve('C')\nSwitch('S')\n\
-             System(name = 'S')\n",
+             Valve('A')\nValve('B')\nValve('C')\nSwitch('S')\n",
         ),
+        ("plant.layout.star", "System(name = 'S')\n"),
         ("plant.flow.json", hints),
     ]);
     pf_build::load(&root, Default::default(), &[]).map_err(|e| e.to_string())
@@ -566,14 +581,10 @@ fn a_hint_the_arranger_cannot_keep_is_a_finding_that_says_which() {
 #[test]
 fn an_assembly_is_never_drawn_open_and_says_so_at_the_sheet_line() {
     let root = project(&[
-        (
-            "box.star",
-            "Presentation(kind = 'box', draw = FRAME)\nCabinet(name = 'B')\n",
-        ),
-        (
-            "plant.star",
-            "Box = Module('box.star')\nBox('B')\nSystem(name = 'S')\n",
-        ),
+        ("box.star", "Presentation(kind = 'box', draw = FRAME)\n"),
+        ("box.layout.star", "Cabinet(name = 'B')\n"),
+        ("plant.star", "Box = Module('box.star')\nBox('B')\n"),
+        ("plant.layout.star", "System(name = 'S')\n"),
     ]);
     let error = pf_build::load(&root, Default::default(), &[])
         .unwrap_err()
@@ -589,10 +600,8 @@ fn an_assembly_is_never_drawn_open_and_says_so_at_the_sheet_line() {
             "group.star",
             "Presentation(kind = 'group', draw = FRAME)\nComponent('T')\n",
         ),
-        (
-            "plant.star",
-            "Group = Module('group.star')\nGroup('G')\nSystem(name = 'S')\n",
-        ),
+        ("plant.star", "Group = Module('group.star')\nGroup('G')\n"),
+        ("plant.layout.star", "System(name = 'S')\n"),
     ]);
     build(&root);
 }

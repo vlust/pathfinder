@@ -14,14 +14,12 @@ Nothing here fails the build. An incomplete design stays explorable; it simply
 cannot report itself validated while these questions are open.
 """
 load("@hardware/connectors.star", "DemoPlug", "DemoReceptacle", "DemoPlugKeyB")
-load("@hardware/cables.star", "ThinWire", "ThickWire", "UnmeasuredWire")
 
 Mated = interface(c1 = Net, c2 = Net, c3 = Net, c4 = Net)
 M = Mated("M")
-# Each wire's other end is not drawn here: it is a free end.
-w1 = ThinWire("W1", length = mm(400))
-w2 = ThickWire("W2", length = mm(400))
-w3 = UnmeasuredWire("W3", length = mm(400))
+# Each circuit, named for the wire that carries it; the wires are
+# mating.layout.star.
+w1, w2, w3 = [Net("W%d" % n) for n in range(1, 4)]
 plug = DemoPlug(
     "X1",
     face1 = M.c1,
@@ -57,6 +55,4 @@ other = DemoReceptacle(
     face3 = Wrong.c3,
     face4 = Wrong.c4,
 )
-
-Harness(name = "MATED-PAIR")
 Presentation(lens = ELECTRICAL)

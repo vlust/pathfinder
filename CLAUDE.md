@@ -26,9 +26,10 @@ to keep, no API to hold stable.
 ## How an assembly crate grows
 
 An assembly crate turns one kind of assembly into what a workshop needs
-(`pf-cabinet`, `pf-harness`). The sheet describes the layout in values; the
-crate derives every millimetre, and a file beside the sheet only pins what
-someone placed on purpose. Each crate grows in three stages: **explicit**
+(`pf-cabinet`, `pf-harness`). A sheet's layout sheet, `<sheet>.layout.star`
+beside it, describes the layout in values; the crate derives every
+millimetre, and a file beside the sheet only pins what someone placed on
+purpose. Each crate grows in three stages: **explicit**
 (builds exactly what is described, reports what is not), **skill** (layouts
 made in conversation, every rule recorded in a skill with its reason),
 **solver** (a rule that held across real assemblies becomes a default). A

@@ -3,7 +3,8 @@
 Where the hardware sits is cabinet.layout.json, a file of its own beside this
 sheet: positions in mm on a 500 x 400 mm plate. It names these instances by
 path and can never create a connection. None of these parts states its
-dimensions, so whether the panel is clear is not known.
+dimensions, so whether the panel is clear is not known. Its frame, and
+that it is a cabinet, are cabinet.layout.star.
 """
 load("@hardware/electrical.star", "TestConnector4")
 load("@pf/components.star", "ComponentType")
@@ -19,7 +20,5 @@ face = representation("placement.valve", kind = "wire-entry", label = "Valve con
     source = "Illustrative contact positions; no selected product")
 Valve = ComponentType("placement.Valve", pins = ["E"], ports = ["F"], representations = [face])
 Valve("V1", E = x.p1, F = Line("flow"))
-Component("FRAME", aspects = {"part": Part(kind = "mounting-frame")})
 Component("UNPLACED", ports = {"1": x.p2})
 BoardModule(name = "PCB-1")
-Cabinet()

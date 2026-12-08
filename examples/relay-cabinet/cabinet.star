@@ -20,16 +20,13 @@ This sheet states no wire. The project's wiring policy derives them from the
 nets stated here, lands each on the nearest free point the layout
 gives, and finishes every stranded end with a ferrule.
 
-Where everything sits is the `Panel` at the end of this sheet: which rail
+Where everything sits is the `Panel` in cabinet.layout.star: which rail
 each part is on and in what order, never a coordinate. `pf-cabinet` derives
 every millimetre from the parts' datasheets and the project's layout
 policy, `lib/layout.star`: positions along each rail, the rails' spacing,
 the ducts, the end brackets, and each strip's end cover.
 """
 load("//lib/interfaces.star", "Ac230", "Dc0", "Dc24", "DigitalIn24V", "Pe", "Switched24V")
-load("//lib/wiring.star", "ControlWiring")
-load("//lib/layout.star", "ControlLayout")
-load("@pf/layout.star", "Gap", "Panel", "RIGHT", "Rail", "Row")
 load("@hardware/beckhoff.star", "EK1100", "EL1008", "EL2008", "EL9011")
 load("@hardware/phoenix.star", "FBS_2_5", "FBS_5_5", "PLC_RSC_24DC_21", "PT_2_5", "PT_2_5_BU", "PT_2_5_PE",
      "PT_4_HESI", "QUINT4_PS_1AC_24DC_5")
@@ -112,18 +109,3 @@ def valve(i, field, contact):
 switches = [switch(i, field, read) for i, (field, read) in enumerate(
     [(in1, inputs.in1), (in2, inputs.in2), (in3, inputs.in3), (in4, inputs.in4)])]
 valves = [valve(i, field, relays[i].c14) for i, field in enumerate([out1, out2, out3, out4])]
-
-# --- Panel ---------------------------------------------------------------------
-# Top rail: the supply side, mains strip, supply, fuse, then the EtherCAT block
-# in bus order, which only this sheet knows. Middle rail: the relays and the
-# 24 V distribution. Bottom rail, nearest the cable entry: the field strips.
-# The supply has no end brackets of its own, and the bus block takes one only
-# on its right, where it is not already held by the fuse's.
-Panel(
-    Rail(Row(mains_strip), Gap(mm(10)), Row(supply, ends = None), Gap(mm(10)),
-         Row(fuse), Gap(mm(15)), Row(coupler, inputs, outputs, endcap, ends = RIGHT)),
-    Rail(Row(relays), Gap(mm(15)), Row(plus, minus)),
-    Rail(Row(switches), Gap(mm(20)), Row(valves)),
-    plate = (mm(400), mm(520)))
-
-Cabinet(name = "CAB-RL", wiring = ControlWiring, layout = ControlLayout)

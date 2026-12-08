@@ -502,7 +502,7 @@ pub fn pinout(design: &Design, conductors: &[Conductor]) -> Result<Vec<Finding>,
                     Outcome::Fail,
                     vec![(*path).to_owned()],
                     format!(
-                        "cavity {cavity} of {name} is neither connected nor spare: pass it a net or a conductor, or NotConnected()"
+                        "cavity {cavity} of {name} is neither connected nor spare: pass it a net, or NotConnected()"
                     ),
                 ));
             }

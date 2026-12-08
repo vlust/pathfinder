@@ -1,19 +1,14 @@
 """Two conductors between two connectors, each end at a port of a part.
 
 A conductor is a connection: it makes no component and has no ports of its
-own. Each is passed into the two ports it joins; given no net, it makes its
-own, named after it.
+own. This sheet puts each pair of ports on a net; Wire.layout.star states
+the conductor that is the span of each.
 """
 
-load("@pf/components.star", "Attribute", "ConductorType")
-load("@pf/quantities.star", "mm", "mm2")
 load("@pf/specs.star", "Landing")
 
-Wire = ConductorType("fixture.Wire", attributes = {"gauge": Attribute(mm2), "length": Attribute(mm)},
-    part = Part(kind = "conductor"))
-
-w11 = Wire("W1.1", gauge = mm2(0.5), length = mm(2500))
-w12 = Wire("W1.2", gauge = mm2(0.5), length = mm(2500))
+w11 = Net("W1.1")
+w12 = Net("W1.2")
 
 # A conductor lands on each port of the two connectors; nothing here says
 # how its end is finished there.

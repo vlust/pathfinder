@@ -14,11 +14,10 @@ own is counted as that part and its contents still count as theirs.
 Compare `count = 3` or `count = 1` against the default, or change
 `CAB-1/W-1.spec`: the same cuts then move to another row, and nothing is
 renamed in place.
+
+The frame is how the skid is built, in plant.layout.star.
 """
-load("@hardware/mechanical.star", "Frame")
 count = config("count", int, default = 2, allowed = [1, 2, 3, 4])
 Panel = Module("cabinet.star")
 Panel(name = "CAB-1", count = count)
-Frame("FRAME")
 Component("NO-PART", ports = {})
-System(name = "BOM-REVIEW")

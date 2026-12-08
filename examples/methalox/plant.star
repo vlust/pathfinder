@@ -10,7 +10,6 @@ The vehicle is mil spec, every connector a D38999; the station is
 industrial, HEAVYCON on the cabinet's wall. Tanks only: no engine.
 """
 load("@hardware/electrical.star", "MainsFeed")
-load("@hardware/process.star", "Tube")
 load("//lib/interfaces.star", "Ac230", "Fill", "Umbilical")
 
 Vehicle = Module("vehicle/vehicle.star")
@@ -23,12 +22,10 @@ MainsFeed("MAINS", tag = "MAINS", L = mains.L, N = mains.N, PE = mains.PE)
 # The umbilical's electrical side at each end of it.
 at_station = Umbilical("umbilical.station")
 at_vehicle = Umbilical("umbilical.vehicle")
-# The umbilical's two hoses, skid to vehicle.
-h1 = Tube("H-1", length = mm(8000), pn = bar(40), dn = DN(10))
-h2 = Tube("H-2", length = mm(8000), pn = bar(40), dn = DN(10))
+# The umbilical's two hoses, skid to vehicle, by their line numbers; the
+# hoses themselves are plant.layout.star.
+fill = Fill(lox = Line("H-1"), ch4 = Line("H-2"))
 
-Station(name = "STATION", mains = mains, umbilical = at_station, fill = Fill(lox = h1, ch4 = h2))
+station = Station(name = "STATION", mains = mains, umbilical = at_station, fill = fill)
 UmbilicalHarness(name = "W-UMB-1", station = at_station, vehicle = at_vehicle)
-Vehicle(name = "VEHICLE", umbilical = at_vehicle, fill = Fill(lox = h1, ch4 = h2))
-
-System(name = "METHALOX")
+vehicle = Vehicle(name = "VEHICLE", umbilical = at_vehicle, fill = fill)

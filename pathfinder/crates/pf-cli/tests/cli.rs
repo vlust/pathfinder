@@ -312,7 +312,9 @@ fn stand_probe_count_expands_hardware_and_preserves_existing_connections() {
             .iter()
             .filter(|i| i.aspects.contains_key("assembly"))
             .count(),
-        4
+        // The plant, the cabinet, the junction box, the harness, and each
+        // box's terminal strip.
+        6
     );
     for name in ["W101", "W102", "W103", "W104"] {
         assert!(before.design.instance(&format!("plant/{name}")).is_some());
@@ -403,7 +405,7 @@ fn check_and_exports_share_validation_and_config() {
     assert!(result.status.success());
     let bom: Value = serde_json::from_slice(&result.stdout).unwrap();
     let groups = bom.as_array().unwrap();
-    assert_eq!(groups.len(), 4);
+    assert_eq!(groups.len(), 6);
     let mut counted = Vec::new();
     for group in groups {
         for item in group["items"].as_array().unwrap() {
@@ -419,10 +421,11 @@ fn check_and_exports_share_validation_and_config() {
                 assert_eq!(group["assembly"], "plant");
                 assert_eq!(item["quantity"], 2);
             }
+            // A strip is billed as the unit it is built as.
             if item["part"]["kind"] == "spring-terminal" {
                 assert!(matches!(
                     group["assembly"].as_str().unwrap(),
-                    "plant/CAB-1" | "plant/JB-1"
+                    "plant/CAB-1/X1" | "plant/JB-1/X2"
                 ));
                 assert_eq!(item["quantity"], 8);
             }
@@ -1055,6 +1058,101 @@ fn each_sheet_names_the_lines_that_make_each_of_its_instances() {
     assert_eq!(
         sources["child.star"]["writes"],
         json!([{"from": 2, "to": 2, "name": "R1"}])
+    );
+}
+
+#[test]
+fn a_layout_sheet_is_kept_beside_its_schematic_and_its_names_lead_into_it() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    fs::write(
+        project.0.join("plant.star"),
+        "a = Net(\"a\")\nx1 = Component(\"X1\", ports = {\"1\": a})\n",
+    )
+    .unwrap();
+    fs::write(
+        project.0.join("plant.layout.star"),
+        "\"\"\"How it is built.\"\"\"\nComponent(\"FRAME\")\nbuilt = [x1]\n",
+    )
+    .unwrap();
+    let output = project.0.join("out");
+    let built = cli(
+        &["build", "-o", output.to_str().unwrap()],
+        &project.0.join("plant.star"),
+    );
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let sources = read(&output.join("sources.json"));
+    // The schematic names its layout sheet, which is kept by its own label
+    // with the instances it makes.
+    assert_eq!(sources["plant.star"]["layout"], "plant.layout.star");
+    let layout = &sources["plant.layout.star"];
+    assert_eq!(layout["file"], "plant.layout.star");
+    assert!(layout["text"].as_str().unwrap().contains("FRAME"));
+    assert_eq!(
+        layout["writes"],
+        json!([{"from": 2, "to": 2, "name": "FRAME"}])
+    );
+    assert_eq!(
+        sources["plant.star"]["writes"],
+        json!([{"from": 2, "to": 2, "name": "X1"}])
+    );
+    // A name it reads from the schematic leads to the line that binds it.
+    assert!(
+        layout["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == &json!([3, 9, 11, "plant.star", 2, 0])),
+        "{}",
+        layout["names"]
+    );
+}
+
+#[test]
+fn a_sheet_built_by_its_bare_name_keeps_where_its_names_lead() {
+    let project = Output::new();
+    fs::create_dir_all(&project.0).unwrap();
+    fs::write(
+        project.0.join("plant.star"),
+        "a = Net(\"a\")\nx1 = Component(\"X1\", ports = {\"1\": a})\n",
+    )
+    .unwrap();
+    // From the project's folder, as `pf watch plant.star` is run there: the
+    // root has no folder in its path.
+    let built = Command::new(env!("CARGO_BIN_EXE_pf"))
+        .current_dir(&project.0)
+        .args(["build", "plant.star", "-o", "out"])
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let sources = read(&project.0.join("out/sources.json"));
+    // The sheet is kept once, by the label its module's type has, with its
+    // names: `a` on line 2 leads to line 1.
+    let names = &sources["plant.star"]["names"];
+    assert!(
+        names
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name[3] == "plant.star" && name[0] == 2 && name[4] == 1),
+        "{names}"
+    );
+    assert!(
+        sources
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|label| !Path::new(label).is_absolute()),
+        "{:?}",
+        sources.as_object().unwrap().keys().collect::<Vec<_>>()
     );
 }
 
@@ -2003,8 +2101,8 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     );
     let findings = cli(&["findings"], &source);
     let rows: Value = serde_json::from_slice(&findings.stdout).unwrap();
-    // The three stated requirements come first; what the cabinet's layout
-    // concluded follows them.
+    // The three stated requirements come first, the schematic's before its
+    // layout sheet's; what the cabinet's layout concluded follows them.
     // The limit on cable length and the isolation of two nodes are
     // verified from the design. Nothing here computes a voltage drop, so
     // that one stays open: a requirement nobody checks is never a pass.
@@ -2021,14 +2119,14 @@ fn check_reports_what_it_could_not_conclude_and_never_calls_it_validated() {
     assert_eq!(
         stated,
         [
-            ("max-length", "pass"),
             ("isolated", "pass"),
+            ("max-length", "pass"),
             ("voltage-drop", "insufficient")
         ]
     );
-    assert_eq!(rows[0]["message"], "every subject is at most 5000 mm");
-    assert_eq!(rows[0]["subjects"].as_array().unwrap().len(), 4);
-    assert_eq!(rows[1]["domains"], json!(["electrical"]));
+    assert_eq!(rows[1]["message"], "every subject is at most 5000 mm");
+    assert_eq!(rows[1]["subjects"].as_array().unwrap().len(), 4);
+    assert_eq!(rows[0]["domains"], json!(["electrical"]));
 }
 
 #[test]
@@ -2315,7 +2413,13 @@ fn pf_lock_writes_the_wiring_beside_the_sheet_and_nothing_where_there_is_no_poli
     let out = Output::new();
     let sheet = out.0.join("cab");
     fs::create_dir_all(&sheet).unwrap();
-    for file in ["plant.star", "cabinet.star", "cabinet.layout.json"] {
+    for file in [
+        "plant.star",
+        "plant.layout.star",
+        "cabinet.star",
+        "cabinet.layout.star",
+        "cabinet.layout.json",
+    ] {
         fs::copy(example("cabinet-io").join(file), sheet.join(file)).unwrap();
     }
     fs::create_dir_all(sheet.join("lib")).unwrap();
@@ -2534,9 +2638,12 @@ fn a_formboard_that_does_not_read_fails_by_name_and_a_missing_instance_is_a_warn
     let root = project.0.join("plant.star");
     fs::write(
         &root,
-        "load(\"@pf/components.star\", \"ConductorType\")\n\
-        w1 = ConductorType(\"t.Wire\")(\"W1\")\n\
-        x = Component(\"X1\", type = {\"name\": \"t.X\", \"landing\": {\"1\": {\"conductors\": 1}}}, ports = {\"1\": w1})\nHarness()",
+        "x = Component(\"X1\", type = {\"name\": \"t.X\", \"landing\": {\"1\": {\"conductors\": 1}}}, ports = {\"1\": Net(\"W1\")})\n",
+    )
+    .unwrap();
+    fs::write(
+        project.0.join("plant.layout.star"),
+        "load(\"@pf/components.star\", \"ConductorType\")\nConductorType(\"t.Wire\")(\"W1\", x[\"1\"])\nHarness()\n",
     )
     .unwrap();
     let board = project.0.join("plant.formboard.json");
@@ -2691,7 +2798,8 @@ fn a_layout_beside_a_sheet_whose_kind_has_no_crate_fails_the_build() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
-    fs::write(&root, "Board()\n").unwrap();
+    fs::write(&root, "").unwrap();
+    fs::write(project.0.join("plant.layout.star"), "Board()\n").unwrap();
     fs::write(project.0.join("plant.layout.json"), r#"{"units": "mm"}"#).unwrap();
     let output = cli(&["check"], &root);
     let said = String::from_utf8_lossy(&output.stderr);
@@ -2705,7 +2813,7 @@ fn a_layout_beside_a_sheet_whose_kind_has_no_crate_fails_the_build() {
     );
     // A formboard beside a cabinet is the wrong file for its crate.
     fs::remove_file(project.0.join("plant.layout.json")).unwrap();
-    fs::write(&root, "Cabinet()\n").unwrap();
+    fs::write(project.0.join("plant.layout.star"), "Cabinet()\n").unwrap();
     fs::write(project.0.join("plant.formboard.json"), "{}").unwrap();
     let said = String::from_utf8_lossy(&cli(&["check"], &root).stderr).into_owned();
     assert!(
@@ -2719,9 +2827,10 @@ fn a_panel_stated_outside_a_cabinet_is_not_verified() {
     let project = Output::new();
     fs::create_dir_all(&project.0).unwrap();
     let root = project.0.join("plant.star");
+    fs::write(&root, "k = Component(\"K1\")\n").unwrap();
     fs::write(
-        &root,
-        "load(\"@pf/layout.star\", \"Panel\", \"Rail\")\nk = Component(\"K1\")\nPanel(Rail(k))\nBoard()\n",
+        project.0.join("plant.layout.star"),
+        "load(\"@pf/layout.star\", \"Panel\", \"Rail\")\nPanel(Rail(k))\nBoard()\n",
     )
     .unwrap();
     let graph = built(&root, &[]);
@@ -2750,8 +2859,12 @@ fn a_length_nobody_stated_is_derived_from_the_layout_and_says_so() {
     fs::write(&root, "load(\"@pf/components.star\", \"ConductorType\", \"ComponentType\", \"Attribute\")\n\
         Block = ComponentType(\"t.Block\", pins = [\"p\"], part = Part(kind = \"block\", width = mm(10)), landing = {\"p\": {\"conductors\": 1}})\n\
         Wire = ConductorType(\"t.Wire\", attributes = {\"length\": Attribute(mm)}, part = Part(kind = \"wire\"))\n\
-        w1 = Wire(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n\
-        Cabinet()").unwrap();
+        w1 = Net(\"W1\")\na = Block(\"A\", p = w1)\nb = Block(\"B\", p = w1)\n").unwrap();
+    fs::write(
+        project.0.join("plant.layout.star"),
+        "Wire(\"W1\", a.p, b.p)\nCabinet()\n",
+    )
+    .unwrap();
     fs::write(
         project.0.join("plant.layout.json"),
         r#"{"units": "mm",
@@ -2881,7 +2994,9 @@ fn a_cabinet_with_no_layout_file_is_laid_out_from_the_panel_its_sheet_states() {
     fs::create_dir_all(sheet.join("lib")).unwrap();
     for file in [
         "plant.star",
+        "plant.layout.star",
         "cabinet.star",
+        "cabinet.layout.star",
         "lib/interfaces.star",
         "lib/wiring.star",
         "lib/layout.star",
@@ -2983,12 +3098,30 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
     // Only a sheet changes a net: after wiring, every net it stated is there
     // with the same id and the same ports, and the policy added none.
     assert_eq!(ports_of(&graph.design), ports_of(&sheet));
-    // The eleven wires main had, the same far ends, colours and gauges, and
-    // the three where the mains enters: the sheet passes each mains field
-    // into its strip block first, so the outside conductor lands there and
-    // the policy wires onward to the supply. On a bridged rail each wire
-    // takes the nearest free clamp, since the sheet puts every block on its
-    // net.
+    // The layout sheet states one wire, the fuse's feed to the +24 V
+    // distribution, by the two ports it joins and heavier than the rest.
+    let w1 = (graph.design.connections.iter())
+        .find(|c| c.name() == "W1")
+        .unwrap();
+    assert_eq!(w1.origin, None);
+    assert_eq!(
+        (
+            w1.a.port(),
+            w1.b.port(),
+            w1.attributes["gauge"]["value"].as_f64()
+        ),
+        (
+            Some("plant/CAB-EX/F1:2"),
+            Some("plant/CAB-EX/X1.P1:1"),
+            Some(1.5)
+        )
+    );
+    // The policy finishes its net around it and derives the rest, numbered
+    // after it: the three where the mains enters land on the strip block the
+    // sheet passes each mains field into first, so the outside conductor
+    // lands there and the policy wires onward to the supply. On a bridged
+    // rail each wire takes the nearest free clamp, since the sheet puts
+    // every block on its net.
     let mut wires: Vec<(String, String, String, String, f64)> = (graph.design.connections.iter())
         .filter(|c| {
             c.origin
@@ -3009,17 +3142,16 @@ fn explicit_panel_is_wired_on_the_nets_its_sheet_states() {
         .collect();
     wires.sort_by(|x, y| x.0.cmp(&y.0));
     let expected: Vec<(String, String, String, String, f64)> = [
-        ("W1", "F1:1", "G1:+", "RD"),
         ("W10", "X2.2:2", "K2:1", "WH"),
         ("W11", "X2.4:2", "K2:5", "WH"),
         ("W12", "X0.L:1", "G1:L", "BK"),
         ("W13", "X0.N:1", "G1:N", "BU"),
         ("W14", "X0.PE:1", "G1:PE", "GNYE"),
-        ("W2", "X1.P3:1", "F1:2", "RD"),
-        ("W3", "X1.P3:2", "K1:Up +24 V", "RD"),
-        ("W4", "X1.P2:1", "K1:Us +24 V", "RD"),
-        ("W5", "X1.P1:1", "X2.1:2", "RD"),
-        ("W6", "X1.P2:2", "X2.3:2", "RD"),
+        ("W2", "F1:1", "G1:+", "RD"),
+        ("W3", "X1.P3:1", "K1:Up +24 V", "RD"),
+        ("W4", "X1.P3:2", "K1:Us +24 V", "RD"),
+        ("W5", "X1.P1:2", "X2.1:2", "RD"),
+        ("W6", "X1.P2:1", "X2.3:2", "RD"),
         ("W7", "X1.M1:1", "G1:-", "BU"),
         ("W8", "X1.M3:1", "K1:Up 0 V", "BU"),
         ("W9", "X1.M3:2", "K1:Us 0 V", "BU"),

@@ -3475,7 +3475,6 @@
     "plant/VEHICLE/AV-1/A1/LOX-V#out2 DigitalOut24V, shows plant/VEHICLE/VV-102#coil"
   ],
   "nodes": [
-    [],
     [
       "plant/MAINS:L",
       "plant/STATION/CAB-1/G1:L",

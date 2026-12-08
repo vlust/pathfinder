@@ -218,11 +218,12 @@ fn invariant_3_a_port_names_one_module_net_and_is_named_by_at_most_one_of_its_ow
 }
 
 #[test]
-fn invariant_4_io_fields_name_distinct_nets_of_the_module_or_an_ancestor() {
+fn invariant_4_io_fields_name_nets_of_the_module_or_an_ancestor() {
+    // Two fields may name one net: a field is a name, not a place to land.
     let mut design = cabinet();
     let field = design.instances[1].io["field"].clone();
     design.instances[1].io.insert("alias".into(), field);
-    rejected(&design, "another io field already names");
+    design.validate().unwrap();
 
     let mut design = cabinet();
     module(&mut design, "plant/JB");

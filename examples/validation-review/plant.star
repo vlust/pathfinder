@@ -23,4 +23,3 @@ def pair():
 pair()
 Unused(name = "UNUSED")
 Component("UNCHECKED")
-System(name = "VALIDATION-REVIEW")

@@ -70,12 +70,11 @@
 
   /* ── 01 One source ──────────────────────────────────────────────── */
   code($("#part-code"), [
-    'load("@hardware/process.star",',
-    '    "NormallyClosedSolenoid", "Tube")',
+    'load("@hardware/process.star", "NormallyClosedSolenoid")',
     'load("//lib/interfaces.star", "DigitalOut24V")',
     "",
-    ['[[f:l003 = Tube("L-003", length = mm(600), pn = bar(40))]]', { ref: "l003" }],
-    ['[[f:l004 = Tube("L-004", length = mm(800), pn = bar(40))]]', { ref: "l004" }],
+    ['[[f:l003 = Line("L-003")]]', { ref: "l003" }],
+    ['[[f:l004 = Line("L-004")]]', { ref: "l004" }],
     ['[[e:fill = DigitalOut24V("fill")]]', { ref: "fill" }],
     "",
     ['fv = NormallyClosedSolenoid("FV-201",', { ref: "part" }],
@@ -124,12 +123,12 @@
   const w13 = cab.wires.find(w => w.id === "W13");
   const docs = {
     cab: () => `<div class="grid">${panel({ on: ["K4", "X1.5"], inner: `<path class="trace" d="${wirePath(w13)}"/>` })}</div>
-      <div><h3>Panel layout and wire list</h3><p class="src">The sheet lists the parts rail by rail. pf-cabinet placed them, led 29 wires and measured each one.</p>
+      <div><h3>Panel layout and wire list</h3><p class="src">The layout sheet lists the parts rail by rail. pf-cabinet placed them, led 29 wires and measured each one.</p>
       <div class="tbl-scroll"><table><tr><th>Wire</th><th>From</th><th>To</th><th>Colour</th><th class="num">mm²</th><th class="num">Cut, mm</th></tr>
       ${cab.wires.slice(10, 16).map(w => `<tr${w.id === "W13" ? ' class="on"' : ""}><td>${w.id}</td><td>${w.a}</td><td>${w.b}</td><td>${chip(w.col)}</td><td class="num">${w.mm2}</td><td class="num">${w.len.toFixed(1)}</td></tr>`).join("")}
       <tr class="more"><td colspan="6">and 23 more, with 57 ferrules</td></tr></table></div></div>`,
     harness: () => `<div class="grid">${formboard()}</div>
-      <div><h3>Formboard and cut list</h3><p class="src">The run lengths are pinned in a file beside the sheet, because someone laid them out on purpose. pf-harness derives the rest.</p>
+      <div><h3>Formboard and cut list</h3><p class="src">The run lengths are pinned in a file beside the layout sheet, because someone laid them out on purpose. pf-harness derives the rest.</p>
       <div class="tbl-scroll"><table><tr><th>Item</th><th>What</th><th class="num">Cut, mm</th></tr>
       <tr><td>W1</td><td>Belden 9842, 2 pairs, screened</td><td class="num">5500</td></tr>
       <tr class="on"><td>W2</td><td>Actuator cable, 4 × 0.5 mm²</td><td class="num">5500</td></tr>
@@ -159,17 +158,23 @@
   showAsm("cab");
 
   /* ── 03 Full control ────────────────────────────────────────────── */
+  /* The design is the same at every level: one net into two ports. What
+     changes is how much the layout sheet beside it says about the wire. */
+  code($("#control-design"), [
+    'valve = DigitalOut24V("valve")',
+    ["", { cls: "gap" }],
+    'k4 = EL2008("K4",',
+    "    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)",
+    'x1_5 = TopJobS_2002_1201("X1.5", p1 = valve.out,',
+    "    [[h:p2 = k4.out1]])",
+  ], 31);
   const levels = [
     {
       lines: [
-        'valve = DigitalOut24V("valve")',
-        ["", { cls: "gap" }],
-        'k4 = EL2008("K4",',
-        "    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)",
-        'x1_5 = TopJobS_2002_1201("X1.5", p1 = valve.out,',
-        "    [[h:p2 = k4.out1]])",
+        'Cabinet(name = "CAB-1", wiring = ControlWiring)',
         "",
-        "# The ports are one net. The rest is the crate's.",
+        "# Nothing here about this wire. The ports are one",
+        "# net, and the policy builds it.",
       ],
       spec: ["WH", "0.5 mm²"], wire: "derived", ends: ["derived", "derived"],
       rows: [["Conductor", "hook-up wire, WH, 0.5 mm²", "Wiring policy"], ["Length", "195.6 mm", "pf-cabinet"],
@@ -177,15 +182,12 @@
     },
     {
       lines: [
-        'valve = DigitalOut24V("valve")',
-        ["", { cls: "gap" }],
-        ['w13 = HookupWire("W13", colour = "VT", gauge = mm2(0.75))', { cls: "add" }],
-        'k4 = EL2008("K4", [[h:out1 = w13]],',
-        "    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)",
-        'x1_5 = TopJobS_2002_1201("X1.5", p1 = valve.out,',
-        "    [[h:p2 = w13]])",
+        ['w13 = HookupWire("W13", [[h:k4.out1]], [[h:x1_5.p2]],', { cls: "add" }],
+        ["    colour = VT, gauge = mm2(0.75))", { cls: "add" }],
+        'Cabinet(name = "CAB-1", wiring = ControlWiring)',
         "",
-        "# This wire is yours now. Its ends still finish themselves.",
+        "# This wire is yours now. Its ends still finish",
+        "# themselves.",
       ],
       spec: ["VT", "0.75 mm²"], wire: "yours", ends: ["derived", "derived"],
       rows: [["Conductor", "hook-up wire, VT, 0.75 mm²", "You"], ["Length", "195.6 mm", "pf-cabinet"],
@@ -193,13 +195,9 @@
     },
     {
       lines: [
-        'valve = DigitalOut24V("valve")',
-        ["", { cls: "gap" }],
-        'w13 = HookupWire("W13", colour = "VT", gauge = mm2(0.75))',
-        'k4 = EL2008("K4", out1 = w13,',
-        "    pc_24v = pc_24v, pc_0v = pc_0v, pc_pe = pe_rail)",
-        'x1_5 = TopJobS_2002_1201("X1.5", p1 = valve.out,',
-        "    [[h:p2 = Bare(w13)]])",
+        'w13 = HookupWire("W13", k4.out1, [[h:Bare(x1_5.p2)]],',
+        "    colour = VT, gauge = mm2(0.75))",
+        'Cabinet(name = "CAB-1", wiring = ControlWiring)',
         "",
         "# No ferrule on this end. Your call, and it holds.",
       ],
@@ -211,7 +209,7 @@
   let lastLevel = levels[0];
   function showLevel(i) {
     const L = levels[i], stroke = colour[L.spec[0]];
-    code($("#control-code"), L.lines, 37);
+    code($("#control-code"), L.lines, 14);
     const end = (x, cls) => `<rect class="sf ${cls}" x="${x}" y="52" width="22" height="16" style="stroke:${stroke}"/>`;
     $("#control-draw").innerHTML = `<svg viewBox="0 0 460 120" role="img" aria-label="The wire from K4 to X1.5.">
       <rect class="sf" x="20" y="34" width="84" height="52"/><text class="t-b" x="62" y="57" text-anchor="middle">K4</text><text class="t-s" x="62" y="72" text-anchor="middle">out1</text>
@@ -219,7 +217,7 @@
       <path class="el ${L.wire}" style="stroke:${stroke}" d="M126 60H334"/>${end(104, L.ends[0])}${end(334, L.ends[1])}
       <text x="230" y="46" text-anchor="middle">W13 · ${L.spec.join(" · ")}</text>
       <text class="t-s" x="230" y="82" text-anchor="middle">195.6 mm</text>
-      <text class="t-s" x="20" y="110">dashed: derived</text><text class="t-s" x="440" y="110" text-anchor="end">solid: stated in the sheet</text></svg>`;
+      <text class="t-s" x="20" y="110">dashed: derived</text><text class="t-s" x="440" y="110" text-anchor="end">solid: stated in the layout sheet</text></svg>`;
     $("#control-table").innerHTML = `<tr><th>What</th><th>Is</th><th>Decided by</th></tr>
       <tr><td>Connection</td><td>K4 · out1 to X1.5 · 2</td><td><span class="by you">You</span></td></tr>` +
       L.rows.map((r, k) => `<tr class="${lastLevel.rows[k][2] !== r[2] ? "flip" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td><span class="by ${r[2] === "You" ? "you" : "crate"}">${r[2]}</span></td></tr>`).join("");
@@ -259,7 +257,7 @@
       "    actuators = actuators, auxiliary = auxiliary, jb = field)",
   ];
   const cabIo = (line, cls) => ["supply = io(Dc24V)", "analog = io(Four)", cls ? [line, { cls }] : line, "auxiliary = io(Four)"];
-  const valveTop = ['vv = NormallyClosedSolenoid("VV-202", a = l005, b = l006,', '    A1 = w104.a1, A2 = w104.a2, purpose = "vents the tank")'];
+  const valveTop = ['vv = NormallyClosedSolenoid("VV-202", a = l005, b = l006,', '    A1 = vent_coil.out, A2 = vent_coil.ret, purpose = "vents the tank")'];
   const cases = {
     reset: {
       files: [["cabinet.star", "the cabinet's own sheet", 23, cabIo("actuators = io(Four)")], ["plant.star", "the stand", 84, plantCalls()]],
@@ -277,7 +275,7 @@
     },
     valve: {
       files: [["plant.star", "the fluidics engineer adds a valve", 61, [...valveTop,
-        ['l007 = Tube("L-007", length = mm(700), pn = bar(40))', { cls: "add" }],
+        ['l007 = Line("L-007")', { cls: "add" }],
         ['pv = NormallyClosedSolenoid("PV-203", [[f:a = tank.N3]], [[f:b = l007]],', { cls: "add" }],
         ['    purpose = "purges the tank")', { cls: "add", diag: ["warn", "PV-203: no conductor reaches pin A1, no conductor reaches pin A2"] }]]]],
       problems: [["warn", "PV-203: no conductor reaches pin A1", "fluidics engineer, a minute ago"], ["warn", "PV-203: no conductor reaches pin A2", `<button type="button" class="go" data-case="wired">Connect the pins</button>`]],
@@ -285,7 +283,7 @@
     },
     wired: {
       files: [["plant.star", "the electrical engineer connects it", 61, [...valveTop,
-        'l007 = Tube("L-007", length = mm(700), pn = bar(40))',
+        'l007 = Line("L-007")',
         ['[[e:purge = DigitalOut24V("purge")]]', { cls: "add" }],
         'pv = NormallyClosedSolenoid("PV-203", [[f:a = tank.N3]], [[f:b = l007]],',
         ["    [[e:A1 = purge.out]], [[e:A2 = purge.ret]],", { cls: "add" }],
@@ -470,11 +468,12 @@
       ${c(280, 62)}${c(400, 62)}${c(520, 62)}${c(340, 96)}${c(430, 96)}</svg>`;
     const views = {
       code: () => {
-        $("#pr-body").innerHTML = `<div class="file"><p class="file-name">plant.star</p><pre class="code"></pre></div><div class="file"><p class="file-name">cabinet.star</p><pre class="code"></pre></div>`;
-        const [a, b] = $$("#pr-body .code");
+        $("#pr-body").innerHTML = ["plant.star", "cabinet.star", "plant.layout.star", "cabinet.layout.star"]
+          .map(f => `<div class="file"><p class="file-name">${f}</p><pre class="code"></pre></div>`).join("");
+        const [a, b, al, bl] = $$("#pr-body .code");
         code(a, [
-          '    A1 = w104.a1, A2 = w104.a2, purpose = "vents the tank")',
-          ['l007 = Tube("L-007", length = mm(700), pn = bar(40))', { cls: "add" }],
+          '    A1 = vent_coil.out, A2 = vent_coil.ret, purpose = "vents the tank")',
+          ['l007 = Line("L-007")', { cls: "add" }],
           ['purge = DigitalOut24V("purge")', { cls: "add" }],
           ['pv = NormallyClosedSolenoid("PV-203", a = tank.N3, b = l007,', { cls: "add" }],
           ['    A1 = purge.out, A2 = purge.ret, purpose = "purges the tank")', { cls: "add" }],
@@ -487,10 +486,18 @@
           ["", { cls: "gap" }],
           ['x1_13 = TopJobS_2002_1201("X1.13", p1 = purge.out, p2 = k4.out3)', { cls: "add" }],
           ['x1_14 = TopJobS_2002_1204("X1.14", p1 = purge.ret, p2 = k6.p3)', { cls: "add" }],
+        ], 60);
+        code(al, [
+          'Tube("L-006", vv.b, vent.port, length = mm(3000), pn = bar(40))',
+          ['Tube("L-007", pv.b, purge_out.port, length = mm(700), pn = bar(40))', { cls: "add" }],
           ["", { cls: "gap" }],
+          'TwoCore05("W104", length = mm(3000), a1 = vv.A1, a2 = vv.A2, …)',
+          ['TwoCore05("W105", length = mm(2500), a1 = pv.A1, a2 = pv.A2, …)', { cls: "add" }],
+        ], 12);
+        code(bl, [
           ["        Row(x1_1, x1_2, … x1_11, x1_12),", { cls: "del" }],
           ["        Row(x1_1, x1_2, … x1_11, x1_12, x1_13, x1_14),", { cls: "add" }],
-        ], 60);
+        ], 41);
       },
       tech: () => {
         $("#pr-body").innerHTML = `<div class="grid"><div>${mkStand({ purge: "added" }, { viewBox: "410 44 400 340", label: "The tank and the junction box, with the added valve, its tube and its cable marked." })}</div></div>
@@ -631,9 +638,11 @@ code($("#runs-code"), [
         'k2 = EL3204("K2", purpose = "TT-101 and the spare RTD channel")',
         ...(on ? [['k8 = EL3356("K8", bridge = weight, purpose = "WT-101, the load cell under TK-100")', { cls: "add" }]] : []),
         'k3 = EL3054("K3", purpose = "PT-101 4–20 mA loop")',
-        ["", { cls: "gap" }],
-        on ? ["    Rail(Row(k1, k2, [[h:k8]], k3, k4, k5, k6, k7)),", { cls: "chg" }] : "    Rail(Row(k1, k2, k3, k4, k5, k6, k7)),",
       ], 58);
+      code($("#soft-layout"), [
+        "Panel(",
+        on ? ["    Rail(Row(k1, k2, [[h:k8]], k3, k4, k5, k6, k7)),", { cls: "chg" }] : "    Rail(Row(k1, k2, k3, k4, k5, k6, k7)),",
+      ], 22);
 
       let x = 40, blocks = "";
       cards.filter(c => on || !c.added).forEach(c => {
@@ -735,7 +744,7 @@ code($("#runs-code"), [
     const script = [
       ["you", "PT-101 reads 2 bar high since last week. Find out why."],
       ["agent", "I'll look at how PT-101 is wired and what changed on that path."],
-      ["tool", 'rg -n \'"PT-101"\' .', 'plant.star:71:  PressureTransmitter(<mark>"PT-101"</mark>, process = tank.N2, p = w102.a1, n = w102.a2,'],
+      ["tool", 'rg -n \'"PT-101"\' .', 'plant.star:71:  PressureTransmitter(<mark>"PT-101"</mark>, process = tank.N2, p = pressure.p, n = pressure.n,'],
       ["tool", "pf connections plant.star", "PT-101:1  >  W102/1  >  JB-1/X2.3  >  W1/3  >  CAB-1/X1.3  >  <mark>K3:2</mark>"],
       ["tool", "git log --oneline -2 -- cabinet.star", "<mark>c41e2aa</mark>  K3: EL3054 swapped for EL3024, the one we had in stock\n0c75115  one way to connect"],
       ["agent", "Found it. K3 was swapped last week. The loop is 4 to 20 mA, and the new card reads 0 to 20 mA. That is your offset."],
@@ -777,11 +786,11 @@ code($("#runs-code"), [
 
     const rungs = [
       { name: "Skill", where: "In words, with the reason", say: "The agent reads the rule and writes the ferrule. On every end, every time.", n: "1", per: "line per wire end",
-        lines: ["### A stranded end gets a ferrule", "A fine-stranded conductor that lands in a clamp", "is finished with a ferrule of its gauge.", "**Why:** loose strands, and a clamp that lets go.", "", "p2 = [[h:FERRULE_05(w13)]]"] },
+        lines: ["### A stranded end gets a ferrule", "A fine-stranded conductor that lands in a clamp", "is finished with a ferrule of its gauge.", "**Why:** loose strands, and a clamp that lets go.", "", 'HookupWire("W13", k4.out1,', "    [[h:FERRULE_05(x1_5.p2)]])"] },
       { name: "Check", where: "In pf-checks, as a finding", say: "Forget it and the build says so. In CI, before anyone crimps anything.", n: "1", per: "line per wire end, checked",
-        lines: [["p2 = [[w:w13]]", { diag: ["warn", "W13#a lands on X1.5:2 and nothing says how it is finished"] }]] },
-      { name: "Crate", where: "In the library, as a default", say: "The terminal knows what it takes, so you pass the wire. CAB-1 still gets its 57 ferrules on the bill of material.", n: "0", per: "lines. Nobody writes it",
-        lines: ["TopJobS_2002_1201 = ComponentType(...,", "    landing = Landing(forms = [", '        [[h:Form(FERRULES, stranding = "fine")]],', '        Form(Bare, stranding = "solid")]))', "", "p2 = w13"] },
+        lines: ['HookupWire("W13", k4.out1,', ["    [[w:x1_5.p2]])", { diag: ["warn", "W13#a lands on X1.5:2 and nothing says how it is finished"] }]] },
+      { name: "Crate", where: "In the library, as a default", say: "The terminal knows what it takes, so you name its port. CAB-1 still gets its 57 ferrules on the bill of material.", n: "0", per: "lines. Nobody writes it",
+        lines: ["TopJobS_2002_1201 = ComponentType(...,", "    landing = Landing(forms = [", '        [[h:Form(FERRULES, stranding = "fine")]],', '        Form(Bare, stranding = "solid")]))', "", 'HookupWire("W13", k4.out1, x1_5.p2)'] },
     ];
     $("#ladder").innerHTML = rungs.map((r, i) => `<div class="rung" data-rung="${i}"><p class="where">${r.where}</p><h3>${r.name}</h3><pre class="code"></pre><p>${r.say}</p><p class="writes"><b>${r.n}</b>${r.per}</p></div>`).join("");
     $$("#ladder .code").forEach((el, i) => code(el, rungs[i].lines));

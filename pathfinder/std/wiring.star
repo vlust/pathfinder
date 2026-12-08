@@ -84,7 +84,7 @@ def WiringPolicy(conductor, gauge, colour = {}, default_colour = None, strategy 
       default_colour: the colour on any other node, a value such as `WH`.
       strategy: `Star()` or `Chain()`; a star by default.
       designators: how derived conductors are named, `{n}` from 1, skipping
-        names already taken.
+        names already taken in the assembly.
 
     Examples:
 

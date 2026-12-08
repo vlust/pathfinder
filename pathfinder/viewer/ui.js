@@ -20,6 +20,8 @@ const PFUI = (() => {
   const ICONS = {
     back: "M7 3.5 2.5 8 7 12.5M2.5 8h11",
     code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13",
+    // A plate with rails across it: where a part is built.
+    layout: "M2.5 2.5h11v11h-11ZM2.5 6.5h11M2.5 10h11M6 6.5V10",
     comment: "M2.5 3h11v7.5H8L5 13v-2.5H2.5Z",
     editor: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.5v4h-9v-9h4",
     clear: "M4 4l8 8M12 4l-8 8",
