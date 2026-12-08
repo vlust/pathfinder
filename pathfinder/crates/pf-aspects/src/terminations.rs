@@ -23,7 +23,8 @@ use crate::{aspect, AspectError, Assembly, Conductor, End, Finding, Outcome};
 
 /// One termination a sheet states on a net it passes into a port: what
 /// every conductor end derived to that port ends in.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StatedTermination")]
 #[serde(deny_unknown_fields)]
 pub struct Stated {
     /// How the ends are finished: bare, ferrule, twin-ferrule, crimp, lug.
@@ -33,6 +34,7 @@ pub struct Stated {
     pub at: String,
     /// How many ends one of it takes, when not one: two for a twin ferrule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub conductors: Option<usize>,
     /// The parts, each a small part record (`kind`, and what a buyer needs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -40,6 +42,8 @@ pub struct Stated {
     /// authored, derived, or input. Aspects carry no provenance of their own,
     /// so the entry does (T7).
     #[serde(default = "authored")]
+    // An aspect is read as it was written, and it may leave this out.
+    #[ts(optional, as = "Option<_>")]
     pub origin: String,
 }
 
@@ -48,7 +52,7 @@ fn authored() -> String {
 }
 
 /// The `terminations` aspect: a module's list.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, ts_rs::TS)]
 pub struct Terminations(pub Vec<Stated>);
 
 impl TryFrom<&Value> for Terminations {
@@ -62,7 +66,7 @@ impl TryFrom<&Value> for Terminations {
 
 /// What sits on one end: how it is finished, by whom, and which other ends
 /// share the parts, for a form that takes several.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct OnEnd {
     pub form: String,
@@ -70,6 +74,7 @@ pub struct OnEnd {
     pub parts: Vec<Value>,
     /// The port the parts go into, when the end was passed into a port.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub at: Option<String>,
     /// authored, derived, or input.
     pub origin: String,
@@ -85,12 +90,13 @@ pub struct OnEnd {
 }
 
 /// A termination with its ends resolved and its assembly found.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct Termination {
     /// The module that stated it.
     pub module: String,
     pub form: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub at: Option<String>,
     pub ends: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

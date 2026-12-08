@@ -31,26 +31,29 @@ pub const FACES: [&str; 6] = ["door", "back", "left", "right", "top", "bottom"];
 
 /// One part on a face: its centre in mm from the face's top left corner,
 /// seen from outside, and its outline there.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct OnFace {
     /// The instance's path, or for mounting hardware its face and place.
     pub id: String,
     /// The part, for mounting hardware that is no instance: a gland.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub part: Option<Value>,
     pub at: [f64; 2],
     pub width: f64,
     pub height: f64,
     /// Its outline is not stated, and is drawn at a nominal size.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub nominal: bool,
     /// Its front is round, `width` across.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub round: bool,
 }
 
 /// One face: its size and what is on it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct FaceUse {
     /// Width and height seen from outside, in mm.
     pub size: [f64; 2],
@@ -58,7 +61,7 @@ pub struct FaceUse {
 }
 
 /// The enclosure an assembly is built in, and its faces.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct EnclosureUse {
     pub part: Value,
     pub width: f64,

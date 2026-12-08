@@ -13,3 +13,4 @@ allocative.workspace = true
 anyhow.workspace = true
 pcb-sexpr.workspace = true
 serde_json.workspace = true
+ts-rs.workspace = true

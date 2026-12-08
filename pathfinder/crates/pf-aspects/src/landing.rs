@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::{AspectError, Quantity};
 
 /// One accepted conductor size: a size as listed, or a range.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Size {
     Size(Quantity),
@@ -54,7 +54,7 @@ impl std::fmt::Display for Size {
 }
 
 /// The insulation a landing closes over.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(untagged)]
 pub enum Insulation {
     /// Smallest and largest diameter.
@@ -63,7 +63,7 @@ pub enum Insulation {
     Unlimited(Unlimited),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Unlimited {
     Unlimited,
@@ -71,7 +71,7 @@ pub enum Unlimited {
 
 /// One termination type a landing names: its sizes and the parts it puts
 /// on, as the type states them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Offer {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -91,25 +91,29 @@ impl Offer {
 /// One way a conductor end may be finished to land here, and the
 /// termination types that serve it: bare if solid, in one of the ferrules
 /// if fine-stranded, two in a twin ferrule.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Form {
     pub termination: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stranding: Option<String>,
     /// How many conductors this form puts into the landing, when not one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub conductors: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gauge: Vec<Size>,
     /// The termination types that serve it, in the order they are tried.
     #[serde(default)]
+    // An aspect is read as it was written, and it may leave this out.
+    #[ts(optional, as = "Option<_>")]
     pub terminations: Vec<Offer>,
 }
 
 /// The contact a connector brings to a cavity: a termination type, put on
 /// every end that lands there and billed with the connector.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Contact {
     pub termination: String,
@@ -120,26 +124,32 @@ pub struct Contact {
 }
 
 /// What one port takes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Landing {
     /// Separate conductors the port takes, each finished on its own.
     #[serde(default = "one")]
+    // An aspect is read as it was written, and it may leave this out.
+    #[ts(optional, as = "Option<_>")]
     pub conductors: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gauge: Vec<Size>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub insulation: Option<Insulation>,
     /// Strip length, shortest and longest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub strip: Option<[Quantity; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<Form>,
     /// The contact the connector brings: the port then takes a net or a
     /// conductor, never a termination a sheet states.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub contact: Option<Contact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<String>,
 }
 

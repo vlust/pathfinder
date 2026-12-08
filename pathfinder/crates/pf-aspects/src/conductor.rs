@@ -18,7 +18,8 @@ use crate::AspectError;
 pub const BUILT: [&str; 2] = ["conductor", "pipe"];
 
 /// One end of a conductor: where it is, and what it lands on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "ConductorEnd")]
 pub struct End {
     /// `a` or `b`.
     pub name: String,
@@ -42,7 +43,7 @@ impl End {
 }
 
 /// A conductor or a pipe of a design, with both ends resolved.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Conductor {
     /// The connection's id.
     pub id: String,
@@ -54,6 +55,7 @@ pub struct Conductor {
     pub by: String,
     /// The cable it is one of several in.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cable: Option<String>,
     pub a: End,
     pub b: End,

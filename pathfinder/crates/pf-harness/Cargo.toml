@@ -8,3 +8,4 @@ pf-ir.workspace = true
 pf-aspects.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ts-rs.workspace = true

@@ -58,21 +58,24 @@ fn refuse<T>(message: impl Into<String>) -> Result<T, FormboardError> {
 /// A point of the board. With an `instance` it is where that part of the
 /// harness sits; without one it is a breakout, where the bundle divides and
 /// no conductor does.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "FormboardNode")]
 #[serde(deny_unknown_fields)]
 pub struct Node {
     /// A path below the harness: a connector, a splice, or a cable or wire
     /// whose free end is here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub instance: Option<String>,
     /// Where the drawing puts it. The sheet is a diagram and not to scale.
     pub at: [f64; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub label: Option<String>,
 }
 
 /// A run of the board between two nodes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Segment {
     pub from: String,
@@ -80,8 +83,10 @@ pub struct Segment {
     /// Its measured length. Without one, nothing routed through it has a
     /// routed length.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub length: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub label: Option<String>,
     /// Instances sent through this segment on purpose. Anything named in
     /// any segment takes exactly the segments that name it.
@@ -90,12 +95,13 @@ pub struct Segment {
 }
 
 /// A formboard file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Formboard {
     /// The name the harness gives itself, `Harness(name = …)`. When stated
     /// it has to match, so a file copied beside the wrong sheet says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub assembly: Option<String>,
     pub units: String,
     pub nodes: BTreeMap<String, Node>,
@@ -105,8 +111,10 @@ pub struct Formboard {
     pub segments: BTreeMap<String, Segment>,
     /// Where the dimensions came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
 }
 
@@ -150,7 +158,7 @@ impl Formboard {
 }
 
 /// The run of the board one carrier takes.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Route {
     /// What is routed as one thing: a cable, or a conductor on its own.
     pub carrier: String,
@@ -159,22 +167,26 @@ pub struct Route {
     pub conductors: Vec<String>,
     /// The nodes its two ends are at, when the board places them.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub to: Option<String>,
     /// The segments it runs through, in order from `from`.
     pub segments: Vec<String>,
     /// Their lengths added up, in mm, when every one of them has a length.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub length: Option<f64>,
     /// The length it is cut to, in mm, as the design states it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cut: Option<f64>,
 }
 
 /// What runs through a section, as one thing a cut through the harness
 /// shows: a cable with its conductors, or a conductor on its own.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum MemberKind {
     Cable,
@@ -182,28 +194,32 @@ pub enum MemberKind {
 }
 
 /// One member of a section.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Member {
     pub path: String,
     pub kind: MemberKind,
     /// A cable's conductors that run through the section, in the cable's
     /// own order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub conductors: Vec<String>,
     /// Its outside diameter in mm, where its type states one: a cable's
     /// part's `diameter`, a conductor's `insulation`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub diameter: Option<f64>,
 }
 
 /// A segment of the board as built: as authored, with what runs through it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Section {
     pub from: String,
     pub to: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub length: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub label: Option<String>,
     /// The conductors that run through it, derived.
     pub carries: Vec<String>,
@@ -214,17 +230,19 @@ pub struct Section {
     /// The members whose type states no outside diameter, which a drawing
     /// of the cross-section cannot size.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub without_diameter: Vec<String>,
     /// The bundle's outside diameter in mm, when every member states its
     /// own: the circle that holds their cross sections at a fill of
     /// `BUNDLE_FILL`. A rule of thumb for round members, not a measurement.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub diameter: Option<f64>,
 }
 
 /// One label on a harness: its text, derived from designators, the marker
 /// it is printed on, what it is on and where on the board.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Label {
     pub text: String,
     pub part: Value,
@@ -233,6 +251,7 @@ pub struct Label {
     pub on: String,
     /// The board node it is at, where the board places one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub at: Option<String>,
 }
 
@@ -370,7 +389,7 @@ pub const BUNDLE_FILL: f64 = 0.75;
 
 /// A harness with its board read against the design: what a drawing of the
 /// formboard and a cut list are made from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Harness {
     pub assembly: String,
     /// The board as authored, with instances as paths of the design.
@@ -381,18 +400,23 @@ pub struct Harness {
     /// The cover over each section that has one, by segment: cut to the
     /// section's length, on the harness's bill.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub covers: BTreeMap<String, Value>,
     /// Every label the harness's `Labels` puts on it, derived.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub labels: Vec<Label>,
     /// What the board names that this build of the harness does not
     /// contain, said in words. A configured sheet leaves things out; a
     /// misspelt path looks the same, so it is never silent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub absent: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub doc: Option<String>,
 }
 

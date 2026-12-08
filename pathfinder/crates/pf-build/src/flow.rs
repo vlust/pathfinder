@@ -45,12 +45,12 @@ pub const FILE_SUFFIX: &str = ".flow.json";
 pub const CHECK: &str = "flow-hint";
 
 /// The hints of one sheet, by domain.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(transparent)]
 pub struct Flow(pub BTreeMap<String, Hints>);
 
 /// The way a drawing flows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
     Right,
@@ -60,10 +60,11 @@ pub enum Direction {
 }
 
 /// The hints for one domain's Schematic of a sheet.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Hints {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub direction: Option<Direction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chains: Vec<Vec<String>>,

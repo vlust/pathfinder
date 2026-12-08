@@ -58,7 +58,7 @@ type Result<T> = std::result::Result<T, LayoutError>;
 
 /// A board's layout, read from its KiCad file against the design. Every
 /// length is in mm and every point is `[x, y]` in KiCad's frame (y down).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct BoardLayout {
     /// The board, by instance path.
     pub assembly: String,
@@ -74,6 +74,7 @@ pub struct BoardLayout {
     /// mask, copper and dielectric with their thickness. Empty when the file
     /// states none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub stackup: Vec<Stacked>,
     /// The board's edge (`Edge.Cuts`), chained into closed loops: each loop
     /// is the outside of a board or a hole in one. Empty when there is none,
@@ -82,6 +83,7 @@ pub struct BoardLayout {
     /// Where an `Edge.Cuts` line ends without meeting another: the outline
     /// does not close there.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub unclosed: Vec<Point>,
     pub footprints: Vec<Footprint>,
     /// Track segments and arcs.
@@ -98,17 +100,21 @@ pub struct BoardLayout {
     /// pairs that join its separate pieces of copper by the shortest way,
     /// as KiCad draws its ratsnest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub ratsnest: Vec<Airwire>,
     /// Copper that joins pads of different nodes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub shorts: Vec<Short>,
     /// Components of the board that no footprint is, by path. They are real
     /// and have no place; none is invented.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub unplaced: Vec<String>,
     /// Footprints that name an instance this build of the board does not
     /// contain, said in words.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub absent: Vec<String>,
     /// The STEP models the file embeds, by name, decoded: what the scene's
     /// parts are made from. Not written out: the scene carries their
@@ -118,7 +124,7 @@ pub struct BoardLayout {
 }
 
 /// One layer the board file declares.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Layer {
     /// KiCad's name for it: `F.Cu`, `B.SilkS`, `Edge.Cuts`.
     pub name: String,
@@ -129,11 +135,12 @@ pub struct Layer {
     pub side: String,
     /// The name the board gives it, where it gives one: `F.Silkscreen`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub user: Option<String>,
 }
 
 /// One layer of the physical stack.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Stacked {
     /// The layer's name: a board layer (`F.Cu`) or a dielectric
     /// (`dielectric 1`).
@@ -142,16 +149,19 @@ pub struct Stacked {
     /// `Top Solder Mask`.
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub thickness: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub material: Option<String>,
     /// A colour as KiCad names it (`Green`, or `#RRGGBBAA`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub color: Option<String>,
 }
 
 /// A closed loop of the board's edge.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Contour {
     /// The loop's points in order, the first not repeated at the end; arcs
     /// and circles are flattened within 5 µm.
@@ -160,7 +170,8 @@ pub struct Contour {
     pub hole: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "BoardSide")]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
     Front,
@@ -168,7 +179,8 @@ pub enum Side {
 }
 
 /// One footprint on the board: a part of the design, or the layout's own.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "BoardFootprint")]
 pub struct Footprint {
     /// Its reference designator, `U1`.
     pub reference: String,
@@ -178,9 +190,11 @@ pub struct Footprint {
     /// Its Zener instance path, as `pcb` wrote it (`S1.C1.C`). None for a
     /// footprint placed in KiCad by hand.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub path: Option<String>,
     /// The instance of the design it is, by path.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub instance: Option<String>,
     /// Its origin on the board.
     pub at: Point,
@@ -192,6 +206,7 @@ pub struct Footprint {
     /// Its attributes as KiCad states them: `smd` or `through_hole`, and
     /// `board_only`, `exclude_from_bom`, `dnp` and the like.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub attributes: Vec<String>,
     /// What it draws, each on its layer: silkscreen, fabrication drawing,
     /// courtyard, and its visible texts.
@@ -199,18 +214,20 @@ pub struct Footprint {
     pub pads: Vec<Pad>,
     /// Its 3D models, as the footprint places them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub models: Vec<ModelRef>,
 }
 
 /// A 3D model on a footprint, as KiCad places it: scaled, turned about x,
 /// then y, then z by `-rotate`, and moved by `offset`, in the footprint's
 /// frame with z out of the side it is on.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct ModelRef {
     /// The model as the footprint names it.
     pub file: String,
     /// The embedded file it is, where it is embedded in the board.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub embedded: Option<String>,
     /// mm.
     pub offset: [f64; 3],
@@ -218,11 +235,12 @@ pub struct ModelRef {
     /// Degrees about x, y and z.
     pub rotate: [f64; 3],
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub hidden: bool,
 }
 
 /// What a pad is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum PadKind {
     /// On the surface, with no hole.
@@ -236,7 +254,7 @@ pub enum PadKind {
 }
 
 /// A pad's copper shape, `size` wide and high before its rotation.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(tag = "shape", rename_all = "kebab-case")]
 pub enum PadShape {
     Circle,
@@ -269,7 +287,7 @@ pub enum PadShape {
 }
 
 /// A pad: where it is, its copper, its hole and the port it is.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Pad {
     /// Its number on the footprint, which is the marking of the port it is.
     /// Empty for a pad that is no pin, such as a mounting hole.
@@ -285,6 +303,7 @@ pub struct Pad {
     /// Width and height before rotation.
     pub size: [f64; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub drill: Option<Drill>,
     /// Every layer it is on, wildcards spelt out: `*.Cu` is each copper
     /// layer.
@@ -294,18 +313,21 @@ pub struct Pad {
     pub plated: bool,
     /// The KiCad net it is on.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub net: Option<String>,
     /// The port it is, by id.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub port: Option<String>,
     /// The node its port is on, by id: by the sheet, whatever net the
     /// layout gives the pad.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub node: Option<String>,
 }
 
 /// A hole through a pad.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Drill {
     /// Its centre, which a pad's offset can move off the copper's.
     pub at: Point,
@@ -317,11 +339,12 @@ pub struct Drill {
 }
 
 /// A track: a segment or an arc of copper on one layer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Track {
     pub layer: String,
     pub width: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub net: Option<String>,
     /// A `line` or an `arc`, as [`Shape`] has them.
     #[serde(flatten)]
@@ -329,7 +352,7 @@ pub struct Track {
 }
 
 /// A via: a plated hole joining copper layers.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Via {
     pub at: Point,
     /// The copper ring's outer diameter.
@@ -341,16 +364,19 @@ pub struct Via {
     /// `through`, `blind`, `buried` or `micro`.
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub net: Option<String>,
 }
 
 /// A zone: copper poured within an outline, or a rule area that keeps
 /// copper out.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Zone {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub net: Option<String>,
     pub layers: Vec<String>,
     /// The outline it was drawn with: one ring, or more where it has holes.
@@ -361,17 +387,18 @@ pub struct Zone {
     pub fills: Vec<Fill>,
     /// A rule area rather than copper.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub keepout: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Fill {
     pub layer: String,
     pub points: Vec<Point>,
 }
 
 /// Something drawn on one layer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Graphic {
     pub layer: String,
     #[serde(flatten)]
@@ -380,7 +407,7 @@ pub struct Graphic {
 
 /// A shape and how it is drawn: its outline stroked `width` wide (none at
 /// 0), its inside filled or not.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Drawn {
     pub width: f64,
     pub fill: bool,
@@ -389,7 +416,7 @@ pub struct Drawn {
 }
 
 /// A drawn shape in board coordinates, by its `shape`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(tag = "shape", rename_all = "kebab-case")]
 pub enum Shape {
     Line {
@@ -428,36 +455,42 @@ pub enum Shape {
         height: f64,
         width: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         thickness: Option<f64>,
         /// `left`, `center` or `right`.
         horizontal: String,
         /// `top`, `center` or `bottom`.
         vertical: String,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<_>")]
         mirror: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<_>")]
         bold: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<_>")]
         italic: bool,
         /// A font other than KiCad's own, by name.
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         face: Option<String>,
     },
 }
 
 /// A KiCad net and the node of the design it is.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct BoardNet {
     /// KiCad's name for it, which the tracks, vias and zones on it carry.
     pub name: String,
     /// The node its pads' ports are on, by id; None when they are on no
     /// port or on several nodes.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub node: Option<String>,
 }
 
 /// A connection copper does not make yet, between two pads of one node.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Airwire {
     pub node: String,
     /// The two pads' ports, by id.
@@ -467,7 +500,7 @@ pub struct Airwire {
 }
 
 /// Copper that joins pads of more than one node.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct Short {
     pub nodes: Vec<String>,
     /// The ports of the pads on that copper.
