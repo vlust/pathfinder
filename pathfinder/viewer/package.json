@@ -8,7 +8,7 @@
     "typecheck": "tsc -p .",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "test": "node --test model.test.mjs app.test.mjs"
+    "test": "node --test arrange.test.mjs model.test.mjs app.test.mjs"
   },
   "dependencies": {
     "@preact/signals": "2.11.4",
